@@ -25,6 +25,9 @@ public static class CsSteps
         yield return new Test($"cs.TestDrawStateReuse.{direct}", ["cs", "cs-steps", direct], run => CsRuntime.OnVm(run, "TestDrawStateReuse", direct, list.Args));
         foreach (var entry in new[] { "TestReadbackFixedLatency", "TestReadbackNoWait" })
             yield return new Test($"cs.{entry}.{direct}.nowait", ["cs", "cs-steps", direct], run => CsRuntime.OnVm(run, entry, direct, []));
+        // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
+        if (site.Linux)
+            yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", "vulkan", list.Args));
 
         if (site.Linux)
         {

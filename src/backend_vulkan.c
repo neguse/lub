@@ -28,9 +28,7 @@
 //     sets from a list of pools that grows on demand; begin_frame resets them
 //     and releases the pools the slot's previous frame left unused.
 //   * Descriptor set layouts are built per shader from ShaderReflection.
-//     The SPIR-V comes from SHADER_TARGET_SDLGPU, so the set/binding
-//     convention is SDL_GPU's: vs resources=set 0 / vs UBs=set 1 /
-//     fs resources=set 2 / fs UBs=set 3; compute read=0 / write=1 / UBs=2.
+//     The SPIR-V is the SHADER_TARGET_SDLGPU output, so spirv_binding in spirv_layout.h decides the set and binding of each resource.
 //   * Image layouts are tracked per image and transitioned lazily. Barriers
 //     and copies requested inside a pass suspend dynamic rendering and
 //     resume it with LOAD ops (D3D12 allows these mid-pass, Vulkan doesn't).
@@ -40,6 +38,7 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
+#include "spirv_layout.h"
 #include "stb_image_write.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
@@ -177,6 +176,8 @@ typedef struct VkbImage {
 typedef struct SetBindingInfo {
   int binding;
   VkDescriptorType type;
+  // The format the shader declared for each STORAGE_IMAGE (an empty slot is filled with a placeholder image of this format)
+  SglPixelFormat storage_fmt;
 } SetBindingInfo;
 
 typedef struct SetInfo {
@@ -229,6 +230,9 @@ typedef struct VkbState {
   bool dynamic_rendering;     // If false, passes are drawn with VkRenderPass
   const char *device_exts[6]; // extensions vkb_init enables on the device
   uint32_t n_device_exts;
+  // Vertex and fragment shaders can write to storage (vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics are enabled)
+  bool vertex_stores;
+  bool fragment_stores;
   VkDevice device;
   VkQueue queue;
   uint32_t qfam;
@@ -296,8 +300,11 @@ typedef struct VkbState {
 
   // Dummy resources for unbound descriptor slots (parity with the d3d12
   // backend's null SRV/UAV writes; Vulkan descriptors can't be null).
-  VkbImage *dummy_tex;     // 1x1 white, SHADER_READ_ONLY
-  VkbImage *dummy_storage; // 1x1, GENERAL
+  VkbImage *dummy_tex; // 1x1 white, SHADER_READ_ONLY
+  // A 1x1 image in GENERAL for each format that can be a storage texture (SGL_PF_RGBA8 to SGL_PF_RGBA32F).
+  // An image in a format other than the one the shader declared reads and writes undefined values (the validation layer warns too).
+  // NULL for a format the device cannot use as storage.
+  VkbImage *dummy_storage[SGL_PF_RGBA32F + 1];
   VkbBuffer *dummy_ubuf;
   VkbBuffer *dummy_sbuf;
 } VkbState;
@@ -1589,6 +1596,17 @@ static bool vkb_init(Process *proc) {
       .pNext = g.dynamic_rendering ? (void *)&dynamic : (void *)&sync2,
       .timelineSemaphore = VK_TRUE,
   };
+  // The features for writing to storage from vertex and fragment shaders are enabled when the device has them.
+  // On a device without them, vkb_make_shader refuses such a shader.
+  VkPhysicalDeviceFeatures supported;
+  vkGetPhysicalDeviceFeatures(g.phys, &supported);
+  VkPhysicalDeviceFeatures features = {
+      .vertexPipelineStoresAndAtomics =
+          supported.vertexPipelineStoresAndAtomics,
+      .fragmentStoresAndAtomics = supported.fragmentStoresAndAtomics,
+  };
+  g.vertex_stores = features.vertexPipelineStoresAndAtomics;
+  g.fragment_stores = features.fragmentStoresAndAtomics;
   const char *dev_exts[SDL_arraysize(g.device_exts) + 1];
   uint32_t n_dev_exts = 0;
   for (uint32_t i = 0; i < g.n_device_exts; ++i)
@@ -1602,6 +1620,7 @@ static bool vkb_init(Process *proc) {
       .pQueueCreateInfos = &qci,
       .enabledExtensionCount = n_dev_exts,
       .ppEnabledExtensionNames = dev_exts,
+      .pEnabledFeatures = &features,
   };
 #if defined(LUB_HAS_OPENXR)
   if (g.xr) {
@@ -1739,21 +1758,30 @@ static bool vkb_make_dummies(void) {
       .data_bytes = 4,
   };
   g.dummy_tex = (VkbImage *)vkb_make_image(&id);
-  ImageDesc sd = {
-      .fmt = SGL_PF_RGBA8,
-      .w = 1,
-      .h = 1,
-      .storage = true,
-  };
-  g.dummy_storage = (VkbImage *)vkb_make_image(&sd);
-  if (g.dummy_storage)
-    vkb_transition(g.dummy_storage, VK_IMAGE_LAYOUT_GENERAL);
+  for (int fmt = SGL_PF_RGBA8; fmt <= SGL_PF_RGBA32F; ++fmt) {
+    VkFormatProperties fp;
+    vkGetPhysicalDeviceFormatProperties(g.phys, vkb_format((SglPixelFormat)fmt),
+                                        &fp);
+    if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+      continue;
+    ImageDesc sd = {
+        .fmt = (SglPixelFormat)fmt,
+        .w = 1,
+        .h = 1,
+        .storage = true,
+    };
+    g.dummy_storage[fmt] = (VkbImage *)vkb_make_image(&sd);
+    if (g.dummy_storage[fmt])
+      vkb_transition(g.dummy_storage[fmt], VK_IMAGE_LAYOUT_GENERAL);
+  }
   static const uint8_t zeros[256] = {0};
   g.dummy_ubuf =
       (VkbBuffer *)vkb_make_buffer(SGL_BUFFER_UNIFORM, zeros, sizeof(zeros));
   g.dummy_sbuf =
       (VkbBuffer *)vkb_make_buffer(SGL_BUFFER_STORAGE, zeros, sizeof(zeros));
-  if (!g.dummy_tex || !g.dummy_storage || !g.dummy_ubuf || !g.dummy_sbuf) {
+  // Every Vulkan device can use rgba8 as storage
+  if (!g.dummy_tex || !g.dummy_storage[SGL_PF_RGBA8] || !g.dummy_ubuf ||
+      !g.dummy_sbuf) {
     SDL_Log("vk: dummy resource creation failed");
     return false;
   }
@@ -1768,8 +1796,9 @@ static void vkb_shutdown(Process *proc) {
       vkb_destroy_image((BackendImage)g.xr_depth[eye]);
   if (g.dummy_tex)
     vkb_destroy_image((BackendImage)g.dummy_tex);
-  if (g.dummy_storage)
-    vkb_destroy_image((BackendImage)g.dummy_storage);
+  for (int fmt = SGL_PF_RGBA8; fmt <= SGL_PF_RGBA32F; ++fmt)
+    if (g.dummy_storage[fmt])
+      vkb_destroy_image((BackendImage)g.dummy_storage[fmt]);
   if (g.dummy_ubuf)
     vkb_destroy_buffer((BackendBuffer)g.dummy_ubuf);
   if (g.dummy_sbuf)
@@ -2497,116 +2526,73 @@ static void vkb_destroy_image(BackendImage h) {
 }
 
 // --- shaders / descriptor set layouts
-// ---------------------------------------------- The SPIR-V is
-// SHADER_TARGET_SDLGPU output, so set/binding numbers follow SDL_GPU's
-// convention (shader.cpp patch_spirv_bindings_from_reflection):
-//   graphics: set 0 = vs resources, set 1 = vs UBs,
-//             set 2 = fs resources, set 3 = fs UBs
-//   compute:  set 0 = sampled textures + RO storage, set 1 = RW storage,
-//             set 2 = UBs
-// Within a resource set: combined image samplers at texs[].smp_slot, then
-// storage textures at sampler_count + slot, then storage buffers at
-// sampler_count + ro_storage_tex_count + slot. Textures and samplers are
-// combined descriptors (Sampler2D in the sdlgpu prelude).
+// ----------------------------------------------
+// The SPIR-V is the SHADER_TARGET_SDLGPU output, and spirv_binding (spirv_layout.h) decides the set and binding of each resource.
+// Textures and samplers are combined descriptors (Sampler2D in the sdlgpu prelude).
 
-static int vkb_sampler_count(const ShaderReflection *r, SglShaderStage st) {
-  int n = 0;
-  for (int i = 0; i < r->tex_count; ++i)
-    if (r->texs[i].stage == st)
-      n++;
-  return n;
-}
-
-static int vkb_storage_tex_count(const ShaderReflection *r, SglShaderStage st,
-                                 bool readonly) {
-  int n = 0;
-  for (int i = 0; i < r->storage_tex_count; ++i)
-    if (r->storage_texs[i].stage == st &&
-        r->storage_texs[i].readonly == readonly)
-      n++;
-  return n;
-}
-
-static int vkb_ro_storage_buf_binding(const ShaderReflection *r,
-                                      SglShaderStage st,
-                                      const ShaderStorageBuf *b) {
-  return vkb_sampler_count(r, st) + vkb_storage_tex_count(r, st, true) +
-         b->slot;
-}
-
-static int vkb_ro_storage_tex_binding(const ShaderReflection *r,
-                                      SglShaderStage st,
-                                      const ShaderStorageTexture *t) {
-  return vkb_sampler_count(r, st) + t->slot;
-}
-
-static int vkb_rw_storage_buf_binding(const ShaderReflection *r,
-                                      SglShaderStage st,
-                                      const ShaderStorageBuf *b) {
-  return vkb_storage_tex_count(r, st, false) + b->slot;
-}
-
-static void vkb_set_info_add(SetInfo *s, int binding, VkDescriptorType type) {
+static void vkb_set_info_add(SetInfo *sets, int n_sets, SpirvBinding at,
+                             VkDescriptorType type,
+                             SglPixelFormat storage_fmt) {
+  if (at.set < 0 || at.set >= n_sets || at.binding < 0) {
+    SDL_Log("vk: resource outside the layout (set %d binding %d)", at.set,
+            at.binding);
+    return;
+  }
+  SetInfo *s = &sets[at.set];
   if (s->count >= KSET_MAX_BINDINGS) {
     SDL_Log("vk: set binding cap exceeded");
     return;
   }
   for (int i = 0; i < s->count; ++i)
-    if (s->b[i].binding == binding)
+    if (s->b[i].binding == at.binding)
       return; // same register attributed twice
-  s->b[s->count].binding = binding;
+  s->b[s->count].binding = at.binding;
   s->b[s->count].type = type;
+  s->b[s->count].storage_fmt = storage_fmt;
   s->count++;
 }
 
-// Resource set (graphics set 0/2, compute set 0 = readonly half).
-static void vkb_collect_resource_set(const ShaderReflection *r,
-                                     SglShaderStage st, SetInfo *out) {
+// Places every resource of the reflection at the set and binding spirv_binding gives.
+// Graphics uniforms are VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, and per-draw uniforms switch by offset only.
+static void vkb_collect_sets(const ShaderReflection *r,
+                             VkDescriptorType ub_type, SetInfo *sets,
+                             int n_sets) {
+  for (int i = 0; i < r->ub_count; ++i)
+    vkb_set_info_add(sets, n_sets, spirv_binding(r, SPIRV_UNIFORM_BLOCK, i),
+                     ub_type, 0);
   for (int i = 0; i < r->tex_count; ++i)
-    if (r->texs[i].stage == st)
-      vkb_set_info_add(out, r->texs[i].smp_slot,
-                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    vkb_set_info_add(sets, n_sets, spirv_binding(r, SPIRV_TEXTURE, i),
+                     VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 0);
   for (int i = 0; i < r->storage_tex_count; ++i)
-    if (r->storage_texs[i].stage == st && r->storage_texs[i].readonly)
-      vkb_set_info_add(out,
-                       vkb_ro_storage_tex_binding(r, st, &r->storage_texs[i]),
-                       VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+    vkb_set_info_add(sets, n_sets, spirv_binding(r, SPIRV_STORAGE_TEX, i),
+                     VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                     r->storage_texs[i].access_format);
   for (int i = 0; i < r->storage_buf_count; ++i)
-    if (r->storage_bufs[i].stage == st && r->storage_bufs[i].readonly)
-      vkb_set_info_add(out,
-                       vkb_ro_storage_buf_binding(r, st, &r->storage_bufs[i]),
-                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    vkb_set_info_add(sets, n_sets, spirv_binding(r, SPIRV_STORAGE_BUF, i),
+                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0);
+  // Sorted in ascending binding order because dynamic offsets are passed in binding number order.
+  for (int si = 0; si < n_sets; ++si) {
+    SetInfo *out = &sets[si];
+    for (int i = 1; i < out->count; ++i) {
+      SetBindingInfo b = out->b[i];
+      int j = i;
+      for (; j > 0 && out->b[j - 1].binding > b.binding; --j)
+        out->b[j] = out->b[j - 1];
+      out->b[j] = b;
+    }
+  }
 }
 
-static void vkb_collect_write_set(const ShaderReflection *r, SglShaderStage st,
-                                  SetInfo *out) {
+// Whether the shader declares storage that its stage st can write.
+static bool vkb_stage_writes_storage(const ShaderReflection *r,
+                                     SglShaderStage st) {
   for (int i = 0; i < r->storage_tex_count; ++i)
     if (r->storage_texs[i].stage == st && !r->storage_texs[i].readonly)
-      vkb_set_info_add(out, r->storage_texs[i].slot,
-                       VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+      return true;
   for (int i = 0; i < r->storage_buf_count; ++i)
     if (r->storage_bufs[i].stage == st && !r->storage_bufs[i].readonly)
-      vkb_set_info_add(out,
-                       vkb_rw_storage_buf_binding(r, st, &r->storage_bufs[i]),
-                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-}
-
-// graphics uses VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC and switches per-draw
-// uniforms by offset only. Sorted in ascending binding order because the rule
-// is that dynamic offsets are passed in binding number order.
-static void vkb_collect_uniform_set(const ShaderReflection *r,
-                                    SglShaderStage st, VkDescriptorType type,
-                                    SetInfo *out) {
-  for (int i = 0; i < r->ub_count; ++i)
-    if (r->ubs[i].stage == st)
-      vkb_set_info_add(out, r->ubs[i].slot, type);
-  for (int i = 1; i < out->count; ++i) {
-    SetBindingInfo b = out->b[i];
-    int j = i;
-    for (; j > 0 && out->b[j - 1].binding > b.binding; --j)
-      out->b[j] = out->b[j - 1];
-    out->b[j] = b;
-  }
+      return true;
+  return false;
 }
 
 static bool vkb_create_set_layout(const SetInfo *info,
@@ -2663,11 +2649,9 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
   bool ok = true;
   if (d->cs_spirv) {
     sh->n_sets = 3;
-    vkb_collect_resource_set(&sh->refl, SGL_STAGE_COMPUTE, &sh->sets[0]);
-    vkb_collect_write_set(&sh->refl, SGL_STAGE_COMPUTE, &sh->sets[1]);
-    vkb_collect_uniform_set(&sh->refl, SGL_STAGE_COMPUTE,
-                            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &sh->sets[2]);
-    for (int i = 0; i < 3 && ok; ++i)
+    vkb_collect_sets(&sh->refl, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sh->sets,
+                     sh->n_sets);
+    for (int i = 0; i < sh->n_sets && ok; ++i)
       ok = vkb_create_set_layout(&sh->sets[i], VK_SHADER_STAGE_COMPUTE_BIT,
                                  &sh->dsl[i]);
   } else {
@@ -2676,23 +2660,31 @@ static BackendShader vkb_make_shader(const ShaderDesc *d) {
       free(sh);
       return 0;
     }
+    if ((vkb_stage_writes_storage(&sh->refl, SGL_STAGE_VERTEX) &&
+         !g.vertex_stores) ||
+        (vkb_stage_writes_storage(&sh->refl, SGL_STAGE_FRAGMENT) &&
+         !g.fragment_stores)) {
+      SDL_Log("vk: make_shader: the device can't write storage from a vertex "
+              "or fragment shader (vertexPipelineStoresAndAtomics / "
+              "fragmentStoresAndAtomics)");
+      free(sh);
+      return 0;
+    }
     sh->n_sets = 4;
-    vkb_collect_resource_set(&sh->refl, SGL_STAGE_VERTEX, &sh->sets[0]);
-    vkb_collect_uniform_set(&sh->refl, SGL_STAGE_VERTEX,
-                            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
-                            &sh->sets[1]);
-    vkb_collect_resource_set(&sh->refl, SGL_STAGE_FRAGMENT, &sh->sets[2]);
-    vkb_collect_uniform_set(&sh->refl, SGL_STAGE_FRAGMENT,
-                            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
-                            &sh->sets[3]);
-    ok = vkb_create_set_layout(&sh->sets[0], VK_SHADER_STAGE_VERTEX_BIT,
-                               &sh->dsl[0]) &&
-         vkb_create_set_layout(&sh->sets[1], VK_SHADER_STAGE_VERTEX_BIT,
-                               &sh->dsl[1]) &&
-         vkb_create_set_layout(&sh->sets[2], VK_SHADER_STAGE_FRAGMENT_BIT,
-                               &sh->dsl[2]) &&
-         vkb_create_set_layout(&sh->sets[3], VK_SHADER_STAGE_FRAGMENT_BIT,
-                               &sh->dsl[3]);
+    vkb_collect_sets(&sh->refl, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                     sh->sets, sh->n_sets);
+    ok = vkb_create_set_layout(&sh->sets[SPIRV_SET_VERTEX_RESOURCES],
+                               VK_SHADER_STAGE_VERTEX_BIT,
+                               &sh->dsl[SPIRV_SET_VERTEX_RESOURCES]) &&
+         vkb_create_set_layout(&sh->sets[SPIRV_SET_VERTEX_UNIFORMS],
+                               VK_SHADER_STAGE_VERTEX_BIT,
+                               &sh->dsl[SPIRV_SET_VERTEX_UNIFORMS]) &&
+         vkb_create_set_layout(&sh->sets[SPIRV_SET_FRAGMENT_RESOURCES],
+                               VK_SHADER_STAGE_FRAGMENT_BIT,
+                               &sh->dsl[SPIRV_SET_FRAGMENT_RESOURCES]) &&
+         vkb_create_set_layout(&sh->sets[SPIRV_SET_FRAGMENT_UNIFORMS],
+                               VK_SHADER_STAGE_FRAGMENT_BIT,
+                               &sh->dsl[SPIRV_SET_FRAGMENT_UNIFORMS]);
   }
   if (!ok) {
     SDL_Log("vk: descriptor set layout create failed");
@@ -3159,14 +3151,21 @@ static void vkb_write_default(SetWrites *w, VkDescriptorSet set,
     w->writes[i].pImageInfo = &w->imgs[i];
     w->ids[i * 2] = g.dummy_tex->gen;
     break;
-  case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+  case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
+    // A shader cannot use a format the device cannot use as storage either, so fill with rgba8
+    VkbImage *im = b->storage_fmt >= SGL_PF_RGBA8 &&
+                           b->storage_fmt <= SGL_PF_RGBA32F &&
+                           g.dummy_storage[b->storage_fmt]
+                       ? g.dummy_storage[b->storage_fmt]
+                       : g.dummy_storage[SGL_PF_RGBA8];
     w->imgs[i] = (VkDescriptorImageInfo){
-        .imageView = g.dummy_storage->view,
+        .imageView = im->view,
         .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
     };
     w->writes[i].pImageInfo = &w->imgs[i];
-    w->ids[i * 2] = g.dummy_storage->gen;
+    w->ids[i * 2] = im->gen;
     break;
+  }
   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
     w->bufs[i] = (VkDescriptorBufferInfo){
         .buffer = g.dummy_sbuf->buf,
@@ -3275,7 +3274,8 @@ static void vkb_apply_bindings(const BindingsDesc *b) {
   static const struct {
     int set_index;
     SglShaderStage stage;
-  } stages[2] = {{0, SGL_STAGE_VERTEX}, {2, SGL_STAGE_FRAGMENT}};
+  } stages[2] = {{SPIRV_SET_VERTEX_RESOURCES, SGL_STAGE_VERTEX},
+                 {SPIRV_SET_FRAGMENT_RESOURCES, SGL_STAGE_FRAGMENT}};
   for (int s = 0; s < 2; ++s) {
     const SetInfo *info = &g_current_pip->sets[stages[s].set_index];
     if (info->count == 0)
@@ -3296,7 +3296,8 @@ static void vkb_apply_bindings(const BindingsDesc *b) {
         if (rt->stage != stages[s].stage ||
             strcmp(rt->name, b->textures[i].name) != 0)
           continue;
-        int wi = vkb_write_index_for_binding(&w, rt->smp_slot);
+        int wi = vkb_write_index_for_binding(
+            &w, spirv_binding(refl, SPIRV_TEXTURE, j).binding);
         if (wi >= 0) {
           w.imgs[wi].sampler = im->sampler;
           w.imgs[wi].imageView = im->view;
@@ -3314,11 +3315,12 @@ static void vkb_apply_bindings(const BindingsDesc *b) {
         continue;
       for (int j = 0; j < refl->storage_buf_count; ++j) {
         const ShaderStorageBuf *sb = &refl->storage_bufs[j];
+        // A draw binds read-only storage buffers (writable ones stay placeholder buffers, as on d3d12)
         if (sb->stage != stages[s].stage || !sb->readonly ||
             strcmp(sb->name, b->storage_bufs[i].name) != 0)
           continue;
         int wi = vkb_write_index_for_binding(
-            &w, vkb_ro_storage_buf_binding(refl, stages[s].stage, sb));
+            &w, spirv_binding(refl, SPIRV_STORAGE_BUF, j).binding);
         if (wi >= 0) {
           size_t bytes = b->storage_bufs[i].bytes;
           size_t offset = b->storage_bufs[i].offset;
@@ -3371,52 +3373,54 @@ static void vkb_apply_uniforms(SglShaderStage stage, int slot, const void *data,
   g_uniforms_dirty[si] = true;
 }
 
-// Bind pending uniform sets (set 1 = vertex UBs, set 3 = fragment UBs).
-// Returns false when a set could not be allocated or a uniform it binds
-// failed to upload.
+// Binds the vertex and fragment uniform sets that changed.
+// Returns false if a set cannot be allocated, or if the upload of a uniform the set binds failed.
 static bool vkb_flush_uniform_sets(void) {
+  static const struct {
+    int set_index;
+    SglShaderStage stage;
+  } stages[2] = {{SPIRV_SET_VERTEX_UNIFORMS, SGL_STAGE_VERTEX},
+                 {SPIRV_SET_FRAGMENT_UNIFORMS, SGL_STAGE_FRAGMENT}};
+  const ShaderReflection *refl = &g_current_pip->refl;
   for (int si = 0; si < 2; ++si) {
     if (!g_uniforms_dirty[si])
       continue;
-    int set_index = si == 0 ? 1 : 3;
+    int set_index = stages[si].set_index;
     const SetInfo *info = &g_current_pip->sets[set_index];
     if (info->count == 0) {
       g_uniforms_dirty[si] = false;
       continue;
     }
-    for (int i = 0; i < info->count; ++i) {
-      int slot = info->b[i].binding;
-      if (slot >= 0 && slot < SGL_MAX_UNIFORM_BLOCKS &&
-          g_uniforms[si][slot].failed)
-        return false;
-    }
     // The set holds only the buffer and size, and the offset is passed on each
     // bind.
     SetWrites w;
     w.count = 0;
-    uint64_t ids[SGL_MAX_UNIFORM_BLOCKS * 2];
-    uint32_t offsets[SGL_MAX_UNIFORM_BLOCKS];
-    for (int i = 0; i < info->count; ++i) {
+    uint32_t offsets[SGL_MAX_UNIFORM_BLOCKS] = {0};
+    for (int i = 0; i < info->count; ++i)
       vkb_write_default(&w, VK_NULL_HANDLE, &info->b[i]);
-      ids[i * 2] = w.ids[i * 2];
-      ids[i * 2 + 1] = 0;
-      offsets[i] = 0;
-      int slot = info->b[i].binding;
-      if (slot >= 0 && slot < SGL_MAX_UNIFORM_BLOCKS &&
-          g_uniforms[si][slot].set) {
-        const UniformSlot *u = &g_uniforms[si][slot];
-        w.bufs[i] = (VkDescriptorBufferInfo){
-            .buffer = u->buf,
-            .range = u->bytes,
-        };
-        ids[i * 2] = u->gen;
-        ids[i * 2 + 1] = u->bytes;
-        offsets[i] = (uint32_t)u->off;
-      }
+    for (int k = 0; k < refl->ub_count; ++k) {
+      int slot = refl->ubs[k].slot;
+      if (refl->ubs[k].stage != stages[si].stage || slot < 0 ||
+          slot >= SGL_MAX_UNIFORM_BLOCKS)
+        continue;
+      const UniformSlot *u = &g_uniforms[si][slot];
+      if (u->failed)
+        return false;
+      int wi = vkb_write_index_for_binding(
+          &w, spirv_binding(refl, SPIRV_UNIFORM_BLOCK, k).binding);
+      if (wi < 0 || !u->set)
+        continue;
+      w.bufs[wi] = (VkDescriptorBufferInfo){
+          .buffer = u->buf,
+          .range = u->bytes,
+      };
+      w.ids[wi * 2] = u->gen;
+      w.ids[wi * 2 + 1] = u->bytes;
+      offsets[wi] = (uint32_t)u->off;
     }
     bool fresh;
-    VkDescriptorSet set = vkb_cached_set(g_current_pip->dsl[set_index], ids,
-                                         info->count * 2, &fresh);
+    VkDescriptorSet set = vkb_cached_set(g_current_pip->dsl[set_index], w.ids,
+                                         w.count * 2, &fresh);
     if (!set)
       return false;
     if (fresh)
@@ -3479,8 +3483,9 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
 
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p->compute_pipe);
 
-  // Set 0 = sampled textures + RO storage, set 1 = RW storage, set 2 = UBs.
-  for (int set_index = 0; set_index < 3; ++set_index) {
+  // Three sets: read-only resources, writable storage, and uniforms.
+  // Of the resources passed, only those whose spirv_binding set is this set are written.
+  for (int set_index = 0; set_index < p->n_sets; ++set_index) {
     const SetInfo *info = &p->sets[set_index];
     if (info->count == 0)
       continue;
@@ -3493,100 +3498,94 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
     for (int i = 0; i < info->count; ++i)
       vkb_write_default(&w, set, &info->b[i]);
 
-    if (set_index == 2) {
-      for (int i = 0; i < d->uniform_count; ++i) {
-        int slot = d->uniforms[i].slot;
-        if (slot < 0 || slot >= SGL_MAX_UNIFORM_BLOCKS ||
-            !d->uniforms[i].data || d->uniforms[i].bytes == 0)
+    for (int i = 0; i < d->uniform_count; ++i) {
+      if (!d->uniforms[i].data || d->uniforms[i].bytes == 0)
+        continue;
+      for (int k = 0; k < refl->ub_count; ++k) {
+        const ShaderUniformBlock *ub = &refl->ubs[k];
+        if (ub->stage != SGL_STAGE_COMPUTE || ub->slot != d->uniforms[i].slot)
           continue;
-        int wi = vkb_write_index_for_binding(&w, slot);
-        if (wi < 0)
-          continue;
-        UploadAlloc ua;
-        if (!vkb_upload_alloc(d->uniforms[i].bytes, (size_t)g.ub_align, &ua)) {
-          g_skipped_dispatches++;
-          return;
-        }
-        memcpy(ua.cpu, d->uniforms[i].data, d->uniforms[i].bytes);
-        w.bufs[wi] = (VkDescriptorBufferInfo){
-            .buffer = ua.buf,
-            .offset = ua.offset,
-            .range = d->uniforms[i].bytes,
-        };
-      }
-    } else {
-      for (int i = 0; i < d->texture_count; ++i) {
-        if (!d->textures[i].name)
-          continue;
-        VkbImage *im = (VkbImage *)d->textures[i].image;
-        if (!im || !im->img)
-          continue;
-        for (int k = 0; k < refl->tex_count; ++k) {
-          const ShaderTexture *rt = &refl->texs[k];
-          if (rt->stage != SGL_STAGE_COMPUTE ||
-              strcmp(rt->name, d->textures[i].name) != 0)
-            continue;
-          int wi = vkb_write_index_for_binding(&w, rt->smp_slot);
-          if (set_index == 0 && wi >= 0) {
-            w.imgs[wi].sampler = im->sampler;
-            w.imgs[wi].imageView = im->view;
-            w.imgs[wi].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        SpirvBinding at = spirv_binding(refl, SPIRV_UNIFORM_BLOCK, k);
+        int wi = vkb_write_index_for_binding(&w, at.binding);
+        if (at.set == set_index && wi >= 0) {
+          UploadAlloc ua;
+          if (!vkb_upload_alloc(d->uniforms[i].bytes, (size_t)g.ub_align,
+                                &ua)) {
+            g_skipped_dispatches++;
+            return;
           }
-          break;
+          memcpy(ua.cpu, d->uniforms[i].data, d->uniforms[i].bytes);
+          w.bufs[wi] = (VkDescriptorBufferInfo){
+              .buffer = ua.buf,
+              .offset = ua.offset,
+              .range = d->uniforms[i].bytes,
+          };
         }
+        break;
       }
-      for (int i = 0; i < d->n_storage_textures; ++i) {
-        if (!d->storage_textures[i].name)
+    }
+    for (int i = 0; i < d->texture_count; ++i) {
+      if (!d->textures[i].name)
+        continue;
+      VkbImage *im = (VkbImage *)d->textures[i].image;
+      if (!im || !im->img)
+        continue;
+      for (int k = 0; k < refl->tex_count; ++k) {
+        const ShaderTexture *rt = &refl->texs[k];
+        if (rt->stage != SGL_STAGE_COMPUTE ||
+            strcmp(rt->name, d->textures[i].name) != 0)
           continue;
-        VkbImage *im = (VkbImage *)d->storage_textures[i].image;
-        if (!im || !im->img)
-          continue;
-        for (int k = 0; k < refl->storage_tex_count; ++k) {
-          const ShaderStorageTexture *st = &refl->storage_texs[k];
-          if (strcmp(st->name, d->storage_textures[i].name) != 0)
-            continue;
-          int binding =
-              st->readonly
-                  ? vkb_ro_storage_tex_binding(refl, SGL_STAGE_COMPUTE, st)
-                  : st->slot;
-          bool in_this_set = (st->readonly && set_index == 0) ||
-                             (!st->readonly && set_index == 1);
-          int wi = vkb_write_index_for_binding(&w, binding);
-          if (in_this_set && wi >= 0) {
-            w.imgs[wi].sampler = VK_NULL_HANDLE;
-            w.imgs[wi].imageView = im->view;
-            w.imgs[wi].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-          }
-          break;
+        SpirvBinding at = spirv_binding(refl, SPIRV_TEXTURE, k);
+        int wi = vkb_write_index_for_binding(&w, at.binding);
+        if (at.set == set_index && wi >= 0) {
+          w.imgs[wi].sampler = im->sampler;
+          w.imgs[wi].imageView = im->view;
+          w.imgs[wi].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
+        break;
       }
-      for (int i = 0; i < d->n_storage_bufs; ++i) {
-        if (!d->storage_bufs[i].name)
+    }
+    for (int i = 0; i < d->n_storage_textures; ++i) {
+      if (!d->storage_textures[i].name)
+        continue;
+      VkbImage *im = (VkbImage *)d->storage_textures[i].image;
+      if (!im || !im->img)
+        continue;
+      for (int k = 0; k < refl->storage_tex_count; ++k) {
+        const ShaderStorageTexture *st = &refl->storage_texs[k];
+        if (strcmp(st->name, d->storage_textures[i].name) != 0)
           continue;
-        VkbBuffer *buf = (VkbBuffer *)d->storage_bufs[i].buf;
-        if (!buf || !buf->buf)
-          continue;
-        for (int k = 0; k < refl->storage_buf_count; ++k) {
-          const ShaderStorageBuf *sb = &refl->storage_bufs[k];
-          if (strcmp(sb->name, d->storage_bufs[i].name) != 0)
-            continue;
-          int binding =
-              sb->readonly
-                  ? vkb_ro_storage_buf_binding(refl, SGL_STAGE_COMPUTE, sb)
-                  : vkb_rw_storage_buf_binding(refl, SGL_STAGE_COMPUTE, sb);
-          bool in_this_set = (sb->readonly && set_index == 0) ||
-                             (!sb->readonly && set_index == 1);
-          int wi = vkb_write_index_for_binding(&w, binding);
-          if (in_this_set && wi >= 0) {
-            size_t bytes = d->storage_bufs[i].bytes;
-            w.bufs[wi] = (VkDescriptorBufferInfo){
-                .buffer = buf->buf,
-                .offset = d->storage_bufs[i].offset,
-                .range = bytes ? bytes : VK_WHOLE_SIZE,
-            };
-          }
-          break;
+        SpirvBinding at = spirv_binding(refl, SPIRV_STORAGE_TEX, k);
+        int wi = vkb_write_index_for_binding(&w, at.binding);
+        if (at.set == set_index && wi >= 0) {
+          w.imgs[wi].sampler = VK_NULL_HANDLE;
+          w.imgs[wi].imageView = im->view;
+          w.imgs[wi].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
+        break;
+      }
+    }
+    for (int i = 0; i < d->n_storage_bufs; ++i) {
+      if (!d->storage_bufs[i].name)
+        continue;
+      VkbBuffer *buf = (VkbBuffer *)d->storage_bufs[i].buf;
+      if (!buf || !buf->buf)
+        continue;
+      for (int k = 0; k < refl->storage_buf_count; ++k) {
+        const ShaderStorageBuf *sb = &refl->storage_bufs[k];
+        if (strcmp(sb->name, d->storage_bufs[i].name) != 0)
+          continue;
+        SpirvBinding at = spirv_binding(refl, SPIRV_STORAGE_BUF, k);
+        int wi = vkb_write_index_for_binding(&w, at.binding);
+        if (at.set == set_index && wi >= 0) {
+          size_t bytes = d->storage_bufs[i].bytes;
+          w.bufs[wi] = (VkDescriptorBufferInfo){
+              .buffer = buf->buf,
+              .offset = d->storage_bufs[i].offset,
+              .range = bytes ? bytes : VK_WHOLE_SIZE,
+          };
+        }
+        break;
       }
     }
     vkUpdateDescriptorSets(g.device, (uint32_t)w.count, w.writes, 0, NULL);

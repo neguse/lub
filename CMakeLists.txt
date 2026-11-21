@@ -269,6 +269,7 @@ set(LUB_SOURCES
   src/physics_box2d.c
   src/physics_box3d.c
   src/shader.cpp
+  src/spirv_layout.c
   src/pipeline.c
   src/capture.c
   src/digest.c
@@ -654,6 +655,7 @@ if(LUB_HAS_SLANG)
   add_executable(lub_shader_layout_smoke
     tests/c/shader_layout_smoke.c
     src/shader.cpp
+    src/spirv_layout.c
     src/shader_cache.c
   )
   target_include_directories(lub_shader_layout_smoke PRIVATE
@@ -677,6 +679,7 @@ if(LUB_HAS_SLANG)
     add_executable(lub_shader_d3d12_smoke
       tests/c/shader_d3d12_smoke.c
       src/shader.cpp
+      src/spirv_layout.c
       src/shader_cache.c
     )
     target_include_directories(lub_shader_d3d12_smoke PRIVATE
