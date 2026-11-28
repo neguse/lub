@@ -33,6 +33,8 @@ public sealed class Started
 
     public bool Running => !_process.HasExited;
 
+    public int Id => _process.Id;
+
     /// <summary>stdout and stderr so far, in the order they came.</summary>
     public string Text { get { lock (_text) return _text.ToString(); } }
 

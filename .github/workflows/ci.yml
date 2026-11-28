@@ -83,7 +83,7 @@ jobs:
           - part: bindings
             select: --label bindings
           - part: runtime
-            select: --label smoke --label cs --jobs 16
+            select: --label smoke --label cs --label leak --jobs 16
           - part: tools
             select: --label tools
           - part: lider
