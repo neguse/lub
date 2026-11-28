@@ -122,4 +122,4 @@ wait_for_url "$dev_url" 45 || {
   exit 1
 }
 
-run env LUB_URL="$dev_url" npm --prefix web run verify
+run dotnet run -p:Web=true --project tests/lub-test -- --label web --web-url "$dev_url"

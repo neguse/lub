@@ -1,5 +1,5 @@
 {
-  "_": "The runtime tests in tests/cs. Each test is the entry of tests/cs/<Entry>.csproj. Read by tests/lub-test (C#) and web/scripts/verify-player.mjs.",
+  "_": "The runtime tests in tests/cs. Each test is the entry of tests/cs/<Entry>.csproj. Read by tests/lub-test.",
   "args": [
     "--readback-fixed-latency"
   ],

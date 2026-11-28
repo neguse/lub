@@ -51,7 +51,6 @@ C 側は次フレームの `stat()` で mtime 違いを検知して reload す�
 npm run dev               # Vite dev server (http://localhost:5173/)
 npm run build             # 本番ビルド -> dist/
 npm run verify-lider      # 入口の page の検査 (別ターミナルで dev を起動しておく)
-npm run verify            # player の page で tests/cs の runtime テストを動かす
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
 npm run gen-tcs -- --publish  # 整形の .NET wasm を再生成 (tcs 変更時)
 npm run format            # prettier (format:check は CI 用)
@@ -64,9 +63,9 @@ npm run deploy            # build + wrangler deploy
 ブラウザの解決順は `scripts/lib/browser.mjs` (`CHROMIUM_PATH` → playwright の版固定 chromium → system chromium)。
 
 - `npm run verify-lider` (`scripts/verify-lider.mjs`): 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示 (F10)、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404。
-- `npm run verify` (`scripts/verify-player.mjs`): `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる (A9)。
+- テストのランナーの `--label web` (`tests/lub-test/Tests/Web.cs`): `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。
+  `dotnet run -p:Web=true --project tests/lub-test -- --label web --web-url http://localhost:5173/` で走らせる (`-p:Web=true` はランナーに Playwright を足す)。
   走らせない test とその理由は `tests/cs/tests.json` の `webSkip`。
-  事前に `dotnet run --project tests/lub-test -- cs-tests` で `tests/cs/.lub/all.tcsb` を作っておく。
 
 ## Browser requirements
 

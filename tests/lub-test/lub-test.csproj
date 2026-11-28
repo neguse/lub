@@ -12,4 +12,15 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <!-- The tests on the web player page (Tests/Web.cs) drive a browser with Playwright. The package carries its own node (about 160 MB), so it is added
+       only when asked for: dotnet run -p:Web=true ... The two builds have their own output directories -->
+  <PropertyGroup Condition="'$(Web)' == 'true'">
+    <DefineConstants>$(DefineConstants);WEB</DefineConstants>
+    <OutputPath>bin/web/</OutputPath>
+    <IntermediateOutputPath>obj/web/</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Web)' == 'true'">
+    <PackageReference Include="Microsoft.Playwright" Version="[1.65.1]" />
+  </ItemGroup>
+
 </Project>

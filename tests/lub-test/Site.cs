@@ -15,6 +15,8 @@ public sealed class Site
     public string Os => Windows ? "windows" : Mac ? "macos" : "linux";
     public int Jobs { get; }
     public bool UpdateGoldens { get; init; }
+    /// <summary>The address of the served web site, for the tests on the player page (--web-url, or the environment variable LUB_URL).</summary>
+    public string? WebUrl { get; init; }
     /// <summary>How many frames the leak tests run (--leak-frames).</summary>
     public int LeakFrames { get; init; } = 3000;
     /// <summary>How many inputs the fuzz tests generate, and the first seed (--fuzz-count, --fuzz-seed). null for the default of each test.</summary>

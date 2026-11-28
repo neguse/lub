@@ -718,7 +718,7 @@ jobs:
 
 
   # Serve dist with vite preview and verify the actual pre-deploy build headlessly.
-  # player = the player page (tests/cs, split into 2 jobs with A9_SHARD), lider = the site entry.
+  # player = the player page (tests/cs; label web of the test runner, split into shares), lider = the site entry.
   # verify uses threshold checks, so the runner's system chromium is enough.
   web-verify:
     name: web-verify (${{ matrix.page }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
@@ -750,12 +750,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Build tests/cs bytecode
-        if: matrix.page == 'player'
-        shell: bash
-        run: |
-          dotnet run --project tests/lub-test -- cs-tests
-
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -772,19 +766,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-fetch-artifact.sh web-dist web/dist '^web-build$'
 
-      # Run all tests/cs tests on the web player page (A9 of verify-player).
+      # Run all tests/cs tests on the web player page (tests/lub-test/Tests/Web.cs; the runner is built with Playwright by -p:Web=true)
       - name: Verify player page (${{ matrix.shard }})
         if: matrix.page == 'player'
-        working-directory: web
-        env:
-          A9_SHARD: ${{ matrix.shard }}
         run: |
-          npm run preview -- --port 4173 &
+          (cd web && npm run preview -- --port 4173) &
           for i in $(seq 1 30); do
             curl -sf http://localhost:4173/ >/dev/null && break
             sleep 1
           done
-          LUB_URL=http://localhost:4173/ npm run verify
+          dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web --web-url http://localhost:4173/ --shard ${{ matrix.shard }}
 
       # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (verify-lider).
       - name: Verify entry page
