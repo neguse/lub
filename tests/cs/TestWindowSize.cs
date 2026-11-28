@@ -1,6 +1,6 @@
 // Width / Height of App.Config become the rendering size (Gfx.Size).
 // Specifies a portrait size and checks the aspect ratio (on high-DPI backends the pixel count is an integer multiple of the specified size).
-// On web it prints a `canvas WxH` line, and the exported page check (export-page-check.mjs) checks that the canvas pixel count matches it.
+// On web it prints a `canvas WxH` line, and the exported page check (the web-export.page tests of tests/lub-test) checks that the canvas pixel count matches it.
 using System;
 using Lub;
 

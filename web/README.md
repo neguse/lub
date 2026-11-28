@@ -66,6 +66,7 @@ npm run deploy            # build + wrangler deploy
 - テストのランナーの `--label web` (`tests/lub-test/Tests/Web.cs`): `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。
   `dotnet run -p:Web=true --project tests/lub-test -- --label web --web-url http://localhost:5173/` で走らせる (`-p:Web=true` はランナーに Playwright を足す)。
   走らせない test とその理由は `tests/cs/tests.json` の `webSkip`。
+- テストのランナーの `--label web-export` (`tests/lub-test/Tests/WebExport.cs`): `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る。
 
 ## Browser requirements
 

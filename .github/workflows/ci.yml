@@ -810,6 +810,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The test runner, and the tcs that converts tests/cs
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -847,12 +852,13 @@ jobs:
           bash scripts/ci-fetch-artifact.sh web-dist web/dist '^web-build$'
           bash scripts/ci-fetch-artifact.sh web-tcs-player build/wasm-tcs '^web-build$'
 
-      - name: Web export gate
+      # lub comes from the linux job as an artifact, so the runner does not ask cmake for it (--no-build)
+      - name: lub export web (label web-export of the test runner)
         run: |
           chmod +x build-release-linux/lub
           mkdir -p build/wasm/vm
           cp web/dist/wasm/vm/lub.js web/dist/wasm/vm/lub.wasm build/wasm/vm/
-          bash scripts/web-export-gate.sh build-release-linux/lub
+          dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --no-build --label web-export
 
       # When the page unloads the tcs2c player (Module._lub_tcs_shutdown), OnQuit runs exactly once and the player stops.
       - name: tcs2c web player shutdown

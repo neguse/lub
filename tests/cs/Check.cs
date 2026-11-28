@@ -35,7 +35,7 @@ public static class Check
         Frame();
         if (failed)
             return;
-        // The web export page check (web/scripts/export-page-check.mjs), which cannot receive the exit code, uses this line to decide pass or fail
+        // The web export page check (the web-export.page tests of tests/lub-test), which cannot receive the exit code, uses this line to decide pass or fail
         Console.WriteLine("PASS");
         App.Quit(0);
     }

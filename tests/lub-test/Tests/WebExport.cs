@@ -1,0 +1,154 @@
+#if WEB
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+
+namespace LubTest.Tests;
+
+/// <summary>`lub export web`: tests of tests/cs are exported, and what is written is checked.
+/// The export needs the web tcs VM player (lub.js and lub.wasm) in wasm/vm next to the lub executable or in build/wasm/vm.
+/// Built only with -p:Web=true (the pages are opened with the browser of the web tests).</summary>
+public static class WebExport
+{
+    private static readonly string[] Exported = ["TestVertexPull", "TestDepthSample", "TestUiRender", "TestDupBinding", "TestWindowSize"];
+
+    public static IEnumerable<Test> All(Site site)
+    {
+        if (!site.Linux) yield break;
+        // The files the game reads are in the snapshot as they are
+        yield return new Test("web-export.files", ["web-export"], async run =>
+        {
+            var dir = await Export(run);
+            foreach (var stage in new[] { "", "_read" })
+            {
+                foreach (var kind in new[] { "vs", "fs" })
+                {
+                    var file = Path.Combine("tests", "cs", "data", $"test_depth_sample{stage}.{kind}.slang");
+                    run.Check(File.ReadAllBytes(site.Path_(file)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(dir, "TestDepthSample", file))), file + " differs in the snapshot");
+                }
+            }
+        });
+        // The generated cache holds only WGSL: one shader of TestVertexPull, two of TestDepthSample, one of TestUiRender (the runtime UI)
+        yield return new Test("web-export.shader-cache", ["web-export"], async run =>
+        {
+            var dir = await Export(run);
+            static bool Wgsl(string file) => Encoding.Latin1.GetString(File.ReadAllBytes(file)).Contains("@fragment", StringComparison.Ordinal);
+            string[] Cache(string name) => Directory.GetFiles(Path.Combine(dir, name, "cache", "shader"), "*.lubshader");
+            int wgsl = new[] { "TestVertexPull", "TestDepthSample", "TestUiRender" }.Sum(n => Cache(n).Count(Wgsl));
+            run.Check(wgsl >= 4, $"expected the WGSL of 4 shaders in the shader cache, got {wgsl}");
+            var other = Exported.Where(n => Directory.Exists(Path.Combine(dir, n, "cache", "shader"))).SelectMany(Cache).Where(f => !Wgsl(f)).ToList();
+            run.Check(other.Count == 0, "shader cache entries that are not WGSL: " + string.Join(" ", other));
+        });
+        // The one written page, opened alone with no other file, runs the test to PASS. Its player has no slang, so the shaders come only from the cache in the page.
+        // Only the tests that end with PASS are opened (the other two are judged by goldens)
+        foreach (var name in new[] { "TestUiRender", "TestDupBinding", "TestWindowSize" })
+            yield return new Test("web-export.page." + name, ["web-export"], async run => await OpenPage(run, Path.Combine(await Export(run), name, "index.html")));
+    }
+
+    private static string? _dir;
+
+    /// <summary>Exports the tests once (without a display: the export uses neither the GPU nor a window) and returns the directory of the snapshots.</summary>
+    private static async Task<string> Export(Run run)
+    {
+        var site = run.Site;
+        await site.Need("web-export", async () =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            var dir = Path.Combine(site.Logs, "web-export");
+            foreach (var name in Exported)
+                await run.Must(site.Lub, ["export", "web", Prepare.AllTcsb(site), "--entry", name, "-o", Path.Combine(dir, name)],
+                    new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null });
+            _dir = dir;
+        });
+        return _dir!;
+    }
+
+    private static async Task OpenPage(Run run, string file)
+    {
+        var html = File.ReadAllBytes(file);
+        // Serves the page alone: every other path is 404
+        using var server = new HttpListener();
+        int port = 0;
+        for (int tries = 0; tries < 20 && port == 0; tries++)
+        {
+            int candidate = Random.Shared.Next(20000, 60000);
+            try
+            {
+                server.Prefixes.Clear();
+                server.Prefixes.Add($"http://127.0.0.1:{candidate}/");
+                server.Start();
+                port = candidate;
+            }
+            catch (HttpListenerException) { }
+        }
+        run.Check(port != 0, "no free port for the page");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var request = await server.GetContextAsync();
+                    if (request.Request.Url!.AbsolutePath == "/")
+                    {
+                        request.Response.ContentType = "text/html";
+                        request.Response.ContentLength64 = html.Length;
+                        await request.Response.OutputStream.WriteAsync(html);
+                    }
+                    else request.Response.StatusCode = 404;
+                    request.Response.Close();
+                }
+            }
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { }
+        });
+        var context = await Web.Context(run);
+        var page = await context.NewPageAsync();
+        try
+        {
+            // The game ends after PASS and SDL sets the canvas to 0x0, so the pixel size at the time a `canvas WxH` line appears is recorded inside the page
+            await page.AddInitScriptAsync("""
+                (() => {
+                  const log = console.log;
+                  console.log = (...args) => {
+                    if (/^canvas \d+x\d+$/.test(String(args[0]))) {
+                      const c = document.getElementById("canvas");
+                      window.__canvasAtLine = `${c.width}x${c.height}`;
+                    }
+                    log.apply(console, args);
+                  };
+                })();
+                """);
+            var lines = new List<string>();
+            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.Console += (_, m) =>
+            {
+                lock (lines) lines.Add(m.Text);
+                run.Log(m.Text);
+                if (m.Text == "PASS") result.TrySetResult("PASS");
+                else if (m.Text.StartsWith("FAIL", StringComparison.Ordinal)) result.TrySetResult(m.Text);
+            };
+            page.PageError += (_, e) => result.TrySetResult("page error: " + e);
+            await page.GotoAsync($"http://127.0.0.1:{port}/");
+            var got = await Task.WhenAny(result.Task, Task.Delay(TimeSpan.FromSeconds(60))) == result.Task ? result.Task.Result : "timeout";
+            var status = await page.Locator("#status").TextContentAsync();
+            // If the test printed the size it draws at, the canvas has that many pixels
+            Match? want;
+            lock (lines) want = lines.Select(l => Regex.Match(l, @"^canvas (\d+)x(\d+)$")).LastOrDefault(m => m.Success);
+            if (got == "PASS" && want != null)
+            {
+                var size = await page.EvaluateAsync<string?>("() => window.__canvasAtLine");
+                var drawn = $"{want.Groups[1].Value}x{want.Groups[2].Value}";
+                if (size != drawn) got = $"canvas is {size}, the game draws at {drawn}";
+            }
+            run.Check(got == "PASS", got + (string.IsNullOrEmpty(status) ? "" : $" (status: {status})"));
+        }
+        finally
+        {
+            await page.CloseAsync();
+            server.Stop();
+        }
+    }
+}
+#endif

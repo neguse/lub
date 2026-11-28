@@ -41,6 +41,22 @@ public static class CsRuntime
         }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Entries = new();
+
+    private sealed class Released(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
+    /// <summary>The runs of one entry do not overlap: some tests write files at fixed paths under the repo (tests/cs/.lub/...), and the same test on another backend
+    /// or on .NET execution would write the same ones at the same time.</summary>
+    private static async Task<IDisposable> OneAtATime(string entry)
+    {
+        var gate = Entries.GetOrAdd(entry, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        return new Released(gate);
+    }
+
     /// <summary>Runs one entry on the tcs VM player and returns the output. Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
     public static async Task<Output> OnVm(Run run, string entry, string backend, IEnumerable<string> args, IDictionary<string, string?>? env = null,
         string? cwd = null, string? module = null)
@@ -50,7 +66,9 @@ public static class CsRuntime
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
         if (backend == "d3d12") all.TryAdd("LUB_D3D12_DEBUG", "1");
-        var output = await run.Headless(run.Site.Lub, [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args], backend, all, cwd);
+        Output output;
+        using (await OneAtATime(entry))
+            output = await run.Headless(run.Site.Lub, [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args], backend, all, cwd);
         run.Check(output.Ok, $"{entry} ({backend}) exited with {output.ExitCode}");
         if (backend == "d3d12")
         {
@@ -69,7 +87,9 @@ public static class CsRuntime
         await Prepare.DotnetCsTests(run);
         var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
         foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
-        var output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all);
+        Output output;
+        using (await OneAtATime(entry))
+            output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all);
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }
