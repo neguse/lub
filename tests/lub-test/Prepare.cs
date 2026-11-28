@@ -4,7 +4,7 @@ namespace LubTest;
 public static class Prepare
 {
     /// <summary>Builds a target of the lub build (the build directory is already configured: scripts/build-release.sh, or cmake -S . -B).</summary>
-    public static Task Target(Run run, string target) => run.Site.Need("target:" + target, () => run.Site.WithCmake(async () =>
+    public static Task Target(Run run, string target) => run.Site.NoBuild ? Task.CompletedTask : run.Site.Need("target:" + target, () => run.Site.WithCmake(async () =>
     {
         await run.Must("cmake", ["--build", run.Site.Build, "--target", target], timeout: TimeSpan.FromHours(1));
         return 0;

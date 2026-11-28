@@ -15,6 +15,8 @@ public sealed class Site
     public string Os => Windows ? "windows" : Mac ? "macos" : "linux";
     public int Jobs { get; }
     public bool UpdateGoldens { get; init; }
+    /// <summary>The targets of the lub build are taken as they are, without asking cmake to bring them up to date (--no-build): for a build made elsewhere.</summary>
+    public bool NoBuild { get; init; }
     /// <summary>The address of the served web site, for the tests on the player page (--web-url, or the environment variable LUB_URL).</summary>
     public string? WebUrl { get; init; }
     /// <summary>How many frames the leak tests run (--leak-frames).</summary>

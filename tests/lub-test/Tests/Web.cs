@@ -95,7 +95,7 @@ public static class Web
     private static Dictionary<string, string>? _files;
 
     /// <summary>One browser and one context for all the tests: the pages share the HTTP cache (slang and the player wasm).</summary>
-    private static async Task<IBrowserContext> Context(Run run)
+    public static async Task<IBrowserContext> Context(Run run)
     {
         await Starting.WaitAsync();
         try
@@ -121,7 +121,6 @@ public static class Web
                     "--no-sandbox",
                 ],
             });
-            _files = Files(run.Site);
             return _context = await browser.NewContextAsync();
         }
         finally
@@ -156,6 +155,7 @@ public static class Web
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
         await Prepare.CsTests(run);
         var context = await Context(run);
+        lock (Starting) _files ??= Files(run.Site);
         var failures = new List<string>();
         foreach (var launch in launches)
         {
