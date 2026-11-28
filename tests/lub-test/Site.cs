@@ -15,6 +15,8 @@ public sealed class Site
     public string Os => Windows ? "windows" : Mac ? "macos" : "linux";
     public int Jobs { get; }
     public bool UpdateGoldens { get; init; }
+    /// <summary>How many frames the leak tests run (--leak-frames).</summary>
+    public int LeakFrames { get; init; } = 3000;
     /// <summary>How many inputs the fuzz tests generate, and the first seed (--fuzz-count, --fuzz-seed). null for the default of each test.</summary>
     public int? FuzzCount { get; init; }
     public int? FuzzSeed { get; init; }
@@ -23,8 +25,6 @@ public sealed class Site
     private readonly ConcurrentDictionary<string, Lazy<Task>> _prepared = new();
     private readonly SemaphoreSlim _cmake = new(1, 1);
     private int _display = 300;
-    private string? _lavapipe;
-    private bool _lavapipeLooked;
 
     public Site(string root, string? build, int jobs, string? logs)
     {
@@ -68,19 +68,9 @@ public sealed class Site
     public int TakeDisplay() => Interlocked.Increment(ref _display);
 
     /// <summary>The Mesa lavapipe ICD file (the CPU Vulkan the Linux captures are defined by). null if not installed.</summary>
-    public string? Lavapipe
-    {
-        get
-        {
-            if (!_lavapipeLooked)
-            {
-                _lavapipeLooked = true;
-                const string dir = "/usr/share/vulkan/icd.d";
-                _lavapipe = Directory.Exists(dir) ? Directory.GetFiles(dir, "lvp_icd*.json").Order().FirstOrDefault() : null;
-            }
-            return _lavapipe;
-        }
-    }
+    public string? Lavapipe { get; } = Directory.Exists("/usr/share/vulkan/icd.d")
+        ? Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json").Order().FirstOrDefault()
+        : null;
 
     /// <summary>How to start a program that opens a window where there may be no display: fills env, and returns the program and the arguments to start.
     /// Windows renders with WARP and macOS with the real GPU. On Linux, Mesa lavapipe (CPU Vulkan) is forced instead of any GPU driver, so that captures are the same on every machine;
