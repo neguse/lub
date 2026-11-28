@@ -148,13 +148,23 @@ if (selected.Count == 0)
 
 var clock = Stopwatch.StartNew();
 var slots = new SemaphoreSlim(jobs, jobs);
+var taking = new SemaphoreSlim(1, 1);
 var failed = new List<string>();
 var output = new object();
 async Task One(Test test)
 {
     // A test that uses every core by itself waits for all the slots
+    // Only one test at a time collects slots, so that two such tests cannot each hold a part of them and wait for the rest forever
     int take = test.Alone ? jobs : 1;
-    for (int i = 0; i < take; i++) await slots.WaitAsync();
+    await taking.WaitAsync();
+    try
+    {
+        for (int i = 0; i < take; i++) await slots.WaitAsync();
+    }
+    finally
+    {
+        taking.Release();
+    }
     var started = clock.Elapsed;
     using var cancel = new CancellationTokenSource(test.Timeout);
     var run = new Run(site, test, cancel.Token);

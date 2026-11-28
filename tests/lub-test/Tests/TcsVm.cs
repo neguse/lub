@@ -19,35 +19,6 @@ public static class TcsVm
             var name = Path.GetFileNameWithoutExtension(source);
             yield return Program(name, [source], name, run => Task.FromResult(File.ReadAllText(Path.Combine(dir, "expected", name + ".txt"))));
         }
-        // The tcs samples: the same entry expressions and expected strings as SampleParityTests in tests/tcs-backends
-        foreach (var (sample, expression, expected) in new[]
-                 {
-                     ("hello", "Hello.Greet(\"TinyC#\") + \",\" + Hello.Add(2, 3).ToString()", "Hello, TinyC#!,5"),
-                     ("game", "Battle.Run()", "Dragon: HP=145 [attacking] | alive=2"),
-                     ("inventory", "Game.Test()", "Items=4 Total=330 Best=Sword Shield=1"),
-                     ("entity", "EntitySample.Run()", "Slime:enemy@6,2 HP=13"),
-                     ("statemachine", "StateMachineSample.Run()", "open,open,locked,closed"),
-                     ("collision", "CollisionSample.Run()", "hit,miss,hit"),
-                 })
-        {
-            yield return new Test("tcs.vm.sample." + sample, ["tcs", "tcs-scripts"], async run =>
-            {
-                var entry = Path.Combine(run.Temp, "entry.cs");
-                File.WriteAllText(entry, $"public static class TcsEntry {{ public static void Main() {{ System.Console.WriteLine({expression}); }} }}\n");
-                await RunProgram(run, "sample_" + sample, [site.Path_("tests", "tcs", "samples", sample + ".cs"), entry], "TcsEntry", expected + "\n", null);
-            });
-        }
-        // The digest kernels: the same fixed digests as the C checks (TcsC). particles_struct does the same operations as particles, so its digest is the same
-        foreach (var (kernel, entry, digest) in new[]
-                 {
-                     ("sprite_update", "SpriteUpdate", "e8814b32"), ("spawn_churn", "SpawnChurn", "9274159d"), ("particles", "Particles", "8bf97e09"),
-                     ("particles_struct", "ParticlesStruct", "8bf97e09"),
-                 })
-        {
-            yield return new Test("tcs.vm.digest." + kernel, ["tcs", "tcs-scripts"], run =>
-                RunProgram(run, kernel, [site.Path_("tests", "tcs", "DigestKernels", kernel + ".cs")], entry, null, digest));
-        }
-
         // host_test.c registers the surface of stub.cs as host functions and calls the entries of Game.
         // With the Reject.cs module, loading is rejected when the registration does not match the structs of the module
         yield return new Test("tcs.vm.host", ["tcs", "tcs-scripts"], async run =>
@@ -108,7 +79,7 @@ public static class TcsVm
         yield return new Test("tcs.vm.fuzz-loader", ["tcs", "tcs-scripts", "fuzz"], FuzzLoader) { Timeout = TimeSpan.FromHours(6) };
 
         Test Program(string name, string[] sources, string entry, Func<Run, Task<string>> expected) =>
-            new("tcs.vm." + name, ["tcs", "tcs-scripts"], async run => await RunProgram(run, name, sources, entry, await expected(run), null));
+            new("tcs.vm." + name, ["tcs", "tcs-scripts"], async run => await RunProgram(run, name, sources, entry, await expected(run)));
 
         // A C host in tests/tcs-vm/<name>/<name>_test.c, the module made by the tcs arguments (files are in that directory), and expected.txt
         Test Hosted(string name, string[] tcs, string[] cflags) => new("tcs.vm." + name, ["tcs", "tcs-scripts"], async run =>
@@ -136,11 +107,11 @@ public static class TcsVm
         return exe;
     }
 
-    /// <summary>Runs a program on the VM. Its stdout is the expected text, or its FNV-1a digest (of one float per line) is the expected digest.
+    /// <summary>Runs a program on the VM. Its stdout is the expected text.
     /// Under GC stress (a collection at every allocation site) stdout and success are the same: a missing root shows up as a difference.
     /// A program named Fault* must fail, with a trace that names the C# file and line; the others must succeed.
     /// Where C can run the input (tcs c, then the C compiler), its stdout and success are the same as the VM's.</summary>
-    private static async Task RunProgram(Run run, string name, string[] sources, string entry, string? expected, string? digest)
+    private static async Task RunProgram(Run run, string name, string[] sources, string entry, string expected)
     {
         var site = run.Site;
         await Prepare.TcsVm(run);
@@ -149,8 +120,7 @@ public static class TcsVm
         var vm = await run.Exec(Tcsvm(site), [module]);
         var stress = await run.Exec(Tcsvm(site), ["--gc-stress", module]);
         run.Check(vm.Stdout == stress.Stdout && vm.Ok == stress.Ok, "differs under --gc-stress");
-        if (digest != null) run.Check(Fnv(vm.Stdout) == digest, $"digest {digest} expected, got {Fnv(vm.Stdout)}");
-        else run.Check(vm.Stdout == expected, "stdout differs from the expected");
+        run.Check(vm.Stdout == expected, "stdout differs from the expected");
         bool fault = name.StartsWith("Fault", StringComparison.Ordinal);
         run.Check(vm.Ok != fault, "the VM exited with " + vm.ExitCode);
         if (!NoC.Contains(name))
@@ -163,20 +133,6 @@ public static class TcsVm
             run.Check(native.Stdout == vm.Stdout && native.Ok == vm.Ok, $"C differs (exit vm={vm.ExitCode} c={native.ExitCode})");
         }
         if (fault) run.Check(Regex.IsMatch(vm.Text, $@"at {Regex.Escape(entry)}\.[A-Za-z<>0-9]* \({Regex.Escape(name)}\.cs:[0-9]*\)"), "no fault trace");
-    }
-
-    // FNV-1a over the bits of the floats, one per line
-    private static string Fnv(string stdout)
-    {
-        uint h = 2166136261;
-        foreach (var line in stdout.Split('\n'))
-        {
-            var text = line.Trim();
-            if (text == "") continue;
-            uint bits = BitConverter.SingleToUInt32Bits(float.Parse(text, System.Globalization.CultureInfo.InvariantCulture));
-            for (int i = 0; i < 4; i++) h = unchecked((h ^ ((bits >> (8 * i)) & 0xFF)) * 16777619);
-        }
-        return h.ToString("x8");
     }
 
     /// <summary>The robustness of loading (docs/tcs/vm-design.md §16): when a .tcsb is mutated, the loader and the verifier only return an error, or safely run

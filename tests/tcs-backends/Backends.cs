@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
-using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using TinyCs;
@@ -22,26 +20,13 @@ internal static partial class Backends
 {
     private static readonly TimeSpan CompileTimeout = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(60);
-    public static readonly string ProjectRoot = FindProjectRoot();
+    public static readonly string ProjectRoot = TestRepo.Root;
     public static readonly string? CCompiler = FindCCompiler();
 
     public static readonly string[] StrictFlags =
         ["-O2", "-ffp-contract=off", "-fwrapv", "-fexcess-precision=standard",
             // On initialization, checks that the offsets in the type descriptors (docs/tcs/object-model.md) match the offsetof of the generated structs
             "-DTCS_VERIFY_TYPES"];
-
-    private static string FindProjectRoot()
-    {
-        string? dir = AppContext.BaseDirectory;
-        while (!string.IsNullOrEmpty(dir))
-        {
-            if (File.Exists(Path.Combine(dir, "tcs.slnx"))) return dir;
-            var parent = Path.GetDirectoryName(dir);
-            if (parent == dir) break;
-            dir = parent;
-        }
-        return Environment.CurrentDirectory;
-    }
 
     private static string? FindCCompiler()
     {
@@ -198,25 +183,11 @@ internal static partial class Backends
     /// (Setup → Frame×frames → Report).</summary>
     public static string RunDotnet(string[] sources, string entryClass, int? frames = null)
     {
-        var compilation = CSharpCompilation.Create("TcsDotnetRun",
-            [.. sources.Select(s => CSharpSyntaxTree.ParseText(s)), .. DotnetLibrary.Value],
-            DotnetReferences.Value,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        using var image = new MemoryStream();
-        var emitted = compilation.Emit(image);
-        if (!emitted.Success)
-            throw new InvalidOperationException("C# compile failed:\n" +
-                string.Join("\n", emitted.Diagnostics));
-        image.Position = 0;
-        var context = new AssemblyLoadContext(null, isCollectible: true);
-        var type = context.LoadFromStream(image).GetType(entryClass)!;
-        lock (DotnetConsole)
-        {
-            var saved = Console.Out;
-            var writer = new StringWriter { NewLine = "\n" };
-            Console.SetOut(writer);
-            try
+        var result = DotnetOracle.Run([.. sources.Select(s => CSharpSyntaxTree.ParseText(s)), .. DotnetOracle.Library.Value], DotnetReferences.Value,
+            OutputKind.DynamicallyLinkedLibrary,
+            assembly =>
             {
+                var type = assembly.GetType(entryClass)!;
                 if (frames is { } n)
                 {
                     type.GetMethod("Setup")!.Invoke(null, null);
@@ -227,35 +198,21 @@ internal static partial class Backends
                 {
                     type.GetMethod("Main")!.Invoke(null, null);
                 }
-            }
-            catch (TargetInvocationException thrown)
-            {
-                throw Exited($".NET threw: {thrown.InnerException}", writer.ToString());
-            }
-            finally
-            {
-                Console.SetOut(saved);
-                context.Unload();
-            }
-            return writer.ToString().TrimEnd('\n');
+            }, RunTimeout, "TcsDotnetRun");
+        switch (result.Failure)
+        {
+            case DotnetOracle.Failure.Compile: throw new InvalidOperationException("C# compile failed:\n" + string.Join("\n", result.Errors));
+            case DotnetOracle.Failure.Timeout: throw new InvalidOperationException($".NET timed out after {RunTimeout}");
+            case DotnetOracle.Failure.Threw: throw Exited($".NET threw: {result.Thrown}", result.Output);
         }
+        return result.Output.TrimEnd('\n');
     }
 
     public static string RunDotnet(string source, string entryClass) => RunDotnet([source], entryClass);
 
-    // What tcs-system.props adds to a .NET project
-    private static readonly Lazy<SyntaxTree[]> DotnetLibrary = new(() =>
-    [
-        CSharpSyntaxTree.ParseText("global using Math = TinySystem.Math;\nglobal using MathF = TinySystem.Math;\n"),
-        CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(ProjectRoot, "src", "tcs-system", "Collections.cs"))),
-        CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(ProjectRoot, "src", "tcs-system", "Linq.cs"))),
-    ]);
-
     private static readonly Lazy<MetadataReference[]> DotnetReferences = new(() =>
         [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))]);
-
-    private static readonly object DotnetConsole = new();
 
     private static string FaultedStdoutDotnet(string source, string entryClass) =>
         FaultedStdout(() => RunDotnet(source, entryClass));

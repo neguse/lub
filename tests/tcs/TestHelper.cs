@@ -2,39 +2,14 @@ namespace TinyCs.Tests;
 
 public static class TestHelper
 {
-    private static readonly string ProjectRoot = FindProjectRoot();
-    internal static string ProjectRootPath => ProjectRoot;
-
-    private static string FindProjectRoot()
-    {
-        // Try multiple starting points
-        string?[] starts = [
-            AppContext.BaseDirectory,
-            Path.GetDirectoryName(typeof(TestHelper).Assembly.Location),
-            Environment.CurrentDirectory
-        ];
-
-        foreach (var start in starts)
-        {
-            if (string.IsNullOrEmpty(start)) continue;
-            string? dir = start;
-            while (!string.IsNullOrEmpty(dir))
-            {
-                if (File.Exists(Path.Combine(dir, "tcs.slnx"))) return dir;
-                var parent = Path.GetDirectoryName(dir);
-                if (parent == dir) break;
-                dir = parent;
-            }
-        }
-        return Environment.CurrentDirectory;
-    }
+    internal static string ProjectRootPath => TestRepo.Root;
 
     /// <summary>
     /// Resolve a path relative to the project root.
     /// </summary>
     public static string FindProjectFile(string relativePath)
     {
-        var path = Path.Combine(ProjectRoot, relativePath);
+        var path = Path.Combine(TestRepo.Root, relativePath);
         if (!File.Exists(path))
             throw new FileNotFoundException($"Project file not found: {path}");
         return path.Replace("\\", "/");

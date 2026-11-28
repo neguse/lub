@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -15,8 +14,6 @@ namespace TinyCs.Tests;
 /// </summary>
 public static class VmCorpus
 {
-    private static readonly object Lock = new();
-    private static string? _exe;
     private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(30);
 
     private static bool DifferentialEnabled => Environment.GetEnvironmentVariable("TCS_DIFFERENTIAL") == "1";
@@ -83,7 +80,7 @@ public static class VmCorpus
             string? first = null;
             foreach (var stress in new[] { false, true })
             {
-                var (code, stdout, stderr) = Run(Exe(), stress ? ["--gc-stress", path] : [path]);
+                var (code, stdout, stderr) = Run(Tcsvm.Exe, stress ? ["--gc-stress", path] : [path]);
                 if (code != 0)
                     throw new InvalidOperationException($"tcsvm{(stress ? " (gc stress)" : "")} exited with {code}:\n{stderr}\nstdout:\n{stdout}");
                 var output = stdout.Replace("\r\n", "\n").TrimEnd('\n');
@@ -113,57 +110,24 @@ public static class VmCorpus
             throw new InvalidOperationException($"dotnet differential mismatch\nexpr:   {expr}\ndotnet: {net}\nvm:     {vm}");
     }
 
-    // What tcs-system.props adds to a .NET project (Linq.cs is in TcsLibrary.LibraryTrees)
-    private static readonly Lazy<SyntaxTree[]> DotnetLibrary = new(() =>
-    [
-        CSharpSyntaxTree.ParseText("global using Math = TinySystem.Math;\nglobal using MathF = TinySystem.Math;\n"),
-        CSharpSyntaxTree.ParseText(File.ReadAllText(TestHelper.FindProjectFile("src/tcs-system/Collections.cs"))),
-        .. TcsLibrary.LibraryTrees.Where(t => t.FilePath != TcsLibrary.ValueTupleLibraryPath),
-    ]);
-
-    /// <summary>stdout of running the entry on real .NET. A top-level statement program if entryClass is null.</summary>
+    /// <summary>stdout of running the entry on real .NET (DotnetOracle). A top-level statement program if entryClass is null.</summary>
     public static string RunDotnet(string[] programs, string? entryClass)
     {
-        var compilation = CSharpCompilation.Create("TcsVmCorpus",
-            [.. programs.Select(p => CSharpSyntaxTree.ParseText(p)), .. DotnetLibrary.Value],
-            TcsLibrary.References,
-            new CSharpCompilationOptions(entryClass == null ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
-                concurrentBuild: false));
-        using var image = new MemoryStream();
-        var emitted = compilation.Emit(image);
-        if (!emitted.Success)
-            throw new InvalidOperationException("C# compile failed:\n" +
-                string.Join("\n", emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
-        image.Position = 0;
-        var context = new AssemblyLoadContext("TcsVmCorpus", isCollectible: true);
-        try
-        {
-            var assembly = context.LoadFromStream(image);
-            var main = entryClass == null
-                ? assembly.EntryPoint!
-                : assembly.GetType(entryClass)!.GetMethod("Main", BindingFlags.Public | BindingFlags.Static)!;
-            using var writer = new StringWriter { NewLine = "\n" };
-            using (ConsoleCapture.BeginOut(writer))
+        var result = DotnetOracle.Run([.. programs.Select(p => CSharpSyntaxTree.ParseText(p)), .. DotnetOracle.Library.Value], TcsLibrary.References,
+            entryClass == null ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
+            assembly =>
             {
-                // ConsoleCapture's AsyncLocal flows to the Task.Run child (same as SpecDotnetExecutor)
-                var invocation = Task.Run(() => main.Invoke(null, main.GetParameters().Length == 0 ? null : [Array.Empty<string>()]));
-                try
-                {
-                    if (!invocation.Wait(RunTimeout))
-                        throw new InvalidOperationException($".NET timed out after {RunTimeout}");
-                }
-                catch (AggregateException e)
-                {
-                    var inner = e.InnerException is TargetInvocationException t ? t.InnerException ?? t : e.InnerException ?? e;
-                    throw new InvalidOperationException($".NET threw: {inner.GetType().Name}: {inner.Message}\nstdout:\n{writer}", inner);
-                }
-            }
-            return writer.ToString().Replace("\r\n", "\n").TrimEnd('\n');
-        }
-        finally
+                if (entryClass == null) DotnetOracle.CallEntryPoint(assembly);
+                else assembly.GetType(entryClass)!.GetMethod("Main", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
+            }, RunTimeout, "TcsVmCorpus");
+        switch (result.Failure)
         {
-            context.Unload();
+            case DotnetOracle.Failure.Compile: throw new InvalidOperationException("C# compile failed:\n" + string.Join("\n", result.Errors));
+            case DotnetOracle.Failure.Timeout: throw new InvalidOperationException($".NET timed out after {RunTimeout}");
+            case DotnetOracle.Failure.Threw:
+                throw new InvalidOperationException($".NET threw: {result.Thrown!.GetType().Name}: {result.Thrown.Message}\nstdout:\n{result.Output}", result.Thrown);
         }
+        return result.Output.Replace("\r\n", "\n").TrimEnd('\n');
     }
 
     private static (int, string, string) Run(string exe, string[] args)
@@ -177,34 +141,5 @@ public static class VmCorpus
         var stderr = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(RunTimeout)) p.Kill(true);
         return (p.ExitCode, stdout.Result, stderr.Result);
-    }
-
-    /// <summary>Builds tcsvm (src/tcs-vm/CMakeLists.txt) only once.</summary>
-    private static string Exe()
-    {
-        lock (Lock)
-        {
-            if (_exe is not null) return _exe;
-            var root = TestHelper.ProjectRootPath;
-            var dir = Directory.CreateTempSubdirectory("tcsvm-bin-").FullName;
-            string[][] steps =
-            [
-                ["-S", Path.Combine(root, "src", "tcs-vm"), "-B", dir, "-DCMAKE_BUILD_TYPE=Release"],
-                ["--build", dir, "--target", "tcsvm", "--parallel"],
-            ];
-            foreach (var args in steps)
-            {
-                using var p = Process.Start(new ProcessStartInfo("cmake", args)
-                {
-                    RedirectStandardError = true,
-                    RedirectStandardOutput = true,
-                })!;
-                var err = p.StandardError.ReadToEndAsync();
-                var output = p.StandardOutput.ReadToEnd();
-                p.WaitForExit();
-                if (p.ExitCode != 0) throw new InvalidOperationException("tcsvm build failed:\n" + output + err.Result);
-            }
-            return _exe = Path.Combine(dir, OperatingSystem.IsWindows() ? "tcsvm.exe" : "tcsvm");
-        }
     }
 }
