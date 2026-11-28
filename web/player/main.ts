@@ -1,5 +1,5 @@
 // Player page (player.html): runs the lub tcs VM player (wasm/vm/lub.js) with the given bytecode and files, without going through the editor.
-// The tests/cs check (A9 in scripts/verify-player.mjs) opens the page and starts it with postMessage.
+// The tests/cs check (tests/lub-test/Tests/Web.cs) opens the page and starts it with postMessage.
 //   1. Starts slang-wasm (lib/slang-bridge.ts) and sets window.slangCompile before the wasm main (shader_compile calls it synchronously from EM_JS).
 //   2. Sends wasm print / printErr and the JS console to the parent window with postMessage (to itself when opened at top level).
 //   3. Creates the WebGPU device and passes it to lub.js via Module.preinitializedWebGPUDevice.
