@@ -13,7 +13,16 @@ public static class PngDiff
     public const double MeanLimit = 3.0;
     public const double OutlierLimit = 1.0;
 
-    private sealed record Image(int Width, int Height, int Channels, byte[] Pixels);
+    /// <summary>A decoded image: Channels bytes per pixel, rows top to bottom.</summary>
+    public sealed record Image(int Width, int Height, int Channels, byte[] Pixels)
+    {
+        /// <summary>The red, green and blue of a pixel (gray is R = G = B).</summary>
+        public (int R, int G, int B) Rgb(int x, int y)
+        {
+            int i = (y * Width + x) * Channels;
+            return Channels < 3 ? (Pixels[i], Pixels[i], Pixels[i]) : (Pixels[i], Pixels[i + 1], Pixels[i + 2]);
+        }
+    }
 
     /// <summary>Whether the images match, and the measured figures as text.</summary>
     public static (bool Ok, string Metrics) Compare(string a, string b)
@@ -41,9 +50,10 @@ public static class PngDiff
     // Gray (with or without alpha) is treated as R = G = B
     private static int Sample(Image image, int pixel, int plane) => image.Pixels[pixel * image.Channels + (image.Channels < 3 ? 0 : plane)];
 
-    private static Image Load(string path)
+    public static Image Load(string path) => Decode(File.ReadAllBytes(path), path);
+
+    public static Image Decode(byte[] data, string name = "image")
     {
-        var data = File.ReadAllBytes(path);
         int pos = 8, width = 0, height = 0, channels = 0;
         using var idat = new MemoryStream();
         while (pos < data.Length)
@@ -57,7 +67,7 @@ public static class PngDiff
                 width = BinaryPrimitives.ReadInt32BigEndian(body);
                 height = BinaryPrimitives.ReadInt32BigEndian(body[4..]);
                 int depth = body[8], color = body[9], interlace = body[12];
-                if (depth != 8 || interlace != 0 || color is not (0 or 2 or 4 or 6)) throw new TestFailed($"{path}: unsupported PNG (depth {depth}, color {color})");
+                if (depth != 8 || interlace != 0 || color is not (0 or 2 or 4 or 6)) throw new TestFailed($"{name}: unsupported PNG (depth {depth}, color {color})");
                 channels = color switch { 0 => 1, 2 => 3, 4 => 2, _ => 4 };
             }
             else if (kind == "IDAT") idat.Write(body);

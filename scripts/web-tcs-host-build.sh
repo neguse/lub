@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Converts tests/c/tcs_shutdown.cs to C with `tcs c` and builds the web player of src/tcs_host.c (build/wasm-tcs/lub.js).
-# web/scripts/tcs-shutdown-check.mjs opens it and checks it.
+# The test web-tcs.shutdown of tests/lub-test opens it and checks it.
 # Requires emcc (the emsdk environment) and dotnet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
