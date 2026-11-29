@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace TinyCs.Tests.SpecConformance;
+namespace TinyCs.Tcs2c.Tests;
 
 /// <summary>StateCs is the statements that build the v1 state, and AssertsCs is the invariants after reload (VmReloadTests in tests/tcs-backends applies them to the tcs VM reload).
 /// They are C# statements that use P1, P2 (instances) and B1, B2 (kept copies for identity) of static class Driver,

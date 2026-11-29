@@ -1,9 +1,8 @@
-using TinyCs.Tests.SpecConformance;
 
 namespace TinyCs.Tcs2c.Tests;
 
 /// <summary>
-/// Runs the programs of the tests/tcs C4 fuzz generator (FuzzGenerator) on C (normal and GC stress) / VM (normal and GC stress) /
+/// The fuzz sweep over every path: runs the programs of FuzzGenerator on C (normal and GC stress) / VM (normal and GC stress) /
 /// real .NET and compares stdout (AssertParity). The seed can be changed with TCS_FUZZ_SEED / TCS_FUZZ_COUNT.
 /// </summary>
 public class FuzzDifferentialTests

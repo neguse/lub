@@ -1,4 +1,4 @@
-namespace TinyCs.Tests.SpecConformance;
+namespace TinyCs.Tcs2c.Tests;
 
 /// <summary>
 /// Type generation part of FuzzGenerator: class (field / auto property / instance method)

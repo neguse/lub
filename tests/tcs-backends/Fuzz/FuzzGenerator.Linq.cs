@@ -1,4 +1,4 @@
-namespace TinyCs.Tests.SpecConformance;
+namespace TinyCs.Tcs2c.Tests;
 
 /// <summary>
 /// The LINQ part of FuzzGenerator (TinySystem.Linq) + Split/Join/IsNullOrEmpty.

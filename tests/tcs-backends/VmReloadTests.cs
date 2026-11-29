@@ -1,4 +1,3 @@
-using TinyCs.Tests.SpecConformance;
 
 namespace TinyCs.Tcs2c.Tests;
 

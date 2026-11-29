@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace TinyCs.Tests.SpecConformance;
+namespace TinyCs.Tcs2c.Tests;
 
 /// <summary>
 /// Seed-deterministic generator of in-subset C# programs (C4). Syntax subject to diagnostics is
