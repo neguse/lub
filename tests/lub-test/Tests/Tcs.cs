@@ -20,9 +20,9 @@ public static class Tcs
         yield return Dotnet("tcs.backends.2", "tests/tcs-backends", In("TinyCs.Tcs2c.Tests", Backends2));
         yield return Dotnet("tcs.backends.3", "tests/tcs-backends", Out("TinyCs.Tcs2c.Tests", [.. Backends1, .. Backends2]));
 
-        // The long fuzz sweeps, started by a person (--label fuzz, with --fuzz-count and --fuzz-seed): generated programs on the tcs VM against real .NET,
+        // The long fuzz sweeps, started by a person (--label fuzz, with --fuzz-count and --fuzz-seed): generated programs on C, the tcs VM and real .NET,
         // and generated pairs of versions for hot reload. The shares above run the same sweeps with a small count
-        yield return Sweep("tcs.fuzz.programs", "tests/tcs", "FuzzSweep");
+        yield return Sweep("tcs.fuzz.programs", "tests/tcs-backends", "GeneratedPrograms_AgreeAcrossBackends");
         yield return Sweep("tcs.fuzz.reload", "tests/tcs-backends", "FuzzReloadSweep");
 
         yield return new Test("tcs.samples-check", ["tcs", "tcs-scripts"], async run =>

@@ -1,8 +1,7 @@
-namespace TinyCs.Tests;
+namespace TinyCs.Tcs2c.Tests;
 
-using TinyCs.Tests.SpecConformance;
-
-public class FuzzTests
+// The generators of the fuzz sweeps: the sweep over every path is FuzzDifferentialTests, and the hot reload sweep is in VmReloadTests
+public class FuzzGeneratorTests
 {
     [Fact]
     public void Generator_IsDeterministicPerSeed()
@@ -99,83 +98,14 @@ public class FuzzTests
         }
     }
 
-    // Self-check of the safety net (design doc §17 C4 gate): injects faults into the program passed to the VM
-    // and confirms that the differential always detects them
-    private static string InjectFault(string source) => source.ReplaceLineEndings("\n").Replace(
-        "    public static void Main()\n    {",
-        "    public static void Main()\n    {\n        System.Console.WriteLine(\"FAULT\");",
-        StringComparison.Ordinal);
-
     [Fact]
-    public void Runner_DetectsInjectedVmFault()
+    public void ReloadGenerator_IsDeterministicPerSeed()
     {
-        var runner = new FuzzRunner();
-        var source = new FuzzGenerator(7).Generate();
+        var first = new FuzzReloadGenerator(42).Generate();
+        var second = new FuzzReloadGenerator(42).Generate();
+        var different = new FuzzReloadGenerator(43).Generate();
 
-        var healthy = runner.RunOne(source);
-        Assert.True(healthy.Ok, healthy.Details);
-
-        var faulty = runner.RunOne(source, InjectFault);
-        Assert.False(faulty.Ok);
-        Assert.Contains("FAULT", faulty.Details);
-    }
-
-    [Fact]
-    public void Reducer_ShrinksFailingProgramToMinimum()
-    {
-        var runner = new FuzzRunner();
-        var generator = new FuzzGenerator(7);
-        generator.Generate();
-        var statements = generator.LastStatements;
-        var helpers = generator.LastHelpers;
-        var types = generator.LastTypes;
-
-        var reduced = runner.Reduce(statements, InjectFault, helpers, types);
-
-        Assert.True(reduced.Split('\n').Length <
-            FuzzGenerator.Assemble(statements, helpers, types)
-                .Split('\n').Length,
-            "reducer should shrink the program");
-        Assert.False(runner.RunOne(reduced, InjectFault).Ok);
-    }
-
-    [FuzzFact]
-    public void FuzzSweep_GeneratedProgramsMatchDotnet()
-    {
-        var runner = new FuzzRunner();
-        var baseSeed = int.TryParse(
-            Environment.GetEnvironmentVariable("TCS_FUZZ_SEED"), out var seed)
-            ? seed : 1000;
-        var count = int.TryParse(
-            Environment.GetEnvironmentVariable("TCS_FUZZ_COUNT"), out var n)
-            ? n : 20;
-
-        var failures = new List<string>();
-        for (var offset = 0; offset < count; offset++)
-        {
-            var generator = new FuzzGenerator(baseSeed + offset);
-            var source = generator.Generate();
-            var outcome = runner.RunOne(source);
-            if (outcome.Ok)
-                continue;
-            var reduced = runner.Reduce(generator.LastStatements,
-                helpers: generator.LastHelpers, types: generator.LastTypes);
-            failures.Add($"seed {baseSeed + offset}: {outcome.Details}\n" +
-                $"--- reduced repro ---\n{reduced}");
-        }
-
-        Assert.True(failures.Count == 0,
-            $"{failures.Count}/{count} seeds failed\n"
-            + string.Join("\n====\n", failures));
-    }
-}
-
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class FuzzFactAttribute : FactAttribute
-{
-    public FuzzFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("TCS_FUZZ") != "1")
-            Skip = "Set TCS_FUZZ=1 to run the generative fuzz sweep.";
+        Assert.Equal(first, second);
+        Assert.NotEqual(first, different);
     }
 }
