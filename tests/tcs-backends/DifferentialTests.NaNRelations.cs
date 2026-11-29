@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Combinations of comparisons involving NaN (#110). GCC's jump threading at -O2 (threadfull1)
 // derived a == b from `!(a < b) && !(a >= b)` and removed `!(a == b)` for

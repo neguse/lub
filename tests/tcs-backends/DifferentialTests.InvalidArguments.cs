@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Math and Random calls whose arguments .NET rejects with an exception fault (il-spec §12). All arguments are evaluated before the check.
 // The expected value is the stdout of the same program run on CoreCLR (each stops with an exception after "before")

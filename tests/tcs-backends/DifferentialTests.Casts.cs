@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Casts and type tests from object / interface / type parameters. The expected values are the stdout of running the same program on CoreCLR
 public class CastsDifferentialTests

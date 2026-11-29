@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // --lib entries can take external data classes from --ref as arguments.
 // The host passes a record created with tcs_new_<type>() straight to an entry, and records that the game keeps are promoted at the boundary and survive.

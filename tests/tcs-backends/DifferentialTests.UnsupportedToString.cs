@@ -1,8 +1,8 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Converting values of static types that cannot become strings (class / record / interface / struct / List / Dictionary) to strings is
-// outside the subset. C# writes the type name or the list of record members, but Lua writes the table address and
-// C does not accept it, so both backends stop with the same TCS1001
+// outside the subset. C# writes the type name or the list of record members, but C does not accept it,
+// so both backends stop with the same TCS1001
 public class UnsupportedToStringDifferentialTests
 {
     [Theory]

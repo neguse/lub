@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // char is a 1-byte code unit, so (char)x faults if x is outside 0 to 255 (C's message includes how to do it instead).
 // CoreCLR creates a UTF-16 code unit and does not stop, so this intentionally differs here (codepoints use char.ConvertFromUtf32). .NET is not compared

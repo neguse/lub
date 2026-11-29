@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A closure captures the foreach iteration variable. The iteration variable is a separate variable per iteration
 // (C# 5 and later). The expected values are the stdout of running the same program on CoreCLR

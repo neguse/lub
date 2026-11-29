@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Type tests of numbers (int / float) stored in an object, and patterns that read the value of a number or bool stored in an object, are outside the subset
 // (TCS1001 BoxedValuePattern(T)). Values are extracted with a cast (`(int)o`). `o is bool`, string and class patterns, and patterns on a T? input are not affected

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The receiver of `??=` is fixed before the right side: even if the right side replaces the receiver's local, it writes to the original object, and the expression value is the assigned value.
 // The expected values are the stdout of running the same program on CoreCLR

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests by language feature (continued): record / Nullable / Random /
 // struct members / shifts / char. Split off because of the DifferentialTests file length limit
@@ -128,7 +128,7 @@ public class LanguageDifferentialTests
     [CFact]
     public void Random_SeededSequencesAreFixed()
     {
-        // The agreed PRNG is Lua 5.5's math.random (xoshiro256**, LUA_32BITS configuration. il-spec §13), and C and the VM have the same implementation.
+        // The agreed PRNG is xoshiro256** (four 64-bit state words, integer ranges in 32-bit arithmetic. il-spec §13), and C and the VM have the same implementation.
         // Fixes the sequences of Next / Next(max) / Next(min, max) / Range / NextFloat / NextSingle with a fixed seed as values.
         // An instance from new Random(seed) gives the same sequence as Shared after Random.Seed(seed). It differs from the sequence of .NET's System.Random
         var output = Backends.AssertBackendParity("""

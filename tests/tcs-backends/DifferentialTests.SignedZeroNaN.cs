@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Handling of ±0 and NaN (il-spec §6 / §13: the TinySystem dotnet facade is normative).
 // The expected values are the stdout of running the same program on CoreCLR

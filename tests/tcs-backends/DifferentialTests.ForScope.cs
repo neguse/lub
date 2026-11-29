@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The loop variable of a for that does not become a numeric for (a for desugared into while) is a variable only inside that
 // for. Even if a lambda declares a loop variable with the same name as an outer local,

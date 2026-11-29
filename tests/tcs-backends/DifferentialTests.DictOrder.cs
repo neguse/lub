@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Dictionary / HashSet enumerate in insertion order (support-matrix §18). C / VM / .NET (TinySystem's Dictionary) enumerate in the same order, and
 // adding during a Dictionary foreach stops on every path

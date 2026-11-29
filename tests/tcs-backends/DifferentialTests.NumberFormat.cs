@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Standard numeric formats in interpolation (G / E / F / N / D / X / R for int, F / N / R and large precisions for float) give the same strings as .NET's ToString(format) (InvariantCulture) (il-spec §13)
 public class NumberFormatDifferentialTests

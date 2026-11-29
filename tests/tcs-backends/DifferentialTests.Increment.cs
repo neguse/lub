@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests for ++ / -- in expression position and operand evaluation order
 public class IncrementDifferentialTests

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Static method overloads (argument types and counts, generic extension methods, method groups,
 // the static form of extension methods). The expected values are the stdout of running the same program on CoreCLR

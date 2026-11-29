@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // float.Parse / float.TryParse accept the same strings as .NET's default (NumberStyles.Float | AllowThousands, InvariantCulture) and read them as the nearest float (an exact midpoint goes to even).
 // int.Parse / int.TryParse are NumberStyles.Integer.

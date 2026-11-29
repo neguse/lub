@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // If the total string length does not fit in size_t, it faults before allocating.
 // At sizes that can actually be created this only happens with a 32-bit size_t, so a TcsString that only has a length is passed directly to the runtime function

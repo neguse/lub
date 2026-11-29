@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A method group of a static method (`Func<int, int> f = Ext.Twice;`), even when qualified by the type name
 // (even for extension methods), refers to the same function as a call. The expected values are the stdout of running the same

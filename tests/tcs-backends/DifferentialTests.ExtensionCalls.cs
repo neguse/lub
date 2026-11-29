@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The ways of calling an extension method (extension form `x.M()`, static form `Ext.M(x)`, via `?.`)
 // all become the same static call. The expected values come from running the same program on CoreCLR

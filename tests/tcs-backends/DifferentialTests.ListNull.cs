@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Putting null into a List keeps Count and order the same as in C#. The expected values are the stdout of running the same program on CoreCLR
 public class ListNullDifferentialTests

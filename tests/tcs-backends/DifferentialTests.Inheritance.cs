@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // class / record inheritance is not supported. Both backends stop with the same shared facts
 // diagnostic before producing IL (CoreCLR gives `D:2:sq` / `True`)

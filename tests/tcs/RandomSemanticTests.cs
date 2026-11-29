@@ -68,7 +68,7 @@ public class RandomSemanticTests
                 }
             }
             """, "T.Test()");
-        // The sequence for seed 42 is the same xoshiro256** as Lua 5.5's math.randomseed(42) (C and the VM match too).
+        // The sequence for seed 42 is the agreed xoshiro256** sequence (il-spec §13), the same in C and the VM.
         Assert.StartsWith("True:", result);
     }
 

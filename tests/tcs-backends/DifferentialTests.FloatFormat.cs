@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // G / E format specifiers (also with precision) for floats in interpolation give the same strings as .NET's float.ToString(format) (InvariantCulture) (il-spec §13)
 public class FloatFormatDifferentialTests

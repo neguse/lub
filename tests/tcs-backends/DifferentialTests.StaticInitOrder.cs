@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests for the initialization order of static initializers across types. The expected values are the
 // stdout of running the same program on CoreCLR

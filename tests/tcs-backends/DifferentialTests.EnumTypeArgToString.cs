@@ -1,7 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Type-argument values holding an enum, and string.Join over a List / array of enums, are converted to member names
-// (Lua erases types, so the way to look up names is passed together with the type argument's default value).
+// Type-argument values holding an enum, and string.Join over a List / array of enums, are converted to member names.
 // The expected values are the stdout of running the same program on CoreCLR
 public class EnumTypeArgToStringDifferentialTests
 {

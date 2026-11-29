@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Member reads when Dictionary values are structs (kv.Value.F in foreach, d[k].F,
 // nested struct fields). kv.Value is a copy of the value, so mutating methods on it

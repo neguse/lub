@@ -22,7 +22,7 @@ public class StructStaticFieldTests
         Assert.Empty(result.Warnings);
     }
 
-    // C# has a separate value per closed type, but Lua erases types, so one value ends up shared
+    // C# has a separate value per closed type; a static field of a generic struct is a build-blocking error
     [Fact]
     public void GenericStructStaticField_IsBuildBlockingError()
     {

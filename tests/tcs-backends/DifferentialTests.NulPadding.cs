@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Width-padded interpolation of a string containing NUL keeps what follows the NUL (#420). C and the tcs VM cut it at the NUL
 public class NulPaddingDifferentialTests

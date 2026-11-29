@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // float.NaN and ±Infinity constants (#408). The VM and C backends could not read the IL literal and failed
 public class NonFiniteLiteralDifferentialTests

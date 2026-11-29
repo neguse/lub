@@ -1,6 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Delegate identity and composition are outside the subset: Lua uses function identity and C a closure created at every conversion, so the results cannot match C#.
+// Delegate identity and composition are outside the subset: C creates a closure at every conversion, so the results cannot match C#.
 // Both backends stop with the same diagnostic. Comparison with null, invocation, and assignment are kept
 public class DelegateOperationsDifferentialTests
 {

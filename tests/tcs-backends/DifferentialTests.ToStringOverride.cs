@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // ToString overrides (class / record / struct / record struct / generic). Concatenation / interpolation / Console.WriteLine
 // resolve them statically and call them directly. As in C#, a null value and a null returned by ToString give the empty string, and string conversion of a struct is called on

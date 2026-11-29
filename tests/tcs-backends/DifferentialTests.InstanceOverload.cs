@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Instance method overloads. A method that implements an interface method gets the same name as the interface method,
 // and calls through the interface and through the class select the same method.

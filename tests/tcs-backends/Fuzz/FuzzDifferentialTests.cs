@@ -1,5 +1,5 @@
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// The fuzz sweep over every path: runs the programs of FuzzGenerator on C (normal and GC stress) / VM (normal and GC stress) /

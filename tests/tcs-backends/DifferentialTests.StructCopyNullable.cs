@@ -1,9 +1,9 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Struct T? (S?) values are received at copy points (declaration initializer / assignment / argument / element /
 // field / return / ??= / assignment in expression position). The values of `c ? h.F : null` and `h?.F` are
-// the value of the storage h.F itself, and Lua copies the struct inside if there is a value. C stays pass-by-value
-// and gives the same output. The expected values are the results of running on CoreCLR
+// the value of the storage h.F itself, and the copy point copies the struct inside if there is a value
+// (il-spec §10). C stays pass-by-value and gives the same output. The expected values are the results of running on CoreCLR
 public class StructCopyNullableDifferentialTests
 {
     [CFact]

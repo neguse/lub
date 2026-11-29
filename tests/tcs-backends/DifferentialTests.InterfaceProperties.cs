@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Properties accessed through an interface go through the accessors regardless of how they are implemented. The expected values are the stdout of running the same program on CoreCLR
 public class InterfacePropertiesDifferentialTests

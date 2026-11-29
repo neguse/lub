@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // List.Insert and GetRange. The expected values are the stdout of running the same program on CoreCLR
 public class ListInsertGetRangeDifferentialTests

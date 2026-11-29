@@ -1,9 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Putting a struct into object / interface (boxing) is outside the subset. Lua structs are untyped
-// tables, so `is` / calls through an interface do not work, and C does not accept it, so both backends stop with the same
-// TCS1001. Putting a struct into a type argument with an interface constraint is the same, because generic Lua code
-// turns interface methods into method calls (`x:Area()`)
+// Putting a struct into object / interface (boxing) is outside the subset. C does not accept it, so both backends stop with the same
+// TCS1001. Putting a struct into a type argument with an interface constraint also stops (StructInterfaceConstraint)
 public class StructBoxingDifferentialTests
 {
     [Theory]

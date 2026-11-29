@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Omitting the copy of mutable struct arguments does not change pass-by-value semantics (il-spec §10). Covers writes in the callee,
 // values the callee keeps (field / List / array / return value / lambda), and locations that change during the call (field / static /

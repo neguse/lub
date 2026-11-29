@@ -1,7 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Out-of-range indexes into a List / array / string fault (il-spec §12). Lua tables read out-of-range keys
-// as nil and can also write to out-of-range keys, so the Lua backend checks the range at each index.
+// Out-of-range indexes into a List / array / string fault (il-spec §12).
 // Out-of-range reads also stop when a TinySystem.Linq callback shrinks the receiver.
 // The expected values are the stdout of running the same program on CoreCLR (each stops with an exception after "before")
 public class IndexBoundsDifferentialTests

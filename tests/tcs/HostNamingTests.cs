@@ -17,9 +17,9 @@ public class HostNamingTests
     [InlineData("End", "end")]
     [InlineData("Do", "do")]
     [InlineData("Rgba32f", "rgba32f")]
-    public void HostMember_MapsToSnakeCase(string csharp, string lua)
+    public void HostMember_MapsToSnakeCase(string csharp, string host)
     {
-        Assert.Equal(lua, Tcs.HostNames.HostMember(csharp));
+        Assert.Equal(host, Tcs.HostNames.HostMember(csharp));
     }
 
     [Theory]
@@ -29,9 +29,9 @@ public class HostNamingTests
     [InlineData("DontCare", "DONT_CARE")]
     [InlineData("None", "NONE")]
     [InlineData("End", "END")]
-    public void HostConst_MapsToUpperSnake(string csharp, string lua)
+    public void HostConst_MapsToUpperSnake(string csharp, string host)
     {
-        Assert.Equal(lua, Tcs.HostNames.HostConst(csharp));
+        Assert.Equal(host, Tcs.HostNames.HostConst(csharp));
     }
 
     [Fact]

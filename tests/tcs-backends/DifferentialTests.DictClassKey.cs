@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A Dictionary keyed by a user class compares by reference (same as .NET's EqualityComparer<K>.Default).
 // A different instance with the same field values is a different key.

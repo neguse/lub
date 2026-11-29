@@ -29,7 +29,7 @@ public class CliRuntimeTests
     [Theory]
     [InlineData]
     [InlineData("input.cs")]
-    [InlineData("input.cs", "-o", "out.lua")]
+    [InlineData("input.cs", "-o", "out.c")]
     [InlineData("--unknown")]
     public void Cli_WithoutSubcommand_PrintsUsageAndFails(params string[] args)
     {

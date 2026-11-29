@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // interface / object fields of records are compared by their runtime values (#419. EqualityComparer<I>.Default uses the value equality of the record inside).
 // C compared them by reference, and the tcs VM compared only record struct fields by reference

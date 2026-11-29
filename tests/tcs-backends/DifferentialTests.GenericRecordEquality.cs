@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Fields of type-parameter type in a generic record / record struct are also compared, like the synthesized Equals,
 // with EqualityComparer<T>.Default (for T = float / double, two NaNs are

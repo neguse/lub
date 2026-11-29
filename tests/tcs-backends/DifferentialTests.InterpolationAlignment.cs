@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The alignment width of an interpolation hole ({expression,width}). The width is padded with no upper limit on the number of spaces, and is read in a raw interpolated string the same as in a regular one.
 // The , of the width is the , after the expression of the hole is read, and a , inside the expression (an array initializer, generic type arguments) does not become a width

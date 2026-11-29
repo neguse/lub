@@ -1,8 +1,8 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Dictionary<float, V> is outside the subset (TCS1001 UnsupportedDictionaryKey(float)). .NET's EqualityComparer<float>.Default
-// treats two NaNs as equal keys (Lua tables could not use NaN as a key). Like HashSet<float> (UnsupportedHashSetElement(float)),
-// it is stopped at the point of creation (new Dictionary<float, V>(), target-typed new())
+// treats two NaNs as equal keys, but the C backend has no float keys, and the VM has no NaN keys or their enumeration.
+// Like HashSet<float> (UnsupportedHashSetElement(float)), it is stopped at the point of creation (new Dictionary<float, V>(), target-typed new())
 public class DictFloatKeyDifferentialTests
 {
     private const string DictNanKeyProgram = """

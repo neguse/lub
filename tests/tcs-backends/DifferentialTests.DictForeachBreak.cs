@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // break / continue inside a Dictionary foreach exits only that loop / moves to the next iteration as in C#, even combined with nested foreach, switch, and while.
 // Only values that do not depend on iteration order are printed. The expected values are the stdout of running the same program on CoreCLR

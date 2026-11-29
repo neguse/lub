@@ -138,8 +138,8 @@ public class NullableValueTypeTests
         Assert.Equal("False", result);
     }
 
-    // Lua's `or` also falls back on false, so ?? on bool? uses
-    // an explicit nil check. The right-hand side of ?? is evaluated only when the value is null.
+    // ?? on bool? falls back only on null, not on false.
+    // The right-hand side of ?? is evaluated only when the value is null.
     [Fact]
     public void NullableBool_Coalesce_FalseIsNotFallback()
     {

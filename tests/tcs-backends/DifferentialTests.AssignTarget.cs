@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The assignment target (receiver / index / struct storage location) is evaluated only once, before the right-hand side,
 // and the value of an assignment in expression position is the assigned value (the left side is not rebuilt and read). The expected values are the

@@ -1,9 +1,7 @@
 namespace TinyCs.Tests;
 
-// Lua joins a statement that starts with `(` onto a preceding statement that
-// ends in a callable expression: `local b = t[k]` + `(function() ... end)()`
-// parses as `t[k](function() ... end)()`. Statements emitted as IIFEs
-// (List.Clear, conditional access, ...) must stay separate statements.
+// List.Clear and conditional-access statements right after a statement that ends in an indexer
+// or a call run as separate statements.
 public class StatementSeparatorTests
 {
     [Fact]
