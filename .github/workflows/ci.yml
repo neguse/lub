@@ -1160,23 +1160,20 @@ jobs:
       - name: Package
         run: bash scripts/package-release.sh ${{ matrix.target }} build-kit common dist
 
-      # In a location where only the bundle is extracted, export and check the template, then open and run it in lider.
+      # In a location where only the bundle is extracted, export and check the template, then open and run it in lider (label kit of the test runner).
       # Rendering: Linux uses lavapipe (CPU Vulkan) and a virtual display, Windows uses WARP (CPU D3D12), macOS uses the runner's GPU
       - name: Verify the kit
         run: |
           unset Platform
-          kit=$(ls dist/lub-${{ matrix.target }}.*)
-          case "$RUNNER_OS" in
-            Linux)
-              VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" xvfb-run -a bash scripts/verify-release-kit.sh "$kit"
-              ;;
-            Windows)
-              LUB_D3D12_WARP=1 bash scripts/verify-release-kit.sh "$kit"
-              ;;
-            *)
-              bash scripts/verify-release-kit.sh "$kit"
-              ;;
-          esac
+          dotnet run --project tests/lub-test -- --build build-kit --logs "${RUNNER_TEMP}/lub-test-tmp" --label kit --kit "$(ls dist/lub-${{ matrix.target }}.*)"
+
+      - name: Upload the files of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lub-test-failure-kit-${{ matrix.target }}
+          path: ${{ runner.temp }}/lub-test-tmp
+          if-no-files-found: ignore
 
       - name: Upload the kit
         uses: actions/upload-artifact@v4

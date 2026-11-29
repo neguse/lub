@@ -16,6 +16,7 @@ using LubTest;
 //   --leak-frames N  how many frames the leak tests run (default 3000)
 //   --web-url URL    the address of the served web site, for the tests of label web (default: the environment variable LUB_URL)
 //   --no-build       does not run cmake on the lub build directory (for executables built elsewhere and copied in)
+//   --kit ARCHIVE    the release kit for the tests of label kit (lub-<target>.tar.gz or .zip)
 //   --update-goldens writes the captures of the golden tests as the new goldens
 //   --list           prints the selected tests and their labels without running them
 // lub-test fake-tcs: stands in for `tcs vm --watch` in the test of how lub reads the frames of its tcs child (Tests/DevTools.cs)
@@ -88,6 +89,7 @@ string? name = null;
 string? build = null;
 string? logs = null;
 string? webUrl = Environment.GetEnvironmentVariable("LUB_URL");
+string? kit = null;
 int leakFrames = 3000;
 int? fuzzCount = null, fuzzSeed = null;
 int shardK = 1, shardN = 1;
@@ -115,6 +117,7 @@ for (int i = 0; i < args.Length; i++)
             break;
         case "--list": list = true; break;
         case "--no-build": noBuild = true; break;
+        case "--kit": kit = Value(); break;
         case "--update-goldens": update = true; break;
         default:
             Console.Error.WriteLine("unknown option: " + args[i]);
@@ -122,7 +125,7 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
-var site = new Site(root, build, jobs, logs) { UpdateGoldens = update, FuzzCount = fuzzCount, FuzzSeed = fuzzSeed, LeakFrames = leakFrames, WebUrl = webUrl, NoBuild = noBuild };
+var site = new Site(root, build, jobs, logs) { UpdateGoldens = update, FuzzCount = fuzzCount, FuzzSeed = fuzzSeed, LeakFrames = leakFrames, WebUrl = webUrl, NoBuild = noBuild, Kit = kit };
 
 var all = Catalog.All(site);
 var duplicate = all.GroupBy(t => t.Name).FirstOrDefault(g => g.Count() > 1);
