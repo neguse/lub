@@ -175,6 +175,7 @@ dotnet run --project tests/lub-test -- --label leak --leak-frames 60000   # samp
 画面なしで 1 本だけ動かすときは `dotnet run --project tests/lub-test -- headless ./build/lub <args>` を使う (Linux は lavapipe + xvfb / offscreen)。
 lider の player (`lider/scripts/build-player.sh`)、C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。
 iOS の simulator のテストはランナーの `--label ios` (macOS で、`scripts/build-ios.sh` の後に走らせる)、web の player の page のテストはランナーの `--label web`、`lub export web` の出力のテストは `--label web-export` (どちらも `-p:Web=true` を付けて build する。`web/README.md`)、サイトの入口の page のテストは `web/README.md`、Linux と web をまとめて回すのは `scripts/pre-push.sh`。
+配布の kit (`scripts/package-release.sh` の出力) のテストはランナーの `--label kit --kit <lub-<target>.tar.gz か .zip>`。kit だけを展開した所で、template のゲームを export、check、.NET 実行、lider で開いて動かす。
 
 GitHub ActionsのCIにより自動でテスト通過が確認される。
 
