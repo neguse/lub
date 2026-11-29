@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Dictionary.Clear removes all elements, and the same Dictionary can be filled again. The expected values are the stdout of running the same program on CoreCLR
 public class DictClearDifferentialTests

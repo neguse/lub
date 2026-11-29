@@ -1,7 +1,6 @@
 namespace TinyCs.Tests;
 
-// C# integer division truncates toward 0, and the remainder has the sign of the dividend. Using Lua's
-// `/` (real division) and floor-based `%` as is gives different results for negative numbers and integers.
+// C# integer division truncates toward 0, and the remainder has the sign of the dividend.
 public class DivisionSemanticTests
 {
     [Fact]
@@ -23,8 +22,7 @@ public class DivisionSemanticTests
         Assert.Equal("2|-2|-2|2", result);
     }
 
-    // (int)f truncates toward 0 (#13). If the cast disappears from the Lua output, the value stays
-    // a float
+    // (int)f truncates toward 0 (#13)
     [Fact]
     public void FloatToIntCast_TruncatesTowardZero()
     {

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A nested type becomes an independent type whose name joins the outer type's name with `_` (`Outer_Inner`).
 // The expected values are the stdout of running the same program on CoreCLR

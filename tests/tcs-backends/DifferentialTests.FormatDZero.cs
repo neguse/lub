@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // D precision 0 in interpolation (and precisions that mean 0). C# prints at least one digit even for the value 0, but
 // printf's %.0d prints no digits for the value 0. The expected values are the stdout of running the same program

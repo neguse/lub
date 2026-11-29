@@ -1,8 +1,8 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Struct values of expressions that select a value by branching (switch expression / ?: / ?? / GetValueOrDefault(x)) are
-// received at copy points (declaration initializer / assignment / argument / element / return). In Lua the arms
-// return the storage table, so a copy is needed; C stays pass-by-value and gives the same output.
+// received at copy points (declaration initializer / assignment / argument / element / return). The selected value
+// can be the storage itself, so the copy point copies it (il-spec §10); C stays pass-by-value and gives the same output.
 // The expected values are the results of running on CoreCLR
 public class StructCopyBranchDifferentialTests
 {

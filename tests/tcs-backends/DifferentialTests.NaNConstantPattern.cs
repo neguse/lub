@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A float NaN constant pattern matches NaN (C# compares a constant pattern with object.Equals).
 // It is the same for is, a switch expression, a switch statement, not / or, inside a property pattern, and a float? input. == stays false between NaNs

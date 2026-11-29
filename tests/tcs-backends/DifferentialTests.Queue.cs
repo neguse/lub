@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Queue<T>. The expected values are the stdout of running the same program on CoreCLR
 public class QueueDifferentialTests
@@ -193,7 +193,7 @@ public class QueueDifferentialTests
             """, "P"));
     }
 
-    // Unsupported members give TCS1002. Type tests to object stop in Lua (same as List)
+    // Unsupported members give TCS1002
     [Theory]
     [InlineData("var q = new Queue<int>(4);", "System.Collections.Generic.Queue<T>")]
     [InlineData("var q = new Queue<int>(); q.TryDequeue(out var v);", "System.Collections.Generic.Queue<T>.TryDequeue")]

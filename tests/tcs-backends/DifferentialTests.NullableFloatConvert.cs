@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Implicit int? → float? conversions (comparison promotion, assignment, arguments) also round the integer to f32. No value stays no value.
 // The expected values are the stdout of running the same program on CoreCLR

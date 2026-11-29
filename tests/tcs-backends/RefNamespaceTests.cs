@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Types with the same simple name in different namespaces of --ref (A.Opts and B.Opts) are emitted as separate external
 // classes

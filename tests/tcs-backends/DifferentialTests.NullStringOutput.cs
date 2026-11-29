@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Interpolation and Console output of a null string give the empty string (#415). C used to write `nil`
 public class NullStringOutputDifferentialTests

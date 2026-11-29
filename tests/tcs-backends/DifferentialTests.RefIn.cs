@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // ref / in are outside the subset. Every form stops with the same TCS1001, which says what is wrong
 public class RefInDifferentialTests

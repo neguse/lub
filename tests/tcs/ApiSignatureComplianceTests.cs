@@ -1,7 +1,7 @@
 namespace TinyCs.Tests;
 
 // The supported API allowlist works per full signature. Even with the same method name,
-// overloads the Lua runtime does not implement are TCS1002. System.Linq is, as a whole namespace,
+// overloads the runtime does not implement are TCS1002. System.Linq is, as a whole namespace,
 // TCS1002, and when both it and TinySystem.Linq are imported with using, TinySystem.Linq, whose receiver is List<T>, is chosen
 public class ApiSignatureComplianceTests
 {

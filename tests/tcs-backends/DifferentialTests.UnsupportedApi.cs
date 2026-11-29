@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // APIs outside the subset (TCS1002) stop on both backends with the same diagnostic before IL is produced.
-// MathF is not in the TinySystem runtime (in Lua the global MathF is nil)
+// MathF is not in the TinySystem runtime
 public class UnsupportedApiDifferentialTests
 {
     [Theory]

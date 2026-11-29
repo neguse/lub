@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // OrderBy / OrderByDescending call the key selector once per element, in element order
 // (same as CoreCLR). Checked through the selector's side effects (call count, recording, keys that change on every

@@ -1,6 +1,6 @@
 using TinyCs.Vm;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>Errors when the VM backend cannot build a function have the same form as other diagnostics (`path(line,col): error ...`) and carry the location of the statement being converted.
 /// The error record (TcsC.CFail) is a static shared with the C backend, so this test does not run in parallel with other tests, to keep errors out of C generation running alongside.</summary>

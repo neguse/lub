@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // == / != of record classes (C#'s synthesized Equals: matching EqualityContract +
 // EqualityComparer<T>.Default per field). The expected values are the stdout of running the same program

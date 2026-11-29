@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Enum string conversion (ToString / string concatenation / interpolation / Console.WriteLine) gives, like .NET's
 // Enum.ToString, the member name; for [Flags] (and format F) the names joined with ", "; for values that cannot be represented,

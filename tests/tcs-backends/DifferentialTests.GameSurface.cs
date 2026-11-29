@@ -1,10 +1,10 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Differential tests for the language surface that game sources required (user-defined operators etc.).
 public class GameSurfaceDifferentialTests
 {
     // user-defined operator: the IL is a plain IlBin / IlUn. C picks the overload by the static types
-    // of the operands (in Lua the metamethod branches on the runtime type). Overloads of the same operator
+    // of the operands. Overloads of the same operator
     // (Vec*Vec / Vec*float / float*Vec), different return types (dot), unary -,
     // compound assignment, float promotion of int operands, left→right evaluation order
     [CFact]

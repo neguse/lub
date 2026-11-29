@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Struct operators (same range as classes) and static members. The expected values are the stdout of running the same program on CoreCLR
 public class StructOperatorsDifferentialTests

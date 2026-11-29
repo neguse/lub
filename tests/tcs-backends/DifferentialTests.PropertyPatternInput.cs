@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The left side expression of is is evaluated once even when the match always succeeds (`{ }` on a value-type input, a type pattern of the same type).
 // A property inside a property pattern is not read when the match does not need its value (Roslyn's decision DAG).

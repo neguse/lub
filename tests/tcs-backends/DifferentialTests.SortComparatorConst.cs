@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Sort / OrderBy comparison functions read pointer elements (string, record) without dropping const.
 // Compiles the generated C with -Werror. The expected values are the stdout of running the same program on CoreCLR

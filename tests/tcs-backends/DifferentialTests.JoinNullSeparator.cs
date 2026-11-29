@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A null separator of string.Join is the empty string (same as .NET). It is the same for every shape: a List / an array / value-type elements / enum elements / listed arguments.
 // The expected value is the stdout of the same program run on CoreCLR

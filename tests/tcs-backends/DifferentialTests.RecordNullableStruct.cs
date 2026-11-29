@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // == of record class / record struct, for Nullable struct fields and
 // records without fields. The expected values are the stdout of running the same program on CoreCLR

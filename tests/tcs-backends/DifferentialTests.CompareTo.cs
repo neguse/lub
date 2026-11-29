@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // CompareTo of int / float (-1 / 0 / 1. A float NaN is less than any other value,
 // and two NaNs give 0), and List.Sort of structs that use it for comparison. The expected values are the stdout of running the same

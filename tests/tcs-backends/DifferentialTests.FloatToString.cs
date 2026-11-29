@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The default float string conversion (WriteLine / concatenation / interpolation / ToString / float? concatenation / string.Join) gives the same strings as .NET's float.ToString() (InvariantCulture) (il-spec §13)
 public class FloatToStringDifferentialTests

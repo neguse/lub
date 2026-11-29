@@ -31,7 +31,7 @@ public class BitwiseOperatorTests
     [Fact]
     public void BitwiseXor()
     {
-        // C#'s ^ is Lua 5.5's binary ~ (Lua's ^ is exponentiation)
+        // C#'s ^ is xor: 5 ^ 3 = 6
         var result = TestHelper.CompileAndRunVm("""
             public class T
             {
@@ -80,7 +80,7 @@ public class BitwiseOperatorTests
     [Fact]
     public void Precedence_MatchesCSharp()
     {
-        // C#: & binds tighter than | → 1 | (2 & 3) = 3. Lua has the same relative precedence
+        // C#: & binds tighter than | → 1 | (2 & 3) = 3
         var result = TestHelper.CompileAndRunVm("""
             public class T
             {
@@ -169,8 +169,7 @@ public class BitwiseOperatorTests
     [Fact]
     public void BoolBitwiseOperators_ReportUnsupported()
     {
-        // Lua's & cannot be applied to booleans, and mapping to and/or short-circuits, which
-        // changes the side-effect semantics of C#'s non-short-circuit & |, so it is unsupported (error)
+        // C#'s non-short-circuit & | on bool operands are unsupported (error)
         var result = Checker.Check(["""
             public class T
             {
@@ -231,8 +230,7 @@ public class BitwiseOperatorTests
         Assert.Equal("-2147483648|-2147483648|-2147483648|True|-1|0|True", result);
     }
 
-    // The right-hand side of `x op= a ⊕ b` is one term (Lua's xor / | / shift bind weaker than +, so
-    // without parentheses `x + a ~ b` turns into `(x + a) ~ b`)
+    // The right-hand side of `x op= a ⊕ b` is one term (`s += 6 ^ 3` is `s = s + (6 ^ 3)`)
     [Fact]
     public void CompoundAssignment_RightOperandIsOneTerm()
     {

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // GC semantics tests (T252: frame-synchronized generational GC). GC runs only at frame boundaries
 // (the point of returning from a lib-form entry / tcs_lib_gc), so this runs Setup / Frame×N / Report in lib form

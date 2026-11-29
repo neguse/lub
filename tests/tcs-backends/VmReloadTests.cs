@@ -1,9 +1,9 @@
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// VM hot reload (tvm_apply, docs/tcs/object-model.md §6, docs/tcs/vm-design.md §12).
-/// Applies the T235 reload fuzz scenarios to the VM with a C# driver and checks the same invariants as the Lua reload
+/// Applies the T235 reload fuzz scenarios to the VM with a C# driver and checks the reload invariants
 /// (retained values kept, added initializers, identity, method replacement, statics, OnReload once).
 /// </summary>
 public class VmReloadTests
@@ -168,7 +168,7 @@ public class VmReloadTests
             """;
         var (code, stdout, stderr) = Reload(v1, v2, frames: 2);
         Assert.True(code == 0, stderr);
-        // The type of Hp changed (int → float), so it gets the initializer's value (same as the Lua reload)
+        // The type of Hp changed (int → float), so it gets the initializer's value
         Assert.Equal("""
             a:1.5/7@2,0,0 log=1
             b:1.5/7@2,0,0 log=1

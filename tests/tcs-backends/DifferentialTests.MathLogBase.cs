@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Special values of TinySystem.Math.Log(x, base) (same as System.MathF.Log): NaN when base is 1,
 // or when x is not 1 and base is 0 / +∞. If x is 1, base 0 / +∞ gives -0 / +0.

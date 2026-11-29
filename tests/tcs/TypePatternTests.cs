@@ -1,8 +1,7 @@
 namespace TinyCs.Tests;
 
-// Type patterns for value types / string have no type table on the Lua side,
-// and `getmetatable(x) == int` (comparison with an undefined global = nil) would match nil.
-// A type() check (number/boolean/string) is emitted instead.
+// A type pattern for a value type / string on an input of the same type only checks that there is a value:
+// null never matches.
 public class TypePatternTests
 {
     [Fact]
@@ -26,7 +25,7 @@ public class TypePatternTests
     }
 
     [Fact]
-    public void IsBoolAndString_MatchByLuaType()
+    public void IsBoolAndString_MatchByRuntimeType()
     {
         var result = TestHelper.CompileAndRunVm("""
             public class T

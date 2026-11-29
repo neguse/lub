@@ -1,8 +1,8 @@
 namespace TinyCs.Tests;
 
 // Pins the mapping of user-defined operator overloads (binary + - * / % / unary -)
-// to Lua metamethods (__add/__sub/__mul/__div/__mod/__unm).
-// Multiple overloads of the same operator are dispatched by runtime type branching inside the metamethod.
+// to the IL methods __add/__sub/__mul/__div/__mod/__unm.
+// Multiple overloads of the same operator are picked by the static types of the operands.
 public class OperatorOverloadTests
 {
     private const string Vec2Source = """
@@ -79,8 +79,7 @@ public class OperatorOverloadTests
     [Fact]
     public void MultiplyOverloads_DispatchOnOperandTypes()
     {
-        // Vec2*Vec2 / Vec2*float / float*Vec2 coexist in the same __mul,
-        // and branch to the correct overload by the runtime operand type.
+        // Vec2*Vec2 / Vec2*float / float*Vec2 coexist, and each call picks its overload by the static types of the operands.
         var result = TestHelper.CompileAndRunVm(Vec2Source + """
             public class T
             {

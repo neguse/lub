@@ -1,6 +1,6 @@
 using TinyCs.Vm;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// tcs VM execution backend (docs/tcs/vm-design.md). IL → tcs vm → .tcsb → tcsvm.

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// Individual edits for VM hot reload (tvm_apply, docs/tcs/object-model.md §6). v1's Game.Setup creates the state, and after the reload v2's Game.Report

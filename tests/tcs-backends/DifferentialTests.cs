@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Differential tests of the execution backends per language feature / runtime surface. Each program
 // compares the stdout of Main across C (normal + GC stress), the VM, and real .NET (Backends.AssertParity).

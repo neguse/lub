@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // i32 + - * and unary - in checked(expr) fault on overflow (C#'s OverflowException).
 // Values are passed through parameters to avoid constant folding. The expected values are the stdout of running the same program

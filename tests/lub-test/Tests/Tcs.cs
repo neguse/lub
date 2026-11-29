@@ -16,9 +16,9 @@ public static class Tcs
         yield return Dotnet("tcs.tests.1", "tests/tcs", In("TinyCs.Tests", Tests1));
         yield return Dotnet("tcs.tests.2", "tests/tcs", Out("TinyCs.Tests", Tests1));
         yield return Dotnet("tcs.analyzers", "tests/tcs-analyzers", null);
-        yield return Dotnet("tcs.backends.1", "tests/tcs-backends", In("TinyCs.Tcs2c.Tests", Backends1));
-        yield return Dotnet("tcs.backends.2", "tests/tcs-backends", In("TinyCs.Tcs2c.Tests", Backends2));
-        yield return Dotnet("tcs.backends.3", "tests/tcs-backends", Out("TinyCs.Tcs2c.Tests", [.. Backends1, .. Backends2]));
+        yield return Dotnet("tcs.backends.1", "tests/tcs-backends", In("TinyCs.Backends.Tests", Backends1));
+        yield return Dotnet("tcs.backends.2", "tests/tcs-backends", In("TinyCs.Backends.Tests", Backends2));
+        yield return Dotnet("tcs.backends.3", "tests/tcs-backends", Out("TinyCs.Backends.Tests", [.. Backends1, .. Backends2]));
 
         // The long fuzz sweeps, started by a person (--label fuzz, with --fuzz-count and --fuzz-seed): generated programs on C, the tcs VM and real .NET,
         // and generated pairs of versions for hot reload. The shares above run the same sweeps with a small count

@@ -1,8 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// A Dictionary whose keys compare by value stops before generation on both backends (#185). Lua
-// tables look up keys by identity, so without stopping, ContainsKey with a key of equal value would
-// return false (CoreCLR gives `rs:1:1` / `s:1` / `r:1` / `todict:1`)
+// A Dictionary whose keys compare by value stops before generation on both backends (#185). .NET
+// treats keys of equal value as the same key (CoreCLR gives `rs:1:1` / `s:1` / `r:1` / `todict:1`)
 public class DictValueKeyDifferentialTests
 {
     private const string DictValueKeyProgram = """
@@ -32,8 +31,7 @@ public class DictValueKeyDifferentialTests
         }
         """;
 
-    // C used to stop with `Dictionary key type not supported`. Both backends
-    // stop with the same shared facts diagnostic before producing IL
+    // Both backends stop with the same shared facts diagnostic before producing IL
     [Fact]
     public void Dict_ValueEqualityKey_BothBackendsStopWithDiagnostic()
     {

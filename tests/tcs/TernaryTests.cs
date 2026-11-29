@@ -416,7 +416,7 @@ public class TernaryTests
     [Fact]
     public void Coalesce_CallDefault_LazyAndNoClosure()
     {
-        // When the right-hand side of `??` contains a call, it is still an if statement rather than an IIFE, and is evaluated only when nil
+        // When the right-hand side of `??` contains a call, it is evaluated only when the left side is null, and no closure is made
         var cs = """
             public class T
             {

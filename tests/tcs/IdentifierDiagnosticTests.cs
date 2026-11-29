@@ -1,7 +1,7 @@
 namespace TinyCs.Tests;
 
 // Identifiers of user declarations become IL names with their C# spelling. Spellings that collide with
-// reserved names of Lua and generated code (starting with `__`, non-ASCII, the class table keys
+// reserved names of generated code (starting with `__`, non-ASCII, the IL constructor names
 // `new` / `ctor`, `_` in type and namespace names) are build-stopping TCS1001, and
 // check exits 1. --ref types are out of scope
 [Collection(ConsoleCollection.Name)]

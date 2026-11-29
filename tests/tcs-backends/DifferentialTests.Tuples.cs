@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Tuples: return values, deconstruction, swapping, holding, List elements. Lua uses multi-return when deconstructing and, when holding,
-// a struct table; C uses a struct. The expected values are the stdout of running the same program on CoreCLR
+// Tuples: return values, deconstruction, swapping, holding, List elements. Tuples are structs in the IL (il-spec §10):
+// the tcs VM keeps them in leaf registers, C uses a struct. The expected values are the stdout of running the same program on CoreCLR
 public class TuplesDifferentialTests
 {
     [CFact]

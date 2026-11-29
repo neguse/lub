@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Exhaustively enumerates the GC within bounds, using the real runtime as is (GcEnumeration.c). This harness
 // program is compiled to C with --lib, the harness is appended to its end, and the result is built as one translation unit

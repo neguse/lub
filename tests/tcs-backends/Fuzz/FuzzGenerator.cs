@@ -1,11 +1,11 @@
 using System.Text;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// Seed-deterministic generator of in-subset C# programs (C4). Syntax subject to diagnostics is
-/// not generated (a TCS diagnostic on the generated code is a generator bug). int32 wrap matches between .NET and
-/// Lua32, so values over the full range and loops that cross the wrap are also generated.
+/// not generated (a TCS diagnostic on the generated code is a generator bug). int32 wrap matches between .NET,
+/// C and the tcs VM (il-spec §5), so values over the full range and loops that cross the wrap are also generated.
 /// Grammar: expressions / statements (for, bounded while, switch statement/expression, foreach, break/continue,
 /// ternary) / string operations (all allowlist APIs) / List / Dictionary /
 /// static helper methods (only earlier helpers can be called, so no recursion;
@@ -13,8 +13,8 @@ namespace TinyCs.Tcs2c.Tests;
 /// Type generation (FuzzGenerator.TypeGen.cs): class (field / auto property /
 /// instance method / virtual dispatch / inheritance) and positional record
 /// (with expression / value equality / pattern).
-/// Not generated: strings are ASCII only, Dictionary enumeration (order differs from
-/// Lua), negative bitwise / shift (known differences listed in support-matrix).
+/// Not generated: strings are ASCII only, Dictionary enumeration, negative bitwise / shift
+/// (known differences listed in support-matrix).
 /// Subexpressions are always self-contained (parenthesized / guarded), and expressions that would hit a runtime exception
 /// (out-of-range RuneSubstring / indexer, division by zero, MinValue/-1) are excluded structurally.
 /// </summary>

@@ -137,9 +137,8 @@ public class ForLoopTests
     [Fact]
     public void Continue_GeneralFor_LocalDeclaredAfterContinue()
     {
-        // The general for lowering puts the incrementor after the continue label, so
-        // the label does not end up at the end of the block. When a local is declared after continue,
-        // goto jumps into the local's scope and Lua refuses to load it; this verifies that regression
+        // continue in a general for whose body declares a local after the continue skips the rest
+        // of the body and still runs the incrementor
         var result = TestHelper.CompileAndRunVm("""
             public class T
             {
@@ -294,8 +293,7 @@ public class ForLoopTests
         Assert.Equal("5", result);
     }
 
-    // A C# for condition is re-evaluated on every iteration. When the bound is dynamic,
-    // it is not lowered to a Lua numeric for (limit evaluated once) but re-evaluated with while.
+    // A C# for condition is re-evaluated on every iteration, also when the body changes the bound.
     [Fact]
     public void For_BoundVariableMutatedInBody_ReevaluatedEachIteration()
     {
@@ -433,8 +431,7 @@ public class ForLoopTests
     }
 
     // A C# for control variable is a single variable for the whole loop, and closures share
-    // the same variable across all iterations (il-spec §7). A Lua numeric for has a new
-    // variable per iteration, so when there is a capture, while desugaring keeps the semantics.
+    // the same variable across all iterations (il-spec §7).
     [Fact]
     public void CapturedForVariable_SharedAcrossIterations()
     {

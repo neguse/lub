@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // An enum value follows its underlying type (byte / sbyte / short / ushort / int / uint). The tcs VM and C hold the value as 32 bit two's complement, but
 // conversions to and operations on 8 / 16 bit underlying types (cast, ++ / --, ~, + / -, += / -=) wrap into the range of the underlying type as .NET's unchecked does, and

@@ -159,7 +159,7 @@ public class IncrementExpressionTests
     }
 
     // C# evaluates the left operand first. Even if ++ / assignment in the right operand rewrites the same local,
-    // the left uses the value before the rewrite and is not dragged along by Lua's deferred local reference
+    // the left uses the value before the rewrite
     [Fact]
     public void LocalLeftOperand_ReadBeforeRightSideEffect()
     {

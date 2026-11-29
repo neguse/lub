@@ -1,8 +1,8 @@
 using System.Text;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// TinySystem.Text (RuneCount / RuneSubstring / Utf8Bytes) returns the same results in tcs2c (runtime/utf8), Lua (tcs_utf8 module), and .NET (TinySystem/Utf8.cs)
+// TinySystem.Text (RuneCount / RuneSubstring / Utf8Bytes) returns the same results in tcs2c and the tcs VM (runtime/utf8), and .NET (TinySystem/Utf8.cs)
 public class Utf8DifferentialTests
 {
     private static string Utf8Program(string body) => $$"""

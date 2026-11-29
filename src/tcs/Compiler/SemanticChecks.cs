@@ -387,7 +387,7 @@ public sealed class SemanticChecks
     // Warns about null Dictionary values, null array elements, and arrays created with a length whose element default is null (TCS1003)
     private void CheckCollectionNull(Node n)
     {
-        const string dictMessage = "Dictionary<K,V> cannot store null values because nil removes keys";
+        const string dictMessage = "Dictionary<K,V> cannot store null values";
         switch (n.Kind)
         {
             case NodeKind.New:
@@ -415,18 +415,18 @@ public sealed class SemanticChecks
                 var recv = n.A.A != null ? n.A.A.Type : null;
                 if (recv == null) return;
                 if (recv.Kind == TypeKind.Dict) CollectionNull(dictMessage, n);
-                else if (recv.Kind == TypeKind.Array) CollectionNull(recv.Display() + " cannot store null elements in Lua sequence tables", n);
+                else if (recv.Kind == TypeKind.Array) CollectionNull(recv.Display() + " cannot store null elements", n);
                 return;
             case NodeKind.NewArray:
                 if (n.Type == null || n.Type.Kind != TypeKind.Array) return;
                 if (n.C != null)
                 {
-                    if (HasNilElement(n.C)) CollectionNull(n.Type.Display() + " cannot store null elements in Lua sequence tables", n);
+                    if (HasNilElement(n.C)) CollectionNull(n.Type.Display() + " cannot store null elements", n);
                     return;
                 }
                 if (n.B == null || n.B.HasConst && n.B.Const != null && n.B.Const.Kind == ConstKind.Int && n.B.Const.I == 0) return;
                 if (!CanDefaultToNil(n.Type.Elem)) return;
-                CollectionNull(n.Type.Display() + " created by size cannot keep Length because nil elements do not exist in Lua sequence tables", n);
+                CollectionNull(n.Type.Display() + " created by size would start with null elements, which an array cannot store", n);
                 return;
         }
     }

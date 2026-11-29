@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // When a foreach iteration variable is written with a type different from the element, the variable is the element converted to that type by an explicit conversion (`(T)element`) (same as C#'s foreach)
 public class ForeachConversionDifferentialTests

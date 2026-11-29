@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Applying struct-type patterns (type / declaration / property pattern with a type) to struct and
 // `T?` (Nullable struct) inputs.

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // uint literals (including hex and binary with suffixes) and the bit patterns received through a cast to int.
 // The expected values are the stdout of running the same program on CoreCLR

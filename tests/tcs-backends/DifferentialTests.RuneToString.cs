@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The ways of making a string from a codepoint (string conversion of Rune and char.ConvertFromUtf32) return UTF-8 strings.
 // The expected values are the stdout of running the same program on CoreCLR. Strings stay byte-based, so Length is not compared

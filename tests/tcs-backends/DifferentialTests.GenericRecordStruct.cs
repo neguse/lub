@@ -1,8 +1,8 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Generic record / struct / record struct, static properties of generic classes, and method groups of
-// generic methods. Lua receives the type-argument defaults as hidden arguments (structs also carry the zero value and copy),
-// and C specializes them into closed copies. The expected values are the stdout of running the same program on CoreCLR
+// generic methods. C and the tcs VM specialize them into closed copies (il-spec §3).
+// The expected values are the stdout of running the same program on CoreCLR
 public class GenericRecordStructDifferentialTests
 {
     [CFact]
@@ -65,7 +65,7 @@ public class GenericRecordStructDifferentialTests
             """, output);
     }
 
-    // Copying a generic struct also copies the type-argument values (in Lua the caller passes a copy function per type argument)
+    // Copying a generic struct also copies the type-argument values
     [CFact]
     public void GenericStructCopy_CopiesTypeArgumentStructs()
     {

@@ -1,6 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Converts TinySystem.Linq (TinySystem/Linq.cs) to Lua / C together with the user code.
+// Converts TinySystem.Linq (TinySystem/Linq.cs) to IL together with the user code.
 // Even if a callback adds to the receiver, the scan only goes up to the Count at the time of the call, and an empty Min / Max faults.
 // The expected values are the stdout of running the same program on CoreCLR (an empty Min stops with
 // InvalidOperationException after "before")

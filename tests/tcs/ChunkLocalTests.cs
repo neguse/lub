@@ -76,9 +76,9 @@ public class ChunkLocalTests
         Assert.Equal("89", TestHelper.CompileAndRunVmProgram([sb.ToString()]));
     }
 
-    // Locals with the same names as names that generated code uses (Lua standard tables, tcs_math, tcs_utf8, etc.)
+    // Locals named math / string / table do not change the calls to Math, string, and List members
     [Fact]
-    public void LocalsNamedLikeLuaStdGlobals_DoNotShadowEmittedCalls()
+    public void LocalsNamedMathStringTable_DoNotShadowEmittedCalls()
     {
         const string Source = """
             using System;
@@ -103,8 +103,7 @@ public class ChunkLocalTests
     [Fact]
     public void LocalsNamedTcsMath_DoNotShadowMathModule()
     {
-        // Same name as the transcendental call target (the global tcs_math that the host registers):
-        // parameters and locals (#214)
+        // Parameters and locals named tcs_math (the prefix of the runtime's math functions) do not change the Math calls (#214)
         const string Source = """
             public class T
             {

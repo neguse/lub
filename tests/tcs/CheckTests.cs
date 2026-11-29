@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// tcs check (Session.CheckOnly) does not output Lua; it builds IL and reports bodies and expressions that cannot be built as TCS1001.
+// tcs check (Session.CheckOnly) does not return IL; it builds IL and reports bodies and expressions that cannot be built as TCS1001.
 // An expression whose `as` target is a class passes the compliance check but cannot become IL (the reason remains in the internal error of the build)
 public class CheckTests
 {

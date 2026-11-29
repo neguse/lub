@@ -124,7 +124,7 @@ public class IlExportTests
                 }
             }
             """]);
-        // Unsupported syntax stops with the same error as the Lua output (no partial IL is returned)
+        // Unsupported syntax stops with its diagnostic (no partial IL is returned)
         Assert.Empty(result.Classes);
         Assert.Contains(result.Diagnostics,
             d => d.Contains("InstanceMethodGroup"));
@@ -218,8 +218,8 @@ public class IlExportTests
         Assert.Equal(2, add.ParameterTypes.Count);
     }
 
-    // Overloads of the same operator are `__mul_1` / `__mul_2` in declaration order (the same names as the Lua
-    // output). Call sites become an IlCall of the overload that Roslyn chose
+    // Overloads of the same operator are `__mul_1` / `__mul_2` in declaration order.
+    // Call sites become an IlCall of the overload that Roslyn chose
     [Fact]
     public void Export_OverloadedOperators_HaveUniqueNamesAndStaticCallSites()
     {

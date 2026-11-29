@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A null receiver is checked at the call / write, after the receiver and the arguments (the assigned value) are evaluated (C# order).
 // It stops with a fault after the side effects of the arguments (il-spec §12).

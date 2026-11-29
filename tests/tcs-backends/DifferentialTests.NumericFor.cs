@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A for lowered to a numeric for (IlNumericFor) gives the same result as the for desugared to while.
 // Writes to the upper bound variable and the control variable (a tuple deconstruction target, a write from another lambda) are not missed.

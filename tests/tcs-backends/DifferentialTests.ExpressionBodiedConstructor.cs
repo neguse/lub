@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // An expression-bodied constructor (`C(int x) => X = x;`) runs its body as an expression in statement position (class and struct)
 public class ExpressionBodiedConstructorDifferentialTests

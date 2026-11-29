@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Stores to a Dictionary (assignment / compound assignment / Add / initializer) evaluate the key before
 // the value (C# order). The expected values are the stdout of running the same program on CoreCLR

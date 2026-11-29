@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Uses Dictionary Keys / Values as TinySystem.Linq receivers (copies them into a List and passes them to the List version).
 // The enumeration order is unspecified, so only order-independent operations and results sorted with OrderBy are checked.

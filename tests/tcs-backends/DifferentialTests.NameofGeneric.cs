@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // nameof on a generic method is still the name string after monomorphization removes the template method (#442)
 public class NameofGenericDifferentialTests

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>The place that extracts the IL the VM receives from the compile result (TcsVm.VmEmitter.Exported).</summary>
 public class VmExportTests
