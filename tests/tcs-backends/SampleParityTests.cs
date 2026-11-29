@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Runs the samples on C (normal and GC stress), the VM (normal and GC stress) and real .NET, and requires stdout to match the expected strings.
 // The expected strings and the digests of the kernels are here and nowhere else.

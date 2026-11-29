@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests for the paths among struct copy points (il-spec §10) that have
-// dedicated lowering. Also checks that the C backend accepts the copies added for Lua (lambda entry / foreach variable / ToList's
+// dedicated lowering. Also checks that the C backend accepts the copies the IL adds (lambda entry / foreach variable / ToList's
 // __copy argument) with the same value semantics
 public class StructCopyDifferentialTests
 {
@@ -56,7 +56,7 @@ public class StructCopyDifferentialTests
         Assert.Equal("2:2:2:2:2:2:2:7:2\n2:2:4:2\n2:True:2:2:1\n3:1", output);
     }
 
-    // Struct parameters in a static method's method group are copied (Lua returns a wrapper that copies at the conversion point, C uses a pass-by-value thunk)
+    // Struct parameters in a static method's method group are copied (the tcs VM passes the struct as leaf register values, C uses a pass-by-value thunk)
     [CFact]
     public void StructCopy_MethodGroupParameter()
     {
@@ -147,7 +147,7 @@ public class StructCopyDifferentialTests
         Assert.Equal("5:5:5:5:7:7:5", output);
     }
 
-    // Struct parameters of a class's user operator are copied (Lua passes a copy at the caller, C passes by value)
+    // Struct parameters of a class's user operator are copied (the tcs VM copies the leaf registers into the callee's frame, C passes by value)
     [CFact]
     public void StructCopy_ClassOperatorArgument()
     {

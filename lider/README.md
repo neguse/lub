@@ -29,7 +29,7 @@ source ~/emsdk/emsdk_env.sh
 emcmake cmake --preset wasm-release && cmake --build build/wasm -j   # lub の wasm
 lider/scripts/build-player.sh --web      # lider の player (要 rustup の wasm32-unknown-emscripten)
 cd web && npm run dev                    # Lider.tcsb を作って (npm run gen-lider) 配る。http://localhost:5173/
-LUB_URL=http://localhost:5173/ npm run verify-lider
+dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url http://localhost:5173/   # 入口の page の検査 (../web/README.md)
 ```
 
 整形は tcs の .NET の wasm の CSharpier を使う (`npm run gen-tcs -- --publish`)。

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // string.CompareOrdinal is used only in comparisons with 0, and its sign matches .NET's ordinal (UTF-16
 // code unit order, null is less than any other string). Includes pairs where UTF-8 byte order and

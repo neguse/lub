@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // List<T>.FindIndex / RemoveAll (members of the BCL List) and MinBy / MaxBy of TinySystem.Linq.
 // RemoveAll calls the predicate once per element from the start and keeps the order of the remaining elements. MinBy / MaxBy pick
@@ -32,7 +32,7 @@ public class FindIndexMinByDifferentialTests
                     var growRest = "";
                     foreach (var x in grow) growRest += x + ",";
                     Console.WriteLine(grown + " " + growRest);
-                    // Does not stop even if the predicate empties the list (.NET recounts the removed elements, but Lua / C just return the count)
+                    // Does not stop even if the predicate empties the list (.NET recounts the removed elements, but C and the VM just return the count)
                     var shrink = new List<int> { 1, 2, 3, 4 };
                     var shrunk = shrink.RemoveAll(x => { if (x == 3) shrink.Clear(); return x == 2; });
                     Console.WriteLine(shrunk < 0);

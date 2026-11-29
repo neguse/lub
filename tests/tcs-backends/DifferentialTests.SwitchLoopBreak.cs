@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A break of a loop inside a switch section leaves only that loop, and the rest of the switch runs.
 // continue goes to the next iteration of the loop enclosing the switch.

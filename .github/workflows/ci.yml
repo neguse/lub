@@ -745,11 +745,12 @@ jobs:
       - uses: actions/checkout@v4
 
       # The player page check runs bytecode converted from the tests/cs tests by the native tcs.
+      # The test runner, and the tcs that converts tests/cs
       - uses: actions/setup-dotnet@v4
-        if: matrix.page == 'player'
         with:
           global-json-file: global.json
 
+      # vite preview serves the site
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -777,24 +778,24 @@ jobs:
           done
           dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web --web-url http://localhost:4173/ --shard ${{ matrix.shard }}
 
-      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (verify-lider).
+      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (tests/lub-test/Tests/WebSite.cs)
       - name: Verify entry page
         if: matrix.page == 'lider'
-        working-directory: web
         run: |
-          npm run preview -- --port 4176 &
+          (cd web && npm run preview -- --port 4176) &
           for i in $(seq 1 30); do
             curl -sf http://localhost:4176/ >/dev/null && break
             sleep 1
           done
-          LUB_URL=http://localhost:4176/ npm run verify-lider
+          dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web-site --web-url http://localhost:4176/
 
-      - name: Upload verify screenshots
+      # The output of the failed tests, and the screenshots of the entry page
+      - name: Upload the files of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-screenshots-${{ strategy.job-index }}
-          path: /tmp/lub-verify
+          name: lub-test-failure-web-verify-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/lub-test-tmp
           if-no-files-found: ignore
 
   # Open one page written by lub export web (with the web player without slang and the generated cache) in chromium, and check that the tests/cs tests print PASS.
@@ -815,29 +816,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: npm ci
-        working-directory: web
-        run: npm ci
-
-      - name: Cache playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-
-      # playwright 1.60 does not know ubuntu 26.04 and as is has no download URL for it.
-      # The distributed chromium is the same regardless of the ubuntu version, so fetch it as 24.04 (--with-deps is not used because it cannot pull the 26.04 packages).
-      - name: Install chromium (playwright)
-        working-directory: web
-        run: |
-          PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npx playwright install chromium
-
       - name: Install the Vulkan loader
         uses: ./.github/actions/apt-install
         with:
@@ -852,18 +830,22 @@ jobs:
           bash scripts/ci-fetch-artifact.sh web-dist web/dist '^web-build$'
           bash scripts/ci-fetch-artifact.sh web-tcs-player build/wasm-tcs '^web-build$'
 
-      # lub comes from the linux job as an artifact, so the runner does not ask cmake for it (--no-build)
-      - name: lub export web (label web-export of the test runner)
+      # lub comes from the linux job as an artifact, so the runner does not ask cmake for it (--no-build).
+      # web-export: lub export web. web-tcs: when the page unloads the tcs2c player (Module._lub_tcs_shutdown), OnQuit runs exactly once and the player stops
+      - name: Tests (labels web-export and web-tcs of the test runner)
         run: |
           chmod +x build-release-linux/lub
           mkdir -p build/wasm/vm
           cp web/dist/wasm/vm/lub.js web/dist/wasm/vm/lub.wasm build/wasm/vm/
-          dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --no-build --label web-export
+          dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --no-build --label web-export --label web-tcs
 
-      # When the page unloads the tcs2c player (Module._lub_tcs_shutdown), OnQuit runs exactly once and the player stops.
-      - name: tcs2c web player shutdown
-        working-directory: web
-        run: node scripts/tcs-shutdown-check.mjs ../build/wasm-tcs
+      - name: Upload the files of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lub-test-failure-web-export
+          path: ${{ runner.temp }}/lub-test-tmp
+          if-no-files-found: ignore
 
   # ---- Tests of tcs ----
   # Tests of tcs itself (the C# compiler and VM). The lub jobs check tcs from the user side; these check it against the tcs spec.

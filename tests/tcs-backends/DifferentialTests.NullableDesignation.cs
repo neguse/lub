@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Matching a T? input with a declaration pattern of T (#445). C stopped with `cannot assign i32? to i32` without extracting the value
 public class NullableDesignationDifferentialTests

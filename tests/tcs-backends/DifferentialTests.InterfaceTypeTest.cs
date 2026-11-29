@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Interface checks on classes (`is I`, `as I`, type switch). The expected values are the stdout of running the same program on CoreCLR
 public class InterfaceTypeTestDifferentialTests

@@ -1,6 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Math transcendental functions (runtime/math) return bit-identical results in tcs2c (C), Lua (tcs_math module), and .NET
+// Math transcendental functions (runtime/math) return bit-identical results in tcs2c (C), the tcs VM, and .NET
 // (TinySystem.Math). The bit patterns of the results for a fixed input sequence
 // are hashed per function, and the three paths are compared with the expected values. There is a single expected value, which does not
 // change with the OS or CPU (if it changes, the implementation or the build settings are no longer deterministic)

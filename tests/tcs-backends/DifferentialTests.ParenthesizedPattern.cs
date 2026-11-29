@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Parentheses in patterns have no meaning: switch expressions / statements, is matching, and designations behave the same as without the parentheses.
 // The expected values are the stdout of running the same program on CoreCLR

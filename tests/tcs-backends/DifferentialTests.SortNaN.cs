@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The default order (List.Sort() without a comparison and OrderBy / OrderByDescending)
 // makes NaN the smallest, like .NET's default comparer. The same goes for generic methods whose element type

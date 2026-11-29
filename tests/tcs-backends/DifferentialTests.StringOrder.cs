@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // String order is the same as .NET's ordinal (UTF-16 code unit order).
 // It is the reverse of UTF-8 byte order only between U+10000 and above (surrogates D800-DBFF in UTF-16) and U+E000-U+FFFF.

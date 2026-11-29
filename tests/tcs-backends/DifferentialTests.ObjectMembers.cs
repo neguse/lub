@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // object members (Equals / GetHashCode / ReferenceEquals / GetType / MemberwiseClone, including those
-// synthesized for records) have no counterpart in Lua / C, and both backends stop with the same TCS1002. Values are compared with ==
+// synthesized for records) have no counterpart in C / the tcs VM, and both backends stop with the same TCS1002. Values are compared with ==
 public class ObjectMembersDifferentialTests
 {
     [Theory]

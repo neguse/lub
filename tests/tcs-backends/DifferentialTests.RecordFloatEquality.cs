@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The synthesized Equals of record / record struct compares float fields with float.Equals
 // (two NaNs are equal, and +0 and -0 are also equal). The same goes for a struct's ValueType.Equals and

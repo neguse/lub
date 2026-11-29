@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // When the when-not-null part of `?.` is a chain of calls / members (`x?.M().N()`, `x?.M().P`),
 // the innermost part of the chain becomes the call / member on the receiver of `?.`.

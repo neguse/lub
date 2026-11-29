@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A built-in method whose receiver is a value-type variable (a local / field / array element and the fields of that struct) (CompareTo of int / float, GetValueOrDefault(default) of Nullable) fixes the storage location of the receiver first, evaluates the arguments, and then calls with the current value of that variable (C# §12.6.6).
 // A property / List index receiver is a copy of the value read before the arguments.

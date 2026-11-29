@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c;
+namespace TinyCs.Backends;
 
 /// <summary>C backend error (what was recorded in CFail).</summary>
-internal sealed class Tcs2cException(string message) : Exception(message);
+internal sealed class CBackendException(string message) : Exception(message);
 
 /// <summary>
 /// Entry point for driving the C backend (TcsC.CEmitter in CBackend) from .NET with strings (for tests).
@@ -11,7 +11,7 @@ internal static class SelfHostC
 {
     private static readonly object Gate = new();
 
-    /// <summary>Generates C (Tcs.TcsToC). TinyC# diagnostics become InvalidOperationException, and C backend errors become Tcs2cException.</summary>
+    /// <summary>Generates C (Tcs.TcsToC). TinyC# diagnostics become InvalidOperationException, and C backend errors become CBackendException.</summary>
     public static string Emit(string[] sources, string? entryClass, bool lib = false, bool digestF32 = false,
         string[]? referenceSources = null)
     {
@@ -25,7 +25,7 @@ internal static class SelfHostC
         {
             while (result == null) result = job.Step();
         }
-        if (result.Failure != "") throw new Tcs2cException(result.Failure);
+        if (result.Failure != "") throw new CBackendException(result.Failure);
         if (result.Failed) throw new InvalidOperationException("TinyC# diagnostics:\n" + string.Join("\n", result.ErrorLines()));
         return result.Text;
     }

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // --lib entries can take strings as arguments and return a number.
 // The host passes a string created with tcs_string_new() straight to an entry, and strings that the program keeps are promoted at the boundary and survive.

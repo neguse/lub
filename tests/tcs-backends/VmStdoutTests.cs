@@ -1,6 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-/// <summary>tcs VM stdout is written line by line even when directed to a file or pipe (same as Lua's print). Lines arrive even from programs that do not terminate.</summary>
+/// <summary>tcs VM stdout is written line by line even when directed to a file or pipe. Lines arrive even from programs that do not terminate.</summary>
 public class VmStdoutTests
 {
     [CFact]

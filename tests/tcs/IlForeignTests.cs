@@ -3,8 +3,8 @@ namespace TinyCs.Tests;
 
 public class IlForeignTests
 {
-    // Foreign function names passed to the C backend follow the same rule as Lua (lowercase path
-    // including the namespace)
+    // Foreign function names passed to the C backend are the lowercase path
+    // including the namespace
     [Fact]
     public void NamespacedReferenceStubs_ExportNamespaceQualifiedForeignNames()
     {

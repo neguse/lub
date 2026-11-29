@@ -31,8 +31,7 @@ public class StringTests
         Assert.Equal("Hello Alice, age 30", result);
     }
 
-    // Interpolated strings are emitted as `..` concatenation, but Lua's `#` binds tighter
-    // than `..`, so parentheses are required in receiver position
+    // A method called on an interpolated string applies to the whole string
     [Fact]
     public void InterpolationLengthBindsWholeString()
     {
@@ -119,7 +118,7 @@ public class StringTests
     }
 
     [Fact]
-    public void HexEscapesKeepCsharpSemanticsInLua()
+    public void HexEscapesKeepCsharpSemantics()
     {
         var result = TestHelper.CompileAndRunVm("""
             using TinySystem.Text;
@@ -173,8 +172,7 @@ public class StringTests
         Assert.Equal("True", result);
     }
 
-    // #22: `+` with a bool operand stringifies with tostring, the same as ToString / interpolation
-    // (Lua's `..` does not accept booleans)
+    // #22: `+` with a bool operand stringifies the same as ToString / interpolation
     [Fact]
     public void ConcatBoolOperand()
     {
@@ -298,7 +296,7 @@ public class StringTests
     }
 
     // Stringifying a class / record value stored in object is outside the subset (TCS1001 UnsupportedToString
-    // only sees the static type). Lua faults instead of writing the table address
+    // only sees the static type). The tcs VM faults at run time
     [Fact]
     public void ObjectHoldingRecord_ToStringFaults()
     {

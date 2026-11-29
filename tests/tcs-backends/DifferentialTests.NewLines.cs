@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Lexing of source saved with C# newlines (LF, CRLF, CR, U+0085, U+2028, U+2029).
 // The newlines of the same program are replaced with each of them and run. A // comment and a directive line end at the newline,

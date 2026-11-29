@@ -1,8 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Default values of type arguments (`default(T)`, `default`, fields without an initializer in a generic class).
-// Lua erases types, so the caller passes the default value for each type argument. Includes generic methods that pass
-// type arguments along, lambdas, and instance / static methods of generic classes.
+// Includes generic methods that pass type arguments along, lambdas, and instance / static methods of generic classes.
 // The expected values are the stdout of running the same program on CoreCLR
 public class GenericDefaultDifferentialTests
 {
@@ -160,8 +159,7 @@ public class GenericDefaultDifferentialTests
         Assert.Equal("7:1:2:s:3:7:1", output);
     }
 
-    // Values of a type argument holding a struct are separate values, both for defaults and for assignments to fields / array elements (Lua erases types, so
-    // how to make the zero value and the copy is passed together with the type argument's default)
+    // Values of a type argument holding a struct are separate values, both for defaults and for assignments to fields / array elements
     [CFact]
     public void StructTypeArgument_DefaultsAndStoresDoNotAlias()
     {

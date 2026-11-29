@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Structural type ids (TCS_TYPE_*) that --lib exports to the host. For a value received as `object`, the host tells
 // its kind by the type_id in the GC header, and values created with the same id

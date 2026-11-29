@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // HashSet<T>. Enumeration is in insertion order (support-matrix §18). The expected values are the stdout of running the same program with TinySystem's HashSet (TinySystem/Collections.cs)
 // on .NET

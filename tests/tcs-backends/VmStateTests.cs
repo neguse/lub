@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// Saving and loading VM state (tvm_state_save / tvm_state_load, docs/tcs/vm-design.md §13.4).

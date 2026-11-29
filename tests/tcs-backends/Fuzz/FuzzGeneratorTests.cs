@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The generators of the fuzz sweeps: the sweep over every path is FuzzDifferentialTests, and the hot reload sweep is in VmReloadTests
 public class FuzzGeneratorTests

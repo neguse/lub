@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // bool is converted to a string as `True` / `False`, same as .NET (Console.WriteLine, concatenation, interpolation, ToString,
 // bool? (null is the empty string), string.Join elements). The expected values are the stdout of running the same program on CoreCLR

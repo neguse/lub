@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests for the semantics of static fields without initializers. The expected values are the stdout of running the same
 // program on CoreCLR

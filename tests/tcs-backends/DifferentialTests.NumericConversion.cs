@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // int ↔ float numeric conversions (il-spec §5 / §6) and overflow of int Sum (§12.
 // TinySystem.Linq's Sum is checked). The expected values are the stdout of running the same program on CoreCLR
@@ -76,8 +76,7 @@ public class NumericConversionDifferentialTests
             """.ReplaceLineEndings("\n"), output);
     }
 
-    // floats returned by the runtime (Parse / TryParse / empty Sum) are also floats in Lua, so
-    // they round to f32 even if built-in float arithmetic skips converting int operands.
+    // floats returned by the runtime (Parse / TryParse / empty Sum), and their sums with int operands, round to f32.
     // uint / short / byte → float use the same conversion as int
     [CFact]
     public void NumericConversion_RuntimeFloatsAndOtherIntegrals_MatchDotnet()

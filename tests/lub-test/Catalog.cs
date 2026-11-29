@@ -16,6 +16,8 @@ public static class Catalog
 #if WEB
         tests.AddRange(Tests.Web.All(site));
         tests.AddRange(Tests.WebExport.All(site));
+        tests.AddRange(Tests.WebTcsPlayer.All(site));
+        tests.AddRange(Tests.WebSite.All(site));
 #endif
         tests.AddRange(Tests.Leaks.All(site));
         tests.AddRange(Tests.Ios.All(site));

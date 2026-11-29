@@ -26,7 +26,7 @@ public class IlObjectValueTests
         var cast = Assert.IsType<IlRefCast>(Assert.IsType<IlReturn>(
             program.Classes.Single().Methods.Single().Body!.Stats.Single()).Value);
         Assert.Equal("string", cast.TargetType);
-        // Casts to arrays cannot be checked in Lua, so the C backend does not accept them either (the backends accept the same language)
+        // Casts to arrays are TCS1001 UnverifiableCast (the backends accept the same language)
         var array = IlExport.Export(["""
             public class Read { public static float[] Values(object value) => (float[])value; }
             """]);

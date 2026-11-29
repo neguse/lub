@@ -34,7 +34,7 @@ public class SubsetDiagnosticTests
         Assert.DoesNotContain(result.Warnings, w => w.Contains("Tuple"));
     }
 
-    // Multidimensional arrays are mapped to neither C nor the VM (previously they passed without a diagnostic and caused an out-of-range error in Lua)
+    // Multidimensional arrays are mapped to neither C nor the VM
     [Fact]
     public void MultiDimensionalArray_IsUnsupported()
     {
@@ -47,7 +47,7 @@ public class SubsetDiagnosticTests
         AssertUnsupportedError(result, "MultiDimensionalArray");
     }
 
-    // Of the numeric static methods, only Parse / TryParse are mapped (float.IsNaN used to pass and called nil in Lua)
+    // Of the numeric static methods, only Parse / TryParse are mapped
     [Theory]
     [InlineData("float.IsNaN(x)", "float.IsNaN")]
     [InlineData("float.IsInfinity(x)", "float.IsInfinity")]
@@ -296,7 +296,7 @@ public class SubsetDiagnosticTests
     }
 
     // Only the sign of CompareOrdinal's value is the .NET contract (the value changes with the position in
-    // the two-chars-at-a-time comparison). Using the value other than by comparing it with 0 disagrees with the -1 / 0 / 1 of Lua / C
+    // the two-chars-at-a-time comparison). Using the value other than by comparing it with 0 disagrees with the -1 / 0 / 1 of C and the tcs VM
     [Fact]
     public void CompareOrdinalValue_OutsideZeroComparison_IsUnsupported()
     {
@@ -364,7 +364,7 @@ public class SubsetDiagnosticTests
         AssertUnsupportedError(result, "CheckedStatement");
     }
 
-    // C# static fields are separate per closed type, but Lua erases types, so one ends up shared
+    // C# static fields are separate per closed type; static fields of a generic type are unsupported
     [Fact]
     public void StaticFieldOfGenericType_IsUnsupported()
     {
@@ -416,7 +416,7 @@ public class SubsetDiagnosticTests
     }
 
     // A method that implements an interface method takes the interface method's name. Implementing two methods with the same name from different
-    // interfaces gives them the same key in Lua / C
+    // interfaces gives them the same IL name
     [Fact]
     public void ImplementingSameNameFromTwoInterfaces_IsMethodOverload()
     {
@@ -433,7 +433,7 @@ public class SubsetDiagnosticTests
         AssertUnsupportedError(result, "MethodOverload");
     }
 
-    // A member spelled the same as an overload name (`F__int`) gets the same key in Lua / C
+    // A member spelled the same as an overload name (`F__int`) gets the same IL name
     [Fact]
     public void OverloadNameCollidingWithMember_IsMethodOverload()
     {
@@ -563,7 +563,7 @@ public class SubsetDiagnosticTests
         Assert.DoesNotContain(result.Errors, e => e.Contains("TCS1002"));
     }
 
-    // Attributes are metadata that does not appear in Lua / C
+    // Attributes are metadata with no meaning at run time
     [Fact]
     public void AssemblyAttributes_AreNotUnsupportedApi()
     {
@@ -1086,7 +1086,7 @@ public class SubsetDiagnosticTests
     [Fact]
     public void UnsupportedFormatSpecifier_IsRejected()
     {
-        // Custom formats, and formats Lua / C cannot render as the same string as .NET, are rejected instead of silently producing a different string
+        // Custom formats, and formats C and the tcs VM cannot render as the same string as .NET, are rejected instead of silently producing a different string
         var result = Checker.Check(["""
             public enum E { A }
             public class T

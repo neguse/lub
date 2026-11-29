@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A non-exhaustive switch expression with no matching arm faults (il-spec §12; C#'s SwitchExpressionException).
 // The IL shape of a switch expression depends on where it is placed (return, a local initializer, an assignment, an if condition, inside an expression), so each position is checked.

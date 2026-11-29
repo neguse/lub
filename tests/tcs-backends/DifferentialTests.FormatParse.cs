@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // D precision specifiers in interpolation (digit count excluding the sign), literal braces in raw interpolated strings,
 // and the formats int.TryParse accepts (NumberStyles.Integer: leading and trailing whitespace, sign,

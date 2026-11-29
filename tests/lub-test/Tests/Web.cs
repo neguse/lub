@@ -91,22 +91,38 @@ public static class Web
     }
 
     private static readonly SemaphoreSlim Starting = new(1, 1);
+    private static IBrowser? _browser;
     private static IBrowserContext? _context;
     private static Dictionary<string, string>? _files;
 
-    /// <summary>One browser and one context for all the tests: the pages share the HTTP cache (slang and the player wasm).</summary>
+    /// <summary>One context for the tests on the player page: the pages share the HTTP cache (slang and the player wasm).</summary>
     public static async Task<IBrowserContext> Context(Run run)
+    {
+        var browser = await Browser(run);
+        await Starting.WaitAsync();
+        try
+        {
+            return _context ??= await browser.NewContextAsync();
+        }
+        finally
+        {
+            Starting.Release();
+        }
+    }
+
+    /// <summary>One browser for all the web tests.</summary>
+    public static async Task<IBrowser> Browser(Run run)
     {
         await Starting.WaitAsync();
         try
         {
-            if (_context != null) return _context;
+            if (_browser != null) return _browser;
             var playwright = await Playwright.CreateAsync();
             string?[] candidates = [Environment.GetEnvironmentVariable("CHROMIUM_PATH"), playwright.Chromium.ExecutablePath, "/usr/bin/chromium", "/usr/bin/google-chrome"];
             var executable = candidates.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p));
             run.Check(executable != null, "no chromium was found (set CHROMIUM_PATH)");
             run.Log("chromium: " + executable);
-            var browser = await playwright.Chromium.LaunchAsync(new()
+            return _browser = await playwright.Chromium.LaunchAsync(new()
             {
                 ExecutablePath = executable,
                 Headless = Environment.GetEnvironmentVariable("HEADLESS") != "0",
@@ -121,7 +137,6 @@ public static class Web
                     "--no-sandbox",
                 ],
             });
-            return _context = await browser.NewContextAsync();
         }
         finally
         {

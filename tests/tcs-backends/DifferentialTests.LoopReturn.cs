@@ -1,7 +1,7 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// Lua's return is limited to the last statement of a block. Forms where the return at the end of a loop body is followed by
-// a continue label or a for increment, and forms followed by unreachable statements, run as in C#
+// Forms where the return at the end of a loop body is followed by a continue label or a for increment,
+// and forms followed by unreachable statements, run as in C#
 public class LoopReturnDifferentialTests
 {
     [CFact]

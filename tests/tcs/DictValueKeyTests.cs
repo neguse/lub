@@ -1,9 +1,8 @@
 namespace TinyCs.Tests;
 
 // A Dictionary with keys compared by value (struct / record struct / T? of struct / record class)
-// is outside the subset. .NET treats keys with equal values as the same key, but Lua
-// tables looked keys up by table identity, so ContainsKey / indexing silently missed. The C backend
-// does not accept them either, so it is a build-stopping error, and check exits 1 (#185)
+// is outside the subset. .NET treats keys with equal values as the same key, and the C backend
+// does not accept them, so it is a build-stopping error, and check exits 1 (#185)
 [Collection(ConsoleCollection.Name)]
 public class DictValueKeyTests
 {

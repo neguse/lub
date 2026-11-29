@@ -540,9 +540,8 @@ public class DiagnosticTests
         Assert.All(collectionNulls, w => Assert.Contains("Dictionary<K,V>", w));
     }
 
-    // #20: `new T[n]`, whose element default becomes nil, becomes `{}` in Lua (Length 0,
-    // foreach runs 0 times), so it is TCS1003. Null elements in initializers and `a[i] = null`
-    // have the same nil constraint. Value-type elements (struct / enum / char / bool) are filled with default,
+    // #20: `new T[n]` whose element default can be null is TCS1003 (il-spec §11). Null elements
+    // in initializers and `a[i] = null` are TCS1003 too. Value-type elements (struct / enum / char / bool) are filled with default,
     // so they are out of scope. `default(int)` is non-null even when converted to int? / object
     public const string ArrayNullSource = """
         using System.Collections.Generic;
@@ -596,7 +595,7 @@ public class DiagnosticTests
         Assert.True(result.Success);
         Assert.DoesNotContain(result.Warnings, w => !w.Contains("TCS1003"));
         Assert.Equal(11, collectionNulls.Length);
-        Assert.All(collectionNulls, w => Assert.Contains("Lua sequence tables", w));
+        Assert.All(collectionNulls, w => Assert.Contains("null elements", w));
         Assert.Contains(collectionNulls, w => w.Contains("string[] created by size"));
         Assert.Contains(collectionNulls, w => w.Contains("Foo[] created by size"));
         Assert.Contains(collectionNulls, w => w.Contains("int?[] created by size"));

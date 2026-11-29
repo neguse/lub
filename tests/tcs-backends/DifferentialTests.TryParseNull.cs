@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // int.TryParse / float.TryParse on a null string return false with out set to 0 (#429). C stopped with a null fault
 public class TryParseNullDifferentialTests

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // ToString(format) and interpolation formats of int / float produce the same strings as .NET for the standard formats.
 // The expected values are the stdout of running the same program on CoreCLR

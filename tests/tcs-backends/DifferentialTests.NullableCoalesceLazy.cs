@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The right side of a nullable `??` is evaluated only when the left has no value (in any position: statement, expression, field initializer, lambda).
 // The expected values are the stdout of running the same program on CoreCLR

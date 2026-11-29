@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // static fields / static auto properties of record classes behave the same as in classes (pre-zero +
 // initialization order across types),

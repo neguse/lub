@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // The value of `a ??= b` in expression position is a after the assignment, and if a is `T?` its type is `T` (C#'s ??=).
 // The expected values are the stdout of running the same program on CoreCLR

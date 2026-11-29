@@ -50,7 +50,6 @@ C 側は次フレームの `stat()` で mtime 違いを検知して reload す�
 ```bash
 npm run dev               # Vite dev server (http://localhost:5173/)
 npm run build             # 本番ビルド -> dist/
-npm run verify-lider      # 入口の page の検査 (別ターミナルで dev を起動しておく)
 npm run gen-api           # docs サイト用 API reference JSON を再生成 (dev/build にも組み込み済)
 npm run gen-tcs -- --publish  # 整形の .NET wasm を再生成 (tcs 変更時)
 npm run format            # prettier (format:check は CI 用)
@@ -59,14 +58,20 @@ npm run deploy            # build + wrangler deploy
 
 ## Headless verification
 
-どれも playwright + chromium (swiftshader) で、`LUB_URL` に dev server か preview の URL を渡す。
-ブラウザの解決順は `scripts/lib/browser.mjs` (`CHROMIUM_PATH` → playwright の版固定 chromium → system chromium)。
+page の検査はテストのランナー (`tests/lub-test`) にある。どれも chromium (swiftshader の WebGPU) を Playwright の .NET 版で動かすので、ランナーを `-p:Web=true` を付けて build する。
+ブラウザの解決順は `CHROMIUM_PATH` → Playwright の版固定 chromium → system chromium。
+サイトを先に起動しておき (`npm run dev` か `npm run preview`)、address を `--web-url` で渡す。
 
-- `npm run verify-lider` (`scripts/verify-lider.mjs`): 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示 (F10)、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404。
-- テストのランナーの `--label web` (`tests/lub-test/Tests/Web.cs`): `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。
-  `dotnet run -p:Web=true --project tests/lub-test -- --label web --web-url http://localhost:5173/` で走らせる (`-p:Web=true` はランナーに Playwright を足す)。
-  走らせない test とその理由は `tests/cs/tests.json` の `webSkip`。
-- テストのランナーの `--label web-export` (`tests/lub-test/Tests/WebExport.cs`): `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る。
+```bash
+dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url http://localhost:5173/
+```
+
+| label | file | 中身 |
+| --- | --- | --- |
+| `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404 |
+| `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
+| `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
+| `web-tcs` | `Tests/WebTcsPlayer.cs` | tcs で C にしたゲームの web の player (`scripts/web-tcs-host-build.sh` が `build/wasm-tcs/` に作る) が、page の終了で `OnQuit` を 1 回だけ走らせて止まる |
 
 ## Browser requirements
 

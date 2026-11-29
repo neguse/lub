@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // ==/!= between object / interface / type arguments is a reference comparison (does not call record value equality).
 // If the static type is a record, it is value equality. The expected values are the stdout of running the same program on CoreCLR

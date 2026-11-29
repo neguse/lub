@@ -2,9 +2,9 @@ using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using TinyCs;
-using TinyCs.Tcs2c;
+using TinyCs.Backends;
 
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 /// <summary>
 /// Differential harness for execution backends. Runs the same TinyC# source through tcs2c→C→gcc, the tcs VM (VmBackend.cs), and real .NET, and compares stdout.

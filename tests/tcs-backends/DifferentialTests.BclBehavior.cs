@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests that match the .NET semantics of the BCL / language. The expected values are the
 // stdout measured on CoreCLR (net10.0)

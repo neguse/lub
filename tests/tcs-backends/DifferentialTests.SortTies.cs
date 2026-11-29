@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // List.Sort is the same introsort as .NET (ArraySortHelper<T> in dotnet/runtime), matching even the order of equal elements and the sequence of comparison calls.
 // ties: the order of equal keys (m kinds) with Sort(comparison), plus a hash of the comparison count and call sequence.

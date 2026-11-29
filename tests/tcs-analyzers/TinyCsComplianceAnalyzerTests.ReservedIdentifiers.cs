@@ -4,7 +4,7 @@ using Xunit;
 
 namespace TinyCs.Analyzers.Tests;
 
-// Identifiers that collide with reserved words of Lua / generated code. The transpiler reports a build-stopping
+// Identifiers that collide with the names of generated code. The transpiler reports a build-stopping
 // error; the analyzer reports a warning, like other build-stopping diagnostics
 public partial class TinyCsComplianceAnalyzerTests
 {

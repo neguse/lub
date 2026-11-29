@@ -1,6 +1,6 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
-// out in user-defined methods (`out var` / `out _`, and already declared locals not captured by a lambda). Lua uses multi-return, C uses pointers.
+// out in user-defined methods (`out var` / `out _`, and already declared locals not captured by a lambda). The tcs VM uses the registers after the return value, C uses pointers.
 // The expected values are the stdout of running the same program on CoreCLR
 public class OutParametersDifferentialTests
 {

@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // User identifiers become names in both backends with their C# spelling. Spellings
 // that collide with names reserved by the generated code stop on both backends with the same shared facts diagnostic before
@@ -67,7 +67,7 @@ public class IdentifiersDifferentialTests
         Assert.DoesNotContain("add_hp", c);
     }
 
-    // Names that are not C# reserved words can be used for members, types, and locals even if spelled the same as reserved words of other languages (Lua, C)
+    // Names that are not C# reserved words can be used for members, types, and locals even if spelled the same as reserved words of other languages (C)
     [Fact]
     public void NamesLikeOtherLanguageKeywords_ReachBothBackends()
     {

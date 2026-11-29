@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // Even if the name of a user type is the same as a TinySystem facade name (Random) or a C# type keyword (@float), it refers to the user type
 public class UserTypeNamesDifferentialTests

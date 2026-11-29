@@ -2,8 +2,8 @@ namespace TinyCs.Tests;
 
 public class SwitchTests
 {
-    // A trailing break of a case body wrapped in a block is the implicit end of the switch.
-    // Passing it through as a Lua break would exit the outer loop
+    // A trailing break of a case body wrapped in a block is the implicit end of the switch
+    // and does not exit the outer loop
     [Fact]
     public void SwitchStatement_BracedCaseInsideLoop_DoesNotBreakLoop()
     {
@@ -313,8 +313,7 @@ public class SwitchTests
         Assert.Equal("1|mid", result);
     }
 
-    // Pattern labels in a switch statement (relational / or / type) used to
-    // produce invalid Lua with an empty condition. They must work, including when mixed with case value labels.
+    // Pattern labels in a switch statement (relational / or / type) work, including when mixed with case value labels.
     [Fact]
     public void SwitchStatement_PatternAndConstantLabels_Mixed()
     {

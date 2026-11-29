@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // A property pattern with a variable (`Rect { W: 2 } r`, `{ W: 2 } r`) binds the input to the variable when it matches
 // (the value of the written type if a type is written, the inner value for a value-type T? input, a copy for a struct). Same as the declaration pattern `Rect r`

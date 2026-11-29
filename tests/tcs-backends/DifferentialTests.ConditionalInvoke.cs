@@ -1,4 +1,4 @@
-namespace TinyCs.Tcs2c.Tests;
+namespace TinyCs.Backends.Tests;
 
 // `?.Invoke(...)` on a delegate (Action / Func) is a call with a null check.
 // Covers statements without a return value, return values wrapped in `T?` (including structs), `??` expressions, field /

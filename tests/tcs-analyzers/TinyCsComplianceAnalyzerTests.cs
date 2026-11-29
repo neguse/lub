@@ -713,7 +713,7 @@ public partial class TinyCsComplianceAnalyzerTests
         Assert.DoesNotContain(diagnostics,
             d => d.Id != TinyCsDiagnosticIds.UnsupportedCollectionNull);
         Assert.All(collectionNulls,
-            d => Assert.Contains("Lua sequence tables", d.GetMessage()));
+            d => Assert.Contains("null elements", d.GetMessage()));
         Assert.Contains(collectionNulls,
             d => d.GetMessage().Contains("int[][] created by size"));
         Assert.Equal(3, collectionNulls.Count(
