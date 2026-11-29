@@ -122,4 +122,4 @@ wait_for_url "$dev_url" 45 || {
   exit 1
 }
 
-run dotnet run -p:Web=true --project tests/lub-test -- --label web --web-url "$dev_url"
+run dotnet run -p:Web=true --project tests/lub-test -- --label web --label web-site --web-url "$dev_url"

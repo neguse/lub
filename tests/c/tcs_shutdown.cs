@@ -2,7 +2,7 @@ using System;
 using Lub;
 
 // Game used to check what happens when a page unloads the web tcs2c player (Module._lub_tcs_shutdown).
-// web/scripts/tcs-shutdown-check.mjs looks at the log lines.
+// The test web-tcs.shutdown of tests/lub-test looks at the log lines.
 static class ShutdownTest
 {
     static int frames;
