@@ -69,9 +69,7 @@ il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tc
 
 `Console.WriteLine` / `Write` (IL の `__tcs_writeline` / `__tcs_write`) は stdout へ書く。digest kernel 回帰用だけは `--digest-f32` を付け、各 f32 の bit 列を FNV-1a へ直接投入する。
 
-```sh
-dotnet run --project tests/lub-test -- --name '^tcs\.c\.digest'
-```
+検証は `SampleParityTests` の `DigestKernel_MatchesFixedDigest` (C と tcs VM)。
 
 ## GC
 

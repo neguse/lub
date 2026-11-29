@@ -29,8 +29,8 @@
     <None Include="c/**/*.cs" />
     <Compile Include="..\tcs\SpecConformance\FuzzReloadGenerator.cs" Link="FuzzReloadGenerator.cs" />
     <Compile Include="..\tcs\SpecConformance\FuzzGenerator*.cs" LinkBase="FuzzGenerator" />
-    <!-- The .NET entries to the compiler and the VM backend, the same ones as tests/tcs -->
-    <Compile Include="..\tcs\Entry\IlExport.cs;..\tcs\Entry\SelfHostVm.cs;..\tcs\Entry\VmSession.cs" LinkBase="Entry" />
+    <!-- The .NET entries to the compiler and the VM backend, the .NET oracle and the tcsvm build: the same ones as tests/tcs -->
+    <Compile Include="..\tcs\Entry\IlExport.cs;..\tcs\Entry\SelfHostVm.cs;..\tcs\Entry\VmSession.cs;..\tcs\Entry\TestBase.cs;..\tcs\ConsoleCapture.cs" LinkBase="Entry" />
   </ItemGroup>
 
   <ItemGroup>

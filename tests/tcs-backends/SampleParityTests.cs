@@ -1,6 +1,7 @@
 namespace TinyCs.Tcs2c.Tests;
 
-// Runs samples/*.cs on C and the VM and requires stdout to match the expected strings (same as tests/tcs/SampleE2ETests).
+// Runs the samples on C (normal and GC stress), the VM (normal and GC stress) and real .NET, and requires stdout to match the expected strings.
+// The expected strings and the digests of the kernels are here and nowhere else.
 // The entry is given by a wrapper class
 public class SampleParityTests
 {
@@ -23,23 +24,29 @@ public class SampleParityTests
         Assert.Equal(expected, output);
     }
 
-    [CFact]
-    public void DigestKernels_MatchFixedDigests()
+    // The digest kernels print one float per line. The digest of the f32 bits (FNV-1a) is a fixed value on every path:
+    // C computes it itself (tcs c --digest-f32), and for the VM it is computed here from stdout.
+    // particles_struct does the same operations as particles, so its digest is the same
+    [CTheory]
+    [InlineData("sprite_update", "SpriteUpdate", "e8814b32")]
+    [InlineData("spawn_churn", "SpawnChurn", "9274159d")]
+    [InlineData("particles", "Particles", "8bf97e09")]
+    [InlineData("particles_struct", "ParticlesStruct", "8bf97e09")]
+    public void DigestKernel_MatchesFixedDigest(string kernel, string entry, string digest)
     {
-        // The same fixed digests as the tcs.c.digest and tcs.vm.digest tests of tests/lub-test. Here the C-side values (including GC) are checked.
-        // particles_struct has the same sequence of operations as particles, so the digest is the same
-        var expected = new Dictionary<string, (string Entry, string Digest)>
+        var source = Backends.Sample($"tests/tcs/DigestKernels/{kernel}.cs");
+        Assert.Equal(digest, Backends.CompileAndRunC(Backends.EmitC([source], entry, digestF32: true)));
+        if (Backends.VmEnabled) Assert.Equal(digest, Fnv(Backends.RunVm([source], entry)));
+    }
+
+    private static string Fnv(string stdout)
+    {
+        uint h = 2166136261;
+        foreach (var line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            ["sprite_update"] = ("SpriteUpdate", "e8814b32"),
-            ["spawn_churn"] = ("SpawnChurn", "9274159d"),
-            ["particles"] = ("Particles", "8bf97e09"),
-            ["particles_struct"] = ("ParticlesStruct", "8bf97e09"),
-        };
-        foreach (var (kernel, (entry, digest)) in expected)
-        {
-            var source = Backends.Sample($"tests/tcs/DigestKernels/{kernel}.cs");
-            var c = Backends.EmitC([source], entry, digestF32: true);
-            Assert.Equal(digest, Backends.CompileAndRunC(c));
+            uint bits = BitConverter.SingleToUInt32Bits(float.Parse(line, System.Globalization.CultureInfo.InvariantCulture));
+            for (int i = 0; i < 4; i++) h = unchecked((h ^ ((bits >> (8 * i)) & 0xFF)) * 16777619);
         }
+        return h.ToString("x8");
     }
 }

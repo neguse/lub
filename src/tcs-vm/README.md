@@ -8,7 +8,7 @@ TinyC# の IL (`IlExport`) を bytecode (`.tcsb`) にし、型付きの register
 | `src/tcs-vm/` | VM (C11)。`tcsvm.h` が API、`tcsvm_ops.h` が命令の一覧、`tcsvm_load.c` が読み込みと検査、`tcsvm_run.c` が interpreter、`tcsvm_rt.c` が string / List / Dictionary / Sort、`tcsvm_lib.c` が runtime の関数 (`CALLR`)、`tcsvm_host.c` が host の関数と host 向けの API、`tcsvm_gc.c` が GC、`tcsvm_reload.c` が hot reload (`tvm_apply`)、`tcsvm_debug.c` が `--trace` の記録と検査の口、`tcsvm_main.c` が CLI |
 | `src/tcs-vm/gen-ops.py` | `tcsvm_ops.h` から `src/tcs/VmBackend/Op.cs` を作る |
 | `tests/tcs-vm/` | テストの入力。各ファイルの `Main` を VM で走らせ、`expected/` の stdout と比べる (C backend が動かせる入力は C の stdout とも) |
-| `tests/lub-test/Tests/TcsVm.cs` | テスト (直下の入力、`tests/tcs/samples/` の 6 本、digest kernel の固定の digest、host / trace / inspect / profile / mixed / modules / watch の試験)。テストのランナーの `--name '^tcs\.vm\.'` で走る |
+| `tests/lub-test/Tests/TcsVm.cs` | テスト (直下の入力、host / trace / inspect / profile / mixed / modules / watch の試験、loader の fuzz)。samples の 6 本と digest kernel は `tests/tcs-backends` の `SampleParityTests`。テストのランナーの `--name '^tcs\.vm\.'` で走る |
 
 ## 使い方
 

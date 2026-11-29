@@ -12,25 +12,6 @@ internal static partial class Backends
 {
     public static readonly bool VmEnabled = Environment.GetEnvironmentVariable("TCSVM_PARITY") != "0";
 
-    private static readonly Lazy<string> VmExe = new(BuildVm);
-
-    /// <summary>Builds tcsvm (src/tcs-vm/CMakeLists.txt) only once (per test process).</summary>
-    private static string BuildVm()
-    {
-        var dir = Directory.CreateTempSubdirectory("tcsvm-bin-").FullName;
-        string[][] steps =
-        [
-            ["-S", Path.Combine(ProjectRoot, "src", "tcs-vm"), "-B", dir, "-DCMAKE_BUILD_TYPE=Release"],
-            ["--build", dir, "--target", "tcsvm", "--parallel"],
-        ];
-        foreach (var args in steps)
-        {
-            var build = Run(Start("cmake", args), CompileTimeout);
-            if (build.ExitCode != 0) throw new InvalidOperationException($"tcsvm build failed:\n{build.Stdout}{build.Stderr}");
-        }
-        return Path.Combine(dir, OperatingSystem.IsWindows() ? "tcsvm.exe" : "tcsvm");
-    }
-
     private static string RunVmProcess(string[] sources, string? entryClass, IEnumerable<string> vmArgs,
         IEnumerable<string>? exports = null)
     {
@@ -55,7 +36,7 @@ internal static partial class Backends
                 var args = new List<string>(vmArgs);
                 if (stress) args.Add("--gc-stress");
                 args.Add(path);
-                var run = Run(Start(VmExe.Value, args), RunTimeout);
+                var run = Run(Start(Tcsvm.Exe, args), RunTimeout);
                 var stdout = run.Stdout.Replace("\r\n", "\n").TrimEnd('\n');
                 if (run.ExitCode != 0)
                 {
@@ -112,7 +93,7 @@ internal static partial class Backends
                 if (vmArgs != null) args.AddRange(vmArgs);
                 if (stress) args.Add("--gc-stress");
                 args.Add(p1);
-                var run = Run(Start(VmExe.Value, args), RunTimeout);
+                var run = Run(Start(Tcsvm.Exe, args), RunTimeout);
                 var result = (run.ExitCode, run.Stdout.Replace("\r\n", "\n").TrimEnd('\n'), run.Stderr);
                 if (first is { } f)
                     Assert.True(f.Item1 == result.ExitCode && f.Item2 == result.Item2,
@@ -144,9 +125,9 @@ internal static partial class Backends
             File.WriteAllBytes(p1, SelfHostVm.Emit(save, null, exports));
             File.WriteAllBytes(p2, SelfHostVm.Emit(load, null, exports));
             string N(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var baseline = Run(Start(VmExe.Value, ["--lib", cls, N(total), p1]), RunTimeout);
+            var baseline = Run(Start(Tcsvm.Exe, ["--lib", cls, N(total), p1]), RunTimeout);
             Assert.True(baseline.ExitCode == 0, baseline.Stderr);
-            var saved = Run(Start(VmExe.Value, ["--lib", cls, N(saveAt), "--save-state", N(saveAt), ps, p1]), RunTimeout);
+            var saved = Run(Start(Tcsvm.Exe, ["--lib", cls, N(saveAt), "--save-state", N(saveAt), ps, p1]), RunTimeout);
             Assert.True(saved.ExitCode == 0, saved.Stderr);
             if (tamper != null) File.WriteAllBytes(ps, tamper(File.ReadAllBytes(ps)));
             (int, string, string)? first = null;
@@ -155,7 +136,7 @@ internal static partial class Backends
                 var args = new List<string> { "--lib", cls, N(total - saveAt), "--load-state", "0", ps };
                 if (stress) args.Add("--gc-stress");
                 args.Add(p2);
-                var run = Run(Start(VmExe.Value, args), RunTimeout);
+                var run = Run(Start(Tcsvm.Exe, args), RunTimeout);
                 var result = (run.ExitCode, run.Stdout.Replace("\r\n", "\n").TrimEnd('\n'), run.Stderr);
                 if (first is { } f)
                     Assert.True(f.Item1 == result.ExitCode && f.Item2 == result.Item2,
@@ -181,7 +162,7 @@ internal static partial class Backends
             File.WriteAllBytes(p1, module);
             File.WriteAllBytes(pb, batch);
             var n = frames.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var run = Run(Start(VmExe.Value, ["--lib", cls, n, "--reload-batch", n, pb, p1]), RunTimeout);
+            var run = Run(Start(Tcsvm.Exe, ["--lib", cls, n, "--reload-batch", n, pb, p1]), RunTimeout);
             return (run.ExitCode, run.Stdout.Replace("\r\n", "\n").TrimEnd('\n'), run.Stderr);
         }
         finally
@@ -204,7 +185,7 @@ internal static partial class Backends
         {
             var path = Path.Combine(dir.FullName, "program.tcsb");
             File.WriteAllBytes(path, SelfHostVm.Emit([source], entryClass));
-            using var process = System.Diagnostics.Process.Start(Start(VmExe.Value, [path]))
+            using var process = System.Diagnostics.Process.Start(Start(Tcsvm.Exe, [path]))
                 ?? throw new InvalidOperationException("cannot start tcsvm");
             var read = new List<string>();
             var reader = Task.Run(() =>

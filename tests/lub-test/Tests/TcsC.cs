@@ -12,10 +12,6 @@ public static class TcsC
 
     private static readonly Case[] Cases =
     [
-        // The digest kernels: the digest of the f32 results is the fixed value that the tcs VM and .NET also give
-        new("digest.sprite_update", ["--digest-f32", "--entry", "SpriteUpdate"], ["tests/tcs/DigestKernels/sprite_update.cs"], "e8814b32"),
-        new("digest.spawn_churn", ["--digest-f32", "--entry", "SpawnChurn"], ["tests/tcs/DigestKernels/spawn_churn.cs"], "9274159d"),
-        new("digest.particles", ["--digest-f32", "--entry", "Particles"], ["tests/tcs/DigestKernels/particles.cs"], "8bf97e09"),
         // GC: roots survive, cycles are reclaimed, the heap stays bounded
         new("gc", ["--lib"], ["gc.cs"], "42\nalive\n7\n128\n42\n19\n23\n29\n31\n31\n42\n10000\ngc: roots survive, cycles reclaimed, heap bounded", Host: "gc-host.c"),
         // Mixed roots survive collection and are reclaimed after release; interface implementations and checked casts
