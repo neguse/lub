@@ -126,7 +126,7 @@ static TcsList *tcs_list_get_range(TcsList *list, int32_t index,
   tcs_nonnull(list);
   if (index < 0 || count < 0 || (size_t)index > list->length ||
       (size_t)count > list->length - (size_t)index)
-    tcs_fault(TCS_FAULT_BOUNDS);
+    tcs_fault(TCS_FAULT_LIST_RANGE);
   range = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
   if (count != 0) {
     tcs_list_reserve(range, (size_t)count);

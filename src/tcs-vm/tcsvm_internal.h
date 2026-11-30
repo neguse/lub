@@ -582,8 +582,9 @@ TvmStatus tvm_host_call(TvmVm *vm, const TvmIntrinsic *in,
 
 extern const TvmIntrinsic tvm_intrinsics[];
 extern const size_t tvm_nintrinsics;
-/* A fault of a kind of runtime/fault, and a fault that a host function raises
- * with a message of its own */
+/* A fault of a kind of runtime/fault ("fault: <name>: <message>"), and a fault
+ * that a host function raises with a message of its own ("fault: <message>")
+ */
 TvmStatus tvm_fault(TvmVm *vm, TcsFault kind);
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what);
 int tvm_str_compare(const TvmString *a,

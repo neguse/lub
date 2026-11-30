@@ -19,13 +19,13 @@ static uint32_t line_of(const TvmProto *f, uint32_t pc) {
   return line;
 }
 
-/* Appends the frames of this run to the message of the fault. If what is NULL,
- * the message is the one written inside the nested call */
+/* Appends the frames of this run to the message of the fault. If kind is
+ * TCS_FAULT_COUNT, the message is the one written inside the nested call */
 static TvmStatus fault(TvmVm *vm, TvmFrame *base, TvmFrame *ci,
                        const TvmProto *proto, const uint64_t *pc,
-                       const char *what) {
-  if (what)
-    tvm_set_error(vm, "fault: %s", what);
+                       TcsFault kind) {
+  if (kind != TCS_FAULT_COUNT)
+    tvm_fault(vm, kind);
   vm->faulting = true;
   /* pc points past the instruction */
   uint32_t at = (uint32_t)(pc - proto->code) - 1;
@@ -83,14 +83,13 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     vm->ftop = base;                                                           \
     return (st);                                                               \
   } while (0)
-#define FAULT_WITH(what)                                                       \
+#define FAULT(kind)                                                            \
   do {                                                                         \
-    TvmStatus fst_ = fault(vm, base, ci, proto, pc, what);                     \
+    TvmStatus fst_ = fault(vm, base, ci, proto, pc, kind);                     \
     LEAVE(fst_);                                                               \
   } while (0)
-#define FAULT(kind) FAULT_WITH(tcs_fault_message(kind))
 /* A nested call faulted and wrote the message */
-#define FAULT_NESTED() FAULT_WITH(NULL)
+#define FAULT_NESTED() FAULT(TCS_FAULT_COUNT)
 /* Saves the current frame below ftop (as a GC root and as the base for nested
  * calls) */
 #define SAVE()                                                                 \
@@ -630,7 +629,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(d);                                                                  \
   TvmSlot key = (keyv);                                                        \
   if (TVM_TYPE(d)->key_kind == TVM_K_REF && !key.p)                            \
-    FAULT(TCS_FAULT_NULL_KEY);
+    FAULT(TCS_FAULT_NULL);
   CASE(DICT_FIND) {
     DKEY(RB.p, RC)
     int32_t at = tvm_dict_find(vm, d, key);

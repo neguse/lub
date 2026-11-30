@@ -197,7 +197,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   switch 式で一致 arm が無い場合。C# の SwitchExpressionException 相当 —
   例外がサブセット外のため fault として定義）、
   runtime intrinsic が定義する error
-- 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し、tcs VM は文言を `tvm_error` に入れる。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
+- 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し (`TinyC# fault: <名前>`)、tcs VM は名前と文言を `tvm_error` に入れる (`fault: <名前>: <文言>`)。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
 - IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall("__tcs_nomatch")` の文を置く。
 - string の明示の `ToString()` は `IlCall("__tcs_nonnull", [s])` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)
 - 同一入力・同一プログラムなら、どの backend・どの lowering モードでも

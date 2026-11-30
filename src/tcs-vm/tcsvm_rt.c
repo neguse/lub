@@ -379,7 +379,10 @@ bool tvm_is_type(TvmVm *vm, const TvmObject *o, const TvmType *t) {
 }
 
 TvmStatus tvm_fault(TvmVm *vm, TcsFault kind) {
-  return tvm_fault_msg(vm, tcs_fault_message(kind));
+  tvm_set_error(vm, "fault: %s: %s", tcs_fault_name(kind),
+                tcs_fault_message(kind));
+  vm->faulting = true;
+  return TVM_FAULT;
 }
 
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what) {

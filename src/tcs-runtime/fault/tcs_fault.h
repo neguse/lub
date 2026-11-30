@@ -17,7 +17,6 @@
 #define TCS_FAULTS(X)                                                          \
   /* References, indexes and keys */                                           \
   X(NULL, "null", "null reference")                                            \
-  X(NULL_KEY, "null-key", "null key")                                          \
   X(BOUNDS, "bounds", "index out of range")                                    \
   X(LIST_RANGE, "list-range",                                                  \
     "Offset and length were out of bounds for the List.")                      \
@@ -40,10 +39,8 @@
   X(DIVIDE_OVERFLOW, "divide-overflow", "integer division overflow")           \
   X(ARITHMETIC_OVERFLOW, "arithmetic-overflow", "arithmetic overflow")         \
   X(FLOAT_TO_INT, "float-to-int", "float to int conversion out of range")      \
-  X(CHAR_RANGE, "char-range", "char out of range")                             \
-  X(CHAR_CAST, "char-cast",                                                    \
-    "(char) cast: value is not in 0-255; use char.ConvertFromUtf32 for a "     \
-    "codepoint")                                                               \
+  X(CHAR_RANGE, "char-range",                                                  \
+    "char is not in 0-255; use char.ConvertFromUtf32 for a codepoint")         \
   X(UNICODE_SCALAR, "unicode-scalar",                                          \
     "char.ConvertFromUtf32: not a Unicode scalar value")                       \
   /* Math and Random */                                                        \
@@ -66,7 +63,6 @@
   X(EMPTY_OLD_VALUE, "empty-old-value", "oldValue cannot be empty")            \
   X(RUNE_SUBSTRING, "rune-substring",                                          \
     "RuneSubstring: range is out of the string")                               \
-  X(UTF8_BYTES_INDEX, "utf8-bytes-index", "Utf8Bytes: index out of range")     \
   X(UTF8_BYTES_SLICE, "utf8-bytes-slice",                                      \
     "Utf8Bytes.Slice: range is out of the bytes")                              \
   /* IL string.format (runtime/fmt/printf.c) */                                \

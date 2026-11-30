@@ -4,7 +4,7 @@ namespace TinyCs.Backends.Tests;
 // CoreCLR creates a UTF-16 code unit and does not stop, so this intentionally differs here (codepoints use char.ConvertFromUtf32). .NET is not compared
 public class CharRangeDifferentialTests
 {
-    private const string CharRangeFault = "TinyC# fault: char-cast";
+    private const string CharRangeFault = "TinyC# fault: char-range";
 
     [CTheory]
     [InlineData("(char)Id(256)")]
@@ -13,7 +13,7 @@ public class CharRangeDifferentialTests
     [InlineData("(char)Id(65601)")]
     [InlineData("(char)12450")]
     [InlineData("(char)(Id(30000) * 1.0f)")]
-    public void CharCast_OutOfByteRange_FaultsWithCharCast(string cast)
+    public void CharCast_OutOfByteRange_FaultsWithCharRange(string cast)
     {
         var program = $$"""
             using System;

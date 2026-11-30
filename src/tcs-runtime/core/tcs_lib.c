@@ -833,7 +833,7 @@ static TcsString *tcs_string_from_byte(int32_t code) {
 
 static int32_t tcs_char_cast(int32_t value) {
   if (value < 0 || value > 255)
-    tcs_fault(TCS_FAULT_CHAR_CAST);
+    tcs_fault(TCS_FAULT_CHAR_RANGE);
   return value;
 }
 

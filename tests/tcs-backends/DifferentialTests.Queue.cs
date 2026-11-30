@@ -178,7 +178,8 @@ public class QueueDifferentialTests
     [InlineData("var q = new Queue<int>(); q.Enqueue(1); q.Clear(); q.Peek();")]
     public void Queue_EmptyFaults(string body)
     {
-        Assert.Equal("before", Backends.AssertFaultParity($$"""
+        // The VM runs a Queue as a List, so reading an empty one is an index out of range there
+        Assert.Equal("before", Backends.AssertFaultParity(vmFault: "bounds", entryClass: "P", source: $$"""
             using System;
             using System.Collections.Generic;
             public static class P
@@ -190,7 +191,7 @@ public class QueueDifferentialTests
                     Console.WriteLine("after");
                 }
             }
-            """, "P"));
+            """));
     }
 
     // Unsupported members give TCS1002
