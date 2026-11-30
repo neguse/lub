@@ -8,7 +8,7 @@ public static class TcsC
     /// <summary>One program. Sources are in tests/tcs-backends/c unless they have a directory. Host is a C file compiled together with the generated C,
     /// or one that includes it by name (HostIncludes: the work directory is on the include path).</summary>
     private sealed record Case(string Name, string[] Tcs, string[] Sources, string Expected, string? Host = null, bool HostIncludes = false, string? Fault = null,
-        string? EnvName = null, string? EnvValue = null, bool ExitNotChecked = false);
+        string? EnvName = null, string? EnvValue = null);
 
     private static readonly Case[] Cases =
     [
@@ -30,9 +30,7 @@ public static class TcsC
         new("static-initialization", [], ["static-initialization.cs"], "shot\n17\n3\n2\n29"),
         new("nullable-arguments", [], ["nullable-arguments.cs"], "True\nFalse\n7\nTrue\nFalse\n3\n1"),
         // Typed options, foreign instance methods, enums, nullable defaults, out strings, struct values and outs, and scalar entry arguments
-        new("foreign", ["--lib", "--ref", "foreign-stub.cs"], ["foreign.cs"], "4\n207\n101:101\n10\n2\ntopic\npayload\n11\n2 3\n2 2 True\nTrue 14 0.25 False 0 0\n4\nTrue 1 2.5 False\n11 -1 -2\n0.5\n4\n21:False:True:1", Host: "foreign-host.c", HostIncludes: true,
-            // The host returns 1: after the last collection 5 objects (476 bytes) are still alive, and it expects none. Only its output is compared until that is settled
-            ExitNotChecked: true),
+        new("foreign", ["--lib", "--ref", "foreign-stub.cs"], ["foreign.cs"], "4\n207\n101:101\n10\n2\ntopic\npayload\n11\n2 3\n2 2 True\nTrue 14 0.25 False 0 0\n4\nTrue 1 2.5 False\n11 -1 -2\n0.5\n4\n21:False:True:1", Host: "foreign-host.c", HostIncludes: true),
         // Conditional access, discarded outputs, inherited options
         new("conditional-access", [], ["conditional-access.cs"], "False\nFalse\nTrue\nTrue\nTrue\nTrue\nFalse\nTrue\n3\nTrue\nFalse\n7\n-1\nTrue\nTrue"),
         // The runtime services (the environment and so on)
@@ -63,7 +61,7 @@ public static class TcsC
             run.Check(output.Text.Replace("\r", "").TrimEnd('\n') == c.Fault, "expected only `" + c.Fault + "`");
             return;
         }
-        if (!c.ExitNotChecked) run.Check(output.Ok, "the program exited with " + output.ExitCode);
+        run.Check(output.Ok, "the program exited with " + output.ExitCode);
         run.Check(output.Stdout.Replace("\r", "").TrimEnd('\n') == c.Expected, "the output differs from the expected lines");
     }
 }
