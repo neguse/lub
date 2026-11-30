@@ -668,48 +668,36 @@ static TvmStatus u8_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* ---- Math (il-spec §13: transcendental functions use runtime/math, the rest
  * are determined by IEEE-754) ---- */
 
-/* MathF.Min / Max (IEEE 754:2019 minimum / maximum): propagates a NaN in either
- * argument and treats -0 as less than +0.
- * Same shape as tcs_math_min / max in the C runtime: when x != y (also when
- * either is NaN) picks the NaN or the smaller / larger one, and when they are
- * equal (including the +0 and -0 pair) picks by sign. */
+/* The members of Math are runtime/math/tcs_math.c. One that checks its
+ * arguments returns false with the kind of fault */
 static TvmStatus m_min_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, y = a[1].f;
-  if (x != y)
-    r[0].f = x != x || x < y ? x : y;
-  else
-    r[0].f = signbit(x) ? x : y;
+  r[0].f = tcs_math_min_f32(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_max_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, y = a[1].f;
-  if (x != y)
-    r[0].f = x != x || x > y ? x : y;
-  else
-    r[0].f = signbit(y) ? x : y;
+  r[0].f = tcs_math_max_f32(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_min_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = a[0].i < a[1].i ? a[0].i : a[1].i;
+  r[0].i = tcs_math_min_i32(a[0].i, a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus m_max_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = a[0].i > a[1].i ? a[0].i : a[1].i;
+  r[0].i = tcs_math_max_i32(a[0].i, a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus m_abs_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[0].i == INT32_MIN)
-    return tvm_fault(vm, TCS_FAULT_ARITHMETIC_OVERFLOW);
-  r[0].i = a[0].i < 0 ? -a[0].i : a[0].i;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_abs_i32(a[0].i, &r[0].i, &fault) ? TVM_OK
+                                                   : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_abs_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
@@ -720,29 +708,28 @@ static TvmStatus m_abs_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus m_sign_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = (a[0].i > 0) - (a[0].i < 0);
+  r[0].i = tcs_math_sign_i32(a[0].i);
   return TVM_OK;
 }
 
 static TvmStatus m_sign_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[0].f != a[0].f)
-    return tvm_fault(vm, TCS_FAULT_SIGN_OF_NAN);
-  r[0].i = (a[0].f > 0) - (a[0].f < 0);
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_sign_f32(a[0].f, &r[0].i, &fault) ? TVM_OK
+                                                    : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_clamp_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[1].i > a[2].i)
-    return tvm_fault(vm, TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
-  r[0].i = a[0].i < a[1].i ? a[1].i : a[0].i > a[2].i ? a[2].i : a[0].i;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_clamp_i32(a[0].i, a[1].i, a[2].i, &r[0].i, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_clamp_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[1].f > a[2].f)
-    return tvm_fault(vm, TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
-  r[0].f = a[0].f < a[1].f ? a[1].f : a[0].f > a[2].f ? a[2].f : a[0].f;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_clamp_f32(a[0].f, a[1].f, a[2].f, &r[0].f, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 #define UNARY_F(fname, expr)                                                   \
@@ -769,65 +756,27 @@ static TvmStatus m_atan2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus m_pow(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  /* Exponent 2 is a multiplication (same as tcs2c) */
-  r[0].f = a[1].f == 2.0f ? a[0].f * a[0].f : tcs_powf(a[0].f, a[1].f);
+  r[0].f = tcs_math_pow(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_logb(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, b = a[1].f;
-  if (b == 1.0f || (x != 1.0f && (b == 0.0f || b == INFINITY)))
-    r[0].f = NAN;
-  else if (b == 2.0f)
-    r[0].f = tcs_log2f(x);
-  else if (b == 10.0f)
-    r[0].f = tcs_log10f(x);
-  else
-    r[0].f = tcs_logf(x) / tcs_logf(b);
+  r[0].f = tcs_math_log(a[0].f, a[1].f);
   return TVM_OK;
-}
-
-/* Math.Round: midpoints go to even. A result rounded to 0 has the sign of x
-   (same as .NET and tcs2c). With digits, like .NET's MathF.Round(float, int),
-   it widens to double, multiplies by 10^digits, rounds, divides by 10^digits,
-   and converts back to float. digits of 46 or more make the rounding step
-   narrower than half of 2^-149, the smallest float spacing, so no float changes
- */
-static float round_even(float x, int32_t digits, int has_digits) {
-  if (has_digits && digits > 45)
-    return x;
-  double scale = 1.0;
-  for (int32_t i = 0; i < digits; i++)
-    scale *= 10.0;
-  double scaled = (double)x * scale;
-  double fl = floor(scaled);
-  double diff = scaled - fl;
-  double rounded;
-  if (diff > 0.5)
-    rounded = fl + 1.0;
-  else if (diff < 0.5)
-    rounded = fl;
-  else if (fmod(fl, 2.0) == 0.0)
-    rounded = fl;
-  else
-    rounded = fl + 1.0;
-  rounded = copysign(rounded, (double)x);
-  return (float)(has_digits ? rounded / scale : rounded);
 }
 
 static TvmStatus m_round(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].f = round_even(a[0].f, 0, 0);
+  r[0].f = tcs_math_round(a[0].f);
   return TVM_OK;
 }
 
 static TvmStatus m_round2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  /* As in .NET, digits has no upper limit; only negative values are rejected */
-  if (a[1].i < 0)
-    return tvm_fault(vm, TCS_FAULT_ROUNDING_DIGITS);
-  r[0].f = round_even(a[0].f, a[1].i, 1);
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_round_digits(a[0].f, a[1].i, &r[0].f, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 /* ---- List ---- */

@@ -9,6 +9,7 @@ runtime/math/log2f.c src/tcs-runtime/math/log2f.c
 runtime/math/logf.c src/tcs-runtime/math/logf.c
 runtime/math/sincosf.c src/tcs-runtime/math/sincosf.c
 runtime/math/tanf.c src/tcs-runtime/math/tanf.c
+runtime/math/tcs_math.c src/tcs-runtime/math/tcs_math.c
 runtime/fault/tcs_fault.h src/tcs-runtime/fault/tcs_fault.h
 runtime/fault/tcs_fault.c src/tcs-runtime/fault/tcs_fault.c
 runtime/fmt/tcs_fmt.h src/tcs-runtime/fmt/tcs_fmt.h
