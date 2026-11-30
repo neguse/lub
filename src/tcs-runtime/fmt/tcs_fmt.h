@@ -8,6 +8,8 @@
 #ifndef TCS_FMT_H
 #define TCS_FMT_H
 
+#include "../fault/tcs_fault.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -59,11 +61,11 @@ TCS_FMT_API size_t tcs_format_i32_spec(int32_t value, char spec,
    result to out only when that is less than cap (out may be NULL and cap may be
    0). The caller gets the length with cap 0 and then calls with an out of that
    length + 1 bytes. If the value does not fit the conversion or the result
-   exceeds INT32_MAX bytes, returns -1 with the reason in *error */
+   exceeds INT32_MAX bytes, returns -1 with the kind of fault in *error */
 enum { TCS_PRINTF_I32 = 0, TCS_PRINTF_F32 = 1, TCS_PRINTF_STR = 2 };
 TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
                                 int32_t i, float f, const char *s, size_t slen,
-                                char *out, size_t cap, const char **error);
+                                char *out, size_t cap, TcsFault *error);
 
 /* Reads the length bytes of text with the same rules as .NET's
    int.Parse(string) (NumberStyles.Integer). Leading and trailing whitespace

@@ -42,7 +42,7 @@ void tcs_host_cliprocess_out(TcsString *text) {
       cap *= 2;
     reply = realloc(reply, cap);
     if (reply == NULL)
-      tcs_fault("out-of-memory");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     reply_capacity = cap;
   }
   memcpy(reply + reply_length, text->data, text->length);

@@ -261,6 +261,7 @@ public sealed class CEmitter
         _output.Add(RuntimeMath());
         // Number parsing in runtime/fmt uses the whitespace of runtime/utf8, so utf8 goes first
         _output.Add(RuntimeUtf8());
+        _output.Add(RuntimeFault());
         _output.Add(RuntimeFmt());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
@@ -660,7 +661,7 @@ public sealed class CEmitter
         foreach (var parameter in _currentMethodFact.OutParameters)
             DeclareLocal(parameter.Name, parameter.Type, ZeroInit(parameter.Type));
         // abstract / interface method: the dispatcher jumps to the implementation, so this body is never reached
-        if (method.Body == null) Line("tcs_fault(\"abstract-method\");");
+        if (method.Body == null) Line("tcs_fault(TCS_FAULT_ABSTRACT_METHOD);");
         else
         {
             EmitStats(method.Body.Stats);
@@ -1036,6 +1037,8 @@ public sealed class CEmitter
     }
 
     private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c");
+    // The kinds of fault. runtime/fmt returns them, so it goes before it
+    private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
     private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
     // Type descriptor parser and layout (docs/tcs/object-model.md). Used only by TCS_VERIFY_TYPES builds
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_model.h tcs_model.c");
@@ -1054,6 +1057,7 @@ public sealed class CEmitter
     {
         var list = new List<string>();
         foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c".Split(' ')) list.Add("math/" + n);
+        foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
         foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
@@ -1118,7 +1122,7 @@ public sealed class CEmitter
             // (int)x where x is T?: no value faults (same as .Value)
             var temp = Temp("opt");
             return "({ " + source.CName + " " + temp + " = " + RenderExpr(convert.Value) + "; "
-                + "if (!" + temp + ".has) tcs_fault(\"nullable-value\"); (" + target.CName + ")" + temp + ".v; })";
+                + "if (!" + temp + ".has) tcs_fault(TCS_FAULT_NULLABLE_VALUE); (" + target.CName + ")" + temp + ".v; })";
         }
         if (CType.Same(source, target)) return RenderExpr(convert.Value);
         if (CType.Same(target, CType.I32)) return "tcs_trunc_f32(" + RenderExpr(convert.Value) + ")";
@@ -2033,7 +2037,7 @@ public sealed class CEmitter
         }
         if (callee == "__tcs_cneg") return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
         if (callee == "__tcs_nonnull") return "((" + type.CName + ")tcs_nonnull(" + RenderExpr(call.Args[0]) + "))";
-        if (callee == "__tcs_nomatch") return "tcs_fault(\"switch-no-match\")";
+        if (callee == "__tcs_nomatch") return "tcs_fault(TCS_FAULT_SWITCH_NO_MATCH)";
         if (callee == "__tcs_writeline") return RenderPrint(call);
         if (callee == "__tcs_write")
         {
@@ -2741,7 +2745,7 @@ public sealed class CEmitter
         Line("for (size_t " + bucketTemp + " = 0; " + bucketTemp + " < " + dictTemp + "->order_len; " + bucketTemp + "++)");
         Line("{");
         _indent++;
-        Line("if (" + dictTemp + "->version != " + versionTemp + ") tcs_fault(\"collection-modified\");");
+        Line("if (" + dictTemp + "->version != " + versionTemp + ") tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);");
         Line("TcsDictNode *" + nodeTemp + " = " + dictTemp + "->order[" + bucketTemp + "];");
         Line("if (" + nodeTemp + " == NULL) continue;");
         PushScope();
@@ -5398,7 +5402,7 @@ public sealed class CEmitter
         var type = RequireNullable(val.E, "Value");
         var temp = Temp("opt");
         return $"({{ {type.CName} {temp} = {RenderExpr(val.E)}; " +
-            $"if (!{temp}.has) tcs_fault(\"nullable-value\"); {temp}.v; }})";
+            $"if (!{temp}.has) tcs_fault(TCS_FAULT_NULLABLE_VALUE); {temp}.v; }})";
     }
 
     private CType TypeOfNullableGetOrDefault(IlNullableGetOrDefault gd)
@@ -6887,9 +6891,9 @@ public sealed class CEmitter
                 string? vm = null;
                 if (_classes[cls.Name].IsInterface) vm = VmhDispatchBranch(fact, method.Name);
                 if (vm != null)
-                    Line("default: " + vm + " tcs_fault(\"dispatch\");");
+                    Line("default: " + vm + " tcs_fault(TCS_FAULT_DISPATCH);");
                 else
-                    Line("default: tcs_fault(\"dispatch\");");
+                    Line("default: tcs_fault(TCS_FAULT_DISPATCH);");
                 Line("}");
                 _indent--;
                 Line("}");
@@ -8100,7 +8104,7 @@ public sealed class CEmitter
             sb.Add(VmhToSlot(fact.Parameters[i].Type, "v_" + Names.Id(fact.Parameters[i].Name) + "_" + i, "a[" + i + "]") + " ");
         bool hasRet = !CType.Same(fact.ReturnType, CType.Void);
         sb.Add("if (tvm_invoke_method(tcs_vmh_vm, v_self, \"" + method + "\", a, " + n + ", r, " + (hasRet ? "1" : "0") + ") != TVM_OK) ");
-        sb.Add("{ fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm)); tcs_fault(\"vm-method\"); } ");
+        sb.Add("{ fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm)); tcs_fault(TCS_FAULT_VM_METHOD); } ");
         sb.Add(hasRet ? "return " + VmhFromSlot(fact.ReturnType, "r[0]") + "; }" : "return; }");
         return string.Join("", sb);
     }
@@ -8156,7 +8160,7 @@ public sealed class CEmitter
         bool hasRet = t.Element.Kind != CTypeKind.Void;
         Line("if (tvm_invoke(tcs_vmh_vm, cells[0], args, " + ps.Count + ", rets, " + (hasRet ? "1" : "0") + ") != TVM_OK) {");
         Line("    fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm));");
-        Line("    tcs_fault(\"vm-delegate\");");
+        Line("    tcs_fault(TCS_FAULT_VM_DELEGATE);");
         Line("}");
         if (hasRet)
         {

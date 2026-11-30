@@ -154,7 +154,7 @@ typedef struct TcsDict {
   size_t frame;
 } TcsDict;
 
-static _Noreturn void tcs_fault(const char *kind);
+static _Noreturn void tcs_fault(TcsFault kind);
 static void *tcs_nonnull(void *object);
 static bool tcs_string_equal(TcsString *left, TcsString *right);
 static void *tcs_gc_alloc(uint32_t kind, const TcsLayout *layout, size_t size);
@@ -177,7 +177,7 @@ static int tcs_type_in_range(uint32_t type_id, uint32_t first, uint32_t last) {
 static void *tcs_cast(void *object, uint32_t first, uint32_t last) {
   if (object != NULL &&
       !tcs_type_in_range(TCS_GC_HEADER(object)->type_id, first, last))
-    tcs_fault("invalid-cast");
+    tcs_fault(TCS_FAULT_INVALID_CAST);
   return object;
 }
 
@@ -226,13 +226,13 @@ static void *tcs_box_bool(bool value) {
 static TcsBox *tcs_unbox(void *object, uint32_t type_id) {
   tcs_nonnull(object);
   if (TCS_GC_HEADER(object)->type_id != type_id)
-    tcs_fault("invalid-cast");
+    tcs_fault(TCS_FAULT_INVALID_CAST);
   return object;
 }
 
 static void *tcs_interface_cast(void *object, bool (*matches)(void *)) {
   if (object != NULL && !matches(object))
-    tcs_fault("invalid-cast");
+    tcs_fault(TCS_FAULT_INVALID_CAST);
   return object;
 }
 
@@ -241,23 +241,29 @@ static void *tcs_interface_cast(void *object, bool (*matches)(void *)) {
    continues. If it returns, the exit below ends it */
 static void (*tcs_fault_handler)(const char *kind);
 
-static _Noreturn void tcs_fault(const char *kind) {
+/* A fault that the host raises from a host function, with a kind of its own
+   (not in runtime/fault) */
+static _Noreturn void tcs_fault_host(const char *kind) {
   fprintf(stderr, "TinyC# fault: %s\n", kind);
   if (tcs_fault_handler != NULL)
     tcs_fault_handler(kind);
   exit(EXIT_FAILURE);
 }
 
+static _Noreturn void tcs_fault(TcsFault kind) {
+  tcs_fault_host(tcs_fault_name(kind));
+}
+
 static void *tcs_nonnull(void *object) {
   if (object == NULL)
-    tcs_fault("null");
+    tcs_fault(TCS_FAULT_NULL);
   return object;
 }
 
 static TcsString *tcs_string_new(const unsigned char *data, size_t length) {
   TcsString *string;
   if (length > SIZE_MAX - sizeof(*string))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   string = tcs_alloc(sizeof(*string) + length);
   TCS_GC_HEADER(string)->type_id = TCS_TYPE_STRING;
   string->length = length;
@@ -271,7 +277,7 @@ static TcsString *tcs_string_concat(TcsString *left, TcsString *right) {
   tcs_nonnull(left);
   tcs_nonnull(right);
   if (right->length > SIZE_MAX - left->length)
-    tcs_fault("string-length-overflow");
+    tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
   result = tcs_string_new(NULL, left->length + right->length);
   if (left->length != 0)
     memcpy(result->data, left->data, left->length);
@@ -298,7 +304,7 @@ static TcsString *tcs_string_i32(int32_t value) {
   char buffer[32];
   int written = snprintf(buffer, sizeof(buffer), "%" PRId32, value);
   if (written < 0 || (size_t)written >= sizeof(buffer))
-    tcs_fault("integer-format");
+    tcs_fault(TCS_FAULT_INTEGER_FORMAT);
   return tcs_string_new((const unsigned char *)buffer, (size_t)written);
 }
 
@@ -318,7 +324,7 @@ static TcsString *tcs_string_f32_spec(float value, char spec,
   size_t length;
   TcsString *result;
   if (buffer == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   length = tcs_format_f32_spec(value, spec, precision, buffer);
   result = tcs_string_new((const unsigned char *)buffer, length);
   if (buffer != small)
@@ -336,7 +342,7 @@ static TcsString *tcs_string_i32_spec(int32_t value, char spec,
   size_t length;
   TcsString *result;
   if (buffer == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   length = tcs_format_i32_spec(value, spec, precision, buffer);
   result = tcs_string_new((const unsigned char *)buffer, length);
   if (buffer != small)
@@ -387,17 +393,17 @@ static float tcs_f32(uint32_t bits) {
 
 static int32_t tcs_idiv(int32_t left, int32_t right) {
   if (right == 0)
-    tcs_fault("divide-by-zero");
+    tcs_fault(TCS_FAULT_DIVIDE_BY_ZERO);
   if (left == INT32_MIN && right == -1)
-    tcs_fault("divide-overflow");
+    tcs_fault(TCS_FAULT_DIVIDE_OVERFLOW);
   return left / right;
 }
 
 static int32_t tcs_irem(int32_t left, int32_t right) {
   if (right == 0)
-    tcs_fault("divide-by-zero");
+    tcs_fault(TCS_FAULT_DIVIDE_BY_ZERO);
   if (left == INT32_MIN && right == -1)
-    tcs_fault("divide-overflow");
+    tcs_fault(TCS_FAULT_DIVIDE_OVERFLOW);
   return left % right;
 }
 
@@ -405,7 +411,7 @@ static int32_t tcs_irem(int32_t left, int32_t right) {
  * checks the range */
 static int32_t tcs_checked_narrow(int64_t value) {
   if (value > INT32_MAX || value < INT32_MIN)
-    tcs_fault("arithmetic-overflow");
+    tcs_fault(TCS_FAULT_ARITHMETIC_OVERFLOW);
   return (int32_t)value;
 }
 

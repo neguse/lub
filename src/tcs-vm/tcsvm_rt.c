@@ -378,6 +378,10 @@ bool tvm_is_type(TvmVm *vm, const TvmObject *o, const TvmType *t) {
   return false;
 }
 
+TvmStatus tvm_fault(TvmVm *vm, TcsFault kind) {
+  return tvm_fault_msg(vm, tcs_fault_message(kind));
+}
+
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what) {
   tvm_set_error(vm, "fault: %s", what);
   vm->faulting = true;
@@ -450,7 +454,7 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
                           ? &vm->types[TVM_TYPE(list)->elem_type]
                           : NULL;
   if (st && st->nleaves > 256)
-    return tvm_fault_msg(vm, "struct too large to sort");
+    return tvm_fault(vm, TCS_FAULT_SORT_STRUCT_SIZE);
   char e =
       tvm_sig_letter(vm, TVM_TYPE(list)->elem_kind, TVM_TYPE(list)->elem_type);
   SortCtx ctx = {
@@ -468,14 +472,11 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
   if (ctx.es * 2 > sizeof scratch_small) {
     scratch = tvm_alloc_blob(vm, ctx.es * 2);
     if (!scratch)
-      return tvm_fault_msg(vm, "out of memory");
+      return tvm_fault(vm, TCS_FAULT_ALLOCATION);
   }
   void *data = list->data;
-  if (vm->npins + 3 > TVM_MAX_PINS) {
-    tvm_set_error(vm, "fault: stack overflow (nested sorts)");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (vm->npins + 3 > TVM_MAX_PINS)
+    return tvm_fault(vm, TCS_FAULT_SORT_NESTING);
   uint32_t pins0 = vm->npins;
   vm->pins[vm->npins++] = &data;
   if (ctx.kind == TVM_K_REF) {
@@ -486,7 +487,7 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
       vm->pins[vm->npins++] = &scratch;
     if (vm->nstruct_pins >= TVM_MAX_DEPTH) {
       vm->npins = pins0;
-      return tvm_fault_msg(vm, "stack overflow (nested sorts)");
+      return tvm_fault(vm, TCS_FAULT_SORT_NESTING);
     }
     vm->struct_pins[vm->nstruct_pins].base = (const char *)scratch;
     vm->struct_pins[vm->nstruct_pins].st = st;
@@ -500,13 +501,7 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
     vm->nstruct_pins--;
   if (sorted == TCS_SORT_STOPPED)
     return ctx.status;
-  if (sorted == TCS_SORT_INCONSISTENT) {
-    tvm_set_error(
-        vm,
-        "fault: Unable to sort because the IComparer.Compare() method returns "
-        "inconsistent results");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (sorted == TCS_SORT_INCONSISTENT)
+    return tvm_fault(vm, TCS_FAULT_SORT_COMPARER);
   return TVM_OK;
 }

@@ -77,7 +77,7 @@ public class RuneToStringDifferentialTests
     [InlineData(0xDFFF)]
     [InlineData(0x110000)]
     [InlineData(int.MaxValue)]
-    public void ConvertFromUtf32_OutOfRange_FaultsWithSameMessage(int codepoint)
+    public void ConvertFromUtf32_OutOfRange_FaultsWithSameKind(int codepoint)
     {
         var program = $$"""
             using System;
@@ -93,13 +93,10 @@ public class RuneToStringDifferentialTests
             }
             """;
         Assert.Equal("before", Backends.AssertFaultParity(program, "P"));
-        foreach (var run in new Func<string>[]
-                 {
-                     () => Backends.RunC([program], "P"),
-                     () => Backends.RunVm([program], "P"),
-                 })
-            Assert.Contains("ConvertFromUtf32: not a Unicode scalar value",
-                Assert.Throws<InvalidOperationException>(run).Message);
+        Assert.Contains("TinyC# fault: unicode-scalar",
+            Assert.Throws<InvalidOperationException>(() => Backends.RunC([program], "P")).Message);
+        Assert.Contains("ConvertFromUtf32: not a Unicode scalar value",
+            Assert.Throws<InvalidOperationException>(() => Backends.RunVm([program], "P")).Message);
     }
 
     // Only Rune itself is converted to a string; string conversion of elements or T? does not extend the subset

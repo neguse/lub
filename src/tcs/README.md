@@ -75,7 +75,7 @@ CLI publish:
 dotnet publish src/tcs -c Release -o publish/tcs
 ```
 
-publish 出力には `tcs c` が生成 C に埋め込む runtime の C (`runtime/core`、`math`、`fmt`、`model`、`utf8`) が `runtime/` 配下に同梱される。
+publish 出力には `tcs c` が生成 C に埋め込む runtime の C (`runtime/core`、`math`、`fault`、`fmt`、`model`、`utf8`) が `runtime/` 配下に同梱される。
 同梱の library (`TinySystem/Linq.cs` など) は CLI に埋め込まれるので、publish ディレクトリ単体で変換できる。
 runtime はバイナリの隣だけから読み、無ければ `tcs c` は失敗する。
 
@@ -222,6 +222,7 @@ src/
   tcs-runtime/
     core/              # tcs c の C runtime (GC を含む)
     model/             # tcs VM と tcs c が共有する型記述子
+    fault/             # fault の種類の名前と文言の表 (tcs c が埋め込み、tcs VM が link する)
     sort/              # List.Sort の C 実装 (tcs VM が使う)
     math/              # Math の超越関数の C 実装 (tcs c が埋め込み、tcs VM が link する)
     fmt/               # float の文字列化の C 実装 (同上)
