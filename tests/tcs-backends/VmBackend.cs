@@ -13,7 +13,7 @@ internal static partial class Backends
     public static readonly bool VmEnabled = Environment.GetEnvironmentVariable("TCSVM_PARITY") != "0";
 
     private static string RunVmProcess(string[] sources, string? entryClass, IEnumerable<string> vmArgs,
-        IEnumerable<string>? exports = null)
+        IEnumerable<string>? exports = null, bool? stressMode = null)
     {
         byte[] bytes;
         try
@@ -31,7 +31,7 @@ internal static partial class Backends
             var path = Path.Combine(dir.FullName, "program.tcsb");
             File.WriteAllBytes(path, bytes);
             var outputs = new List<string>();
-            foreach (var stress in new[] { false, true })
+            foreach (var stress in stressMode is { } mode ? new[] { mode } : new[] { false, true })
             {
                 var args = new List<string>(vmArgs);
                 if (stress) args.Add("--gc-stress");
@@ -48,8 +48,11 @@ internal static partial class Backends
                 }
                 outputs.Add(stdout);
             }
-            if (outputs[0] != outputs[1]) Dump(sources, "gc stress differs");
-            Assert.Equal(outputs[0], outputs[1]);
+            if (outputs.Count == 2)
+            {
+                if (outputs[0] != outputs[1]) Dump(sources, "gc stress differs");
+                Assert.Equal(outputs[0], outputs[1]);
+            }
             return outputs[0];
         }
         finally
@@ -171,8 +174,8 @@ internal static partial class Backends
         }
     }
 
-    public static string RunVm(string[] sources, string entryClass) =>
-        RunVmProcess(sources, entryClass, []);
+    public static string RunVm(string[] sources, string entryClass, bool? stress = null) =>
+        RunVmProcess(sources, entryClass, [], stressMode: stress);
 
     /// <summary>Only creates the .tcsb without running it. TinyC# diagnostics become InvalidOperationException.</summary>
     public static byte[] EmitVm(string[] sources, string? entryClass) => SelfHostVm.Emit(sources, entryClass);

@@ -171,6 +171,9 @@ dotnet run --project tests/lub-test -- --label leak --leak-frames 60000   # samp
 ほかの option (`--skip-label`、`--shard`、`--jobs`、`--build`、`--logs`) は `tests/lub-test/Program.cs` の先頭にある。
 失敗したテストは、出力と、作った file の置き場所を表示する。
 
+tcs の program fuzz は `--name '^tcs.fuzz.programs$' --fuzz-count 500 --fuzz-seed 1000` で実行する。失敗した入力 (`original.cs`) と各実行経路の結果・環境 (`original.json`) は、表示されたログのディレクトリに残る。
+`TCS_FUZZ_REPLAY=/absolute/path/original.cs` を付けて同じランナーを呼ぶと、その入力だけを再実行する (entry は `Program.Main`)。`TCS_FUZZ_REDUCE=80` も付けると、最大 80 候補を試して不要な Main の文と宣言を削り、`reduced.cs` と `reduced.json` に残す。縮小は .NET で正常に動き、同じ経路間の出力不一致・同じ種類の失敗が続く候補だけを採用する。最小性は保証しない。
+
 ランナーは bash の script を起動しない。画面なしでの起動、tcs の呼び出し、生成物の比較は全部 C# で持つ。
 画面なしで 1 本だけ動かすときは `dotnet run --project tests/lub-test -- headless ./build/lub <args>` を使う (Linux は lavapipe + xvfb / offscreen)。
 lider の player (`lider/scripts/build-player.sh`)、C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。

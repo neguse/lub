@@ -400,7 +400,7 @@ internal sealed partial class FuzzGenerator
     {
         if (depth <= 0 || _rng.Next(3) == 0)
             return IntAtom();
-        return _rng.Next(14) switch
+        return _rng.Next(16) switch
         {
             // Making one side a variable avoids CS0220 during constant folding,
             // while still hitting int32 wrap at runtime.
