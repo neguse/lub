@@ -8,13 +8,13 @@
 
 TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
                                 int32_t i, float f, const char *s, size_t slen,
-                                char *out, size_t cap, const char **error) {
+                                char *out, size_t cap, TcsFault *error) {
   char fmt[40];
   size_t n = speclen - 1; /* length excluding the conversion character */
   char conv;
   int written;
   if (speclen < 2 || speclen > 24 || spec[0] != '%') {
-    *error = "invalid format string";
+    *error = TCS_FAULT_FORMAT_STRING;
     return -1;
   }
   conv = spec[n];
@@ -28,7 +28,7 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
     else if (kind == TCS_PRINTF_F32 && f == (float)(long long)f)
       value = (long long)f;
     else {
-      *error = "number has no integer representation";
+      *error = TCS_FAULT_FORMAT_INTEGER;
       return -1;
     }
     memcpy(fmt + n, "lld", 4);
@@ -45,7 +45,7 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
     else if (kind == TCS_PRINTF_F32 && f == (float)(long long)f)
       value = (uint32_t)(int32_t)f;
     else {
-      *error = "number has no integer representation";
+      *error = TCS_FAULT_FORMAT_INTEGER;
       return -1;
     }
     fmt[n] = 'l';
@@ -57,7 +57,7 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
   }
   case 'c':
     if (kind != TCS_PRINTF_I32) {
-      *error = "number expected";
+      *error = TCS_FAULT_FORMAT_NUMBER;
       return -1;
     }
     if (cap > 1)
@@ -77,7 +77,7 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
     else if (kind == TCS_PRINTF_F32)
       value = f;
     else {
-      *error = "number expected";
+      *error = TCS_FAULT_FORMAT_NUMBER;
       return -1;
     }
     fmt[n] = conv;
@@ -91,7 +91,7 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
     size_t k = 1, width = 0, precision = slen, len, pad;
     int left = 0;
     if (kind != TCS_PRINTF_STR) {
-      *error = "string expected";
+      *error = TCS_FAULT_FORMAT_TEXT;
       return -1;
     }
     while (k < n && (spec[k] == '-' || spec[k] == '+' || spec[k] == ' ' ||
@@ -109,12 +109,12 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
         precision = precision * 10 + (size_t)(spec[k++] - '0');
     }
     if (k != n) {
-      *error = "invalid format string";
+      *error = TCS_FAULT_FORMAT_STRING;
       return -1;
     }
     len = slen < precision ? slen : precision;
     if (width > 0x7FFFFFFF || len > 0x7FFFFFFF) {
-      *error = "string-length-overflow";
+      *error = TCS_FAULT_STRING_LENGTH_OVERFLOW;
       return -1;
     }
     pad = width > len ? width - len : 0;
@@ -132,11 +132,11 @@ TCS_FMT_API long tcs_printf_one(const char *spec, size_t speclen, int kind,
     return (long)(len + pad);
   }
   default:
-    *error = "invalid conversion to 'format'";
+    *error = TCS_FAULT_FORMAT_CONVERSION;
     return -1;
   }
   if (written < 0) {
-    *error = "format";
+    *error = TCS_FAULT_FORMAT;
     return -1;
   }
   return written;

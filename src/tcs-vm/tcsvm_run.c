@@ -19,8 +19,8 @@ static uint32_t line_of(const TvmProto *f, uint32_t pc) {
   return line;
 }
 
-/* If what is NULL, just appends the frames of this run to the message written
- * inside the nested call */
+/* Appends the frames of this run to the message of the fault. If what is NULL,
+ * the message is the one written inside the nested call */
 static TvmStatus fault(TvmVm *vm, TvmFrame *base, TvmFrame *ci,
                        const TvmProto *proto, const uint64_t *pc,
                        const char *what) {
@@ -58,11 +58,8 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   TvmSlot *const top0 = vm->top;
   TvmFrame *const base = vm->ftop;
   TvmSlot *R = top0;
-  if (R + proto->nregs > vm->stack_end || base >= vm->frames_end) {
-    tvm_set_error(vm, "fault: stack overflow");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (R + proto->nregs > vm->stack_end || base >= vm->frames_end)
+    return tvm_fault(vm, TCS_FAULT_STACK_OVERFLOW);
   for (uint32_t k = 0; k < proto->nparams; k++)
     R[k] = args[k];
   memset(R + proto->nparams, 0,
@@ -86,11 +83,14 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     vm->ftop = base;                                                           \
     return (st);                                                               \
   } while (0)
-#define FAULT(msg)                                                             \
+#define FAULT_WITH(what)                                                       \
   do {                                                                         \
-    TvmStatus fst_ = fault(vm, base, ci, proto, pc, msg);                      \
+    TvmStatus fst_ = fault(vm, base, ci, proto, pc, what);                     \
     LEAVE(fst_);                                                               \
   } while (0)
+#define FAULT(kind) FAULT_WITH(tcs_fault_message(kind))
+/* A nested call faulted and wrote the message */
+#define FAULT_NESTED() FAULT_WITH(NULL)
 /* Saves the current frame below ftop (as a GC root and as the base for nested
  * calls) */
 #define SAVE()                                                                 \
@@ -120,7 +120,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   } while (0)
 #define NONNULL(p)                                                             \
   if (!(p))                                                                    \
-  FAULT("null reference")
+  FAULT(TCS_FAULT_NULL)
 
 #if TVM_COMPUTED_GOTO
   static const void *const labels[] = {
@@ -161,18 +161,18 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(DIV_I32) {
     int32_t d = RC.i;
     if (d == 0)
-      FAULT("division by zero");
+      FAULT(TCS_FAULT_DIVIDE_BY_ZERO);
     if (d == -1 && RB.i == INT32_MIN)
-      FAULT("integer division overflow");
+      FAULT(TCS_FAULT_DIVIDE_OVERFLOW);
     RA.i = RB.i / d;
     NEXT;
   }
   CASE(REM_I32) {
     int32_t d = RC.i;
     if (d == 0)
-      FAULT("division by zero");
+      FAULT(TCS_FAULT_DIVIDE_BY_ZERO);
     if (d == -1 && RB.i == INT32_MIN)
-      FAULT("integer division overflow");
+      FAULT(TCS_FAULT_DIVIDE_OVERFLOW);
     RA.i = RB.i % d;
     NEXT;
   }
@@ -197,7 +197,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   {                                                                            \
     int64_t r_ = (expr);                                                       \
     if (r_ < INT32_MIN || r_ > INT32_MAX)                                      \
-      FAULT("arithmetic overflow");                                            \
+      FAULT(TCS_FAULT_ARITHMETIC_OVERFLOW);                                    \
     RA.i = (int32_t)r_;                                                        \
     NEXT;                                                                      \
   }
@@ -224,7 +224,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(F2I) {
     float v = RB.f;
     if (!(v > -2147483904.0f && v < 2147483648.0f))
-      FAULT("float to int conversion out of range");
+      FAULT(TCS_FAULT_FLOAT_TO_INT);
     RA.i = (int32_t)v;
     NEXT;
   }
@@ -238,7 +238,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NEXT;
   CASE(NVAL) {
     if (!RA.i)
-      FAULT("Nullable object must have a value.");
+      FAULT(TCS_FAULT_NULLABLE_VALUE);
     NEXT;
   }
   CASE(EQ_I32) RA.i = RB.i == RC.i;
@@ -319,7 +319,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     const TvmType *t = &vm->types[OPC];
     TvmObject *o = (TvmObject *)tvm_alloc(vm, t->size);
     if (!o)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     tvm_class_init(vm, o, t);
     RA.p = o;
     NEXT;
@@ -359,15 +359,15 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(NEWARR) {
     int32_t n = RB.i;
     if (n < 0)
-      FAULT("negative array size");
+      FAULT(TCS_FAULT_NEGATIVE_ARRAY_LENGTH);
     const TvmType *t = &vm->types[OPC];
     if ((uint64_t)n * t->elem_size > ((uint64_t)1 << 31))
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     SAFEPOINT();
     TvmArray *arr =
         (TvmArray *)tvm_alloc(vm, sizeof(TvmArray) + (size_t)n * t->elem_size);
     if (!arr)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     TVM_TYPE(arr) = t;
     arr->len = n;
     RA.p = arr;
@@ -384,7 +384,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(arr);                                                                \
   uint32_t idx = (uint32_t)(idxv);                                             \
   if (idx >= (uint32_t)arr->len)                                               \
-    FAULT("index out of range");                                               \
+    FAULT(TCS_FAULT_BOUNDS);                                                   \
   char *e = ARR_DATA(arr) + (size_t)idx * (size);
   CASE(LDE_I32) {
     ELEM(RB.p, RC.i, 4) RA.i = *(int32_t *)e;
@@ -457,7 +457,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     SAFEPOINT();
     TvmList *l = tvm_list_new(vm, &vm->types[OPC]);
     if (!l)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = l;
     NEXT;
   }
@@ -472,7 +472,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(l);                                                                  \
   uint32_t idx = (uint32_t)(idxv);                                             \
   if (idx >= (uint32_t)l->count)                                               \
-    FAULT("index out of range");                                               \
+    FAULT(TCS_FAULT_BOUNDS);                                                   \
   char *e = l->data + (size_t)idx * (size);
   CASE(LIST_LD_I32) {
     LELEM(RB.p, RC.i, 4) RA.i = *(int32_t *)e;
@@ -514,7 +514,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     if (l->count == l->cap)                                                    \
       SAFEPOINT();                                                             \
     if (l->count == l->cap && !tvm_list_grow(vm, l))                           \
-      FAULT("out of memory");                                                  \
+      FAULT(TCS_FAULT_ALLOCATION);                                             \
     ((T *)l->data)[l->count++] = (T)RB.field;                                  \
     NEXT;                                                                      \
   }
@@ -532,7 +532,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     SAVE();
     TvmStatus st = tvm_list_sort(vm, l, (const TvmClosure *)RB.p);
     if (st != TVM_OK)
-      FAULT(NULL);
+      FAULT_NESTED();
     NEXT;
   }
 #define LFELEM(listv, idxv)                                                    \
@@ -540,7 +540,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(l);                                                                  \
   uint32_t idx = (uint32_t)(idxv);                                             \
   if (idx >= (uint32_t)l->count)                                               \
-    FAULT("index out of range");                                               \
+    FAULT(TCS_FAULT_BOUNDS);                                                   \
   char *e = l->data + (size_t)idx * TVM_TYPE(l)->elem_size + OPX;
   CASE(LIST_LDF_I32) {
     LFELEM(RB.p, RC.i) RA.i = *(int32_t *)e;
@@ -580,7 +580,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NONNULL(l);
     SAFEPOINT();
     if (!tvm_list_insert0(vm, l, l->count))
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     WB(l); /* The grown buffer */
     NEXT;
   }
@@ -588,10 +588,10 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TvmList *l = (TvmList *)RA.p;
     NONNULL(l);
     if ((uint32_t)RB.i > (uint32_t)l->count)
-      FAULT("index out of range");
+      FAULT(TCS_FAULT_BOUNDS);
     SAFEPOINT();
     if (!tvm_list_insert0(vm, l, RB.i))
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     WB(l);
     NEXT;
   }
@@ -599,7 +599,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TvmList *l = (TvmList *)RA.p;
     NONNULL(l);
     if ((uint32_t)RB.i >= (uint32_t)l->count)
-      FAULT("index out of range");
+      FAULT(TCS_FAULT_BOUNDS);
     tvm_list_remove_at(l, RB.i);
     NEXT;
   }
@@ -615,7 +615,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     SAFEPOINT();
     TvmDict *d = tvm_dict_new(vm, &vm->types[OPC]);
     if (!d)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = d;
     NEXT;
   }
@@ -630,12 +630,12 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(d);                                                                  \
   TvmSlot key = (keyv);                                                        \
   if (TVM_TYPE(d)->key_kind == TVM_K_REF && !key.p)                            \
-    FAULT("null key");
+    FAULT(TCS_FAULT_NULL_KEY);
   CASE(DICT_FIND) {
     DKEY(RB.p, RC)
     int32_t at = tvm_dict_find(vm, d, key);
     if (at < 0)
-      FAULT("key not found");
+      FAULT(TCS_FAULT_KEY_NOT_FOUND);
     RA.i = at;
     NEXT;
   }
@@ -644,7 +644,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     DKEY(RB.p, RC)
     int32_t at = tvm_dict_insert(vm, d, key);
     if (at < 0)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     WB(d); /* The key and the rebuilt entry list */
     RA.i = at;
     NEXT;
@@ -654,7 +654,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   NONNULL(d);                                                                  \
   uint32_t idx = (uint32_t)(idxv);                                             \
   if (idx >= (uint32_t)d->used)                                                \
-    FAULT("index out of range");                                               \
+    FAULT(TCS_FAULT_BOUNDS);                                                   \
   TvmDictEntry *en = DICT_ENTRY(d, idx);                                       \
   char *e = DICT_VALUE(en) + OPX;
   CASE(DICT_LDV_I32) {
@@ -726,7 +726,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(CAST) {
     const TvmObject *o = (const TvmObject *)RB.p;
     if (o && !tvm_is_type(vm, o, &vm->types[OPC]))
-      FAULT("invalid cast");
+      FAULT(TCS_FAULT_INVALID_CAST);
     RA.p = RB.p;
     NEXT;
   }
@@ -740,7 +740,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     SAFEPOINT();                                                               \
     TvmBox *bx = (TvmBox *)tvm_alloc(vm, sizeof(TvmBox));                      \
     if (!bx)                                                                   \
-      FAULT("out of memory");                                                  \
+      FAULT(TCS_FAULT_ALLOCATION);                                             \
     TVM_TYPE(bx) = &vm->types[OPC];                                            \
     bx->value.field = RB.field;                                                \
     RA.p = bx;                                                                 \
@@ -757,7 +757,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     const TvmBox *bx = (const TvmBox *)RB.p;                                   \
     NONNULL(bx);                                                               \
     if (TVM_TYPE(bx) != &vm->types[OPC])                                       \
-      FAULT("invalid cast");                                                   \
+      FAULT(TCS_FAULT_INVALID_CAST);                                           \
     RA.field = bx->value.field;                                                \
     NEXT;                                                                      \
   }
@@ -776,7 +776,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     SAFEPOINT();
     TvmObject *c = (TvmObject *)tvm_alloc(vm, TVM_TYPE(o)->size);
     if (!c)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     memcpy(c, o, TVM_TYPE(o)->size);
     TVM_TYPE(c) = TVM_TYPE(
         o); /* The type is in the header and is not copied with the payload */
@@ -786,11 +786,11 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(CHR) {
     SAFEPOINT();
     if ((uint32_t)RB.i > 255)
-      FAULT("char out of range");
+      FAULT(TCS_FAULT_CHAR_RANGE);
     char ch = (char)RB.i;
     TvmString *str = tvm_str_new(vm, &ch, 1);
     if (!str)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = str;
     NEXT;
   }
@@ -807,7 +807,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
                        ? tvm_host_call(vm, in, vm->host_plans[OPC], &RA, &RB)
                        : in->host(vm, &RA, &RB, in->user);
     if (st != TVM_OK)
-      FAULT(NULL);
+      FAULT_NESTED();
     if (vm->heap && !in->host) /* Runtime functions that modify a container
                                   (List / Dictionary / array arguments) */
       for (uint32_t k = 0; in->params[k]; k++)
@@ -821,7 +821,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TvmClosure *c = (TvmClosure *)tvm_alloc(vm, sizeof(TvmClosure) +
                                                     sizeof(TvmSlot) * g->ncaps);
     if (!c)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     TVM_TYPE(c) = &vm->types[proto->regs[OPA].type];
     c->proto = g;
     c->ncaps = g->ncaps;
@@ -838,7 +838,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     const TvmProto *g = &vm->funcs[OPC];
     TvmSlot *nR = R + proto->nregs;
     if (nR + g->nregs > vm->stack_end || ci + 1 >= vm->frames_end)
-      FAULT("stack overflow");
+      FAULT(TCS_FAULT_STACK_OVERFLOW);
     for (uint32_t k = 0; k < g->nparams; k++)
       nR[k] = R[OPA + k];
     if (g->zero_hi > g->zero_lo)
@@ -865,16 +865,16 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
        * function type */
       TvmDelegateFn inv = tvm_delegate_for(vm, &vm->types[OPC]);
       if (!inv)
-        FAULT("no invoke for a C delegate of this type");
+        FAULT(TCS_FAULT_C_DELEGATE);
       SAVE();
       if (inv((void *)c, &R[OPA + 1], &RB) != TVM_OK)
-        FAULT(NULL);
+        FAULT_NESTED();
       NEXT;
     }
     const TvmProto *g = c->proto;
     TvmSlot *nR = R + proto->nregs;
     if (nR + g->nregs > vm->stack_end || ci + 1 >= vm->frames_end)
-      FAULT("stack overflow");
+      FAULT(TCS_FAULT_STACK_OVERFLOW);
     for (uint32_t k = 0; k < g->nparams; k++)
       nR[k] = R[OPA + 1 + k];
     if (g->zero_hi > g->zero_lo)
@@ -911,10 +911,10 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
         g = &vm->funcs[t->itable[lo].func];
     }
     if (!g)
-      FAULT("interface method not implemented");
+      FAULT(TCS_FAULT_INTERFACE_METHOD);
     TvmSlot *nR = R + proto->nregs;
     if (nR + g->nregs > vm->stack_end || ci + 1 >= vm->frames_end)
-      FAULT("stack overflow");
+      FAULT(TCS_FAULT_STACK_OVERFLOW);
     for (uint32_t k = 0; k < g->nparams; k++)
       nR[k] = R[OPA + k];
     if (g->zero_hi > g->zero_lo)
@@ -969,7 +969,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TvmString *s =
         tvm_str_concat(vm, (const TvmString *)RB.p, (const TvmString *)RC.p);
     if (!s)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
     NEXT;
   }
@@ -979,7 +979,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     int n = snprintf(buf, sizeof buf, "%d", RB.i);
     TvmString *s = tvm_str_new(vm, buf, (size_t)n);
     if (!s)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
     NEXT;
   }
@@ -989,7 +989,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     size_t n = tcs_format_f32(RB.f, buf);
     TvmString *s = tvm_str_new(vm, buf, n);
     if (!s)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
     NEXT;
   }
@@ -998,7 +998,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TvmString *s =
         RB.i ? tvm_str_new(vm, "True", 4) : tvm_str_new(vm, "False", 5);
     if (!s)
-      FAULT("out of memory");
+      FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
     NEXT;
   }
@@ -1056,7 +1056,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
 
 #if !TVM_COMPUTED_GOTO
 default:
-  FAULT("bad opcode");
+  FAULT(TCS_FAULT_BAD_OPCODE);
 }
 }
 #endif
@@ -1083,11 +1083,8 @@ TvmStatus tvm_run(TvmVm *vm, const TvmProto *proto, const TvmSlot *args,
 
 TvmStatus tvm_call_closure(TvmVm *vm, const TvmClosure *c, const TvmSlot *args,
                            TvmSlot *rets) {
-  if (vm->depth >= TVM_MAX_DEPTH) {
-    tvm_set_error(vm, "fault: stack overflow (nested calls from the runtime)");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (vm->depth >= TVM_MAX_DEPTH)
+    return tvm_fault(vm, TCS_FAULT_CALL_NESTING);
   vm->depth++;
   TvmStatus st = run(vm, c->proto, c, args, rets);
   vm->depth--;
@@ -1098,11 +1095,8 @@ TvmStatus tvm_call_closure(TvmVm *vm, const TvmClosure *c, const TvmSlot *args,
  * tvm_invoke_method) */
 TvmStatus tvm_run_nested(TvmVm *vm, const TvmProto *proto, const TvmSlot *args,
                          TvmSlot *rets) {
-  if (vm->depth >= TVM_MAX_DEPTH) {
-    tvm_set_error(vm, "fault: stack overflow (nested calls from the runtime)");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (vm->depth >= TVM_MAX_DEPTH)
+    return tvm_fault(vm, TCS_FAULT_CALL_NESTING);
   vm->depth++;
   TvmStatus st = run(vm, proto, NULL, args, rets);
   vm->depth--;

@@ -3,6 +3,7 @@
 #ifndef TCSVM_INTERNAL_H
 #define TCSVM_INTERNAL_H
 
+#include "../tcs-runtime/fault/tcs_fault.h"
 #include "../tcs-runtime/model/tcs_model.h"
 #include "tcsvm.h"
 #include "tcsvm_ops.h"
@@ -581,6 +582,9 @@ TvmStatus tvm_host_call(TvmVm *vm, const TvmIntrinsic *in,
 
 extern const TvmIntrinsic tvm_intrinsics[];
 extern const size_t tvm_nintrinsics;
+/* A fault of a kind of runtime/fault, and a fault that a host function raises
+ * with a message of its own */
+TvmStatus tvm_fault(TvmVm *vm, TcsFault kind);
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what);
 int tvm_str_compare(const TvmString *a,
                     const TvmString *b); /* .NET ordinal (-1 / 0 / 1) */

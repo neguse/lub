@@ -52,13 +52,13 @@ static TcsString *tcs_string_replace(TcsString *s, TcsString *old,
   tcs_nonnull(s);
   tcs_nonnull(old);
   if (old->length == 0)
-    tcs_fault("oldValue cannot be empty");
+    tcs_fault(TCS_FAULT_EMPTY_OLD_VALUE);
   /* A null replacement string deletes the matches (.NET String.Replace) */
   replacement_length = replacement == NULL ? 0 : replacement->length;
   capacity = s->length + 16;
   buffer = malloc(capacity);
   if (buffer == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   while (true) {
     int64_t found = tcs_string_find(s, old, pos);
     size_t copy = found < 0 ? s->length - pos : (size_t)found - pos;
@@ -69,7 +69,7 @@ static TcsString *tcs_string_replace(TcsString *s, TcsString *old,
         capacity *= 2;
       grown = realloc(buffer, capacity);
       if (grown == NULL)
-        tcs_fault("allocation");
+        tcs_fault(TCS_FAULT_ALLOCATION);
       buffer = grown;
     }
     memcpy(buffer + length, s->data + pos, copy);
@@ -199,7 +199,7 @@ static TcsString *tcs_string_rune_substring(TcsString *s, int32_t start,
   size_t from, to;
   tcs_nonnull(s);
   if (!tcs_utf8_rune_range(s->data, s->length, start, count, &from, &to))
-    tcs_fault("RuneSubstring: range is out of the string");
+    tcs_fault(TCS_FAULT_RUNE_SUBSTRING);
   return tcs_string_new(s->data + from, to - from);
 }
 
@@ -208,21 +208,21 @@ static TcsString *tcs_string_rune_substring(TcsString *s, int32_t start,
 static int32_t tcs_utf8_bytes_text_length(TcsString *s) {
   tcs_nonnull(s);
   if (s->length > INT32_MAX)
-    tcs_fault("string-length-overflow");
+    tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
   return (int32_t)s->length;
 }
 
 static int32_t tcs_utf8_bytes_at(TcsString *text, int32_t start, int32_t length,
                                  int32_t index) {
   if (index < 0 || index >= length)
-    tcs_fault("utf8-bytes-index");
+    tcs_fault(TCS_FAULT_UTF8_BYTES_INDEX);
   return text->data[start + index];
 }
 
 static void tcs_utf8_bytes_check_slice(int32_t length, int32_t start,
                                        int32_t count) {
   if (start < 0 || count < 0 || start > length || count > length - start)
-    tcs_fault("Utf8Bytes.Slice: range is out of the bytes");
+    tcs_fault(TCS_FAULT_UTF8_BYTES_SLICE);
 }
 
 static TcsString *tcs_utf8_bytes_to_string(TcsString *text, int32_t start,
@@ -239,7 +239,7 @@ static TcsString *tcs_utf8_bytes_to_string(TcsString *text, int32_t start,
 
 static size_t tcs_string_length_add(size_t total, size_t length) {
   if (length > SIZE_MAX - total)
-    tcs_fault("string-length-overflow");
+    tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
   return total + length;
 }
 
@@ -285,10 +285,10 @@ static TcsString *tcs_string_join_array(TcsString *sep, TcsArray *array) {
 static TcsString **tcs_string_join_buffer(size_t count) {
   TcsString **items;
   if (count > SIZE_MAX / sizeof(*items))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   items = malloc((count == 0 ? 1 : count) * sizeof(*items));
   if (items == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   return items;
 }
 
@@ -332,7 +332,7 @@ static TcsString *tcs_enum_number(int32_t value, bool is_unsigned) {
     return tcs_string_i32(value);
   written = snprintf(buffer, sizeof(buffer), "%" PRIu32, (uint32_t)value);
   if (written < 0 || (size_t)written >= sizeof(buffer))
-    tcs_fault("integer-format");
+    tcs_fault(TCS_FAULT_INTEGER_FORMAT);
   return tcs_string_new((const unsigned char *)buffer, (size_t)written);
 }
 
@@ -408,7 +408,7 @@ static int32_t tcs_parse_i32_or_fault(TcsString *s) {
   int32_t value;
   tcs_nonnull(s);
   if (!tcs_parse_i32((const char *)s->data, s->length, &value))
-    tcs_fault("number-format");
+    tcs_fault(TCS_FAULT_NUMBER_FORMAT);
   return value;
 }
 
@@ -416,7 +416,7 @@ static float tcs_parse_f32_or_fault(TcsString *s) {
   float value;
   tcs_nonnull(s);
   if (!tcs_parse_f32((const char *)s->data, s->length, &value))
-    tcs_fault("number-format");
+    tcs_fault(TCS_FAULT_NUMBER_FORMAT);
   return value;
 }
 

@@ -25,7 +25,7 @@ int32_t tcs_host_resource_peek(Tcs_Resource *self, int32_t i) {
 
 void tcs_host_resource_touch(Tcs_Resource *self) {
   if (self->host_value != 99)
-    tcs_fault("foreign-touch");
+    tcs_fault_host("foreign-touch");
 }
 
 int32_t tcs_host_baseoptions_scale(Tcs_BaseOptions *self, int32_t n) {
@@ -41,9 +41,9 @@ Tcs_Handle *tcs_host_api_body(int32_t n) {
 float tcs_host_api_read(Tcs_Options *options, int32_t mode, TcsOptI32 version) {
   if (mode != 3 || version.has || !options->f_version.has ||
       options->f_version.v != 2)
-    tcs_fault("foreign-options");
+    tcs_fault_host("foreign-options");
   if (TCS_GC_HEADER(options->f_data)->type_id != TCS_TYPE_ARRAY_F32)
-    tcs_fault("foreign-array-type");
+    tcs_fault_host("foreign-array-type");
   return ((float *)options->f_data->data)[1];
 }
 
@@ -116,5 +116,5 @@ void tcs_host_api_discard(int32_t *count, TcsString **text, float *dt) {
   *text = tcs_string_new((const unsigned char *)"discard", 7);
   *dt = 0.5f;
   if (*count != 42 || (*text)->length != 7 || *dt != 0.5f)
-    tcs_fault("aliased-discard");
+    tcs_fault_host("aliased-discard");
 }

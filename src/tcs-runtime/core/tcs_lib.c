@@ -17,7 +17,7 @@ static void tcs_format_append(unsigned char **buffer, size_t *length,
       *capacity *= 2;
     grown = realloc(*buffer, *capacity);
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     *buffer = grown;
   }
   memcpy(*buffer + *length, data, count);
@@ -49,7 +49,7 @@ static TcsString *tcs_string_format(TcsString *format, size_t argc,
   TcsString *result;
   tcs_nonnull(format);
   if (buffer == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   while (i < format->length) {
     char spec[32];
     size_t speclen = 0;
@@ -81,11 +81,11 @@ static TcsString *tcs_string_format(TcsString *format, size_t argc,
         spec[speclen++] = (char)format->data[i++];
     }
     if (i >= format->length)
-      tcs_fault("invalid format string");
+      tcs_fault(TCS_FAULT_FORMAT_STRING);
     c = format->data[i++];
     spec[speclen++] = (char)c;
     if (next >= argc)
-      tcs_fault("bad argument to 'format' (no value)");
+      tcs_fault(TCS_FAULT_FORMAT_NO_VALUE);
     arg = &argv[next++];
     {
       /* Each conversion is done by runtime/fmt/printf.c (the same C as the VM)
@@ -97,7 +97,7 @@ static TcsString *tcs_string_format(TcsString *format, size_t argc,
                  : arg->kind == TCS_FMT_F32 ? TCS_PRINTF_F32
                                             : TCS_PRINTF_STR;
       const char *data = text ? (const char *)text->data : "";
-      const char *error = NULL;
+      TcsFault error = TCS_FAULT_FORMAT;
       char *out;
       /* Gets the length of the result, then writes into an out of that size */
       long written = tcs_printf_one(spec, speclen, kind, arg->i, arg->f, data,
@@ -106,7 +106,7 @@ static TcsString *tcs_string_format(TcsString *format, size_t argc,
         tcs_fault(error);
       out = malloc((size_t)written + 1);
       if (out == NULL)
-        tcs_fault("allocation");
+        tcs_fault(TCS_FAULT_ALLOCATION);
       tcs_printf_one(spec, speclen, kind, arg->i, arg->f, data, slen, out,
                      (size_t)written + 1, &error);
       tcs_format_append(&buffer, &length, &capacity, (const unsigned char *)out,
@@ -125,7 +125,7 @@ static int32_t tcs_trunc_f32(float value) {
        so the lower bound is compared with >= (NaN is false in both comparisons
      and faults) */
   if (!(value >= -2147483648.0f && value < 2147483648.0f))
-    tcs_fault("float-to-int");
+    tcs_fault(TCS_FAULT_FLOAT_TO_INT);
   return (int32_t)value;
 }
 
@@ -172,13 +172,13 @@ static float tcs_math_max(float a, float b) {
    A NaN bound is not rejected because the comparison is false (same as .NET) */
 static int32_t tcs_math_clamp_i32(int32_t value, int32_t min, int32_t max) {
   if (min > max)
-    tcs_fault("clamp-min-greater-than-max");
+    tcs_fault(TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
   return value < min ? min : value > max ? max : value;
 }
 
 static float tcs_math_clamp_f32(float value, float min, float max) {
   if (min > max)
-    tcs_fault("clamp-min-greater-than-max");
+    tcs_fault(TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
   return value < min ? min : value > max ? max : value;
 }
 
@@ -191,7 +191,7 @@ static int32_t tcs_math_abs_i32(int32_t x) {
 /* Math.Sign(float): NaN faults (.NET's ArithmeticException) */
 static int32_t tcs_math_sign_f32(float x) {
   if (x != x)
-    tcs_fault("sign-of-nan");
+    tcs_fault(TCS_FAULT_SIGN_OF_NAN);
   return (x > 0) - (x < 0);
 }
 
@@ -206,7 +206,7 @@ static float tcs_math_round(float x, int32_t digits, int has_digits) {
   double scaled, fl, diff, rounded;
   int32_t i;
   if (has_digits && digits < 0)
-    tcs_fault("rounding-digits");
+    tcs_fault(TCS_FAULT_ROUNDING_DIGITS);
   if (has_digits && digits > 45)
     return x;
   for (i = 0; has_digits && i < digits; i++)
@@ -314,13 +314,11 @@ static ptrdiff_t tcs_sort_partition(TcsSort *s, unsigned char *keys,
   while (left < right) {
     do {
       if (++left > hi)
-        tcs_fault("Unable to sort because the IComparer.Compare() method "
-                  "returns inconsistent results");
+        tcs_fault(TCS_FAULT_SORT_COMPARER);
     } while (s->compare(s->ctx, keys + left * es, s->held) < 0);
     do {
       if (--right < 0)
-        tcs_fault("Unable to sort because the IComparer.Compare() method "
-                  "returns inconsistent results");
+        tcs_fault(TCS_FAULT_SORT_COMPARER);
     } while (s->compare(s->ctx, s->held, keys + right * es) < 0);
     if (left >= right)
       break;
@@ -555,7 +553,7 @@ static void tcs_hashset_grow(TcsHashSet *set) {
   size_t count = set->bucket_count == 0 ? 4 : set->bucket_count * 2;
   int32_t *nexts;
   if (count > SIZE_MAX / sizeof(*nexts))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   nexts = tcs_alloc(count * sizeof(*nexts));
   if (set->bucket_count != 0)
     memcpy(nexts, set->nexts, set->bucket_count * sizeof(*nexts));
@@ -811,7 +809,7 @@ static int32_t tcs_rand_range(TcsRandom *r, int32_t low, int32_t up) {
   uint32_t p;
   rv = tcs_rand_next(r);
   if (low > up)
-    tcs_fault("interval is empty");
+    tcs_fault(TCS_FAULT_EMPTY_INTERVAL);
   p = tcs_rand_project(r, (uint32_t)rv, (uint32_t)up - (uint32_t)low);
   return (int32_t)(p + (uint32_t)low);
 }
@@ -829,14 +827,13 @@ static int32_t tcs_rand_below(TcsRandom *r, int32_t min, int32_t max) {
 static TcsString *tcs_string_from_byte(int32_t code) {
   unsigned char byte = (unsigned char)code;
   if (code < 0 || code > 255)
-    tcs_fault("string.char: value out of range");
+    tcs_fault(TCS_FAULT_CHAR_RANGE);
   return tcs_string_new(&byte, 1);
 }
 
 static int32_t tcs_char_cast(int32_t value) {
   if (value < 0 || value > 255)
-    tcs_fault("(char) cast: value is not in 0-255; use char.ConvertFromUtf32 "
-              "for a codepoint");
+    tcs_fault(TCS_FAULT_CHAR_CAST);
   return value;
 }
 
@@ -846,7 +843,7 @@ static TcsString *tcs_string_from_codepoint(int32_t code) {
   unsigned char bytes[4];
   size_t length;
   if (code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-    tcs_fault("char.ConvertFromUtf32: not a Unicode scalar value");
+    tcs_fault(TCS_FAULT_UNICODE_SCALAR);
   if (code < 0x80) {
     bytes[0] = (unsigned char)code;
     length = 1;
@@ -902,7 +899,7 @@ static TcsString *tcs_getenv(TcsString *name) {
   tcs_nonnull(name);
   copy = malloc(name->length + 1);
   if (copy == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   memcpy(copy, name->data, name->length);
   copy[name->length] = '\0';
   value = getenv(copy);

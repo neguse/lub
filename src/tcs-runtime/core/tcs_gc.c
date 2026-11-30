@@ -63,7 +63,7 @@ static void tcs_gc_push(TcsGcHeader *hdr) {
         tcs_gc_mark_capacity == 0 ? 1024 : tcs_gc_mark_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_mark_stack, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_mark_stack = grown;
     tcs_gc_mark_capacity = capacity;
   }
@@ -85,7 +85,7 @@ static void tcs_wb(const void *owner) {
         tcs_gc_dirty_capacity == 0 ? 256 : tcs_gc_dirty_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_dirty, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_dirty = grown;
     tcs_gc_dirty_capacity = capacity;
   }
@@ -227,7 +227,7 @@ static TcsChunk *tcs_gc_chunk_new(size_t capacity) {
     capacity = TCS_GC_NURSERY_CHUNK;
   chunk = calloc(1, sizeof(*chunk) + capacity);
   if (chunk == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   chunk->capacity = capacity;
   tcs_gc_nursery_chunks++;
   return chunk;
@@ -237,7 +237,7 @@ static void *tcs_gc_alloc(uint32_t kind, const TcsLayout *layout, size_t size) {
   TcsGcHeader *hdr;
   size_t need;
   if (size > SIZE_MAX - sizeof(*hdr) - TCS_GC_ALIGN)
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   need = (sizeof(*hdr) + size + (TCS_GC_ALIGN - 1)) & ~(TCS_GC_ALIGN - 1);
   if (tcs_gc_nursery_cur == NULL) {
     tcs_gc_nursery = tcs_gc_nursery_cur = tcs_gc_chunk_new(need);
@@ -305,7 +305,7 @@ static void *tcs_gc_promote(void *pointer) {
     return TCS_GC_PAYLOAD(hdr->next);
   copy = malloc(sizeof(*copy) + hdr->size);
   if (copy == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   memcpy(copy, hdr, sizeof(*copy) + hdr->size);
   copy->flags = TCS_GC_OLD;
   copy->next = tcs_gc_objects;
@@ -322,7 +322,7 @@ static void *tcs_gc_promote(void *pointer) {
         tcs_gc_mark_capacity == 0 ? 1024 : tcs_gc_mark_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_mark_stack, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_mark_stack = grown;
     tcs_gc_mark_capacity = capacity;
   }
@@ -440,7 +440,7 @@ static void tcs_gc_hold(void **slot) {
     size_t capacity = tcs_gc_hold_capacity == 0 ? 16 : tcs_gc_hold_capacity * 2;
     void ***grown = realloc(tcs_gc_holds, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_holds = grown;
     tcs_gc_hold_capacity = capacity;
   }

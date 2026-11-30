@@ -245,7 +245,7 @@ TvmStatus tvm_host_call(TvmVm *vm, const TvmIntrinsic *in,
      not overlap the blocks of nested host functions. */
   TvmSlot *base = vm->top;
   if ((size_t)(vm->stack_end - base) < plan->nslots)
-    return tvm_fault_msg(vm, "stack overflow");
+    return tvm_fault(vm, TCS_FAULT_STACK_OVERFLOW);
   TvmSlot *args = base, *ret = base + plan->nargs;
   char *blocks = (char *)(ret + 1);
   memset(base, 0, sizeof(TvmSlot) * plan->nslots);

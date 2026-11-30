@@ -555,7 +555,7 @@ internal sealed class TcsBindingGen
                 int length = field.ArrayLen;
                 Line("  if (" + src + ") {");
                 if (field.Optional) Line("    " + has + " = true;");
-                Line("    if (tcs_array_length(" + src + ") != " + length + ") tcs_fault(\"lub-array-length\");");
+                Line("    if (tcs_array_length(" + src + ") != " + length + ") tcs_fault_host(\"lub-array-length\");");
                 Line("    memcpy(" + dst + ", " + src + "->data, sizeof(" + dst + "));\n  }");
             }
             else if (field.Type.Kind == LubTypeKind.List)
@@ -573,7 +573,7 @@ internal sealed class TcsBindingGen
                 {
                     int cap = field.ArrayLen;
                     // Fixed-length array field (`T n[cap]; int32_t n_count`): copies up to cap elements
-                    Line("    if (" + dst + "_count > " + cap + ") tcs_fault(\"lub-array-length\");");
+                    Line("    if (" + dst + "_count > " + cap + ") tcs_fault_host(\"lub-array-length\");");
                     Line("    memcpy(" + dst + ", " + src + "->data, (size_t)" + dst + "_count * sizeof(*" + dst + "));");
                 }
                 else if (elem.IsScalar) Line("    " + dst + " = " + src + "->data;");
@@ -587,7 +587,7 @@ internal sealed class TcsBindingGen
                 {
                     int len = field.ArrayLen;
                     Line("    " + Scalar(elem.Elem!) + " (*items)[" + len + "] = tcs_alloc((size_t)" + dst + "_count * sizeof(*items));");
-                    Line("    for (int i = 0; i < " + dst + "_count; i++) { TcsArray *item = ((TcsArray **)" + src + "->data)[i]; if (tcs_array_length(item) != " + len + ") tcs_fault(\"lub-array-length\"); memcpy(items[i], item->data, sizeof(items[i])); }");
+                    Line("    for (int i = 0; i < " + dst + "_count; i++) { TcsArray *item = ((TcsArray **)" + src + "->data)[i]; if (tcs_array_length(item) != " + len + ") tcs_fault_host(\"lub-array-length\"); memcpy(items[i], item->data, sizeof(items[i])); }");
                     Line("    " + dst + " = items;");
                 }
                 else
@@ -604,7 +604,7 @@ internal sealed class TcsBindingGen
             // Callbacks stored in a record (WorldCallbacks) are kept by the runtime across declarations, so they are not supported.
             // If null, the C field also stays NULL
             else if (field.Type.Kind == LubTypeKind.Func)
-                Line("  if (" + src + ") tcs_fault(\"lub-callback-field: " + type.Name + "." + field.Name + "\");");
+                Line("  if (" + src + ") tcs_fault_host(\"lub-callback-field: " + type.Name + "." + field.Name + "\");");
             else Line("  " + dst + " = " + To(field.Type, src) + ";");
         }
         Line("  return result;\n}");
@@ -623,7 +623,7 @@ internal sealed class TcsBindingGen
             var has = HasPath("source->", path, field);
             if (field.Type.Kind == LubTypeKind.Array)
             {
-                Line("  if (tcs_array_length(" + dst + ") != " + (field.ArrayLen >= 0 ? field.ArrayLen.ToString() : "") + ") tcs_fault(\"lub-array-length\");");
+                Line("  if (tcs_array_length(" + dst + ") != " + (field.ArrayLen >= 0 ? field.ArrayLen.ToString() : "") + ") tcs_fault_host(\"lub-array-length\");");
                 Line("  memcpy(" + dst + "->data, " + src + ", sizeof(" + src + "));");
             }
             else if (field.Type.IsScalar && field.Optional)
@@ -667,7 +667,7 @@ internal sealed class TcsBindingGen
         {
             Line("int32_t " + name + "(Tcs_" + Il(type.Name) + " *self, int32_t p_index) {");
             Line("  LubView view = tcs_lub_view_load(((Tcs_" + Il(type.Name) + " *)tcs_nonnull(self))->host_value);");
-            Line("  if (p_index < 0 || p_index >= view.len) tcs_fault(\"bounds\");");
+            Line("  if (p_index < 0 || p_index >= view.len) tcs_fault(TCS_FAULT_BOUNDS);");
             Line("  return view.ptr[p_index];\n}");
         }
         else GenError.Report("unsupported method: " + type.Name + "." + method.Name);
@@ -725,7 +725,7 @@ internal sealed class TcsBindingGen
             if (type.Kind == LubTypeKind.Array && type.Elem!.Kind == LubTypeKind.Double && countParam != null)
             {
                 var count = "p_" + countParam.HostName;
-                Line("  if (" + p + " && (uint32_t)" + count + " > (uint32_t)tcs_array_length(" + p + ")) tcs_fault(\"lub-array-length\");");
+                Line("  if (" + p + " && (uint32_t)" + count + " > (uint32_t)tcs_array_length(" + p + ")) tcs_fault_host(\"lub-array-length\");");
                 args.Add(p + " ? (const float *)" + p + "->data : NULL");
                 args.Add(count);
             }
@@ -889,7 +889,7 @@ internal sealed class TcsBindingGen
           if (status != LUB_ERROR) return;
           static char text[1024];
           snprintf(text, sizeof text, "lub-api: %s", lub_last_error(tcs_lub_context));
-          tcs_fault(text);
+          tcs_fault_host(text);
         }
         static LubStr tcs_lub_str(TcsString *text) {
           return text ? (LubStr){(const char *)text->data, (int32_t)text->length} : (LubStr){0};
@@ -919,7 +919,7 @@ internal sealed class TcsBindingGen
         #include <inttypes.h>
         static _Noreturn void tcs_lub_bits_fault(const char *what, TcsString *text) {
           fprintf(stderr, "bit mask: %s '%.*s'\n", what, (int)text->length, (const char *)text->data);
-          tcs_fault("lub-bits");
+          tcs_fault_host("lub-bits");
         }
         static bool tcs_lub_bits(TcsString *text, uint64_t *out) {
           if (!text) return false;
@@ -956,7 +956,7 @@ internal sealed class TcsBindingGen
           if (tcs_lub_view_count == tcs_lub_view_capacity) {
             tcs_lub_view_capacity = tcs_lub_view_capacity ? tcs_lub_view_capacity * 2 : 16;
             tcs_lub_views = realloc(tcs_lub_views, tcs_lub_view_capacity * sizeof(*tcs_lub_views));
-            if (!tcs_lub_views) tcs_fault("allocation-overflow");
+            if (!tcs_lub_views) tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
           }
           tcs_lub_views[tcs_lub_view_count] = value;
           return (uint64_t)(uint32_t)frame << 32 | tcs_lub_view_count++;
@@ -965,7 +965,7 @@ internal sealed class TcsBindingGen
           int32_t frame = lub_frame_index(tcs_lub_context);
           uint32_t index = (uint32_t)host_value;
           if ((int32_t)(host_value >> 32) != frame || frame != tcs_lub_view_frame || index >= tcs_lub_view_count
-              || tcs_lub_views[index].frame != frame) tcs_fault("lub-expired-view");
+              || tcs_lub_views[index].frame != frame) tcs_fault_host("lub-expired-view");
           return tcs_lub_views[index];
         }
         """;

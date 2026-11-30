@@ -63,7 +63,7 @@ il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tc
   - Random: `new Random()` / `new Random(seed)` (GC object) / `Random.Shared` / Seed、instance の Next / Next(max) / Next(min, max) / NextFloat / NextSingle / Range (xoshiro256** の 32 bit の手順。il-spec §13。seed 固定時に tcs VM と bit 一致)
   - Console.WriteLine / Write、`Environment.GetEnvironmentVariable`
 - fault: null / bounds / 0 除算 / key-not-found / 空列 First 等は
-  `tcs_fault(kind)` で stderr へ出して exit 1 (il-spec §12)
+  `tcs_fault(kind)` で種類の名前を stderr へ出して exit 1 (il-spec §12)。種類の表は `src/tcs-runtime/fault/tcs_fault.h` で、tcs VM も同じ表から文言を引く
 
 明示エラー (未対応): `object` 型の local、`StringBuilder`、int / float 以外の `CompareTo`、`IlIsPrimType` (object の値の型 test。`o is string` など)。
 
@@ -193,7 +193,7 @@ strict f32 build では `-ffp-contract=off`、`-fwrapv`、
   `bool` は `TcsBox` に box。cast / unbox は GC header の `type_id` で検査
   (class は `tcs_init_<Class>`、string は `tcs_string_new`、box は
   `tcs_box_*`、配列 / List / Dict は生成時 `tcs_typed` で構造型 id) し、
-  不一致は `tcs_fault("invalid-cast")`。配列の要素型も区別する
+  不一致は `tcs_fault(TCS_FAULT_INVALID_CAST)`。配列の要素型も区別する
   (`(float[])` に `int[]` は fault)。`o is List<float>` / `o is float[]` などの
   型 test も同じ構造型 id を比べる
 - 検証: テストのランナーの `tcs.c.game-core`、`tcs.c.generics`、`tcs.c.game-expressions`、`tcs.c.static-initialization` (配列 / 省略引数 / 数値 / 文字列 / generic / static 初期化)、`tcs.c.object-values`、`tcs.c.invalid-cast.*` (object の root 保持 / interface dispatch / 不正 cast)。期待出力は .NET と同じ
