@@ -327,7 +327,7 @@ register の種類が関数内で固定なので、data flow 解析 (JVM の ver
 
 - il-spec §12 の fault は全部、命令か runtime 関数の中で検出する (null の member、範囲外、0 除算、除算 overflow、変換不能、cast 失敗、switch 式の no-match、`NVAL`、runtime の error)
 - fault は VM の stack を捨てて `tvm_call` から `TVM_FAULT` を返す。`longjmp` は使わず、native 関数の戻り値 (`TvmStatus`) で入れ子を抜ける (emscripten の `setjmp` の費用と、MSVC での移植の手間を避ける)。host の関数は `tvm_host_fault` で fault を返す
-- fault の情報は `tvm_error` の message で、種類と C# の stack trace (`fault: division by zero` に続いて `  at FaultDiv.Div (FaultDiv.cs:8)` の行が内側から外側へ) を持つ。trace は関数の行の表 (§14) から作る
+- fault の情報は `tvm_error` の message で、種類の名前、文言 (`src/tcs-runtime/fault/tcs_fault.h`)、C# の stack trace (`fault: divide-by-zero: division by zero` に続いて `  at FaultDiv.Div (FaultDiv.cs:8)` の行が内側から外側へ) を持つ。trace は関数の行の表 (§14) から作る
 - 観測としての fault の位置 (il-spec §12) は、命令が IL の評価順のまま並ぶので保たれる
 - dev の host は fault の後に process を止めなくてよい。fault したフレームの後で OnFrame を呼ぶのを止め、次の reload を待って再開する、といった扱いは host の道具であって il-spec の意味論の外
 

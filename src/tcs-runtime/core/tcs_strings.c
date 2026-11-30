@@ -215,7 +215,7 @@ static int32_t tcs_utf8_bytes_text_length(TcsString *s) {
 static int32_t tcs_utf8_bytes_at(TcsString *text, int32_t start, int32_t length,
                                  int32_t index) {
   if (index < 0 || index >= length)
-    tcs_fault(TCS_FAULT_UTF8_BYTES_INDEX);
+    tcs_fault(TCS_FAULT_BOUNDS);
   return text->data[start + index];
 }
 
