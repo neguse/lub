@@ -50,5 +50,7 @@ public class Foreign
         Console.WriteLine(resource.Version);
         resource = null;
         Console.WriteLine(bodies[Api.Body(2)] + ":" + bodies.ContainsKey(Api.Body(3)) + ":" + bodies.Remove(Api.Body(1)) + ":" + bodies.Count);
+        // The host expects an empty heap after this entry: the dictionary still holds a handle
+        bodies = null;
     }
 }
