@@ -129,101 +129,52 @@ static int32_t tcs_trunc_f32(float value) {
   return (int32_t)value;
 }
 
-static float tcs_math_log(float x, float base, int has_base) {
-  if (!has_base)
-    return tcs_logf(x);
-  /* Special values of MathF.Log(x, base) (not produced by logf(x) / logf(base))
-   */
-  if (base == 1.0f || (x != 1.0f && (base == 0.0f || base == INFINITY)))
-    return NAN;
-  if (base == 2.0f)
-    return tcs_log2f(x);
-  if (base == 10.0f)
-    return tcs_log10f(x);
-  return tcs_logf(x) / tcs_logf(base);
-}
-
-/* Exponent 2 is a multiplication (same as the tcs VM) */
-static float tcs_math_pow(float x, float y) {
-  return y == 2.0f ? x * x : tcs_powf(x, y);
-}
-
 /* float.Equals (EqualityComparer<float>.Default): in addition to ==, NaNs are
    also equal to each other */
 static bool tcs_float_equals(float a, float b) {
   return a == b || (a != a && b != b);
 }
 
-/* MathF.Min / Max (IEEE 754:2019 minimum / maximum): propagate NaN and
-   treat -0 as less than +0 */
-static float tcs_math_min(float a, float b) {
-  if (a != b)
-    return a != a || a < b ? a : b;
-  return signbit(a) ? a : b;
+/* The members of Math that check their arguments (runtime/math/tcs_math.c) */
+static int32_t tcs_math_clamp_i32_or_fault(int32_t value, int32_t min,
+                                           int32_t max) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_clamp_i32(value, min, max, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-static float tcs_math_max(float a, float b) {
-  if (a != b)
-    return a != a || a > b ? a : b;
-  return signbit(b) ? a : b;
+static float tcs_math_clamp_f32_or_fault(float value, float min, float max) {
+  float result;
+  TcsFault fault;
+  if (!tcs_math_clamp_f32(value, min, max, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-/* Math.Clamp: min > max faults (.NET's ArgumentException).
-   A NaN bound is not rejected because the comparison is false (same as .NET) */
-static int32_t tcs_math_clamp_i32(int32_t value, int32_t min, int32_t max) {
-  if (min > max)
-    tcs_fault(TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
-  return value < min ? min : value > max ? max : value;
+static int32_t tcs_math_abs_i32_or_fault(int32_t x) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_abs_i32(x, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-static float tcs_math_clamp_f32(float value, float min, float max) {
-  if (min > max)
-    tcs_fault(TCS_FAULT_CLAMP_MIN_GREATER_THAN_MAX);
-  return value < min ? min : value > max ? max : value;
+static int32_t tcs_math_sign_f32_or_fault(float x) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_sign_f32(x, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-/* Math.Abs(int): int.MinValue cannot change sign, so it faults (.NET's
-   OverflowException) */
-static int32_t tcs_math_abs_i32(int32_t x) {
-  return x < 0 ? tcs_checked_neg(x) : x;
-}
-
-/* Math.Sign(float): NaN faults (.NET's ArithmeticException) */
-static int32_t tcs_math_sign_f32(float x) {
-  if (x != x)
-    tcs_fault(TCS_FAULT_SIGN_OF_NAN);
-  return (x > 0) - (x < 0);
-}
-
-/* C# Math.Round (banker's). A result rounded to 0 keeps the sign of x.
-   With digits, as in .NET's MathF.Round(float, int), it widens to double,
-   multiplies by 10^digits, rounds, divides by 10^digits, and converts back to
-   float. digits has no upper limit; a negative value faults. With 46 or more
-   digits, the rounding step is narrower than half of the smallest float spacing
-   2^-149, so no float changes */
-static float tcs_math_round(float x, int32_t digits, int has_digits) {
-  double scale = 1.0;
-  double scaled, fl, diff, rounded;
-  int32_t i;
-  if (has_digits && digits < 0)
-    tcs_fault(TCS_FAULT_ROUNDING_DIGITS);
-  if (has_digits && digits > 45)
-    return x;
-  for (i = 0; has_digits && i < digits; i++)
-    scale *= 10.0;
-  scaled = (double)x * scale;
-  fl = floor(scaled);
-  diff = scaled - fl;
-  if (diff > 0.5)
-    rounded = fl + 1.0;
-  else if (diff < 0.5)
-    rounded = fl;
-  else if (fmod(fl, 2.0) == 0.0)
-    rounded = fl;
-  else
-    rounded = fl + 1.0;
-  rounded = copysign(rounded, (double)x);
-  return (float)(has_digits ? rounded / scale : rounded);
+static float tcs_math_round_digits_or_fault(float x, int32_t digits) {
+  float result;
+  TcsFault fault;
+  if (!tcs_math_round_digits(x, digits, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
 /* ---- List sort ----

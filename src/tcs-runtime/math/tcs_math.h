@@ -11,6 +11,11 @@
 #ifndef TCS_MATH_H
 #define TCS_MATH_H
 
+#include "../fault/tcs_fault.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
 /* tcs2c embeds runtime/math into the generated C and makes it static with
    TCS_MATH_STATIC (so it does not conflict even if the host has functions with
    the same names) */
@@ -29,5 +34,42 @@ TCS_MATH_API float tcs_logf(float x);
 TCS_MATH_API float tcs_log2f(float x);
 TCS_MATH_API float tcs_log10f(float x);
 TCS_MATH_API float tcs_powf(float x, float y);
+
+/* The members of TinyC# Math (tcs_math.c). One that checks its arguments
+   returns false with the kind of fault in *fault. */
+
+/* Math.Min / Max. The float forms are the minimum / maximum of IEEE 754:2019:
+   they propagate NaN and treat -0 as less than +0 */
+TCS_MATH_API int32_t tcs_math_min_i32(int32_t a, int32_t b);
+TCS_MATH_API int32_t tcs_math_max_i32(int32_t a, int32_t b);
+TCS_MATH_API float tcs_math_min_f32(float a, float b);
+TCS_MATH_API float tcs_math_max_f32(float a, float b);
+
+/* Math.Clamp: min > max faults (.NET's ArgumentException). A NaN bound is not
+   rejected because the comparison is false (same as .NET) */
+TCS_MATH_API bool tcs_math_clamp_i32(int32_t value, int32_t min, int32_t max,
+                                     int32_t *result, TcsFault *fault);
+TCS_MATH_API bool tcs_math_clamp_f32(float value, float min, float max,
+                                     float *result, TcsFault *fault);
+
+/* Math.Abs(int): int.MinValue cannot change sign, so it faults (.NET's
+   OverflowException) */
+TCS_MATH_API bool tcs_math_abs_i32(int32_t x, int32_t *result, TcsFault *fault);
+
+/* Math.Sign. The float form faults on NaN (.NET's ArithmeticException) */
+TCS_MATH_API int32_t tcs_math_sign_i32(int32_t x);
+TCS_MATH_API bool tcs_math_sign_f32(float x, int32_t *result, TcsFault *fault);
+
+/* Math.Round: midpoints go to even, and a result rounded to 0 keeps the sign of
+   x. digits has no upper limit; a negative value faults */
+TCS_MATH_API float tcs_math_round(float x);
+TCS_MATH_API bool tcs_math_round_digits(float x, int32_t digits, float *result,
+                                        TcsFault *fault);
+
+/* Math.Log(x, base) */
+TCS_MATH_API float tcs_math_log(float x, float base);
+
+/* Math.Pow: exponent 2 is a multiplication */
+TCS_MATH_API float tcs_math_pow(float x, float y);
 
 #endif

@@ -258,10 +258,11 @@ public sealed class CEmitter
         _emitClass = 0;
 
         _output.Add(RuntimePrelude());
+        // runtime/math and runtime/fmt return the kinds of fault, so fault goes first
+        _output.Add(RuntimeFault());
         _output.Add(RuntimeMath());
         // Number parsing in runtime/fmt uses the whitespace of runtime/utf8, so utf8 goes first
         _output.Add(RuntimeUtf8());
-        _output.Add(RuntimeFault());
         _output.Add(RuntimeFmt());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
@@ -1036,8 +1037,7 @@ public sealed class CEmitter
         return string.Join("", parts);
     }
 
-    private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c");
-    // The kinds of fault. runtime/fmt returns them, so it goes before it
+    private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
     private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
     private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
     // Type descriptor parser and layout (docs/tcs/object-model.md). Used only by TCS_VERIFY_TYPES builds
@@ -1056,7 +1056,7 @@ public sealed class CEmitter
     public static List<string> RuntimeFileNames()
     {
         var list = new List<string>();
-        foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c".Split(' ')) list.Add("math/" + n);
+        foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
         foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
         foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
@@ -4683,38 +4683,23 @@ public sealed class CEmitter
         switch (name)
         {
             case "Min":
-                {
-                    if (type.Kind == CTypeKind.F32)
-                        return RenderOrderedCall("tcs_math_min", type, MathF32Args(args, 2));
-                    var a = Temp("min_a"); var b = Temp("min_b");
-                    return $"({{ {type.CName} {a} = {RenderExpr(args[0])}; {type.CName} {b} = " +
-                        $"{RenderExpr(args[1])}; {b} < {a} ? {b} : {a}; }})";
-                }
             case "Max":
                 {
-                    if (type.Kind == CTypeKind.F32)
-                        return RenderOrderedCall("tcs_math_max", type, MathF32Args(args, 2));
-                    var a = Temp("max_a"); var b = Temp("max_b");
-                    return $"({{ {type.CName} {a} = {RenderExpr(args[0])}; {type.CName} {b} = " +
-                        $"{RenderExpr(args[1])}; {b} > {a} ? {b} : {a}; }})";
+                    var values = new List<TypedValue>();
+                    for (var i = 0; i < 2; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
+                    return RenderOrderedCall((name == "Min" ? "tcs_math_min" : "tcs_math_max") + (type.Kind == CTypeKind.F32 ? "_f32" : "_i32"), type, values);
                 }
             case "Clamp":
                 {
                     var values = new List<TypedValue>();
                     for (var i = 0; i < 3; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderOrderedCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32" : "tcs_math_clamp_i32", type, values);
+                    return RenderOrderedCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32_or_fault" : "tcs_math_clamp_i32_or_fault", type, values);
                 }
             case "Abs":
-                if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32({RenderExpr(args[0])})";
+                if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32_or_fault({RenderExpr(args[0])})";
                 return $"fabsf({RenderExpr(args[0])})";
             case "Sign":
-                {
-                    var vt = TypeOf(args[0]);
-                    if (vt.Kind == CTypeKind.F32) return $"tcs_math_sign_f32({RenderExpr(args[0])})";
-                    var v = Temp("sign");
-                    return $"({{ {vt.CName} {v} = {RenderExpr(args[0])}; " +
-                        $"{v} > 0 ? INT32_C(1) : {v} < 0 ? -INT32_C(1) : INT32_C(0); }})";
-                }
+                return (TypeOf(args[0]).Kind == CTypeKind.F32 ? "tcs_math_sign_f32_or_fault" : "tcs_math_sign_i32") + $"({RenderExpr(args[0])})";
             case "CompareTo":
                 {
                     // -1 / 0 / 1. A float NaN is smaller than any other value, and two NaNs give 0
@@ -4739,13 +4724,8 @@ public sealed class CEmitter
             case "Pow": return RenderOrderedCall("tcs_math_pow", type, MathF32Args(args, 2));
             case "Log":
                 {
-                    if (args.Count == 2)
-                    {
-                        var values = MathF32Args(args, 2);
-                        values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderOrderedCall("tcs_math_log", type, values);
-                    }
-                    return $"tcs_math_log({RenderExpr(args[0])}, 0.0f, 0)";
+                    if (args.Count == 2) return RenderOrderedCall("tcs_math_log", type, MathF32Args(args, 2));
+                    return $"tcs_logf({RenderExpr(args[0])})";
                 }
             case "Round":
                 {
@@ -4753,10 +4733,9 @@ public sealed class CEmitter
                     {
                         var values = MathF32Args(args, 1);
                         values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                        values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderOrderedCall("tcs_math_round", type, values);
+                        return RenderOrderedCall("tcs_math_round_digits_or_fault", type, values);
                     }
-                    return $"tcs_math_round({RenderExpr(args[0])}, 0, 0)";
+                    return $"tcs_math_round({RenderExpr(args[0])})";
                 }
             default:
                 CFail.Report($"unsupported Math member: {name}");

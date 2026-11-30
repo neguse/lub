@@ -103,6 +103,7 @@ subcommand (`check` / `vm` / `c`) の無い呼び出しは usage を stderr に�
 `tcs vm` の option (`--export`、`--watch`、`--reload-from`、`--trace`、`--dump-il` など) は `tcs vm --help` と [`src/tcs-vm/README.md`](../tcs-vm/README.md)、`tcs c` の option (`--lib`、`--digest-f32`、`--vm-host` など) は `tcs c --help` と [`tests/tcs-backends/README.md`](../../tests/tcs-backends/README.md)。
 
 `Math` の超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は `runtime/math` の C 実装で、tcs VM、C、.NET (`src/tcs-system/tcs-system.props`) で bit 単位で同じ結果になる。
+Min / Max / Clamp / Abs / Sign / Round と、底つきの Log、Pow の引数の検査や NaN、-0 の扱いも `runtime/math` (`tcs_math.c`) にあり、tcs VM と C は同じ関数を呼ぶ。
 float の文字列化と `int` / `float` の `Parse` / `TryParse` は `runtime/fmt`、`TinySystem.Text` (`RuneCount` / `RuneSubstring` / `Utf8Bytes`) と `EnumerateRunes` は `runtime/utf8` の実装で、.NET と同じ結果を返す。
 
 ### 準拠チェック
@@ -224,7 +225,7 @@ src/
     model/             # tcs VM と tcs c が共有する型記述子
     fault/             # fault の種類の名前と文言の表 (tcs c が埋め込み、tcs VM が link する)
     sort/              # List.Sort の C 実装 (tcs VM が使う)
-    math/              # Math の超越関数の C 実装 (tcs c が埋め込み、tcs VM が link する)
+    math/              # Math の C 実装: 超越関数と、Math の member の検査や特別な値 (tcs c が埋め込み、tcs VM が link する)
     fmt/               # float の文字列化の C 実装 (同上)
     utf8/              # 文字列の操作の C 実装 (同上)
   tcs-system/          # TinySystem (.NET で動かすときの型と、source で配る LINQ)
