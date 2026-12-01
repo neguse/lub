@@ -1800,6 +1800,7 @@ public sealed class IlBuild
         {
             var facadeCallee = callee.A!.Type!.Name + "." + callee.Text;
             if (facadeCallee == "TinySystem.List.Sort") return SortCall(facadeCallee, call.List![0].A!.Type, args);
+            if (facadeCallee == "TinySystem.String.Join") return JoinCall(call, args);
             return new IlCall(facadeCallee, args, null);
         }
         if (id == "Int.TryParse" || id == "Float.TryParse") return BuildNumericTryParse(call, id == "Int.TryParse" ? "Int" : "Float");
@@ -1838,23 +1839,7 @@ public sealed class IlBuild
             case "String.Join":
             case "String.JoinAny":
             case "String.JoinArgs":
-                {
-                    if (args.Count == 2)
-                    {
-                        var elem = IlTypes.ElementOf(NaturalType(call.List![1].A!));
-                        // Enum elements are converted to member names before Join (same as Enum.ToString)
-                        var joinType = elem != null ? EnumTypeRef(elem) : null;
-                        if (joinType != null)
-                        {
-                            var ja = new List<IlExpr>();
-                            ja.Add(args[0]);
-                            ja.Add(args[1]);
-                            ja.Add(IlLiterals.Str(joinType));
-                            return new IlCall("String.JoinEnum", ja, null);
-                        }
-                    }
-                    return new IlCall("String.Join", args, null);
-                }
+                return JoinCall(call, args);
             case "Int.Parse":
                 return new IlCall("__tcs_iparse", args, null);
             case "Float.Parse":
@@ -5244,6 +5229,52 @@ public sealed class IlBuild
         args.Add(IlLiterals.Str(type));
         args.Add(IlLiterals.Str(format));
         return new IlCall("String.FormatEnum", args, null);
+    }
+
+    // string.Join (il-spec §13). The callee names the kind of the elements, so a backend does not look at their type again:
+    // String.JoinString / JoinInt / JoinFloat / JoinBool / JoinChar (sep, values), String.JoinEnum (sep, values, type) for a List or an array,
+    // and String.JoinArgs (sep, a, b, ...) for strings given as arguments.
+    // Elements that cannot be stringified (a T?, object) are String.JoinOther (sep, values, type), which no backend accepts
+    private IlExpr JoinCall(Node call, List<IlExpr> args)
+    {
+        if (args.Count != 2) return new IlCall("String.JoinArgs", args, null);
+        var values = NaturalType(call.List![1].A!);
+        var elem = JoinElement(values);
+        var enumType = elem != null ? EnumTypeRef(elem) : null;
+        if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null);
+        var kind = elem != null ? JoinKind(elem) : null;
+        if (kind != null) return new IlCall("String.Join" + kind, args, null);
+        return new IlCall("String.JoinOther", Three(args[0], args[1], IlLiterals.Str(IlTypes.Display(elem ?? values))), null);
+    }
+
+    // The element type of what string.Join takes: a List, an array, or the Keys / Values of a Dictionary
+    public static TypeSym? JoinElement(TypeSym values)
+    {
+        if (values.Kind == TypeKind.KeyCollection) return values.Arg(0);
+        if (values.Kind == TypeKind.ValueCollection) return values.Arg(1);
+        return IlTypes.ElementOf(values);
+    }
+
+    // The suffix of the String.Join* callee for an element type. null for an element that cannot be stringified
+    public static string? JoinKind(TypeSym elem)
+    {
+        if (IlTypes.IsNullableValueType(elem)) return null;
+        if (elem.Kind == TypeKind.String) return "String";
+        if (IlTypes.IsChar(elem)) return "Char";
+        if (elem.Kind == TypeKind.Bool) return "Bool";
+        if (IlTypes.IsFloating(elem)) return "Float";
+        // An enum whose names are not written (EnumTypeRef) is its number
+        if (IlTypes.IsIntegral(elem) || elem.Kind == TypeKind.Enum) return "Int";
+        return null;
+    }
+
+    private static List<IlExpr> Three(IlExpr a, IlExpr b, IlExpr c)
+    {
+        var r = new List<IlExpr>();
+        r.Add(a);
+        r.Add(b);
+        r.Add(c);
+        return r;
     }
 
     // The name String.FormatEnum and String.JoinEnum use for an enum type: the name of its entry in the module's enum metadata (IlExport).

@@ -221,7 +221,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   -0 は `-0`、NaN は `NaN`、±∞ は `Infinity` / `-Infinity`。
   bool は `True` / `False`（`IlCall("__tcs_bstr")`、C# の `bool.ToString()` と同じ）。
   静的型が object の値は中の値で文字列にし (float は f32 の規則)、null は空文字列。C backend は object の文字列化を emit error にする。
-  runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る。
+  runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る (`tcs_format_i32` / `tcs_format_f32` / `tcs_format_bool`。種類で選ぶ `tcs_format_value`)。
 - 補間の f32（と f32 の `T?`）の書式 `G` / `E` / `F` / `N`（小文字と精度つきも。`{f:G3}`、`{f:e2}`、`{f:N}`）は `IlCall("String.FormatFloat", [v, spec])` で、.NET の `float.ToString(format)`（InvariantCulture）と同じ文字列。
   spec は書式の文字と精度（9 桁までの数。`G03` は `G3` に直す）の string literal。
   `G` と `G0` は上の既定の文字列化と同じ。
@@ -247,6 +247,12 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   同じ値の member からどの名前を選ぶかは .NET と同じ。member は .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、`[Flags]` でない enum は member が 32 個以下ならその並びで最初のもの、それより多ければ二分探索が当たるもの。組み合わせは並びの後ろから含まれる bit を取る
   値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は起動のときに作る string、tcs VM は string の定数)
   `String.JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
+- `string.Join` は要素の種類を callee の名前に持つ。backend は要素の型を見て選び直さない。
+  `String.JoinString` / `JoinInt` / `JoinFloat` / `JoinBool` / `JoinChar` (sep, values) は List か配列 (Dictionary の Keys / Values は List) の要素を連結と同じ文字列にしてつなぐ。char は 1 byte の文字、byte / short / uint と名前を書かない enum は `JoinInt`。enum は上の `String.JoinEnum`。
+  `String.JoinArgs(sep, a, b, ...)` は引数に並べた string をつなぐ。
+  null の separator と null の要素は空文字列。結果が INT32_MAX byte を超えると fault する (`string-length-overflow`)。
+  文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は `String.JoinOther(sep, values, type)` になり、どの backend も変換を止める。
+  つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。

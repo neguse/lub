@@ -341,30 +341,44 @@ static size_t join_string_text(void *ctx, size_t index, char *scratch,
   return s ? (size_t)s->len : 0;
 }
 
-/* string.Join: the elements are strings or values stringified as in
-   concatenation. A null separator is an empty string */
-static TvmStatus str_join(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+/* string.Join. A null separator is an empty string */
+static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
+                           void *ctx) {
   const TvmString *sep = S(a[0]);
   const TvmList *l = (const TvmList *)a[1].p;
-  NONNULL_ARG(l);
-  const TvmType *lt = TVM_TYPE(l);
-  if (lt->elem_kind == TVM_K_REF && lt->elem_type != vm->string_type)
-    return tvm_fault(vm, TCS_FAULT_TO_STRING);
-  TcsJoinValues values = {lt->elem_kind == TVM_K_I32   ? TCS_VALUE_I32
-                          : lt->elem_kind == TVM_K_F32 ? TCS_VALUE_F32
-                                                       : TCS_VALUE_BOOL,
-                          l->data};
   TvmString *s = NULL;
-  TvmStatus st = lt->elem_kind == TVM_K_REF
-                     ? join_text(vm, sep ? STR_DATA(sep) : NULL,
-                                 sep ? (size_t)sep->len : 0, (size_t)l->count,
-                                 join_string_text, l->data, &s)
-                     : join_text(vm, sep ? STR_DATA(sep) : NULL,
-                                 sep ? (size_t)sep->len : 0, (size_t)l->count,
-                                 tcs_join_value_text, &values, &s);
+  TvmStatus st =
+      join_text(vm, sep ? STR_DATA(sep) : NULL, sep ? (size_t)sep->len : 0,
+                (size_t)l->count, text, ctx, &s);
   if (st == TVM_OK)
     r[0].p = s;
   return st;
+}
+
+/* String.JoinString: the elements of a List<string> */
+static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
+  NONNULL_ARG(l);
+  if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
+      TVM_TYPE(l)->elem_type != vm->string_type)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  return join_list(vm, a, r, join_string_text, l->data);
+}
+
+/* String.JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of
+   the kind a[2] (TCS_VALUE_*), stringified as in concatenation */
+static TvmStatus str_joinvalues(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
+  NONNULL_ARG(l);
+  /* The kind the module gives has to be the storage of the elements */
+  int stored = a[2].i == TCS_VALUE_F32    ? TVM_K_F32
+               : a[2].i == TCS_VALUE_BOOL ? TVM_K_BOOL
+                                          : TVM_K_I32;
+  if (a[2].i < TCS_VALUE_I32 || a[2].i > TCS_VALUE_CHAR ||
+      TVM_TYPE(l)->elem_kind != stored)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  TcsJoinValues values = {a[2].i, l->data};
+  return join_list(vm, a, r, tcs_join_value_text, &values);
 }
 
 static bool list_push_str(TvmVm *vm, TvmList *l, const char *p, size_t n) {
@@ -1097,10 +1111,9 @@ static size_t join_enum_text(void *ctx, size_t index, char *scratch,
 }
 
 static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmString *sep = S(a[0]);
   const TvmList *l = (const TvmList *)a[1].p;
   NONNULL_ARG(l);
-  if (!enum_type_ok(vm, a[2].i))
+  if (!enum_type_ok(vm, a[2].i) || TVM_TYPE(l)->elem_kind != TVM_K_I32)
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
   JoinEnum join = {(const int32_t *)l->data, &vm->types[a[2].i].members,
                    vm->consts + vm->enum_names[a[2].i], NULL};
@@ -1110,13 +1123,8 @@ static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   join.spelled = (char *)malloc(room);
   if (!join.spelled)
     return oom(vm);
-  TvmString *s = NULL;
-  TvmStatus st =
-      join_text(vm, sep ? STR_DATA(sep) : NULL, sep ? (size_t)sep->len : 0,
-                (size_t)l->count, join_enum_text, &join, &s);
+  TvmStatus st = join_list(vm, a, r, join_enum_text, &join);
   free(join.spelled);
-  if (st == TVM_OK)
-    r[0].p = s;
   return st;
 }
 
@@ -1276,7 +1284,8 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"string.endswith", "ss", "b", str_ends},
     {"string.isnullorempty", "s", "b", str_empty},
     {"string.compareordinal", "ss", "i", str_compare},
-    {"string.join", "sL", "s", str_join},
+    {"string.joinstrings", "sL", "s", str_joinstrings},
+    {"string.joinvalues", "sLi", "s", str_joinvalues},
     {"string.split", "Lss", "", str_split},
     {"string.splitws", "Ls", "", str_split_ws},
     {"string.toupper", "s", "s", str_upper},

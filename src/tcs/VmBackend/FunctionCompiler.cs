@@ -3672,10 +3672,15 @@ public sealed class FunctionCompiler
         if (name == "String.EndsWith") return new LibCall("string.endswith", P4Lists.Types2(S, S), P4Lists.Types1(VType.Bool));
         if (name == "String.IsNullOrEmpty") return new LibCall("string.isnullorempty", P4Lists.Types1(S), P4Lists.Types1(VType.Bool));
         if (name == "String.CompareOrdinal") return new LibCall("string.compareordinal", P4Lists.Types2(S, S), P4Lists.Types1(I));
-        if (name == "String.Join" && n == 2)
+        if (name == "String.JoinString" && n == 2)
         {
             var jl = LibPlanArg(c, 1);
-            if (jl.Tag == VT.List) return new LibCall("string.join", P4Lists.Types2(S, jl), P4Lists.Types1(S));
+            if (jl.Tag == VT.List) return new LibCall("string.joinstrings", P4Lists.Types2(S, jl), P4Lists.Types1(S));
+        }
+        if (name == "String.JoinValues" && n == 3)
+        {
+            var vl = LibPlanArg(c, 1);
+            if (vl.Tag == VT.List) return new LibCall("string.joinvalues", P4Lists.Types3(S, vl, I), P4Lists.Types1(S));
         }
         if (name == "String.Split" && n == 1) return new LibCall("string.splitws", P4Lists.Types1(S), none, VType.OfList(S));
         if (name == "String.Split" && n == 2) return new LibCall("string.split", P4Lists.Types2(S, S), none, VType.OfList(S));
@@ -3795,7 +3800,7 @@ public sealed class FunctionCompiler
             var ca = TypeOf(c.Args[0]);
             if (ca.Tag == VT.Array) return VType.OfList(ca.Elem!);
         }
-        if (ln == "String.Join" || ln == "String.JoinEnum") return VType.String;
+        if (IsJoin(ln)) return VType.String;
         if (ln == "List.Contains" || ln == "TcsQueue.Contains") return VType.Bool;
         if (ln == "List.IndexOf") return VType.Int;
         if (ln.StartsWith("String.Format")) return VType.String;
@@ -3818,6 +3823,22 @@ public sealed class FunctionCompiler
         }
         if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
             c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Origin);
+        if (lname == "String.JoinOther")
+        {
+            CFail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
+            return null;
+        }
+        // The runtime takes the kind of the values as a number (TCS_VALUE_* in runtime/fmt)
+        if (c.Args.Count == 2 && (lname == "String.JoinInt" || lname == "String.JoinFloat" || lname == "String.JoinBool" || lname == "String.JoinChar"))
+        {
+            var kind = lname == "String.JoinInt" ? 0 : lname == "String.JoinFloat" ? 1 : lname == "String.JoinBool" ? 2 : 3;
+            var withKind = new List<IlExpr>();
+            withKind.Add(c.Args[0]);
+            withKind.Add(c.Args[1]);
+            withKind.Add(IlLiterals.Int(kind));
+            c = new IlCall("String.JoinValues", withKind, c.Origin);
+            lname = "String.JoinValues";
+        }
         if (lname == "String.FormatFloat" || lname == "String.FormatInt" || lname == "String.FormatEnum")
         {
             var fnt = TypeOf(c.Args[0]);
@@ -3838,7 +3859,7 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if ((lname == "List.Copy" || lname == "String.Join" || lname == "String.JoinEnum") && c.Args.Count >= 2 - (lname == "List.Copy" ? 1 : 0))
+        if ((lname == "List.Copy" || lname == "String.JoinString" || lname == "String.JoinValues" || lname == "String.JoinEnum") && c.Args.Count >= 2 - (lname == "List.Copy" ? 1 : 0))
         {
             var ai = lname == "List.Copy" ? 0 : 1;
             var at = TypeOf(c.Args[ai]);
@@ -4076,7 +4097,7 @@ public sealed class FunctionCompiler
             EmitImm(Op.LDK, d.Regs[2], 0);
             return d;
         }
-        if (callee == "String.Join" && (c.Args.Count != 2 || TypeOf(c.Args[1]).Tag != VT.List))
+        if (callee == "String.JoinArgs")
         {
             // Join(sep, a, b, ...): concatenation
             var sep = ToStr(c.Args[0]);
@@ -4127,6 +4148,11 @@ public sealed class FunctionCompiler
     }
 
     private static bool IsStringLit(IlExpr e) => e is IlLit && ((IlLit)e).Kind == IlLitKind.String;
+
+    // The String.Join* callees of the IL (il-spec §13) and String.JoinValues, which Library makes from the ones for values
+    private static bool IsJoin(string name) =>
+        name == "String.JoinString" || name == "String.JoinInt" || name == "String.JoinFloat" || name == "String.JoinBool" || name == "String.JoinChar"
+        || name == "String.JoinEnum" || name == "String.JoinArgs" || name == "String.JoinOther" || name == "String.JoinValues";
 
     /// <summary>Passes a value to IL under a temporary name (rebuilds the IL expression and emits it through the same path).</summary>
     private Val Scoped(Val v, System.Func<IlExpr, Val?> body)

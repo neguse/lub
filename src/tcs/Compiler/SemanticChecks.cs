@@ -331,10 +331,10 @@ public sealed class SemanticChecks
         if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.List != null && call.List.Count == 2)
         {
             var values = Unwrap(call.List[1].A!).Type;
-            // Dictionary's Keys / Values have the key / value type
-            var elem = values != null && values.Kind == TypeKind.KeyCollection ? values.Arg(0)
-                : values != null && values.Kind == TypeKind.ValueCollection ? values.Arg(1) : IlTypes.ElementOf(values);
-            if (elem != null && !IsStringifiable(elem)) Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
+            var elem = values != null ? IlBuild.JoinElement(values) : null;
+            // A type parameter is decided when the method is closed (the builder gives String.JoinOther to the backends)
+            if (elem != null && elem.Kind != TypeKind.TypeParam && IlBuild.EnumTypeRef(elem) == null && IlBuild.JoinKind(elem) == null)
+                Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
         }
         // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are rejected (.NET equality compares the byte[] inside Utf8Bytes by reference)
         if ((m.Builtin == "List.Contains" || m.Builtin == "List.IndexOf" || m.Builtin == "List.Remove") && call.A != null && call.A.Kind == NodeKind.Member && call.A.A != null)
@@ -796,29 +796,6 @@ public sealed class SemanticChecks
     private static bool IsByteType(TypeSym? t)
     {
         return t != null && IlTypes.UnwrapNullable(t).Kind == TypeKind.Byte;
-    }
-
-    // Stringifiable types (string.Join elements)
-    private static bool IsStringifiable(TypeSym t)
-    {
-        var u = IlTypes.UnwrapNullable(t);
-        switch (u.Kind)
-        {
-            // The runtime stringifies the elements, so ToString overrides cannot be called
-            case TypeKind.Class:
-            case TypeKind.Struct:
-            case TypeKind.Interface:
-            case TypeKind.Rune:
-            case TypeKind.List:
-            case TypeKind.Dict:
-            case TypeKind.Array:
-            case TypeKind.HashSet:
-            case TypeKind.Queue:
-            case TypeKind.Delegate:
-            case TypeKind.Tuple:
-                return false;
-        }
-        return true;
     }
 
     // Types that contain Utf8Bytes as a value
