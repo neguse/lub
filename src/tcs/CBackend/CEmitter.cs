@@ -1044,7 +1044,7 @@ public sealed class CEmitter
 
     private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
     private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
-    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c value.c join.c");
+    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c align.c parse.c value.c join.c");
     // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
@@ -1065,7 +1065,7 @@ public sealed class CEmitter
         var list = new List<string>();
         foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
         foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
-        foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
+        foreach (var n in "tcs_fmt.h f2s.c align.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
@@ -3850,7 +3850,7 @@ public sealed class CEmitter
         if (_intrinsicNames == null)
         {
             var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower __tcs_format List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
+            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
             _intrinsicNames = set;
         }
         return _intrinsicNames;
@@ -3945,15 +3945,6 @@ public sealed class CEmitter
                 if (CFail.Failed) return CType.Void;
                 RequireType(CType.String, TypeOf(args[0]), call.Callee);
                 return CType.String;
-            case "__tcs_format":
-                if (args.Count == 0)
-                {
-                    CFail.Report("__tcs_format: missing format");
-                    return CType.Void;
-                }
-                RequireType(CType.String, TypeOf(args[0]), "__tcs_format");
-                for (var i = 1; i < args.Count; i++) FormatArgKind(TypeOf(args[i]));
-                return CType.String;
             case "List.RemoveAt":
                 RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
@@ -4042,8 +4033,6 @@ public sealed class CEmitter
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 1)";
             case "__tcs_lower":
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 0)";
-            case "__tcs_format":
-                return RenderFormat(call);
             case "List.RemoveAt":
                 {
                     var list = Temp("list");
@@ -4077,45 +4066,6 @@ public sealed class CEmitter
             return CType.List(CType.Void);
         }
         return type;
-    }
-
-    // ---- __tcs_format (printf format) ----
-    private static string FormatArgKind(CType type)
-    {
-        switch (type.Kind)
-        {
-            case CTypeKind.I32: return "TCS_FMT_I32";
-            case CTypeKind.F32: return "TCS_FMT_F32";
-            case CTypeKind.Bool: return "TCS_FMT_BOOL";
-            case CTypeKind.String: return "TCS_FMT_STR";
-        }
-        CFail.Report($"__tcs_format does not support {type.Display()}");
-        return "";
-    }
-
-    private string RenderFormat(IlCall call)
-    {
-        var format = Temp("format");
-        var sb = new List<string>();
-        sb.Add($"TcsString *{format} = {RenderExpr(call.Args[0])}; ");
-        var entries = new List<string>();
-        for (var i = 1; i < call.Args.Count; i++)
-        {
-            var argType = TypeOf(call.Args[i]);
-            var temp = Temp("fmt_arg");
-            sb.Add($"{argType.CName} {temp} = {RenderExpr(call.Args[i])}; ");
-            var member = "";
-            if (argType.Kind == CTypeKind.I32) member = "i";
-            else if (argType.Kind == CTypeKind.F32) member = "f";
-            else if (argType.Kind == CTypeKind.Bool) member = "b";
-            else member = "s";
-            entries.Add($"{{ {FormatArgKind(argType)}, .{member} = {temp} }}");
-        }
-        if (entries.Count == 0)
-            return $"({{ {string.Join("", sb)}tcs_string_format({format}, 0, NULL); }})";
-        var array = Temp("fmt_args");
-        sb.Add($"TcsFormatArg {array}[] = {{ {string.Join(", ", entries)} }}; ");
-        return $"({{ {string.Join("", sb)}tcs_string_format({format}, {entries.Count}, {array}); }})";
     }
 
     // Turn a String.FormatFloat / String.FormatInt spec ("G", "E2", etc., il-spec §13) into a format character and precision (-1 if none)
@@ -4247,6 +4197,16 @@ public sealed class CEmitter
                 RequireType(CType.String, TypeOf(args[0]), name);
                 if (args.Count == 2) RequireType(CType.String, TypeOf(args[1]), "Split separator");
                 return CType.Array(CType.String);
+            case "Align":
+                RequireArity(name, args.Count, 2);
+                if (CFail.Failed) return CType.Void;
+                RequireType(CType.String, TypeOf(args[0]), name);
+                if (!(args[1] is IlLit))
+                {
+                    CFail.Report("String.Align: width is not a literal");
+                    return CType.Void;
+                }
+                return CType.String;
             case "JoinString":
             case "JoinInt":
             case "JoinFloat":
@@ -4302,6 +4262,7 @@ public sealed class CEmitter
         switch (name)
         {
             case "FormatEnum": return RenderFormatEnum(call);
+            case "Align": return $"tcs_string_align({RenderExpr(args[0])}, {RenderExpr(args[1])})";
             case "JoinString":
             case "JoinInt":
             case "JoinFloat":

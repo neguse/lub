@@ -87,40 +87,25 @@ static TvmStatus fmt_int(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return st;
 }
 
-/* One conversion of IL string.format (the emitter splits off the format
- * literals and calls it; runtime/fmt/printf.c) */
-static TvmStatus printf_one(TvmVm *vm, TvmSlot *r, const TvmString *spec,
-                            int kind, int32_t i, float f, const TvmString *s) {
-  size_t slen = s ? (size_t)s->len : 0;
-  const char *data = s ? STR_DATA(s) : "";
-  TcsFault error = TCS_FAULT_FORMAT;
-  /* Gets the length of the result, then writes into an out of that size */
-  long n = tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data,
-                          slen, NULL, 0, &error);
-  if (n < 0)
-    return tvm_fault(vm, error);
-  char *out = (char *)malloc((size_t)n + 1);
+/* Alignment of an interpolation hole (String.Align in il-spec §13; tcs_align_*
+   in runtime/fmt). A null string is an empty string */
+static TvmStatus str_align(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmString *s = S(a[0]);
+  const char *text = s ? STR_DATA(s) : NULL;
+  size_t len = s ? (size_t)s->len : 0, total;
+  if (!tcs_align_length(text, len, a[1].i, &total))
+    return tvm_fault(vm, TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  if (total == len && s) {
+    r[0].p = (void *)s;
+    return TVM_OK;
+  }
+  char *out = (char *)malloc(total + 1);
   if (!out)
     return oom(vm);
-  tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data, slen, out,
-                 (size_t)n + 1, &error);
-  TvmStatus st = ret_str(vm, r, out, (size_t)n);
+  tcs_align_write(text, len, a[1].i, out);
+  TvmStatus st = ret_str(vm, r, out, total);
   free(out);
   return st;
-}
-
-static TvmStatus fmt_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_I32, a[0].i, 0, NULL);
-}
-
-static TvmStatus fmt_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_F32, 0, a[0].f, NULL);
-}
-
-static TvmStatus fmt_s(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  static const TvmString empty = {0};
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_STR, 0, 0,
-                    S(a[0]) ? S(a[0]) : &empty);
 }
 
 /* Enum to string (String.FormatEnum in il-spec §13). type is the type table
@@ -1274,9 +1259,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"string.formatfloat", "fs", "s", fmt_float},
     {"string.formatint", "is", "s", fmt_int},
     {"string.formatenum", "iii", "s", fmt_enum},
-    {"fmt.i", "is", "s", fmt_i},
-    {"fmt.f", "fs", "s", fmt_f},
-    {"fmt.s", "ss", "s", fmt_s},
+    {"string.align", "si", "s", str_align},
     {"string.trim", "s", "s", str_trim},
     {"string.replace", "sss", "s", str_replace},
     {"string.contains", "ss", "b", str_contains},

@@ -234,7 +234,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   `G`、`G0`、`R` は全部の桁。精度 p の `G` は有効数字 p 桁に丸めて、指数 X が X < p なら固定小数、それ以外は `d.dddE+XX` で書く（末尾の 0 は書かない）。`E`、`F`、`N` の形は f32 と同じで、`E` と `G` の丸めのちょうど中間は絶対値の大きい方へ。
   `D` は符号を除いて p 桁以上。`X` は 32 bit の 2 の補数の 16 進で p 桁以上。`T?` の値なしは空文字列。
   runtime/fmt の同じ実装が文字列を作る。
-  それ以外の書式は printf の書式に写す（`IlCall("__tcs_format", [fmt, v])`）
+  補間の配置幅 (`{x,幅}`) は `IlCall("String.Align", [s, 幅])`。s は文字列にした後の値、幅は整数の literal。幅の絶対値まで空白で詰め、正なら左に、負なら右に空白を置く。文字は .NET と同じ数え方 (UTF-16 の単位。`あ` は 1、`😀` は 2)。すでにその長さがあればそのまま。null は空文字列。runtime/fmt の `tcs_align_length` / `tcs_align_write` が作る
 - 文字列→数値（`int.Parse` / `float.Parse` は `IlCall("__tcs_iparse")` / `IlCall("__tcs_fparse")`、TryParse は `Math.TryParseInt` / `Math.TryParseFloat`）は、.NET の `int.Parse(string)` / `float.Parse(string)`（InvariantCulture）と同じ文字列を受けて同じ値を返す。
   int は NumberStyles.Integer、float は NumberStyles.Float | AllowThousands（小数点、指数、小数点より前で数字の後の桁区切り `,`）。
   前後の空白は空白と HT、LF、VT、FF、CR で、末尾の NUL は読み飛ばす。

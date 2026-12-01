@@ -2226,119 +2226,6 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>Stringification (il-spec §13): int is decimal, float uses runtime/fmt, bool is True / False, and a null string is the empty string.</summary>
-    /// <summary>IL string.format (il-spec §13): splits the format literal at compile time into string parts and conversions, and for each conversion
-    /// calls runtime fmt.i / fmt.f / fmt.s (the spec of one conversion and the value) and concatenates the results. The meaning is the same as tcs_string_format in tcs2c.</summary>
-    private Val Format(List<int> format, List<IlExpr> args, Val? dest)
-    {
-        var parts = new List<Val>();
-        var text = new List<int>();
-        var next = 0;
-        var i = 0;
-        while (i < format.Count)
-        {
-            if (format[i] != '%')
-            {
-                text.Add(format[i]);
-                i++;
-                continue;
-            }
-            if (i + 1 < format.Count && format[i + 1] == '%')
-            {
-                text.Add(37); // '%'
-                i += 2;
-                continue;
-            }
-            var start = i;
-            i++;
-            while (i < format.Count && P2Regs.IsFormatFlag(format[i])) i++;
-            while (i < format.Count && format[i] >= '0' && format[i] <= '9') i++;
-            if (i < format.Count && format[i] == '.')
-            {
-                i++;
-                while (i < format.Count && format[i] >= '0' && format[i] <= '9') i++;
-            }
-            if (i >= format.Count)
-            {
-                CFail.Report(_f.Name + ": invalid format string");
-                return BadVal();
-            }
-            var conv = format[i];
-            i++;
-            var spec = P2Regs.Slice(format, start, i);
-            if (next >= args.Count)
-            {
-                CFail.Report(_f.Name + ": string.format has no value for a conversion");
-                return BadVal();
-            }
-            var arg = args[next];
-            next++;
-            FormatFlush(parts, text);
-            if (conv == 's')
-            {
-                var sv = ToStr(arg);
-                if (spec.Count == 2)
-                {
-                    parts.Add(sv);
-                    continue;
-                }
-                parts.Add(FormatCall("fmt.s", spec, sv));
-                continue;
-            }
-            var t = TypeOf(arg);
-            var isFloat = _m.Info(t).Kind == Kind.F32;
-            if (!isFloat && _m.Info(t).Kind != Kind.I32)
-            {
-                CFail.Report(_f.Name + ": string.format %" + ((char)conv).ToString() + " of " + t.Display());
-                return BadVal();
-            }
-            parts.Add(FormatCall(isFloat ? "fmt.f" : "fmt.i", spec, ExprAs(arg, isFloat ? VType.Float : VType.Int, null)));
-        }
-        FormatFlush(parts, text);
-        if (parts.Count == 0)
-        {
-            var e = dest != null ? dest : Temp(VType.String);
-            EmitImm(Op.LDSTR, e.Reg, _m.Const(new List<int>()));
-            return e;
-        }
-        var acc = parts[0];
-        for (var k = 1; k < parts.Count; k++)
-        {
-            Val d;
-            if (k == parts.Count - 1 && dest != null) d = dest;
-            else d = Temp(VType.String);
-            Emit(Op.CONCAT, d.Reg, acc.Reg, parts[k].Reg);
-            acc = d;
-        }
-        if (dest != null && acc.Reg != dest.Reg) Emit(Op.MOV, dest.Reg, acc.Reg);
-        if (dest != null) return dest;
-        return acc;
-    }
-
-    // The local function Flush of Format in the C# version: turns the accumulated string parts into one value
-    private void FormatFlush(List<Val> parts, List<int> text)
-    {
-        if (text.Count == 0) return;
-        var t = Temp(VType.String);
-        var copy = new List<int>();
-        foreach (var x in text) copy.Add(x);
-        EmitImm(Op.LDSTR, t.Reg, _m.Const(copy));
-        parts.Add(t);
-        text.Clear();
-    }
-
-    private Val FormatCall(string intrinsic, List<int> spec, Val value)
-    {
-        var types = new List<VType>();
-        types.Add(value.Type);
-        types.Add(VType.String);
-        var b = Block(types);
-        if (b != value.Reg) Emit(Op.MOV, b, value.Reg);
-        EmitImm(Op.LDSTR, b + 1, _m.Const(spec));
-        var d = Temp(VType.String);
-        Emit(Op.CALLR, b, d.Reg, _m.Intrinsic(intrinsic));
-        return d;
-    }
-
     private Val ToStr(IlExpr e)
     {
         while (e is IlParen p) e = p.E;
@@ -3663,6 +3550,7 @@ public sealed class FunctionCompiler
         if (name == "String.FormatFloat") return new LibCall("string.formatfloat", P4Lists.Types2(F, S), P4Lists.Types1(S));
         if (name == "String.FormatInt") return new LibCall("string.formatint", P4Lists.Types2(I, S), P4Lists.Types1(S));
         if (name == "String.FormatEnum") return new LibCall("string.formatenum", P4Lists.Types3(I, I, I), P4Lists.Types1(S));
+        if (name == "String.Align") return new LibCall("string.align", P4Lists.Types2(S, I), P4Lists.Types1(S));
         if (name == "String.Trim") return new LibCall("string.trim", P4Lists.Types1(S), P4Lists.Types1(S));
         if (name == "String.ToUpper") return new LibCall("string.toupper", P4Lists.Types1(S), P4Lists.Types1(S));
         if (name == "String.ToLower") return new LibCall("string.tolower", P4Lists.Types1(S), P4Lists.Types1(S));
@@ -3763,7 +3651,7 @@ public sealed class FunctionCompiler
     private VType? LibraryType(IlCall c)
     {
         var callee = c.Callee;
-        if (callee == "__tcs_cstr" || callee == "__tcs_format") return VType.String;
+        if (callee == "__tcs_cstr") return VType.String;
         if (callee == "__tcs_iparse") return VType.Int;
         if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear")
             return VType.Void;
@@ -3992,12 +3880,6 @@ public sealed class FunctionCompiler
             var sv = ToStr(c.Args[0]);
             Emit(Op.CALLR, sv.Reg, 0, _m.Intrinsic("io.write"));
             return new Val(VType.Void, new List<int>());
-        }
-        if (callee == "__tcs_format" && c.Args.Count >= 1)
-        {
-            var a0 = c.Args[0];
-            if (a0 is IlLit fmtLit && fmtLit.Kind == IlLitKind.String)
-                return Format(VBytes.Utf8(fmtLit.S), P4Lists.ExprsFrom(c.Args, 1), dest);
         }
         if (callee == "__tcs_cstr")
         {
@@ -5246,21 +5128,10 @@ public static class P2Regs
         return r;
     }
 
-    // bytes[start..end] in the C# version
-    public static List<int> Slice(List<int> items, int start, int end)
-    {
-        var r = new List<int>();
-        for (int i = start; i < end; i++) r.Add(items[i]);
-        return r;
-    }
-
     public static bool IsNil(IlExpr? e) => IlLiterals.IsNull(e);
 
     // PrimT { Kind: Kind.I32 or Kind.F32 }
     public static bool IsNumber(VType t) => t.Tag == VT.Prim && (t.PKind == Kind.I32 || t.PKind == Kind.F32);
-
-    // Format flag (one of "-+ #0")
-    public static bool IsFormatFlag(int c) => c == '-' || c == '+' || c == ' ' || c == '#' || c == '0';
 
     // Value of a hex digit (-1 if not a digit)
     public static int HexDigit(int c)

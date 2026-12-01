@@ -243,6 +243,22 @@ static size_t tcs_string_length_add(size_t total, size_t length) {
   return total + length;
 }
 
+/* Alignment of an interpolation hole (`{x,width}`; tcs_align_* in
+   runtime/fmt). A null string is an empty string */
+static TcsString *tcs_string_align(TcsString *s, int32_t width) {
+  const char *text = s != NULL ? (const char *)s->data : NULL;
+  size_t length = s != NULL ? s->length : 0;
+  size_t total;
+  TcsString *result;
+  if (!tcs_align_length(text, length, width, &total))
+    tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  if (total == length && s != NULL)
+    return s;
+  result = tcs_string_new(NULL, total);
+  tcs_align_write(text, length, width, (char *)result->data);
+  return result;
+}
+
 /* ---- string.Join ---- */
 /* The joining is tcs_join_* (runtime/fmt); text gives the text of an element
  */

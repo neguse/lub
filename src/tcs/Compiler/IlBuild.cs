@@ -770,14 +770,15 @@ public sealed class IlBuild
                     var enumName = WrapEnumFormat(holeType, inner, format);
                     if (enumName is IlCall ec && ec.Callee == "String.FormatEnum") rendered = enumName;
                     if (rendered == null) rendered = WrapNumberFormat(holeType, inner, format);
-                    if (rendered == null) rendered = new IlCall("__tcs_format", Two(IlLiterals.Str(ConvertFormatSpecifier(format)), inner), null);
+                    // The binder accepts a format only for a type one of these writes (IsSupportedHoleFormat)
+                    if (rendered == null) return Unported("interpolation format", content);
                 }
                 else rendered = WrapFloatToString(content.A!, inner);
                 if (rendered == null) return null;
                 if (content.B != null)
                 {
                     if (!content.B.HasConst || content.B.Const == null || content.B.Const.Kind != ConstKind.Int) return null;
-                    rendered = new IlCall("__tcs_format", Two(IlLiterals.Str("%" + content.B.Const.I + "s"), rendered), null);
+                    rendered = new IlCall("String.Align", Two(rendered, IlLiterals.Int(content.B.Const.I)), null);
                 }
                 parts.Add(rendered);
             }
@@ -821,40 +822,6 @@ public sealed class IlBuild
             spec = kindText + digits;
         }
         return new IlCall(isFloat ? "String.FormatFloat" : "String.FormatInt", Two(value, IlLiterals.Str(spec)), null);
-    }
-
-    private static bool AllZeros(string s)
-    {
-        var u = new TinySystem.Text.Utf8Bytes(s);
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] != '0') return false;
-        }
-        return true;
-    }
-
-    // Converts a C# format specifier to a string.format specifier (printf style, read by runtime/fmt)
-    private static string ConvertFormatSpecifier(string fmt)
-    {
-        if (fmt == "") return "%s";
-        var first = Strings.Prefix(fmt, 1);
-        var c = first.ToUpper();
-        var precision = Strings.From(fmt, 1);
-        switch (c)
-        {
-            case "F": return precision == "" ? "%.6f" : "%." + precision + "f";
-            case "N": return precision == "" ? "%.2f" : "%." + precision + "f";
-            // The precision of D is the minimum number of digits excluding the sign (same as printf's %.Nd). Precision 0 is the same as no precision
-            case "D": return AllZeros(precision) ? "%d" : "%." + precision + "d";
-            case "X":
-                if (first == "X") return precision == "" ? "%X" : "%0" + precision + "X";
-                return precision == "" ? "%x" : "%0" + precision + "x";
-            case "E":
-                if (first == "E") return precision == "" ? "%E" : "%." + precision + "E";
-                return precision == "" ? "%e" : "%." + precision + "e";
-            case "G": return precision == "" ? "%g" : "%." + precision + "g";
-        }
-        return "%s";
     }
 
     // ---- Calls ----
