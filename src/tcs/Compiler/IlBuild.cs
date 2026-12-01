@@ -1903,7 +1903,12 @@ public sealed class IlBuild
                 return new IlCall("String." + callee.Text, Two(recv, WrapCharArgs(call, args)[0]), null);
             // Instance methods of TinySystem.Random
             case "Random.Next":
+                // Next() is Next(0, int.MaxValue) and Next(max) is Next(0, max): the IL has the one form Next(min, max)
+                if (args.Count == 0) return new IlInvoke(recv, "Next", Two(IlLiterals.Int(0), IlLiterals.Int(2147483647)), null);
+                if (args.Count == 1) return new IlInvoke(recv, "Next", Two(IlLiterals.Int(0), args[0]), null);
+                return new IlInvoke(recv, "Next", args, null);
             case "Random.NextFloat":
+                return new IlInvoke(recv, "NextFloat", args, null);
             case "Random.Range":
                 return new IlInvoke(recv, callee.Text, args, null);
             case "Nullable.GetValueOrDefault":

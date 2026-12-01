@@ -225,7 +225,8 @@ src/
     core/              # tcs c の C runtime (GC を含む)
     model/             # tcs VM と tcs c が共有する型記述子
     fault/             # fault の種類の名前と文言の表 (tcs c が埋め込み、tcs VM が link する)
-    sort/              # List.Sort の C 実装 (tcs VM が使う)
+    sort/              # List.Sort の C 実装
+    random/            # TinySystem.Random の C 実装
     math/              # Math の C 実装: 超越関数と、Math の member の検査や特別な値 (tcs c が埋め込み、tcs VM が link する)
     fmt/               # float の文字列化の C 実装 (同上)
     utf8/              # 文字列の操作の C 実装 (同上)
