@@ -216,8 +216,9 @@ enum {
   TVM_T_IFACE =
       8, /* interface. The value is an object of an implementing class */
   TVM_T_OBJECT =
-      9,          /* object. The value is any object (value types are boxed) */
-  TVM_T_BOX = 10, /* int / float / bool stored in an object */
+      9,           /* object. The value is any object (value types are boxed) */
+  TVM_T_BOX = 10,  /* int / float / bool stored in an object */
+  TVM_T_ENUM = 11, /* enum. Its members (a value of the enum is an i32) */
 };
 
 /* class flags */

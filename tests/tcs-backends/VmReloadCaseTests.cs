@@ -283,6 +283,19 @@ public class VmReloadCaseTests
         Assert.Equal("2 B", Reload(v1, v2));
     }
 
+    // The name of an enum member is a string constant of the module: a name taken before the reload stays readable, and after it
+    // the names come from the new version (a renamed type argument of Join included)
+    [Fact]
+    public void EnumNames_SurviveTheReload_AndFollowTheNewVersion()
+    {
+        if (!Backends.VmEnabled) return;
+        const string fields = "static Kind k; static string name = \"\"; static List<Kind> all = new List<Kind>();";
+        var v1 = "public enum Kind { A, B }\n" + Game("k = Kind.B; name = k.ToString(); all.Add(Kind.A); all.Add(Kind.B);", "", fields);
+        var v2 = "public enum Kind { A, B, C = 7 }\n"
+            + Game("", "all.Add((Kind)7); Console.WriteLine($\"{name} {k} {Kind.C} {(Kind)3} {string.Join(\",\", all)}\");", fields);
+        Assert.Equal("B B C 3 A,B,C", Reload(v1, v2));
+    }
+
     // If the function type of a live closure (the layout of the struct it returns) changes, a restart is requested instead of applying it live
     [Fact]
     public void LiveClosureReturningARelaidOutStruct_RequiresRestart()

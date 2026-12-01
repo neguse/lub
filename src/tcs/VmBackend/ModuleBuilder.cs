@@ -125,7 +125,7 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 4;
+    public const int Version = 5;
     public const int NoType = 0xFFFF;
 
     // Tables for lookup (not enumerated. The order is in the List below)
@@ -507,6 +507,27 @@ public sealed class ModuleBuilder
         }
         CFail.Report("no field '" + field + "' in " + owner.Display());
         return VType.Void;
+    }
+
+    /// <summary>Type table index of the entry of an enum (its members; String.FormatEnum looks names up there).</summary>
+    public int EnumIndex(string enumName)
+    {
+        var name = Canon(enumName);
+        if (!_enums.ContainsKey(name))
+        {
+            CFail.Report("no enum " + enumName);
+            return NoType;
+        }
+        var t = VType.OfEnum(name);
+        int i;
+        if (_typeIndex.TryGetValue(t.Ident(), out i)) return i;
+        // The VM holds the member names as string constants, which need the string type
+        TypeIndex(VType.String);
+        i = _types.Count;
+        _types.Add(t);
+        _typeIndex[t.Ident()] = i;
+        if (_types.Count > NoType) CFail.Report("too many types");
+        return i;
     }
 
     public int TypeIndex(VType t)
@@ -1240,6 +1261,8 @@ public sealed class ModuleBuilder
             case VT.Object:
             case VT.HostIface:
                 return new TypeTableEntry(TypeTable.Object, name);
+            case VT.Enum:
+                return TypeTable.EnumEntry(_enums[t.Name]);
             case VT.Box:
                 {
                     var e = new TypeTableEntry(TypeTable.Box, name);

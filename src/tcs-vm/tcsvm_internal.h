@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 4u
+#define TVM_VERSION 5u
 
 /* Limit on the depth of nested entries from the runtime into the interpreter
    (such as a List.Sort comparison calling Sort). VM frames are counted in
@@ -324,6 +324,8 @@ struct TvmVm {
                          the type table is loaded or replaced by reload */
   uint32_t *type_ids; /* type_id of objects per type (TVM_TYPE_ID_VM + index, or
                          the tvm_host_type number) */
+  uint32_t *enum_names;        /* Per enum type: where its member names start in
+                                  consts (they follow the module's literals) */
   TvmIfaceCheck *iface_checks; /* --ref interface check per type
                                   (tvm_host_iface; NULL if none) */
   uint32_t nstatics;

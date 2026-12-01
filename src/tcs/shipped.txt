@@ -16,6 +16,8 @@ runtime/fmt/tcs_fmt.h src/tcs-runtime/fmt/tcs_fmt.h
 runtime/fmt/f2s.c src/tcs-runtime/fmt/f2s.c
 runtime/fmt/printf.c src/tcs-runtime/fmt/printf.c
 runtime/fmt/parse.c src/tcs-runtime/fmt/parse.c
+runtime/model/tcs_enum.h src/tcs-runtime/model/tcs_enum.h
+runtime/model/tcs_enum.c src/tcs-runtime/model/tcs_enum.c
 runtime/model/tcs_model.h src/tcs-runtime/model/tcs_model.h
 runtime/model/tcs_model.c src/tcs-runtime/model/tcs_model.c
 runtime/utf8/tcs_utf8.h src/tcs-runtime/utf8/tcs_utf8.h

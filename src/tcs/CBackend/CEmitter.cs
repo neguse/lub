@@ -264,6 +264,7 @@ public sealed class CEmitter
         // Number parsing in runtime/fmt uses the whitespace of runtime/utf8, so utf8 goes first
         _output.Add(RuntimeUtf8());
         _output.Add(RuntimeFmt());
+        _output.Add(RuntimeEnum());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
         _output.Add(RuntimeCollections());
@@ -1042,6 +1043,8 @@ public sealed class CEmitter
     private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
     // Type descriptor parser and layout (docs/tcs/object-model.md). Used only by TCS_VERIFY_TYPES builds
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_model.h tcs_model.c");
+    // Enum descriptors and the names Enum.ToString writes (docs/tcs/object-model.md §4.3)
+    private string RuntimeEnum() => EmbedRuntime("model", "TCS_ENUM_STATIC", "tcs_enum.h tcs_enum.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
@@ -1059,7 +1062,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
         foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
         foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
-        foreach (var n in "tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
+        foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
         return list;
@@ -4308,7 +4311,7 @@ public sealed class CEmitter
                     return $"({{ TcsString *{sep} = {sepValue}; " +
                         $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); " +
                         $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, " +
-                        $"{EnumTableArgs(table)}); }})";
+                        $"&{table.Descriptor}, {table.Names}); }})";
                 }
             case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
@@ -4744,15 +4747,13 @@ public sealed class CEmitter
     }
 
     // ==== CEmitter.EnumNames ====
-    // Enum stringification `String.FormatEnum(v, spec)` (il-spec §13). For each spec, build only one pair of file-scope tables of names
-    // (string literals) and values, and the runtime
-    // tcs_enum_format looks them up by the String.FormatEnum rules (il-spec §13)
+    // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the descriptor of the type
 
     private readonly Dictionary<string, EnumTableInfo> _enumTables = new Dictionary<string, EnumTableInfo>();
 
     private CType TypeOfFormatEnum(IlCall call)
     {
-        RequireArity(call.Callee, call.Args.Count, 2);
+        RequireArity(call.Callee, call.Args.Count, 3);
         if (CFail.Failed) return CType.Void;
         var value = TypeOf(call.Args[0]);
         if (!CType.Same(value, CType.I32) && !CType.Same(value, CType.Nullable(CType.I32)))
@@ -4760,126 +4761,67 @@ public sealed class CEmitter
             CFail.Report($"String.FormatEnum: value is not an enum ({value.Display()})");
             return CType.Void;
         }
-        if (!(call.Args[1] is IlLit))
+        if (!(call.Args[1] is IlLit) || !(call.Args[2] is IlLit))
         {
-            CFail.Report("String.FormatEnum: spec is not a literal");
+            CFail.Report("String.FormatEnum: type and format are not literals");
             return CType.Void;
         }
         return CType.String;
     }
 
-    // Local function Format in the C# version
-    private static string EnumFormatText(string v, EnumTableInfo table)
-    {
-        return $"tcs_enum_format({v}, {EnumTableArgs(table)})";
-    }
-
-    // The table arguments of tcs_enum_format (names, values, count, Flags, unsigned)
-    private static string EnumTableArgs(EnumTableInfo table)
-    {
-        var flags = table.Flags ? "true" : "false";
-        var isUnsigned = table.Unsigned ? "true" : "false";
-        return $"{table.Names}, {table.Values}, {table.Count}, {flags}, {isUnsigned}";
-    }
-
     private string RenderFormatEnum(IlCall call)
     {
         var table = EnumTable(((IlLit)call.Args[1]).S);
+        var format = ((IlLit)call.Args[2]).S;
         var type = TypeOf(call.Args[0]);
-        if (type.Kind != CTypeKind.Nullable) return EnumFormatText(RenderExpr(call.Args[0]), table);
+        if (type.Kind != CTypeKind.Nullable) return EnumFormatText(RenderExpr(call.Args[0]), table, format);
         var temp = Temp("opt");
         var value = RenderExpr(call.Args[0]);
-        var formatted = EnumFormatText($"{temp}.v", table);
+        var formatted = EnumFormatText($"{temp}.v", table, format);
         var empty = InternStringLiteral(new List<int>());
         return $"({{ {type.CName} {temp} = {value}; " +
             $"{temp}.has ? {formatted} : {empty}; }})";
     }
 
-    private EnumTableInfo EnumTable(string specText)
+    // G writes the names of the enum, F a combination of names even when the enum is not [Flags], D the number
+    private static string EnumFormatText(string v, EnumTableInfo table, string format)
+    {
+        if (format == "D") return $"tcs_enum_number({v}, {(table.Unsigned ? "true" : "false")})";
+        return $"tcs_enum_format({v}, &{table.Descriptor}, {table.Names}, {(format == "F" ? "true" : "false")})";
+    }
+
+    // The descriptor of an enum type (TcsEnum in runtime/model/tcs_enum.h) and its names (string literals), one of each per type at file scope
+    private EnumTableInfo EnumTable(string typeName)
     {
         EnumTableInfo? existing;
-        if (_enumTables.TryGetValue(specText, out existing)) return existing;
-        // Read spec as a UTF-8 byte sequence (',' and ':' never appear inside multi-byte characters, so this matches the character split in the C# version)
-        var spec = Utf8List(specText);
-        // Leading marks: `*` is Flags, and a following `+` is unsigned (a uint enum)
-        var flags = spec.Count > 0 && spec[0] == '*';
-        var segmentStart = flags ? 1 : 0;
-        var isUnsigned = segmentStart < spec.Count && spec[segmentStart] == '+';
-        if (isUnsigned) segmentStart++;
-        var entryNames = new List<List<int>>();
-        var entryValues = new List<int>();
-        for (var i = segmentStart; i <= spec.Count; i++)
+        if (_enumTables.TryGetValue(typeName, out existing)) return existing;
+        var info = _facts.EnumInfo(typeName);
+        if (info == null)
         {
-            if (i < spec.Count && spec[i] != ',') continue;
-            // Skip empty entries (StringSplitOptions.RemoveEmptyEntries)
-            if (i > segmentStart)
-            {
-                var colon = -1;
-                for (var j = segmentStart; j < i; j++)
-                {
-                    if (spec[j] == ':') colon = j;
-                }
-                if (colon < 0)
-                {
-                    CFail.Report($"invalid enum format spec: {specText}");
-                }
-                else
-                {
-                    var name = new List<int>();
-                    for (var j = segmentStart; j < colon; j++) name.Add(spec[j]);
-                    entryNames.Add(name);
-                    entryValues.Add(EnumSpecValue(spec, colon + 1, i, specText));
-                }
-            }
-            segmentStart = i + 1;
+            CFail.Report($"String.FormatEnum: no enum {typeName}");
+            return new EnumTableInfo("", "", false);
         }
         var id = _enumTables.Count;
         var names = $"tcs_enum_names_{id}";
         var values = $"tcs_enum_values_{id}";
+        var slots = $"tcs_enum_slots_{id}";
+        var descriptor = $"tcs_enum_{id}";
         var literals = new List<string>();
-        foreach (var n in entryNames) literals.Add(InternStringLiteral(n));
+        foreach (var n in info.SortedNames) literals.Add(InternStringLiteral(Utf8List(n)));
         var valueTexts = new List<string>();
-        foreach (var v in entryValues) valueTexts.Add(I32Literal(v));
+        foreach (var v in info.SortedValues) valueTexts.Add(I32Literal(v));
+        int count = info.SortedValues.Count;
         // C cannot express a zero-length array, so an enum with no members also gets one element
-        var nameList = literals.Count == 0 ? "NULL" : string.Join(", ", literals);
-        _literalDecls.Add($"static TcsString *const {names}[] = {{ " +
-            $"{nameList} }};");
-        var valueList = entryValues.Count == 0 ? "0" : string.Join(", ", valueTexts);
-        _literalDecls.Add($"static const int32_t {values}[] = {{ " +
-            $"{valueList} }};");
-        var table = new EnumTableInfo(names, values, entryValues.Count, flags, isUnsigned);
-        _enumTables[specText] = table;
+        var nameList = count == 0 ? "NULL" : string.Join(", ", literals);
+        _literalDecls.Add($"static TcsString *const {names}[] = {{ {nameList} }};");
+        var valueList = count == 0 ? "0" : string.Join(", ", valueTexts);
+        _literalDecls.Add($"static const int32_t {values}[] = {{ {valueList} }};");
+        _literalDecls.Add($"static uint32_t {slots}[TCS_ENUM_SLOTS({count})];");
+        int flags = (info.IsFlags ? TypeTable.EnumFlags : 0) | (info.IsUnsigned ? TypeTable.EnumUnsigned : 0);
+        _literalDecls.Add($"static TcsEnum {descriptor} = {{ {values}, {count}, {flags}, {slots}, false }};");
+        var table = new EnumTableInfo(descriptor, names, info.IsUnsigned);
+        _enumTables[typeName] = table;
         return table;
-    }
-
-    // Decimal integer in bytes [start, end) of spec (a leading sign is allowed; int.Parse(NumberStyles.AllowLeadingSign) in the C# version).
-    // Accumulates on the negative side, so even int.MinValue does not overflow
-    private static int EnumSpecValue(List<int> spec, int start, int end, string specText)
-    {
-        var negative = false;
-        var i = start;
-        if (i < end && (spec[i] == '-' || spec[i] == '+'))
-        {
-            negative = spec[i] == '-';
-            i++;
-        }
-        if (i >= end)
-        {
-            CFail.Report($"invalid enum format spec: {specText}");
-            return 0;
-        }
-        var value = 0;
-        for (; i < end; i++)
-        {
-            var c = spec[i];
-            if (c < '0' || c > '9')
-            {
-                CFail.Report($"invalid enum format spec: {specText}");
-                return 0;
-            }
-            value = value * 10 - (c - '0');
-        }
-        return negative ? value : -value;
     }
 
     private static string I32Literal(int value) =>
@@ -8726,22 +8668,18 @@ public sealed class TypedValue
 
 // ---- Intrinsics ----
 
-// Result of CEmitter.EnumTable (the (Names, Values, Count, Flags) tuple in the C# version)
+// Result of CEmitter.EnumTable: the C names of the descriptor (TcsEnum) and of the array of names
 public sealed class EnumTableInfo
 {
+    public string Descriptor;
     public string Names;
-    public string Values;
-    public int Count;
-    public bool Flags;
-    // A uint enum (a value not in the table is written as an unsigned number)
+    // A uint enum (a value no name can express is written as an unsigned number)
     public bool Unsigned;
 
-    public EnumTableInfo(string names, string values, int count, bool flags, bool isUnsigned)
+    public EnumTableInfo(string descriptor, string names, bool isUnsigned)
     {
+        Descriptor = descriptor;
         Names = names;
-        Values = values;
-        Count = count;
-        Flags = flags;
         Unsigned = isUnsigned;
     }
 }
@@ -8853,6 +8791,10 @@ public static class TypeTable
     public const int Iface = 8;
     public const int Object = 9;
     public const int Box = 10;
+    public const int Enum = 11;
+    // Flags of an Enum entry (TCS_ENUM_* in runtime/model/tcs_enum.h)
+    public const int EnumFlags = 1;
+    public const int EnumUnsigned = 2;
     public const int FlagRecord = 1;
     public const int FlagHasOnReload = 2;
     // External data class shared with the host: the payload has a uint64_t host_value aligned to 8 bytes after type_id (docs/tcs/object-model.md §3)
@@ -8933,7 +8875,26 @@ public static class TypeTable
             {
                 WriteU8(w, t.Element.Kind);
             }
+            else if (t.TKind == Enum)
+            {
+                WriteI32(w, t.MemberNames.Count);
+                for (int k = 0; k < t.MemberNames.Count; k++)
+                {
+                    WriteI32(w, str.Str(t.MemberNames[k]));
+                    WriteI32(w, t.MemberValues[k]);
+                }
+            }
         }
+    }
+
+    /// <summary>Entry of an enum: its members in the order of .NET's EnumInfo (docs/tcs/object-model.md §4.2).</summary>
+    public static TypeTableEntry EnumEntry(ExEnum e)
+    {
+        var entry = new TypeTableEntry(Enum, e.Name);
+        entry.Flags = (e.IsFlags ? EnumFlags : 0) | (e.IsUnsigned ? EnumUnsigned : 0);
+        entry.MemberNames = e.SortedNames;
+        entry.MemberValues = e.SortedValues;
+        return entry;
     }
 
     /// <summary>Collects names first (so the string table is written before the type table).</summary>
@@ -8944,6 +8905,7 @@ public static class TypeTable
         foreach (var t in types)
         {
             foreach (var f in t.Fields) names.Add(f.Name);
+            foreach (var m in t.MemberNames) names.Add(m);
         }
         return names;
     }
@@ -9028,6 +8990,9 @@ public sealed class TypeTableEntry
     public TypeTableInfo Key = new TypeTableInfo(0, 0);
     public List<TypeTableInfo> Params = new List<TypeTableInfo>();
     public List<TypeTableInfo> Rets = new List<TypeTableInfo>();
+    // Members of an enum
+    public List<string> MemberNames = new List<string>();
+    public List<int> MemberValues = new List<int>();
 
     public TypeTableEntry(int tkind, string name)
     {

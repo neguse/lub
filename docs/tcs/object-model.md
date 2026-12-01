@@ -63,7 +63,7 @@ typedef struct TcsField {
 } TcsField;
 
 typedef struct TcsType {
-  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX */
+  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX / ENUM */
   const char *name;       /* IL の型の名前。版を跨いで型を同じものと見る鍵 */
   uint32_t layout_hash;   /* IlExport の LayoutHash (field の名前と型、struct は展開)。変化の検出の高速化 */
   uint8_t flags;          /* RECORD、HAS_ON_RELOAD (instance の OnReload がある) */
@@ -72,7 +72,7 @@ typedef struct TcsType {
   uint32_t size, align;   /* payload (class) / 値 (struct) の大きさと alignment */
   uint32_t nrefs;         /* 参照の場所の数と offset (struct の中も展開する。GC と walker が使う) */
   uint32_t *refs;
-  /* 要素 (配列 / List / Dictionary の値)、Dictionary の key、関数型の引数と戻り値、interface、itable */
+  /* 要素 (配列 / List / Dictionary の値)、Dictionary の key、関数型の引数と戻り値、interface、itable、enum の member (§4.3) */
   ...
 } TcsType;
 ```
@@ -96,9 +96,31 @@ u32 型の数
   DICT: key の (kind、型)、値の (kind、型)
   FUNC: 引数の葉の数と (kind、型)、戻り値の葉の数と (kind、型)
   BOX: 中の kind
+  ENUM: u32 member の数、member ごとに: u32 名前、i32 値 (flags は FLAGS / UNSIGNED)
 ```
 
 型の番号はこの表の中の添字。string 表は同じ byte 列の前に置く (`.tcsb` と同じ)。
+
+### 4.3 enum
+
+enum の値は i32 で、field と要素の記述は種類 I32 のまま (どの enum かは持たない)。enum の型の entry は、文字列化 (`String.FormatEnum`。il-spec §13) が引く member の表を持つ。
+
+```c
+typedef struct TcsEnum {
+  const int32_t *values;  /* member の値。.NET の EnumInfo と同じ並び (符号なしの昇順)。名前は持ち主が同じ並びで持つ */
+  uint32_t count;
+  uint8_t flags;          /* FLAGS ([Flags])、UNSIGNED (基底型が uint) */
+  uint32_t *slots;        /* 値 → その値を名前にする member の hash の表。最初に引くときに埋める */
+  bool indexed;
+} TcsEnum;
+
+uint32_t tcs_enum_names(TcsEnum *e, int32_t value, bool combine, uint32_t out[TCS_ENUM_MAX_NAMES]);
+```
+
+- `runtime/model/tcs_enum.{h,c}`。`tcs_enum_names` は値を書く member の番号を返す (1 つの名前、`[Flags]` と書式 F の組み合わせ、名前で表せなければ 0 個)。同じ値の member から選ぶ規則 (il-spec §13) はここに 1 つある
+- 名前の文字列は実行系が同じ並びで持つ。tcs VM は読み込みのときに member の名前を string の定数にして literal の後ろに並べる (reload は literal と同じに扱う)。tcs2c は static の string の配列を生成する
+- tcs VM の module は、文字列化する enum の entry を型記述子の表に持ち、parser が `TcsEnum` を作る。member が値の順に並んでいない表は読み込みエラー
+- tcs2c は enum ごとに static の `TcsEnum` を生成 C に置く (`tcs_type_table` の byte 列には enum を載せない)
 
 ## 5. layout の規則
 
