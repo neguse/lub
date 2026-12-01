@@ -87,40 +87,25 @@ static TvmStatus fmt_int(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return st;
 }
 
-/* One conversion of IL string.format (the emitter splits off the format
- * literals and calls it; runtime/fmt/printf.c) */
-static TvmStatus printf_one(TvmVm *vm, TvmSlot *r, const TvmString *spec,
-                            int kind, int32_t i, float f, const TvmString *s) {
-  size_t slen = s ? (size_t)s->len : 0;
-  const char *data = s ? STR_DATA(s) : "";
-  TcsFault error = TCS_FAULT_FORMAT;
-  /* Gets the length of the result, then writes into an out of that size */
-  long n = tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data,
-                          slen, NULL, 0, &error);
-  if (n < 0)
-    return tvm_fault(vm, error);
-  char *out = (char *)malloc((size_t)n + 1);
+/* Alignment of an interpolation hole (String.Align in il-spec §13; tcs_align_*
+   in runtime/fmt). A null string is an empty string */
+static TvmStatus str_align(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmString *s = S(a[0]);
+  const char *text = s ? STR_DATA(s) : NULL;
+  size_t len = s ? (size_t)s->len : 0, total;
+  if (!tcs_align_length(text, len, a[1].i, &total))
+    return tvm_fault(vm, TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  if (total == len && s) {
+    r[0].p = (void *)s;
+    return TVM_OK;
+  }
+  char *out = (char *)malloc(total + 1);
   if (!out)
     return oom(vm);
-  tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data, slen, out,
-                 (size_t)n + 1, &error);
-  TvmStatus st = ret_str(vm, r, out, (size_t)n);
+  tcs_align_write(text, len, a[1].i, out);
+  TvmStatus st = ret_str(vm, r, out, total);
   free(out);
   return st;
-}
-
-static TvmStatus fmt_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_I32, a[0].i, 0, NULL);
-}
-
-static TvmStatus fmt_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_F32, 0, a[0].f, NULL);
-}
-
-static TvmStatus fmt_s(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  static const TvmString empty = {0};
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_STR, 0, 0,
-                    S(a[0]) ? S(a[0]) : &empty);
 }
 
 /* Enum to string (String.FormatEnum in il-spec §13). type is the type table
@@ -130,10 +115,55 @@ static TvmStatus fmt_s(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
  */
 enum { ENUM_FORMAT_G = 0, ENUM_FORMAT_F = 1, ENUM_FORMAT_D = 2 };
 
+/* string.Join with the joining of runtime/fmt (tcs_join_*); text gives the
+   text of an element. The result is built outside the heap first: text reads
+   heap objects, and making the string may move them */
+static TvmStatus join_text(TvmVm *vm, const char *sep, size_t seplen,
+                           size_t count, TcsJoinText text, void *ctx,
+                           TvmString **out) {
+  size_t total;
+  if (!tcs_join_length(seplen, count, text, ctx, &total))
+    return tvm_fault(vm, TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  char *joined = (char *)malloc(total + 1);
+  if (!joined)
+    return oom(vm);
+  tcs_join_write(sep, seplen, count, text, ctx, joined);
+  *out = tvm_str_new(vm, joined, total);
+  free(joined);
+  return *out ? TVM_OK : oom(vm);
+}
+
+/* The number for an enum value that no name can represent. A uint enum is
+   written as unsigned */
+static size_t enum_number_text(int32_t v, const TcsEnum *e,
+                               char out[TCS_FORMAT_I32_MAX]) {
+  return (e->flags & TCS_ENUM_UNSIGNED) ? tcs_format_u32((uint32_t)v, out)
+                                        : tcs_format_i32(v, out);
+}
+
+/* The members of a combination (tcs_enum_names gave more than one) */
+typedef struct EnumCombination {
+  TvmString **names;
+  const uint32_t *found;
+} EnumCombination;
+
+static size_t enum_combination_text(void *ctx, size_t index, char *scratch,
+                                    const char **text) {
+  const EnumCombination *c = (const EnumCombination *)ctx;
+  const TvmString *name = c->names[c->found[index]];
+  (void)scratch;
+  *text = STR_DATA(name);
+  return (size_t)name->len;
+}
+
+static bool enum_type_ok(const TvmVm *vm, int32_t type) {
+  return type >= 0 && (uint32_t)type < vm->ntypes &&
+         vm->types[type].tkind == TVM_T_ENUM;
+}
+
 static TvmStatus enum_to_string(TvmVm *vm, int32_t v, int32_t type,
                                 int32_t format, TvmString **out) {
-  if (type < 0 || (uint32_t)type >= vm->ntypes ||
-      vm->types[type].tkind != TVM_T_ENUM)
+  if (!enum_type_ok(vm, type))
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
   TcsEnum *e = &vm->types[type].members;
   TvmString **names = vm->consts + vm->enum_names[type];
@@ -146,32 +176,12 @@ static TvmStatus enum_to_string(TvmVm *vm, int32_t v, int32_t type,
     return TVM_OK;
   }
   if (n == 0) {
-    char number[16];
-    int len = (e->flags & TCS_ENUM_UNSIGNED)
-                  ? snprintf(number, sizeof number, "%u", (unsigned)v)
-                  : snprintf(number, sizeof number, "%d", v);
-    *out = tvm_str_new(vm, number, (size_t)len);
+    char number[TCS_FORMAT_I32_MAX];
+    *out = tvm_str_new(vm, number, enum_number_text(v, e, number));
     return *out ? TVM_OK : oom(vm);
   }
-  size_t total = 0;
-  for (uint32_t k = 0; k < n; k++)
-    total += (size_t)names[found[k]]->len + (k ? 2 : 0);
-  char *joined = (char *)malloc(total + 1);
-  if (!joined)
-    return oom(vm);
-  char *at = joined;
-  for (uint32_t k = 0; k < n; k++) {
-    const TvmString *name = names[found[k]];
-    if (k) {
-      memcpy(at, ", ", 2);
-      at += 2;
-    }
-    memcpy(at, STR_DATA(name), (size_t)name->len);
-    at += name->len;
-  }
-  *out = tvm_str_new(vm, joined, total);
-  free(joined);
-  return *out ? TVM_OK : oom(vm);
+  EnumCombination combination = {names, found};
+  return join_text(vm, ", ", 2, n, enum_combination_text, &combination, out);
 }
 
 static TvmStatus fmt_enum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
@@ -307,59 +317,53 @@ static TvmStatus str_compare(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return TVM_OK;
 }
 
-/* String conversion of Join elements (same as concatenation: float uses
- * runtime/fmt, bool is True / False, null is empty) */
-static size_t elem_str(const TvmType *lt, const char *e, char *buf,
-                       const char **out) {
-  switch (lt->elem_kind) {
-  case TVM_K_I32:
-    *out = buf;
-    return (size_t)snprintf(buf, 32, "%d", *(const int32_t *)e);
-  case TVM_K_F32:
-    *out = buf;
-    return tcs_format_f32(*(const float *)e, buf);
-  case TVM_K_BOOL:
-    *out = *(const uint8_t *)e ? "True" : "False";
-    return *(const uint8_t *)e ? 4 : 5;
-  default: {
-    const TvmString *s = *(const TvmString *const *)e;
-    *out = s ? STR_DATA(s) : "";
-    return s ? (size_t)s->len : 0;
-  }
-  }
+/* Element of a List<string>. A null element is an empty string */
+static size_t join_string_text(void *ctx, size_t index, char *scratch,
+                               const char **text) {
+  const TvmString *s = ((const TvmString *const *)ctx)[index];
+  (void)scratch;
+  *text = s ? STR_DATA(s) : NULL;
+  return s ? (size_t)s->len : 0;
 }
 
-static TvmStatus str_join(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+/* string.Join. A null separator is an empty string */
+static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
+                           void *ctx) {
   const TvmString *sep = S(a[0]);
   const TvmList *l = (const TvmList *)a[1].p;
+  TvmString *s = NULL;
+  TvmStatus st =
+      join_text(vm, sep ? STR_DATA(sep) : NULL, sep ? (size_t)sep->len : 0,
+                (size_t)l->count, text, ctx, &s);
+  if (st == TVM_OK)
+    r[0].p = s;
+  return st;
+}
+
+/* String.JoinString: the elements of a List<string> */
+static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
   NONNULL_ARG(l);
-  if (TVM_TYPE(l)->elem_kind == TVM_K_REF &&
+  if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
       TVM_TYPE(l)->elem_type != vm->string_type)
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
-  size_t sl = sep ? (size_t)sep->len : 0, total = 0;
-  char buf[32];
-  const char *piece;
-  for (int32_t i = 0; i < l->count; i++)
-    total += elem_str(TVM_TYPE(l), l->data + (size_t)i * TVM_TYPE(l)->elem_size,
-                      buf, &piece) +
-             (i ? sl : 0);
-  char *out = (char *)malloc(total + 1);
-  if (!out)
-    return oom(vm);
-  size_t at = 0;
-  for (int32_t i = 0; i < l->count; i++) {
-    if (i && sl) {
-      memcpy(out + at, STR_DATA(sep), sl);
-      at += sl;
-    }
-    size_t n = elem_str(
-        TVM_TYPE(l), l->data + (size_t)i * TVM_TYPE(l)->elem_size, buf, &piece);
-    memcpy(out + at, piece, n);
-    at += n;
-  }
-  TvmStatus st = ret_str(vm, r, out, at);
-  free(out);
-  return st;
+  return join_list(vm, a, r, join_string_text, l->data);
+}
+
+/* String.JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of
+   the kind a[2] (TCS_VALUE_*), stringified as in concatenation */
+static TvmStatus str_joinvalues(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
+  NONNULL_ARG(l);
+  /* The kind the module gives has to be the storage of the elements */
+  int stored = a[2].i == TCS_VALUE_F32    ? TVM_K_F32
+               : a[2].i == TCS_VALUE_BOOL ? TVM_K_BOOL
+                                          : TVM_K_I32;
+  if (a[2].i < TCS_VALUE_I32 || a[2].i > TCS_VALUE_CHAR ||
+      TVM_TYPE(l)->elem_kind != stored)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  TcsJoinValues values = {a[2].i, l->data};
+  return join_list(vm, a, r, tcs_join_value_text, &values);
 }
 
 static bool list_push_str(TvmVm *vm, TvmList *l, const char *p, size_t n) {
@@ -1003,11 +1007,10 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   case TVM_T_BOX: {
     const TvmBox *b = (const TvmBox *)o;
     if (ot->elem_kind == TVM_K_I32)
-      return ret_str(vm, r, buf,
-                     (size_t)snprintf(buf, sizeof buf, "%d", b->value.i));
+      return ret_str(vm, r, buf, tcs_format_i32(b->value.i, buf));
     if (ot->elem_kind == TVM_K_F32)
       return ret_str(vm, r, buf, tcs_format_f32(b->value.f, buf));
-    return b->value.i ? ret_str(vm, r, "True", 4) : ret_str(vm, r, "False", 5);
+    return ret_str(vm, r, buf, tcs_format_bool(b->value.i, buf));
   }
   default:
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
@@ -1063,42 +1066,50 @@ CHAR_PRED(ch_white, c == 32 || (c >= 9 && c <= 13))
 CHAR_PRED(ch_toupper, c >= 97 && c <= 122 ? c - 32 : c)
 CHAR_PRED(ch_tolower, c >= 65 && c <= 90 ? c + 32 : c)
 
+/* Elements that are values of an enum (the names String.FormatEnum writes
+   with G). The text of a combination does not fit the scratch of the join, so
+   it is written to spelled, which holds every name of the enum joined */
+typedef struct JoinEnum {
+  const int32_t *data;
+  TcsEnum *e;
+  TvmString **names;
+  char *spelled;
+} JoinEnum;
+
+static size_t join_enum_text(void *ctx, size_t index, char *scratch,
+                             const char **text) {
+  const JoinEnum *j = (const JoinEnum *)ctx;
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t n = tcs_enum_names(j->e, j->data[index], false, found);
+  EnumCombination combination = {j->names, found};
+  if (n == 0) {
+    *text = scratch;
+    return enum_number_text(j->data[index], j->e, scratch);
+  }
+  if (n == 1)
+    return enum_combination_text(&combination, 0, scratch, text);
+  size_t len = 0;
+  tcs_join_length(2, n, enum_combination_text, &combination, &len);
+  tcs_join_write(", ", 2, n, enum_combination_text, &combination, j->spelled);
+  *text = j->spelled;
+  return len;
+}
+
 static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[1].p;
   NONNULL_ARG(l);
-  /* Joins the FormatEnum name of each element with sep. Intermediate strings
-   * are protected from the GC with pin */
-  const TvmString *sep = S(a[0]);
-  TvmString *acc = tvm_str_new(vm, NULL, 0);
-  if (!acc)
+  if (!enum_type_ok(vm, a[2].i) || TVM_TYPE(l)->elem_kind != TVM_K_I32)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  JoinEnum join = {(const int32_t *)l->data, &vm->types[a[2].i].members,
+                   vm->consts + vm->enum_names[a[2].i], NULL};
+  size_t room = 1;
+  for (uint32_t i = 0; i < join.e->count; i++)
+    room += (size_t)join.names[i]->len + 2;
+  join.spelled = (char *)malloc(room);
+  if (!join.spelled)
     return oom(vm);
-  vm->pins[vm->npins++] = (void **)&acc;
-  TvmStatus st = TVM_OK;
-  for (int32_t i = 0; i < l->count && st == TVM_OK; i++) {
-    TvmString *name = NULL;
-    st = enum_to_string(vm, ((const int32_t *)l->data)[i], a[2].i,
-                        ENUM_FORMAT_G, &name);
-    if (st != TVM_OK)
-      break;
-    if (i && sep && sep->len) {
-      vm->pins[vm->npins++] = (void **)&name;
-      TvmString *t = tvm_str_concat(vm, acc, sep);
-      vm->npins--;
-      if (!t) {
-        st = oom(vm);
-        break;
-      }
-      acc = t;
-    }
-    TvmString *t = tvm_str_concat(vm, acc, name);
-    if (!t)
-      st = oom(vm);
-    else
-      acc = t;
-  }
-  vm->npins--;
-  if (st == TVM_OK)
-    r[0].p = acc;
+  TvmStatus st = join_list(vm, a, r, join_enum_text, &join);
+  free(join.spelled);
   return st;
 }
 
@@ -1248,9 +1259,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"string.formatfloat", "fs", "s", fmt_float},
     {"string.formatint", "is", "s", fmt_int},
     {"string.formatenum", "iii", "s", fmt_enum},
-    {"fmt.i", "is", "s", fmt_i},
-    {"fmt.f", "fs", "s", fmt_f},
-    {"fmt.s", "ss", "s", fmt_s},
+    {"string.align", "si", "s", str_align},
     {"string.trim", "s", "s", str_trim},
     {"string.replace", "sss", "s", str_replace},
     {"string.contains", "ss", "b", str_contains},
@@ -1258,7 +1267,8 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"string.endswith", "ss", "b", str_ends},
     {"string.isnullorempty", "s", "b", str_empty},
     {"string.compareordinal", "ss", "i", str_compare},
-    {"string.join", "sL", "s", str_join},
+    {"string.joinstrings", "sL", "s", str_joinstrings},
+    {"string.joinvalues", "sLi", "s", str_joinvalues},
     {"string.split", "Lss", "", str_split},
     {"string.splitws", "Ls", "", str_split_ws},
     {"string.toupper", "s", "s", str_upper},

@@ -14,8 +14,10 @@ runtime/fault/tcs_fault.h src/tcs-runtime/fault/tcs_fault.h
 runtime/fault/tcs_fault.c src/tcs-runtime/fault/tcs_fault.c
 runtime/fmt/tcs_fmt.h src/tcs-runtime/fmt/tcs_fmt.h
 runtime/fmt/f2s.c src/tcs-runtime/fmt/f2s.c
-runtime/fmt/printf.c src/tcs-runtime/fmt/printf.c
+runtime/fmt/align.c src/tcs-runtime/fmt/align.c
 runtime/fmt/parse.c src/tcs-runtime/fmt/parse.c
+runtime/fmt/value.c src/tcs-runtime/fmt/value.c
+runtime/fmt/join.c src/tcs-runtime/fmt/join.c
 runtime/model/tcs_enum.h src/tcs-runtime/model/tcs_enum.h
 runtime/model/tcs_enum.c src/tcs-runtime/model/tcs_enum.c
 runtime/model/tcs_model.h src/tcs-runtime/model/tcs_model.h

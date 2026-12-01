@@ -54,7 +54,6 @@
   /* Strings, parsing and formatting */                                        \
   X(NUMBER_FORMAT, "number-format",                                            \
     "input string was not in a correct format")                                \
-  X(INTEGER_FORMAT, "integer-format", "integer could not be formatted")        \
   X(NUMBER_FORMAT_SPECIFIER, "number-format-specifier",                        \
     "unsupported number format")                                               \
   X(TO_STRING, "to-string", "ToString of this value is not supported")         \
@@ -65,14 +64,6 @@
     "RuneSubstring: range is out of the string")                               \
   X(UTF8_BYTES_SLICE, "utf8-bytes-slice",                                      \
     "Utf8Bytes.Slice: range is out of the bytes")                              \
-  /* IL string.format (runtime/fmt/printf.c) */                                \
-  X(FORMAT, "format", "format failed")                                         \
-  X(FORMAT_STRING, "format-string", "invalid format string")                   \
-  X(FORMAT_CONVERSION, "format-conversion", "invalid conversion to 'format'")  \
-  X(FORMAT_NO_VALUE, "format-no-value", "bad argument to 'format' (no value)") \
-  X(FORMAT_NUMBER, "format-number", "number expected")                         \
-  X(FORMAT_INTEGER, "format-integer", "number has no integer representation")  \
-  X(FORMAT_TEXT, "format-text", "string expected")                             \
   /* Sort */                                                                   \
   X(SORT_COMPARER, "sort-comparer",                                            \
     "Unable to sort because the IComparer.Compare() method returns "           \

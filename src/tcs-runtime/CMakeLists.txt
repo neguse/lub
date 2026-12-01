@@ -5,8 +5,10 @@ file(GLOB TCS_RUNTIME_MATH CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/math/*.
 add_library(tcs-runtime STATIC ${TCS_RUNTIME_MATH}
   fault/tcs_fault.c
   fmt/f2s.c
-  fmt/printf.c
+  fmt/align.c
   fmt/parse.c
+  fmt/value.c
+  fmt/join.c
   utf8/tcs_utf8.c
   sort/tcs_sort.c
   model/tcs_enum.c

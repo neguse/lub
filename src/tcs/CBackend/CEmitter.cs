@@ -1044,7 +1044,7 @@ public sealed class CEmitter
 
     private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
     private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
-    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
+    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c align.c parse.c value.c join.c");
     // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
@@ -1065,7 +1065,7 @@ public sealed class CEmitter
         var list = new List<string>();
         foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
         foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
-        foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
+        foreach (var n in "tcs_fmt.h f2s.c align.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
@@ -3850,7 +3850,7 @@ public sealed class CEmitter
         if (_intrinsicNames == null)
         {
             var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower __tcs_format List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
+            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
             _intrinsicNames = set;
         }
         return _intrinsicNames;
@@ -3945,15 +3945,6 @@ public sealed class CEmitter
                 if (CFail.Failed) return CType.Void;
                 RequireType(CType.String, TypeOf(args[0]), call.Callee);
                 return CType.String;
-            case "__tcs_format":
-                if (args.Count == 0)
-                {
-                    CFail.Report("__tcs_format: missing format");
-                    return CType.Void;
-                }
-                RequireType(CType.String, TypeOf(args[0]), "__tcs_format");
-                for (var i = 1; i < args.Count; i++) FormatArgKind(TypeOf(args[i]));
-                return CType.String;
             case "List.RemoveAt":
                 RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
@@ -4042,8 +4033,6 @@ public sealed class CEmitter
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 1)";
             case "__tcs_lower":
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 0)";
-            case "__tcs_format":
-                return RenderFormat(call);
             case "List.RemoveAt":
                 {
                     var list = Temp("list");
@@ -4077,45 +4066,6 @@ public sealed class CEmitter
             return CType.List(CType.Void);
         }
         return type;
-    }
-
-    // ---- __tcs_format (printf format) ----
-    private static string FormatArgKind(CType type)
-    {
-        switch (type.Kind)
-        {
-            case CTypeKind.I32: return "TCS_FMT_I32";
-            case CTypeKind.F32: return "TCS_FMT_F32";
-            case CTypeKind.Bool: return "TCS_FMT_BOOL";
-            case CTypeKind.String: return "TCS_FMT_STR";
-        }
-        CFail.Report($"__tcs_format does not support {type.Display()}");
-        return "";
-    }
-
-    private string RenderFormat(IlCall call)
-    {
-        var format = Temp("format");
-        var sb = new List<string>();
-        sb.Add($"TcsString *{format} = {RenderExpr(call.Args[0])}; ");
-        var entries = new List<string>();
-        for (var i = 1; i < call.Args.Count; i++)
-        {
-            var argType = TypeOf(call.Args[i]);
-            var temp = Temp("fmt_arg");
-            sb.Add($"{argType.CName} {temp} = {RenderExpr(call.Args[i])}; ");
-            var member = "";
-            if (argType.Kind == CTypeKind.I32) member = "i";
-            else if (argType.Kind == CTypeKind.F32) member = "f";
-            else if (argType.Kind == CTypeKind.Bool) member = "b";
-            else member = "s";
-            entries.Add($"{{ {FormatArgKind(argType)}, .{member} = {temp} }}");
-        }
-        if (entries.Count == 0)
-            return $"({{ {string.Join("", sb)}tcs_string_format({format}, 0, NULL); }})";
-        var array = Temp("fmt_args");
-        sb.Add($"TcsFormatArg {array}[] = {{ {string.Join(", ", entries)} }}; ");
-        return $"({{ {string.Join("", sb)}tcs_string_format({format}, {entries.Count}, {array}); }})";
     }
 
     // Turn a String.FormatFloat / String.FormatInt spec ("G", "E2", etc., il-spec §13) into a format character and precision (-1 if none)
@@ -4247,42 +4197,50 @@ public sealed class CEmitter
                 RequireType(CType.String, TypeOf(args[0]), name);
                 if (args.Count == 2) RequireType(CType.String, TypeOf(args[1]), "Split separator");
                 return CType.Array(CType.String);
+            case "Align":
+                RequireArity(name, args.Count, 2);
+                if (CFail.Failed) return CType.Void;
+                RequireType(CType.String, TypeOf(args[0]), name);
+                if (!(args[1] is IlLit))
+                {
+                    CFail.Report("String.Align: width is not a literal");
+                    return CType.Void;
+                }
+                return CType.String;
+            case "JoinString":
+            case "JoinInt":
+            case "JoinFloat":
+            case "JoinBool":
+            case "JoinChar":
             case "JoinEnum":
                 {
-                    RequireArity(name, args.Count, 3);
+                    RequireArity(name, args.Count, name == "JoinEnum" ? 3 : 2);
                     if (CFail.Failed) return CType.Void;
-                    RequireType(CType.String, TypeOf(args[0]), name);
-                    var enumValues = TypeOf(args[1]);
-                    if ((enumValues.Kind != CTypeKind.List && enumValues.Kind != CTypeKind.Array)
-                        || !CType.Same(enumValues.Element, CType.I32) || !(args[2] is IlLit))
+                    // A null separator is an empty string
+                    if (TypeOf(args[0]).Kind != CTypeKind.Null) RequireType(CType.String, TypeOf(args[0]), name);
+                    var values = TypeOf(args[1]);
+                    var element = JoinElementType(name);
+                    if ((values.Kind != CTypeKind.List && values.Kind != CTypeKind.Array) || !CType.Same(values.Element, element)
+                        || (name == "JoinEnum" && !(args[2] is IlLit)))
                     {
-                        CFail.Report($"String.JoinEnum: values must be enum values ({enumValues.Display()})");
+                        CFail.Report($"String.{name}: values must be a List or an array of {element.Display()} ({values.Display()})");
                         return CType.Void;
                     }
                     return CType.String;
                 }
-            case "Join":
+            case "JoinArgs":
                 {
                     if (args.Count < 2)
                     {
-                        CFail.Report("String.Join: expected 2+ arguments");
+                        CFail.Report("String.JoinArgs: expected 2+ arguments");
                         return CType.Void;
                     }
-                    RequireType(CType.String, TypeOf(args[0]), name);
-                    var values = TypeOf(args[1]);
-                    if (args.Count == 2 && (values.Kind == CTypeKind.List || values.Kind == CTypeKind.Array))
-                    {
-                        if (!CType.Same(values.Element, CType.String) && JoinValueKind(values.Element!) == null)
-                        {
-                            CFail.Report(
-                                $"String.Join: values must be string, i32, f32 or bool ({values.Element!.Display()})");
-                            return CType.Void;
-                        }
-                        return CType.String;
-                    }
-                    for (var i = 1; i < args.Count; i++) RequireType(CType.String, TypeOf(args[i]), "Join value");
+                    for (var i = 0; i < args.Count; i++) RequireType(CType.String, TypeOf(args[i]), i == 0 ? name : "Join value");
                     return CType.String;
                 }
+            case "JoinOther":
+                CFail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
+                return CType.Void;
             default:
                 CFail.Report($"unsupported String member: {name}");
                 return CType.Void;
@@ -4304,18 +4262,29 @@ public sealed class CEmitter
         switch (name)
         {
             case "FormatEnum": return RenderFormatEnum(call);
+            case "Align": return $"tcs_string_align({RenderExpr(args[0])}, {RenderExpr(args[1])})";
+            case "JoinString":
+            case "JoinInt":
+            case "JoinFloat":
+            case "JoinBool":
+            case "JoinChar":
             case "JoinEnum":
                 {
-                    var table = EnumTable(((IlLit)args[2]).S);
                     var sequence = TypeOf(args[1]);
                     var sep = Temp("sep");
-                    var seq = Temp("enum_values");
+                    var seq = Temp("join_values");
                     var sepValue = RenderExpr(args[0]);
                     var seqValue = RenderExpr(args[1]);
+                    string joined;
+                    if (name == "JoinString") joined = $"tcs_string_join_strings({sep}, (TcsString **){seq}->data, {seq}->length)";
+                    else if (name == "JoinEnum")
+                    {
+                        var table = EnumTable(((IlLit)args[2]).S);
+                        joined = $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, {table.Descriptor}, {table.Names})";
+                    }
+                    else joined = $"tcs_string_join_values({sep}, {seq}->data, {seq}->length, TCS_VALUE_{(name == "JoinInt" ? "I32" : name == "JoinFloat" ? "F32" : name == "JoinBool" ? "BOOL" : "CHAR")})";
                     return $"({{ TcsString *{sep} = {sepValue}; " +
-                        $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); " +
-                        $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, " +
-                        $"{table.Descriptor}, {table.Names}); }})";
+                        $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); {joined}; }})";
                 }
             case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
@@ -4337,24 +4306,8 @@ public sealed class CEmitter
                     }
                     return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
                 }
-            case "Join":
+            case "JoinArgs":
                 {
-                    var values = TypeOf(args[1]);
-                    if (args.Count == 2 && (values.Kind == CTypeKind.List || values.Kind == CTypeKind.Array))
-                    {
-                        var join = values.Kind == CTypeKind.List ? "tcs_string_join_list" : "tcs_string_join_array";
-                        var kind = JoinValueKind(values.Element!);
-                        if (kind != null)
-                        {
-                            var withKind = StringArgs(args, 1);
-                            withKind.Add(new TypedValue(values, RenderExpr(args[1])));
-                            withKind.Add(new TypedValue(CType.I32, kind));
-                            return RenderOrderedCall($"{join}_values", type, withKind);
-                        }
-                        var plain = StringArgs(args, 1);
-                        plain.Add(new TypedValue(values, RenderExpr(args[1])));
-                        return RenderOrderedCall(join, type, plain);
-                    }
                     var sep = Temp("sep");
                     var items = Temp("join_items");
                     var sb = new List<string>();
@@ -4367,7 +4320,7 @@ public sealed class CEmitter
                         names.Add(temp);
                     }
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
-                    return $"({{ {string.Join("", sb)}tcs_string_join_items({sep}, {items}, {names.Count}); }})";
+                    return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
             default:
                 CFail.Report($"unsupported String member: {name}");
@@ -4375,16 +4328,13 @@ public sealed class CEmitter
         }
     }
 
-    // string.Join over value-type elements stringifies the elements the same way as concatenation (runtime TCS_JOIN_*)
-    private static string? JoinValueKind(CType element)
+    // The element type each String.Join* callee takes (il-spec §13). A char and an enum value are held as i32
+    private static CType JoinElementType(string name)
     {
-        switch (element.Kind)
-        {
-            case CTypeKind.I32: return "TCS_JOIN_I32";
-            case CTypeKind.F32: return "TCS_JOIN_F32";
-            case CTypeKind.Bool: return "TCS_JOIN_BOOL";
-        }
-        return null;
+        if (name == "JoinString") return CType.String;
+        if (name == "JoinFloat") return CType.F32;
+        if (name == "JoinBool") return CType.Bool;
+        return CType.I32;
     }
 
     // ---- TinySystem.Text (calls to TinySystem.Utf8.X; calls the runtime tcs_utf8_*) ----
