@@ -52,6 +52,7 @@ public static class Tcs
                 ["TCS_FUZZ"] = "1",
                 ["TCS_FUZZ_COUNT"] = (site.FuzzCount ?? 500).ToString(),
                 ["TCS_FUZZ_SEED"] = (site.FuzzSeed ?? 1000).ToString(),
+                ["TCS_FUZZ_ARTIFACTS"] = run.Temp,
             };
             var output = await run.Exec("dotnet", ["test", project, "--no-build", "--verbosity", "minimal", "--filter", filter], env, timeout: TimeSpan.FromHours(6));
             run.Check(output.Ok, "dotnet test failed");
@@ -68,6 +69,7 @@ public static class Tcs
                 ["TCS_SPEC_REPORT"] = site.Path_("build-tcs-tests", "spec-conformance-report.md"),
                 ["TCS_DIFFERENTIAL"] = "1",
                 ["TCS_FUZZ"] = "1",
+                ["TCS_FUZZ_ARTIFACTS"] = run.Temp,
             };
             string[] select = filter == null ? [] : ["--filter", filter];
             var output = await run.Exec("dotnet", ["test", project, "--no-build", "--verbosity", "minimal", .. select], env, timeout: TimeSpan.FromHours(1));
