@@ -105,7 +105,7 @@ subcommand (`check` / `vm` / `c`) の無い呼び出しは usage を stderr に�
 `Math` の超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は `runtime/math` の C 実装で、tcs VM、C、.NET (`src/tcs-system/tcs-system.props`) で bit 単位で同じ結果になる。
 Min / Max / Clamp / Abs / Sign / Round と、底つきの Log、Pow の引数の検査や NaN、-0 の扱いも `runtime/math` (`tcs_math.c`) にあり、tcs VM と C は同じ関数を呼ぶ。
 float の文字列化と `int` / `float` の `Parse` / `TryParse` は `runtime/fmt`、`TinySystem.Text` (`RuneCount` / `RuneSubstring` / `Utf8Bytes`) と `EnumerateRunes` は `runtime/utf8` の実装で、.NET と同じ結果を返す。
-enum の文字列化 (値から member の名前を引く所) は `runtime/model` (`tcs_enum.c`) にあり、tcs VM と C は同じ関数を呼ぶ。
+enum の文字列化 (値から member の名前を引く所) は `runtime/model` (`tcs_enum.c`) にあり、tcs VM と C は同じ関数を呼ぶ。member の表はどちらも型記述子の表 (docs/tcs/object-model.md §4) から読む。C は起動のときに生成 C の中の表を読む。
 
 ### 準拠チェック
 

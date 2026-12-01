@@ -245,7 +245,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
 - enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, type, format])`。type は enum の型の名前の string literal で、member は module の enum の metadata (`ExEnum`) にある。format は string literal の `"G"` / `"F"` / `"D"`。`T?` の値なしは空文字列
   `G` は値を持つ member の名前、`[Flags]` の enum は名前を `", "` でつないだ組み合わせ。`F` は `[Flags]` でない enum も組み合わせで書く。`D` は値を数で書く。名前で表せない値も数で書き、uint の enum は符号なしの 10 進、それ以外は符号付き。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)
   同じ値の member からどの名前を選ぶかは .NET と同じ。member は .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、`[Flags]` でない enum は member が 32 個以下ならその並びで最初のもの、それより多ければ二分探索が当たるもの。組み合わせは並びの後ろから含まれる bit を取る
-  値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は static の string、tcs VM は string の定数)
+  値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は起動のときに作る string、tcs VM は string の定数)
   `String.JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる

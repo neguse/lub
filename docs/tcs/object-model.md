@@ -79,8 +79,7 @@ typedef struct TcsType {
 
 ### 4.2 byte 列の形式 (v1)
 
-`.tcsb` の `types` section と同じ。tcs2c は生成 C に `static const unsigned char tcs_type_table[]` として
-同じ byte 列を置き、初期化で同じ parser に渡す。little endian で pointer の大きさに依らない。
+`.tcsb` の `types` section と同じ。tcs2c は生成 C に `static const unsigned char tcs_type_table[]` として同じ byte 列を置き、起動のとき (static の初期化の前) に同じ parser に渡す (`runtime/core/tcs_types.c` の `tcs_types_load`)。読んだ型の配列 (`tcs_types`) は process の終わりまで持ち、実行のときに型の情報を引く所はこれを見る。little endian で pointer の大きさに依らない。
 
 ```text
 u32 型の数
@@ -118,9 +117,8 @@ uint32_t tcs_enum_names(TcsEnum *e, int32_t value, bool combine, uint32_t out[TC
 ```
 
 - `runtime/model/tcs_enum.{h,c}`。`tcs_enum_names` は値を書く member の番号を返す (1 つの名前、`[Flags]` と書式 F の組み合わせ、名前で表せなければ 0 個)。同じ値の member から選ぶ規則 (il-spec §13) はここに 1 つある
-- 名前の文字列は実行系が同じ並びで持つ。tcs VM は読み込みのときに member の名前を string の定数にして literal の後ろに並べる (reload は literal と同じに扱う)。tcs2c は static の string の配列を生成する
-- tcs VM の module は、文字列化する enum の entry を型記述子の表に持ち、parser が `TcsEnum` を作る。member が値の順に並んでいない表は読み込みエラー
-- tcs2c は enum ごとに static の `TcsEnum` を生成 C に置く (`tcs_type_table` の byte 列には enum を載せない)
+- 名前の文字列は実行系が同じ並びで持つ。tcs VM は読み込みのときに member の名前を string の定数にして literal の後ろに並べる (reload は literal と同じに扱う)。tcs2c は起動で型記述子の表を読むときに、member の名前を GC が辿らない string にする (`tcs_enum_strings`)
+- tcs VM の module も tcs2c の `tcs_type_table` も、文字列化する enum の entry を型記述子の表に持ち、parser が `TcsEnum` を作る。member が値の順に並んでいない表は読み込みエラー
 
 ## 5. layout の規則
 
@@ -209,8 +207,7 @@ void tcs_migrate_value(const TcsPlan *plan, const TcsType *oldtypes, const TcsTy
 
 - 型記述子の往復: C# の writer が書いた byte 列を C の parser が読み、同じ名前・offset になる (VM の loader の検査と
   tests/tcs-backends)
-- layout の一致: tcs2c の生成 C は、型記述子から求めた field の offset と、生成した struct の `offsetof` が
-  一致することを初期化で検査する (test の build で有効にする)
+- layout の一致: tcs2c の生成 C は、型記述子から求めた field の offset と、生成した struct の `offsetof` が一致することを初期化で検査する (test の build で有効にする。表を読んで layout を求める所はどの build も通る)
 - 計画の一致: 同じ v1 / v2 の組から、VM の `tvm_apply` と tcs2c の migrator が同じ object の形に移行する
   (T235 の hot reload fuzz を両方で走らせる)
 

@@ -264,10 +264,11 @@ public sealed class CEmitter
         // Number parsing in runtime/fmt uses the whitespace of runtime/utf8, so utf8 goes first
         _output.Add(RuntimeUtf8());
         _output.Add(RuntimeFmt());
-        _output.Add(RuntimeEnum());
+        _output.Add(RuntimeModel());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
         _output.Add(RuntimeCollections());
+        _output.Add(RuntimeTypes());
         _output.Add(RuntimeStrings());
         _output.Add(RuntimeLib());
         if (VmHostSurface != null)
@@ -331,7 +332,8 @@ public sealed class CEmitter
         if (CFail.Failed) return "";
         return string.Join("", _output)
             .Replace(ClosureDeclMarker, string.Join("\n", _closureDecls))
-            .Replace(LiteralsMarker, string.Join("\n", _literalDecls));
+            .Replace(LiteralsMarker, string.Join("\n", _literalDecls))
+            .Replace(TypeTableMarker, TypeTableBytes());
     }
 
     private void ValidateProgram()
@@ -948,6 +950,8 @@ public sealed class CEmitter
         Line("tcs_init_statics(void)");
         Line("{");
         _indent++;
+        // The type descriptors come first: a static initializer may already stringify an enum
+        Line("tcs_types_load(tcs_type_table, sizeof tcs_type_table);");
         Line("#ifdef TCS_VERIFY_TYPES");
         Line("tcs_verify_types();");
         Line("#endif");
@@ -1041,10 +1045,8 @@ public sealed class CEmitter
     private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
     private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
     private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
-    // Type descriptor parser and layout (docs/tcs/object-model.md). Used only by TCS_VERIFY_TYPES builds
-    private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_model.h tcs_model.c");
-    // Enum descriptors and the names Enum.ToString writes (docs/tcs/object-model.md §4.3)
-    private string RuntimeEnum() => EmbedRuntime("model", "TCS_ENUM_STATIC", "tcs_enum.h tcs_enum.c");
+    // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
+    private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
@@ -1052,6 +1054,8 @@ public sealed class CEmitter
     private string RuntimeCore() => RuntimeFile("core/tcs_core.c");
     private string RuntimeGc() => RuntimeFile("core/tcs_gc.c");
     private string RuntimeCollections() => RuntimeFile("core/tcs_collections.c");
+    // Reads the type descriptors with runtime/model and makes strings, so it goes after the embedded runtime and the core
+    private string RuntimeTypes() => RuntimeFile("core/tcs_types.c");
     private string RuntimeStrings() => RuntimeFile("core/tcs_strings.c");
     private string RuntimeLib() => RuntimeFile("core/tcs_lib.c");
 
@@ -1064,7 +1068,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
-        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
+        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
 
@@ -4311,7 +4315,7 @@ public sealed class CEmitter
                     return $"({{ TcsString *{sep} = {sepValue}; " +
                         $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); " +
                         $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, " +
-                        $"&{table.Descriptor}, {table.Names}); }})";
+                        $"{table.Descriptor}, {table.Names}); }})";
                 }
             case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
@@ -4747,9 +4751,7 @@ public sealed class CEmitter
     }
 
     // ==== CEmitter.EnumNames ====
-    // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the descriptor of the type
-
-    private readonly Dictionary<string, EnumTableInfo> _enumTables = new Dictionary<string, EnumTableInfo>();
+    // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the entry of the type in the type descriptors
 
     private CType TypeOfFormatEnum(IlCall call)
     {
@@ -4787,45 +4789,28 @@ public sealed class CEmitter
     private static string EnumFormatText(string v, EnumTableInfo table, string format)
     {
         if (format == "D") return $"tcs_enum_number({v}, {(table.Unsigned ? "true" : "false")})";
-        return $"tcs_enum_format({v}, &{table.Descriptor}, {table.Names}, {(format == "F" ? "true" : "false")})";
+        return $"tcs_enum_format({v}, {table.Descriptor}, {table.Names}, {(format == "F" ? "true" : "false")})";
     }
 
-    // The descriptor of an enum type (TcsEnum in runtime/model/tcs_enum.h) and its names (string literals), one of each per type at file scope
+    // The entry of an enum type in the type descriptors (added on first use) and the C expressions that reach its members and names at run time
     private EnumTableInfo EnumTable(string typeName)
     {
-        EnumTableInfo? existing;
-        if (_enumTables.TryGetValue(typeName, out existing)) return existing;
         var info = _facts.EnumInfo(typeName);
         if (info == null)
         {
             CFail.Report($"String.FormatEnum: no enum {typeName}");
             return new EnumTableInfo("", "", false);
         }
-        var id = _enumTables.Count;
-        var names = $"tcs_enum_names_{id}";
-        var values = $"tcs_enum_values_{id}";
-        var slots = $"tcs_enum_slots_{id}";
-        var descriptor = $"tcs_enum_{id}";
-        var literals = new List<string>();
-        foreach (var n in info.SortedNames) literals.Add(InternStringLiteral(Utf8List(n)));
-        var valueTexts = new List<string>();
-        foreach (var v in info.SortedValues) valueTexts.Add(I32Literal(v));
-        int count = info.SortedValues.Count;
-        // C cannot express a zero-length array, so an enum with no members also gets one element
-        var nameList = count == 0 ? "NULL" : string.Join(", ", literals);
-        _literalDecls.Add($"static TcsString *const {names}[] = {{ {nameList} }};");
-        var valueList = count == 0 ? "0" : string.Join(", ", valueTexts);
-        _literalDecls.Add($"static const int32_t {values}[] = {{ {valueList} }};");
-        _literalDecls.Add($"static uint32_t {slots}[TCS_ENUM_SLOTS({count})];");
-        int flags = (info.IsFlags ? TypeTable.EnumFlags : 0) | (info.IsUnsigned ? TypeTable.EnumUnsigned : 0);
-        _literalDecls.Add($"static TcsEnum {descriptor} = {{ {values}, {count}, {flags}, {slots}, false }};");
-        var table = new EnumTableInfo(descriptor, names, info.IsUnsigned);
-        _enumTables[typeName] = table;
-        return table;
+        var key = "enum:" + typeName;
+        int index;
+        if (!_typeTable.Index.TryGetValue(key, out index))
+        {
+            index = _typeTable.Entries.Count;
+            _typeTable.Entries.Add(TypeTable.EnumEntry(info));
+            _typeTable.Index[key] = index;
+        }
+        return new EnumTableInfo($"&tcs_types[{index}].members", $"tcs_enum_strings[{index}]", info.IsUnsigned);
     }
-
-    private static string I32Literal(int value) =>
-        value == int.MinValue ? "INT32_MIN" : $"INT32_C({value})";
 
     // ---- Closures ----
 
@@ -8405,13 +8390,18 @@ public sealed class CEmitter
     // ==== CEmitter.TypeTable.cs ====
 
     // Put the type descriptors (docs/tcs/object-model.md §4) in the generated C as the same byte sequence as the VM: tcs_type_table.
-    // In TCS_VERIFY_TYPES builds, runtime/model reads this table at initialization and checks that the field offsets computed by the C struct rules (§5)
+    // The runtime reads this table at startup (tcs_types_load in runtime/core) and keeps the types for the life of the process.
+    // In TCS_VERIFY_TYPES builds it also checks that the field offsets computed by the C struct rules (§5)
     // match the offsetof values of the generated structs (M-2).
     // The table is also an input to the heap walker (§7) and to reload planning (§6).
 
+    private const string TypeTableMarker = "/*__TCS2C_TYPE_TABLE__*/";
+    // Entries of structs and classes come from EmitTypeTable; an enum is added when the code first stringifies it (EnumTable)
+    private readonly TypeTableBuilder _typeTable = new TypeTableBuilder();
+
     private void EmitTypeTable()
     {
-        var b = new TypeTableBuilder();
+        var b = _typeTable;
         foreach (var st in StructInfos)
             StructEntry(b, CType.Struct(st.Name));
         foreach (var cls in _program.Classes)
@@ -8419,7 +8409,42 @@ public sealed class CEmitter
             if (!cls.IsInterface) ClassEntry(b, cls);
         }
 
-        // String table and type table (same shape as the VM's .tcsb)
+        // The bytes are written when the whole program has been emitted (TypeTableBytes), since code emitted later adds entries
+        Line("/* Type descriptors (docs/tcs/object-model.md §4. Same format as the types in a VM .tcsb) */");
+        Line(TypeTableMarker);
+        Line("#ifdef TCS_VERIFY_TYPES");
+        Line("static void");
+        Line("tcs_verify_types(void)");
+        Line("{");
+        _indent++;
+        Line("static const struct { uint16_t type, field; uint32_t offset; } expect[] = {");
+        _indent++;
+        foreach (var c in b.Checks)
+            Line("{ " + c.Type + ", " + c.Field + ", (uint32_t)offsetof(" + c.Owner + ", " + c.Member + ") },");
+        Line("{ 0xFFFF, 0, 0 }");
+        _indent--;
+        Line("};");
+        Line("for (size_t i = 0; expect[i].type != 0xFFFF; i++) {");
+        _indent++;
+        Line("const TcsField *f = &tcs_types[expect[i].type].fields[expect[i].field];");
+        Line("if (f->offset != expect[i].offset) {");
+        _indent++;
+        Line("fprintf(stderr, \"type table: %s.%s at %u, the C struct has %u\\n\", tcs_types[expect[i].type].name, f->name, (unsigned)f->offset, (unsigned)expect[i].offset);");
+        Line("abort();");
+        _indent--;
+        Line("}");
+        _indent--;
+        Line("}");
+        _indent--;
+        Line("}");
+        Line("#endif");
+        Line();
+    }
+
+    // The declaration of tcs_type_table: the string table and the type table (same shape as the VM's .tcsb)
+    private string TypeTableBytes()
+    {
+        var b = _typeTable;
         var strings = new TypeTableStrings();
         foreach (var name in TypeTable.Names(b.Entries)) strings.Str(name);
         var data = new List<int>();
@@ -8432,56 +8457,16 @@ public sealed class CEmitter
         }
         TypeTable.Write(data, b.Entries, strings);
 
-        Line("/* Type descriptors (docs/tcs/object-model.md §4. Same format as the types in a VM .tcsb) */");
-        Line("static const unsigned char tcs_type_table[" + (data.Count > 1 ? data.Count : 1) + "] = {");
-        _indent++;
+        var lines = new List<string>();
+        lines.Add("static const unsigned char tcs_type_table[" + (data.Count > 1 ? data.Count : 1) + "] = {");
         for (int i = 0; i < data.Count; i += 24)
         {
             var row = new List<string>();
             for (int j = i; j < i + 24 && j < data.Count; j++) row.Add(data[j].ToString());
-            Line(string.Join(", ", row) + ",");
+            lines.Add("    " + string.Join(", ", row) + ",");
         }
-        _indent--;
-        Line("};");
-        Line("#ifdef TCS_VERIFY_TYPES");
-        _output.Add(RuntimeModel());
-        Line("static void");
-        Line("tcs_verify_types(void)");
-        Line("{");
-        _indent++;
-        Line("static const struct { uint16_t type, field; uint32_t offset; } expect[] = {");
-        _indent++;
-        foreach (var c in b.Checks)
-            Line("{ " + c.Type + ", " + c.Field + ", (uint32_t)offsetof(" + c.Owner + ", " + c.Member + ") },");
-        Line("{ 0xFFFF, 0, 0 }");
-        _indent--;
-        Line("};");
-        Line("TcsReader r = { tcs_type_table, tcs_type_table + sizeof tcs_type_table, 0 };");
-        Line("char **strings = NULL;");
-        Line("uint32_t nstrings = 0, ntypes = 0;");
-        Line("TcsType *types = NULL;");
-        Line("const char *err = tcs_model_read_strings(&r, &strings, &nstrings);");
-        Line("if (!err) err = tcs_model_read(&r, (const char *const *)strings, nstrings, &ntypes, &types);");
-        // A class payload starts after type_id (uint32_t) (§3, §5)
-        Line("if (!err) err = tcs_model_layout(types, ntypes, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(void *));");
-        Line("if (err) { fprintf(stderr, \"type table: %s\\n\", err); abort(); }");
-        Line("for (size_t i = 0; expect[i].type != 0xFFFF; i++) {");
-        _indent++;
-        Line("const TcsField *f = &types[expect[i].type].fields[expect[i].field];");
-        Line("if (f->offset != expect[i].offset) {");
-        _indent++;
-        Line("fprintf(stderr, \"type table: %s.%s at %u, the C struct has %u\\n\", types[expect[i].type].name, f->name, (unsigned)f->offset, (unsigned)expect[i].offset);");
-        Line("abort();");
-        _indent--;
-        Line("}");
-        _indent--;
-        Line("}");
-        Line("tcs_model_free(types, ntypes);");
-        Line("tcs_model_free_strings(strings, nstrings);");
-        _indent--;
-        Line("}");
-        Line("#endif");
-        Line();
+        lines.Add("};");
+        return string.Join("\n", lines);
     }
 
     private TypeTableInfo FieldInfo(TypeTableBuilder b, CType t)
@@ -8668,7 +8653,7 @@ public sealed class TypedValue
 
 // ---- Intrinsics ----
 
-// Result of CEmitter.EnumTable: the C names of the descriptor (TcsEnum) and of the array of names
+// Result of CEmitter.EnumTable: the C expressions for the descriptor (TcsEnum *) and for the array of names
 public sealed class EnumTableInfo
 {
     public string Descriptor;

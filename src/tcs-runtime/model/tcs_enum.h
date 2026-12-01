@@ -8,8 +8,8 @@
 #include <stdint.h>
 
 /* tcs2c embeds this file into the generated C and makes it static with
- * TCS_ENUM_STATIC */
-#ifdef TCS_ENUM_STATIC
+ * TCS_MODEL_STATIC (one switch for runtime/model) */
+#ifdef TCS_MODEL_STATIC
 #define TCS_ENUM_API static
 #else
 #define TCS_ENUM_API
