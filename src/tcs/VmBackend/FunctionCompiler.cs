@@ -3662,7 +3662,7 @@ public sealed class FunctionCompiler
         }
         if (name == "String.FormatFloat") return new LibCall("string.formatfloat", P4Lists.Types2(F, S), P4Lists.Types1(S));
         if (name == "String.FormatInt") return new LibCall("string.formatint", P4Lists.Types2(I, S), P4Lists.Types1(S));
-        if (name == "String.FormatEnum") return new LibCall("string.formatenum", P4Lists.Types2(I, S), P4Lists.Types1(S));
+        if (name == "String.FormatEnum") return new LibCall("string.formatenum", P4Lists.Types3(I, I, I), P4Lists.Types1(S));
         if (name == "String.Trim") return new LibCall("string.trim", P4Lists.Types1(S), P4Lists.Types1(S));
         if (name == "String.ToUpper") return new LibCall("string.toupper", P4Lists.Types1(S), P4Lists.Types1(S));
         if (name == "String.ToLower") return new LibCall("string.tolower", P4Lists.Types1(S), P4Lists.Types1(S));
@@ -3690,7 +3690,7 @@ public sealed class FunctionCompiler
         if (name == "String.JoinEnum" && n >= 3)
         {
             var el = LibPlanArg(c, 1);
-            if (el.Tag == VT.List) return new LibCall("string.joinenum", P4Lists.Types3(S, el, S), P4Lists.Types1(S));
+            if (el.Tag == VT.List) return new LibCall("string.joinenum", P4Lists.Types3(S, el, I), P4Lists.Types1(S));
         }
         if (name == "__tcs_fparse") return new LibCall("float.parse", P4Lists.Types1(S), P4Lists.Types1(F));
         if (name == "__tcs_iparse") return new LibCall("int.parse", P4Lists.Types1(S), P4Lists.Types1(I));
@@ -3809,6 +3809,15 @@ public sealed class FunctionCompiler
     private Val? Library(IlCall c, Val? dest)
     {
         var lname = LibName(c.Callee);
+        // The runtime takes the enum type as its index in the type table and the format as a number (il-spec §13)
+        if (lname == "String.FormatEnum" && c.Args.Count == 3 && IsStringLit(c.Args[1]) && IsStringLit(c.Args[2]))
+        {
+            var format = ((IlLit)c.Args[2]).S;
+            var withType = P4Lists.ReplaceArg(c.Args, 1, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[1]).S)));
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Origin);
+        }
+        if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Origin);
         if (lname == "String.FormatFloat" || lname == "String.FormatInt" || lname == "String.FormatEnum")
         {
             var fnt = TypeOf(c.Args[0]);
@@ -4116,6 +4125,8 @@ public sealed class FunctionCompiler
         var result = new Val(plan.Rets[0], P4Lists.Range(rb, retTypes.Count));
         return dest == null ? result : Store2(dest, result);
     }
+
+    private static bool IsStringLit(IlExpr e) => e is IlLit && ((IlLit)e).Kind == IlLitKind.String;
 
     /// <summary>Passes a value to IL under a temporary name (rebuilds the IL expression and emits it through the same path).</summary>
     private Val Scoped(Val v, System.Func<IlExpr, Val?> body)

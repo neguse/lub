@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "tcs_enum.h"
+
 /* tcs2c embeds runtime/model into the generated C and makes it static with
  * TCS_MODEL_STATIC */
 #ifdef TCS_MODEL_STATIC
@@ -36,6 +38,7 @@ enum {
   TCS_T_IFACE = 8,
   TCS_T_OBJECT = 9,
   TCS_T_BOX = 10,
+  TCS_T_ENUM = 11, /* flags are TCS_ENUM_* */
 };
 
 /* flags */
@@ -102,6 +105,9 @@ typedef struct TcsType {
   uint16_t *ifaces;
   uint16_t nitable;
   TcsItable *itable;
+  /* enum: the members (tcs_enum.h) and their names in the same order */
+  TcsEnum members;
+  const char **member_names;
 } TcsType;
 
 /* Read position. bad means reading too far or a malformed shape */

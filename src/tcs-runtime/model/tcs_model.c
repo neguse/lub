@@ -130,6 +130,30 @@ TCS_MODEL_API const char *tcs_model_read(TcsReader *r,
     case TCS_T_BOX:
       t->elem_kind = tcs_rd_u8(r);
       break;
+    case TCS_T_ENUM: {
+      uint32_t count = tcs_rd_u32(r);
+      if (!tcs_rd_count_ok(r, count, 8))
+        return "truncated type table";
+      int32_t *values = (int32_t *)calloc(count ? count : 1, sizeof(int32_t));
+      t->members.values = values;
+      t->members.count = count;
+      t->members.flags = t->flags;
+      t->members.slots =
+          (uint32_t *)calloc(TCS_ENUM_SLOTS(count), sizeof(uint32_t));
+      t->member_names =
+          (const char **)calloc(count ? count : 1, sizeof(const char *));
+      if (!values || !t->members.slots || !t->member_names)
+        return "out of memory";
+      for (uint32_t k = 0; k < count; k++) {
+        uint32_t mname = tcs_rd_u32(r);
+        t->member_names[k] = mname < nstrings ? strings[mname] : "?";
+        values[k] = (int32_t)tcs_rd_u32(r);
+        /* tcs_enum_names relies on the order */
+        if (k > 0 && (uint32_t)values[k] < (uint32_t)values[k - 1])
+          return "enum members are not in value order";
+      }
+      break;
+    }
     case TCS_T_STRING:
     case TCS_T_IFACE:
     case TCS_T_OBJECT:
@@ -281,6 +305,9 @@ TCS_MODEL_API void tcs_model_free(TcsType *ts, uint32_t n) {
     free(ts[i].rets);
     free(ts[i].ifaces);
     free(ts[i].itable);
+    free((void *)ts[i].members.values);
+    free(ts[i].members.slots);
+    free((void *)ts[i].member_names);
   }
   free(ts);
 }

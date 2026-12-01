@@ -557,6 +557,7 @@ static void swap_module(TvmVm *a, TvmVm *b) {
   SWAP(uint32_t, ntypes);
   SWAP(TvmType *, types);
   SWAP(uint32_t *, type_ids);
+  SWAP(uint32_t *, enum_names);
   SWAP(TvmIfaceCheck *, iface_checks);
   SWAP(uint16_t, string_type);
   SWAP(uint32_t, nstatics);

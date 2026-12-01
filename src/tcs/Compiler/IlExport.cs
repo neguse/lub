@@ -85,6 +85,36 @@ public sealed class ExEnum
     public List<string> MemberNames = new List<string>();
     public List<int> MemberValues = new List<int>();
     public string? DisplayName;
+    // What Enum.ToString needs: [Flags], a uint underlying type, and the C# member names and values in the order of .NET's EnumInfo
+    // (ascending unsigned value; EnumSort). The backends put these in the type descriptor table (docs/tcs/object-model.md §4.2)
+    public bool IsFlags;
+    public bool IsUnsigned;
+    public List<string> SortedNames = new List<string>();
+    public List<int> SortedValues = new List<int>();
+
+    /// <summary>Fills the Enum.ToString part from the declaration.</summary>
+    public void DescribeNames(TypeDeclSym d)
+    {
+        IsFlags = d.IsFlags;
+        var underlying = IlTypes.EnumUnderlying(d.SelfType());
+        IsUnsigned = underlying != null && underlying.Kind == TypeKind.UInt;
+        var names = new List<string>();
+        var keys = new List<int>();
+        var order = new List<int>();
+        foreach (var m in d.Members)
+        {
+            if (m.Kind != SymKind.EnumMember) continue;
+            order.Add(names.Count);
+            names.Add(m.Name);
+            keys.Add(m.ConstVal != null ? m.ConstVal.I : 0);
+        }
+        EnumSort.SortByValue(keys, order);
+        for (int i = 0; i < order.Count; i++)
+        {
+            SortedNames.Add(names[order[i]]);
+            SortedValues.Add(keys[i]);
+        }
+    }
 }
 
 public sealed class ExForeignParameter
@@ -224,6 +254,7 @@ public sealed class IlExporter
                     info.MemberNames.Add(m.Name);
                     info.MemberValues.Add(m.ConstVal != null ? m.ConstVal.I : 0);
                 }
+                info.DescribeNames(t);
                 result.Enums.Add(info.Name);
                 result.EnumTypes.Add(info);
             }
@@ -508,6 +539,7 @@ public sealed class IlExporter
                 info.MemberNames.Add(HostNames.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }
+            info.DescribeNames(d);
             int at;
             if (_enumKeys.TryGetValue(display, out at)) enums[at] = info;
             else

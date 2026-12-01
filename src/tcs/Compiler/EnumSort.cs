@@ -12,6 +12,18 @@ public static class EnumSort
         if (n > 1) IntroSort(keys, values, 0, n, 2 * (Log2(n) + 1));
     }
 
+    /// <summary>Puts keys (enum values) and items in the order of .NET's EnumInfo: as declared when the values already ascend, sorted with Array.Sort(keys, items) otherwise
+    /// (16 or fewer keep the order of equal values, more than that do not).</summary>
+    public static void SortByValue(List<int> keys, List<int> items)
+    {
+        bool sorted = true;
+        for (int i = 0; i + 1 < keys.Count; i++)
+        {
+            if (UnsignedLess(keys[i + 1], keys[i])) sorted = false;
+        }
+        if (!sorted) IntrospectiveSort(keys, items);
+    }
+
     private static int Log2(int v)
     {
         int r = 0;

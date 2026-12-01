@@ -336,67 +336,48 @@ static TcsString *tcs_enum_number(int32_t value, bool is_unsigned) {
   return tcs_string_new((const unsigned char *)buffer, (size_t)written);
 }
 
-/* Enum stringification (Enum.ToString). names / values are in the same order as
-   .NET (Flags: all members in unsigned ascending value order; otherwise one per
-   value). For Flags, the contained bits are taken from the highest member down,
-   and the names are joined in ascending order with ", " (each member taken
-   clears at least 1 bit, so at most 32). A value that neither form can
-   represent is shown as a number (unsigned when is_unsigned) */
-static TcsString *tcs_enum_format(int32_t value, TcsString *const *names,
-                                  const int32_t *values, int32_t count,
-                                  bool flags, bool is_unsigned) {
-  int32_t found[32];
-  int32_t found_count = 0;
-  uint32_t rest = (uint32_t)value;
+/* Enum stringification (Enum.ToString). tcs_enum_names (runtime/model) picks
+   the members; names are their strings in the same order. A value no name can
+   express is a number */
+static TcsString *tcs_enum_format(int32_t value, TcsEnum *e,
+                                  TcsString *const *names, bool combine) {
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t count = tcs_enum_names(e, value, combine, found);
   size_t total = 0;
   size_t at = 0;
-  int32_t i;
+  uint32_t i;
   TcsString *result;
-  if (!flags) {
-    for (i = 0; i < count; i++)
-      if (values[i] == value)
-        return names[i];
-    return tcs_enum_number(value, is_unsigned);
+  if (count == 0)
+    return tcs_enum_number(value, (e->flags & TCS_ENUM_UNSIGNED) != 0);
+  if (count == 1)
+    return names[found[0]];
+  for (i = 0; i < count; i++) {
+    total = tcs_string_length_add(total, names[found[i]]->length);
+    if (i > 0)
+      total = tcs_string_length_add(total, 2);
   }
-  if (value == 0)
-    return count > 0 && values[0] == 0 ? names[0] : tcs_string_i32(0);
-  for (i = count - 1; i >= 0 && rest != 0; i--) {
-    uint32_t cur = (uint32_t)values[i];
-    if (cur != 0 && (rest & cur) == cur) {
-      rest &= ~cur;
-      found[found_count++] = i;
-      total = tcs_string_length_add(total, names[i]->length);
-      if (found_count > 1)
-        total = tcs_string_length_add(total, 2);
-    }
-  }
-  if (rest != 0)
-    return tcs_enum_number(value, is_unsigned);
   result = tcs_string_new(NULL, total);
-  for (i = found_count - 1; i >= 0; i--) {
+  for (i = 0; i < count; i++) {
     TcsString *name = names[found[i]];
-    memcpy(result->data + at, name->data, name->length);
-    at += name->length;
     if (i > 0) {
       memcpy(result->data + at, ", ", 2);
       at += 2;
     }
+    memcpy(result->data + at, name->data, name->length);
+    at += name->length;
   }
   return result;
 }
 
 /* Join of enum elements (tcs_enum_format per element) */
 static TcsString *tcs_string_join_enum(TcsString *sep, const int32_t *data,
-                                       size_t count, TcsString *const *names,
-                                       const int32_t *values,
-                                       int32_t names_count, bool flags,
-                                       bool is_unsigned) {
+                                       size_t count, TcsEnum *e,
+                                       TcsString *const *names) {
   TcsString **items = tcs_string_join_buffer(count);
   TcsString *result;
   size_t i;
   for (i = 0; i < count; i++)
-    items[i] = tcs_enum_format(data[i], names, values, names_count, flags,
-                               is_unsigned);
+    items[i] = tcs_enum_format(data[i], e, names, false);
   result = tcs_string_join_items(sep, items, count);
   free(items);
   return result;

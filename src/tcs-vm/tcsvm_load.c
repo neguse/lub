@@ -55,6 +55,45 @@ TvmVm *tvm_new(const TvmConfig *config) {
   return vm;
 }
 
+/* The member names of the enum types become string constants after the
+ * module's literals, so Enum.ToString returns them without allocating and
+ * reload keeps them alive like any literal */
+static bool enum_name_consts(TvmVm *vm) {
+  size_t total = vm->nconsts;
+  for (uint32_t i = 0; i < vm->ntypes; i++)
+    if (vm->types[i].tkind == TVM_T_ENUM)
+      total += vm->types[i].members.count;
+  if (total == vm->nconsts)
+    return true;
+  if (total > 0xFFFFFFFFu)
+    return false;
+  TvmString **consts =
+      (TvmString **)realloc(vm->consts, total * sizeof(TvmString *));
+  if (!consts)
+    return false;
+  vm->consts = consts;
+  for (size_t i = vm->nconsts; i < total; i++)
+    consts[i] = NULL;
+  uint32_t at = vm->nconsts;
+  vm->nconsts = (uint32_t)total;
+  for (uint32_t i = 0; i < vm->ntypes; i++) {
+    const TvmType *t = &vm->types[i];
+    if (t->tkind != TVM_T_ENUM)
+      continue;
+    vm->enum_names[i] = at;
+    for (uint32_t k = 0; k < t->members.count; k++) {
+      size_t len = strlen(t->member_names[k]);
+      TvmString *s = (TvmString *)tvm_alloc_fixed(sizeof(TvmString) + len + 1);
+      if (!s)
+        return false;
+      s->len = (int32_t)len;
+      memcpy(STR_DATA(s), t->member_names[k], len);
+      consts[at++] = s;
+    }
+  }
+  return true;
+}
+
 void tvm_free(TvmVm *vm) {
   if (!vm)
     return;
@@ -95,6 +134,7 @@ void tvm_free(TvmVm *vm) {
     free(vm->host_types[i].name);
   free(vm->host_types);
   free(vm->type_ids);
+  free(vm->enum_names);
   free(vm->iface_checks);
   while (vm->snapshots)
     tvm_snapshot_free(vm, vm->snapshots);
@@ -217,14 +257,20 @@ static bool parse(TvmVm *vm, Reader *r) {
       vm->string_type = (uint16_t)i;
   vm->type_ids =
       (uint32_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t));
+  vm->enum_names =
+      (uint32_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t));
   vm->iface_checks = (TvmIfaceCheck *)calloc(vm->ntypes ? vm->ntypes : 1,
                                              sizeof(TvmIfaceCheck));
-  if (!vm->type_ids || !vm->iface_checks) {
+  if (!vm->type_ids || !vm->enum_names || !vm->iface_checks) {
     tvm_set_error(vm, "out of memory");
     return false;
   }
   if (!tvm_bind_host_types(vm))
     return false;
+  if (!enum_name_consts(vm)) {
+    tvm_set_error(vm, "out of memory");
+    return false;
+  }
 
   n = rd_u32(r);
   if (!count_ok(r, n, 6))

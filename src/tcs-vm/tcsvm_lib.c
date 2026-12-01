@@ -123,101 +123,63 @@ static TvmStatus fmt_s(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
                     S(a[0]) ? S(a[0]) : &empty);
 }
 
-/* Reads one member `name:value` of spec ([from, to)). 0 when there is no `:`
+/* Enum to string (String.FormatEnum in il-spec §13). type is the type table
+   index of the enum. tcs_enum_names (runtime/model) picks the members, and
+   their names are string constants (enum_names in tcsvm_load.c), so a single
+   name is returned without allocating. A value no name can express is a number
  */
-static int enum_member(const char *from, const char *to, const char **name,
-                       size_t *len, int32_t *value) {
-  const char *colon = memchr(from, ':', (size_t)(to - from));
-  if (!colon)
-    return 0;
-  char num[16] = {0};
-  size_t nl = (size_t)(to - colon - 1) < 15 ? (size_t)(to - colon - 1) : 15;
-  memcpy(num, colon + 1, nl);
-  *name = from;
-  *len = (size_t)(colon - from);
-  *value = (int32_t)strtoll(num, NULL, 10);
-  return 1;
+enum { ENUM_FORMAT_G = 0, ENUM_FORMAT_F = 1, ENUM_FORMAT_D = 2 };
+
+static TvmStatus enum_to_string(TvmVm *vm, int32_t v, int32_t type,
+                                int32_t format, TvmString **out) {
+  if (type < 0 || (uint32_t)type >= vm->ntypes ||
+      vm->types[type].tkind != TVM_T_ENUM)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  TcsEnum *e = &vm->types[type].members;
+  TvmString **names = vm->consts + vm->enum_names[type];
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t n = format == ENUM_FORMAT_D
+                   ? 0
+                   : tcs_enum_names(e, v, format == ENUM_FORMAT_F, found);
+  if (n == 1) {
+    *out = names[found[0]];
+    return TVM_OK;
+  }
+  if (n == 0) {
+    char number[16];
+    int len = (e->flags & TCS_ENUM_UNSIGNED)
+                  ? snprintf(number, sizeof number, "%u", (unsigned)v)
+                  : snprintf(number, sizeof number, "%d", v);
+    *out = tvm_str_new(vm, number, (size_t)len);
+    return *out ? TVM_OK : oom(vm);
+  }
+  size_t total = 0;
+  for (uint32_t k = 0; k < n; k++)
+    total += (size_t)names[found[k]]->len + (k ? 2 : 0);
+  char *joined = (char *)malloc(total + 1);
+  if (!joined)
+    return oom(vm);
+  char *at = joined;
+  for (uint32_t k = 0; k < n; k++) {
+    const TvmString *name = names[found[k]];
+    if (k) {
+      memcpy(at, ", ", 2);
+      at += 2;
+    }
+    memcpy(at, STR_DATA(name), (size_t)name->len);
+    at += name->len;
+  }
+  *out = tvm_str_new(vm, joined, total);
+  free(joined);
+  return *out ? TVM_OK : oom(vm);
 }
 
-/* Enum to string (String.FormatEnum in il-spec §13). spec is a list of
-   `name:value` joined with `,`.
-   A leading `*` is Flags (sorted by value in unsigned ascending order), and a
-   following `+` is a uint enum (a value not in the table is written as
-   unsigned).
-   Members are read from spec one at a time (from the end for Flags), so the
-   number of members has no upper limit */
 static TvmStatus fmt_enum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmString *spec = S(a[1]);
-  int32_t v = a[0].i;
-  const char *begin = STR_DATA(spec), *end = begin + spec->len;
-  int flags = begin < end && *begin == '*';
-  if (flags)
-    begin++;
-  int is_unsigned = begin < end && *begin == '+';
-  if (is_unsigned)
-    begin++;
-  const char *name;
-  size_t len;
-  int32_t value;
-  if (!flags || v == 0) {
-    /* 0 of Flags is a name only when the first member is 0 */
-    for (const char *p = begin; p < end;) {
-      const char *comma = memchr(p, ',', (size_t)(end - p));
-      if (!comma)
-        comma = end;
-      if (enum_member(p, comma, &name, &len, &value) && value == v)
-        return ret_str(vm, r, name, len);
-      if (flags)
-        break;
-      p = comma < end ? comma + 1 : end;
-    }
-  } else {
-    /* Takes the contained bits from the highest member down (each member taken
-       clears at least 1 bit, so at most 32) */
-    const char *found[32];
-    size_t lens[32];
-    int nf = 0;
-    uint32_t rest = (uint32_t)v;
-    for (const char *q = end; q > begin && rest != 0;) {
-      const char *p = q;
-      while (p > begin && p[-1] != ',')
-        p--;
-      if (enum_member(p, q, &name, &len, &value)) {
-        uint32_t cur = (uint32_t)value;
-        if (cur != 0 && (rest & cur) == cur) {
-          rest &= ~cur;
-          found[nf] = name;
-          lens[nf] = len;
-          nf++;
-        }
-      }
-      q = p > begin ? p - 1 : begin;
-    }
-    if (rest == 0) {
-      size_t total = 0;
-      for (int k = 0; k < nf; k++)
-        total += lens[k] + (k ? 2 : 0);
-      char *out = (char *)malloc(total + 1);
-      if (!out)
-        return oom(vm);
-      size_t at = 0;
-      for (int k = nf - 1; k >= 0; k--) {
-        memcpy(out + at, found[k], lens[k]);
-        at += lens[k];
-        if (k) {
-          memcpy(out + at, ", ", 2);
-          at += 2;
-        }
-      }
-      TvmStatus st = ret_str(vm, r, out, at);
-      free(out);
-      return st;
-    }
-  }
-  char numbuf[16];
-  int nn = is_unsigned ? snprintf(numbuf, sizeof numbuf, "%u", (unsigned)v)
-                       : snprintf(numbuf, sizeof numbuf, "%d", v);
-  return ret_str(vm, r, numbuf, (size_t)nn);
+  TvmString *s = NULL;
+  TvmStatus st = enum_to_string(vm, a[0].i, a[1].i, a[2].i, &s);
+  if (st == TVM_OK)
+    r[0].p = s;
+  return st;
 }
 
 /* ---- string ---- */
@@ -1113,13 +1075,11 @@ static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   vm->pins[vm->npins++] = (void **)&acc;
   TvmStatus st = TVM_OK;
   for (int32_t i = 0; i < l->count && st == TVM_OK; i++) {
-    TvmSlot args[2], ret[1];
-    args[0].i = ((const int32_t *)l->data)[i];
-    args[1] = a[2];
-    st = fmt_enum(vm, args, ret);
+    TvmString *name = NULL;
+    st = enum_to_string(vm, ((const int32_t *)l->data)[i], a[2].i,
+                        ENUM_FORMAT_G, &name);
     if (st != TVM_OK)
       break;
-    TvmString *name = (TvmString *)ret[0].p;
     if (i && sep && sep->len) {
       vm->pins[vm->npins++] = (void **)&name;
       TvmString *t = tvm_str_concat(vm, acc, sep);
@@ -1287,7 +1247,7 @@ static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 const TvmIntrinsic tvm_intrinsics[] = {
     {"string.formatfloat", "fs", "s", fmt_float},
     {"string.formatint", "is", "s", fmt_int},
-    {"string.formatenum", "is", "s", fmt_enum},
+    {"string.formatenum", "iii", "s", fmt_enum},
     {"fmt.i", "is", "s", fmt_i},
     {"fmt.f", "fs", "s", fmt_f},
     {"fmt.s", "ss", "s", fmt_s},
@@ -1363,7 +1323,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"char.iswhitespace", "i", "b", ch_white},
     {"char.toupper", "i", "i", ch_toupper},
     {"char.tolower", "i", "i", ch_tolower},
-    {"string.joinenum", "sLs", "s", str_joinenum},
+    {"string.joinenum", "sLi", "s", str_joinenum},
     {"random.seed", "oi", "", random_seed},
     {"random.autoseed", "o", "", random_autoseed},
     {"random.next", "oii", "i", random_next},

@@ -242,9 +242,11 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   float の値は 10 進の正確な値に最も近い f32（ちょうど中間は仮数が偶数の方、範囲を超えれば ±∞）。
   runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が読む。
   Parse は読めない文字列と int の範囲を超える値で fault する（.NET は FormatException / OverflowException）
-- enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, spec])`。spec は string literal で、`名前:値` を `,` で並べる。`[Flags]` (と書式 "F") は先頭に `*` を付けて全 member を .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、それ以外は値ごとに .NET が選ぶ名前を 1 つ持つ。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)。`T?` の値なしは空文字列
-  uint の enum の spec は名前の表の前 (`*` があればその後) に `+` を置き、表の名前で表せない値を符号なしの 10 進で書く (それ以外の enum は符号付き)。
-  書式 D は名前の表の無い spec (`""`、uint の enum は `"+"`) の `String.FormatEnum` で、値を数で書く
+- enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, type, format])`。type は enum の型の名前の string literal で、member は module の enum の metadata (`ExEnum`) にある。format は string literal の `"G"` / `"F"` / `"D"`。`T?` の値なしは空文字列
+  `G` は値を持つ member の名前、`[Flags]` の enum は名前を `", "` でつないだ組み合わせ。`F` は `[Flags]` でない enum も組み合わせで書く。`D` は値を数で書く。名前で表せない値も数で書き、uint の enum は符号なしの 10 進、それ以外は符号付き。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)
+  同じ値の member からどの名前を選ぶかは .NET と同じ。member は .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、`[Flags]` でない enum は member が 32 個以下ならその並びで最初のもの、それより多ければ二分探索が当たるもの。組み合わせは並びの後ろから含まれる bit を取る
+  値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は起動のときに作る string、tcs VM は string の定数)
+  `String.JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。

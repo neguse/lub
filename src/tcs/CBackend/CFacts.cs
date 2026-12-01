@@ -405,6 +405,13 @@ public sealed class ContractFacts
 
     public bool IsEnum(string name) => _enums.ContainsKey(name);
 
+    /// <summary>The enum metadata for a name String.FormatEnum gives (the name of its entry). null if there is none.</summary>
+    public ExEnum? EnumInfo(string name)
+    {
+        ExEnum? info;
+        return _enums.TryGetValue(name, out info) ? info : null;
+    }
+
     public bool TryEnumConstant(string enumName, string member, out int value)
     {
         value = 0;
