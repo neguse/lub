@@ -243,143 +243,145 @@ static size_t tcs_string_length_add(size_t total, size_t length) {
   return total + length;
 }
 
-static TcsString *tcs_string_join_items(TcsString *sep, TcsString **items,
-                                        size_t count) {
-  size_t total = 0;
-  size_t i;
-  size_t at = 0;
-  /* A null separator and null elements are empty strings (same as .NET) */
-  size_t sep_length = sep != NULL ? sep->length : 0;
+/* ---- string.Join ---- */
+/* The joining is tcs_join_* (runtime/fmt); text gives the text of an element
+ */
+static TcsString *tcs_string_join_text(const char *sep, size_t sep_length,
+                                       size_t count, TcsJoinText text,
+                                       void *ctx) {
+  size_t total;
   TcsString *result;
-  for (i = 0; i < count; i++) {
-    if (items[i] != NULL)
-      total = tcs_string_length_add(total, items[i]->length);
-    if (i > 0)
-      total = tcs_string_length_add(total, sep_length);
-  }
+  if (!tcs_join_length(sep_length, count, text, ctx, &total))
+    tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
   result = tcs_string_new(NULL, total);
-  for (i = 0; i < count; i++) {
-    if (i > 0 && sep_length != 0) {
-      memcpy(result->data + at, sep->data, sep_length);
-      at += sep_length;
-    }
-    if (items[i] == NULL)
-      continue;
-    memcpy(result->data + at, items[i]->data, items[i]->length);
-    at += items[i]->length;
-  }
+  tcs_join_write(sep, sep_length, count, text, ctx, (char *)result->data);
   return result;
 }
 
-static TcsString *tcs_string_join_list(TcsString *sep, TcsList *list) {
-  tcs_nonnull(list);
-  return tcs_string_join_items(sep, (TcsString **)list->data, list->length);
+/* A null separator is an empty string (same as .NET) */
+static TcsString *tcs_string_join(TcsString *sep, size_t count,
+                                  TcsJoinText text, void *ctx) {
+  return tcs_string_join_text(sep != NULL ? (const char *)sep->data : NULL,
+                              sep != NULL ? sep->length : 0, count, text, ctx);
 }
 
-static TcsString *tcs_string_join_array(TcsString *sep, TcsArray *array) {
-  tcs_nonnull(array);
-  return tcs_string_join_items(sep, (TcsString **)array->data, array->length);
+/* Element of an array of strings. A null element is an empty string */
+static size_t tcs_join_string_text(void *ctx, size_t index, char *scratch,
+                                   const char **text) {
+  TcsString *s = ((TcsString **)ctx)[index];
+  (void)scratch;
+  *text = s != NULL ? (const char *)s->data : NULL;
+  return s != NULL ? s->length : 0;
 }
 
-/* Lay out the stringified elements outside the GC */
-static TcsString **tcs_string_join_buffer(size_t count) {
-  TcsString **items;
-  if (count > SIZE_MAX / sizeof(*items))
-    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
-  items = malloc((count == 0 ? 1 : count) * sizeof(*items));
-  if (items == NULL)
-    tcs_fault(TCS_FAULT_ALLOCATION);
-  return items;
+static TcsString *tcs_string_join_strings(TcsString *sep, TcsString **items,
+                                          size_t count) {
+  return tcs_string_join(sep, count, tcs_join_string_text, items);
 }
 
-/* string.Join of value-type elements: stringify the elements as in
- * concatenation, then join them */
-enum { TCS_JOIN_I32, TCS_JOIN_F32, TCS_JOIN_BOOL };
-
+/* Elements that are values of one kind (TCS_VALUE_*), stringified as in
+ * concatenation */
 static TcsString *tcs_string_join_values(TcsString *sep, const void *data,
                                          size_t count, int kind) {
-  TcsString **items = tcs_string_join_buffer(count);
-  TcsString *result;
-  size_t i;
-  for (i = 0; i < count; i++)
-    items[i] = kind == TCS_JOIN_I32 ? tcs_string_i32(((const int32_t *)data)[i])
-               : kind == TCS_JOIN_F32
-                   ? tcs_string_f32(((const float *)data)[i])
-                   : tcs_string_bool(((const bool *)data)[i]);
-  result = tcs_string_join_items(sep, items, count);
-  free(items);
-  return result;
-}
-
-static TcsString *tcs_string_join_list_values(TcsString *sep, TcsList *list,
-                                              int kind) {
-  tcs_nonnull(list);
-  return tcs_string_join_values(sep, list->data, list->length, kind);
-}
-
-static TcsString *tcs_string_join_array_values(TcsString *sep, TcsArray *array,
-                                               int kind) {
-  tcs_nonnull(array);
-  return tcs_string_join_values(sep, array->data, array->length, kind);
+  TcsJoinValues values = {kind, data};
+  return tcs_string_join(sep, count, tcs_join_value_text, &values);
 }
 
 /* The number for an enum value that no name can represent. A uint enum is
    written as unsigned */
+static size_t tcs_enum_number_text(int32_t value, const TcsEnum *e,
+                                   char out[TCS_FORMAT_I32_MAX]) {
+  return (e->flags & TCS_ENUM_UNSIGNED) != 0
+             ? tcs_format_u32((uint32_t)value, out)
+             : tcs_format_i32(value, out);
+}
+
 static TcsString *tcs_enum_number(int32_t value, bool is_unsigned) {
-  char buffer[16];
-  int written;
-  if (!is_unsigned)
-    return tcs_string_i32(value);
-  written = snprintf(buffer, sizeof(buffer), "%" PRIu32, (uint32_t)value);
-  if (written < 0 || (size_t)written >= sizeof(buffer))
-    tcs_fault(TCS_FAULT_INTEGER_FORMAT);
-  return tcs_string_new((const unsigned char *)buffer, (size_t)written);
+  TcsEnum e = {NULL, 0, is_unsigned ? TCS_ENUM_UNSIGNED : 0, NULL, false};
+  char buffer[TCS_FORMAT_I32_MAX];
+  size_t length = tcs_enum_number_text(value, &e, buffer);
+  return tcs_string_new((const unsigned char *)buffer, length);
+}
+
+/* The members of a combination (tcs_enum_names gave more than one) */
+typedef struct TcsEnumCombination {
+  TcsString *const *names;
+  const uint32_t *found;
+} TcsEnumCombination;
+
+static size_t tcs_enum_combination_text(void *ctx, size_t index, char *scratch,
+                                        const char **text) {
+  const TcsEnumCombination *c = ctx;
+  TcsString *name = c->names[c->found[index]];
+  (void)scratch;
+  *text = (const char *)name->data;
+  return name->length;
 }
 
 /* Enum stringification (Enum.ToString). tcs_enum_names (runtime/model) picks
-   the members; names are their strings in the same order. A value no name can
-   express is a number */
+   the members; names are their strings in the same order. One name is returned
+   as it is, a combination is the names joined with ", ", and a value no name
+   can express is a number */
 static TcsString *tcs_enum_format(int32_t value, TcsEnum *e,
                                   TcsString *const *names, bool combine) {
   uint32_t found[TCS_ENUM_MAX_NAMES];
   uint32_t count = tcs_enum_names(e, value, combine, found);
-  size_t total = 0;
-  size_t at = 0;
-  uint32_t i;
-  TcsString *result;
+  TcsEnumCombination combination = {names, found};
   if (count == 0)
     return tcs_enum_number(value, (e->flags & TCS_ENUM_UNSIGNED) != 0);
   if (count == 1)
     return names[found[0]];
-  for (i = 0; i < count; i++) {
-    total = tcs_string_length_add(total, names[found[i]]->length);
-    if (i > 0)
-      total = tcs_string_length_add(total, 2);
-  }
-  result = tcs_string_new(NULL, total);
-  for (i = 0; i < count; i++) {
-    TcsString *name = names[found[i]];
-    if (i > 0) {
-      memcpy(result->data + at, ", ", 2);
-      at += 2;
-    }
-    memcpy(result->data + at, name->data, name->length);
-    at += name->length;
-  }
-  return result;
+  return tcs_string_join_text(", ", 2, count, tcs_enum_combination_text,
+                              &combination);
 }
 
-/* Join of enum elements (tcs_enum_format per element) */
+/* Elements that are values of an enum. The text of a combination does not fit
+   the scratch of the join, so it is written to spelled, which holds every name
+   of the enum joined */
+typedef struct TcsJoinEnum {
+  const int32_t *data;
+  TcsEnum *e;
+  TcsString *const *names;
+  char *spelled;
+} TcsJoinEnum;
+
+static size_t tcs_join_enum_text(void *ctx, size_t index, char *scratch,
+                                 const char **text) {
+  const TcsJoinEnum *j = ctx;
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t count = tcs_enum_names(j->e, j->data[index], false, found);
+  TcsEnumCombination combination = {j->names, found};
+  if (count == 0) {
+    *text = scratch;
+    return tcs_enum_number_text(j->data[index], j->e, scratch);
+  }
+  if (count == 1)
+    return tcs_enum_combination_text(&combination, 0, scratch, text);
+  {
+    size_t length = 0;
+    tcs_join_length(2, count, tcs_enum_combination_text, &combination, &length);
+    tcs_join_write(", ", 2, count, tcs_enum_combination_text, &combination,
+                   j->spelled);
+    *text = j->spelled;
+    return length;
+  }
+}
+
 static TcsString *tcs_string_join_enum(TcsString *sep, const int32_t *data,
                                        size_t count, TcsEnum *e,
                                        TcsString *const *names) {
-  TcsString **items = tcs_string_join_buffer(count);
+  TcsJoinEnum join = {data, e, names, NULL};
   TcsString *result;
-  size_t i;
-  for (i = 0; i < count; i++)
-    items[i] = tcs_enum_format(data[i], e, names, false);
-  result = tcs_string_join_items(sep, items, count);
-  free(items);
+  size_t room = 1;
+  uint32_t i;
+  for (i = 0; i < e->count; i++)
+    room =
+        tcs_string_length_add(room, tcs_string_length_add(names[i]->length, 2));
+  join.spelled = malloc(room);
+  if (join.spelled == NULL)
+    tcs_fault(TCS_FAULT_ALLOCATION);
+  result = tcs_string_join(sep, count, tcs_join_enum_text, &join);
+  free(join.spelled);
   return result;
 }
 

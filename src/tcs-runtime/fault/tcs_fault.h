@@ -54,7 +54,6 @@
   /* Strings, parsing and formatting */                                        \
   X(NUMBER_FORMAT, "number-format",                                            \
     "input string was not in a correct format")                                \
-  X(INTEGER_FORMAT, "integer-format", "integer could not be formatted")        \
   X(NUMBER_FORMAT_SPECIFIER, "number-format-specifier",                        \
     "unsupported number format")                                               \
   X(TO_STRING, "to-string", "ToString of this value is not supported")         \

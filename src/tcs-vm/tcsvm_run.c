@@ -974,9 +974,9 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(I2S) {
     SAFEPOINT();
-    char buf[16];
-    int n = snprintf(buf, sizeof buf, "%d", RB.i);
-    TvmString *s = tvm_str_new(vm, buf, (size_t)n);
+    char buf[TCS_FORMAT_I32_MAX];
+    size_t n = tcs_format_i32(RB.i, buf);
+    TvmString *s = tvm_str_new(vm, buf, n);
     if (!s)
       FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
@@ -994,17 +994,17 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(B2S) {
     SAFEPOINT();
-    TvmString *s =
-        RB.i ? tvm_str_new(vm, "True", 4) : tvm_str_new(vm, "False", 5);
+    char buf[TCS_FORMAT_BOOL_MAX];
+    size_t n = tcs_format_bool(RB.i, buf);
+    TvmString *s = tvm_str_new(vm, buf, n);
     if (!s)
       FAULT(TCS_FAULT_ALLOCATION);
     RA.p = s;
     NEXT;
   }
   CASE(PRINT_I32) {
-    char buf[16];
-    int n = snprintf(buf, sizeof buf, "%d", RA.i);
-    print_line(buf, (size_t)n);
+    char buf[TCS_FORMAT_I32_MAX];
+    print_line(buf, tcs_format_i32(RA.i, buf));
     NEXT;
   }
   CASE(PRINT_F32) {
@@ -1014,10 +1014,8 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(PRINT_B) {
-    if (RA.i)
-      print_line("True", 4);
-    else
-      print_line("False", 5);
+    char buf[TCS_FORMAT_BOOL_MAX];
+    print_line(buf, tcs_format_bool(RA.i, buf));
     NEXT;
   }
   CASE(PRINT_S) {

@@ -7,6 +7,8 @@ add_library(tcs-runtime STATIC ${TCS_RUNTIME_MATH}
   fmt/f2s.c
   fmt/printf.c
   fmt/parse.c
+  fmt/value.c
+  fmt/join.c
   utf8/tcs_utf8.c
   sort/tcs_sort.c
   model/tcs_enum.c

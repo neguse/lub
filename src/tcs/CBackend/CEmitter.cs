@@ -1044,7 +1044,7 @@ public sealed class CEmitter
 
     private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
     private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
-    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
+    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c value.c join.c");
     // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
@@ -1065,7 +1065,7 @@ public sealed class CEmitter
         var list = new List<string>();
         foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
         foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
-        foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
+        foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
@@ -4342,18 +4342,16 @@ public sealed class CEmitter
                     var values = TypeOf(args[1]);
                     if (args.Count == 2 && (values.Kind == CTypeKind.List || values.Kind == CTypeKind.Array))
                     {
-                        var join = values.Kind == CTypeKind.List ? "tcs_string_join_list" : "tcs_string_join_array";
                         var kind = JoinValueKind(values.Element!);
-                        if (kind != null)
-                        {
-                            var withKind = StringArgs(args, 1);
-                            withKind.Add(new TypedValue(values, RenderExpr(args[1])));
-                            withKind.Add(new TypedValue(CType.I32, kind));
-                            return RenderOrderedCall($"{join}_values", type, withKind);
-                        }
-                        var plain = StringArgs(args, 1);
-                        plain.Add(new TypedValue(values, RenderExpr(args[1])));
-                        return RenderOrderedCall(join, type, plain);
+                        var joinSep = Temp("sep");
+                        var joinSeq = Temp("join_values");
+                        var joinSepValue = RenderExpr(args[0]);
+                        var joinSeqValue = RenderExpr(args[1]);
+                        var joined = kind != null
+                            ? $"tcs_string_join_values({joinSep}, {joinSeq}->data, {joinSeq}->length, {kind})"
+                            : $"tcs_string_join_strings({joinSep}, (TcsString **){joinSeq}->data, {joinSeq}->length)";
+                        return $"({{ TcsString *{joinSep} = {joinSepValue}; " +
+                            $"{values.CName} {joinSeq} = ({values.CName})tcs_nonnull({joinSeqValue}); {joined}; }})";
                     }
                     var sep = Temp("sep");
                     var items = Temp("join_items");
@@ -4367,7 +4365,7 @@ public sealed class CEmitter
                         names.Add(temp);
                     }
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
-                    return $"({{ {string.Join("", sb)}tcs_string_join_items({sep}, {items}, {names.Count}); }})";
+                    return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
             default:
                 CFail.Report($"unsupported String member: {name}");
@@ -4375,14 +4373,14 @@ public sealed class CEmitter
         }
     }
 
-    // string.Join over value-type elements stringifies the elements the same way as concatenation (runtime TCS_JOIN_*)
+    // string.Join over value-type elements stringifies the elements the same way as concatenation (TCS_VALUE_* of runtime/fmt)
     private static string? JoinValueKind(CType element)
     {
         switch (element.Kind)
         {
-            case CTypeKind.I32: return "TCS_JOIN_I32";
-            case CTypeKind.F32: return "TCS_JOIN_F32";
-            case CTypeKind.Bool: return "TCS_JOIN_BOOL";
+            case CTypeKind.I32: return "TCS_VALUE_I32";
+            case CTypeKind.F32: return "TCS_VALUE_F32";
+            case CTypeKind.Bool: return "TCS_VALUE_BOOL";
         }
         return null;
     }

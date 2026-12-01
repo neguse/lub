@@ -301,11 +301,9 @@ static uint32_t tcs_f32_bits(float value) {
 }
 
 static TcsString *tcs_string_i32(int32_t value) {
-  char buffer[32];
-  int written = snprintf(buffer, sizeof(buffer), "%" PRId32, value);
-  if (written < 0 || (size_t)written >= sizeof(buffer))
-    tcs_fault(TCS_FAULT_INTEGER_FORMAT);
-  return tcs_string_new((const unsigned char *)buffer, (size_t)written);
+  char buffer[TCS_FORMAT_I32_MAX];
+  size_t length = tcs_format_i32(value, buffer);
+  return tcs_string_new((const unsigned char *)buffer, length);
 }
 
 static TcsString *tcs_string_f32(float value) {
@@ -351,9 +349,9 @@ static TcsString *tcs_string_i32_spec(int32_t value, char spec,
 }
 
 static TcsString *tcs_string_bool(bool value) {
-  static const unsigned char true_text[] = "True";
-  static const unsigned char false_text[] = "False";
-  return value ? tcs_string_new(true_text, 4) : tcs_string_new(false_text, 5);
+  char buffer[TCS_FORMAT_BOOL_MAX];
+  size_t length = tcs_format_bool(value, buffer);
+  return tcs_string_new((const unsigned char *)buffer, length);
 }
 
 static TcsString *tcs_string_tostring(TcsString *value) {
@@ -365,17 +363,24 @@ static TcsString *tcs_string_tostring(TcsString *value) {
 
 static void tcs_print_newline(void) { fputc('\n', stdout); }
 
-static void tcs_print_i32(int32_t value) { printf("%" PRId32 "\n", value); }
-
-static void tcs_print_f32(float value) {
-  char buffer[TCS_FORMAT_F32_MAX];
-  size_t length = tcs_format_f32(value, buffer);
+/* Console.WriteLine of a value: the text of concatenation and a newline */
+static void tcs_print_value(int kind, const void *value) {
+  char buffer[TCS_FORMAT_VALUE_MAX];
+  size_t length = tcs_format_value(kind, value, buffer);
   fwrite(buffer, 1, length, stdout);
   fputc('\n', stdout);
 }
 
+static void tcs_print_i32(int32_t value) {
+  tcs_print_value(TCS_VALUE_I32, &value);
+}
+
+static void tcs_print_f32(float value) {
+  tcs_print_value(TCS_VALUE_F32, &value);
+}
+
 static void tcs_print_bool(bool value) {
-  fputs(value ? "true\n" : "false\n", stdout);
+  tcs_print_value(TCS_VALUE_BOOL, &value);
 }
 
 static void tcs_print_string(TcsString *value) {
