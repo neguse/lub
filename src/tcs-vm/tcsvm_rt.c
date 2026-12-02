@@ -172,7 +172,8 @@ static int32_t probe(const TvmVm *vm, const TvmDict *d, TvmSlot key, uint32_t h,
    stay where they are, so the enumeration order does not change */
 static void dict_refresh(const TvmVm *vm, const TvmDict *dict) {
   TvmDict *d = (TvmDict *)dict;
-  if (TVM_TYPE(d)->key_kind != TVM_K_REF || key_is_string(vm, d))
+  if (vm->own_heap || TVM_TYPE(d)->key_kind != TVM_K_REF ||
+      key_is_string(vm, d))
     return;
   uint32_t now = vm->heap->epoch();
   if (d->epoch == now)

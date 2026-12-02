@@ -107,7 +107,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
  * container) a reference was written into (docs/tcs/object-model.md §10.2) */
 #define WB(owner)                                                              \
   do {                                                                         \
-    if (owner)                                                                 \
+    if (!vm->own_heap && (owner))                                              \
       vm->heap->barrier(owner);                                                \
   } while (0)
 #define SAFEPOINT()                                                            \
@@ -853,7 +853,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
                        : in->host(vm, &RA, &RB, in->user);
     if (st != TVM_OK)
       FAULT_NESTED();
-    if (!in->host) /* Runtime functions that modify a container
+    if (!vm->own_heap && !in->host) /* Runtime functions that modify a container
                                   (List / Dictionary / array arguments) */
       for (uint32_t k = 0; in->params[k]; k++)
         if (strchr("LDAr", in->params[k]))

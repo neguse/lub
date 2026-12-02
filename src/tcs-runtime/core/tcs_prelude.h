@@ -20,6 +20,11 @@ _Static_assert(FLT_RADIX == 2 && FLT_MANT_DIG == 24,
 #error "tcs2c strict mode requires FLT_EVAL_METHOD == 0"
 #endif
 /* The runtime prelude contains unused helpers */
+#if defined(_MSC_VER) && !defined(__clang__)
+/* The stddef.h of MSVC C (cl.exe, not clang-cl) does not have max_align_t. The
+ * tcs VM uses the same stand-in for its header (tcsvm_internal.h) */
+typedef double max_align_t;
+#endif
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic ignored "-Wunused-function"
 #define TCS_NOINLINE __attribute__((noinline))

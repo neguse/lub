@@ -91,7 +91,8 @@ void tvm_use_core_heap(TvmVm *vm);
 /* Called by the runtime/core GC: the VM roots and the reference locations in VM
  * objects */
 void tvm_heap_roots(TvmSlotFn fn);
-void tvm_heap_refs(void *payload, TvmSlotFn fn);
+void tvm_heap_refs(void *payload, void (*fn)(void *ctx, void **slot),
+                   void *ctx);
 /* A VM object is about to be freed */
 void tvm_heap_freed(void *payload);
 

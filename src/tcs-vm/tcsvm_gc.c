@@ -270,13 +270,19 @@ void tvm_heap_roots(TvmSlotFn fn) {
 }
 
 void tvm_heap_freed(void *payload) {
-  TvmVm *vm = owner_of(payload);
-  if (vm && (vm->npinned || vm->nids))
-    tvm_debug_forget(vm, payload);
+  /* Only a VM that keeps something by the address has anything to forget */
+  for (uint32_t i = 0; i < nheap_vms; i++)
+    if (heap_vms[i]->npinned || heap_vms[i]->nids) {
+      TvmVm *vm = owner_of(payload);
+      if (vm)
+        tvm_debug_forget(vm, payload);
+      return;
+    }
 }
 
 /* The runtime/core GC walks inside VM objects (kind FOREIGN) */
-void tvm_heap_refs(void *payload, TvmSlotFn fn) {
+void tvm_heap_refs(void *payload, void (*fn)(void *ctx, void **slot),
+                   void *ctx) {
   const TvmType *t = TVM_TYPE(payload);
   if (!t)
     return;
@@ -284,7 +290,7 @@ void tvm_heap_refs(void *payload, TvmSlotFn fn) {
   for (uint32_t i = 0; i < nheap_vms; i++) {
     TvmVm *vm = heap_vms[i];
     if (t >= vm->types && t < vm->types + vm->ntypes) {
-      tvm_object_refs(vm, payload, slot_fn, (void *)fn);
+      tvm_object_refs(vm, payload, fn, ctx);
       return;
     }
   }

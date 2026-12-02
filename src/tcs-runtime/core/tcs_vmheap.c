@@ -27,6 +27,11 @@ static void tcs_vmh_visit_value(void *value, const TcsLayout *layout,
     fn((void **)((unsigned char *)value + layout->offsets[i]));
 }
 
+static void tcs_vmh_visit_ref(void *ctx, void **slot) {
+  if (*slot)
+    ((TvmSlotFn)ctx)(slot);
+}
+
 static void tcs_vmh_visit_object(TcsGcHeader *hdr, TvmSlotFn fn) {
   void *payload = TCS_GC_PAYLOAD(hdr);
   size_t i;
@@ -63,7 +68,7 @@ static void tcs_vmh_visit_object(TcsGcHeader *hdr, TvmSlotFn fn) {
     break;
   }
   case TCS_KIND_FOREIGN:
-    tvm_heap_refs(payload, fn);
+    tvm_heap_refs(payload, tcs_vmh_visit_ref, (void *)fn);
     break;
   default:
     break;
