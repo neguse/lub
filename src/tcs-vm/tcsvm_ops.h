@@ -14,11 +14,12 @@
    number) */
 #define TVM_OPS(X)                                                             \
   X(NOP)                                                                       \
-  X(MOV)     /* a = b */                                                       \
-  X(LDK)     /* a = imm32 (i32 / f32 bits / bool) */                           \
-  X(LDNULL)  /* a = null */                                                    \
-  X(LDSTR)   /* a = constant string #imm */                                    \
-  X(ADD_I32) /* a = b + c (wrap) */                                            \
+  X(GC_COLLECT) /* GC.Collect(): collects here */                              \
+  X(MOV)        /* a = b */                                                    \
+  X(LDK)        /* a = imm32 (i32 / f32 bits / bool) */                        \
+  X(LDNULL)     /* a = null */                                                 \
+  X(LDSTR)      /* a = constant string #imm */                                 \
+  X(ADD_I32)    /* a = b + c (wrap) */                                         \
   X(SUB_I32)                                                                   \
   X(MUL_I32)                                                                   \
   X(DIV_I32) /* Toward 0. Division by 0 and INT_MIN / -1 fault */              \

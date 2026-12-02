@@ -255,6 +255,9 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
 - List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
+- `GC.Collect()` は `IlCall("__tcs_gc_collect", [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
+  書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にする)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。
+  C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct、foreach が回しているもの) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
 - `Dictionary.Add(key, value)` は `IlCall("Dict.Add", [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。

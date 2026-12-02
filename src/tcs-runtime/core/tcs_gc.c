@@ -106,6 +106,17 @@ typedef void (*TcsSlotFn)(void **slot);
 static void (*tcs_gc_foreign_refs)(void *payload, TcsSlotFn fn);
 static void (*tcs_gc_root_hook)(TcsSlotFn fn);
 
+/* GC.Collect() (il-spec §13): the locals of the function that calls it, as
+   roots for that one collection. value is the place of a local and layout
+   gives the references in it (a plain reference is tcs_layout_ptr). The
+   collection rewrites the ones it moves */
+typedef struct TcsGcLocal {
+  void *value;
+  const TcsLayout *layout;
+} TcsGcLocal;
+static const TcsGcLocal *tcs_gc_locals;
+static size_t tcs_gc_local_count;
+
 static void tcs_gc_mark_slot(void **slot) { tcs_gc_mark_ptr(*slot); }
 
 static void tcs_gc_mark_value(const void *value, const TcsLayout *layout) {
@@ -195,6 +206,8 @@ static void __attribute__((noinline)) tcs_gc_collect(void) {
     tcs_gc_root_hook(tcs_gc_mark_slot);
   for (i = 0; i < tcs_gc_hold_count; i++)
     tcs_gc_mark_ptr(*tcs_gc_holds[i]);
+  for (i = 0; i < tcs_gc_local_count; i++)
+    tcs_gc_mark_value(tcs_gc_locals[i].value, tcs_gc_locals[i].layout);
   while (tcs_gc_mark_count > 0)
     tcs_gc_trace(tcs_gc_mark_stack[--tcs_gc_mark_count]);
 
@@ -416,6 +429,8 @@ static void __attribute__((noinline)) tcs_gc_frame(void) {
     tcs_gc_root_hook(tcs_gc_forward_slot_p);
   for (i = 0; i < tcs_gc_hold_count; i++)
     tcs_gc_forward_slot(tcs_gc_holds[i]);
+  for (i = 0; i < tcs_gc_local_count; i++)
+    tcs_gc_forward_value(tcs_gc_locals[i].value, tcs_gc_locals[i].layout);
   for (i = 0; i < tcs_gc_dirty_count; i++) {
     tcs_gc_dirty[i]->flags &= ~(uint32_t)TCS_GC_DIRTY;
     tcs_gc_forward_object(tcs_gc_dirty[i]);
@@ -431,6 +446,17 @@ static void __attribute__((noinline)) tcs_gc_frame(void) {
   if (tcs_gc_allocated_since >= tcs_gc_threshold)
     tcs_gc_collect();
 #endif
+}
+
+/* GC.Collect(): a boundary in the middle of the entry function, with its
+   locals as roots, followed by a collection of the old generation */
+static void tcs_gc_collect_here(const TcsGcLocal *locals, size_t count) {
+  tcs_gc_locals = locals;
+  tcs_gc_local_count = count;
+  tcs_gc_frame();
+  tcs_gc_collect();
+  tcs_gc_locals = NULL;
+  tcs_gc_local_count = 0;
 }
 
 /* Pointer slots the host holds across frames (rewritten to the promotion target

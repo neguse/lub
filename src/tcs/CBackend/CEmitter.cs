@@ -2587,6 +2587,30 @@ public sealed class CEmitter
         Line("}");
     }
 
+    // GC.Collect() (il-spec §13): passes the locals of this function that hold references to the collection, which rewrites the ones it moves.
+    // The binder allows it only in the body of the entry method, so no caller holds references below it.
+    // Besides the variables in scope, a foreach keeps what it walks in a C local of its own (_gcHidden)
+    private readonly List<string> _gcHidden = new List<string>();
+
+    private string RenderGcCollect()
+    {
+        var locals = new List<string>();
+        foreach (var scope in _scopes)
+        {
+            foreach (var v in scope.Values)
+            {
+                // A captured local is a pointer to its cell, and the KeyValuePair of a foreach is a pointer to the node
+                var layout = v.Boxed || v.Snapshot || v.Type.Kind == CTypeKind.Kvp ? "&tcs_layout_ptr" : LayoutRef(v.Type);
+                if (CFail.Failed) return "";
+                if (layout != "NULL") locals.Add($"{{ &{v.CName}, {layout} }}");
+            }
+        }
+        foreach (var h in _gcHidden) locals.Add($"{{ &{h}, &tcs_layout_ptr }}");
+        if (locals.Count == 0) return "tcs_gc_collect_here(NULL, 0)";
+        var temp = Temp("gc_locals");
+        return $"({{ const TcsGcLocal {temp}[] = {{ {string.Join(", ", locals)} }}; tcs_gc_collect_here({temp}, {locals.Count}); }})";
+    }
+
     private void EmitForeachList(IlForeachList loop)
     {
         var sequenceType = TypeOf(loop.Coll);
@@ -2613,6 +2637,7 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(loop.Coll) + ";");
+        _gcHidden.Add(sequence);
         Line("int32_t " + length + " = " + lengthFunction + "(" + sequence + ");");
         if (changes != null) Line("uint32_t " + version + " = " + changes + "->version;");
         Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
@@ -2630,6 +2655,7 @@ public sealed class CEmitter
         PopScope();
         _indent--;
         Line("}");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         _indent--;
         Line("}");
     }
@@ -2643,6 +2669,7 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         Line("TcsString *" + text + " = (TcsString *)tcs_nonnull(" + RenderExpr(loop.Str) + ");");
+        _gcHidden.Add(text);
         Line("size_t " + position + " = 0;");
         Line("while (" + position + " < " + text + "->length) {");
         _indent++;
@@ -2656,6 +2683,7 @@ public sealed class CEmitter
         PopScope();
         _indent--;
         Line("}");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         _indent--;
         Line("}");
     }
@@ -2761,6 +2789,7 @@ public sealed class CEmitter
         PushScope();
         Line("TcsDict *" + dictTemp + " = ({ TcsDict *d = " +
             RenderExpr(loop.Coll) + "; (TcsDict *)tcs_nonnull(d); });");
+        _gcHidden.Add(dictTemp);
         // Insertion order (support-matrix §18): walk order from the front. Holes from removed nodes are skipped, and adding a key midway faults
         var versionTemp = Temp("version");
         Line("uint32_t " + versionTemp + " = " + dictTemp + "->version;");
@@ -2793,6 +2822,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         if (_usedBreakLabels.Contains(breakLabel)) Line(breakLabel + ": ;");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         PopScope();
         _indent--;
         Line("}");
@@ -3866,7 +3896,7 @@ public sealed class CEmitter
         if (_intrinsicNames == null)
         {
             var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values Dict.Add".Split(' ')) set.Add(w);
+            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values Dict.Add __tcs_gc_collect".Split(' ')) set.Add(w);
             _intrinsicNames = set;
         }
         return _intrinsicNames;
@@ -3945,6 +3975,9 @@ public sealed class CEmitter
                 if (CFail.Failed) return CType.Void;
                 NumericJoin(TypeOf(args[0]), TypeOf(args[1]), "fmod");
                 return CType.F32;
+            case "__tcs_gc_collect":
+                RequireArity(call.Callee, args.Count, 0);
+                return CType.Void;
             case "__tcs_getenv":
                 RequireArity(call.Callee, args.Count, 1);
                 if (CFail.Failed) return CType.Void;
@@ -4048,6 +4081,8 @@ public sealed class CEmitter
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[1])));
                     return RenderOrderedCall("fmodf", type, values);
                 }
+            case "__tcs_gc_collect":
+                return RenderGcCollect();
             case "__tcs_getenv":
                 return $"tcs_getenv({RenderExpr(args[0])})";
             case "__tcs_cstr":
