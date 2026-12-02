@@ -20,4 +20,10 @@ _Static_assert(FLT_RADIX == 2 && FLT_MANT_DIG == 24,
 #error "tcs2c strict mode requires FLT_EVAL_METHOD == 0"
 #endif
 /* The runtime prelude contains unused helpers */
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic ignored "-Wunused-function"
+#define TCS_NOINLINE __attribute__((noinline))
+#else
+/* MSVC builds this runtime as part of the tcs VM */
+#define TCS_NOINLINE __declspec(noinline)
+#endif

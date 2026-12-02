@@ -35,5 +35,6 @@ runtime/core/tcs_collections.c src/tcs-runtime/core/tcs_collections.c
 runtime/core/tcs_types.c src/tcs-runtime/core/tcs_types.c
 runtime/core/tcs_strings.c src/tcs-runtime/core/tcs_strings.c
 runtime/core/tcs_lib.c src/tcs-runtime/core/tcs_lib.c
+runtime/core/tcs_vmheap.c src/tcs-runtime/core/tcs_vmheap.c
 lib/TinySystem/Linq.cs src/tcs-system/Linq.cs
 lib/TinySystem/ValueTuple.cs src/tcs-system/ValueTuple.cs

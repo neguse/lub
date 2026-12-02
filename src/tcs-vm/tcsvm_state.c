@@ -350,7 +350,7 @@ static bool at_frame_boundary(TvmVm *vm, const char *what) {
     tvm_set_error(vm, "%s runs only at a frame boundary", what);
     return false;
   }
-  if (vm->heap) {
+  if (!vm->own_heap) {
     tvm_set_error(vm, "%s does not support a shared heap", what);
     return false;
   }

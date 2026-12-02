@@ -453,8 +453,7 @@ bool tvm_list_resize(TvmVm *vm, void *list, int32_t count) {
       memcpy(data, l->data, (size_t)l->count * es);
     l->data = data;
     l->cap = count;
-    if (vm->heap)
-      vm->heap->barrier(l);
+    vm->heap->barrier(l);
   } else if (count > l->count) {
     memset(l->data + (size_t)l->count * es, 0, (size_t)(count - l->count) * es);
   } else if (count < l->count) {
@@ -561,11 +560,10 @@ TvmStatus tvm_invoke(TvmVm *vm, void *closure, const TvmSlot *args,
   bool outer = vm->ftop == vm->frames && !vm->depth;
   if (outer) {
     vm->faulting = false;
-    if (vm->heap)
-      vm->heap->enter();
+    vm->heap->enter();
   }
   TvmStatus st = tvm_call_closure(vm, c, args, rets);
-  if (outer && vm->heap)
+  if (outer)
     vm->heap->leave();
   return st;
 }
@@ -613,11 +611,10 @@ TvmStatus tvm_invoke_method(TvmVm *vm, void *object, const char *method,
   bool outer = vm->ftop == vm->frames && !vm->depth;
   if (outer) {
     vm->faulting = false;
-    if (vm->heap)
-      vm->heap->enter();
+    vm->heap->enter();
   }
   TvmStatus st = tvm_run_nested(vm, f, all, rets);
-  if (outer && vm->heap)
+  if (outer)
     vm->heap->leave();
   return st;
 }
@@ -659,7 +656,7 @@ static TvmDelegateFn delegate_by_sig(TvmVm *vm, const char *sig) {
 
 TvmStatus tvm_call_delegate(TvmVm *vm, const TvmClosure *c, const char *sig,
                             const TvmSlot *args, TvmSlot *rets) {
-  if (!vm->heap || GC_HEADER(c)->kind == TVM_KIND_OBJECT)
+  if (GC_HEADER(c)->kind == TVM_KIND_OBJECT)
     return tvm_call_closure(vm, c, args, rets);
   /* C module delegate (X-4) */
   TvmDelegateFn inv = delegate_by_sig(vm, sig);

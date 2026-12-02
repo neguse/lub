@@ -277,7 +277,8 @@ reload の計画、walker、class の payload の形) はこのための土台�
 - 回収は frame の境界だけ (VM の呼び出しの間は C の関数から戻っても回収しない)。VM の参照の store 命令と、container を
   変える runtime の関数の呼び出しは write barrier を通る
 - reload は境界で回収してから旧世代を辿り、張り替えは C の module の static・hold・全部の object も対象にする (X-3)
-- 制約: 1 process に VM は 1 つ、C の module (runtime を持つもの) も 1 つ。string は写さずに渡し、型の番号は合わせる (§10.6)
+- 制約: C の module (runtime を持つもの) は 1 process に 1 つで、その heap を使う VM も 1 つ。string は写さずに渡し、型の番号は合わせる (§10.6)
+- C の module が無いとき、tcs VM は自分で埋め込んだ runtime/core を heap にする (vm-design §10)。確保、回収、root の渡し方は上と同じ口を通り、違いは 2 つ: object を旧世代に直に確保して動かさないことと、VM の確保の地点でも回収すること。tcs VM の自前の GC は無い
 
 ### 10.5 境界を越える呼び出し (X-4 の実装)
 

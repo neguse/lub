@@ -18,6 +18,11 @@ public class Sword : ITool
 public static class Game
 {
     static Enemy e;
+    // Containers that live across frames: the C module's GC moves them out of the nursery at the first boundary.
+    // A List that grows afterwards holds young memory from an old object, and a Dictionary keyed by an object hashes its address
+    static System.Collections.Generic.List<int> counts;
+    static System.Collections.Generic.List<string> names;
+    static System.Collections.Generic.Dictionary<Enemy, int> byEnemy;
 
     public static Enemy Setup()
     {
@@ -37,6 +42,8 @@ public static class Game
 
     public static void Frame()
     {
+        counts.Add(counts.Count * 10);
+        names.Add("n" + counts.Count);
         Editor.Log(Editor.Tick(e.Hp));
         Editor.Nudge(e.At, 0.25f);
         e.Hp--;
@@ -68,6 +75,7 @@ public static class Game
         object spawned = Editor.Spawn(2), ruler = Editor.ToolAt(0), sword = new Sword();
         Editor.Log("vm classifies " + (spawned is Transform) + " " + ((Transform)spawned).Layer + " " + (spawned is ITool)
             + " " + (ruler is ITool) + " " + (ruler is Transform) + " " + (sword is ITool) + " " + ((object)e is ITool));
+        Editor.Log("across frames " + string.Join(",", counts) + " " + string.Join(",", names) + " byEnemy=" + byEnemy[e] + " " + byEnemy.ContainsKey(new Enemy()));
         var xs = new System.Collections.Generic.List<int> { 3, 1, 4, 1, 5, 9, 2, 6 };
         xs.Sort(Editor.Descending());
         var even = xs.FindIndex(Editor.IsEven());

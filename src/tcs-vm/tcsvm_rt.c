@@ -166,7 +166,36 @@ static int32_t probe(const TvmVm *vm, const TvmDict *d, TvmSlot key, uint32_t h,
   }
 }
 
+/* A key compared by identity hashes by its address. A heap that moves objects
+   (vm->heap) counts the times it may have moved them; when that count has
+   changed, the hashes are taken again and the table is rebuilt. The entries
+   stay where they are, so the enumeration order does not change */
+static void dict_refresh(const TvmVm *vm, const TvmDict *dict) {
+  TvmDict *d = (TvmDict *)dict;
+  if (TVM_TYPE(d)->key_kind != TVM_K_REF || key_is_string(vm, d))
+    return;
+  uint32_t now = vm->heap->epoch();
+  if (d->epoch == now)
+    return;
+  d->epoch = now;
+  if (!d->nbuckets)
+    return;
+  memset(d->buckets, 0, (size_t)d->nbuckets * sizeof(int32_t));
+  uint32_t mask = (uint32_t)d->nbuckets - 1;
+  for (int32_t k = 0; k < d->used; k++) {
+    TvmDictEntry *e = DICT_ENTRY(d, k);
+    if (!e->live)
+      continue;
+    e->hash = key_hash(vm, d, e->key);
+    uint32_t i = e->hash & mask;
+    while (d->buckets[i])
+      i = (i + 1) & mask;
+    d->buckets[i] = k + 1;
+  }
+}
+
 int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d, TvmSlot key) {
+  dict_refresh(vm, d);
   if (!d->nbuckets)
     return -1;
   bool found;
@@ -236,6 +265,7 @@ int32_t tvm_dict_insert(TvmVm *vm, TvmDict *d, TvmSlot key) {
 }
 
 bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key) {
+  dict_refresh(vm, d);
   if (!d->nbuckets)
     return false;
   bool found;
@@ -342,7 +372,7 @@ bool tvm_record_eq(TvmVm *vm, const TvmObject *a, const TvmObject *b) {
  * everything */
 const TvmType *tvm_type_of(TvmVm *vm, const void *o) {
   const TvmGcHeader *h = GC_HEADER(o);
-  if (!vm->heap || h->kind == TVM_KIND_OBJECT)
+  if (h->kind == TVM_KIND_OBJECT)
     return h->type;
   if (h->kind == TVM_KIND_BLOB && vm->string_type != TVM_NO_TYPE)
     return &vm->types[vm->string_type];

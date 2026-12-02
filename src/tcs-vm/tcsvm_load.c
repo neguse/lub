@@ -51,7 +51,9 @@ TvmVm *tvm_new(const TvmConfig *config) {
   vm->entry = -1;
   vm->string_type = TVM_NO_TYPE;
   vm->gc_stress = config && config->gc_stress;
-  vm->gc_limit = vm->gc_stress ? 0 : ((size_t)1 << 20);
+  /* The heap is the runtime/core the VM embeds, unless a C module brings its
+   * own before tvm_load (tvm_use_heap) */
+  tvm_use_core_heap(vm);
   return vm;
 }
 
@@ -1480,10 +1482,8 @@ TvmStatus tvm_call(TvmVm *vm, int32_t func, const TvmSlot *args, size_t nargs,
   vm->faulting = false;
   /* shared heap: during a VM call, no collection happens even on returning from
    * a C module function (host function) */
-  if (vm->heap)
-    vm->heap->enter();
+  vm->heap->enter();
   TvmStatus st = tvm_run(vm, proto, args, rets);
-  if (vm->heap)
-    vm->heap->leave();
+  vm->heap->leave();
   return st;
 }

@@ -277,6 +277,7 @@ public sealed class CEmitter
         {
             // Per-module mixing (--vm-host): the VM API and the VM (used by dispatchers and glue)
             Line("#include \"tcsvm.h\"");
+            _output.Add(RuntimeFile("core/tcs_vmheap.c"));
             Line("static TvmVm *tcs_vmh_vm;");
             // A VM string has the same byte layout as TcsString (shared heap, so it is not copied; docs/tcs/object-model.md §10.6)
             Line("static TcsString *");
@@ -1075,7 +1076,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
         foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
-        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
+        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c tcs_vmheap.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
 
@@ -7788,9 +7789,7 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         Line("int n = 0;");
-        Line("tcs_gc_foreign_refs = tvm_heap_refs;");
-        Line("tcs_gc_root_hook = tvm_heap_roots;");
-        Line("tvm_use_heap(vm, &tcs_vmh_heap);");
+        Line("tcs_vmh_use(vm);");
         Line("tcs_vmh_vm = vm;");
         // Match type numbers (object-model §10.6): objects of this module's classes have the same type_id even when created in the VM,
         // and VM type tests check implementations of this module's interfaces with tcs_is_*
@@ -7810,67 +7809,15 @@ public sealed class CEmitter
         Line();
     }
 
-    // shared heap: function table that delegates VM allocation and collection to this module's runtime (nursery and old generation, write barrier)
+    // shared heap: the function table that gives this module's runtime to the VM as its heap is runtime/core/tcs_vmheap.c.
+    // What is written here is the part that knows this module: the locations of the references its statics hold (for repointing on reload, X-3)
     private void EmitVmSharedHeap()
     {
-        Line("static void *tcs_vmh_alloc(uint32_t kind, size_t size) { return tcs_gc_alloc(kind, NULL, size); }");
-        Line("static void tcs_vmh_enter(void) { tcs_gc_call_depth++; }");
-        Line("static void tcs_vmh_leave(void) { tcs_gc_call_depth--; }");
-        Line("static void tcs_vmh_barrier(const void *owner) { tcs_wb(owner); }");
-        Line("static void tcs_vmh_frame(void) { if (tcs_gc_call_depth == 0) tcs_gc_frame(); }");
-        // Rewiring for reload (X-3): passes all old-generation objects and the locations of this module's static and hold references
         Line("static void");
-        Line("tcs_vmh_visit_value(void *value, const TcsLayout *layout, TvmSlotFn fn)");
+        Line("tcs_vmh_visit_statics(TvmSlotFn fn)");
         Line("{");
         _indent++;
-        Line("uint32_t i;");
-        Line("if (layout == NULL) return;");
-        Line("for (i = 0; i < layout->count; i++) fn((void **)((unsigned char *)value + layout->offsets[i]));");
-        _indent--;
-        Line("}");
-        Line("static void");
-        Line("tcs_vmh_visit_object(TcsGcHeader *hdr, TvmSlotFn fn)");
-        Line("{");
-        _indent++;
-        Line("void *payload = TCS_GC_PAYLOAD(hdr);");
-        Line("size_t i;");
-        Line("switch (hdr->kind) {");
-        Line("case TCS_KIND_OBJECT: tcs_vmh_visit_value(payload, hdr->layout, fn); break;");
-        Line("case TCS_KIND_ARRAY: {");
-        Line("    TcsArray *array = payload;");
-        Line("    for (i = 0; hdr->layout != NULL && i < array->length; i++)");
-        Line("        tcs_vmh_visit_value(array->data + i * array->element_size, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_LIST: {");
-        Line("    TcsList *list = payload;");
-        Line("    for (i = 0; hdr->layout != NULL && list->data != NULL && i < list->length; i++)");
-        Line("        tcs_vmh_visit_value((unsigned char *)list->data + i * list->element_size, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_DICT_NODE: {");
-        Line("    TcsDictNode *node = payload;");
-        Line("    fn((void **)&node->key_s);");
-        Line("    tcs_vmh_visit_value(node->value, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_CLOSURE: {");
-        Line("    TcsClosure *closure = payload;");
-        Line("    size_t cells = (hdr->size - sizeof(TcsClosure)) / sizeof(void *);");
-        Line("    for (i = 0; i < cells; i++) fn(&closure->cells[i]);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_FOREIGN: tvm_heap_refs(payload, fn); break;");
-        Line("default: break;");
-        Line("}");
-        _indent--;
-        Line("}");
-        Line("static void");
-        Line("tcs_vmh_visit_all(TvmSlotFn fn)");
-        Line("{");
-        _indent++;
-        Line("TcsGcHeader *hdr;");
-        Line("size_t i;");
+        Line("(void)fn;");
         foreach (var cls in StaticOwners)
         {
             foreach (var field in cls.Fields)
@@ -7885,20 +7832,8 @@ public sealed class CEmitter
                     Line("tcs_vmh_visit_value(&" + name + ", " + LayoutRef(fact.Type) + ", fn);");
             }
         }
-        Line("for (i = 0; i < tcs_gc_hold_count; i++) fn(tcs_gc_holds[i]);");
-        Line("for (hdr = tcs_gc_objects; hdr != NULL; hdr = hdr->next) tcs_vmh_visit_object(hdr, fn);");
         _indent--;
         Line("}");
-        Line("static void");
-        Line("tcs_vmh_each(void (*fn)(void *payload, uint32_t kind, void *ctx), void *ctx)");
-        Line("{");
-        _indent++;
-        Line("TcsGcHeader *hdr;");
-        Line("for (hdr = tcs_gc_objects; hdr != NULL; hdr = hdr->next) fn(TCS_GC_PAYLOAD(hdr), hdr->kind, ctx);");
-        _indent--;
-        Line("}");
-        Line("static const TvmHeap tcs_vmh_heap = { tcs_vmh_alloc, tcs_vmh_enter, tcs_vmh_leave, tcs_vmh_barrier,");
-        Line("    tcs_vmh_frame, tcs_vmh_visit_all, tcs_vmh_each };");
         Line();
     }
 

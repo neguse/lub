@@ -73,12 +73,27 @@ typedef struct TvmHeap {
   /* Passes the payloads of old-generation objects in order (it runs after a
    * boundary, so there are no young objects) */
   void (*each)(void (*fn)(void *payload, uint32_t kind, void *ctx), void *ctx);
+  /* Collects now, in the middle of a VM call. The VM calls it only when the
+     heap is its own (tvm_use_core_heap) and every reference the running code
+     holds is in a VM register or a pin: tvm_heap_roots passes those */
+  void (*collect)(void);
+  /* A count that moves each time objects may have moved (a table keyed by the
+   * address of an object is rebuilt when it has) */
+  uint32_t (*epoch)(void);
+  /* The bytes that were live after the latest collection of everything */
+  size_t (*live)(void);
 } TvmHeap;
 void tvm_use_heap(TvmVm *vm, const TvmHeap *heap); /* Before tvm_load */
+/* Uses the runtime/core that the VM itself embeds as the heap (the same C
+   runtime as the C tcs2c generates, when no C module brings its own). Before
+   tvm_load */
+void tvm_use_core_heap(TvmVm *vm);
 /* Called by the runtime/core GC: the VM roots and the reference locations in VM
  * objects */
 void tvm_heap_roots(TvmSlotFn fn);
 void tvm_heap_refs(void *payload, TvmSlotFn fn);
+/* A VM object is about to be freed */
+void tvm_heap_freed(void *payload);
 
 /* Applies a vm_batch from the tcs vm --watch stream (the base64-decoded bytes:
    u32 module length, module, u32 plan length, plan). Returns the same as

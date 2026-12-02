@@ -12,7 +12,7 @@ tcs の IL (`IlExport`) を入力に、型付き register VM 用の bytecode (`.
 - 実行系は C11 で書いた小さな VM (`tcsvm/`)。値は型タグを持たない 8 byte の slot で、命令が型を持つ (`ADD_I32` / `ADD_F32`)。il-spec の意味論 (i32 wrap、f32 single rounding、0-based 配列、C# の除算、fault) を命令と runtime の関数でそのまま実装する
 - struct は register では葉の field ごとの連続 register、heap では C と同じ inline 配置。class の field は固定 offset の load / store
 - **register の種類 (i32 / f32 / bool / ref) は関数ごとに固定**する。この 1 つの規則で、読み込み時の型検査 (verifier)、GC の精密な stack 走査、host から状態を読む口 (§14) が同じ表から得られる
-- GC は動かさない mark-sweep で、確保の地点とフレーム境界で回収する (§10)。C の module と heap と GC を共有する形もある (object-model §10)
+- heap と GC は C の出力と同じ runtime/core のもので、tcs VM はそれを埋め込む。object は動かさず、確保の地点とフレーム境界で回収する (§10)。C の module と heap と GC を共有する形もある (object-model §10)
 - hot reload は VM の機能 (§12)。method の差し替えは新版の関数表への入れ替え、layout の変更は生きている object を新しい layout で作り直して参照を張り替える。生きている object は heap から列挙するので、closure の捕捉、`List<S>`、Dictionary の struct の値も live で移る
 - 検証は C と .NET との差分 (§16)
 
@@ -305,11 +305,14 @@ register の種類が関数内で固定なので、data flow 解析 (JVM の ver
 
 ### 10.1 方式
 
-- 動かさない mark-sweep。object は header ごとに確保し、全 object を 1 本の列でつなぐ
-- root は static、保存された VM の frame (種類表で `ref` の register だけを見る)、runtime の pin、host の handle、`--trace` の記録と状態の控えが持つ object
-- 参照の位置は型記述子の葉から分かる (共有の walker、object-model §7)。精密 GC で、保守的な走査は無い
-- object を動かさないので、host の C が持つ pointer は回収の前後で変わらない
-- C の module と heap を共有するとき (`tvm_use_heap`、object-model §10.4) は、確保は C の runtime の nursery に置き、回収は C の runtime の GC がフレーム境界でだけ行う (VM の確保の地点では回収しない)
+- 確保と回収は runtime/core (C の出力の runtime) が行う。tcs VM は生成 C と同じやり方で runtime/core を埋め込み (`tcsvm_heap.c`)、heap の口 (`TvmHeap`) を通して使う。tcs VM の側 (`tcsvm_gc.c`) にあるのは、確保の入口、root の渡し方、object の中の辿り方だけ
+- tcs VM が自分で持つ heap では、object は runtime/core の旧世代に直に確保する。旧世代は動かさない mark-sweep で、object は header ごとに確保し、全 object を 1 本の列でつなぐ
+- root は static、保存された VM の frame (種類表で `ref` の register だけを見る)、runtime の pin、host の handle、`--trace` の記録と状態の控えが持つ object。回収のとき runtime/core が `tvm_heap_roots` を呼び、tcs VM がこれらを渡す
+- 参照の位置は型記述子の葉から分かる (共有の walker、object-model §7)。精密 GC で、保守的な走査は無い。runtime/core は tcs VM の object に会うと `tvm_heap_refs` で中を辿らせる
+- object を動かさないので、host の C が持つ pointer は回収の前後で変わらない。host の関数は object の field に参照を直に書いてよい (若い世代が無いので write barrier は要らない)
+- heap は process に 1 つで、同じ process の tcs VM は全部それを使う。object がどの VM のものかは、型が入っている型記述子の表で見分ける。`tvm_free` した VM の object は、次の回収で消える
+- 1 つの VM の host の関数が別の VM を動かしている間 (外側の VM が呼び出しの途中) に内側が回収するときは、外側の VM の object を全部生きているものとして扱う。外側の host の関数が、まだどこにもつないでいない object を C の変数に持っていることがあるため。外側のごみは、外側が自分の回収の地点に着いたときに回収する
+- C の module と heap を共有するとき (`tvm_use_heap`、object-model §10.4) は、確保は C の module の runtime の nursery に置き (若い object は動く)、回収はその runtime の GC がフレーム境界でだけ行う (VM の確保の地点では回収しない)
 
 ### 10.2 いつ回収するか
 
