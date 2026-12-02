@@ -74,6 +74,21 @@ static void *tcs_list_at(TcsList *list, int32_t index) {
   return (unsigned char *)list->data + (size_t)index * list->element_size;
 }
 
+/* The place `list[index] = value` stores to. Storing counts as a change even
+ * when the value is the same */
+static void *tcs_list_set_at(TcsList *list, int32_t index) {
+  void *place = tcs_list_at(list, index);
+  list->version++;
+  return place;
+}
+
+/* foreach: faults when the list changed since version and length were read */
+static void tcs_list_check_version(TcsList *list, uint32_t version,
+                                   int32_t length, int32_t now) {
+  if (list->version != version || now != length)
+    tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);
+}
+
 static int32_t tcs_list_length(TcsList *list) {
   tcs_nonnull(list);
   return (int32_t)list->length;
@@ -84,6 +99,7 @@ static void tcs_list_clear(TcsList *list) {
   if (list->length != 0)
     memset(list->data, 0, list->length * list->element_size);
   list->length = 0;
+  list->version++;
 }
 
 static void tcs_list_remove_at(TcsList *list, int32_t index) {
@@ -95,6 +111,7 @@ static void tcs_list_remove_at(TcsList *list, int32_t index) {
   memmove(base, base + list->element_size,
           (list->length - (size_t)index - 1) * list->element_size);
   list->length--;
+  list->version++;
   memset((unsigned char *)list->data + list->length * list->element_size, 0,
          list->element_size);
 }
@@ -104,6 +121,8 @@ static void tcs_list_remove_at(TcsList *list, int32_t index) {
 static void tcs_list_truncate(TcsList *list, size_t length) {
   memset((unsigned char *)list->data + length * list->element_size, 0,
          (list->length - length) * list->element_size);
+  if (list->length != length)
+    list->version++;
   list->length = length;
 }
 
@@ -192,6 +211,7 @@ static void *tcs_queue_front(TcsQueue *queue) {
 
 static void tcs_queue_drop(TcsQueue *queue) {
   memset(tcs_queue_front(queue), 0, queue->items->element_size);
+  queue->items->version++;
   if (++queue->head == queue->items->length) {
     queue->items->length = 0;
     queue->head = 0;
@@ -207,6 +227,13 @@ static void tcs_queue_clear(TcsQueue *queue) {
 static int32_t tcs_queue_count(TcsQueue *queue) {
   tcs_nonnull(queue);
   return (int32_t)(queue->items->length - queue->head);
+}
+
+/* foreach over a Queue walks its elements in place, from the front. Dequeue
+   and Clear move the version of items and Enqueue moves the count, so the loop
+   faults before it reads an element that moved */
+static void *tcs_queue_at(TcsQueue *queue, int32_t index) {
+  return tcs_list_at(queue->items, (int32_t)queue->head + index);
 }
 
 static TcsList *tcs_queue_to_list(TcsQueue *queue) {
@@ -364,15 +391,10 @@ static void tcs_dict_order_grow(TcsDict *dict) {
   tcs_wb(dict);
 }
 
-static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
+/* Adds a node for a key that is not in dict and returns its value slot */
+static void *tcs_dict_insert(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  TcsDictNode *node;
   size_t bucket;
-  /* The caller writes to the returned value slot: an existing node is
-   * registered as owner */
-  if (node != NULL) {
-    tcs_wb(node);
-    return node->value;
-  }
   if ((size_t)dict->count + 1 > dict->bucket_count * 2)
     tcs_dict_grow(dict);
   node = tcs_gc_alloc(TCS_KIND_DICT_NODE, TCS_GC_HEADER(dict)->layout,
@@ -395,6 +417,26 @@ static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
   dict->count++;
   tcs_wb(dict);
   return node->value;
+}
+
+/* `dict[key] = value`: the value slot of the key, added when it is missing */
+static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
+  /* The caller writes to the returned value slot: an existing node is
+   * registered as owner */
+  if (node != NULL) {
+    tcs_wb(node);
+    return node->value;
+  }
+  return tcs_dict_insert(dict, key_i, key_s);
+}
+
+/* `dict.Add(key, value)`: the value slot of a new key. A key that is already
+ * there faults (.NET throws ArgumentException) */
+static void *tcs_dict_add(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  if (tcs_dict_find(dict, key_i, key_s) != NULL)
+    tcs_fault(TCS_FAULT_DUPLICATE_KEY);
+  return tcs_dict_insert(dict, key_i, key_s);
 }
 
 static void *tcs_dict_at(TcsDict *dict, int32_t key_i, TcsString *key_s) {

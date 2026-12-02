@@ -85,6 +85,8 @@ static void tcs_list_sort(TcsList *list, size_t start, TcsCompare compare,
   TcsList *scratch;
   size_t n;
   tcs_nonnull(list);
+  /* Sort counts as a change even when there is nothing to move */
+  list->version++;
   n = list->length - start;
   if (n < 2)
     return;

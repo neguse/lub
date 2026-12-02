@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 6u
+#define TVM_VERSION 7u
 
 /* Limit on the depth of nested entries from the runtime into the interpreter
    (such as a List.Sort comparison calling Sort). VM frames are counted in
@@ -91,6 +91,12 @@ _Static_assert(sizeof(TvmString) == sizeof(size_t),
 typedef struct TvmList {
   int32_t count, cap;
   char *data;
+  /* Counts the changes that a foreach over the list does not survive and that
+     may leave the length as it was: a removal, Clear, Sort, storing to an
+     index. foreach reads it and the length at the start (LIST_VER, LIST_LEN)
+     and faults when either has moved (LIST_CHK), which also catches Add and
+     Insert (the changes that .NET's List<T> counts). A Queue is a List */
+  uint32_t version;
 } TvmList;
 
 /* Dictionary: the list of entries in insertion order (enumeration is in

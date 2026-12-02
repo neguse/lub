@@ -125,7 +125,7 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 6;
+    public const int Version = 7;
     public const int NoType = 0xFFFF;
 
     // Tables for lookup (not enumerated. The order is in the List below)

@@ -245,7 +245,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `while` ループ | **Y** | |
 | `do-while` ループ | **Y** | |
 | `for` ループ (C 形式) | **Y** | 一般 incrementor 対応 |
-| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001) |
+| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。List と Queue は、回している途中で自分を変える (List は Add / Insert / RemoveAt / 当たった Remove と RemoveAll / Clear / Sort / 添字への代入、Queue は Enqueue / Dequeue / Clear) と、次の反復に進む所で fault する (.NET は InvalidOperationException。最後の要素の後でも同じ)。変えた後に `break` や `return` で抜ければ止まらない。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001) |
 | `break` | **Y** | |
 | `continue` | **Y** | |
 | `return` | **Y** | |
@@ -783,12 +783,12 @@ C は連続 buffer と先頭の添字で、先頭の空きが半分以上あれ�
 |---------|:----:|------|
 | `new Queue<T>()` | **Y** | |
 | `.Enqueue(item)` | **Y** | |
-| `.Dequeue()` | **Y** | 空なら fault |
+| `.Dequeue()` | **Y** | 空なら fault (`queue-empty`。.NET は InvalidOperationException) |
 | `.Peek()` | **Y** | 空なら fault。変更可能な struct の要素は copy |
 | `.Count` | **Y** | |
 | `.Clear()` | **Y** | |
 | `.Contains(item)` | **Y** | 等価は `List.Contains` と同じ |
-| `foreach` | **Y** | 始めた時点の要素の写しを先頭から反復する (途中の Enqueue / Dequeue は列挙に影響しない。.NET は InvalidOperationException) |
+| `foreach` | **Y** | 先頭から反復する。途中で Enqueue / Dequeue / Clear すると、次の反復に進む所で fault (.NET は InvalidOperationException)。変えた後に `break` で抜ければ止まらない |
 | `new Queue<T>(source)` / `new Queue<T>(capacity)` | **-** | TCS1002 |
 | `.TryDequeue` / `.TryPeek` / `.ToArray` / `.CopyTo` / `.EnsureCapacity` / `.TrimExcess` | **-** | TCS1002 |
 
@@ -853,7 +853,7 @@ C backend の `Dictionary<string, V>` のハッシュは seed を持たない FN
 | `new Dictionary<K,V> { ... }` | **Y** | |
 | `dict[key]` (get/set) | **Y** | 無い key の読みは fault (.NET は KeyNotFoundException) |
 | `.Count` | **Y** | |
-| `.Add(key, value)` | **Y** | 既にある key の Add は tcs VM と C では値を上書きする (.NET は ArgumentException。§27) |
+| `.Add(key, value)` | **Y** | 既にある key の Add は fault (.NET は ArgumentException)。初期化子 (`{ { k, v }, ... }`) の同じ key も同じ。上書きは `d[key] = value` |
 | `.Remove(key)` | **Y** | |
 | `.ContainsKey(key)` | **Y** | |
 | `.Keys` | **Y** | |
@@ -1017,8 +1017,8 @@ C# と tcs VM の意味論差のうち、正規化 (bool 表記) で吸収でき
 
 - static の初期化子は Main の前に全型の分を実行する。.NET は型に初めて触れたときに実行するので、初期化子の副作用の順が違い得る (§2.3)
 - `string.ToUpper` / `ToLower` は ASCII の文字だけを変える。.NET は ASCII の外の文字も変える (`"é".ToUpper()` は .NET で `É`、tcs VM と C で `é`) (§13)
-- `Dictionary.Add` に既にある key を渡すと値を上書きする。.NET は ArgumentException (§18)
-- Queue の `foreach` の途中の Enqueue / Dequeue は、始めた時点の要素の写しを回るので列挙に影響しない。.NET は InvalidOperationException (§17b)
+- HashSet の `foreach` は始めた時点の要素の写しを回るので、途中の変更は列挙に影響しない。.NET は途中の Add で InvalidOperationException を投げ、Remove した要素はその後の列挙に出ない (§17c)
+- Dictionary の `Keys` / `Values` の `foreach` は始めた時点の写しを回るので、途中で新しい key を足しても続く。.NET は InvalidOperationException (§18)
 
 次は仕様の差ではなく、tcs VM か C が .NET と違う結果を出す不具合。
 

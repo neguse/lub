@@ -1011,6 +1011,7 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
         return false;
       break;
     case TVM_OP_LIST_LEN:
+    case TVM_OP_LIST_VER:
       if (!reg(&v, a, TVM_K_I32) || !reg_type(&v, b, TVM_T_LIST))
         return false;
       break;
@@ -1066,7 +1067,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     case TVM_OP_DICT_HAS:
     case TVM_OP_DICT_REMOVE:
     case TVM_OP_DICT_FIND:
-    case TVM_OP_DICT_INS: {
+    case TVM_OP_DICT_INS:
+    case TVM_OP_DICT_ADD: {
       const TvmType *t = reg_type(&v, b, TVM_T_DICT);
       if (!t)
         return false;
@@ -1151,6 +1153,11 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     case TVM_OP_LIST_INSERT0:
     case TVM_OP_LIST_REMOVE_AT:
       if (!reg_type(&v, a, TVM_T_LIST) || !reg(&v, b, TVM_K_I32))
+        return false;
+      break;
+    case TVM_OP_LIST_CHK:
+      if (!reg_type(&v, a, TVM_T_LIST) || !reg(&v, b, TVM_K_I32) ||
+          !reg(&v, c, TVM_K_I32))
         return false;
       break;
     case TVM_OP_ISTYPE:

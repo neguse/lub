@@ -158,11 +158,10 @@ internal static partial class Backends
         AssertBackendParity([source], entryClass);
 
     /// <summary>Requires C (normal + GC stress) and the VM to stop with a fault of the same kind, real .NET to stop with an exception
-    /// that this kind stands for (FaultKinds), and the stdout up to that point to match (il-spec §12). Returns that stdout.
-    /// vmFault is the kind of the VM where it is known to differ from the kind of C.</summary>
-    public static string AssertFaultParity(string source, string entryClass, string? vmFault = null)
+    /// that this kind stands for (FaultKinds), and the stdout up to that point to match (il-spec §12). Returns that stdout.</summary>
+    public static string AssertFaultParity(string source, string entryClass)
     {
-        var c = BackendFault(source, entryClass, vmFault);
+        var c = BackendFault(source, entryClass);
         var dotnet = Faulted(() => RunDotnet(source, entryClass));
         Assert.Equal(dotnet.Stdout, c.Stdout);
         var thrown = (Exception)dotnet.Fault!;
@@ -174,13 +173,13 @@ internal static partial class Backends
     /// <summary>Requires C (normal + GC stress) and the VM to both stop with a fault of the same kind, and the stdout up to the fault to match.
     /// .NET is excluded only for faults where .NET does not stop (values that tcs defines more narrowly than C#).</summary>
     public static string AssertBackendFaultParity(string source, string entryClass) =>
-        BackendFault(source, entryClass, null).Stdout;
+        BackendFault(source, entryClass).Stdout;
 
-    private static (string Stdout, string Fault) BackendFault(string source, string entryClass, string? vmFault)
+    private static (string Stdout, string Fault) BackendFault(string source, string entryClass)
     {
         var c = Faulted(() => RunC([source], entryClass));
         Assert.Equal(c, Faulted(() => RunC([source], entryClass, stress: true)));
-        if (VmEnabled) Assert.Equal((c.Stdout, vmFault ?? c.Fault), Faulted(() => RunVm([source], entryClass)));
+        if (VmEnabled) Assert.Equal(c, Faulted(() => RunVm([source], entryClass)));
         return (c.Stdout, (string)c.Fault!);
     }
 

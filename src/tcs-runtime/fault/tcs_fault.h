@@ -21,6 +21,8 @@
   X(LIST_RANGE, "list-range",                                                  \
     "Offset and length were out of bounds for the List.")                      \
   X(KEY_NOT_FOUND, "key-not-found", "key not found")                           \
+  X(DUPLICATE_KEY, "duplicate-key",                                            \
+    "An item with the same key has already been added.")                       \
   X(QUEUE_EMPTY, "queue-empty", "Queue empty.")                                \
   X(COLLECTION_MODIFIED, "collection-modified",                                \
     "collection was modified during enumeration")                              \

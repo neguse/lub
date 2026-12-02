@@ -491,19 +491,23 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(LIST_ST_I32) {
     LELEM(RA.p, RB.i, 4) * (int32_t *)e = RC.i;
+    l->version++;
     NEXT;
   }
   CASE(LIST_ST_F32) {
     LELEM(RA.p, RB.i, 4) * (float *)e = RC.f;
+    l->version++;
     NEXT;
   }
   CASE(LIST_ST_B) {
     LELEM(RA.p, RB.i, 1) * (uint8_t *)e = (uint8_t)RC.i;
+    l->version++;
     NEXT;
   }
   CASE(LIST_ST_REF) {
     LELEM(RA.p, RB.i, sizeof(void *)) * (void **)e = RC.p;
     WB(RA.p);
+    l->version++;
     NEXT;
   }
 #define LADD(T, field)                                                         \
@@ -559,19 +563,23 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(LIST_STF_I32) {
     LFELEM(RA.p, RB.i) * (int32_t *)e = RC.i;
+    l->version++;
     NEXT;
   }
   CASE(LIST_STF_F32) {
     LFELEM(RA.p, RB.i) * (float *)e = RC.f;
+    l->version++;
     NEXT;
   }
   CASE(LIST_STF_B) {
     LFELEM(RA.p, RB.i) * (uint8_t *)e = (uint8_t)RC.i;
+    l->version++;
     NEXT;
   }
   CASE(LIST_STF_REF) {
     LFELEM(RA.p, RB.i) * (void **)e = RC.p;
     WB(RA.p);
+    l->version++;
     NEXT;
   }
   CASE(LIST_PUSH0) {
@@ -608,6 +616,20 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     if (l->count)
       memset(l->data, 0, (size_t)l->count * TVM_TYPE(l)->elem_size);
     l->count = 0;
+    l->version++;
+    NEXT;
+  }
+  CASE(LIST_VER) {
+    TvmList *l = (TvmList *)RB.p;
+    NONNULL(l);
+    RA.i = (int32_t)l->version;
+    NEXT;
+  }
+  CASE(LIST_CHK) {
+    TvmList *l = (TvmList *)RA.p;
+    NONNULL(l);
+    if (l->version != (uint32_t)RB.i || l->count != RC.i)
+      FAULT(TCS_FAULT_COLLECTION_MODIFIED);
     NEXT;
   }
   CASE(NEWDICT) {
@@ -641,6 +663,18 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(DICT_INS) {
     SAFEPOINT();
     DKEY(RB.p, RC)
+    int32_t at = tvm_dict_insert(vm, d, key);
+    if (at < 0)
+      FAULT(TCS_FAULT_ALLOCATION);
+    WB(d); /* The key and the rebuilt entry list */
+    RA.i = at;
+    NEXT;
+  }
+  CASE(DICT_ADD) {
+    SAFEPOINT();
+    DKEY(RB.p, RC)
+    if (tvm_dict_find(vm, d, key) >= 0)
+      FAULT(TCS_FAULT_DUPLICATE_KEY);
     int32_t at = tvm_dict_insert(vm, d, key);
     if (at < 0)
       FAULT(TCS_FAULT_ALLOCATION);

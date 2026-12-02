@@ -23,7 +23,7 @@ internal static partial class FaultKinds
         [typeof(ArgumentNullException)] = ["null"],
         [typeof(IndexOutOfRangeException)] = ["bounds"],
         [typeof(ArgumentOutOfRangeException)] = ["bounds", "list-range", "rune-substring", "utf8-bytes-slice", "rounding-digits", "unicode-scalar", "empty-interval"],
-        [typeof(ArgumentException)] = ["clamp-min-greater-than-max", "list-range", "sort-comparer"],
+        [typeof(ArgumentException)] = ["clamp-min-greater-than-max", "list-range", "sort-comparer", "duplicate-key"],
         [typeof(InvalidCastException)] = ["invalid-cast"],
         [typeof(InvalidOperationException)] = ["nullable-value", "collection-modified", "queue-empty"],
         [typeof(System.Runtime.CompilerServices.SwitchExpressionException)] = ["switch-no-match"],
