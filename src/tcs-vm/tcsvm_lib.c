@@ -908,6 +908,9 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   }
   memset(l->data + (size_t)free_at * es, 0, (size_t)removed * es);
   l->count = free_at;
+  /* free_at reached the end only if nothing matched, and that returned above
+   */
+  l->version++;
   r[0].i = removed;
   return TVM_OK;
 }
@@ -925,6 +928,7 @@ static TvmStatus list_reverse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     memcpy(l->data + (size_t)i * es, l->data + (size_t)j * es, es);
     memcpy(l->data + (size_t)j * es, tmp, es);
   }
+  l->version++;
   return TVM_OK;
 }
 
@@ -959,6 +963,8 @@ static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   char *data = l->data;
   size_t n = (size_t)l->count;
   TcsSortCompare cmp;
+  /* Sort counts as a change even when there is nothing to move */
+  l->version++;
   switch (TVM_TYPE(l)->elem_kind) {
   case TVM_K_I32:
     cmp = cmp_i32;
@@ -1189,6 +1195,13 @@ static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return tvm_fault(vm, TCS_FAULT_SWITCH_NO_MATCH);
 }
 
+/* Dequeue / Peek of an empty Queue (.NET's InvalidOperationException) */
+static TvmStatus queue_empty(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)a;
+  (void)r;
+  return tvm_fault(vm, TCS_FAULT_QUEUE_EMPTY);
+}
+
 /* ---- Table ---- */
 
 const TvmIntrinsic tvm_intrinsics[] = {
@@ -1216,6 +1229,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"float.tryparse", "s", "bf", float_tryparse},
     {"io.write", "s", "", io_write},
     {"switch.nomatch", "", "", switch_nomatch},
+    {"queue.empty", "", "", queue_empty},
     {"os.getenv", "s", "s", os_getenv},
     {"char.cast", "i", "i", char_cast},
     {"char.fromutf32", "i", "s", char_from_utf32},

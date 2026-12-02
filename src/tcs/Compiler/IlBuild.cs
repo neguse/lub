@@ -2708,7 +2708,7 @@ public sealed class IlBuild
         return new IlNullableWrap(e, IlTypes.Display(t), null);
     }
 
-    // Dictionary.Add in statement position becomes an assignment to the key (IlAssign and IlIndex). It overwrites even if the key already exists; there is no fault corresponding to .NET's ArgumentException
+    // Dictionary.Add in statement position is IlCall("Dict.Add", [dict, key, value]): it adds a new key, and a key that is already there faults (.NET's ArgumentException)
     private bool BuildDictAddStatInto(Node call, IlPos? origin, List<IlStat> acc)
     {
         if (call.Sym == null || call.Sym.Builtin != "Dict.Add" || call.Count != 2) return false;
@@ -2723,7 +2723,7 @@ public sealed class IlBuild
         var valueArg = call.List[1].A!;
         var value = BuildExpr(valueArg);
         if (recv == null || key == null || value == null) return false;
-        acc.Add(new IlAssign(new IlIndex(recv, key, false, false, null), WrapStructCopy(valueArg, value), origin));
+        acc.Add(new IlCallStat(new IlCall("Dict.Add", Three(recv, key, WrapStructCopy(valueArg, value)), origin), origin));
         return true;
     }
 
@@ -3933,8 +3933,7 @@ public sealed class IlBuild
             acc.Add(new IlForeachDict(varName, coll, body, origin));
             return true;
         }
-        // Queue / HashSet iterate over a snapshot of the current elements
-        if (IlTypes.IsQueue(collType)) coll = new IlCall("TcsQueue.ToList", One(coll), null);
+        // A List, an array and a Queue are iterated in place (IlForeachList). A HashSet iterates over a snapshot of the current elements
         if (IlTypes.IsHashSet(collType)) coll = new IlCall("TcsHashSet.ToList", One(coll), null);
         // The iteration variable is a copy of the element (changes to a struct element are not kept in the original)
         var iterVar = new IlVar(varName, null);

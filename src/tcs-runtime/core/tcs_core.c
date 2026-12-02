@@ -67,6 +67,12 @@ typedef struct TcsList {
   size_t capacity;
   size_t element_size;
   void *data; /* RAW heap buffer (the list traces the elements) */
+  /* Counts the changes that a foreach over the list does not survive and that
+     may leave the length as it was: a removal, Clear, Sort, storing to an
+     index. foreach reads it and the length at the start and faults when either
+     has moved, which also catches Add and Insert (the changes that .NET's
+     List<T> counts) */
+  uint32_t version;
 } TcsList;
 
 /* Queue: the space before head is free (cleared with 0) */

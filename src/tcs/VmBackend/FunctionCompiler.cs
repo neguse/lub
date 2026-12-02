@@ -1001,13 +1001,19 @@ public sealed class FunctionCompiler
         var i = NewVal(VType.Int);
         EmitImm(Op.LDK, i.Reg, 0);
         var n = NewVal(VType.Int);
+        // A List (and a Queue, which is a List here) counts its changes. The loop reads the count and the length at the start and checks them
+        // before each step, also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET).
+        // The length of an array does not change, so it is read once as well
+        var version = NewVal(VType.Int);
+        Emit(collType.Tag == VT.Array ? Op.ARR_LEN : Op.LIST_LEN, n.Reg, coll.Reg);
+        if (collType.Tag == VT.List) Emit(Op.LIST_VER, version.Reg, coll.Reg);
         EndStatement();
         var top = new Label();
         var cont = new Label();
         var exit = new Label();
         Mark(top);
         TracePoint(fl.Origin);
-        Emit(collType.Tag == VT.Array ? Op.ARR_LEN : Op.LIST_LEN, n.Reg, coll.Reg);
+        if (collType.Tag == VT.List) Emit(Op.LIST_CHK, coll.Reg, version.Reg, n.Reg);
         Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
         _scopes.Add(new Dictionary<string, Var>());
         var item = LoadPlace(collType.Tag == VT.Array
@@ -3411,7 +3417,8 @@ public sealed class FunctionCompiler
                 var key = ExprAs(e.Key, type.Key!, null);
                 var v = ExprAs(e.Value, type.Value!, null);
                 var slotAt = Temp(VType.Int);
-                Emit(Op.DICT_INS, slotAt.Reg, d.Reg, key.Reg);
+                // An entry of an initializer is an Add: the same key twice faults
+                Emit(Op.DICT_ADD, slotAt.Reg, d.Reg, key.Reg);
                 StorePlace(Place.Make(type.Value!, "dict", 0, null, d, slotAt, 0, null), v);
             }
             return d;
@@ -3590,6 +3597,7 @@ public sealed class FunctionCompiler
         if (name == "__tcs_char") return new LibCall("char.cast", P4Lists.Types1(I), P4Lists.Types1(I));
         if (name == "__tcs_write") return new LibCall("io.write", P4Lists.Types1(S), none);
         if (name == "__tcs_nomatch") return new LibCall("switch.nomatch", none, none);
+        if (name == "__tcs_queue_empty") return new LibCall("queue.empty", none, none);
         if (name == "__tcs_getenv") return new LibCall("os.getenv", P4Lists.Types1(S), P4Lists.Types1(S));
         if (name == "TinySystem.Utf8.RuneCount") return new LibCall("utf8.runecount", P4Lists.Types1(S), P4Lists.Types1(I));
         if (name == "TinySystem.Utf8.RuneSubstring") return new LibCall("utf8.runesubstring", P4Lists.Types3(S, I, I), P4Lists.Types1(S));
@@ -3653,7 +3661,7 @@ public sealed class FunctionCompiler
         var callee = c.Callee;
         if (callee == "__tcs_cstr") return VType.String;
         if (callee == "__tcs_iparse") return VType.Int;
-        if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear")
+        if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear" || callee == "Dict.Add")
             return VType.Void;
         if (callee == "TcsQueue.Dequeue" || callee == "TcsQueue.Peek")
         {
@@ -3828,10 +3836,16 @@ public sealed class FunctionCompiler
             var qt = TypeOf(c.Args[0]);
             if (qt.Tag == VT.List)
             {
-                // If empty, reading the first element faults (Queue empty)
+                // An empty Queue faults with queue-empty (the Queue is a List here, and its length is read first)
                 var q = Expr(c.Args[0]);
+                var count = Temp(VType.Int);
+                Emit(Op.LIST_LEN, count.Reg, q.Reg);
                 var zero = Temp(VType.Int);
                 EmitImm(Op.LDK, zero.Reg, 0);
+                var filled = new Label();
+                Jump(Op.JT_LT_I32, filled, zero.Reg, count.Reg);
+                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), null), null);
+                Mark(filled);
                 var d = dest ?? Temp(qt.Elem!);
                 LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, zero, 0, qt), d);
                 if (callee == "TcsQueue.Dequeue") Emit(Op.LIST_REMOVE_AT, q.Reg, zero.Reg);
@@ -3848,6 +3862,18 @@ public sealed class FunctionCompiler
         if (callee == "TcsQueue.Clear")
         {
             Emit(Op.LIST_CLEAR, Expr(c.Args[0]).Reg);
+            return new Val(VType.Void, new List<int>());
+        }
+        if (callee == "Dict.Add" && c.Args.Count == 3)
+        {
+            // As in C#, evaluates the key and then the value before adding. A key that is already there faults (DICT_ADD)
+            var at0 = TypeOf(c.Args[0]);
+            var addDict = Expr(c.Args[0]);
+            var addKey = ExprAs(c.Args[1], at0.Key!, null);
+            var addValue = ExprAs(c.Args[2], at0.Value!, null);
+            var addAt = Temp(VType.Int);
+            Emit(Op.DICT_ADD, addAt.Reg, addDict.Reg, addKey.Reg);
+            StorePlace(Place.Make(at0.Value!, "dict", 0, null, addDict, addAt, 0, null), addValue);
             return new Val(VType.Void, new List<int>());
         }
         if (callee == "TcsHashSet.Clear")

@@ -101,7 +101,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | IlWhile(Cond, Body, Trailer?) | while。Trailer は for 脱糖の incrementors |
 | IlRepeat(Body, Cond) | do-while |
 | IlNumericFor(Var, Start, Limit, Inclusive, Body) | 数値 for 最適化形。int の Var を Start にし、`Var < Limit` (Inclusive なら `Var <= Limit`) の間、本文の後に Var を 1 増やして (wrap する) 繰り返す。Limit は Start の後に 1 回だけ評価する。制御変数と比較が int (char と enum も) で、Limit が for の間に変わらず (定数か、lambda を含む member の本体のどこでも書かれない局所変数)、本文が制御変数に書かず捕捉もしないと builder が示せた場合のみ現れる。backend は比較を C# の条件のまま素の for にしてよい (while + 単一変数と観測等価) |
-| IlForeachList(Var, Coll, Body) | List/array の foreach (反復変数は反復ごと §7) |
+| IlForeachList(Var, Coll, Body) | List / 配列 / Queue の foreach (反復変数は反復ごと §7)。List と Queue は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べて、変わっていれば fault する |
 | IlForeachDict(Var, Coll, Body) | Dictionary の foreach (KeyValuePair 相当) |
 | IlForeachRunes(Var, Str, Body) | `string.EnumerateRunes()` の foreach (runtime/utf8 で code point を読む) |
 | IlForPairs(KVar, VVar?, Coll, Body) | List.Clear / Dictionary.Clear の lowering 産物 (`IlIife` の中で、全ての key に null の literal を代入する形)。tcs VM と C はこの形を runtime の clear にする |

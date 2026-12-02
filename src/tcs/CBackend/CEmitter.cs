@@ -860,7 +860,8 @@ public sealed class CEmitter
                     Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(index.Recv) + ";");
                     Line("int32_t " + idx + " = " + RenderExpr(index.Idx) + ";");
                     Line(sequenceType.ElementCName + " " + stored + " = " + value + ";");
-                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_at";
+                    // Storing to an index of a List counts as a change for a foreach over it
+                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at";
                     Line(sequenceType.ElementCName + " *" + place + " = (" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + idx + ");");
                     Line("*" + place + " = " + stored + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + sequence + ");");
@@ -2589,27 +2590,35 @@ public sealed class CEmitter
     private void EmitForeachList(IlForeachList loop)
     {
         var sequenceType = TypeOf(loop.Coll);
-        if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List
+        if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List && sequenceType.Kind != CTypeKind.Queue
             || sequenceType.Element == null)
         {
-            CFail.Report("IlForeachList requires a typed array/List, got " +
+            CFail.Report("IlForeachList requires a typed array/List/Queue, got " +
                 sequenceType.Display());
             return;
         }
         var sequence = Temp("foreach_sequence");
         var length = Temp("foreach_length");
         var index = Temp("foreach_index");
-        var lengthFunction = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_length" : "tcs_list_length";
-        var atFunction = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_at" : "tcs_list_at";
+        var lengthFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_length"
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count" : "tcs_list_length";
+        var atFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at"
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at" : "tcs_list_at";
+        // A List and a Queue count their changes. The loop reads the count and the length at the start and checks them before each step,
+        // also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET)
+        var changes = sequenceType.Kind == CTypeKind.List ? sequence
+            : sequenceType.Kind == CTypeKind.Queue ? sequence + "->items" : null;
+        var version = Temp("foreach_version");
 
         Line("{");
         _indent++;
         Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(loop.Coll) + ";");
         Line("int32_t " + length + " = " + lengthFunction + "(" + sequence + ");");
-        Line("for (int32_t " + index + " = 0; " + index + " < " + length + "; " + index + "++) {");
+        if (changes != null) Line("uint32_t " + version + " = " + changes + "->version;");
+        Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
         _indent++;
+        if (changes != null) Line("tcs_list_check_version(" + changes + ", " + version + ", " + length + ", " + lengthFunction + "(" + sequence + "));");
+        Line("if (" + index + " >= " + length + ") break;");
         PushScope();
         _continueTargets.Add(null);
         _breakTargets.Add(null);
@@ -3590,7 +3599,8 @@ public sealed class CEmitter
             var valueTemp = Temp("dict_value");
             sb.Add($"{type.Element!.CName} {valueTemp} = " +
                 $"{RenderCoerced(entry.Value, type.Element!)}; ");
-            sb.Add($"*({type.Element!.CName} *)tcs_dict_put({dictTemp}, " +
+            // An entry of an initializer is an Add: the same key twice faults
+            sb.Add($"*({type.Element!.CName} *)tcs_dict_add({dictTemp}, " +
                 $"{DictKeyArgs(type.KeyType!, keyTemp)}) = {valueTemp}; ");
         }
         return $"({{ {JoinParts(sb)}{dictTemp}; }})";
@@ -3856,7 +3866,7 @@ public sealed class CEmitter
         if (_intrinsicNames == null)
         {
             var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
+            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values Dict.Add".Split(' ')) set.Add(w);
             _intrinsicNames = set;
         }
         return _intrinsicNames;
@@ -3967,6 +3977,13 @@ public sealed class CEmitter
                 RequireArity(call.Callee, args.Count, 1);
                 if (CFail.Failed) return CType.Void;
                 return CType.List(RequireDict(args[0], out var valueDict));
+            case "Dict.Add":
+                {
+                    RequireArity(call.Callee, args.Count, 3);
+                    if (CFail.Failed) return CType.Void;
+                    CheckAssignable(RequireDict(args[0], out _), args[2], "Dict.Add");
+                    return CType.Void;
+                }
         }
         if (call.Callee.StartsWith("String."))
             return TypeOfStringOp(call);
@@ -4054,6 +4071,17 @@ public sealed class CEmitter
                 return $"tcs_dict_keys({RenderExpr(args[0])})";
             case "Dict.Values":
                 return $"tcs_dict_values({RenderExpr(args[0])})";
+            case "Dict.Add":
+                {
+                    // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add checks for a null receiver
+                    var slotType = RequireDict(args[0], out CType addDict);
+                    var addTemp = Temp("dict");
+                    var addKey = Temp("key");
+                    var addValue = Temp("stored");
+                    return $"({{ TcsDict *{addTemp} = {RenderExpr(args[0])}; {addDict.KeyType!.CName} {addKey} = {RenderExpr(args[1])}; " +
+                        $"{slotType.CName} {addValue} = {RenderCoerced(args[2], slotType)}; " +
+                        $"*({slotType.CName} *)tcs_dict_add({addTemp}, {DictKeyArgs(addDict.KeyType!, addKey)}) = {addValue}; }})";
+                }
         }
         if (call.Callee.StartsWith("String."))
             return RenderStringOp(call, type);

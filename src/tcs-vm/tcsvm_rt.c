@@ -269,6 +269,7 @@ void tvm_list_remove_at(TvmList *list, int32_t at) {
   memmove(list->data + (size_t)at * es, list->data + (size_t)(at + 1) * es,
           (size_t)(list->count - at - 1) * es);
   list->count--;
+  list->version++;
   memset(list->data + (size_t)list->count * es, 0, es);
 }
 
@@ -458,6 +459,8 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
                           : NULL;
   if (st && st->nleaves > 256)
     return tvm_fault(vm, TCS_FAULT_SORT_STRUCT_SIZE);
+  /* Sort counts as a change even when there is nothing to move */
+  list->version++;
   char e =
       tvm_sig_letter(vm, TVM_TYPE(list)->elem_kind, TVM_TYPE(list)->elem_type);
   SortCtx ctx = {

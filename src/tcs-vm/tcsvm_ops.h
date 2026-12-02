@@ -135,12 +135,18 @@
                      0..Count) */                                              \
   X(LIST_REMOVE_AT) /* a.RemoveAt(b) */                                        \
   X(LIST_CLEAR)     /* a.Clear() */                                            \
+  X(LIST_VER)       /* a = the change count of b (read at the start of a       \
+                       foreach) */                                             \
+  X(LIST_CHK)       /* faults when the change count of a is not b or its       \
+                       Count is not c (each step of a foreach) */              \
   X(NEWDICT)        /* a = new Dictionary type #c */                           \
   X(DICT_LEN)       /* a = b.Count */                                          \
   X(DICT_FIND) /* a = index of the entry for key c in b (a missing key faults) \
                 */                                                             \
   X(DICT_INS)  /* a = index of the entry for key c in b (added if missing; the \
                   value is 0) */                                               \
+  X(DICT_ADD)  /* a = index of a new entry for key c in b (a key that is       \
+                  already there faults; the value is 0) */                     \
   X(DICT_LDV_I32) /* a = value leaf @x of entry c in b */                      \
   X(DICT_LDV_F32)                                                              \
   X(DICT_LDV_B)                                                                \
