@@ -5,6 +5,7 @@ namespace TcsVm;
 public enum Op
 {
     NOP,
+    GC_COLLECT,
     MOV,
     LDK,
     LDNULL,
@@ -179,5 +180,5 @@ public enum Op
 public static class OpAbi
 {
     /// <summary>FNV-1a of the name sequence (as a 32-bit pattern). The VM compares it with its own list when loading.</summary>
-    public const int Hash = 297849179;
+    public const int Hash = 652739146;
 }

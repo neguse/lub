@@ -18,6 +18,10 @@ public sealed class SemanticChecks
 
     private static bool IsUIntType(TypeSym? t) => t != null && IlTypes.UnwrapNullable(t).Kind == TypeKind.UInt;
     private Node? _method;
+    // GC.Collect() (il-spec §13): how deep in lambdas the walk is, the methods whose body calls it, and the references to methods named Main
+    private int _lambdaDepth;
+    private readonly List<Node> _collecting = new List<Node>();
+    private readonly List<Node> _mainRefs = new List<Node>();
 
     public SemanticChecks(Compilation c)
     {
@@ -42,6 +46,21 @@ public sealed class SemanticChecks
             if (t.IsRef || t.Decl.File.IsLibrary) continue;
             CheckType(t);
         }
+        // A Main that collects runs with no caller below it: a caller would hold references the collection does not know
+        foreach (var r in _mainRefs)
+        {
+            if (r.Sym != null && r.Sym.Decl != null && _collecting.Contains(r.Sym.Decl)) Report("CallToCollectingMain", r);
+        }
+    }
+
+    // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
+    // the only place where every reference the running code holds is a local of one known function
+    private void CheckCollectPlace(Node call)
+    {
+        bool topLevel = _method == null && _typeDecl == null;
+        bool main = _method != null && _method.Text == "Main" && _method.Has(Mods.Static);
+        if (_lambdaDepth != 0 || !(topLevel || main)) Report("GcCollectOutsideMain", call);
+        else if (_method != null && !_collecting.Contains(_method)) _collecting.Add(_method);
     }
 
     // ---- Type declarations ----
@@ -137,6 +156,11 @@ public sealed class SemanticChecks
     private void Walk(Node? n, bool checkedContext)
     {
         if (n == null) return;
+        bool lambda = n.Kind == NodeKind.Lambda;
+        if (lambda) _lambdaDepth++;
+        if ((n.Kind == NodeKind.Name || n.Kind == NodeKind.Member || n.Kind == NodeKind.Call) && n.Sym != null && n.Sym.Kind == SymKind.Method
+            && n.Sym.Builtin == "" && n.Sym.Name == "Main")
+            _mainRefs.Add(n);
         switch (n.Kind)
         {
             case NodeKind.TypeDecl:
@@ -287,6 +311,7 @@ public sealed class SemanticChecks
         {
             foreach (var x in n.List2) Walk(x, checkedContext);
         }
+        if (lambda) _lambdaDepth--;
     }
 
     // ---- Calls ----
@@ -295,6 +320,7 @@ public sealed class SemanticChecks
     {
         var m = call.Sym;
         if (m == null) return;
+        if (m.Builtin == "GC.Collect") CheckCollectPlace(call);
         // out of a user-defined method accepts only new variables from `out var` / `out _` and already-declared locals that are not captured by a lambda.
         // Multi-return writes to the targets after the call finishes, so targets visible from inside the call (fields, array elements, parameters, captured variables) would look different from C#
         // Passing the same local to two outs is rejected, because inside the call the two parameters become aliases

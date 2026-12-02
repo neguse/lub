@@ -570,6 +570,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 数値と bool の他の static method (`float.IsNaN`、`float.IsInfinity`、`int.Max`、`float.Abs`、`bool.Parse` など) | **-** | | TCS1002。NaN は `x != x`、最大と絶対値は `Math.Max` / `Math.Abs` で書く。定数 (`int.MaxValue`、`float.NaN`、`float.PositiveInfinity`、`float.NegativeInfinity` など) は使える |
 | `Convert` | **-** | | |
 | `Environment` | **P** | `GetEnvironmentVariable(s)` (無ければ null) | 他メンバーは未対応 |
+| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。その場で回収する (il-spec §13) | 他メンバーは未対応 |
 | `Array` | **-** | | List で代替。`Array.Sort` などの member (配列の `Length` 以外) は TCS1002 |
 | `Tuple` | **-** | | |
 | `ValueTuple` | **-** | タプルの構文で書く。型名を書くのは TCS1001 `ValueTupleName` | |

@@ -718,6 +718,7 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     uint32_t imm = (uint32_t)(ins >> 24);
     switch (op) {
     case TVM_OP_NOP:
+    case TVM_OP_GC_COLLECT:
     case TVM_OP_RET0:
       break;
     case TVM_OP_TRACE:

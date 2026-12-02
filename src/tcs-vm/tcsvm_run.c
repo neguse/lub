@@ -143,6 +143,12 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
 #endif
 
   CASE(NOP) NEXT;
+  CASE(GC_COLLECT) {
+    /* The frame is saved first, so its registers are roots */
+    SAVE();
+    tvm_gc_collect(vm);
+    NEXT;
+  }
   CASE(MOV) RA = RB;
   NEXT;
   CASE(LDK) RA.i = (int32_t)IMM;

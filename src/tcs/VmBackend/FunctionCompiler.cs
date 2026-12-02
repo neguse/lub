@@ -3661,7 +3661,7 @@ public sealed class FunctionCompiler
         var callee = c.Callee;
         if (callee == "__tcs_cstr") return VType.String;
         if (callee == "__tcs_iparse") return VType.Int;
-        if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear" || callee == "Dict.Add")
+        if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear" || callee == "Dict.Add" || callee == "__tcs_gc_collect")
             return VType.Void;
         if (callee == "TcsQueue.Dequeue" || callee == "TcsQueue.Peek")
         {
@@ -3858,6 +3858,11 @@ public sealed class FunctionCompiler
             var d = dest ?? Temp(VType.Int);
             Emit(q.Type.Tag == VT.Dict ? Op.DICT_LEN : Op.LIST_LEN, d.Reg, q.Reg);
             return d;
+        }
+        if (callee == "__tcs_gc_collect")
+        {
+            Emit(Op.GC_COLLECT);
+            return new Val(VType.Void, new List<int>());
         }
         if (callee == "TcsQueue.Clear")
         {

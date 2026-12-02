@@ -1800,6 +1800,8 @@ public sealed class IlBuild
                 }
             case "Environment.GetEnvironmentVariable":
                 return new IlCall("__tcs_getenv", args, null);
+            case "GC.Collect":
+                return new IlCall("__tcs_gc_collect", args, null);
             case "String.IsNullOrEmpty":
             case "String.CompareOrdinal":
                 return new IlCall("String." + callee.Text, args, null);

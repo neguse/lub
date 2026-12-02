@@ -245,6 +245,8 @@ public static class Builtins
         Add(d, "int.static", P(Method("Parse", "Int.Parse", I, true), "s", S));
         Add(d, "float.static", P(Method("Parse", "Float.Parse", F, true), "s", S));
         Add(d, "Environment", P(Method("GetEnvironmentVariable", "Environment.GetEnvironmentVariable", S, true), "variable", S));
+        // GC.Collect(): collects at this point. Only in the body of the entry method (SemanticChecks; il-spec §13)
+        Add(d, "GC", Method("Collect", "GC.Collect", V, true));
         Add(d, "int.static", Const("MaxValue", "Int.MaxValue", I, ConstValue.OfInt(2147483647)));
         Add(d, "int.static", Const("MinValue", "Int.MinValue", I, ConstValue.OfInt(-2147483647 - 1)));
         Add(d, "float.static", POut(P(Method("TryParse", "Float.TryParse", B, true), "s", S), "result", F));
@@ -409,6 +411,7 @@ public static class Builtins
             case "MathF": return "System.MathF";
             case "Console": return "System.Console";
             case "Environment": return "System.Environment";
+            case "GC": return "System.GC";
         }
         return null;
     }
@@ -449,6 +452,7 @@ public static class Builtins
             case "System.MathF": owners.Add("MathF"); break;
             case "System.Console": owners.Add("Console"); break;
             case "System.Environment": owners.Add("Environment"); break;
+            case "System.GC": owners.Add("GC"); break;
         }
         if (owners.Count == 0) return BclCatalog.TypeDisplay(metadataName) == null;
         var table = Table();
@@ -481,6 +485,8 @@ public static class Builtins
                 return new TypeSym(TypeKind.StaticRef, "Console");
             case "Environment":
                 return new TypeSym(TypeKind.StaticRef, "Environment");
+            case "GC":
+                return new TypeSym(TypeKind.StaticRef, "GC");
             case "Runes":
                 return new TypeSym(TypeKind.StaticRef, "Runes");
             case "Char":
