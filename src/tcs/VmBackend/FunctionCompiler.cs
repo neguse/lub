@@ -1396,7 +1396,7 @@ public sealed class FunctionCompiler
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
-            if ((inv.Method == "NextFloat" || inv.Method == "NextSingle") && rt.Tag == VT.Random) return VType.Float;
+            if (inv.Method == "NextFloat" && rt.Tag == VT.Random) return VType.Float;
             if (rt.Tag == VT.Random) return VType.Int;
             if (rt.Tag == VT.HostIface)
             {
@@ -4953,11 +4953,11 @@ public sealed class FunctionCompiler
         _scopes.RemoveAt(_scopes.Count - 1);
     }
 
-    /// <summary>Random instance methods (il-spec §13): Next() is [0, int.MaxValue), Next(max), Next(min, max); Range includes both ends.</summary>
+    /// <summary>Random instance methods (il-spec §13): NextFloat(), Next(min, max) (the upper end excluded), Range(min, max) (both ends included).</summary>
     private Val RandomCall(IlInvoke inv, Val? dest)
     {
         var r = Expr(inv.Recv);
-        if (inv.Method == "NextFloat" || inv.Method == "NextSingle")
+        if (inv.Method == "NextFloat")
         {
             var df = dest ?? Temp(VType.Float);
             Emit(Op.CALLR, r.Reg, df.Reg, _m.Intrinsic("random.float"));
@@ -4969,21 +4969,13 @@ public sealed class FunctionCompiler
         bt.Add(VType.Int);
         var b = Block(bt);
         Emit(Op.MOV, b, r.Reg);
-        if (inv.Args.Count == 0)
+        if (inv.Args.Count != 2)
         {
-            EmitImm(Op.LDK, b + 1, 0);
-            EmitImm(Op.LDK, b + 2, 0x7FFFFFFF);
+            CFail.Report(_f.Name + ": Random." + inv.Method + " expects 2 arguments");
+            return BadVal();
         }
-        else if (inv.Args.Count == 1)
-        {
-            EmitImm(Op.LDK, b + 1, 0);
-            ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
-        }
-        else
-        {
-            ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
-            ExprAs(inv.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
-        }
+        ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
+        ExprAs(inv.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
         var d = dest ?? Temp(VType.Int);
         Emit(Op.CALLR, b, d.Reg, _m.Intrinsic(inv.Method == "Range" ? "random.range" : "random.next"));
         return d;

@@ -24,6 +24,10 @@ runtime/model/tcs_model.h src/tcs-runtime/model/tcs_model.h
 runtime/model/tcs_model.c src/tcs-runtime/model/tcs_model.c
 runtime/utf8/tcs_utf8.h src/tcs-runtime/utf8/tcs_utf8.h
 runtime/utf8/tcs_utf8.c src/tcs-runtime/utf8/tcs_utf8.c
+runtime/sort/tcs_sort.h src/tcs-runtime/sort/tcs_sort.h
+runtime/sort/tcs_sort.c src/tcs-runtime/sort/tcs_sort.c
+runtime/random/tcs_random.h src/tcs-runtime/random/tcs_random.h
+runtime/random/tcs_random.c src/tcs-runtime/random/tcs_random.c
 runtime/core/tcs_prelude.h src/tcs-runtime/core/tcs_prelude.h
 runtime/core/tcs_core.c src/tcs-runtime/core/tcs_core.c
 runtime/core/tcs_gc.c src/tcs-runtime/core/tcs_gc.c

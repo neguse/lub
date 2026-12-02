@@ -7,6 +7,7 @@
 
 #include "../tcs-runtime/fmt/tcs_fmt.h"
 #include "../tcs-runtime/math/tcs_math.h"
+#include "../tcs-runtime/random/tcs_random.h"
 #include "../tcs-runtime/sort/tcs_sort.h"
 #include "../tcs-runtime/utf8/tcs_utf8.h"
 
@@ -963,15 +964,7 @@ static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     cmp = cmp_i32;
     break;
   case TVM_K_F32: {
-    float *v = (float *)data;
-    size_t left = 0;
-    for (size_t i = 0; i < n; i++)
-      if (v[i] != v[i]) {
-        float t = v[left];
-        v[left] = v[i];
-        v[i] = t;
-        left++;
-      }
+    size_t left = tcs_sort_nans_to_front((float *)data, n);
     data += left * sizeof(float);
     n -= left;
     cmp = cmp_f32;
@@ -1113,103 +1106,46 @@ static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return st;
 }
 
-/* ---- Random (il-spec §13): xoshiro256** (integers use 32-bit arithmetic,
-   floats use the upper 24 bits). Same steps as tcs_rand_* in tcs2c. An instance
-   is an object with 8 int leaves (64 bit × 4) ---- */
-
-#include <time.h>
+/* ---- Random (il-spec §13): the sequence is tcs_random_* (runtime/random). An
+   instance is an object with 8 int leaves (64 bit × 4) ---- */
 
 /* The state starts at byte 8 of the payload (after the pad of the type
  * descriptor; RandomT in the emitter) */
 static uint64_t *rand_state(void *o) { return (uint64_t *)((char *)o + 8); }
 
-static uint64_t rotl64(uint64_t x, int n) { return (x << n) | (x >> (64 - n)); }
-
-static uint64_t rand_next(uint64_t *s) {
-  uint64_t s0 = s[0], s1 = s[1], s2 = s[2] ^ s0, s3 = s[3] ^ s1;
-  uint64_t res = rotl64(s1 * 5, 7) * 9;
-  s[0] = s0 ^ s3;
-  s[1] = s1 ^ s2;
-  s[2] = s2 ^ (s1 << 17);
-  s[3] = rotl64(s3, 45);
-  return res;
-}
-
-static void rand_seed(uint64_t *s, uint32_t n1, uint32_t n2) {
-  s[0] = n1;
-  s[1] = 0xff;
-  s[2] = n2;
-  s[3] = 0;
-  for (int i = 0; i < 16; i++)
-    rand_next(s);
-}
-
-static uint32_t rand_auto_counter;
-
-static uint32_t rand_auto_seed(void) {
-  rand_auto_counter++;
-  return (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&rand_auto_counter ^
-         (rand_auto_counter * 0x9E3779B1u);
-}
-
-static uint32_t rand_project(uint64_t *s, uint32_t ran, uint32_t n) {
-  uint32_t lim = n;
-  for (int sh = 1; (lim & (lim + 1)) != 0; sh *= 2)
-    lim |= (lim >> sh);
-  while ((ran &= lim) > n)
-    ran = (uint32_t)rand_next(s);
-  return ran;
-}
-
-static TvmStatus rand_range_(TvmVm *vm, uint64_t *s, int32_t low, int32_t up,
-                             int32_t *out) {
-  uint64_t rv = rand_next(s);
-  if (low > up)
-    return tvm_fault(vm, TCS_FAULT_EMPTY_INTERVAL);
-  uint32_t p = rand_project(s, (uint32_t)rv, (uint32_t)up - (uint32_t)low);
-  *out = (int32_t)(p + (uint32_t)low);
-  return TVM_OK;
-}
-
 static TvmStatus random_seed(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   NONNULL_ARG(a[0].p);
-  rand_seed(rand_state(a[0].p), (uint32_t)a[1].i, 0);
+  tcs_random_seed(rand_state(a[0].p), (uint32_t)a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus random_autoseed(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   NONNULL_ARG(a[0].p);
-  rand_seed(rand_state(a[0].p), rand_auto_seed(), 0);
+  tcs_random_seed(rand_state(a[0].p), tcs_random_auto_seed());
   return TVM_OK;
 }
 
-/* Next(min, max): the upper bound is exclusive. An empty range (max == min)
- * gives min, as in .NET.
- * For max < min, max is passed as the upper end unchanged to make the range
- * empty, which faults (max - 1 overflows when max is int.MinValue) */
+/* Next(min, max): [min, max). max < min faults */
 static TvmStatus random_next(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(a[0].p);
-  int32_t min = a[1].i, max = a[2].i;
-  return rand_range_(vm, rand_state(a[0].p), min, max > min ? max - 1 : max,
-                     &r[0].i);
+  return tcs_random_next(rand_state(a[0].p), a[1].i, a[2].i, &r[0].i)
+             ? TVM_OK
+             : tvm_fault(vm, TCS_FAULT_EMPTY_INTERVAL);
 }
 
+/* Range(min, max): [min, max]. An empty range faults */
 static TvmStatus random_range(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(a[0].p);
-  return rand_range_(vm, rand_state(a[0].p), a[1].i, a[2].i, &r[0].i);
+  return tcs_random_range(rand_state(a[0].p), a[1].i, a[2].i, &r[0].i)
+             ? TVM_OK
+             : tvm_fault(vm, TCS_FAULT_EMPTY_INTERVAL);
 }
 
-/* float in [0, 1) from the upper 24 bits */
 static TvmStatus random_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(a[0].p);
-  uint64_t x = rand_next(rand_state(a[0].p));
-  int64_t sx = (int64_t)(x >> 40);
-  float res = (float)sx * (0.5f / (float)(1 << 23));
-  if (sx < 0)
-    res += 1.0f;
-  r[0].f = res;
+  r[0].f = tcs_random_float(rand_state(a[0].p));
   return TVM_OK;
 }
 

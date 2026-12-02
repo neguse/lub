@@ -265,6 +265,8 @@ public sealed class CEmitter
         _output.Add(RuntimeUtf8());
         _output.Add(RuntimeFmt());
         _output.Add(RuntimeModel());
+        _output.Add(RuntimeRandom());
+        _output.Add(RuntimeSort());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
         _output.Add(RuntimeCollections());
@@ -1048,6 +1050,8 @@ public sealed class CEmitter
     // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
+    private string RuntimeSort() => EmbedRuntime("sort", "TCS_SORT_STATIC", "tcs_sort.h tcs_sort.c");
+    private string RuntimeRandom() => EmbedRuntime("random", "TCS_RANDOM_STATIC", "tcs_random.h tcs_random.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
     // Uses tcs_format_f32 from runtime/fmt, so it goes after the embedded runtime (Math, Utf8, Fmt)
@@ -1068,6 +1072,8 @@ public sealed class CEmitter
         foreach (var n in "tcs_fmt.h f2s.c align.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
         foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
+        foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
+        foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
@@ -4444,7 +4450,7 @@ public sealed class CEmitter
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
         if (name != "Seed")
             return RenderRandomMethod("tcs_random_shared()", false, name, call.Args);
-        return $"tcs_rand_seed(tcs_random_shared(), (uint32_t)({RenderExpr(call.Args[0])}), 0)";
+        return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
     }
 
     private CType TypeOfRandomNew(IlNewObj creation)
@@ -4472,22 +4478,14 @@ public sealed class CEmitter
         switch (name)
         {
             case "NextFloat":
-            case "NextSingle":
                 RequireArity($"Random.{name}", args.Count, 0);
                 return CType.F32;
             case "Next":
-                if (args.Count > 2)
-                {
-                    CFail.Report("Random.Next: expected 0-2 arguments");
-                    return CType.Void;
-                }
-                foreach (var a in args) RequireType(CType.I32, TypeOf(a), "Random.Next");
-                return CType.I32;
             case "Range":
-                RequireArity("Random.Range", args.Count, 2);
+                RequireArity($"Random.{name}", args.Count, 2);
                 if (CFail.Failed) return CType.Void;
-                RequireType(CType.I32, TypeOf(args[0]), "Random.Range");
-                RequireType(CType.I32, TypeOf(args[1]), "Random.Range");
+                RequireType(CType.I32, TypeOf(args[0]), $"Random.{name}");
+                RequireType(CType.I32, TypeOf(args[1]), $"Random.{name}");
                 return CType.I32;
             default:
                 CFail.Report($"unsupported Random member: {name}");
@@ -4508,35 +4506,15 @@ public sealed class CEmitter
         switch (name)
         {
             case "NextFloat":
-            case "NextSingle":
                 return $"({{ {head}tcs_rand_float({checkedR}); }})";
             case "Next":
-                {
-                    // Next() = tcs_rand_range(0, 2147483646), Next(max) =
-                    // Next(0, max), Next(min, max) = tcs_rand_below (the upper bound is exclusive; min for an empty range, a fault for max < min)
-                    if (args.Count == 0)
-                        return $"({{ {head}tcs_rand_range({checkedR}, 0, INT32_C(2147483646)); }})";
-                    if (args.Count == 1)
-                    {
-                        var one = new List<TypedValue>();
-                        one.Add(new TypedValue(CType.Random, r));
-                        one.Add(new TypedValue(CType.I32, "0"));
-                        one.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
-                        return $"({{ {head}" + RenderOrderedCall("tcs_rand_below", type, one, null, nullable) + "; })";
-                    }
-                    var two = new List<TypedValue>();
-                    two.Add(new TypedValue(CType.Random, r));
-                    two.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
-                    two.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall("tcs_rand_below", type, two, null, nullable) + "; })";
-                }
             case "Range":
                 {
                     var values = new List<TypedValue>();
                     values.Add(new TypedValue(CType.Random, r));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall("tcs_rand_range", type, values, null, nullable) + "; })";
+                    return $"({{ {head}" + RenderOrderedCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", type, values, null, nullable) + "; })";
                 }
             default:
                 CFail.Report($"unsupported Random member: {name}");

@@ -253,7 +253,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   null の separator と null の要素は空文字列。結果が INT32_MAX byte を超えると fault する (`string-length-overflow`)。
   文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は `String.JoinOther(sep, values, type)` になり、どの backend も変換を止める。
   つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
-- List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。
+- List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。
   digest workload は数学関数を使わない（perf の libm 排除方針と同一）
@@ -261,15 +261,13 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   文字の位置と U+FFFD は runtime/utf8 の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem/Utf8.cs の同じ結果を返す C# 版) が決める。
   壊れた byte 列は .NET の `Encoding.UTF8` と同じく、続けられない位置までを U+FFFD 1 文字に読む。
   `String.Trim` と引数なしの `String.Split` の空白も runtime/utf8 が決め、.NET の `char.IsWhiteSpace` と同じ集合
-- Random の合意 PRNG は xoshiro256** (64 bit の状態 4 つ) で、tcs VM (`src/tcs-vm/tcsvm_lib.c`) と C (`runtime/core/tcs_lib.c` の `tcs_rand_*`) が同じ手順を持つ (T245)。
+- Random の合意 PRNG は xoshiro256** (64 bit の状態 4 つ) で、runtime/random の 1 つの C の実装 (`tcs_random_*`。tcs VM は link し、C は生成 C に埋め込む) が列を作る。.NET の TinySystem (`src/tcs-system/RuntimeFacades.cs`) は同じ手順の C# 版。
   seed n は状態を `{n, 0xff, 0, 0}` にして先頭の 16 個の出力を捨てる。
-  整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next()` は `[0, 2147483646]`、`Next(max)` は `Next(0, max)`、`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は min、`max < min` は fault)、`Range(min, max)` は `[min, max]`。
+  整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, Next | NextFloat | NextSingle | Range, args)`、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C の列が bit 一致する。
-  seed 未指定時は両 backend とも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
-  dotnet 側 facade は System.Random に委譲するので列は一致しない
-  (乱数は dotnet differential の対象外のまま)
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata
 

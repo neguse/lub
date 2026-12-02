@@ -1,33 +1,81 @@
 namespace TinySystem;
 
-// The dotnet-side facade delegates to types in the System namespace.
+// The dotnet-side facade delegates to types in the System namespace, except where tcs defines the result itself (Random, TcsMath).
 // Users can verify game logic with dotnet unit tests, and the tcs dotnet differential can verify facade parity.
 
-/// <summary>Same shape as System.Random (instance + `Random.Shared`). The two tcs
-/// backends (C / VM) use the same PRNG (xoshiro256**, il-spec §13), so with the same
-/// seed, both `new Random(seed)` and `Shared` after `Random.Seed(seed)` produce
-/// bit-identical sequences. The dotnet side delegates to System.Random, so its sequences differ
-/// (random numbers are outside the dotnet differential).</summary>
+/// <summary>Same shape as System.Random (instance + `Random.Shared`). The same steps as the C of
+/// runtime/random (xoshiro256**, il-spec §13), so with the same seed, `new Random(seed)` and `Shared` after
+/// `Random.Seed(seed)` give the same sequence here, in the C tcs generates and on the tcs VM, bit for bit.
+/// Unlike System.Random.Shared, `Shared` is not safe to use from several threads.</summary>
 public sealed class Random
 {
-    private readonly global::System.Random _impl;
+    private ulong _s0, _s1, _s2, _s3;
+    private static uint s_autoCounter;
 
-    public Random() => _impl = new global::System.Random();
-    public Random(int seed) => _impl = new global::System.Random(seed);
+    /// <summary>A seed that differs per startup and per instance. It comes from the time and can be predicted.</summary>
+    public Random() : this(unchecked((int)AutoSeed())) { }
 
-    /// <summary>Shared instance (equivalent to System.Random.Shared).</summary>
+    public Random(int seed)
+    {
+        // The state is { seed, 0xff, 0, 0 }, and the first 16 values are discarded
+        _s0 = unchecked((uint)seed);
+        _s1 = 0xff;
+        _s2 = 0;
+        _s3 = 0;
+        for (int i = 0; i < 16; i++) Step();
+    }
+
+    /// <summary>Shared instance (the counterpart of System.Random.Shared).</summary>
     public static Random Shared { get; private set; } = new();
 
     /// <summary>Fixes the sequence of the shared instance with a seed.</summary>
     public static void Seed(int seed) => Shared = new Random(seed);
 
-    public int Next() => _impl.Next();
-    public int Next(int max) => _impl.Next(max);
-    public int Next(int min, int max) => _impl.Next(min, max);
-    public float NextFloat() => _impl.NextSingle();
-    public float NextSingle() => _impl.NextSingle();
-    /// <summary>Integer in [min, max] (both ends inclusive).</summary>
-    public int Range(int min, int max) => (int)_impl.NextInt64(min, (long)max + 1);
+    /// <summary>Integer in [0, int.MaxValue).</summary>
+    public int Next() => Next(0, int.MaxValue);
+    /// <summary>Integer in [0, max). max &lt; 0 throws.</summary>
+    public int Next(int max) => Next(0, max);
+    /// <summary>Integer in [min, max), the upper end excluded. max == min gives min, and max &lt; min throws.
+    /// For max &lt; min, max goes as the upper end unchanged, which is empty (max - 1 overflows when max is int.MinValue).</summary>
+    public int Next(int min, int max) => Range(min, max > min ? max - 1 : max);
+    public float NextFloat() => (float)(Step() >> 40) * (0.5f / (1 << 23));
+    public float NextSingle() => NextFloat();
+
+    /// <summary>Integer in [min, max] (both ends inclusive). An empty range (max &lt; min) throws.</summary>
+    public int Range(int min, int max)
+    {
+        if (min > max) throw new global::System.ArgumentOutOfRangeException(nameof(max), "interval is empty");
+        uint n = unchecked((uint)max - (uint)min);
+        // Masks to the smallest 2^k - 1 that covers n and draws again until the value fits (no bias)
+        uint lim = n;
+        for (int sh = 1; (lim & (lim + 1)) != 0; sh *= 2) lim |= lim >> sh;
+        uint ran = unchecked((uint)Step());
+        while ((ran &= lim) > n) ran = unchecked((uint)Step());
+        return unchecked((int)(ran + (uint)min));
+    }
+
+    private ulong Step()
+    {
+        unchecked
+        {
+            ulong s0 = _s0, s1 = _s1, s2 = _s2 ^ s0, s3 = _s3 ^ s1;
+            ulong result = global::System.Numerics.BitOperations.RotateLeft(s1 * 5, 7) * 9;
+            _s0 = s0 ^ s3;
+            _s1 = s1 ^ s2;
+            _s2 = s2 ^ (s1 << 17);
+            _s3 = global::System.Numerics.BitOperations.RotateLeft(s3, 45);
+            return result;
+        }
+    }
+
+    private static uint AutoSeed()
+    {
+        unchecked
+        {
+            s_autoCounter++;
+            return (uint)global::System.Environment.TickCount64 ^ (s_autoCounter * 0x9E3779B1u);
+        }
+    }
 }
 
 public static class Math
