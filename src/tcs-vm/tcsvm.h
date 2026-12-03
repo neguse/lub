@@ -61,7 +61,9 @@ TvmStatus tvm_apply(TvmVm *vm, const uint8_t *module, size_t size,
    VM objects in statics and so on. One VM per process. */
 typedef void (*TvmSlotFn)(void **slot);
 typedef struct TvmHeap {
-  void *(*alloc)(uint32_t kind, size_t size); /* Zero-filled payload */
+  /* Zero-filled payload. The VM's own heap returns NULL when there is no
+   * memory; the heap of a C module faults instead */
+  void *(*alloc)(uint32_t kind, size_t size);
   void (*enter)(void); /* Enters a VM call (stops collection) */
   void (*leave)(void);
   void (*barrier)(const void *owner); /* A reference was written into owner

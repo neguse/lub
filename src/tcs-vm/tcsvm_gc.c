@@ -20,6 +20,8 @@
 
 static void *alloc_with_header(TvmVm *vm, size_t size, uint8_t blob) {
   void *p = vm->heap->alloc(blob ? TVM_KIND_BLOB : TVM_KIND_OBJECT, size);
+  if (!p) /* The VM's own heap is out of memory: the caller raises the fault */
+    return NULL;
   vm->gc_debt += size + sizeof(TvmGcHeader);
   /* The objects a frame created are followed by address, which needs a heap
    * that does not move them */

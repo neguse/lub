@@ -4,7 +4,13 @@
    reads and writes them. Structs and out are received as C-layout blocks and
    pointers (the same form as a host that wraps a C API). With a second module
    (Reject.cs), checks that loading is rejected when the registration does not
-   match the module's structs. */
+   match the module's structs. Under a memory limit (Linux), checks that running
+   out of memory is a fault the host gets back, after which the VM still runs.
+ */
+#ifdef __linux__
+#define _DEFAULT_SOURCE
+#include <sys/resource.h>
+#endif
 #include "../../../src/tcs-vm/tcsvm.h"
 
 #include <math.h>
@@ -302,6 +308,32 @@ static uint8_t *read_file(const char *path, size_t *size) {
   return buf;
 }
 
+/* Out of memory: an allocation that fails is an `allocation` fault returned to
+   the host (the process goes on), and the VM runs again afterwards. Where the
+   address space cannot be limited, the check is skipped */
+static int exhaust(TvmVm *vm) {
+#ifdef __linux__
+  struct rlimit old, limit;
+  if (getrlimit(RLIMIT_AS, &old) != 0)
+    return 0;
+  limit = old;
+  limit.rlim_cur = (rlim_t)512 << 20;
+  if (setrlimit(RLIMIT_AS, &limit) != 0)
+    return 0;
+  TvmStatus st = tvm_call(vm, tvm_find(vm, "Game.Exhaust"), NULL, 0, NULL, 0);
+  setrlimit(RLIMIT_AS, &old);
+  if (st != TVM_FAULT || !strstr(tvm_error(vm), "fault: allocation")) {
+    fprintf(stderr, "host_test: exhaust: %s\n",
+            st == TVM_FAULT ? tvm_error(vm) : "no fault");
+    return 0;
+  }
+  tvm_frame_end(vm);
+#else
+  (void)vm;
+#endif
+  return 1;
+}
+
 static int check(TvmVm *vm, TvmStatus st) {
   if (st != TVM_OK) {
     fprintf(stderr, "host_test: %s\n", tvm_error(vm));
@@ -449,6 +481,11 @@ int main(int argc, char **argv) {
     ok = ok &&
          check(vm, tvm_call(vm, tvm_find(vm, "Game.OnFrame"), &dt, 1, NULL, 0));
     tvm_frame_end(vm);
+  }
+  if (ok) {
+    TvmSlot dt = {.f = 1.0f};
+    ok = exhaust(vm) &&
+         check(vm, tvm_call(vm, tvm_find(vm, "Game.OnFrame"), &dt, 1, NULL, 0));
   }
   tvm_free(vm);
   free(bytes);

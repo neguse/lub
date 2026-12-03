@@ -292,15 +292,16 @@ static void *tcs_gc_alloc(uint32_t kind, const TcsLayout *layout, size_t size) {
 
 /* An object that starts in the old generation: it never moves, and it is freed
    by tcs_gc_collect. For a heap whose users hold objects by address (the tcs
-   VM on its own: its host functions keep pointers in C locals) */
+   VM on its own: its host functions keep pointers in C locals). Returns NULL
+   when there is no memory, so that such a user reports it in its own way */
 static void *tcs_gc_alloc_old(uint32_t kind, const TcsLayout *layout,
                               size_t size) {
   TcsGcHeader *hdr;
   if (size > SIZE_MAX - sizeof(*hdr))
-    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
+    return NULL;
   hdr = calloc(1, sizeof(*hdr) + size);
   if (hdr == NULL)
-    tcs_fault(TCS_FAULT_ALLOCATION);
+    return NULL;
   hdr->layout = layout;
   hdr->size = size;
   hdr->kind = (uint16_t)kind;
