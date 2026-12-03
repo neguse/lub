@@ -107,7 +107,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
  * container) a reference was written into (docs/tcs/object-model.md §10.2) */
 #define WB(owner)                                                              \
   do {                                                                         \
-    if (vm->heap && (owner))                                                   \
+    if (!vm->own_heap && (owner))                                              \
       vm->heap->barrier(owner);                                                \
   } while (0)
 #define SAFEPOINT()                                                            \
@@ -115,6 +115,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     if (vm->gc_debt >= vm->gc_limit) {                                         \
       SAVE();                                                                  \
       tvm_gc_collect(vm);                                                      \
+      clo = ci->clo; /* A collection may move it */                            \
     }                                                                          \
   } while (0)
 #define NONNULL(p)                                                             \
@@ -147,6 +148,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     /* The frame is saved first, so its registers are roots */
     SAVE();
     tvm_gc_collect(vm);
+    clo = ci->clo;
     NEXT;
   }
   CASE(MOV) RA = RB;
@@ -520,11 +522,14 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   {                                                                            \
     TvmList *l = (TvmList *)RA.p;                                              \
     NONNULL(l);                                                                \
-    if (l->count == l->cap)                                                    \
+    if (l->count == l->cap) {                                                  \
       SAFEPOINT();                                                             \
+      l = (TvmList *)RA.p; /* A collection may move it */                      \
+    }                                                                          \
     if (l->count == l->cap && !tvm_list_grow(vm, l))                           \
       FAULT(TCS_FAULT_ALLOCATION);                                             \
     ((T *)l->data)[l->count++] = (T)RB.field;                                  \
+    WB(l); /* The grown buffer, and the element when it is a reference */      \
     NEXT;                                                                      \
   }
   CASE(LIST_ADD_I32)
@@ -589,9 +594,9 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(LIST_PUSH0) {
-    TvmList *l = (TvmList *)RA.p;
-    NONNULL(l);
+    NONNULL(RA.p);
     SAFEPOINT();
+    TvmList *l = (TvmList *)RA.p;
     if (!tvm_list_insert0(vm, l, l->count))
       FAULT(TCS_FAULT_ALLOCATION);
     WB(l); /* The grown buffer */
@@ -603,6 +608,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     if ((uint32_t)RB.i > (uint32_t)l->count)
       FAULT(TCS_FAULT_BOUNDS);
     SAFEPOINT();
+    l = (TvmList *)RA.p; /* A collection may move it */
     if (!tvm_list_insert0(vm, l, RB.i))
       FAULT(TCS_FAULT_ALLOCATION);
     WB(l);
@@ -810,9 +816,9 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   RA.i = tvm_object_eq(vm, (const TvmObject *)RB.p, (const TvmObject *)RC.p);
   NEXT;
   CASE(CLONE) {
-    const TvmObject *o = (const TvmObject *)RB.p;
-    NONNULL(o);
+    NONNULL(RB.p);
     SAFEPOINT();
+    const TvmObject *o = (const TvmObject *)RB.p;
     TvmObject *c = (TvmObject *)tvm_alloc(vm, TVM_TYPE(o)->size);
     if (!c)
       FAULT(TCS_FAULT_ALLOCATION);
@@ -847,7 +853,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
                        : in->host(vm, &RA, &RB, in->user);
     if (st != TVM_OK)
       FAULT_NESTED();
-    if (vm->heap && !in->host) /* Runtime functions that modify a container
+    if (!vm->own_heap && !in->host) /* Runtime functions that modify a container
                                   (List / Dictionary / array arguments) */
       for (uint32_t k = 0; in->params[k]; k++)
         if (strchr("LDAr", in->params[k]))
@@ -899,7 +905,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(CALLD) {
     const TvmClosure *c = (const TvmClosure *)RA.p;
     NONNULL(c);
-    if (vm->heap && GC_HEADER(c)->kind != TVM_KIND_OBJECT) {
+    if (GC_HEADER(c)->kind != TVM_KIND_OBJECT) {
       /* C module delegate (X-4): called through the invoke for the sig of the
        * function type */
       TvmDelegateFn inv = tvm_delegate_for(vm, &vm->types[OPC]);

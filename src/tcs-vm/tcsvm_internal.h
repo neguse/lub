@@ -122,6 +122,10 @@ typedef struct TvmDict {
                        called (foreach faults on additions during enumeration) */
   char *entries;    /* blob */
   int32_t *buckets; /* blob: entry index + 1. 0 is empty, -1 is removed */
+  /* For keys compared by identity: the heap's epoch when the table was last
+     built. The hash of such a key is its address, so when objects may have
+     moved the table is built again (dict_refresh) */
+  uint32_t epoch;
 } TvmDict;
 
 #define DICT_ENTRY(d, i)                                                       \
@@ -375,15 +379,12 @@ struct TvmVm {
   bool faulting;  /* Writing a fault trace (outer frames append to it) */
   uint32_t depth; /* Depth of nested entries from the runtime (bounded because
                      they use the C stack) */
-  /* heap: non-moving mark-sweep (docs/tcs/vm-design.md §10). When debt reaches
-     limit, collects at a frame boundary (tvm_frame_end) or an interpreter
-     allocation point */
-  TvmGcHeader *objects;
+  /* heap (tcsvm_gc.c; docs/tcs/vm-design.md §10). On the VM's own heap, when
+     debt reaches limit, it collects at a frame boundary (tvm_frame_end) or an
+     interpreter allocation point */
   size_t gc_debt, gc_limit, gc_live, gc_count;
   bool gc_stress; /* Collects at every allocation point and frame boundary
                      (finds root leaks through differences in output) */
-  void **mark_stack;
-  size_t nmark, capmark;
   /* Reference locations held by the runtime C (the List.Sort work area and the
    * buffer being sorted) */
   void **pins[TVM_MAX_PINS];
@@ -410,6 +411,7 @@ struct TvmVm {
   /* shared heap (tvm_use_heap): leaves allocation and collection to the tcs2c
    * runtime */
   const TvmHeap *heap;
+  bool own_heap; /* heap is the runtime/core the VM embeds (tvm_heap_is_own) */
   /* Inspection (tcsvm_debug.c): tables after the module (replaced on reload),
    * state snapshots, weakly pinned objects */
   TvmDebug *debug;
@@ -500,6 +502,8 @@ tvm_alloc_fixed(size_t size); /* Object that is never collected (constants) */
 void tvm_free_fixed(void *p);
 void tvm_heap_free(TvmVm *vm);
 void tvm_gc_collect(TvmVm *vm);
+void tvm_heap_is_own(TvmVm *vm);
+void tvm_heap_forget(TvmVm *vm);
 /* Passes the reference locations inside an object (including blob pointers) to
  * fn in order. Shared by GC mark and reload repointing */
 void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),

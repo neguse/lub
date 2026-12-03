@@ -60,6 +60,13 @@ public static class Game
         seen.Add(e.Kind + ":" + e.X);
     }
 
+    // Keeps allocating until the host's memory limit is reached
+    public static void Exhaust()
+    {
+        var keep = new System.Collections.Generic.List<int[]>();
+        for (; ; ) keep.Add(new int[1 << 18]);
+    }
+
     public static void OnFrame(float dt)
     {
         Console.WriteLine(Gfx.Len(3, 4) * dt + " " + string.Join(",", seen));

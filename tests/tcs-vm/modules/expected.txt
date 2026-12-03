@@ -22,6 +22,7 @@ host end: hp=8 mana=3
 [editor] c string eq=True key=True is=True concat=rulers RULER
 [editor] c classifies transform L5, tool sword, other
 [editor] vm classifies True 7 False True False True False
+[editor] across frames 0,10,20,30 n1,n2,n3,n4 byEnemy=7 False
 [editor] c delegates in runtime 9,5,3,1,1 even@1 removed=3
 [editor] c structs width=3 open=True True span4 8 False True False half=3 False
-[editor] logged 22, last=c structs width=3 open=True True span4 8 False True False half=3 False
+[editor] logged 23, last=c structs width=3 open=True True span4 8 False True False half=3 False

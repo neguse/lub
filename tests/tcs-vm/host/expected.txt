@@ -15,6 +15,7 @@ True 1 2.5 False
 10 0:0
 10 0:0,1:0.5
 10 0:0,1:0.5,2:1
+5 0:0,1:0.5,2:1
 register S{Eng_Vec2 / f: refused
 register S{} / f: refused
 register &&i / : refused

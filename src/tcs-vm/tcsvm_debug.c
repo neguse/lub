@@ -1997,7 +1997,9 @@ static void kept_slot(void *ctx, void **slot) {
 void tvm_profile_take_kept(TvmVm *vm, const char *entry, TvmProfileKeptFn fn,
                            void *user) {
   TvmDebug *d = vm->debug;
-  if (!d || vm->heap)
+  /* The created objects are followed by address, which the heap of a C module
+   * does not keep */
+  if (!d || !vm->own_heap)
     return;
   KeptWalk w = {0};
   w.vm = vm;

@@ -244,6 +244,7 @@ static TvmStatus restart(Reload *rl, const char *fmt, const char *what) {
 typedef struct Objs {
   void **p;
   size_t n, cap;
+  TvmVm *vm;
 } Objs;
 
 static void objs_add(Objs *o, void *p) {
@@ -254,20 +255,21 @@ static void objs_add(Objs *o, void *p) {
   o->p[o->n++] = p;
 }
 
+/* The heap is one per process: an object belongs to the VM whose type table
+ * holds its type */
 static void objs_each(void *payload, uint32_t kind, void *ctx) {
-  if (kind == TVM_KIND_OBJECT &&
+  Objs *o = (Objs *)ctx;
+  const TvmType *t = TVM_TYPE(payload);
+  if (kind == TVM_KIND_OBJECT && t >= o->vm->types &&
+      t < o->vm->types + o->vm->ntypes &&
       !(GC_HEADER(payload)->flags & (TVM_GC_STATIC | TVM_GC_RELOADED)))
-    objs_add((Objs *)ctx, payload);
+    objs_add(o, payload);
 }
 
 static Objs snapshot(TvmVm *vm) {
   Objs o = {0};
-  if (vm->heap)
-    vm->heap->each(objs_each, &o);
-  else
-    for (TvmGcHeader *h = vm->objects; h; h = h->next)
-      if (!GC_BLOB(h) && !(h->flags & (TVM_GC_STATIC | TVM_GC_RELOADED)))
-        objs_add(&o, h + 1);
+  o.vm = vm;
+  vm->heap->each(objs_each, &o);
   return o;
 }
 
@@ -631,20 +633,17 @@ static void reflect(Reload *rl) {
       vm->intrinsics[i] = &vm->hosts[vm->intrinsics[i] - nv->hosts];
   /* Repointing: all object and static references go to the forwarding target
    * (shared walker, sink is fix_slot) */
-  if (vm->heap) {
-    /* shared heap: also C module objects and roots (X-3). Recreated objects are
-       in the nursery, so they are walked separately, and since the old objects
-       now point to the new objects, they are put on the barrier */
-    vm->heap->visit_all(fix_slot_heap);
-    for (size_t i = 0; i < vm->nreload_roots; i++)
-      tvm_object_refs(vm, vm->reload_roots[i], fix_slot, NULL);
-    for (size_t i = 0; i < objs.n; i++)
-      if (!(GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED))
-        vm->heap->barrier(objs.p[i]);
-  } else
-    for (TvmGcHeader *h = vm->objects; h; h = h->next)
-      if (!GC_BLOB(h) && !(h->flags & TVM_GC_RELOADED))
-        tvm_object_refs(vm, h + 1, fix_slot, NULL);
+  /* Every object of the heap, also the objects and roots of a C module that
+     shares it (X-3). Recreated objects may be young (the heap of a C module
+     enumerates only the old generation), so they are walked separately, and
+     since the old objects now point to the new objects, they are put on the
+     barrier */
+  vm->heap->visit_all(fix_slot_heap);
+  for (size_t i = 0; i < vm->nreload_roots; i++)
+    tvm_object_refs(vm, vm->reload_roots[i], fix_slot, NULL);
+  for (size_t i = 0; i < objs.n; i++)
+    if (!(GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED))
+      vm->heap->barrier(objs.p[i]);
   free(objs.p);
   for (uint32_t i = 0; i < vm->nstatics; i++)
     if (vm->static_info[i].kind == TVM_K_REF)
@@ -653,17 +652,8 @@ static void reflect(Reload *rl) {
    * sink */
   for (uint32_t i = 0; i < vm->nhandles; i++)
     fix_slot(NULL, &vm->handles[i]);
-  /* Recreated old objects are no longer pointed to from anywhere, so they are
-   * freed here (in shared heap the next collection removes them) */
-  TvmGcHeader **link = &vm->objects;
-  while (!vm->heap && *link) {
-    TvmGcHeader *h = *link;
-    if (h->flags & TVM_GC_RELOADED) {
-      *link = h->next;
-      free(h);
-    } else
-      link = &h->next;
-  }
+  /* Recreated old objects are no longer pointed to from anywhere: the next
+   * collection removes them */
 }
 
 /* ---- 4. initializer and 5. hook ---- */
@@ -731,9 +721,8 @@ static void run_hooks(Reload *rl) {
   /* Pushes all targets as roots first, so that the targets do not change even
    * if a hook allocates */
   vm->nreload_roots = 0;
-  if (vm->heap)
-    vm->heap->frame(); /* Puts the recreated objects in the old generation too
-                          before enumerating */
+  vm->heap->frame(); /* Puts the recreated objects in the old generation too
+                        before enumerating */
   Objs objs = snapshot(vm);
   for (size_t i = 0; i < objs.n; i++) {
     const TvmType *t = TVM_TYPE(objs.p[i]);
@@ -791,10 +780,10 @@ TvmStatus tvm_apply(TvmVm *vm, const uint8_t *module, size_t size,
      (nursery objects cannot be enumerated). VM heap: collects unreachable
      objects first. The plan check looks at the heap list, so the result must
      not depend on collection timing */
-  if (vm->heap)
-    vm->heap->frame();
-  else
+  if (vm->own_heap)
     tvm_gc_collect(vm);
+  else
+    vm->heap->frame();
   Reload *rl = (Reload *)calloc(1, sizeof(Reload));
   if (!rl) {
     tvm_set_error(vm, "out of memory");
