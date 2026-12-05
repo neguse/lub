@@ -277,7 +277,13 @@ public sealed class Declarer
         if (t.IsEnum)
         {
             t.EnumBase = TypeSym.IntType;
-            if (n.List3 != null && n.List3.Count > 0) t.EnumBase = ResolveType(n.List3[0], scope);
+            if (n.List3 != null && n.List3.Count > 0)
+            {
+                // The base of an enum is an integral type other than char (CS1008)
+                var bt = ResolveType(n.List3[0], scope);
+                if (bt.IsIntegral && bt.Kind != TypeKind.Char) t.EnumBase = bt;
+                else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", n.List3[0]);
+            }
             return;
         }
         if (n.List3 != null)

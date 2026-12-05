@@ -107,6 +107,36 @@ public class EnumTests
         Assert.Equal("True", result);
     }
 
+    // The base of an enum is an integral type other than char (CS1008)
+    [Theory]
+    [InlineData("bool")]
+    [InlineData("float")]
+    [InlineData("double")]
+    [InlineData("char")]
+    [InlineData("string")]
+    [InlineData("C")]
+    [InlineData("int?")]
+    [InlineData("int[]")]
+    public void Enum_WithNonIntegralBase_IsCS1008(string baseType)
+    {
+        var result = Checker.Check(["public class C { } public enum E : " + baseType + " { A } public class T { public static int Test() => (int)E.A; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1008:"));
+    }
+
+    [Theory]
+    [InlineData("byte")]
+    [InlineData("sbyte")]
+    [InlineData("short")]
+    [InlineData("ushort")]
+    [InlineData("int")]
+    [InlineData("uint")]
+    public void Enum_WithIntegralBase_IsAccepted(string baseType)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { A, B = 2 } public class T { public static int Test() => (int)E.B; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     // The default of an enum is 0 regardless of the member values (C# semantics)
     [Fact]
     public void EnumField_DefaultIsZero_EvenWithoutZeroMember()
