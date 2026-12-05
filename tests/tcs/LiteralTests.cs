@@ -168,4 +168,29 @@ public class LiteralTests
             """, "T.Test()");
         Assert.Equal("nil", result);
     }
+
+    // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
+    [Theory]
+    [InlineData("1uu")]
+    [InlineData("1UU")]
+    [InlineData("1uU")]
+    [InlineData("1uuu")]
+    [InlineData("0xffuu")]
+    [InlineData("0b1uu")]
+    public void IntegerLiteral_WithRepeatedSuffix_IsRejected(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.False(result.Success);
+    }
+
+    [Theory]
+    [InlineData("1u")]
+    [InlineData("1U")]
+    [InlineData("0xffU")]
+    [InlineData("0b1u")]
+    public void IntegerLiteral_WithOneUnsignedSuffix_IsAccepted(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
 }
