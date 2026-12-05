@@ -118,6 +118,7 @@ public sealed class Declarer
             CollectMembers(unit, "", usings, levels, null);
         }
         foreach (var t in _c.Types) DeclareHeader(t);
+        CheckInterfaceCycles();
         foreach (var t in _c.Types) DeclareMembers(t);
         foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) AssignIlNames(t);
@@ -1124,6 +1125,44 @@ public sealed class Declarer
             case "false": return "False";
         }
         return "Unknown";
+    }
+
+    // An interface must not inherit itself (CS0529)
+    // As in C#, each base of an interface that leads back to it is reported on that interface and dropped, so later passes see an acyclic hierarchy
+    // A cycle left in Interfaces would not end walks over the bases (Implements), and monomorphization would expand I<T> : I<I<T>> without end
+    private void CheckInterfaceCycles()
+    {
+        var owners = new List<TypeDeclSym>();
+        var cyclic = new List<TypeSym>();
+        foreach (var t in _c.Types)
+        {
+            if (!t.IsInterface) continue;
+            foreach (var bt in t.Interfaces)
+            {
+                if (bt.Decl == null || !DependsOn(bt.Decl, t, new HashSet<TypeDeclSym>())) continue;
+                _c.Error("CS0529", "Inherited interface '" + bt.Display() + "' causes a cycle in the interface hierarchy of '" + t.SelfType().Display() + "'", t.Decl);
+                owners.Add(t);
+                cyclic.Add(bt);
+            }
+        }
+        // Dropped only after every interface is checked, since each check follows the bases as declared
+        for (int i = 0; i < owners.Count; i++) owners[i].Interfaces.Remove(cyclic[i]);
+    }
+
+    // Whether from is target or depends on it
+    // As in C#, an interface depends on its base interfaces whatever their type arguments are, and a type depends on the type it is nested in
+    private static bool DependsOn(TypeDeclSym from, TypeDeclSym target, HashSet<TypeDeclSym> visited)
+    {
+        if (from == target) return true;
+        if (!visited.Add(from)) return false;
+        if (from.IsInterface)
+        {
+            foreach (var bt in from.Interfaces)
+            {
+                if (bt.Decl != null && DependsOn(bt.Decl, target, visited)) return true;
+            }
+        }
+        return from.Outer != null && DependsOn(from.Outer, target, visited);
     }
 
     // If a struct's instance fields (including auto property backing fields) contain the struct itself, the value size is undetermined (CS0523)
