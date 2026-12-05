@@ -21,6 +21,7 @@
 #include <slang.h>
 #endif
 #include "shader_cache.h"
+#include "spirv_layout.h"
 
 #include <regex>
 #include <set>
@@ -996,16 +997,10 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
   return pair_samplers(out, stage, ss, err, errsz);
 }
 
-// SDL_GPU expects a per-stage Vulkan descriptor-set layout
-// (see SDL_gpu.h CreateGPUShader docs):
-//   vertex stage   -> set 0: textures/storage; set 1: uniform buffers
-//   fragment stage -> set 2: textures/samplers/storage; set 3: uniform buffers
-//   compute stage  -> set 0: sampled textures + RO storage textures/buffers
-//                     set 1: RW storage textures + RW storage buffers
-//                     set 2: uniform buffers
-// Slang emits everything on set 0 by default, which causes VkPipelineLayout /
-// SPIR-V mismatch panics on strict drivers;
-// patch_spirv_bindings_from_reflection rewrites the decorations to match.
+// Slang puts everything in set 0 by default, and strict drivers crash because
+// the VkPipelineLayout and the SPIR-V disagree.
+// patch_spirv_bindings_from_reflection rewrites the decorations to the set and
+// binding of spirv_layout.h.
 enum class SpvStage { Vertex, Fragment, Compute };
 
 SglShaderStage to_sgl_stage(SpvStage stage) {
@@ -1020,73 +1015,6 @@ SglShaderStage to_sgl_stage(SpvStage stage) {
   return SGL_STAGE_NONE;
 }
 
-static int sdl_set_for_stage_resource(SglShaderStage stage) {
-  switch (stage) {
-  case SGL_STAGE_VERTEX:
-    return 0;
-  case SGL_STAGE_FRAGMENT:
-    return 2;
-  case SGL_STAGE_COMPUTE:
-    return 0;
-  default:
-    return 0;
-  }
-}
-
-static int sdl_set_for_stage_uniform(SglShaderStage stage) {
-  switch (stage) {
-  case SGL_STAGE_VERTEX:
-    return 1;
-  case SGL_STAGE_FRAGMENT:
-    return 3;
-  case SGL_STAGE_COMPUTE:
-    return 2;
-  default:
-    return 1;
-  }
-}
-
-static int sdl_sampler_count_for_stage(const ShaderReflection *refl,
-                                       SglShaderStage stage) {
-  int count = 0;
-  for (int i = 0; i < refl->tex_count; ++i) {
-    if (refl->texs[i].stage == stage)
-      count++;
-  }
-  return count;
-}
-
-static int sdl_storage_tex_count_for_stage(const ShaderReflection *refl,
-                                           SglShaderStage stage,
-                                           bool readonly) {
-  int count = 0;
-  for (int i = 0; i < refl->storage_tex_count; ++i) {
-    if (refl->storage_texs[i].stage == stage &&
-        refl->storage_texs[i].readonly == readonly)
-      count++;
-  }
-  return count;
-}
-
-static int sdl_read_storage_buffer_binding(const ShaderReflection *refl,
-                                           SglShaderStage stage,
-                                           const ShaderStorageBuf *buf) {
-  return sdl_sampler_count_for_stage(refl, stage) +
-         sdl_storage_tex_count_for_stage(refl, stage, true) + buf->slot;
-}
-
-static int sdl_read_storage_texture_binding(const ShaderReflection *refl,
-                                            SglShaderStage stage,
-                                            const ShaderStorageTexture *tex) {
-  return sdl_sampler_count_for_stage(refl, stage) + tex->slot;
-}
-
-static int sdl_write_storage_buffer_binding(const ShaderReflection *refl,
-                                            SglShaderStage stage,
-                                            const ShaderStorageBuf *buf) {
-  return sdl_storage_tex_count_for_stage(refl, stage, false) + buf->slot;
-}
-
 // A texture and its paired sampler share one combined image-sampler binding:
 // SPIR-V may read a combined descriptor through separate image and sampler
 // variables decorated with the same set and binding.
@@ -1095,52 +1023,34 @@ static bool reflected_binding_for_name(const ShaderReflection *refl,
                                        int *out_set, int *out_binding) {
   if (!refl || !name || !out_set || !out_binding)
     return false;
-  for (int i = 0; i < refl->ub_count; ++i) {
+  SpirvBinding b = {-1, -1};
+  for (int i = 0; i < refl->ub_count && b.set < 0; ++i) {
     const ShaderUniformBlock *u = &refl->ubs[i];
-    if (u->stage == stage && strcmp(u->name, name) == 0) {
-      *out_set = sdl_set_for_stage_uniform(stage);
-      *out_binding = u->slot;
-      return true;
-    }
+    if (u->stage == stage && strcmp(u->name, name) == 0)
+      b = spirv_binding(refl, SPIRV_UNIFORM_BLOCK, i);
   }
-  for (int i = 0; i < refl->tex_count; ++i) {
+  for (int i = 0; i < refl->tex_count && b.set < 0; ++i) {
     const ShaderTexture *t = &refl->texs[i];
-    if (t->stage != stage)
-      continue;
-    if (strcmp(t->name, name) == 0 ||
-        (t->smp_name[0] && strcmp(t->smp_name, name) == 0)) {
-      *out_set = sdl_set_for_stage_resource(stage);
-      *out_binding = t->smp_slot;
-      return true;
-    }
+    if (t->stage == stage &&
+        (strcmp(t->name, name) == 0 ||
+         (t->smp_name[0] && strcmp(t->smp_name, name) == 0)))
+      b = spirv_binding(refl, SPIRV_TEXTURE, i);
   }
-  for (int i = 0; i < refl->storage_buf_count; ++i) {
-    const ShaderStorageBuf *b = &refl->storage_bufs[i];
-    if (b->stage == stage && strcmp(b->name, name) == 0) {
-      if (stage == SGL_STAGE_COMPUTE && !b->readonly) {
-        *out_set = 1;
-        *out_binding = sdl_write_storage_buffer_binding(refl, stage, b);
-      } else {
-        *out_set = sdl_set_for_stage_resource(stage);
-        *out_binding = sdl_read_storage_buffer_binding(refl, stage, b);
-      }
-      return true;
-    }
+  for (int i = 0; i < refl->storage_buf_count && b.set < 0; ++i) {
+    const ShaderStorageBuf *sb = &refl->storage_bufs[i];
+    if (sb->stage == stage && strcmp(sb->name, name) == 0)
+      b = spirv_binding(refl, SPIRV_STORAGE_BUF, i);
   }
-  for (int i = 0; i < refl->storage_tex_count; ++i) {
+  for (int i = 0; i < refl->storage_tex_count && b.set < 0; ++i) {
     const ShaderStorageTexture *t = &refl->storage_texs[i];
-    if (t->stage == stage && strcmp(t->name, name) == 0) {
-      if (stage == SGL_STAGE_COMPUTE && !t->readonly) {
-        *out_set = 1;
-        *out_binding = t->slot;
-      } else {
-        *out_set = sdl_set_for_stage_resource(stage);
-        *out_binding = sdl_read_storage_texture_binding(refl, stage, t);
-      }
-      return true;
-    }
+    if (t->stage == stage && strcmp(t->name, name) == 0)
+      b = spirv_binding(refl, SPIRV_STORAGE_TEX, i);
   }
-  return false;
+  if (b.set < 0)
+    return false;
+  *out_set = b.set;
+  *out_binding = b.binding;
+  return true;
 }
 
 void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
