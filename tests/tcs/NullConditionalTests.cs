@@ -430,4 +430,67 @@ public class NullConditionalTests
             "T.Test()");
         Assert.Equal("2", result);
     }
+
+    // The null-forgiving `x!` changes nothing at runtime, and any operator may follow it, as in C#
+    [Fact]
+    public void NullForgiving_FollowedByOperator_Runs()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class Box
+            {
+                public int F;
+            }
+            public class T
+            {
+                static void Set(out string s) { s = "o"; }
+
+                public static string Test()
+                {
+                    string s = "x";
+                    string? n = null;
+                    bool b = true;
+                    int i = 3;
+                    var box = new Box();
+                    box!.F = 7;
+                    i!++;
+                    --i!;
+                    Set(out n!);
+                    return (s! + "y") + " " + (s! != "y") + " " + (s! is null) + " " + (b! ? 1 : 2)
+                        + " " + (i! - 1) + " " + (i! >> 1) + " " + (i! < 4) + " " + (b! && false)
+                        + " " + (s! is string t ? t : "z") + " " + (i! switch { 3 => "three", _ => "other" })
+                        + " " + (n! ?? "d") + " " + box.F;
+                }
+            }
+            """,
+            "T.Test()");
+        Assert.Equal("xy True False 1 2 1 True False x three o 7", result);
+    }
+
+    private const string NullForgivingPrefix = "public class T { public static void Test() { string? n = null; int i = 3; ";
+
+    // C# does not allow the null-forgiving `!` on the target of an assignment, even inside parentheses (it does on ++ / -- and out arguments)
+    [Theory]
+    [InlineData("n! = \"a\";", "A.cs(1,75): error CS8598")]
+    [InlineData("i! += 1;", "A.cs(1,75): error CS8598")]
+    [InlineData("i! >>= 1;", "A.cs(1,75): error CS8598")]
+    [InlineData("n! ??= \"b\";", "A.cs(1,75): error CS8598")]
+    [InlineData("(n!) = \"a\";", "A.cs(1,76): error CS8598")]
+    [InlineData("_! = 1;", "A.cs(1,75): error CS8598")]
+    public void NullForgiving_OnAssignmentTarget_IsCS8598(string statement, string error)
+    {
+        var result = Checker.Check([NullForgivingPrefix + statement + " } }"], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.StartsWith(error, StringComparison.Ordinal));
+    }
+
+    // The null-forgiving `!` applies at most once to an expression, even with parentheses between
+    [Theory]
+    [InlineData("string s = n!!;", "A.cs(1,86): error CS8715")]
+    [InlineData("string s = (n!)!;", "A.cs(1,87): error CS8715")]
+    [InlineData("string s = ((n!))!;", "A.cs(1,88): error CS8715")]
+    [InlineData("int l = n!.Length!!;", "A.cs(1,83): error CS8715")]
+    public void NullForgiving_Twice_IsCS8715(string statement, string error)
+    {
+        var result = Checker.Check([NullForgivingPrefix + statement + " } }"], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.StartsWith(error, StringComparison.Ordinal));
+    }
 }

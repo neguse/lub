@@ -163,6 +163,8 @@ public sealed class Node
     public string? CondRecv;
     public int Value;
     public int Flags;
+    // The null-forgiving `x!` is written on this expression. It has no runtime meaning; it is kept for the C# rules on where `!` may be written
+    public bool NullForgiving;
     public Node? A;
     public Node? B;
     public Node? C;
@@ -239,6 +241,18 @@ public sealed class Node
 
     public bool Has(int flag) => (Flags & flag) != 0;
 
+    // The node that carries the null-forgiving `!` of this expression, looking through parentheses (`(x!)`), or null if there is none
+    public Node? NullForgivingNode()
+    {
+        var n = this;
+        while (!n.NullForgiving)
+        {
+            if (n.Kind != NodeKind.Paren) return null;
+            n = n.A!;
+        }
+        return n;
+    }
+
     // Copies the tree as parsed (binding modifies the tree, so the session binds the copy and keeps the original tree for the next compile)
     // The original node of a CloneTree copy, and the bound copy (generic monomorphization looks up binding results from the original tree)
     public Node? Orig;
@@ -258,6 +272,7 @@ public sealed class Node
         n.Text = Text;
         n.Value = Value;
         n.Flags = Flags;
+        n.NullForgiving = NullForgiving;
         n.Info = Info;
         n.HasConst = HasConst;
         n.Const = Const;
