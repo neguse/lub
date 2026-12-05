@@ -158,6 +158,7 @@ public sealed class Binder
             if (t.IsRef || t.IsEnum) continue;
             BindType(t);
         }
+        CheckOneTopLevelUnit();
         foreach (var unit in _c.Units)
         {
             if (unit.List2 != null) BindTopLevel(unit);
@@ -189,6 +190,19 @@ public sealed class Binder
                 decl.A = BindValue(decl.A, m.Type);
         }
         _c.Diags.Truncate(mark);
+    }
+
+    // The top-level statements are the body of the one entry point, so only one compilation unit may have them.
+    // Like C#, each unit that has them is reported at its first statement: none of them takes precedence over the others
+    private void CheckOneTopLevelUnit()
+    {
+        var units = new List<Node>();
+        foreach (var unit in _c.Units)
+        {
+            if (unit.List2 != null && unit.List2.Count > 0) units.Add(unit);
+        }
+        if (units.Count < 2) return;
+        foreach (var unit in units) Error("CS8802", "Only one compilation unit can have top-level statements.", unit.List2![0]);
     }
 
     // Top-level statements (in a static context, outside any type)
