@@ -79,6 +79,25 @@ public class LambdaTests
         Assert.Contains(result.Errors, error => error.Contains("error CS1628:"));
     }
 
+    // nameof reads only the name, so in a lambda it neither uses an out parameter nor the this of a struct, nor captures a local; an explicit this is still CS1673
+    [Theory]
+    [InlineData("static System.Func<string> Make(out int x) { x = 1; return () => nameof(x); }")]
+    [InlineData("public struct S { public int X; public System.Func<string> Make() => () => nameof(X); }")]
+    [InlineData("static void Set(out int v) { v = 1; } static int Make() { int x = 0; System.Func<string> f = () => nameof(x); Set(out x); return x; }")]
+    public void Lambda_Nameof_CapturesNothing(string declaration)
+    {
+        var result = Checker.Check(["public class T { " + declaration + " public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    [Fact]
+    public void Lambda_InStruct_NameofOfExplicitThis_IsCS1673()
+    {
+        var result = Checker.Check(["public struct S { public int X; public System.Func<string> Make() => () => nameof(this.X); } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1673:"));
+    }
+
     [Fact]
     public void Lambda_UsingCopyOfOutParameter_IsAccepted()
     {

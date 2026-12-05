@@ -111,6 +111,8 @@ public sealed class Binder
     private LocalScope? _locals;
     private TypeSym _returnType = TypeSym.VoidType;
     private LambdaFrame? _lambda;
+    // Binding the argument of nameof, which reads only names: it captures no local and does not use this
+    private bool _nameof;
     private Node? _stmt;
     private int _depth;
 
@@ -696,6 +698,7 @@ public sealed class Binder
 
     // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
     // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
+    // nameof reads only the name, so a lookup inside it captures nothing
     private LocalSym? LookupLocal(string name, Node? at)
     {
         var s = _locals;
@@ -704,7 +707,7 @@ public sealed class Binder
         {
             if (s.Vars.TryGetValue(name, out var l))
             {
-                if (crossedLambda)
+                if (crossedLambda && !_nameof)
                 {
                     l.Captured = true;
                     if (l.IsParam && l.IsOut && at != null) Error("CS1628", "Cannot use ref, out, or in parameter '" + name + "' inside an anonymous method, lambda expression, query expression, or local function", at);
@@ -2309,7 +2312,7 @@ public sealed class Binder
         {
             Error("CS0120", "An object reference is required for the non-static field, method, or property '" + owner.Name + "." + first.Name + "'", e);
         }
-        else if (implicitThis && !first.IsStatic) CheckStructThisInLambda(e);
+        else if (implicitThis && !first.IsStatic && !_nameof) CheckStructThisInLambda(e);
         if (first.Owner != null && first.Owner.TypeParams.Count > 0 && receiver != null && receiver.Type != null)
         {
             e.Type = first.Type.Subst(receiver.Type.Args, null);
@@ -2935,7 +2938,10 @@ public sealed class Binder
         else
         {
             int save = _c.Diags.Items.Count;
+            var saveNameof = _nameof;
+            _nameof = true;
             BindExpr(arg, null);
+            _nameof = saveNameof;
             // nameof only reads the name and does not call the API (BCL members not in the subset can be written too)
             var kept = new List<Diagnostic>();
             for (int i = save; i < _c.Diags.Items.Count; i++)
