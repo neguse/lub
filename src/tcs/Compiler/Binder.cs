@@ -98,6 +98,17 @@ sealed class LambdaFrame
     public bool Static;
 }
 
+// Where a break or continue being bound can jump
+enum JumpTarget
+{
+    // No enclosing statement to jump to (CS0139). A local function body starts with none: it does not see the statements around it
+    None,
+    // An enclosing statement of the same function body
+    Here,
+    // Only a statement around an enclosing lambda, which control cannot leave (CS1632)
+    OutsideLambda,
+}
+
 public sealed class Binder
 {
     private readonly Compilation _c;
@@ -119,6 +130,9 @@ public sealed class Binder
     private bool _nameof;
     private Node? _stmt;
     private int _depth;
+    // Where a break (the innermost enclosing loop or switch) and a continue (the innermost enclosing loop) jump
+    private JumpTarget _breakTarget;
+    private JumpTarget _continueTarget;
 
     public Binder(Compilation c, Declarer d)
     {
@@ -202,6 +216,8 @@ public sealed class Binder
         _locals = new LocalScope(null);
         _lambda = null;
         _depth = 0;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         // If a top-level return returns a value, the entry point returns int (C# rule)
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         foreach (var st in unit.List2!) BindStatement(st);
@@ -237,6 +253,8 @@ public sealed class Binder
         _locals = new LocalScope(null);
         _lambda = null;
         _depth = 0;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         if (member != null && member.TypeParams != null)
         {
             List<bool>? flags = null;
@@ -308,11 +326,15 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         Symbol? prev = null;
         _type = m.Owner;
         _scope = _d.ScopeOf(m.Owner!);
         _locals = new LocalScope(null);
         _lambda = null;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         foreach (var o in m.Owner!.Members)
         {
             if (o.Kind != SymKind.EnumMember) continue;
@@ -332,6 +354,8 @@ public sealed class Binder
         _locals = saveLocals;
         _lambda = saveLambda;
         _stmt = saveStmt;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return m.ConstVal!;
     }
 
@@ -522,9 +546,13 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveReturn = _returnType;
         var saveScope = _scope;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         _locals = new LocalScope(_locals);
         // Names inside a local function can hide outer locals, as in lambdas (C# 8)
         _locals.IsLambda = true;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         if (fn.List2 != null && _scope != null)
         {
             var tps = new List<string>();
@@ -557,6 +585,8 @@ public sealed class Binder
         _locals = saveLocals;
         _returnType = saveReturn;
         _scope = saveScope;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
     }
 
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
@@ -610,6 +640,8 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         EnterType(f.Owner!, f, true);
         var decl = f.Decl!;
         if (decl.A != null)
@@ -628,6 +660,8 @@ public sealed class Binder
         _locals = saveLocals;
         _lambda = saveLambda;
         _stmt = saveStmt;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return f.ConstVal;
     }
 
@@ -770,21 +804,37 @@ public sealed class Binder
                 if (s.C != null) BindEmbedded(s.C);
                 break;
             case NodeKind.While:
-                PushScope();
-                s.A = BindCondition(s.A!);
-                _depth++;
-                BindEmbedded(s.B!);
-                _depth--;
-                PopScope();
-                break;
+                {
+                    var saveBreak = _breakTarget;
+                    var saveContinue = _continueTarget;
+                    _breakTarget = JumpTarget.Here;
+                    _continueTarget = JumpTarget.Here;
+                    PushScope();
+                    s.A = BindCondition(s.A!);
+                    _depth++;
+                    BindEmbedded(s.B!);
+                    _depth--;
+                    PopScope();
+                    _breakTarget = saveBreak;
+                    _continueTarget = saveContinue;
+                    break;
+                }
             case NodeKind.DoWhile:
-                _depth++;
-                BindEmbedded(s.B!);
-                _depth--;
-                PushScope();
-                s.A = BindCondition(s.A!);
-                PopScope();
-                break;
+                {
+                    var saveBreak = _breakTarget;
+                    var saveContinue = _continueTarget;
+                    _breakTarget = JumpTarget.Here;
+                    _continueTarget = JumpTarget.Here;
+                    _depth++;
+                    BindEmbedded(s.B!);
+                    _depth--;
+                    PushScope();
+                    s.A = BindCondition(s.A!);
+                    PopScope();
+                    _breakTarget = saveBreak;
+                    _continueTarget = saveContinue;
+                    break;
+                }
             case NodeKind.For:
                 BindFor(s);
                 break;
@@ -792,7 +842,10 @@ public sealed class Binder
                 BindForeach(s);
                 break;
             case NodeKind.Break:
+                CheckJumpTarget(_breakTarget, s);
+                break;
             case NodeKind.Continue:
+                CheckJumpTarget(_continueTarget, s);
                 break;
             case NodeKind.Return:
                 BindReturn(s);
@@ -808,6 +861,12 @@ public sealed class Binder
     }
 
     private Node BindCondition(Node e) => BindValue(e, TypeSym.BoolType);
+
+    private void CheckJumpTarget(JumpTarget target, Node s)
+    {
+        if (target == JumpTarget.None) Error("CS0139", "No enclosing loop out of which to break or continue", s);
+        else if (target == JumpTarget.OutsideLambda) Error("CS1632", "Control cannot leave the body of an anonymous method or lambda expression", s);
+    }
 
     private void BindReturn(Node s)
     {
@@ -1034,8 +1093,13 @@ public sealed class Binder
         if (!IsImplicitlyConvertible(et, tgt.Type!)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + tgt.Type!.Display() + "'", tgt);
     }
 
+    // The initializers, the condition and the iterators are inside the loop, as its body is: a break or continue in a lambda there jumps out of the lambda
     private void BindFor(Node s)
     {
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
+        _breakTarget = JumpTarget.Here;
+        _continueTarget = JumpTarget.Here;
         PushScope();
         if (s.List != null)
         {
@@ -1058,6 +1122,8 @@ public sealed class Binder
             for (int i = 0; i < s.List2.Count; i++) s.List2[i] = BindExprStatementExpr(s.List2[i]);
         }
         PopScope();
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
     }
 
     private void BindForeach(Node s)
@@ -1148,9 +1214,16 @@ public sealed class Binder
             s.Local = l;
             DeclareLocal(l, s);
         }
+        // The collection is outside the loop: only a break or continue in the body jumps to it
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
+        _breakTarget = JumpTarget.Here;
+        _continueTarget = JumpTarget.Here;
         _depth++;
         BindEmbedded(s.C!);
         _depth--;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         PopScope();
     }
 
@@ -1174,6 +1247,9 @@ public sealed class Binder
         BindExpr(s.A!, null);
         var gt = s.A!.Type!;
         if (gt.Kind == TypeKind.Lambda || gt.Kind == TypeKind.MethodGroup) Error("CS8119", "The switch expression must be a value", s.A);
+        // A break in the sections (labels and guards included) jumps to the switch; the governing expression is outside it
+        var saveBreak = _breakTarget;
+        _breakTarget = JumpTarget.Here;
         foreach (var sec in s.List!)
         {
             PushScope();
@@ -1199,6 +1275,7 @@ public sealed class Binder
             }
             PopScope();
         }
+        _breakTarget = saveBreak;
     }
 
     // Whether the last statement transfers control out (check for fall-through in switch sections)
@@ -3724,12 +3801,16 @@ public sealed class Binder
         var saveLambda = _lambda;
         var saveStmt = _stmt;
         var saveDepth = _depth;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         var frame = new LambdaFrame();
         frame.Ret = infer ? null : del.Ret;
         frame.Infer = infer;
         frame.Static = e.Has(Mods.Static) || (saveLambda != null && saveLambda.Static);
         _lambda = frame;
         _depth = 0;
+        _breakTarget = AcrossLambda(_breakTarget);
+        _continueTarget = AcrossLambda(_continueTarget);
         PushScope();
         _locals!.IsLambda = true;
         _locals.IsStatic = e.Has(Mods.Static);
@@ -3789,8 +3870,13 @@ public sealed class Binder
         _lambda = saveLambda;
         _stmt = saveStmt;
         _depth = saveDepth;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return result;
     }
+
+    // A jump target seen from a lambda body: control cannot leave the body
+    private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
 
     // ---- Indexers ----
 
