@@ -1612,6 +1612,7 @@ public sealed class Binder
         return -1;
     }
 
+    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, and byte to short and ushort but not to sbyte
     private static int NumericImplicit(TypeSym from, TypeSym to)
     {
         switch (from.Kind)
@@ -1621,11 +1622,11 @@ public sealed class Binder
                 if (to.Kind == TypeKind.Long) return ConvKind.Identity;
                 break;
             case TypeKind.Char:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Long) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Long || to.Kind == TypeKind.Short && IlTypes.IsUnsignedInteger(to)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.Byte:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Short || to.Kind == TypeKind.Long) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Short && IlTypes.IntegerBits(to) == 16 || to.Kind == TypeKind.Long) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.Short:
@@ -4475,14 +4476,15 @@ public sealed class Binder
                     }
                     return;
                 }
-                if (lt.Kind == TypeKind.Enum && rt.IsIntegral)
+                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, lt))
                 {
-                    e.B = Coerce(e.B, lt.Decl!.EnumBase!.Kind == TypeKind.Int ? TypeSym.IntType : rt);
+                    e.B = Coerce(e.B, lt.Decl!.EnumBase!);
                     e.Type = lt;
                     return;
                 }
-                if (rt.Kind == TypeKind.Enum && lt.IsIntegral)
+                if (rt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.A, rt))
                 {
+                    e.A = Coerce(e.A, rt.Decl!.EnumBase!);
                     e.Type = rt;
                     return;
                 }
@@ -4502,8 +4504,9 @@ public sealed class Binder
                     e.Type = lt.Decl!.EnumBase!;
                     return;
                 }
-                if (lt.Kind == TypeKind.Enum && rt.IsIntegral)
+                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, lt))
                 {
+                    e.B = Coerce(e.B, lt.Decl!.EnumBase!);
                     e.Type = lt;
                     return;
                 }
@@ -4598,6 +4601,14 @@ public sealed class Binder
         }
         Error("CS0019", "Operator '" + op + "' cannot be applied", e);
         e.Type = TypeSym.ErrorType;
+    }
+
+    // Enum + and - take the underlying type U (E + U, U + E, E - U), so the integer operand must convert implicitly to U (a constant must fit in U).
+    // The tcs relaxation that converts between enums and integers is for assignment, so an enum operand never matches U here (E + E and E + F are CS0019 as in C#).
+    private bool ConvertsToEnumBase(Node operand, TypeSym enumType)
+    {
+        var t = operand.Type!;
+        return t.IsIntegral && ImplicitKind(operand, t, enumType.Decl!.EnumBase!) >= 0;
     }
 
     // A constant int converts to uint if the value fits (C# implicit constant conversion; `h * 16777619` is a uint operation)
@@ -5006,7 +5017,9 @@ public sealed class Binder
             }
             if (bop == "+" || bop == "-")
             {
-                e.B = Coerce(e.B, tt.Decl!.EnumBase!);
+                // a op= b is a = (E)(a op b): E + U and E - U, and E - E whose result in U converts back to E
+                if (ConvertsToEnumBase(e.B, tt)) e.B = Coerce(e.B, tt.Decl!.EnumBase!);
+                else if (bop == "+" || !TypeSym.Same(rt, tt)) Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
                 return;
             }
         }
