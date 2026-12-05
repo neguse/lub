@@ -446,11 +446,13 @@ public sealed class Lexer
         if (_pos >= _end) return new Token(TokenKind.End, _pos, _pos, "");
         int start = _pos;
         int c = _b[_pos];
-        if (IdentStartAt(_pos) || IsUnicodeEscape(_pos)) return Ident(start, false);
-        if (c == '@' && IdentStartAt(_pos + 1))
+        // One check for both forms, so a verbatim identifier takes every first character a plain one does (a Unicode escape included)
+        bool verbatim = c == '@';
+        int first = verbatim ? _pos + 1 : _pos;
+        if (IdentStartAt(first) || IsUnicodeEscape(first))
         {
-            _pos++;
-            return Ident(start, true);
+            _pos = first;
+            return Ident(start, verbatim);
         }
         if (IsDigit(c) || c == '.' && Peek(1) >= 0 && IsDigit(Peek(1))) return Number(start);
         if (c == '"' && Peek(1) == '"' && Peek(2) == '"') return RawString(start);
