@@ -2137,6 +2137,15 @@ public sealed class IlBuild
         var t = creation.Type;
         if (t == null) return Unported("new without type", creation);
         var init = creation.B;
+        // new T?() / new T?(v): the binder left v converted to T, and passing it to the constructor is a value copy point (the initializer has no members)
+        if (IlTypes.IsNullableValueType(t))
+        {
+            if (creation.Count == 0) return DefaultIl(t);
+            var valueNode = creation.List![0].A!;
+            var value = BuildExpr(valueNode);
+            if (value == null) return null;
+            return new IlNullableWrap(WrapStructCopy(valueNode, value), IlTypes.Display(t.Elem), null);
+        }
         if (IlTypes.IsList(t))
         {
             if (creation.Count == 1)

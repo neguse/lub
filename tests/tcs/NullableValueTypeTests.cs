@@ -415,4 +415,25 @@ public class NullableValueTypeTests
             """, "T.Test()");
         Assert.Equal("2|True|3|5|6|s|7|9|1", result);
     }
+
+    // Nullable<T> has one constructor, which takes a T, and no members to initialize. A nullable reference type cannot be created
+    [Theory]
+    [InlineData("static void M() { var v = new int?(1, 2); }", "CS1729")]
+    [InlineData("static void M() { int? n = 3; var v = new int?(n); }", "CS1503")]
+    [InlineData("static void M() { var v = new int?(1.5f); }", "CS1503")]
+    [InlineData("static void M() { var v = new int?(null); }", "CS1503")]
+    [InlineData("static void M() { int n = 3; var v = new int?(ref n); }", "CS1615")]
+    [InlineData("static void M() { var v = new int?(out var n); }", "CS1615")]
+    [InlineData("static void M() { var v = new S? { X = 1 }; }", "CS0117")]
+    [InlineData("static void M() { var v = new int? { 1 }; }", "CS1922")]
+    [InlineData("static void M() { var v = new C?(); }", "CS8628")]
+    [InlineData("static void M() { var v = new List<int>?(); }", "CS8628")]
+    [InlineData("static object M<U>() where U : new() => new U?();", "CS8628")]
+    [InlineData("static void M() { var v = new int??(); }", "CS1526")]
+    public void NewNullable_Invalid_IsRejected(string member, string id)
+    {
+        var result = Checker.Check(["using System.Collections.Generic; public struct S { public int X; } public class C { } public static class T { " + member + " }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + id + ":"));
+    }
 }

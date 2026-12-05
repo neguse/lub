@@ -103,6 +103,7 @@ public class DiagnosticTests
     [InlineData("static int Read(int[] value = new int[0]) => 0;")]
     [InlineData("static int Read(int value = (Next())) => value;")]
     [InlineData("static int Read(C value = (new C())) => 0;")]
+    [InlineData("static int? Read(int? value = new int?(5)) => value;")]
     public void ParameterDefault_NotConstant_IsCS1736(string method)
     {
         var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
@@ -144,6 +145,8 @@ public class DiagnosticTests
     [InlineData("S value = (new S())")]
     [InlineData("S value = (new())")]
     [InlineData("(int, int) value = (default((int, int)))")]
+    [InlineData("int? value = new int?()")]
+    [InlineData("S? value = new S?()")]
     public void ParameterDefault_Constant_IsAccepted(string parameter)
     {
         var result = Checker.Check(["public enum E { A } public struct S { public int X; } public class C { } public class T { static int Read(" + parameter + ") => 0; public static int Test() => Read(); }"]);
