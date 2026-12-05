@@ -230,6 +230,35 @@ public class LiteralTests
         Assert.Equal("nil", result);
     }
 
+    // The default literal in == / != takes the type of the other operand, with or without parentheses around it
+    [Theory]
+    [InlineData("int", "0", "x == default", "True")]
+    [InlineData("int", "0", "x == (default)", "True")]
+    [InlineData("int", "0", "(default) == x", "True")]
+    [InlineData("int", "0", "x == ((default))", "True")]
+    [InlineData("int", "0", "x != (default)", "False")]
+    [InlineData("float", "1f", "(default) == x", "False")]
+    [InlineData("bool", "true", "x != (default)", "True")]
+    [InlineData("int?", "null", "x == (default)", "True")]
+    [InlineData("string", "\"a\"", "x == (default)", "False")]
+    [InlineData("C", "null", "(default) == x", "True")]
+    [InlineData("E", "E.B", "x == (default)", "False")]
+    public void Default_InEquality_TakesOtherOperandType(string type, string value, string expr, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class C { } public enum E { A, B } public class T { public static bool Test() { " + type + " x = " + value + "; return " + expr + "; } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Two default literals give each other no type (C# reports CS8315), and the parentheses do not change that
+    [Theory]
+    [InlineData("default == default")]
+    [InlineData("(default) == (default)")]
+    public void Default_InEqualityWithDefault_IsRejected(string expr)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + expr + "); } }"]);
+        Assert.False(result.Success);
+    }
+
     // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
     [Theory]
     [InlineData("1uu")]
