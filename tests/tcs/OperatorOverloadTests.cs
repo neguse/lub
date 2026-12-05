@@ -242,6 +242,35 @@ public class OperatorOverloadTests
         Assert.Equal("25", result);
     }
 
+    // A user-defined operator is public and static (CS0558), returns a value (CS0590),
+    // and takes the containing type: as its parameter when unary (CS0562), as one of its parameters when binary (CS0563)
+    [Theory]
+    [InlineData("struct S { private static int operator +(S a, S b) => 7; }", "CS0558")]
+    [InlineData("struct S { public int operator +(S a, S b) => 7; }", "CS0558")]
+    [InlineData("struct S { static S operator -(S a) => a; }", "CS0558")]
+    [InlineData("class H { public static int operator +(int a, int b) => 7; }", "CS0563")]
+    [InlineData("class H { public static int operator -(int a) => 7; }", "CS0562")]
+    [InlineData("struct S { public static void operator +(S a, S b) { } }", "CS0590")]
+    public void OperatorDeclaration_Invalid_IsRejected(string declaration, string code)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    [Theory]
+    [InlineData("struct S { public static int operator +(S a, int b) => 7; }")]
+    [InlineData("struct S { public static int operator +(int a, S b) => 7; }")]
+    [InlineData("struct S { public static int operator +(S? a, int b) => 7; }")]
+    [InlineData("struct S { public static S operator -(S? a) => default; }")]
+    [InlineData("class G<U> { public static G<U> operator *(G<U> a, U b) => a; }")]
+    [InlineData("record R(int X) { public static R operator %(R a, R b) => a; }")]
+    public void OperatorDeclaration_Valid_IsAccepted(string declaration)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void EqualityOperators_ReportUnsupportedSyntax()
     {
