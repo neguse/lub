@@ -164,17 +164,32 @@ public sealed class Parser
         var unit = N(NodeKind.CompilationUnit);
         _errorsAtStart = _diags.ErrorCount;
         Usings(unit);
+        // Top-level statements precede the namespace and type declarations of their file.
+        // Like C#, only the first statement after a declaration is reported (CS8803)
+        bool afterDeclaration = false;
+        bool misplacedReported = false;
         while (Cur.Kind != TokenKind.End)
         {
             int before = _i;
             if (IsTopLevelStatementStart())
             {
+                int pos = Cur.Pos;
                 unit.Add2(Statement());
+                // A token that starts no statement is only a syntax error, not a misplaced statement
                 if (_i == before) Advance();
+                else if (afterDeclaration && !misplacedReported)
+                {
+                    _diags.Error("CS8803", "Top-level statements must precede namespace and type declarations.", _file, pos);
+                    misplacedReported = true;
+                }
                 continue;
             }
             var m = NamespaceMember();
-            if (m != null) unit.Add(m);
+            if (m != null)
+            {
+                unit.Add(m);
+                afterDeclaration = true;
+            }
             if (_i == before)
             {
                 Error("CS1022", "Type or namespace definition, or end-of-file expected");
@@ -275,6 +290,8 @@ public sealed class Parser
                 }
             }
             Expect("}");
+            // The optional ';' after the body belongs to the declaration, so it is not a top-level statement
+            Accept(";");
             return Done(ns);
         }
         var attrs = Attributes();
