@@ -403,6 +403,32 @@ public class StructSemanticsTests
         Assert.Equal("1|11|16", result);
     }
 
+    // Every instance field of a readonly struct is readonly (CS8340), and every instance auto property has no set accessor (CS8341)
+    [Theory]
+    [InlineData("public int X;", "CS8340")]
+    [InlineData("public int X, Y;", "CS8340")]
+    [InlineData("public int X { get; set; }", "CS8341")]
+    public void ReadonlyStruct_MutableInstanceMember_IsRejected(string member, string code)
+    {
+        var result = Checker.Check(["public readonly struct S { " + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    [Theory]
+    [InlineData("public readonly int X;")]
+    [InlineData("public static int X;")]
+    [InlineData("public const int X = 1;")]
+    [InlineData("public int X { get; }")]
+    [InlineData("public int X { get; init; }")]
+    [InlineData("public static int X { get; set; }")]
+    [InlineData("public int X { get => 1; set { } }")]
+    public void ReadonlyStruct_ReadonlyOrStaticMember_IsAccepted(string member)
+    {
+        var result = Checker.Check(["public readonly struct S { " + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void ReadonlyRecordStruct_CreateReadEquality()
     {
