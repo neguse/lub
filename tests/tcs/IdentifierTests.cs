@@ -199,6 +199,49 @@ public class IdentifierTests
         Assert.Equal("9", output);
     }
 
+    // After `@`, the first character may be a Unicode escape, as in a plain identifier
+    [Fact]
+    public void VerbatimIdentifiersStartingWithUnicodeEscape_HaveNoDiagnostic()
+    {
+        var result = Checker.Check(["""
+            public class @\u0041
+            {
+                public static int @\u0046(int @\u0062) => @\u0062;
+
+                public static int Run()
+                {
+                    int @\u0061 = 7;
+                    int @\U00000063 = 1;
+                    int @\u0069nt = 2;
+                    return @\u0061 + c + @int + F(3);
+                }
+            }
+            """]);
+
+        AssertNoDiagnostic(result);
+    }
+
+    [Fact]
+    public void VerbatimIdentifiersStartingWithUnicodeEscape_NameTheUnescapedIdentifier()
+    {
+        var output = TestHelper.CompileAndRunVmTopLevel("""
+            int @\u0061 = 1;
+            int b = 2;
+            int @\U00000063 = 3;
+            int @\u0069nt = 4;
+            int @d\u0065 = 5;
+            int \u0066 = 6;
+            var total = a + @\u0062 + c + @int + de + f + A.F(@\u0061);
+
+            public class @\u0041
+            {
+                public static int @\u0046(int @\u0078) => x * 100;
+            }
+            """, "total");
+
+        Assert.Equal("121", output);
+    }
+
     // IL uses `self` as the name of a method's receiver. Declaring it
     // breaks the receiver, so it is TCS1001 (the generated temp `__tcs_` falls under the rule for identifiers starting with `__`;
     // see IdentifierDiagnosticTests).
