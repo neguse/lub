@@ -451,6 +451,62 @@ public class StructSemanticsTests
         Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
+    private const string ReadonlyFieldTypes = "public struct In { public int X; } public struct S { public int X; public int P { get; set; } public In In; } public class K { public int X; } ";
+
+    // A member of a struct held in a readonly field is part of that field, so writing the member writes the field:
+    // outside a constructor of the field's type it is CS1648 (CS1650 for a static field), at any depth of struct members
+    [Theory]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { h.Value.X = 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { h.Value.X++; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { --h.Value.X; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { h.Value.X += 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { h.Value.P = 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { h.Value.In.X = 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { (h.Value).X = 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static void Write(H h) { int y; (h.Value.X, y) = (1, 2); } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; public void Write() { Value.X = 7; } }", "CS1648")]
+    [InlineData("public class H { public readonly S Value; public void Write() { this.Value.X = 7; } }", "CS1648")]
+    [InlineData("public struct H { public readonly S Value; public void Write() { Value.X = 7; } }", "CS1648")]
+    [InlineData("public struct O { public readonly S Value; } public class H { public O Outer; public void Write() { Outer.Value.X = 7; } }", "CS1648")]
+    [InlineData("public struct O { public readonly S Value; public O(int x) { Value.X = x; } } public class H { public O Outer; public H() { Outer.Value.X = 7; } }", "CS1648")]
+    [InlineData("public struct O { public S Value; } public class H { public readonly O Outer; public void Write() { Outer.Value.X = 7; } }", "CS1648")]
+    [InlineData("public class H { public static readonly S Shared; } public class T { public static void Write() { H.Shared.X = 7; } }", "CS1650")]
+    public void ReadonlyStructField_MemberWrite_IsRejected(string declarations, string code)
+    {
+        var result = Checker.Check([ReadonlyFieldTypes + declarations]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    // The constructor of the field's type may write the members, and a struct reached through a mutable field, a reference or an array element is not part of a readonly field
+    [Theory]
+    [InlineData("public class H { public readonly S Value; public H() { Value.X = 7; this.Value.In.X = 7; Value.X++; Value.P += 7; } }")]
+    [InlineData("public struct H { public readonly S Value; public H(int x) { Value.X = x; this.Value.In.X = x; } }")]
+    [InlineData("public class H { public readonly S Value; public int Q { get => Value.X; init { Value.X = value; } } }")]
+    [InlineData("public class H { public S Value; } public class T { public static void Write(H h) { h.Value.X = 7; h.Value.In.X++; } }")]
+    [InlineData("public class H { public readonly K Value = new K(); } public class T { public static void Write(H h) { h.Value.X = 7; } }")]
+    [InlineData("public class H { public readonly S[] Values = new S[1]; } public class T { public static void Write(H h) { h.Values[0].X = 7; } }")]
+    [InlineData("public class H { public readonly S Value; } public class T { public static int Write(H h) { var s = h.Value; s.X = 7; return s.X + h.Value.X + h.Value.In.X; } }")]
+    public void ReadonlyStructField_MemberWriteInConstructorOrOtherStorage_IsAccepted(string declarations)
+    {
+        var result = Checker.Check([ReadonlyFieldTypes + declarations]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    // When the member itself cannot be written either, C# reports the member (CS0191, CS0200) rather than the struct that holds it
+    [Theory]
+    [InlineData("public class H { public readonly G Value; public void Write() { Value.F = 7; } }", "CS0191")]
+    [InlineData("public class H { public readonly G Value; public void Write() { Value.P = 7; } }", "CS0200")]
+    [InlineData("public class H { static G Make() => default; public void Write() { Make().F = 7; } }", "CS0191")]
+    [InlineData("public class H { static G Make() => default; public void Write() { Make().P = 7; } }", "CS0200")]
+    public void StructMemberWrite_MemberError_IsReportedBeforeHolder(string declarations, string code)
+    {
+        var result = Checker.Check(["public struct G { public readonly int F; public int P => 1; } " + declarations]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+        Assert.Single(result.Errors);
+    }
+
     [Fact]
     public void ReadonlyRecordStruct_CreateReadEquality()
     {

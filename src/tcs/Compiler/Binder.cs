@@ -1332,32 +1332,35 @@ public sealed class Binder
     }
 
     // Whether the last statement transfers control out (check for fall-through in switch sections)
-    // Whether an expression holding a struct value is a variable (a writable location): local, parameter, this, field of a struct variable, class field, array element
-    private static bool IsValueVariable(Node r)
+    // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), or a readonly field that cannot be written here.
+    // null when it is one: local, parameter, this, field of a struct variable, class field, array element
+    private Node? NonWritableStructSource(Node r)
     {
         switch (r.Kind)
         {
             case NodeKind.This:
-                return true;
+                return null;
             case NodeKind.Paren:
-                return IsValueVariable(r.A!);
+                return NonWritableStructSource(r.A!);
             case NodeKind.Name:
             case NodeKind.Member:
-                if (r.Info == RefKind.Local) return true;
+                if (r.Info == RefKind.Local) return null;
                 if (r.Info == RefKind.Field)
                 {
                     var f = r.Sym!;
-                    if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return true;
-                    if (r.Kind == NodeKind.Name) return true;
-                    return r.A != null && IsValueVariable(r.A);
+                    // A struct in a readonly field is part of the field, so its members are as readonly as the field
+                    if (f.IsReadonly && !CanAssignReadonly(f)) return r;
+                    if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return null;
+                    if (r.Kind == NodeKind.Name) return null;
+                    return r.A != null ? NonWritableStructSource(r.A) : r;
                 }
-                return r.Info != RefKind.Property && r.Info != RefKind.MethodGroup;
+                return r.Info != RefKind.Property && r.Info != RefKind.MethodGroup ? null : r;
             case NodeKind.Index:
-                return r.A != null && r.A.Type != null && r.A.Type.Kind == TypeKind.Array;
+                return r.A != null && r.A.Type != null && r.A.Type.Kind == TypeKind.Array ? null : r;
             case NodeKind.Call:
-                return false;
+                return r;
         }
-        return true;
+        return null;
     }
 
     private static string ValueSourceName(Node r)
@@ -3734,19 +3737,13 @@ public sealed class Binder
                     if (e.Local!.IsConst) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
                     return;
                 }
-                if ((e.Info == RefKind.Field || e.Info == RefKind.Property) && e.Kind == NodeKind.Member && e.Sym != null && !e.Sym.IsStatic
-                    && e.Sym.Owner != null && e.Sym.Owner.IsStruct && !IsValueVariable(e.A!))
-                {
-                    // Members of a struct value returned by a property or method cannot be modified
-                    Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!) + "' because it is not a variable", e);
-                    return;
-                }
                 if (e.Info == RefKind.Field)
                 {
                     var f = e.Sym!;
                     if (f.IsConst || f.Builtin != "") Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
-                    else if (f.IsReadonly && !(_member != null && (_member.Kind == SymKind.Ctor || _member == f || _inInitAccessor) && f.Owner == _type))
+                    else if (f.IsReadonly && !CanAssignReadonly(f))
                         Error("CS0191", "A readonly field cannot be assigned to (except in a constructor or init-only setter of the type in which the field is defined or a variable initializer)", e);
+                    else CheckStructMemberReceiver(e);
                     return;
                 }
                 if (e.Info == RefKind.Property)
@@ -3755,6 +3752,7 @@ public sealed class Binder
                     bool initContext = _member != null && (_member.Kind == SymKind.Ctor || _inInitAccessor) && p.Owner == _type;
                     if (!p.HasSetter && !((p.IsAuto || p.IsInit) && initContext))
                         Error("CS0200", "Property or indexer '" + p.Name + "' cannot be assigned to -- it is read only", e);
+                    else CheckStructMemberReceiver(e);
                     return;
                 }
                 if (e.Info == RefKind.Error) return;
@@ -3768,6 +3766,29 @@ public sealed class Binder
         }
         if (e.Type != null && e.Type.IsError) return;
         Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
+    }
+
+    // A readonly field can be written in a constructor or init accessor of its type, and in its own initializer
+    private bool CanAssignReadonly(Symbol f)
+    {
+        return _member != null && (_member.Kind == SymKind.Ctor || _member == f || _inInitAccessor) && f.Owner == _type;
+    }
+
+    // Writing an instance member of a struct writes the struct that holds it, so that struct has to be a writable variable.
+    // Checked after the member itself, as C# reports the member's own error first
+    private void CheckStructMemberReceiver(Node e)
+    {
+        if (e.Kind != NodeKind.Member || e.Sym!.IsStatic || e.Sym.Owner == null || !e.Sym.Owner.IsStruct) return;
+        var source = NonWritableStructSource(e.A!);
+        if (source == null) return;
+        if (source.Info == RefKind.Field && source.Sym!.IsReadonly)
+        {
+            if (source.Sym.IsStatic) Error("CS1650", "Fields of static readonly field '" + ValueSourceName(source) + "' cannot be assigned to (except in a static constructor or a variable initializer)", e);
+            else Error("CS1648", "Members of readonly field '" + ValueSourceName(source) + "' cannot be modified (except in a constructor or a variable initializer)", e);
+            return;
+        }
+        // Members of a struct value returned by a property or method cannot be modified
+        Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!) + "' because it is not a variable", e);
     }
 
     // Method matching a delegate signature (same parameter types; return value the same or a reference conversion)
