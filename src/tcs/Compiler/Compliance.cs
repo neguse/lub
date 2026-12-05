@@ -110,6 +110,8 @@ public sealed class Compliance
             return;
         }
         bool generic = inGeneric || n.Count2 > 0;
+        // An empty primary parameter list of a record struct is a parameterless struct constructor, which tcs does not run (`new R()` is the zero value)
+        if (n.Value == DeclKinds.RecordStruct && n.A != null && (n.A.List == null || n.A.List.Count == 0)) Report("StructMember(ConstructorDeclaration)", n);
         // Record positional parameters become members
         if (n.A != null && n.A.List != null)
         {

@@ -331,6 +331,28 @@ public class StructSemanticsTests
         Assert.Equal("1|9|x", result);
     }
 
+    // A parameterless struct constructor is outside the subset, and an empty primary parameter list of a record struct is one
+    // (new R() would run the field initializers, which tcs does not)
+    [Theory]
+    [InlineData("public record struct R() { public int X = 7; }")]
+    [InlineData("public readonly record struct R() { public int X { get; init; } = 7; }")]
+    [InlineData("public struct R { public int X = 7; public R() { } }")]
+    public void ParameterlessStructConstructor_IsUnsupported(string declaration)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => new R().X; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("TCS1001") && error.Contains("StructMember(ConstructorDeclaration)"));
+    }
+
+    [Theory]
+    [InlineData("public record struct R(int N) { public int X = 7; }", "new R(1).X")]
+    [InlineData("public record struct R { public int X; }", "new R().X")]
+    public void RecordStruct_WithParametersOrWithoutList_IsAccepted(string declaration, string read)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => " + read + "; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void RecordStruct_AssignmentCopies()
     {
