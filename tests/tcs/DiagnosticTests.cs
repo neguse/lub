@@ -608,4 +608,16 @@ public class DiagnosticTests
             w => w.Contains("T[] cannot store null elements")));
         Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
     }
+
+    // Two enum members with the same name are CS0102, as two fields are, whether or not they have values
+    [Theory]
+    [InlineData("public enum E { A, A }")]
+    [InlineData("public enum E { A = 1, A = 2 }")]
+    [InlineData("public enum E { A, B, A = 5 }")]
+    public void EnumMember_DeclaredTwice_IsCS0102(string source)
+    {
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0102:"));
+    }
 }
