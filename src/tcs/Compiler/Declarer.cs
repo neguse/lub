@@ -274,7 +274,7 @@ public sealed class Declarer
     {
         var scope = ScopeOf(t);
         var n = t.Decl;
-        t.TypeParamConstraints = ResolveConstraints(n.List2, scope);
+        t.TypeParamConstraints = ResolveConstraints(n.List2, scope, false);
         t.TypeParamClass = ClassFlags(n.List2);
         if (t.IsEnum)
         {
@@ -976,7 +976,7 @@ public sealed class Declarer
                         var mscope = scope.WithMethodTypeParams(s.TypeParams, structFlags);
                         if (s.TypeParams != null)
                         {
-                            s.TypeParamConstraints = ResolveConstraints(m.List2, mscope);
+                            s.TypeParamConstraints = ResolveConstraints(m.List2, mscope, true);
                             s.TypeParamClass = ClassFlags(m.List2);
                         }
                         s.Type = ResolveType(m.A!, mscope);
@@ -1081,7 +1081,8 @@ public sealed class Declarer
         return result;
     }
 
-    private List<List<TypeSym>> ResolveConstraints(List<Node>? typeParams, TypeScope scope)
+    // methodParams: typeParams are the type parameters of a method (a constraint can also name the containing type's)
+    private List<List<TypeSym>> ResolveConstraints(List<Node>? typeParams, TypeScope scope, bool methodParams)
     {
         var result = new List<List<TypeSym>>();
         if (typeParams == null) return result;
@@ -1094,7 +1095,36 @@ public sealed class Declarer
             }
             result.Add(list);
         }
+        var path = new List<int>();
+        var done = new HashSet<int>();
+        for (int i = 0; i < typeParams.Count; i++) DropCircularConstraints(i, typeParams, result, methodParams, path, done);
         return result;
+    }
+
+    // A constraint that leads back to a type parameter on the current path through the type parameters of the same declaration is CS0454.
+    // Like C#, the walk follows declaration order, reports such a constraint at the type parameter it names, and drops it,
+    // so walks over the constraints in binding (conversions, member lookup) end
+    private void DropCircularConstraints(int i, List<Node> typeParams, List<List<TypeSym>> constraints, bool methodParams, List<int> path, HashSet<int> done)
+    {
+        if (done.Contains(i)) return;
+        path.Add(i);
+        var kept = new List<TypeSym>();
+        foreach (var c in constraints[i])
+        {
+            if (c.Kind == TypeKind.TypeParam && c.IsMethodParam == methodParams)
+            {
+                if (path.Contains(c.Index))
+                {
+                    _c.Error("CS0454", "Circular constraint dependency involving '" + typeParams[c.Index].Text + "' and '" + typeParams[i].Text + "'", typeParams[c.Index]);
+                    continue;
+                }
+                DropCircularConstraints(c.Index, typeParams, constraints, methodParams, path, done);
+            }
+            kept.Add(c);
+        }
+        constraints[i] = kept;
+        path.RemoveAt(path.Count - 1);
+        done.Add(i);
     }
 
     public static string OperatorName(string op, int arity)
