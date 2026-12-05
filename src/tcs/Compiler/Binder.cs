@@ -5269,6 +5269,8 @@ public sealed class Binder
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
                     p.A = BindValue(p.A!, target);
                     if (!p.A.HasConst && !IsHostEnumMember(p.A)) Error("CS0150", "A constant value is expected", p.A);
+                    // NaN compares false with every value, so a relational pattern cannot use it as its bound
+                    else if (p.A.HasConst && p.A.Const!.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", p.A);
                     if (!target.IsNumeric && target.Kind != TypeKind.Enum && !target.IsError) Error("CS8781", "Relational patterns may not be used for a value of type '" + target.Display() + "'", p);
                     p.Type = input;
                     return p;
