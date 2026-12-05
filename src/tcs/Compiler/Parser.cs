@@ -1905,7 +1905,7 @@ public sealed class Parser
     private Node Lambda()
     {
         var l = N(NodeKind.Lambda);
-        if (IsKw("static")) Advance();
+        if (AcceptKw("static")) l.Flags |= Mods.Static;
         if (IsIdent())
         {
             var p = N(NodeKind.Param);
