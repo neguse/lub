@@ -101,6 +101,17 @@ sealed class LambdaFrame
     public bool Static;
 }
 
+// Where a break or continue being bound can jump
+enum JumpTarget
+{
+    // No enclosing statement to jump to (CS0139). A local function body starts with none: it does not see the statements around it
+    None,
+    // An enclosing statement of the same function body
+    Here,
+    // Only a statement around an enclosing lambda, which control cannot leave (CS1632)
+    OutsideLambda,
+}
+
 public sealed class Binder
 {
     private readonly Compilation _c;
@@ -122,6 +133,9 @@ public sealed class Binder
     private bool _nameof;
     private Node? _stmt;
     private int _depth;
+    // Where a break (the innermost enclosing loop or switch) and a continue (the innermost enclosing loop) jump
+    private JumpTarget _breakTarget;
+    private JumpTarget _continueTarget;
 
     public Binder(Compilation c, Declarer d)
     {
@@ -132,24 +146,6 @@ public sealed class Binder
     private void Error(string code, string message, Node at) => _c.Error(code, message, at);
 
     private void Unsupported(string what, Node at) => _c.Error("TCS1001", "unsupported syntax: " + what, at);
-
-    // Whether the type (or an enclosing type) has a method with the name (a method named nameof takes precedence over the nameof operator)
-    private static bool HasMethodNamed(TypeDeclSym? t, string name)
-    {
-        while (t != null)
-        {
-            var c = t.Lookup(name);
-            if (c != null)
-            {
-                foreach (var m in c)
-                {
-                    if (m.Kind == SymKind.Method) return true;
-                }
-            }
-            t = t.Outer;
-        }
-        return false;
-    }
 
     // ---- Whole program ----
 
@@ -223,6 +219,8 @@ public sealed class Binder
         _locals = new LocalScope(null);
         _lambda = null;
         _depth = 0;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         // If a top-level return returns a value, the entry point returns int (C# rule)
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         foreach (var st in unit.List2!) BindStatement(st);
@@ -258,6 +256,8 @@ public sealed class Binder
         _locals = new LocalScope(null);
         _lambda = null;
         _depth = 0;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         if (member != null && member.TypeParams != null)
         {
             List<bool>? flags = null;
@@ -329,11 +329,15 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         Symbol? prev = null;
         _type = m.Owner;
         _scope = _d.ScopeOf(m.Owner!);
         _locals = new LocalScope(null);
         _lambda = null;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         foreach (var o in m.Owner!.Members)
         {
             if (o.Kind != SymKind.EnumMember) continue;
@@ -353,6 +357,8 @@ public sealed class Binder
         _locals = saveLocals;
         _lambda = saveLambda;
         _stmt = saveStmt;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return m.ConstVal!;
     }
 
@@ -543,9 +549,13 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveReturn = _returnType;
         var saveScope = _scope;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         _locals = new LocalScope(_locals);
         // Names inside a local function can hide outer locals, as in lambdas (C# 8)
         _locals.IsLambda = true;
+        _breakTarget = JumpTarget.None;
+        _continueTarget = JumpTarget.None;
         if (fn.List2 != null && _scope != null)
         {
             var tps = new List<string>();
@@ -578,6 +588,8 @@ public sealed class Binder
         _locals = saveLocals;
         _returnType = saveReturn;
         _scope = saveScope;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
     }
 
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
@@ -631,6 +643,8 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         EnterType(f.Owner!, f, true);
         var decl = f.Decl!;
         if (decl.A != null)
@@ -649,6 +663,8 @@ public sealed class Binder
         _locals = saveLocals;
         _lambda = saveLambda;
         _stmt = saveStmt;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return f.ConstVal;
     }
 
@@ -823,22 +839,38 @@ public sealed class Binder
                 if (s.C != null) BindEmbedded(s.C);
                 break;
             case NodeKind.While:
-                PushScope();
-                s.A = BindCondition(s.A!);
-                _depth++;
-                BindEmbedded(s.B!);
-                _depth--;
-                PopScope();
-                break;
+                {
+                    var saveBreak = _breakTarget;
+                    var saveContinue = _continueTarget;
+                    _breakTarget = JumpTarget.Here;
+                    _continueTarget = JumpTarget.Here;
+                    PushScope();
+                    s.A = BindCondition(s.A!);
+                    _depth++;
+                    BindEmbedded(s.B!);
+                    _depth--;
+                    PopScope();
+                    _breakTarget = saveBreak;
+                    _continueTarget = saveContinue;
+                    break;
+                }
             case NodeKind.DoWhile:
-                // The body is nested in the scope of the condition's variables, as in while
-                PushScope();
-                _depth++;
-                BindEmbedded(s.B!);
-                _depth--;
-                s.A = BindCondition(s.A!);
-                PopScope();
-                break;
+                {
+                    var saveBreak = _breakTarget;
+                    var saveContinue = _continueTarget;
+                    _breakTarget = JumpTarget.Here;
+                    _continueTarget = JumpTarget.Here;
+                    // The body is nested in the scope of the condition's variables, as in while
+                    PushScope();
+                    _depth++;
+                    BindEmbedded(s.B!);
+                    _depth--;
+                    s.A = BindCondition(s.A!);
+                    PopScope();
+                    _breakTarget = saveBreak;
+                    _continueTarget = saveContinue;
+                    break;
+                }
             case NodeKind.For:
                 BindFor(s);
                 break;
@@ -846,7 +878,10 @@ public sealed class Binder
                 BindForeach(s);
                 break;
             case NodeKind.Break:
+                CheckJumpTarget(_breakTarget, s);
+                break;
             case NodeKind.Continue:
+                CheckJumpTarget(_continueTarget, s);
                 break;
             case NodeKind.Return:
                 BindReturn(s);
@@ -862,6 +897,12 @@ public sealed class Binder
     }
 
     private Node BindCondition(Node e) => BindValue(e, TypeSym.BoolType);
+
+    private void CheckJumpTarget(JumpTarget target, Node s)
+    {
+        if (target == JumpTarget.None) Error("CS0139", "No enclosing loop out of which to break or continue", s);
+        else if (target == JumpTarget.OutsideLambda) Error("CS1632", "Control cannot leave the body of an anonymous method or lambda expression", s);
+    }
 
     private void BindReturn(Node s)
     {
@@ -1088,8 +1129,13 @@ public sealed class Binder
         if (!IsImplicitlyConvertible(et, tgt.Type!)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + tgt.Type!.Display() + "'", tgt);
     }
 
+    // The initializers, the condition and the iterators are inside the loop, as its body is: a break or continue in a lambda there jumps out of the lambda
     private void BindFor(Node s)
     {
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
+        _breakTarget = JumpTarget.Here;
+        _continueTarget = JumpTarget.Here;
         PushScope();
         if (s.List != null)
         {
@@ -1115,6 +1161,8 @@ public sealed class Binder
             PopScope();
         }
         PopScope();
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
     }
 
     private void BindForeach(Node s)
@@ -1205,9 +1253,16 @@ public sealed class Binder
             s.Local = l;
             DeclareLocal(l, s);
         }
+        // The collection is outside the loop: only a break or continue in the body jumps to it
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
+        _breakTarget = JumpTarget.Here;
+        _continueTarget = JumpTarget.Here;
         _depth++;
         BindEmbedded(s.C!);
         _depth--;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         PopScope();
     }
 
@@ -1231,6 +1286,9 @@ public sealed class Binder
         BindExpr(s.A!, null);
         var gt = s.A!.Type!;
         if (gt.Kind == TypeKind.Lambda || gt.Kind == TypeKind.MethodGroup) Error("CS8119", "The switch expression must be a value", s.A);
+        // A break in the sections (labels and guards included) jumps to the switch; the governing expression is outside it
+        var saveBreak = _breakTarget;
+        _breakTarget = JumpTarget.Here;
         foreach (var sec in s.List!)
         {
             PushScope();
@@ -1256,6 +1314,7 @@ public sealed class Binder
             }
             PopScope();
         }
+        _breakTarget = saveBreak;
     }
 
     // Whether the last statement transfers control out (check for fall-through in switch sections)
@@ -2189,12 +2248,6 @@ public sealed class Binder
                 return;
             }
         }
-        if (name == "nameof" && e.List == null && !HasMethodNamed(_type, "nameof"))
-        {
-            e.Info = RefKind.MethodGroup;
-            e.Type = TypeSym.MethodGroupType;
-            return;
-        }
         // args of top-level statements (command-line arguments are not mapped to the VM / C)
         if (_type == null && name == "args" && e.List == null)
         {
@@ -2821,6 +2874,11 @@ public sealed class Binder
             if (e.B != null && !wt.IsError) BindObjectInitializer(e.B, wt);
             return;
         }
+        if (IsNameofOperator(e))
+        {
+            BindNameof(e);
+            return;
+        }
         var callee = e.A!;
         if (callee.Kind == NodeKind.Member && callee.Text == "Invoke" && callee.List == null)
         {
@@ -2844,11 +2902,6 @@ public sealed class Binder
             callee.HasConst = false;
             callee.Type = TypeSym.MethodGroupType;
             callee.ExtGroup = true;
-        }
-        if (callee.Kind == NodeKind.Name && callee.Text == "nameof" && callee.Info == RefKind.MethodGroup && callee.Cands == null)
-        {
-            BindNameof(e);
-            return;
         }
         var ct = callee.Type!;
         if (callee.Info == RefKind.MethodGroup && callee.Cands != null)
@@ -2974,14 +3027,41 @@ public sealed class Binder
         e.Type = TypeSym.ErrorType;
     }
 
+    // nameof is not a keyword, so nameof(x) is also a call of the simple name nameof.
+    // It is the nameof operator only when it has one plain argument and the name, looked up as invoked, finds nothing (C# §12.8.23).
+    // A lookup for an invocation drops members that cannot be invoked (§12.5.1), so only a local, a method, or a field or property of delegate type makes it an ordinary call
+    private bool IsNameofOperator(Node call)
+    {
+        var callee = call.A!;
+        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
+        if (LookupLocal("nameof", null) != null) return false;
+        var t = _type;
+        while (t != null)
+        {
+            if (HasInvocable(t.Lookup("nameof"), false)) return false;
+            t = t.Outer;
+        }
+        foreach (var usingType in _d.StaticUsingTypes(_scope!))
+        {
+            if (HasInvocable(usingType.Lookup("nameof"), true)) return false;
+        }
+        return true;
+    }
+
+    // Whether the members include one that can be invoked: a method, or a field or property of delegate type (using static imports only static ones)
+    private static bool HasInvocable(List<Symbol>? members, bool staticOnly)
+    {
+        if (members == null) return false;
+        foreach (var m in members)
+        {
+            if (staticOnly && !m.IsStatic) continue;
+            if (m.Kind == SymKind.Method || (m.Kind == SymKind.Field || m.Kind == SymKind.Property) && m.Type.Kind == TypeKind.Delegate) return true;
+        }
+        return false;
+    }
+
     private void BindNameof(Node e)
     {
-        if (e.Count != 1)
-        {
-            Error("CS1501", "No overload for method 'nameof' takes " + e.Count + " arguments", e);
-            e.Type = TypeSym.ErrorType;
-            return;
-        }
         var arg = e.Item(0).A!;
         string name = arg.Kind == NodeKind.Member ? arg.Text : arg.Kind == NodeKind.Name ? arg.Text : "";
         if (name == "") Error("CS8081", "Expression does not have a name", arg);
@@ -3760,12 +3840,16 @@ public sealed class Binder
         var saveLambda = _lambda;
         var saveStmt = _stmt;
         var saveDepth = _depth;
+        var saveBreak = _breakTarget;
+        var saveContinue = _continueTarget;
         var frame = new LambdaFrame();
         frame.Ret = infer ? null : del.Ret;
         frame.Infer = infer;
         frame.Static = e.Has(Mods.Static) || (saveLambda != null && saveLambda.Static);
         _lambda = frame;
         _depth = 0;
+        _breakTarget = AcrossLambda(_breakTarget);
+        _continueTarget = AcrossLambda(_continueTarget);
         PushScope();
         _locals!.IsLambda = true;
         _locals.IsStatic = e.Has(Mods.Static);
@@ -3825,8 +3909,13 @@ public sealed class Binder
         _lambda = saveLambda;
         _stmt = saveStmt;
         _depth = saveDepth;
+        _breakTarget = saveBreak;
+        _continueTarget = saveContinue;
         return result;
     }
+
+    // A jump target seen from a lambda body: control cannot leave the body
+    private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
 
     // ---- Indexers ----
 
@@ -3902,14 +3991,24 @@ public sealed class Binder
             return;
         }
         TypeSym t;
-        if (e.A != null) t = _d.ResolveType(e.A, _scope!);
-        else if (expected != null) t = expected;
+        if (e.A != null)
+        {
+            t = _d.ResolveType(e.A, _scope!);
+            if (t.Kind == TypeKind.Nullable)
+            {
+                BindNewNullable(e, t);
+                return;
+            }
+            // A written T? that did not resolve to Nullable<T> is a nullable reference type (or a type parameter not known to be a struct)
+            if (e.A.Kind == NodeKind.NullableType && !t.IsError) Error("CS8628", "Cannot use a nullable reference type in object creation.", e);
+        }
+        // A target-typed new() whose target is T? creates a T
+        else if (expected != null) t = expected.Kind == TypeKind.Nullable ? expected.Elem : expected;
         else
         {
             Error("CS8754", "There is no target type for 'new()'", e);
             t = TypeSym.ErrorType;
         }
-        if (t.Kind == TypeKind.Nullable) t = t.Elem;
         e.Type = t;
         int n = e.Count;
         switch (t.Kind)
@@ -4031,6 +4130,36 @@ public sealed class Binder
                     Error("CS0143", "The type '" + t.Display() + "' has no constructors defined", e);
                     break;
                 }
+        }
+        if (e.B != null) BindObjectInitializer(e.B, t);
+    }
+
+    // new T?() is the T? without a value, and new T?(v) holds v. Nullable<T> has one constructor, which takes a T by value, and no members to initialize.
+    // The argument stays converted to T (not T?): the IL wraps it as the constructor does
+    private void BindNewNullable(Node e, TypeSym t)
+    {
+        e.Type = t;
+        int n = e.Count;
+        if (n > 1)
+        {
+            PreBindArgs(e);
+            Error("CS1729", "'" + t.Display() + "' does not contain a constructor that takes " + n + " arguments", e);
+        }
+        else if (n == 1)
+        {
+            var arg = e.Item(0);
+            if (arg.Has(Mods.Ref) || arg.Has(Mods.Out) || arg.Has(Mods.In))
+            {
+                PreBindArgs(e);
+                Error("CS1615", "Argument 1 may not be passed with the '" + (arg.Has(Mods.Ref) ? "ref" : arg.Has(Mods.Out) ? "out" : "in") + "' keyword", arg);
+            }
+            else
+            {
+                BindExpr(arg.A!, t.Elem);
+                var from = arg.A!.Type!;
+                if (!from.IsError && ImplicitKind(arg.A, from, t.Elem) < 0) Error("CS1503", "Argument 1: cannot convert from '" + from.Display() + "' to '" + t.Elem.Display() + "'", arg.A);
+                else arg.A = Coerce(arg.A, t.Elem);
+            }
         }
         if (e.B != null) BindObjectInitializer(e.B, t);
     }

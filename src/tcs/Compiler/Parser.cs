@@ -2454,6 +2454,14 @@ public sealed class Parser
             Error("CS1031", "Type expected");
             return Done(n);
         }
+        // `new T` needs an argument list or an initializer after it, so a ? right before one is the nullable suffix (`new int?()`), not a conditional
+        if (IsP("?") && (IsPAt(1, "(") || IsPAt(1, "{")))
+        {
+            var nullable = NAt(NodeKind.NullableType, type.Pos);
+            Advance();
+            nullable.A = type;
+            type = Done(nullable);
+        }
         if (IsP("[") && !IsPAt(1, "]"))
         {
             var na = NAt(NodeKind.NewArray, n.Pos);

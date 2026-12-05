@@ -311,7 +311,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `?.Prop = v` (null条件代入, C# 14) | **-** | |
 | `as` (安全キャスト) | **-** | |
 | `typeof(T)` | **-** | |
-| `nameof(x)` (C# 6) | **Y** | 定数文字列。C# の定数式として両 backend で畳む (T250)。同名ユーザー method は通常 call |
+| `nameof(x)` (C# 6) | **Y** | 定数文字列。C# の定数式として両 backend で畳む (T250)。`nameof` という名前の local か呼び出せる member (method、delegate 型の field / property) があれば通常 call |
 | `default` / `default(T)` (C# 7.1) | **Y** | 型別 default |
 | `sizeof(T)` | **N/A** | |
 | `~` (ビット反転) | **Y** | 整数のみ (32 bit、下記注記) |
