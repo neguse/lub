@@ -952,33 +952,37 @@ public sealed class Parser
     private void ParamList(Node into)
     {
         Expect("(");
-        while (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && Cur.Kind != TokenKind.End)
         {
-            var pattrs = Attributes();
-            var p = N(NodeKind.Param);
-            // Attributes go in D (the compliance check looks at caller info attributes)
-            if (pattrs != null)
-            {
-                var holder = NAt(NodeKind.Attribute, p.Pos);
-                holder.List = pattrs;
-                p.D = holder;
-            }
+            // No trailing comma: a parameter follows every comma
             while (true)
             {
-                if (AcceptKw("out")) p.Flags |= Mods.Out;
-                else if (AcceptKw("ref")) p.Flags |= Mods.Ref;
-                else if (AcceptKw("in")) p.Flags |= Mods.In;
-                else if (AcceptKw("this")) p.Flags |= Mods.This;
-                else if (AcceptKw("params")) p.Flags |= Mods.Params;
-                else if (AcceptKw("readonly")) p.Flags |= Mods.Readonly;
-                else if (IsContextual("scoped") && IsIdentAt(1)) Advance();
-                else break;
+                var pattrs = Attributes();
+                var p = N(NodeKind.Param);
+                // Attributes go in D (the compliance check looks at caller info attributes)
+                if (pattrs != null)
+                {
+                    var holder = NAt(NodeKind.Attribute, p.Pos);
+                    holder.List = pattrs;
+                    p.D = holder;
+                }
+                while (true)
+                {
+                    if (AcceptKw("out")) p.Flags |= Mods.Out;
+                    else if (AcceptKw("ref")) p.Flags |= Mods.Ref;
+                    else if (AcceptKw("in")) p.Flags |= Mods.In;
+                    else if (AcceptKw("this")) p.Flags |= Mods.This;
+                    else if (AcceptKw("params")) p.Flags |= Mods.Params;
+                    else if (AcceptKw("readonly")) p.Flags |= Mods.Readonly;
+                    else if (IsContextual("scoped") && IsIdentAt(1)) Advance();
+                    else break;
+                }
+                p.A = Type();
+                p.Text = ExpectIdent();
+                if (Accept("=")) p.B = Expression();
+                into.Add(Done(p));
+                if (!Accept(",")) break;
             }
-            p.A = Type();
-            p.Text = ExpectIdent();
-            if (Accept("=")) p.B = Expression();
-            into.Add(Done(p));
-            if (!Accept(",")) break;
         }
         Expect(")");
     }
@@ -1426,27 +1430,31 @@ public sealed class Parser
     {
         var n = N(NodeKind.DeconstructAssign);
         Expect("(");
-        while (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && Cur.Kind != TokenKind.End)
         {
-            if (IsP("(") && IsNestedTargetList())
+            // No trailing comma: a target follows every comma
+            while (true)
             {
-                n.Add(DeconstructTargets());
+                if (IsP("(") && IsNestedTargetList())
+                {
+                    n.Add(DeconstructTargets());
+                }
+                else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                {
+                    var d = N(NodeKind.PatDiscard);
+                    Advance();
+                    n.Add(Done(d));
+                }
+                else if (IsOutDeclaration())
+                {
+                    var d = N(NodeKind.PatDecl);
+                    d.A = Type();
+                    d.Text = ExpectIdent();
+                    n.Add(Done(d));
+                }
+                else n.Add(Expression());
+                if (!Accept(",")) break;
             }
-            else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
-            {
-                var d = N(NodeKind.PatDiscard);
-                Advance();
-                n.Add(Done(d));
-            }
-            else if (IsOutDeclaration())
-            {
-                var d = N(NodeKind.PatDecl);
-                d.A = Type();
-                d.Text = ExpectIdent();
-                n.Add(Done(d));
-            }
-            else n.Add(Expression());
-            if (!Accept(",")) break;
         }
         Expect(")");
         return Done(n);
@@ -1458,25 +1466,29 @@ public sealed class Parser
         var n = N(NodeKind.DeconstructAssign);
         n.Text = "var";
         Expect("(");
-        while (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && Cur.Kind != TokenKind.End)
         {
-            if (IsP("(")) n.Add(VarDeconstructTargets(varTok));
-            else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+            // No trailing comma: a target follows every comma
+            while (true)
             {
-                var d = N(NodeKind.PatDiscard);
-                Advance();
-                n.Add(Done(d));
+                if (IsP("(")) n.Add(VarDeconstructTargets(varTok));
+                else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                {
+                    var d = N(NodeKind.PatDiscard);
+                    Advance();
+                    n.Add(Done(d));
+                }
+                else
+                {
+                    var d = N(NodeKind.PatDecl);
+                    var vt = N(NodeKind.TypeName);
+                    vt.Text = "var";
+                    d.A = vt;
+                    d.Text = ExpectIdent();
+                    n.Add(Done(d));
+                }
+                if (!Accept(",")) break;
             }
-            else
-            {
-                var d = N(NodeKind.PatDecl);
-                var vt = N(NodeKind.TypeName);
-                vt.Text = "var";
-                d.A = vt;
-                d.Text = ExpectIdent();
-                n.Add(Done(d));
-            }
-            if (!Accept(",")) break;
         }
         Expect(")");
         return Done(n);
@@ -1915,22 +1927,20 @@ public sealed class Parser
         else
         {
             Expect("(");
-            while (!IsP(")") && Cur.Kind != TokenKind.End)
+            if (!IsP(")") && Cur.Kind != TokenKind.End)
             {
-                var p = N(NodeKind.Param);
-                if (AcceptKw("out")) p.Flags |= Mods.Out;
-                if (AcceptKw("ref")) p.Flags |= Mods.Ref;
-                if (IsIdent() && (IsPAt(1, ",") || IsPAt(1, ")")))
+                // No trailing comma: a parameter follows every comma
+                while (true)
                 {
-                    p.Text = Advance().Text;
-                }
-                else
-                {
-                    p.A = Type();
+                    var p = N(NodeKind.Param);
+                    if (AcceptKw("out")) p.Flags |= Mods.Out;
+                    if (AcceptKw("ref")) p.Flags |= Mods.Ref;
+                    // The type is optional: a parameter that does not start with a type is a name alone, so a missing parameter is a missing name (CS1001, as in C#)
+                    if (IsP("(") || IsPredefTypeKeywordAt(0) || IsIdent() && !IsPAt(1, ",") && !IsPAt(1, ")")) p.A = Type();
                     p.Text = ExpectIdent();
+                    l.Add(Done(p));
+                    if (!Accept(",")) break;
                 }
-                l.Add(Done(p));
-                if (!Accept(",")) break;
             }
             Expect(")");
         }
@@ -2626,41 +2636,45 @@ public sealed class Parser
     private void ArgumentList(Node into)
     {
         Expect("(");
-        while (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && Cur.Kind != TokenKind.End)
         {
-            var a = N(NodeKind.Arg);
-            if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
+            // No trailing comma: an argument follows every comma
+            while (true)
             {
-                Unsupported("NamedArgument", Cur.Pos);
-                Advance();
-                Advance();
-            }
-            if (AcceptKw("out"))
-            {
-                a.Flags = Mods.Out;
-                if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                var a = N(NodeKind.Arg);
+                if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
                 {
-                    var d = N(NodeKind.PatDiscard);
+                    Unsupported("NamedArgument", Cur.Pos);
                     Advance();
-                    a.A = Done(d);
+                    Advance();
                 }
-                else if (IsOutDeclaration())
+                if (AcceptKw("out"))
                 {
-                    var d = N(NodeKind.PatDecl);
-                    d.A = Type();
-                    d.Text = ExpectIdent();
-                    a.A = Done(d);
+                    a.Flags = Mods.Out;
+                    if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                    {
+                        var d = N(NodeKind.PatDiscard);
+                        Advance();
+                        a.A = Done(d);
+                    }
+                    else if (IsOutDeclaration())
+                    {
+                        var d = N(NodeKind.PatDecl);
+                        d.A = Type();
+                        d.Text = ExpectIdent();
+                        a.A = Done(d);
+                    }
+                    else a.A = Expression();
                 }
-                else a.A = Expression();
+                else
+                {
+                    if (AcceptKw("ref")) a.Flags = Mods.Ref;
+                    else if (AcceptKw("in")) a.Flags = Mods.In;
+                    a.A = Expression();
+                }
+                into.Add(Done(a));
+                if (!Accept(",")) break;
             }
-            else
-            {
-                if (AcceptKw("ref")) a.Flags = Mods.Ref;
-                else if (AcceptKw("in")) a.Flags = Mods.In;
-                a.A = Expression();
-            }
-            into.Add(Done(a));
-            if (!Accept(",")) break;
         }
         Expect(")");
     }

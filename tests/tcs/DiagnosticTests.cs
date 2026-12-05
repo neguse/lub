@@ -758,4 +758,72 @@ public class DiagnosticTests
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("error CS1004:"));
     }
+
+    // An argument list, a parameter list and a deconstruction take no trailing comma: an element must follow every comma.
+    // The missing element is reported as C# reports it: an argument or a deconstruction target is an invalid expression term (CS1525), a method parameter is a missing type (CS1031), and a lambda parameter, whose type is optional, is a missing name (CS1001)
+    [Theory]
+    [InlineData("System.Console.WriteLine(7,);", "CS1525")]
+    [InlineData("int r = Read(7,);", "CS1525")]
+    [InlineData("System.Func<int, int> f = x => x; int r = f(7,);", "CS1525")]
+    [InlineData("var c = new C(7,);", "CS1525")]
+    [InlineData("int a, b; (a, b,) = (3, 4);", "CS1525")]
+    [InlineData("(int a, int b,) = (3, 4);", "CS1525")]
+    [InlineData("int a, b, c; (a, (b, c,)) = (3, (4, 5));", "CS1525")]
+    [InlineData("System.Func<int, int> f = (int x,) => x;", "CS1001")]
+    [InlineData("System.Func<int, int> f = (x,) => x;", "CS1001")]
+    [InlineData("System.Func<int, int, int> f = (x, , y) => x;", "CS1001")]
+    public void TrailingComma_InStatement_IsError(string statement, string code)
+    {
+        var result = Checker.Check(["public class C { public C(int v) { } } public static class T { static int Read(int x) => x; public static void Test() { " + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    [Theory]
+    [InlineData("public static class T { static int Read(int x,) => x; }")]
+    [InlineData("public class T { public T(int x,) { } }")]
+    [InlineData("public interface I { int M(int x,); }")]
+    public void TrailingComma_InParameters_IsCS1031(string source)
+    {
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1031:"));
+    }
+
+    // C# reads `var (a, b,)` as a call of `var` and reports the missing argument (CS1525).
+    // tcs reads every `var (` as a deconstruction, so the missing element is a missing name
+    [Fact]
+    public void TrailingComma_InVarDeconstruction_IsCS1001()
+    {
+        var result = Checker.Check(["public static class T { public static void Test() { var (a, b,) = (3, 4); } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1001:"));
+    }
+
+    // Initializers, enum members, switch expression arms and property patterns take a trailing comma; empty lists take none
+    [Fact]
+    public void TrailingComma_WhereCSharpAllowsIt_Runs()
+    {
+        var result = TestHelper.CompileAndRunVmMain("""
+            using System.Collections.Generic;
+            public enum E { A, B, }
+            public class P { public int X; public int Y; }
+            public static class T
+            {
+                public static int Zero() => 0;
+                public static int Sum(int[] xs) { int s = 0; foreach (var x in xs) s += x; return s; }
+            }
+            """, """
+            var a = new[] { 1, 2, };
+            var p = new P { X = 3, Y = 4, };
+            var l = new List<int> { 5, 6, };
+            var d = new Dictionary<int, int> { { 7, 8 }, };
+            var e = new Dictionary<int, int> { [9] = 10, };
+            int s = a[0] switch { 1 => 11, _ => 0, };
+            bool m = p is { X: 3, Y: 4, };
+            System.Func<int> f = () => 12;
+            System.Console.WriteLine(T.Sum(a) + "," + p.Y + "," + l[1] + "," + d[7] + "," + e[9] + "," + s + "," + m + "," + E.B + "," + f() + "," + T.Zero());
+            """);
+        Assert.Equal("3,4,6,8,10,11,True,B,12,0", result);
+    }
 }
