@@ -1,8 +1,32 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 namespace TinyCs.Backends.Tests;
 
 // The generators of the fuzz sweeps: the sweep over every path is FuzzDifferentialTests, and the hot reload sweep is in VmReloadTests
 public class FuzzGeneratorTests
 {
+    [Fact]
+    public void Generator_ProducesSwitchExpressionsAndStructCallsInsideExpressions()
+    {
+        var roots = Enumerable.Range(0, 500)
+            .Select(seed => CSharpSyntaxTree.ParseText(new FuzzGenerator(seed).Generate()).GetRoot())
+            .ToArray();
+        Assert.True(roots.Any(root => root.DescendantNodes().OfType<SwitchExpressionSyntax>()
+            .Any(s => s.Arms.Any(a => a.Expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.NumericLiteralExpression)))),
+            "No integer switch expression was generated.");
+        Assert.True(roots.Any(root =>
+        {
+            var methods = root.DescendantNodes().OfType<StructDeclarationSyntax>()
+                .SelectMany(s => s.Members.OfType<MethodDeclarationSyntax>())
+                .Select(m => m.Identifier.ValueText).ToHashSet();
+            return root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+                call.Expression is MemberAccessExpressionSyntax member && methods.Contains(member.Name.Identifier.ValueText)
+                && call.Ancestors().Any(n => n is BinaryExpressionSyntax or ConditionalExpressionSyntax));
+        }), "No struct method call inside a compound expression was generated.");
+    }
+
     [Fact]
     public void Generator_IsDeterministicPerSeed()
     {
