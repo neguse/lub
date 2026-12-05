@@ -282,6 +282,25 @@ public class DiagnosticTests
         Assert.Contains(result.Errors, error => error.Contains("error CS0133:"));
     }
 
+    // A : with nothing after it in a hole is CS8089 at the :, in every kind of interpolated string and also where the string would be a constant (the only error, as in C#)
+    [Theory]
+    [InlineData("const string X = $\"{A:}\";")]
+    [InlineData("static string X = $\"{s:}\";")]
+    [InlineData("static string X = $\"a{n,3:}b\";")]
+    [InlineData("static string X = $\"{s:} {n:}\";")]
+    [InlineData("static string X = $@\"{s:}\";")]
+    [InlineData("static string X = $\"\"\"{s:}\"\"\";")]
+    [InlineData("static string X = $$\"\"\"{{s:}}\"\"\";")]
+    public void Interpolation_EmptyFormatSpecifier_IsCS8089(string declaration)
+    {
+        var source = "public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; " + declaration + " }";
+        var expected = new List<string>();
+        for (int at = source.IndexOf(":}", StringComparison.Ordinal); at >= 0; at = source.IndexOf(":}", at + 1, StringComparison.Ordinal))
+            expected.Add("A.cs(1," + (at + 1) + "): error CS8089: Empty format specifier.");
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Equal(expected, result.Errors);
+    }
+
     [Fact]
     public void NestedTypeError_IsNotHiddenByOuterEnumConversion()
     {
