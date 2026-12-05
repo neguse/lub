@@ -421,6 +421,7 @@ public sealed class Binder
                 decl.C = BindExprStatementExpr(decl.C);
                 CheckDefiniteAssignment(decl.C);
             }
+            else RequireBody(decl, ctor, t.Name);
         }
     }
 
@@ -560,6 +561,20 @@ public sealed class Binder
             else decl.C = BindValue(decl.C, ret);
             CheckDefiniteAssignment(decl.C);
         }
+        else if (!_type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
+    }
+
+    // A method, operator or constructor of a class or struct declares a body unless it is abstract, extern or partial (CS0501).
+    // abstract and partial are outside the subset and reported as such; an interface method and a --ref host declaration need no body
+    private void RequireBody(Node decl, Symbol m, string name)
+    {
+        if (decl.Has(Mods.Abstract) || decl.Has(Mods.Extern) || decl.Has(Mods.Partial)) return;
+        var types = new List<string>();
+        if (m.Params != null)
+        {
+            foreach (var p in m.Params) types.Add(p.Type.Display());
+        }
+        Error("CS0501", "'" + _type!.Name + "." + name + "(" + string.Join(", ", types) + ")' must declare a body because it is not marked abstract, extern, or partial", decl);
     }
 
     // Value of a const field
