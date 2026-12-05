@@ -417,6 +417,8 @@ public sealed class Parser
                 }
             }
             if (m == 0) break;
+            // `file` shares the Private bit, so only the same modifier written twice is a duplicate
+            if ((mods & m) != 0 && Cur.Text != "file") Error("CS1004", "Duplicate '" + Cur.Text + "' modifier");
             mods |= m;
             Advance();
         }
@@ -1336,12 +1338,22 @@ public sealed class Parser
             }
             _i = save;
         }
-        // static / async local function (skip the modifiers and report it the same as the declaration)
+        // static / async local function (skip the modifiers and report it the same as the declaration).
+        // A local variable takes neither modifier (C# has no static local), so each is CS0106 there
         if ((IsKw("static") || IsContextual("async")) && !IsPAt(1, "."))
         {
             int save = _i;
-            while (IsKw("static") || IsContextual("async")) Advance();
-            if (IsLocalDeclarationStart()) return LocalDeclaration(false);
+            var modifiers = new List<Token>();
+            while (IsKw("static") || IsContextual("async")) modifiers.Add(Advance());
+            if (IsLocalDeclarationStart())
+            {
+                var decl = LocalDeclaration(false);
+                if (decl.Kind == NodeKind.LocalDecl)
+                {
+                    foreach (var m in modifiers) _diags.Error("CS0106", "The modifier '" + m.Text + "' is not valid for this item", _file, m.Pos);
+                }
+                return decl;
+            }
             _i = save;
         }
         // Local function / declaration / expression

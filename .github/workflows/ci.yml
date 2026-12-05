@@ -970,7 +970,6 @@ jobs:
       CMAKE_OBJC_COMPILER_LAUNCHER: ccache
     steps:
       # Git on Windows checks out with CRLF line endings by default. Every bundle is built from the line endings as they are in the repository (LF).
-      # With CRLF, line endings in C# multi-line strings differ between .NET and tcs (tcs uses LF), and the lub-gen check also fails
       - name: Check out without converting line endings
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false

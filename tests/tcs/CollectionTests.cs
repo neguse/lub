@@ -323,4 +323,31 @@ public class CollectionTests
             """, "T.Test()");
         Assert.Equal("0", result);
     }
+
+    // An array length that is a negative constant is CS0248 at compile time, also in a branch that never runs
+    [Theory]
+    [InlineData("var a = new int[-1];")]
+    [InlineData("var a = new int[1 - 3];")]
+    [InlineData("const int N = -2; var a = new int[N];")]
+    [InlineData("var a = new int[int.MinValue];")]
+    [InlineData("var a = new int[-1][];")]
+    [InlineData("if (false) { var a = new int[-1]; }")]
+    [InlineData("var a = new int[-1] { };")]
+    public void NewArray_NegativeConstantLength_IsCS0248(string statement)
+    {
+        var result = Checker.Check(["public static class Program { public static void Main() { " + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0248:"));
+    }
+
+    [Theory]
+    [InlineData("var a = new int[0];")]
+    [InlineData("const int N = 0; var a = new int[N];")]
+    [InlineData("var a = new int[3];")]
+    [InlineData("int n = -1; if (n > 0) { var a = new int[n]; }")]
+    public void NewArray_NonNegativeOrVariableLength_IsAccepted(string statement)
+    {
+        var result = Checker.Check(["public static class Program { public static void Main() { " + statement + " } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
 }

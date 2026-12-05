@@ -4287,7 +4287,7 @@ public sealed class CEmitter
                     RequireArity(name, args.Count, name == "JoinEnum" ? 3 : 2);
                     if (CFail.Failed) return CType.Void;
                     // A null separator is an empty string
-                    if (TypeOf(args[0]).Kind != CTypeKind.Null) RequireType(CType.String, TypeOf(args[0]), name);
+                    RequireAssignable(CType.String, TypeOf(args[0]), name);
                     var values = TypeOf(args[1]);
                     var element = JoinElementType(name);
                     if ((values.Kind != CTypeKind.List && values.Kind != CTypeKind.Array) || !CType.Same(values.Element, element)
@@ -4305,7 +4305,8 @@ public sealed class CEmitter
                         CFail.Report("String.JoinArgs: expected 2+ arguments");
                         return CType.Void;
                     }
-                    for (var i = 0; i < args.Count; i++) RequireType(CType.String, TypeOf(args[i]), i == 0 ? name : "Join value");
+                    // A null separator or value is an empty string
+                    for (var i = 0; i < args.Count; i++) RequireAssignable(CType.String, TypeOf(args[i]), i == 0 ? name : "Join value");
                     return CType.String;
                 }
             case "JoinOther":

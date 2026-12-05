@@ -217,6 +217,10 @@ public sealed class TypeSym
 
     public bool IsReferenceLike => !IsValueType && Kind != TypeKind.TypeParam;
 
+    // Types a const can have: the simple numeric types, char, bool, string, enums, and reference types (whose only constant is null).
+    // Nullable value types, structs, tuples and type parameters cannot be const (CS0283)
+    public bool CanBeConst => IsReferenceLike || IsNumeric || Kind == TypeKind.Bool || Kind == TypeKind.Enum;
+
     public static bool Same(TypeSym a, TypeSym b)
     {
         if (a == b) return true;

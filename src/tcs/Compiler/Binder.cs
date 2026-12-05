@@ -264,18 +264,19 @@ public sealed class Binder
     private void BindEnum(TypeDeclSym t)
     {
         EnterType(t, null, true);
-        int next = 0;
+        Symbol? prev = null;
         foreach (var m in t.Members)
         {
             if (m.Kind != SymKind.EnumMember) continue;
-            next = EnsureEnumValue(m, next);
+            EnsureEnumValue(m, prev);
+            prev = m;
         }
     }
 
-    // Determine the value of m, and return the default value for the next member
-    private int EnsureEnumValue(Symbol m, int next)
+    // Determine the value of m, whose previous member is prev (null for the first member)
+    private void EnsureEnumValue(Symbol m, Symbol? prev)
     {
-        if (m.ConstVal != null) return m.ConstVal.I + 1;
+        if (m.ConstVal != null) return;
         var em = m.Decl!;
         if (em.A != null)
         {
@@ -291,12 +292,21 @@ public sealed class Binder
                 m.ConstVal = ConstValue.OfInt(0);
             }
         }
-        else
+        else if (prev == null) m.ConstVal = ConstValue.OfInt(0);
+        else if (IsLargestOf(m.Owner!.EnumBase!, prev.ConstVal!.I))
         {
-            m.ConstVal = ConstValue.OfInt(next);
+            Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", em);
+            m.ConstVal = ConstValue.OfInt(0);
         }
+        else m.ConstVal = ConstValue.OfInt(prev.ConstVal.I + 1);
         m.ConstState = 2;
-        return m.ConstVal.I + 1;
+    }
+
+    // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
+    private static bool IsLargestOf(TypeSym t, int v)
+    {
+        if (IlTypes.IntegerBits(t) < 32) return IlTypes.WrapInteger(t, v + 1) != v + 1;
+        return v == (IlTypes.IsUnsignedInteger(t) ? -1 : int.MaxValue);
     }
 
     // Value of an enum member (it depends on the previous member's value, so values are determined in order from the start of the enum)
@@ -310,7 +320,7 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
-        int next = 0;
+        Symbol? prev = null;
         _type = m.Owner;
         _scope = _d.ScopeOf(m.Owner!);
         _locals = new LocalScope(null);
@@ -323,7 +333,8 @@ public sealed class Binder
                 Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!);
                 o.ConstVal = ConstValue.OfInt(0);
             }
-            next = EnsureEnumValue(o, next);
+            EnsureEnumValue(o, prev);
+            prev = o;
             if (o == m) break;
         }
         _type = saveType;
@@ -390,6 +401,7 @@ public sealed class Binder
                 if (pn.B != null)
                 {
                     pn.B = BindValue(pn.B, t.RecordParams[i].Type);
+                    CheckParameterDefault(pn);
                     t.RecordParams[i].Default = pn.B;
                 }
             }
@@ -421,6 +433,7 @@ public sealed class Binder
                 decl.C = BindExprStatementExpr(decl.C);
                 CheckDefiniteAssignment(decl.C);
             }
+            else RequireBody(decl, ctor, t.Name);
         }
     }
 
@@ -485,6 +498,17 @@ public sealed class Binder
         return r;
     }
 
+    // A parameter default is evaluated by each call that omits the argument, so C# allows only values with no effects:
+    // a constant, default / default(T), or new S() of a value type with no arguments (CS1736)
+    private void CheckParameterDefault(Node p)
+    {
+        var e = p.B!;
+        while (e.Kind == NodeKind.Conv) e = e.A!;
+        if (e.HasConst || e.Kind == NodeKind.DefaultLit || e.Type != null && e.Type.IsError) return;
+        if (e.Kind == NodeKind.New && e.Type != null && e.Type.IsValueType && (e.List == null || e.List.Count == 0) && e.B == null) return;
+        Error("CS1736", "Default parameter value for '" + p.Text + "' must be a compile-time constant", p.B!);
+    }
+
     private void DeclareParams(Node decl, Symbol m)
     {
         if (decl.List == null || m.Params == null) return;
@@ -496,7 +520,11 @@ public sealed class Binder
             ls.IsOut = m.Params[i].IsOut;
             p.Local = ls;
             DeclareLocal(ls, p);
-            if (p.B != null) p.B = BindValue(p.B, m.Params[i].Type);
+            if (p.B != null)
+            {
+                p.B = BindValue(p.B, m.Params[i].Type);
+                CheckParameterDefault(p);
+            }
         }
     }
 
@@ -560,6 +588,20 @@ public sealed class Binder
             else decl.C = BindValue(decl.C, ret);
             CheckDefiniteAssignment(decl.C);
         }
+        else if (!_type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
+    }
+
+    // A method, operator or constructor of a class or struct declares a body unless it is abstract, extern or partial (CS0501).
+    // abstract and partial are outside the subset and reported as such; an interface method and a --ref host declaration need no body
+    private void RequireBody(Node decl, Symbol m, string name)
+    {
+        if (decl.Has(Mods.Abstract) || decl.Has(Mods.Extern) || decl.Has(Mods.Partial)) return;
+        var types = new List<string>();
+        if (m.Params != null)
+        {
+            foreach (var p in m.Params) types.Add(p.Type.Display());
+        }
+        Error("CS0501", "'" + _type!.Name + "." + name + "(" + string.Join(", ", types) + ")' must declare a body because it is not marked abstract, extern, or partial", decl);
     }
 
     // Value of a const field
@@ -587,7 +629,7 @@ public sealed class Binder
             decl.A = BindValue(decl.A, f.Type);
             if (decl.A.HasConst) f.ConstVal = decl.A.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
-            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError) { }
+            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
             else Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", decl.A);
         }
         f.ConstState = 2;
@@ -652,7 +694,9 @@ public sealed class Binder
         }
     }
 
-    private LocalSym? LookupLocal(string name)
+    // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
+    // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
+    private LocalSym? LookupLocal(string name, Node? at)
     {
         var s = _locals;
         bool crossedLambda = false;
@@ -660,7 +704,11 @@ public sealed class Binder
         {
             if (s.Vars.TryGetValue(name, out var l))
             {
-                if (crossedLambda) l.Captured = true;
+                if (crossedLambda)
+                {
+                    l.Captured = true;
+                    if (l.IsParam && l.IsOut && at != null) Error("CS1628", "Cannot use ref, out, or in parameter '" + name + "' inside an anonymous method, lambda expression, query expression, or local function", at);
+                }
                 return l;
             }
             if (s.IsLambda) crossedLambda = true;
@@ -805,6 +853,9 @@ public sealed class Binder
     {
         bool isVar = s.A!.Kind == NodeKind.TypeName && s.A.Text == "var" && s.A.List == null && s.A.A == null && _d.LookupTypeByName("var", 0, _scope!) == null;
         TypeSym? declared = isVar ? null : _d.ResolveType(s.A, _scope!);
+        if (s.Has(Mods.Const) && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.A);
+        else if (s.Has(Mods.Const) && declared != null && !declared.CanBeConst)
+            Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
             TypeSym t;
@@ -844,8 +895,9 @@ public sealed class Binder
             if (s.Has(Mods.Const))
             {
                 l.IsConst = true;
-                if (v.A != null && v.A.HasConst) l.ConstVal = v.A.Const;
-                else if (v.A != null && t.Kind != TypeKind.Double && !t.IsError) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
+                if (v.A == null) Error("CS0145", "A const field requires a value to be provided", v);
+                else if (v.A.HasConst) l.ConstVal = v.A.Const;
+                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
             }
             // Locals without an initializer are tracked by definite assignment analysis (DefiniteAssignment). structs and tuples can be assigned per field, so they are not tracked
             if (v.A == null && !l.IsConst && !(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
@@ -1671,6 +1723,7 @@ public sealed class Binder
                     return;
                 }
                 if (_instanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
+                CheckStructThisInLambda(e);
                 e.Type = _type.SelfType();
                 return;
             case NodeKind.SwitchExpr: BindSwitchExpr(e, expected); return;
@@ -1764,14 +1817,14 @@ public sealed class Binder
         string t = e.Text;
         var u = new TinySystem.Text.Utf8Bytes(t);
         int n = u.Length;
-        // suffix
+        // suffix: at most one U and one L, in either order. A repeated letter stays with the digits, which reject it (CS1013)
         bool unsigned = false;
         bool isLong = false;
         while (n > 0)
         {
             int c = u[n - 1];
-            if (c == 'u' || c == 'U') unsigned = true;
-            else if (c == 'l' || c == 'L') isLong = true;
+            if ((c == 'u' || c == 'U') && !unsigned) unsigned = true;
+            else if ((c == 'l' || c == 'L') && !isLong) isLong = true;
             else break;
             n--;
         }
@@ -1875,6 +1928,8 @@ public sealed class Binder
         }
         float v = 0f;
         if (!float.TryParse(digits, out v)) Error("CS1013", "Invalid number", e);
+        // Parsing rounds a value too large for float to infinity; one too small rounds to 0, which C# accepts
+        else if ((last == 'f' || last == 'F') && v > float.MaxValue) Error("CS0594", "Floating-point constant is outside the range of type 'float'", e);
         e.HasConst = true;
         e.Const = ConstValue.OfFloat(v);
         e.Type = TypeSym.FloatType;
@@ -2069,7 +2124,7 @@ public sealed class Binder
         }
         if (e.List == null)
         {
-            var l = LookupLocal(name);
+            var l = LookupLocal(name, e);
             if (l != null)
             {
                 e.Info = RefKind.Local;
@@ -2201,6 +2256,13 @@ public sealed class Binder
     }
 
     // Member reference (if receiver is null, implicit this or static)
+    // this of a struct is a copy of the receiver, which a lambda may outlive, so a lambda inside a struct cannot use it or its instance members (CS1673)
+    private void CheckStructThisInLambda(Node at)
+    {
+        if (_lambda == null || _type == null || !_type.IsStruct || _static) return;
+        Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
+    }
+
     private void BindMemberRef(Node e, Node? receiver, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
     {
         var first = members[0];
@@ -2247,6 +2309,7 @@ public sealed class Binder
         {
             Error("CS0120", "An object reference is required for the non-static field, method, or property '" + owner.Name + "." + first.Name + "'", e);
         }
+        else if (implicitThis && !first.IsStatic) CheckStructThisInLambda(e);
         if (first.Owner != null && first.Owner.TypeParams.Count > 0 && receiver != null && receiver.Type != null)
         {
             e.Type = first.Type.Subst(receiver.Type.Args, null);
@@ -2540,7 +2603,9 @@ public sealed class Binder
             if (members != null)
             {
                 var first = members[0];
-                if (first.Kind != SymKind.Method && first.Kind != SymKind.EnumMember && first.IsStatic != isStatic && !first.IsConst)
+                // A const field and an enum member are static too
+                bool memberStatic = first.IsStatic || first.IsConst || first.Kind == SymKind.EnumMember;
+                if (first.Kind != SymKind.Method && memberStatic != isStatic)
                 {
                     if (isStatic) Error("CS0120", "An object reference is required for the non-static field, method, or property '" + rt.Decl.Name + "." + name + "'", e);
                     else Error("CS0176", "Member '" + rt.Decl.Name + "." + name + "' cannot be accessed with an instance reference; qualify it with a type name instead", e);
@@ -2797,6 +2862,7 @@ public sealed class Binder
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Owner.Name + "." + m.Name + "'", callee);
             }
+            else if (m.Owner != null && !m.IsStatic && receiver == null && !isExt) CheckStructThisInLambda(callee);
             if (receiver != null && receiver.Info == RefKind.Type && !m.IsStatic && !isExt)
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Name + "'", callee);
@@ -3917,6 +3983,8 @@ public sealed class Binder
         {
             // with { } and new T { } have no members
             if (init.List == null) return;
+            // Each member is set at most once in one initializer (CS1912)
+            var initialized = new List<Symbol>();
             foreach (var item in init.List)
             {
                 if (item.Kind == NodeKind.MemberInit)
@@ -3934,6 +4002,8 @@ public sealed class Binder
                         continue;
                     }
                     if (member.IsStatic) Error("CS1914", "Static field or property '" + member.Name + "' cannot be assigned in an object initializer", item);
+                    if (initialized.Contains(member)) Error("CS1912", "Duplicate initialization of member '" + member.Name + "'", item);
+                    else initialized.Add(member);
                     bool nestedInit = item.A!.Kind == NodeKind.ObjectInit || item.A.Kind == NodeKind.CollectionInit;
                     if (member.Kind == SymKind.Property && !member.HasSetter && !member.IsInit && !nestedInit) Error("CS0200", "Property or indexer '" + member.Name + "' cannot be assigned to -- it is read only", item);
                     item.Sym = member;
@@ -4013,7 +4083,9 @@ public sealed class Binder
         e.Type = TypeSym.ArrayOf(elem);
         if (e.B != null) e.B = BindValue(e.B, TypeSym.IntType);
         if (e.C != null) BindArrayElements(e.C, elem);
-        if (e.B != null && e.C != null)
+        if (e.B != null && e.B.HasConst && e.B.Const!.Kind == ConstKind.Int && e.B.Const.I < 0)
+            Error("CS0248", "Cannot create an array with a negative size", e.B);
+        else if (e.B != null && e.C != null)
         {
             // n in new T[n] { ... } is a constant equal to the number of elements
             if (!e.B.HasConst) Error("CS0150", "A constant value is expected", e.B);
@@ -4407,6 +4479,8 @@ public sealed class Binder
             case "-":
                 if (lt.Kind == TypeKind.Enum && rt.Kind == TypeKind.Enum)
                 {
+                    // E - E is the difference in the base type; two different enum types have no subtraction
+                    if (!TypeSym.Same(lt, rt)) Error("CS0019", "Operator '-' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                     e.Type = lt.Decl!.EnumBase!;
                     return;
                 }
@@ -4843,7 +4917,7 @@ public sealed class Binder
     {
         string op = e.Text;
         var target = e.A!;
-        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && LookupLocal("_") == null)
+        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && LookupLocal("_", null) == null)
         {
             // _ = expr (discard)
             BindExpr(e.B!, null);
@@ -5269,6 +5343,8 @@ public sealed class Binder
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
                     p.A = BindValue(p.A!, target);
                     if (!p.A.HasConst && !IsHostEnumMember(p.A)) Error("CS0150", "A constant value is expected", p.A);
+                    // NaN compares false with every value, so a relational pattern cannot use it as its bound
+                    else if (p.A.HasConst && p.A.Const!.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", p.A);
                     if (!target.IsNumeric && target.Kind != TypeKind.Enum && !target.IsError) Error("CS8781", "Relational patterns may not be used for a value of type '" + target.Display() + "'", p);
                     p.Type = input;
                     return p;

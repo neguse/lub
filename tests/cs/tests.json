@@ -116,7 +116,7 @@
     "TestDrawStateReuse": "checks how the backend reuses binds, so it runs on vulkan, metal, d3d12 and webgpu",
     "TestBindingsDigest": "the digest is compared between the tcs VM player and .NET execution",
     "TestBlendValue": "run on the tcs VM player and on .NET execution, and the digests are compared",
-    "TestUnboundStorage": "writes to a storage texture from a fragment shader, so it is run only by the web verify. sdlgpu can only read graphics storage textures, and stops on an SDL assert for the slots not passed in dispatch. The vulkan backend does not put writable graphics storage textures into the pipeline layout, and in SPIR-V that binding overlaps a StructuredBuffer, so lavapipe crashes on draw. Not verified on metal and d3d12"
+    "TestUnboundStorage": "writes to a storage texture from a fragment shader, so it runs on vulkan and in the web verify. sdlgpu can only read graphics storage textures, and stops on an SDL assert for the slots not passed in dispatch. Not verified on metal and d3d12"
   },
   "_special": "Tests that are not in runtime or visual, with how they are run. The web verify runs all of runtime, visual and special",
   "webSkip": {

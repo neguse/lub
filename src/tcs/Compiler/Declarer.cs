@@ -119,6 +119,7 @@ public sealed class Declarer
         }
         foreach (var t in _c.Types) DeclareHeader(t);
         foreach (var t in _c.Types) DeclareMembers(t);
+        foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) AssignIlNames(t);
         CheckStructCycles();
     }
@@ -277,7 +278,13 @@ public sealed class Declarer
         if (t.IsEnum)
         {
             t.EnumBase = TypeSym.IntType;
-            if (n.List3 != null && n.List3.Count > 0) t.EnumBase = ResolveType(n.List3[0], scope);
+            if (n.List3 != null && n.List3.Count > 0)
+            {
+                // The base of an enum is an integral type other than char (CS1008)
+                var bt = ResolveType(n.List3[0], scope);
+                if (bt.IsIntegral && bt.Kind != TypeKind.Char) t.EnumBase = bt;
+                else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", n.List3[0]);
+            }
             return;
         }
         if (n.List3 != null)
@@ -836,6 +843,19 @@ public sealed class Declarer
 
     // ---- Member declarations ----
 
+    // A readonly struct cannot be changed after construction: its instance fields are readonly (CS8340) and its instance auto properties have no set accessor (CS8341).
+    // Host declarations from --ref are not checked
+    private void CheckReadonlyStruct(TypeDeclSym t)
+    {
+        if (!t.IsStruct || t.IsRef || !t.Decl.Has(Mods.Readonly)) return;
+        foreach (var m in t.Members)
+        {
+            if (m.IsStatic) continue;
+            if (m.Kind == SymKind.Field && !m.IsReadonly) _c.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.Decl!);
+            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _c.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.Decl!);
+        }
+    }
+
     private void DeclareMembers(TypeDeclSym t)
     {
         var scope = ScopeOf(t);
@@ -857,6 +877,7 @@ public sealed class Declarer
                     s.ConstState = em.A == null ? 0 : -1;
                     if (em.A == null) s.ConstVal = null;
                     em.Value = next;
+                    CheckDuplicate(t, s, em);
                     t.AddMember(s);
                 }
             }
@@ -896,6 +917,8 @@ public sealed class Declarer
                 case NodeKind.Field:
                     {
                         var ft = ResolveType(m.A!, scope);
+                        if (m.Has(Mods.Const) && !ft.CanBeConst)
+                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
                         foreach (var v in m.List!)
                         {
                             var s = new Symbol(SymKind.Field, v.Text, ft);
@@ -906,6 +929,7 @@ public sealed class Declarer
                             s.Decl = v;
                             v.Sym = s;
                             if (s.IsConst) s.ConstState = -1;
+                            if (s.IsConst && v.A == null) _c.Error("CS0145", "A const field requires a value to be provided", v);
                             CheckDuplicate(t, s, v);
                             t.AddMember(s);
                         }
@@ -1017,11 +1041,34 @@ public sealed class Declarer
                         m.Sym = s;
                         s.Type = ResolveType(m.A!, scope);
                         s.Params = Params(m, scope);
+                        if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
                         break;
                     }
             }
         }
+    }
+
+    // A user-defined operator of a class or struct is public and static (CS0558), returns a value (CS0590),
+    // and takes the containing type (or its T?): as its parameter when unary (CS0562), as one of its parameters when binary (CS0563).
+    // An interface operator is a static abstract member, which tcs does not support
+    private void CheckOperator(TypeDeclSym t, Node m, Symbol s)
+    {
+        if (!m.Has(Mods.Public) || !m.Has(Mods.Static))
+        {
+            var types = new List<string>();
+            foreach (var p in s.Params!) types.Add(p.Type.Display());
+            _c.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Text + "(" + string.Join(", ", types) + ")' must be declared static and public", m);
+        }
+        if (s.Type.Kind == TypeKind.Void) _c.Error("CS0590", "User-defined operators cannot return void", m);
+        bool takesOwner = false;
+        foreach (var p in s.Params!)
+        {
+            if (p.Type.IsError || IlTypes.UnwrapNullable(p.Type).Decl == t) takesOwner = true;
+        }
+        if (takesOwner) return;
+        if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", m);
+        else if (s.Params.Count == 2) _c.Error("CS0563", "One of the parameters of a binary operator must be the containing type", m);
     }
 
     // Marker for where T : class (the parser puts it in bit 1 of the type argument's Value)

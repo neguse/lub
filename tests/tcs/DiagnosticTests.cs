@@ -94,6 +94,47 @@ public class DiagnosticTests
         Assert.Contains("error CS", result.Errors[0]);
     }
 
+    // A parameter default is a constant, default / default(T), or new S() of a value type; anything else would run at every call (CS1736)
+    [Theory]
+    [InlineData("static int Read(int value = Next()) => value;")]
+    [InlineData("static string Read(string value = Name()) => value;")]
+    [InlineData("static int Read(int value = count) => value;")]
+    [InlineData("static int Read(C value = new C()) => 0;")]
+    [InlineData("static int Read(int[] value = new int[0]) => 0;")]
+    public void ParameterDefault_NotConstant_IsCS1736(string method)
+    {
+        var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
+    }
+
+    [Fact]
+    public void RecordParameterDefault_NotConstant_IsCS1736()
+    {
+        var result = Checker.Check(["public class T { public static int Next() => 1; } public record R(int X = T.Next());"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
+    }
+
+    [Theory]
+    [InlineData("int value = 7")]
+    [InlineData("int value = -1")]
+    [InlineData("float value = 1")]
+    [InlineData("E value = E.A")]
+    [InlineData("string value = null")]
+    [InlineData("string value = \"a\" + \"b\"")]
+    [InlineData("int? value = null")]
+    [InlineData("int? value = 5")]
+    [InlineData("S value = default")]
+    [InlineData("S value = default(S)")]
+    [InlineData("S value = new S()")]
+    [InlineData("C value = null")]
+    public void ParameterDefault_Constant_IsAccepted(string parameter)
+    {
+        var result = Checker.Check(["public enum E { A } public struct S { public int X; } public class C { } public class T { static int Read(" + parameter + ") => 0; public static int Test() => Read(); }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Theory]
     [InlineData("public class T { public static int Test() { int x = \"oops\"; return x; } }", "CS0029")]
     [InlineData("public class T { public static int Test() { int x = 1.5f; return x; } }", "CS0266")]
@@ -108,6 +149,85 @@ public class DiagnosticTests
         Assert.False(result.Success);
         Assert.Contains(result.Errors,
             error => error.Contains($"error {diagnosticId}:"));
+    }
+
+    // A const can only have a simple numeric type, char, bool, string, an enum, or a reference type (whose value is null).
+    // Nullable value types, structs and tuples cannot be const, as a local or as a field.
+    [Theory]
+    [InlineData("const int? n = null;")]
+    [InlineData("const int? n = 1;")]
+    [InlineData("const float? n = null;")]
+    [InlineData("const bool? n = null;")]
+    [InlineData("const E? n = null;")]
+    [InlineData("const S? n = null;")]
+    [InlineData("const S n = default;")]
+    [InlineData("const (int, int) n = default;")]
+    public void Const_OfTypeThatCannotBeConst_IsCS0283(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public struct S { public int X; } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public struct S { public int X; } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0283:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const int n = 1;")]
+    [InlineData("const float n = 1.5f;")]
+    [InlineData("const bool n = true;")]
+    [InlineData("const char n = 'a';")]
+    [InlineData("const string n = null;")]
+    [InlineData("const E n = E.A;")]
+    [InlineData("const object n = null;")]
+    [InlineData("const C n = null;")]
+    public void Const_OfTypeThatCanBeConst_IsAccepted(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class C { } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class C { } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.True(result.Success, string.Join("\n", result.Errors));
+        }
+    }
+
+    // A const needs a value, as a local or as a field, also when it is the later declarator of a list
+    [Theory]
+    [InlineData("const int N;")]
+    [InlineData("const string N;")]
+    [InlineData("const bool N;")]
+    [InlineData("const E N;")]
+    [InlineData("const int A = 1, B;")]
+    public void Const_WithoutValue_IsCS0145(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0145:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const var N = 7;")]
+    [InlineData("const var N = \"ok\";")]
+    [InlineData("const var N = (int)7;")]
+    public void Const_Var_IsCS0822(string declaration)
+    {
+        var result = Checker.Check(["public class T { public static void Test() { " + declaration + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0822:"));
     }
 
     [Fact]
@@ -607,5 +727,20 @@ public class DiagnosticTests
         Assert.Equal(2, collectionNulls.Count(
             w => w.Contains("T[] cannot store null elements")));
         Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
+    }
+
+    // A modifier written twice on one declaration is CS1004, on types, methods, fields, properties and accessors
+    [Theory]
+    [InlineData("public class Program { public static static void Main() { } }")]
+    [InlineData("public public class Extra { }")]
+    [InlineData("public class Program { static readonly readonly int Value = 7; }")]
+    [InlineData("public class Program { public static int Property { get; private private set; } = 7; }")]
+    [InlineData("public class Program { private const const int N = 1; }")]
+    [InlineData("public readonly readonly struct S { }")]
+    public void Modifier_WrittenTwice_IsCS1004(string source)
+    {
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1004:"));
     }
 }

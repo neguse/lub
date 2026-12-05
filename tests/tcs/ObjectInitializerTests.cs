@@ -150,4 +150,34 @@ public class ObjectInitializerTests
             """, "Test.Run()");
         Assert.Equal("1|2|8|3|4", result);
     }
+
+    // One object initializer sets each member at most once, also inside a nested initializer (CS1912)
+    [Theory]
+    [InlineData("new Box { X = 1, X = 7 }")]
+    [InlineData("new Box { P = 1, X = 2, P = 7 }")]
+    [InlineData("new Pair { A = 1, A = 7 }")]
+    [InlineData("new Outer { In = { X = 1, X = 7 } }")]
+    public void ObjectInitializer_SameMemberTwice_IsCS1912(string creation)
+    {
+        var source = """
+            public class Box { public int X; public int P { get; set; } }
+            public struct Pair { public int A; }
+            public class Outer { public Box In = new Box(); }
+            public class T { public static object Test() => CREATION; }
+            """.Replace("CREATION", creation);
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1912:"));
+    }
+
+    [Fact]
+    public void ObjectInitializer_SameNameInOuterAndNestedInitializer_IsAccepted()
+    {
+        var source = """
+            public class Box { public int X; public Box In; }
+            public class T { public static object Test() => new Box { X = 1, In = new Box { X = 7 } }; }
+            """;
+        var result = Checker.Check([source]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
 }

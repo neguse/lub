@@ -62,6 +62,22 @@ public class EnumTests
         Assert.Equal("True", result);
     }
 
+    // E - E is the difference in the base type; two different enum types have no subtraction (CS0019)
+    [Fact]
+    public void EnumSubtraction_OfDifferentEnumTypes_IsCS0019()
+    {
+        var result = Checker.Check(["public enum E { A = 7 } public enum F { B = 2 } public class T { public static int Test() => E.A - F.B; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0019:"));
+    }
+
+    [Fact]
+    public void EnumSubtraction_OfSameEnumType_IsDifference()
+    {
+        var result = TestHelper.CompileAndRunVm("public enum E { A = 7, B = 2 } public static class T { public static int Test() => E.A - E.B; }", "T.Test()");
+        Assert.Equal("5", result);
+    }
+
     [Fact]
     public void IntegerToEnum_AndNotEquals_AreAllowed()
     {
@@ -79,6 +95,33 @@ public class EnumTests
             """, "T.Test()", dotnet: false);
 
         Assert.Equal("True", result);
+    }
+
+    // A member without a value is the previous one plus 1, which must fit in the base of the enum (CS0543)
+    [Theory]
+    [InlineData("byte", "A = 255, B")]
+    [InlineData("sbyte", "A = 127, B")]
+    [InlineData("short", "A = 32767, B")]
+    [InlineData("ushort", "A = 65535, B")]
+    [InlineData("int", "A = 2147483647, B")]
+    [InlineData("uint", "A = 4294967295, B")]
+    [InlineData("byte", "A = 254, B, C")]
+    public void EnumMember_NextValueOutOfRange_IsCS0543(string baseType, string members)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { " + members + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0543:"));
+    }
+
+    [Theory]
+    [InlineData("byte", "A = 254, B", "255")]
+    [InlineData("sbyte", "A = -3, B, C", "-2")]
+    [InlineData("short", "A = 32766, B", "32767")]
+    [InlineData("int", "A = -1, B", "0")]
+    public void EnumMember_NextValueInRange_IsPreviousPlusOne(string baseType, string members, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public enum E : " + baseType + " { " + members + " } public static class T { public static string Test() => $\"{(" + baseType + ")E.B}\"; }", "T.Test()");
+        Assert.Equal(expected, result);
     }
 
     // #14: the default value of an enum-typed field / property without an initializer is 0 (default(E))
@@ -105,6 +148,36 @@ public class EnumTests
             """, "T.Test()");
 
         Assert.Equal("True", result);
+    }
+
+    // The base of an enum is an integral type other than char (CS1008)
+    [Theory]
+    [InlineData("bool")]
+    [InlineData("float")]
+    [InlineData("double")]
+    [InlineData("char")]
+    [InlineData("string")]
+    [InlineData("C")]
+    [InlineData("int?")]
+    [InlineData("int[]")]
+    public void Enum_WithNonIntegralBase_IsCS1008(string baseType)
+    {
+        var result = Checker.Check(["public class C { } public enum E : " + baseType + " { A } public class T { public static int Test() => (int)E.A; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1008:"));
+    }
+
+    [Theory]
+    [InlineData("byte")]
+    [InlineData("sbyte")]
+    [InlineData("short")]
+    [InlineData("ushort")]
+    [InlineData("int")]
+    [InlineData("uint")]
+    public void Enum_WithIntegralBase_IsAccepted(string baseType)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { A, B = 2 } public class T { public static int Test() => (int)E.B; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
     // The default of an enum is 0 regardless of the member values (C# semantics)
@@ -142,5 +215,17 @@ public class EnumTests
             """, "T.Test()");
 
         Assert.Equal("True", result);
+    }
+
+    // Two enum members with the same name are CS0102, as two fields are, whether or not they have values
+    [Theory]
+    [InlineData("public enum E { A, A }")]
+    [InlineData("public enum E { A = 1, A = 2 }")]
+    [InlineData("public enum E { A, B, A = 5 }")]
+    public void EnumMember_DeclaredTwice_IsCS0102(string source)
+    {
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0102:"));
     }
 }

@@ -52,6 +52,37 @@ public class LiteralTests
         Assert.Equal("65535", result);
     }
 
+    // A digit separator `_` goes only between two digits, or right after the 0x / 0b prefix and before a digit
+    [Theory]
+    [InlineData("1_")]
+    [InlineData("0_x1")]
+    [InlineData("0x1_")]
+    [InlineData("0b1_")]
+    [InlineData("1_f")]
+    [InlineData("1f_")]
+    [InlineData("1e_2f")]
+    [InlineData("1_.25f")]
+    [InlineData("1_u")]
+    public void NumericLiteral_WithSeparatorOutOfPlace_IsCS1013(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1013:"));
+    }
+
+    [Theory]
+    [InlineData("1__2")]
+    [InlineData("0x_1")]
+    [InlineData("0b_1")]
+    [InlineData("1e1_2f")]
+    [InlineData("1_0.2_5f")]
+    [InlineData("0xF_Fu")]
+    public void NumericLiteral_WithSeparatorBetweenDigits_IsAccepted(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     // T76: Character literals
     [Fact]
     public void CharLiteral_Basic()
@@ -93,6 +124,36 @@ public class LiteralTests
             }
             """", "T.Test()");
         Assert.Equal("hello world", result);
+    }
+
+    // A float literal too large for float is CS0594, with or without a minus in front and as a const or field initializer.
+    // One too small to tell from zero is 0, as in C#
+    [Theory]
+    [InlineData("float x = 1e39f;")]
+    [InlineData("float x = -1e39f;")]
+    [InlineData("const float x = 3.4028236e38f;")]
+    public void FloatLiteral_OutOfRange_IsCS0594(string statement)
+    {
+        var result = Checker.Check(["public class T { public static float Test() { " + statement + " return x; } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0594:"));
+    }
+
+    [Fact]
+    public void FloatLiteral_OutOfRange_AsFieldInitializer_IsCS0594()
+    {
+        var result = Checker.Check(["public class T { static float x = 1e39f; public static float Test() => x; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0594:"));
+    }
+
+    [Theory]
+    [InlineData("3.4028235e38f", "3.4028235E+38")]
+    [InlineData("1e-100f", "0")]
+    public void FloatLiteral_InRangeOrUnderflow_IsAccepted(string literal, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public static class T { public static string Test() => (" + literal + ").ToString(); }", "T.Test()");
+        Assert.Equal(expected, result);
     }
 
     // T79: Binary literals
@@ -167,5 +228,30 @@ public class LiteralTests
             }
             """, "T.Test()");
         Assert.Equal("nil", result);
+    }
+
+    // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
+    [Theory]
+    [InlineData("1uu")]
+    [InlineData("1UU")]
+    [InlineData("1uU")]
+    [InlineData("1uuu")]
+    [InlineData("0xffuu")]
+    [InlineData("0b1uu")]
+    public void IntegerLiteral_WithRepeatedSuffix_IsRejected(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.False(result.Success);
+    }
+
+    [Theory]
+    [InlineData("1u")]
+    [InlineData("1U")]
+    [InlineData("0xffU")]
+    [InlineData("0b1u")]
+    public void IntegerLiteral_WithOneUnsignedSuffix_IsAccepted(string literal)
+    {
+        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 }

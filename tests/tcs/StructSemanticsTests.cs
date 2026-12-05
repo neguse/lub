@@ -331,6 +331,28 @@ public class StructSemanticsTests
         Assert.Equal("1|9|x", result);
     }
 
+    // A parameterless struct constructor is outside the subset, and an empty primary parameter list of a record struct is one
+    // (new R() would run the field initializers, which tcs does not)
+    [Theory]
+    [InlineData("public record struct R() { public int X = 7; }")]
+    [InlineData("public readonly record struct R() { public int X { get; init; } = 7; }")]
+    [InlineData("public struct R { public int X = 7; public R() { } }")]
+    public void ParameterlessStructConstructor_IsUnsupported(string declaration)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => new R().X; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("TCS1001") && error.Contains("StructMember(ConstructorDeclaration)"));
+    }
+
+    [Theory]
+    [InlineData("public record struct R(int N) { public int X = 7; }", "new R(1).X")]
+    [InlineData("public record struct R { public int X; }", "new R().X")]
+    public void RecordStruct_WithParametersOrWithoutList_IsAccepted(string declaration, string read)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => " + read + "; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void RecordStruct_AssignmentCopies()
     {
@@ -401,6 +423,32 @@ public class StructSemanticsTests
             }
             """, "T.Test()");
         Assert.Equal("1|11|16", result);
+    }
+
+    // Every instance field of a readonly struct is readonly (CS8340), and every instance auto property has no set accessor (CS8341)
+    [Theory]
+    [InlineData("public int X;", "CS8340")]
+    [InlineData("public int X, Y;", "CS8340")]
+    [InlineData("public int X { get; set; }", "CS8341")]
+    public void ReadonlyStruct_MutableInstanceMember_IsRejected(string member, string code)
+    {
+        var result = Checker.Check(["public readonly struct S { " + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    [Theory]
+    [InlineData("public readonly int X;")]
+    [InlineData("public static int X;")]
+    [InlineData("public const int X = 1;")]
+    [InlineData("public int X { get; }")]
+    [InlineData("public int X { get; init; }")]
+    [InlineData("public static int X { get; set; }")]
+    [InlineData("public int X { get => 1; set { } }")]
+    public void ReadonlyStruct_ReadonlyOrStaticMember_IsAccepted(string member)
+    {
+        var result = Checker.Check(["public readonly struct S { " + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
     [Fact]

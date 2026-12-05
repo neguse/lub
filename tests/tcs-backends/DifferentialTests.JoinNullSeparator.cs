@@ -33,4 +33,26 @@ public class JoinNullSeparatorDifferentialTests
             """, "P");
         Assert.Equal("ab\ncd\n123\n1.52\nTrueFalse\nGreenRed\nxyz\n[]\none\nab", output);
     }
+
+    // A null literal passed directly has no string type, unlike a string variable that holds null
+    [CFact]
+    public void StringJoin_NullLiteral_IsEmpty()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static void Main()
+                {
+                    Console.WriteLine(string.Join(null, new List<string> { "a", "b" }));
+                    Console.WriteLine(string.Join(null, new int[] { 1, 2 }));
+                    Console.WriteLine(string.Join(null, "x", "y"));
+                    Console.WriteLine(string.Join(",", null, "y", null));
+                    Console.WriteLine(string.Join(null, null, "z"));
+                }
+            }
+            """, "P");
+        Assert.Equal("ab\n12\nxy\n,y,\nz", output);
+    }
 }

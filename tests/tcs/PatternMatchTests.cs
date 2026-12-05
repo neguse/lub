@@ -81,6 +81,33 @@ public class PatternMatchTests
         Assert.Equal("True", result);
     }
 
+    // NaN compares false with every value, so a relational pattern with a NaN bound is CS8782, also under not and in a switch
+    [Theory]
+    [InlineData("return n is > Nan;")]
+    [InlineData("return n is >= Nan;")]
+    [InlineData("return n is < Nan;")]
+    [InlineData("return n is <= Nan;")]
+    [InlineData("return n is not > Nan;")]
+    [InlineData("return n switch { > Nan => true, _ => false };")]
+    [InlineData("switch (n) { case > Nan: return true; default: return false; }")]
+    public void RelationalPattern_NaNBound_IsCS8782(string body)
+    {
+        var result = Checker.Check(["public class T { public static bool Test() { const float Nan = 0f / 0f; float n = 2f; " + body + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8782:"));
+    }
+
+    // A constant pattern of NaN and an ordinary comparison with NaN stay valid
+    [Theory]
+    [InlineData("return n is Nan;", "False")]
+    [InlineData("return n > Nan;", "False")]
+    [InlineData("return n is > 1f;", "True")]
+    public void NaN_InConstantPatternOrComparison_IsAccepted(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { public static bool Test() { const float Nan = 0f / 0f; float n = 2f; " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     // T73: and/or pattern
     [Fact]
     public void AndPattern_Range()
