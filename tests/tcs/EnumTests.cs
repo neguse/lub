@@ -78,6 +78,62 @@ public class EnumTests
         Assert.Equal("5", result);
     }
 
+    // Enum + / - take the underlying type U (E + U, U + E, E - U) and E - E, also in += / -=: an integer operand must convert implicitly to U (a constant must fit in U), and any other operand is CS0019
+    [Theory]
+    [InlineData("byte", "int n = 1;", "return (int)(e + n);")]
+    [InlineData("byte", "int n = 1;", "return (int)(n + e);")]
+    [InlineData("byte", "int n = 1;", "return (int)(e - n);")]
+    [InlineData("sbyte", "int n = 1;", "return (int)(e + n);")]
+    [InlineData("short", "int n = 1;", "return (int)(n + e);")]
+    [InlineData("ushort", "int n = 1;", "return (int)(e - n);")]
+    [InlineData("uint", "int n = 1;", "return (int)(e + n);")]
+    [InlineData("byte", "const int n = 256;", "return (int)(e + n);")]
+    [InlineData("uint", "const int n = -1;", "return (int)(e - n);")]
+    [InlineData("byte", "char n = 'a';", "return (int)(e + n);")]
+    [InlineData("sbyte", "byte n = 1;", "return (int)(e + n);")]
+    [InlineData("int", "uint n = 1;", "return (int)(e + n);")]
+    [InlineData("byte", "int n = 1;", "e += n; return (int)e;")]
+    [InlineData("uint", "int n = 1;", "e -= n; return (int)e;")]
+    [InlineData("int", "E n = E.A;", "e += n; return (int)e;")]
+    [InlineData("int", "F n = F.B;", "e -= n; return (int)e;")]
+    [InlineData("byte", "int? n = 1;", "e += n; return (int)e;")]
+    public void EnumAddSubtract_OperandNotConvertibleToBase_IsCS0019(string baseType, string declaration, string body)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { A = 3, B = 5 } public enum F { B } public static class T { public static int Test(E e) { " + declaration + " " + body + " } }"]);
+        Assert.Contains("error CS0019: Operator '", Assert.Single(result.Errors));
+    }
+
+    // With a T? operand += / -= picks the lifted operator, and the T? operand does not convert implicitly back to E (CS0266)
+    [Theory]
+    [InlineData("int", "int? n = 1;", "e += n; return (int)e;", "int?")]
+    [InlineData("byte", "E? n = E.B;", "e -= n; return (int)e;", "E?")]
+    public void EnumCompoundAssignment_NullableOperand_IsCS0266(string baseType, string declaration, string body, string operandType)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { A = 3, B = 5 } public static class T { public static int Test(E e) { " + declaration + " " + body + " } }"]);
+        Assert.Contains("error CS0266: Cannot implicitly convert type '" + operandType + "' to 'E'", Assert.Single(result.Errors));
+    }
+
+    [Theory]
+    [InlineData("byte", "const int n = 1;", "return (int)(e + n);", "4")]
+    [InlineData("byte", "const int n = 1;", "return (int)(n + e);", "4")]
+    [InlineData("byte", "byte n = 254;", "return (int)(e + n);", "1")]
+    [InlineData("sbyte", "const int n = -4;", "return (int)(e + n);", "-1")]
+    [InlineData("short", "byte n = 1;", "return (int)(e - n);", "2")]
+    [InlineData("ushort", "char n = 'a';", "return (int)(e + n);", "100")]
+    [InlineData("ushort", "const int n = 4;", "return (int)(e - n);", "65535")]
+    [InlineData("uint", "byte n = 1;", "return (int)(n + e);", "4")]
+    [InlineData("uint", "ushort n = 1;", "return (int)(e + n);", "4")]
+    [InlineData("int", "int n = 1;", "return (int)(e - n);", "2")]
+    [InlineData("int", "char n = 'a';", "return (int)(e + n);", "100")]
+    [InlineData("byte", "byte n = 254;", "e += n; return (int)e;", "1")]
+    [InlineData("ushort", "char n = 'a';", "e += n; return (int)e;", "100")]
+    [InlineData("byte", "E n = E.B;", "e -= n; return (int)e;", "254")]
+    public void EnumAddSubtract_OperandConvertibleToBase_WrapsIntoBase(string baseType, string declaration, string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public enum E : " + baseType + " { A = 3, B = 5 } public static class T { public static int Test(E e) { " + declaration + " " + body + " } }", "T.Test(E.A)");
+        Assert.Equal(expected, result);
+    }
+
     [Fact]
     public void IntegerToEnum_AndNotEquals_AreAllowed()
     {

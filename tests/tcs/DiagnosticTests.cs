@@ -299,6 +299,28 @@ public class DiagnosticTests
             error => error.Contains("error CS0266:"));
     }
 
+    // sbyte, short and ushort share one kind in tcs, and the implicit conversions to and from them still follow C#
+    [Theory]
+    [InlineData("ushort", "uint")]
+    [InlineData("char", "ushort")]
+    [InlineData("byte", "ushort")]
+    [InlineData("byte", "short")]
+    public void SmallIntegerImplicitConversion_IsAccepted(string from, string to)
+    {
+        var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    [Theory]
+    [InlineData("byte", "sbyte")]
+    [InlineData("char", "short")]
+    [InlineData("char", "sbyte")]
+    public void SmallIntegerImplicitConversion_IsCS0266(string from, string to)
+    {
+        var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
+        Assert.Contains("error CS0266: Cannot implicitly convert type '" + from + "' to '" + to + "'", Assert.Single(result.Errors));
+    }
+
     [Fact]
     public void DataStruct_NoDiagnostic()
     {
