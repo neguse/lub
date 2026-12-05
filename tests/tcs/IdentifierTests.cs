@@ -242,6 +242,127 @@ public class IdentifierTests
         Assert.Equal("121", output);
     }
 
+    // nameof is not a reserved word: a member named nameof is found by ordinary name lookup
+    [Fact]
+    public void MembersNamedNameof_AreReadAndWrittenByOrdinaryLookup()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            public class StaticField
+            {
+                static int nameof = 7;
+                public static int Read() => nameof;
+                public static int Add(int v) { nameof += v; return nameof; }
+            }
+
+            public class InstanceProperty
+            {
+                int nameof => 8;
+                public int Read() => nameof;
+            }
+
+            public class Outer
+            {
+                static int nameof = 4;
+                public class Inner { public int Read() => nameof; }
+            }
+            """, "StaticField.Read() + \"|\" + StaticField.Add(5) + \"|\" + new InstanceProperty().Read() + \"|\" + new Outer.Inner().Read()");
+
+        Assert.Equal("7|12|8|4", output);
+    }
+
+    // nameof(x) is an ordinary call when the invoked name nameof finds a local or an invocable member (a method, or a field or property of delegate type)
+    [Fact]
+    public void NameofCall_WithInvocableNameofInScope_IsAnOrdinaryCall()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            using System;
+            using static Shared;
+
+            public static class Shared
+            {
+                public static Func<int, string> nameof = v => "u" + v;
+            }
+
+            public class DelegateField
+            {
+                static Func<int> nameof = () => 9;
+                public static int Call() => nameof();
+            }
+
+            public class InstanceDelegateField
+            {
+                Func<int, string> nameof = v => "f" + v;
+                public string Call(int x) => nameof(x);
+            }
+
+            public class UsingStaticField
+            {
+                public static string Call(int x) => nameof(x);
+            }
+
+            public class Local
+            {
+                public static string Call(int x)
+                {
+                    Func<int, string> nameof = v => "l" + v;
+                    return nameof(x);
+                }
+            }
+            """, "DelegateField.Call() + \"|\" + new InstanceDelegateField().Call(3) + \"|\" + UsingStaticField.Call(3) + \"|\" + Local.Call(3)");
+
+        Assert.Equal("9|f3|u3|l3", output);
+    }
+
+    // A member named nameof that cannot be invoked leaves nameof(x) the nameof operator
+    [Fact]
+    public void NameofCall_WithOnlyNonInvocableMembersNamedNameof_IsTheOperator()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            using static Counter;
+
+            public static class Counter
+            {
+                public static int nameof = 4;
+            }
+
+            public class StaticField
+            {
+                static int nameof = 7;
+                public static string Name(int x) => nameof(x) + nameof(nameof) + nameof;
+            }
+
+            public class InstanceField
+            {
+                int nameof = 7;
+                public static string Name(int x) => nameof(x);
+                public int Read() => nameof;
+            }
+
+            public class UsingStaticField
+            {
+                public static string Name(int x) => nameof(x) + nameof;
+            }
+            """, "StaticField.Name(1) + \"|\" + InstanceField.Name(1) + \"|\" + UsingStaticField.Name(1)");
+
+        Assert.Equal("xnameof7|x|x4", output);
+    }
+
+    // Without a local or an invocable member named nameof, only a call with one plain argument is the nameof operator.
+    // Anything else binds nameof as an ordinary name (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("static string Run() => nameof;", "(1,45): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run() => nameof();", "(1,45): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run(int x) => nameof(x, x);", "(1,50): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run(int x) => nameof(ref x);", "(1,50): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run(int x) { int nameof = 1; return nameof(x); }", "(1,72): error CS0149: Method name expected")]
+    [InlineData("static System.Func<int> nameof = () => 1; static int Run(int x) => nameof(x);", "(1,89): error CS1593: Delegate 'Func<int>' does not take 1 arguments")]
+    public void NameofThatIsNotTheOperator_IsBoundAsAnOrdinaryName(string members, string error)
+    {
+        var result = Checker.Check(["public class Probe { " + members + " }"]);
+
+        Assert.Equal([error], result.Errors);
+    }
+
     // IL uses `self` as the name of a method's receiver. Declaring it
     // breaks the receiver, so it is TCS1001 (the generated temp `__tcs_` falls under the rule for identifiers starting with `__`;
     // see IdentifierDiagnosticTests).

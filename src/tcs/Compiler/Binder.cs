@@ -130,24 +130,6 @@ public sealed class Binder
 
     private void Unsupported(string what, Node at) => _c.Error("TCS1001", "unsupported syntax: " + what, at);
 
-    // Whether the type (or an enclosing type) has a method with the name (a method named nameof takes precedence over the nameof operator)
-    private static bool HasMethodNamed(TypeDeclSym? t, string name)
-    {
-        while (t != null)
-        {
-            var c = t.Lookup(name);
-            if (c != null)
-            {
-                foreach (var m in c)
-                {
-                    if (m.Kind == SymKind.Method) return true;
-                }
-            }
-            t = t.Outer;
-        }
-        return false;
-    }
-
     // ---- Whole program ----
 
     public void BindAll()
@@ -2150,12 +2132,6 @@ public sealed class Binder
                 return;
             }
         }
-        if (name == "nameof" && e.List == null && !HasMethodNamed(_type, "nameof"))
-        {
-            e.Info = RefKind.MethodGroup;
-            e.Type = TypeSym.MethodGroupType;
-            return;
-        }
         // args of top-level statements (command-line arguments are not mapped to the VM / C)
         if (_type == null && name == "args" && e.List == null)
         {
@@ -2782,6 +2758,11 @@ public sealed class Binder
             if (e.B != null && !wt.IsError) BindObjectInitializer(e.B, wt);
             return;
         }
+        if (IsNameofOperator(e))
+        {
+            BindNameof(e);
+            return;
+        }
         var callee = e.A!;
         if (callee.Kind == NodeKind.Member && callee.Text == "Invoke" && callee.List == null)
         {
@@ -2805,11 +2786,6 @@ public sealed class Binder
             callee.HasConst = false;
             callee.Type = TypeSym.MethodGroupType;
             callee.ExtGroup = true;
-        }
-        if (callee.Kind == NodeKind.Name && callee.Text == "nameof" && callee.Info == RefKind.MethodGroup && callee.Cands == null)
-        {
-            BindNameof(e);
-            return;
         }
         var ct = callee.Type!;
         if (callee.Info == RefKind.MethodGroup && callee.Cands != null)
@@ -2935,14 +2911,41 @@ public sealed class Binder
         e.Type = TypeSym.ErrorType;
     }
 
+    // nameof is not a keyword, so nameof(x) is also a call of the simple name nameof.
+    // It is the nameof operator only when it has one plain argument and the name, looked up as invoked, finds nothing (C# §12.8.23).
+    // A lookup for an invocation drops members that cannot be invoked (§12.5.1), so only a local, a method, or a field or property of delegate type makes it an ordinary call
+    private bool IsNameofOperator(Node call)
+    {
+        var callee = call.A!;
+        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
+        if (LookupLocal("nameof", null) != null) return false;
+        var t = _type;
+        while (t != null)
+        {
+            if (HasInvocable(t.Lookup("nameof"), false)) return false;
+            t = t.Outer;
+        }
+        foreach (var usingType in _d.StaticUsingTypes(_scope!))
+        {
+            if (HasInvocable(usingType.Lookup("nameof"), true)) return false;
+        }
+        return true;
+    }
+
+    // Whether the members include one that can be invoked: a method, or a field or property of delegate type (using static imports only static ones)
+    private static bool HasInvocable(List<Symbol>? members, bool staticOnly)
+    {
+        if (members == null) return false;
+        foreach (var m in members)
+        {
+            if (staticOnly && !m.IsStatic) continue;
+            if (m.Kind == SymKind.Method || (m.Kind == SymKind.Field || m.Kind == SymKind.Property) && m.Type.Kind == TypeKind.Delegate) return true;
+        }
+        return false;
+    }
+
     private void BindNameof(Node e)
     {
-        if (e.Count != 1)
-        {
-            Error("CS1501", "No overload for method 'nameof' takes " + e.Count + " arguments", e);
-            e.Type = TypeSym.ErrorType;
-            return;
-        }
         var arg = e.Item(0).A!;
         string name = arg.Kind == NodeKind.Member ? arg.Text : arg.Kind == NodeKind.Name ? arg.Text : "";
         if (name == "") Error("CS8081", "Expression does not have a name", arg);
