@@ -156,4 +156,85 @@ public class PatternMatchTests
             """, "T.Test()");
         Assert.Equal("False", result);
     }
+
+    private const string ParenTypes = """
+        public enum E { A, B }
+        public class P { public int X; }
+        public class C { public const int K = 3; }
+        public class Dog { }
+        public class Cat { }
+        """;
+
+    // A constant pattern in parentheses is a parenthesized expression, so the operators after `)` continue it,
+    // and `(T)x` in a pattern is a cast that starts a constant expression
+    [Theory]
+    [InlineData("string s = \"ab\"; return s is (\"a\") + \"b\";", "True")]
+    [InlineData("string s = \"a\"; return s is (\"a\") + \"b\";", "False")]
+    [InlineData("int n = 9; return n is (1 + 2) * 3;", "True")]
+    [InlineData("int n = 8; return n is (1) << 3;", "True")]
+    [InlineData("int n = 3; return n is (K) + 1;", "True")]
+    [InlineData("int n = 6; return n is (C.K) * 2;", "True")]
+    [InlineData("int n = 3; return n is (1) + 2 or 5;", "True")]
+    [InlineData("int n = 3; return n is not (1) + 1;", "True")]
+    [InlineData("int n = 3; return n is (int)3;", "True")]
+    [InlineData("int n = 3; return n is ((int)3);", "True")]
+    [InlineData("int n = -1; return n is (int)-1;", "True")]
+    [InlineData("E e = E.B; return e is (E)1;", "True")]
+    [InlineData("P p = new P { X = 3 }; return p is { X: (int)3 };", "True")]
+    public void ParenthesizedConstant_ContinuesAsExpression(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { const int K = 2; public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Parentheses around a whole pattern still end it before `or` / `and`, and hold relational, not and type patterns
+    [Theory]
+    [InlineData("int n = 2; return n is (1) or 2;", "True")]
+    [InlineData("int n = 3; return n is (3);", "True")]
+    [InlineData("int n = 3; return n is (> 0 and < 5);", "True")]
+    [InlineData("int n = 3; return n is >= (int)3;", "True")]
+    [InlineData("string s = \"x\"; return s is not (null);", "True")]
+    [InlineData("object o = new Dog(); return o is (Dog);", "True")]
+    [InlineData("object o = new Dog(); return o is (Cat) or (Dog);", "True")]
+    [InlineData("object o = new Dog(); return o is (Cat) and not null;", "False")]
+    public void ParenthesizedPattern_EndsAtCloseParen(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void ParenthesizedConstant_InCaseLabelAndSwitchArm()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                static string Label(int n)
+                {
+                    switch (n)
+                    {
+                        case (int)3: return "cast";
+                        case (1 + 2) * 3: return "mul";
+                        default: return "other";
+                    }
+                }
+
+                static string Arm(int n) => n switch
+                {
+                    (int)3 => "cast",
+                    (1 + 2) * 3 => "mul",
+                    _ => "other",
+                };
+
+                static string Text(string s) => s switch
+                {
+                    ("a") + "b" => "concat",
+                    _ => "other",
+                };
+
+                public static string Test() => $"{Label(3)}|{Label(9)}|{Label(1)}|{Arm(3)}|{Arm(9)}|{Arm(1)}|{Text("ab")}|{Text("a")}";
+            }
+            """, "T.Test()");
+        Assert.Equal("cast|mul|other|cast|mul|other|concat|other", result);
+    }
 }

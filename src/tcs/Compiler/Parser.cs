@@ -2116,7 +2116,7 @@ public sealed class Parser
                 u.A = UnaryExpression();
                 return Done(u);
             }
-            if (op == "(" && IsCast())
+            if (op == "(" && IsCast(false))
             {
                 var c = N(NodeKind.Cast);
                 Advance();
@@ -2141,7 +2141,9 @@ public sealed class Parser
         return PostfixExpression(PrimaryExpression());
     }
 
-    private bool IsCast()
+    // In a pattern `(int)` and `(A)` may also be a parenthesized type pattern (`is (int) or (A)`),
+    // so there even a type-only `(int)` is a cast only when the token after `)` starts its operand
+    private bool IsCast(bool inPattern)
     {
         int save = _i;
         Advance();
@@ -2150,13 +2152,20 @@ public sealed class Parser
         if (t != null && IsP(")"))
         {
             var nx = PeekTok(1);
-            if (t.Kind == NodeKind.PredefType || t.Kind == NodeKind.NullableType && t.A!.Kind == NodeKind.PredefType || t.Kind == NodeKind.ArrayType)
+            bool onlyType = t.Kind == NodeKind.PredefType || t.Kind == NodeKind.NullableType && t.A!.Kind == NodeKind.PredefType || t.Kind == NodeKind.ArrayType;
+            if (onlyType && !inPattern)
             {
                 result = true;
             }
             else if (nx.Kind == TokenKind.Ident)
             {
-                result = !(nx.IsKeyword && (nx.Text == "is" || nx.Text == "as"));
+                if (nx.IsKeyword) result = nx.Text != "is" && nx.Text != "as";
+                else result = !inPattern || nx.Text != "and" && nx.Text != "or" && nx.Text != "when";
+            }
+            else if (onlyType && nx.Kind == TokenKind.Punct && (nx.Text == "+" || nx.Text == "-" || nx.Text == "&" || nx.Text == "*"))
+            {
+                // After a type-only `(int)` these are the unary operators of the operand (`(int)-1`)
+                result = true;
             }
             else if (nx.Kind == TokenKind.IntLit || nx.Kind == TokenKind.FloatLit || nx.Kind == TokenKind.StringLit || nx.Kind == TokenKind.CharLit || nx.Kind == TokenKind.InterpString)
             {
@@ -3136,7 +3145,8 @@ public sealed class Parser
             r.A = BinaryExpression(8);
             return Done(r);
         }
-        if (IsP("("))
+        // A cast (`(int)3`) and parentheses followed by an operator of the constant (`("a") + "b"`, `(1 + 2) * 3`) start a constant expression, read at the end
+        if (IsP("(") && !IsCast(true) && !IsConstantOperatorAfterParen())
         {
             // Parenthesized pattern or tuple constant
             int save = _i;
@@ -3195,8 +3205,22 @@ public sealed class Parser
             _i = save;
         }
         var cp = N(NodeKind.PatConst);
-        cp.A = BinaryExpression(7);
+        cp.A = BinaryExpression(ConstantPatternPrec);
         return Done(cp);
+    }
+
+    // A constant pattern's expression takes only the operators that bind tighter than the relational ones (`x is 1 + 2`)
+    private const int ConstantPatternPrec = 7;
+
+    // Whether the `)` that closes the current `(` is followed by an operator that a constant pattern's expression takes.
+    // C# reads parentheses holding a constant as a parenthesized expression, so such an operator continues it instead of ending the pattern
+    private bool IsConstantOperatorAfterParen()
+    {
+        int save = _i;
+        SkipBalanced("(", ")");
+        bool result = BinaryPrecedence(out _) > ConstantPatternPrec;
+        _i = save;
+        return result;
     }
 
     // Decides whether to read it as a type pattern: the shape of a type name (the Binder decides for shapes identical to a constant Member access)
