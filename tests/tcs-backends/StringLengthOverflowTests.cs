@@ -19,12 +19,11 @@ public class StringLengthOverflowTests
         """;
 
     [CTheory]
-    [InlineData("string-length-overflow", "TcsString *items[] = { &s_huge, &s_two }; tcs_string_join_items(&s_empty, items, 2);")]
-    [InlineData("string-length-overflow", "TcsString *items[] = { &s_huge, &s_empty }; tcs_string_join_items(&s_two, items, 2);")]
-    [InlineData("string-length-overflow", "TcsString *names[] = { &s_two, &s_huge }; int32_t values[] = { 1, 2 }; tcs_enum_format(3, names, values, 2, true, false);")]
-    [InlineData("string-length-overflow", "TcsString *names[] = { &s_one, &s_huge }; int32_t values[] = { 1, 2 }; tcs_enum_format(3, names, values, 2, true, false);")]
-    [InlineData("allocation-overflow", "int32_t data[1] = { 0 }; tcs_string_join_values(&s_empty, data, SIZE_MAX / sizeof(TcsString *) + 2, TCS_JOIN_I32);")]
-    [InlineData("allocation-overflow", "int32_t data[1] = { 0 }; TcsString *names[] = { &s_one }; int32_t values[] = { 0 }; tcs_string_join_enum(&s_empty, data, SIZE_MAX / sizeof(TcsString *) + 2, names, values, 1, false, false);")]
+    [InlineData("string-length-overflow", "TcsString *items[] = { &s_huge, &s_two }; tcs_string_join_strings(&s_empty, items, 2);")]
+    [InlineData("string-length-overflow", "TcsString *items[] = { &s_huge, &s_empty }; tcs_string_join_strings(&s_two, items, 2);")]
+    [InlineData("string-length-overflow", "TcsString *names[] = { &s_two, &s_huge }; int32_t values[] = { 1, 2 }; uint32_t slots[TCS_ENUM_SLOTS(2)] = { 0 }; TcsEnum e = { values, 2, TCS_ENUM_FLAGS, slots, false }; tcs_enum_format(3, &e, names, false);")]
+    [InlineData("string-length-overflow", "TcsString *names[] = { &s_one, &s_huge }; int32_t values[] = { 1, 2 }; uint32_t slots[TCS_ENUM_SLOTS(2)] = { 0 }; TcsEnum e = { values, 2, TCS_ENUM_FLAGS, slots, false }; tcs_enum_format(3, &e, names, false);")]
+    [InlineData("string-length-overflow", "int32_t data[1] = { 0 }; TcsString *names[] = { &s_huge }; int32_t values[] = { 0 }; uint32_t slots[TCS_ENUM_SLOTS(1)] = { 0 }; TcsEnum e = { values, 1, 0, slots, false }; tcs_string_join_enum(&s_empty, data, 1, &e, names);")]
     public void LengthThatDoesNotFit_FaultsBeforeWriting(string fault, string body)
     {
         var c = Backends.EmitC(["public class P { public static void Frame() { } }"], null, lib: true)

@@ -197,6 +197,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   switch 式で一致 arm が無い場合。C# の SwitchExpressionException 相当 —
   例外がサブセット外のため fault として定義）、
   runtime intrinsic が定義する error
+- 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し (`TinyC# fault: <名前>`)、tcs VM は名前と文言を `tvm_error` に入れる (`fault: <名前>: <文言>`)。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
 - IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall("__tcs_nomatch")` の文を置く。
 - string の明示の `ToString()` は `IlCall("__tcs_nonnull", [s])` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)
 - 同一入力・同一プログラムなら、どの backend・どの lowering モードでも
@@ -220,7 +221,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   -0 は `-0`、NaN は `NaN`、±∞ は `Infinity` / `-Infinity`。
   bool は `True` / `False`（`IlCall("__tcs_bstr")`、C# の `bool.ToString()` と同じ）。
   静的型が object の値は中の値で文字列にし (float は f32 の規則)、null は空文字列。C backend は object の文字列化を emit error にする。
-  runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る。
+  runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る (`tcs_format_i32` / `tcs_format_f32` / `tcs_format_bool`。種類で選ぶ `tcs_format_value`)。
 - 補間の f32（と f32 の `T?`）の書式 `G` / `E` / `F` / `N`（小文字と精度つきも。`{f:G3}`、`{f:e2}`、`{f:N}`）は `IlCall("String.FormatFloat", [v, spec])` で、.NET の `float.ToString(format)`（InvariantCulture）と同じ文字列。
   spec は書式の文字と精度（9 桁までの数。`G03` は `G3` に直す）の string literal。
   `G` と `G0` は上の既定の文字列化と同じ。
@@ -233,7 +234,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   `G`、`G0`、`R` は全部の桁。精度 p の `G` は有効数字 p 桁に丸めて、指数 X が X < p なら固定小数、それ以外は `d.dddE+XX` で書く（末尾の 0 は書かない）。`E`、`F`、`N` の形は f32 と同じで、`E` と `G` の丸めのちょうど中間は絶対値の大きい方へ。
   `D` は符号を除いて p 桁以上。`X` は 32 bit の 2 の補数の 16 進で p 桁以上。`T?` の値なしは空文字列。
   runtime/fmt の同じ実装が文字列を作る。
-  それ以外の書式は printf の書式に写す（`IlCall("__tcs_format", [fmt, v])`）
+  補間の配置幅 (`{x,幅}`) は `IlCall("String.Align", [s, 幅])`。s は文字列にした後の値、幅は整数の literal。幅の絶対値まで空白で詰め、正なら左に、負なら右に空白を置く。文字は .NET と同じ数え方 (UTF-16 の単位。`あ` は 1、`😀` は 2)。すでにその長さがあればそのまま。null は空文字列。runtime/fmt の `tcs_align_length` / `tcs_align_write` が作る
 - 文字列→数値（`int.Parse` / `float.Parse` は `IlCall("__tcs_iparse")` / `IlCall("__tcs_fparse")`、TryParse は `Math.TryParseInt` / `Math.TryParseFloat`）は、.NET の `int.Parse(string)` / `float.Parse(string)`（InvariantCulture）と同じ文字列を受けて同じ値を返す。
   int は NumberStyles.Integer、float は NumberStyles.Float | AllowThousands（小数点、指数、小数点より前で数字の後の桁区切り `,`）。
   前後の空白は空白と HT、LF、VT、FF、CR で、末尾の NUL は読み飛ばす。
@@ -241,10 +242,23 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   float の値は 10 進の正確な値に最も近い f32（ちょうど中間は仮数が偶数の方、範囲を超えれば ±∞）。
   runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が読む。
   Parse は読めない文字列と int の範囲を超える値で fault する（.NET は FormatException / OverflowException）
-- enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, spec])`。spec は string literal で、`名前:値` を `,` で並べる。`[Flags]` (と書式 "F") は先頭に `*` を付けて全 member を .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、それ以外は値ごとに .NET が選ぶ名前を 1 つ持つ。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)。`T?` の値なしは空文字列
-  uint の enum の spec は名前の表の前 (`*` があればその後) に `+` を置き、表の名前で表せない値を符号なしの 10 進で書く (それ以外の enum は符号付き)。
-  書式 D は名前の表の無い spec (`""`、uint の enum は `"+"`) の `String.FormatEnum` で、値を数で書く
-- List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。
+- enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, type, format])`。type は enum の型の名前の string literal で、member は module の enum の metadata (`ExEnum`) にある。format は string literal の `"G"` / `"F"` / `"D"`。`T?` の値なしは空文字列
+  `G` は値を持つ member の名前、`[Flags]` の enum は名前を `", "` でつないだ組み合わせ。`F` は `[Flags]` でない enum も組み合わせで書く。`D` は値を数で書く。名前で表せない値も数で書き、uint の enum は符号なしの 10 進、それ以外は符号付き。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)
+  同じ値の member からどの名前を選ぶかは .NET と同じ。member は .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、`[Flags]` でない enum は member が 32 個以下ならその並びで最初のもの、それより多ければ二分探索が当たるもの。組み合わせは並びの後ろから含まれる bit を取る
+  値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は起動のときに作る string、tcs VM は string の定数)
+  `String.JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
+- `string.Join` は要素の種類を callee の名前に持つ。backend は要素の型を見て選び直さない。
+  `String.JoinString` / `JoinInt` / `JoinFloat` / `JoinBool` / `JoinChar` (sep, values) は List か配列 (Dictionary の Keys / Values は List) の要素を連結と同じ文字列にしてつなぐ。char は 1 byte の文字、byte / short / uint と名前を書かない enum は `JoinInt`。enum は上の `String.JoinEnum`。
+  `String.JoinArgs(sep, a, b, ...)` は引数に並べた string をつなぐ。
+  null の separator と null の要素は空文字列。結果が INT32_MAX byte を超えると fault する (`string-length-overflow`)。
+  文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は `String.JoinOther(sep, values, type)` になり、どの backend も変換を止める。
+  つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
+- List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
+- List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
+- `GC.Collect()` は `IlCall("__tcs_gc_collect", [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
+  書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にする)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。
+  C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct、foreach が回しているもの) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
+- `Dictionary.Add(key, value)` は `IlCall("Dict.Add", [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。
   digest workload は数学関数を使わない（perf の libm 排除方針と同一）
@@ -252,15 +266,13 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   文字の位置と U+FFFD は runtime/utf8 の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem/Utf8.cs の同じ結果を返す C# 版) が決める。
   壊れた byte 列は .NET の `Encoding.UTF8` と同じく、続けられない位置までを U+FFFD 1 文字に読む。
   `String.Trim` と引数なしの `String.Split` の空白も runtime/utf8 が決め、.NET の `char.IsWhiteSpace` と同じ集合
-- Random の合意 PRNG は xoshiro256** (64 bit の状態 4 つ) で、tcs VM (`src/tcs-vm/tcsvm_lib.c`) と C (`runtime/core/tcs_lib.c` の `tcs_rand_*`) が同じ手順を持つ (T245)。
+- Random の合意 PRNG は xoshiro256** (64 bit の状態 4 つ) で、runtime/random の 1 つの C の実装 (`tcs_random_*`。tcs VM は link し、C は生成 C に埋め込む) が列を作る。.NET の TinySystem (`src/tcs-system/RuntimeFacades.cs`) は同じ手順の C# 版。
   seed n は状態を `{n, 0xff, 0, 0}` にして先頭の 16 個の出力を捨てる。
-  整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next()` は `[0, 2147483646]`、`Next(max)` は `Next(0, max)`、`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は min、`max < min` は fault)、`Range(min, max)` は `[min, max]`。
+  整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, Next | NextFloat | NextSingle | Range, args)`、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C の列が bit 一致する。
-  seed 未指定時は両 backend とも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
-  dotnet 側 facade は System.Random に委譲するので列は一致しない
-  (乱数は dotnet differential の対象外のまま)
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata
 

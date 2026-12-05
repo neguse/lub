@@ -39,6 +39,8 @@ public enum VT
     Random,
     Void,
     Null,
+    // An enum as an entry of the type table (its members; docs/tcs/object-model.md §4.2). A value of an enum type is a Prim int
+    Enum,
 }
 
 /// <summary>Static type in the emitter. Built from IL type strings (display names).
@@ -98,6 +100,7 @@ public sealed class VType
     public static VType OfStruct(string name) => Named(VT.Struct, name);
     public static VType OfIface(string name) => Named(VT.Iface, name);
     public static VType OfHostIface(string name) => Named(VT.HostIface, name);
+    public static VType OfEnum(string name) => Named(VT.Enum, name);
 
     public static VType OfArray(VType elem)
     {
@@ -189,6 +192,7 @@ public sealed class VType
             case VT.Struct:
             case VT.Iface:
             case VT.HostIface:
+            case VT.Enum:
                 d = Name;
                 break;
             case VT.Array:
@@ -277,6 +281,7 @@ public sealed class VType
             case VT.Struct:
             case VT.Iface:
             case VT.HostIface:
+            case VT.Enum:
                 k = (int)Tag + ":" + Name;
                 break;
             case VT.Array:

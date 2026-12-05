@@ -51,8 +51,49 @@ TvmVm *tvm_new(const TvmConfig *config) {
   vm->entry = -1;
   vm->string_type = TVM_NO_TYPE;
   vm->gc_stress = config && config->gc_stress;
-  vm->gc_limit = vm->gc_stress ? 0 : ((size_t)1 << 20);
+  /* The heap is the runtime/core the VM embeds, unless a C module brings its
+   * own before tvm_load (tvm_use_heap) */
+  tvm_use_core_heap(vm);
   return vm;
+}
+
+/* The member names of the enum types become string constants after the
+ * module's literals, so Enum.ToString returns them without allocating and
+ * reload keeps them alive like any literal */
+static bool enum_name_consts(TvmVm *vm) {
+  size_t total = vm->nconsts;
+  for (uint32_t i = 0; i < vm->ntypes; i++)
+    if (vm->types[i].tkind == TVM_T_ENUM)
+      total += vm->types[i].members.count;
+  if (total == vm->nconsts)
+    return true;
+  if (total > 0xFFFFFFFFu)
+    return false;
+  TvmString **consts =
+      (TvmString **)realloc(vm->consts, total * sizeof(TvmString *));
+  if (!consts)
+    return false;
+  vm->consts = consts;
+  for (size_t i = vm->nconsts; i < total; i++)
+    consts[i] = NULL;
+  uint32_t at = vm->nconsts;
+  vm->nconsts = (uint32_t)total;
+  for (uint32_t i = 0; i < vm->ntypes; i++) {
+    const TvmType *t = &vm->types[i];
+    if (t->tkind != TVM_T_ENUM)
+      continue;
+    vm->enum_names[i] = at;
+    for (uint32_t k = 0; k < t->members.count; k++) {
+      size_t len = strlen(t->member_names[k]);
+      TvmString *s = (TvmString *)tvm_alloc_fixed(sizeof(TvmString) + len + 1);
+      if (!s)
+        return false;
+      s->len = (int32_t)len;
+      memcpy(STR_DATA(s), t->member_names[k], len);
+      consts[at++] = s;
+    }
+  }
+  return true;
 }
 
 void tvm_free(TvmVm *vm) {
@@ -95,6 +136,7 @@ void tvm_free(TvmVm *vm) {
     free(vm->host_types[i].name);
   free(vm->host_types);
   free(vm->type_ids);
+  free(vm->enum_names);
   free(vm->iface_checks);
   while (vm->snapshots)
     tvm_snapshot_free(vm, vm->snapshots);
@@ -217,14 +259,20 @@ static bool parse(TvmVm *vm, Reader *r) {
       vm->string_type = (uint16_t)i;
   vm->type_ids =
       (uint32_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t));
+  vm->enum_names =
+      (uint32_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t));
   vm->iface_checks = (TvmIfaceCheck *)calloc(vm->ntypes ? vm->ntypes : 1,
                                              sizeof(TvmIfaceCheck));
-  if (!vm->type_ids || !vm->iface_checks) {
+  if (!vm->type_ids || !vm->enum_names || !vm->iface_checks) {
     tvm_set_error(vm, "out of memory");
     return false;
   }
   if (!tvm_bind_host_types(vm))
     return false;
+  if (!enum_name_consts(vm)) {
+    tvm_set_error(vm, "out of memory");
+    return false;
+  }
 
   n = rd_u32(r);
   if (!count_ok(r, n, 6))
@@ -672,6 +720,7 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     uint32_t imm = (uint32_t)(ins >> 24);
     switch (op) {
     case TVM_OP_NOP:
+    case TVM_OP_GC_COLLECT:
     case TVM_OP_RET0:
       break;
     case TVM_OP_TRACE:
@@ -965,6 +1014,7 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
         return false;
       break;
     case TVM_OP_LIST_LEN:
+    case TVM_OP_LIST_VER:
       if (!reg(&v, a, TVM_K_I32) || !reg_type(&v, b, TVM_T_LIST))
         return false;
       break;
@@ -1020,7 +1070,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     case TVM_OP_DICT_HAS:
     case TVM_OP_DICT_REMOVE:
     case TVM_OP_DICT_FIND:
-    case TVM_OP_DICT_INS: {
+    case TVM_OP_DICT_INS:
+    case TVM_OP_DICT_ADD: {
       const TvmType *t = reg_type(&v, b, TVM_T_DICT);
       if (!t)
         return false;
@@ -1105,6 +1156,11 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
     case TVM_OP_LIST_INSERT0:
     case TVM_OP_LIST_REMOVE_AT:
       if (!reg_type(&v, a, TVM_T_LIST) || !reg(&v, b, TVM_K_I32))
+        return false;
+      break;
+    case TVM_OP_LIST_CHK:
+      if (!reg_type(&v, a, TVM_T_LIST) || !reg(&v, b, TVM_K_I32) ||
+          !reg(&v, c, TVM_K_I32))
         return false;
       break;
     case TVM_OP_ISTYPE:
@@ -1426,10 +1482,8 @@ TvmStatus tvm_call(TvmVm *vm, int32_t func, const TvmSlot *args, size_t nargs,
   vm->faulting = false;
   /* shared heap: during a VM call, no collection happens even on returning from
    * a C module function (host function) */
-  if (vm->heap)
-    vm->heap->enter();
+  vm->heap->enter();
   TvmStatus st = tvm_run(vm, proto, args, rets);
-  if (vm->heap)
-    vm->heap->leave();
+  vm->heap->leave();
   return st;
 }

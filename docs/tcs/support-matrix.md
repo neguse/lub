@@ -245,7 +245,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `while` ループ | **Y** | |
 | `do-while` ループ | **Y** | |
 | `for` ループ (C 形式) | **Y** | 一般 incrementor 対応 |
-| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001) |
+| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。List と Queue は、回している途中で自分を変える (List は Add / Insert / RemoveAt / 当たった Remove と RemoveAll / Clear / Sort / 添字への代入、Queue は Enqueue / Dequeue / Clear) と、次の反復に進む所で fault する (.NET は InvalidOperationException。最後の要素の後でも同じ)。変えた後に `break` や `return` で抜ければ止まらない。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001) |
 | `break` | **Y** | |
 | `continue` | **Y** | |
 | `return` | **Y** | |
@@ -274,7 +274,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `bool` (`true`/`false`) | **Y** | |
 | `null` | **Y** | |
 | 文字列 (`"hello"`) | **Y** | UTF-8 の byte 列 |
-| 補間文字列 (`$"...{x}..."`) | **Y** | object の hole は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は `""`。C backend は object の補間を受けない)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`String.FormatFloat` / `String.FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
+| 補間文字列 (`$"...{x}..."`) | **Y** | object の hole は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は `""`。C backend は object の補間を受けない)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`String.FormatFloat` / `String.FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め (幅は .NET と同じく UTF-16 の単位で数える。`String.Align`)、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
 | 文字 (`'A'`) | **Y** | 整数 code unit (§1.1) |
 | 2進数 (`0b1010`, C# 7) | **Y** | |
 | 16進数 (`0xFF`) | **Y** | |
@@ -570,6 +570,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 数値と bool の他の static method (`float.IsNaN`、`float.IsInfinity`、`int.Max`、`float.Abs`、`bool.Parse` など) | **-** | | TCS1002。NaN は `x != x`、最大と絶対値は `Math.Max` / `Math.Abs` で書く。定数 (`int.MaxValue`、`float.NaN`、`float.PositiveInfinity`、`float.NegativeInfinity` など) は使える |
 | `Convert` | **-** | | |
 | `Environment` | **P** | `GetEnvironmentVariable(s)` (無ければ null) | 他メンバーは未対応 |
+| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。その場で回収する (il-spec §13) | 他メンバーは未対応 |
 | `Array` | **-** | | List で代替。`Array.Sort` などの member (配列の `Length` 以外) は TCS1002 |
 | `Tuple` | **-** | | |
 | `ValueTuple` | **-** | タプルの構文で書く。型名を書くのは TCS1001 `ValueTupleName` | |
@@ -626,7 +627,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | `string.CompareOrdinal(a, b)` (static) | **Y** | -1 / 0 / 1。順序は il-spec §11 の ordinal で、null は他のどの string より小さい。値は 0 との比較 (`< 0`、`== 0` など) の operand でだけ使える。.NET の契約は符号だけで、値そのものは 2 文字ずつ比べる位置で変わる (`("", "x")` は -120、`("abc", "ab")` は 1) ので、それ以外の使い方は TCS1001 `CompareOrdinalValue`。範囲つきの overload は TCS1002 |
 | `String.IsNullOrWhiteSpace(s)` (static) | **-** | |
 | `String.Format(fmt, ...)` (static) | **-** | 補間で代替 |
-| `String.Join(sep, ...)` (static) | **Y** | List / 配列の要素は連結と同じく文字列化する (float は .NET と同じ文字列)。null の separator と要素は空文字列。C backend の要素は string / int / float / bool |
+| `String.Join(sep, ...)` (static) | **P** | List / 配列 / Dictionary の Keys と Values の要素は連結と同じく文字列化する (float は .NET と同じ文字列、char は文字、enum は名前)。null の separator と要素は空文字列。要素は string / int / float / bool / char / enum。`T?` と object の要素は TCS1001 `UnsupportedToString` |
 | `String.Concat(...)` (static) | **-** | |
 | `String.Compare(a, b)` (static) | **-** | |
 | `String.Equals(a, b)` (static) | **-** | |
@@ -700,12 +701,12 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 
 | メンバー | 状態 | 備考 |
 |---------|:----:|------|
-| `new Random()` / `new Random(seed)` | **Y** | `TinySystem.Random` (System.Random と同じ形)。tcs VM と C は同じ xoshiro256** の列を作り、seed 固定時は bit 一致し、`Random.Seed(seed)` 後の `Shared` とも一致 (il-spec §13)。seed 未指定は時刻などから作る seed で予測できるので、敵対的な用途には向かない。instance は GC object |
+| `new Random()` / `new Random(seed)` | **Y** | `TinySystem.Random` (System.Random と同じ形)。tcs VM と C と .NET の TinySystem は同じ xoshiro256** の列を作り、seed 固定時は bit 一致し、`Random.Seed(seed)` 後の `Shared` とも一致 (il-spec §13)。seed 未指定は時刻などから作る seed で予測できるので、敵対的な用途には向かない。instance は GC object |
 | `Random.Shared` (static) | **Y** | |
 | `Random.Seed(seed)` | **Y** | `Shared` の列の固定 (tcs 独自。System.Random に無い) |
 | `r.Next()` / `r.Next(max)` / `r.Next(min, max)` | **Y** | .NET 標準 API (上限は exclusive。空の範囲 `Next(0)` / `Next(n, n)` は下限を返す)。負の max と `min > max` は fault (.NET は ArgumentOutOfRangeException) |
 | `r.NextFloat()` / `r.NextSingle()` | **Y** | [0, 1) の float |
-| `r.Range(min, max)` | **Y** | 両端含む整数 (tcs 独自) |
+| `r.Range(min, max)` | **Y** | 両端含む整数 (tcs 独自)。`max < min` は fault (.NET の TinySystem は ArgumentOutOfRangeException) |
 | `Random.NextDouble()` | **-** | double はサブセット外 |
 | `Random.NextBytes(buf)` | **-** | |
 | `Random.Shuffle(arr)` | **-** | |
@@ -783,12 +784,12 @@ C は連続 buffer と先頭の添字で、先頭の空きが半分以上あれ�
 |---------|:----:|------|
 | `new Queue<T>()` | **Y** | |
 | `.Enqueue(item)` | **Y** | |
-| `.Dequeue()` | **Y** | 空なら fault |
+| `.Dequeue()` | **Y** | 空なら fault (`queue-empty`。.NET は InvalidOperationException) |
 | `.Peek()` | **Y** | 空なら fault。変更可能な struct の要素は copy |
 | `.Count` | **Y** | |
 | `.Clear()` | **Y** | |
 | `.Contains(item)` | **Y** | 等価は `List.Contains` と同じ |
-| `foreach` | **Y** | 始めた時点の要素の写しを先頭から反復する (途中の Enqueue / Dequeue は列挙に影響しない。.NET は InvalidOperationException) |
+| `foreach` | **Y** | 先頭から反復する。途中で Enqueue / Dequeue / Clear すると、次の反復に進む所で fault (.NET は InvalidOperationException)。変えた後に `break` で抜ければ止まらない |
 | `new Queue<T>(source)` / `new Queue<T>(capacity)` | **-** | TCS1002 |
 | `.TryDequeue` / `.TryPeek` / `.ToArray` / `.CopyTo` / `.EnsureCapacity` / `.TrimExcess` | **-** | TCS1002 |
 
@@ -853,7 +854,7 @@ C backend の `Dictionary<string, V>` のハッシュは seed を持たない FN
 | `new Dictionary<K,V> { ... }` | **Y** | |
 | `dict[key]` (get/set) | **Y** | 無い key の読みは fault (.NET は KeyNotFoundException) |
 | `.Count` | **Y** | |
-| `.Add(key, value)` | **Y** | 既にある key の Add は tcs VM と C では値を上書きする (.NET は ArgumentException。§27) |
+| `.Add(key, value)` | **Y** | 既にある key の Add は fault (.NET は ArgumentException)。初期化子 (`{ { k, v }, ... }`) の同じ key も同じ。上書きは `d[key] = value` |
 | `.Remove(key)` | **Y** | |
 | `.ContainsKey(key)` | **Y** | |
 | `.Keys` | **Y** | |
@@ -1017,8 +1018,8 @@ C# と tcs VM の意味論差のうち、正規化 (bool 表記) で吸収でき
 
 - static の初期化子は Main の前に全型の分を実行する。.NET は型に初めて触れたときに実行するので、初期化子の副作用の順が違い得る (§2.3)
 - `string.ToUpper` / `ToLower` は ASCII の文字だけを変える。.NET は ASCII の外の文字も変える (`"é".ToUpper()` は .NET で `É`、tcs VM と C で `é`) (§13)
-- `Dictionary.Add` に既にある key を渡すと値を上書きする。.NET は ArgumentException (§18)
-- Queue の `foreach` の途中の Enqueue / Dequeue は、始めた時点の要素の写しを回るので列挙に影響しない。.NET は InvalidOperationException (§17b)
+- HashSet の `foreach` は始めた時点の要素の写しを回るので、途中の変更は列挙に影響しない。.NET は途中の Add で InvalidOperationException を投げ、Remove した要素はその後の列挙に出ない (§17c)
+- Dictionary の `Keys` / `Values` の `foreach` は始めた時点の写しを回るので、途中で新しい key を足しても続く。.NET は InvalidOperationException (§18)
 
 次は仕様の差ではなく、tcs VM か C が .NET と違う結果を出す不具合。
 

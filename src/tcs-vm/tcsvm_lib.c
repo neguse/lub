@@ -7,6 +7,7 @@
 
 #include "../tcs-runtime/fmt/tcs_fmt.h"
 #include "../tcs-runtime/math/tcs_math.h"
+#include "../tcs-runtime/random/tcs_random.h"
 #include "../tcs-runtime/sort/tcs_sort.h"
 #include "../tcs-runtime/utf8/tcs_utf8.h"
 
@@ -18,7 +19,7 @@
 #define S(slot) ((TvmString *)(slot).p)
 #define SDATA(s) ((const unsigned char *)STR_DATA(s))
 
-static TvmStatus oom(TvmVm *vm) { return tvm_fault_msg(vm, "out of memory"); }
+static TvmStatus oom(TvmVm *vm) { return tvm_fault(vm, TCS_FAULT_ALLOCATION); }
 
 static TvmStatus ret_str(TvmVm *vm, TvmSlot *rets, const char *data,
                          size_t len) {
@@ -29,9 +30,9 @@ static TvmStatus ret_str(TvmVm *vm, TvmSlot *rets, const char *data,
   return TVM_OK;
 }
 
-#define NONNULL_ARG(p, what)                                                   \
+#define NONNULL_ARG(p)                                                         \
   if (!(p))                                                                    \
-  return tvm_fault_msg(vm, "null reference" what)
+  return tvm_fault(vm, TCS_FAULT_NULL)
 
 /* ---- String conversion ---- */
 
@@ -54,7 +55,7 @@ static int32_t format_precision(const TvmString *spec, const char *letters) {
 static TvmStatus fmt_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t p = format_precision(S(a[1]), "GgEeFfNnRr");
   if (p == -2)
-    return tvm_fault_msg(vm, "unsupported number format");
+    return tvm_fault(vm, TCS_FAULT_NUMBER_FORMAT_SPECIFIER);
   char spec = STR_DATA(S(a[1]))[0];
   if (spec == 'R' || spec == 'r') {
     spec = spec == 'R' ? 'G' : 'g';
@@ -72,7 +73,7 @@ static TvmStatus fmt_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 static TvmStatus fmt_int(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t p = format_precision(S(a[1]), "GgEeFfNnDdXxRr");
   if (p == -2)
-    return tvm_fault_msg(vm, "unsupported number format");
+    return tvm_fault(vm, TCS_FAULT_NUMBER_FORMAT_SPECIFIER);
   char spec = STR_DATA(S(a[1]))[0];
   if (spec == 'R' || spec == 'r') {
     spec = 'G';
@@ -87,144 +88,116 @@ static TvmStatus fmt_int(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return st;
 }
 
-/* One conversion of IL string.format (the emitter splits off the format
- * literals and calls it; runtime/fmt/printf.c) */
-static TvmStatus printf_one(TvmVm *vm, TvmSlot *r, const TvmString *spec,
-                            int kind, int32_t i, float f, const TvmString *s) {
-  size_t slen = s ? (size_t)s->len : 0;
-  const char *data = s ? STR_DATA(s) : "";
-  const char *error = NULL;
-  /* Gets the length of the result, then writes into an out of that size */
-  long n = tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data,
-                          slen, NULL, 0, &error);
-  if (n < 0)
-    return tvm_fault_msg(vm, error);
-  char *out = (char *)malloc((size_t)n + 1);
+/* Alignment of an interpolation hole (String.Align in il-spec §13; tcs_align_*
+   in runtime/fmt). A null string is an empty string */
+static TvmStatus str_align(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmString *s = S(a[0]);
+  const char *text = s ? STR_DATA(s) : NULL;
+  size_t len = s ? (size_t)s->len : 0, total;
+  if (!tcs_align_length(text, len, a[1].i, &total))
+    return tvm_fault(vm, TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  if (total == len && s) {
+    r[0].p = (void *)s;
+    return TVM_OK;
+  }
+  char *out = (char *)malloc(total + 1);
   if (!out)
     return oom(vm);
-  tcs_printf_one(STR_DATA(spec), (size_t)spec->len, kind, i, f, data, slen, out,
-                 (size_t)n + 1, &error);
-  TvmStatus st = ret_str(vm, r, out, (size_t)n);
+  tcs_align_write(text, len, a[1].i, out);
+  TvmStatus st = ret_str(vm, r, out, total);
   free(out);
   return st;
 }
 
-static TvmStatus fmt_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_I32, a[0].i, 0, NULL);
-}
-
-static TvmStatus fmt_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_F32, 0, a[0].f, NULL);
-}
-
-static TvmStatus fmt_s(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  static const TvmString empty = {0};
-  return printf_one(vm, r, S(a[1]), TCS_PRINTF_STR, 0, 0,
-                    S(a[0]) ? S(a[0]) : &empty);
-}
-
-/* Reads one member `name:value` of spec ([from, to)). 0 when there is no `:`
+/* Enum to string (String.FormatEnum in il-spec §13). type is the type table
+   index of the enum. tcs_enum_names (runtime/model) picks the members, and
+   their names are string constants (enum_names in tcsvm_load.c), so a single
+   name is returned without allocating. A value no name can express is a number
  */
-static int enum_member(const char *from, const char *to, const char **name,
-                       size_t *len, int32_t *value) {
-  const char *colon = memchr(from, ':', (size_t)(to - from));
-  if (!colon)
-    return 0;
-  char num[16] = {0};
-  size_t nl = (size_t)(to - colon - 1) < 15 ? (size_t)(to - colon - 1) : 15;
-  memcpy(num, colon + 1, nl);
-  *name = from;
-  *len = (size_t)(colon - from);
-  *value = (int32_t)strtoll(num, NULL, 10);
-  return 1;
+enum { ENUM_FORMAT_G = 0, ENUM_FORMAT_F = 1, ENUM_FORMAT_D = 2 };
+
+/* string.Join with the joining of runtime/fmt (tcs_join_*); text gives the
+   text of an element. The result is built outside the heap first: text reads
+   heap objects, and making the string may move them */
+static TvmStatus join_text(TvmVm *vm, const char *sep, size_t seplen,
+                           size_t count, TcsJoinText text, void *ctx,
+                           TvmString **out) {
+  size_t total;
+  if (!tcs_join_length(seplen, count, text, ctx, &total))
+    return tvm_fault(vm, TCS_FAULT_STRING_LENGTH_OVERFLOW);
+  char *joined = (char *)malloc(total + 1);
+  if (!joined)
+    return oom(vm);
+  tcs_join_write(sep, seplen, count, text, ctx, joined);
+  *out = tvm_str_new(vm, joined, total);
+  free(joined);
+  return *out ? TVM_OK : oom(vm);
 }
 
-/* Enum to string (String.FormatEnum in il-spec §13). spec is a list of
-   `name:value` joined with `,`.
-   A leading `*` is Flags (sorted by value in unsigned ascending order), and a
-   following `+` is a uint enum (a value not in the table is written as
-   unsigned).
-   Members are read from spec one at a time (from the end for Flags), so the
-   number of members has no upper limit */
-static TvmStatus fmt_enum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmString *spec = S(a[1]);
-  int32_t v = a[0].i;
-  const char *begin = STR_DATA(spec), *end = begin + spec->len;
-  int flags = begin < end && *begin == '*';
-  if (flags)
-    begin++;
-  int is_unsigned = begin < end && *begin == '+';
-  if (is_unsigned)
-    begin++;
-  const char *name;
-  size_t len;
-  int32_t value;
-  if (!flags || v == 0) {
-    /* 0 of Flags is a name only when the first member is 0 */
-    for (const char *p = begin; p < end;) {
-      const char *comma = memchr(p, ',', (size_t)(end - p));
-      if (!comma)
-        comma = end;
-      if (enum_member(p, comma, &name, &len, &value) && value == v)
-        return ret_str(vm, r, name, len);
-      if (flags)
-        break;
-      p = comma < end ? comma + 1 : end;
-    }
-  } else {
-    /* Takes the contained bits from the highest member down (each member taken
-       clears at least 1 bit, so at most 32) */
-    const char *found[32];
-    size_t lens[32];
-    int nf = 0;
-    uint32_t rest = (uint32_t)v;
-    for (const char *q = end; q > begin && rest != 0;) {
-      const char *p = q;
-      while (p > begin && p[-1] != ',')
-        p--;
-      if (enum_member(p, q, &name, &len, &value)) {
-        uint32_t cur = (uint32_t)value;
-        if (cur != 0 && (rest & cur) == cur) {
-          rest &= ~cur;
-          found[nf] = name;
-          lens[nf] = len;
-          nf++;
-        }
-      }
-      q = p > begin ? p - 1 : begin;
-    }
-    if (rest == 0) {
-      size_t total = 0;
-      for (int k = 0; k < nf; k++)
-        total += lens[k] + (k ? 2 : 0);
-      char *out = (char *)malloc(total + 1);
-      if (!out)
-        return oom(vm);
-      size_t at = 0;
-      for (int k = nf - 1; k >= 0; k--) {
-        memcpy(out + at, found[k], lens[k]);
-        at += lens[k];
-        if (k) {
-          memcpy(out + at, ", ", 2);
-          at += 2;
-        }
-      }
-      TvmStatus st = ret_str(vm, r, out, at);
-      free(out);
-      return st;
-    }
+/* The number for an enum value that no name can represent. A uint enum is
+   written as unsigned */
+static size_t enum_number_text(int32_t v, const TcsEnum *e,
+                               char out[TCS_FORMAT_I32_MAX]) {
+  return (e->flags & TCS_ENUM_UNSIGNED) ? tcs_format_u32((uint32_t)v, out)
+                                        : tcs_format_i32(v, out);
+}
+
+/* The members of a combination (tcs_enum_names gave more than one) */
+typedef struct EnumCombination {
+  TvmString **names;
+  const uint32_t *found;
+} EnumCombination;
+
+static size_t enum_combination_text(void *ctx, size_t index, char *scratch,
+                                    const char **text) {
+  const EnumCombination *c = (const EnumCombination *)ctx;
+  const TvmString *name = c->names[c->found[index]];
+  (void)scratch;
+  *text = STR_DATA(name);
+  return (size_t)name->len;
+}
+
+static bool enum_type_ok(const TvmVm *vm, int32_t type) {
+  return type >= 0 && (uint32_t)type < vm->ntypes &&
+         vm->types[type].tkind == TVM_T_ENUM;
+}
+
+static TvmStatus enum_to_string(TvmVm *vm, int32_t v, int32_t type,
+                                int32_t format, TvmString **out) {
+  if (!enum_type_ok(vm, type))
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  TcsEnum *e = &vm->types[type].members;
+  TvmString **names = vm->consts + vm->enum_names[type];
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t n = format == ENUM_FORMAT_D
+                   ? 0
+                   : tcs_enum_names(e, v, format == ENUM_FORMAT_F, found);
+  if (n == 1) {
+    *out = names[found[0]];
+    return TVM_OK;
   }
-  char numbuf[16];
-  int nn = is_unsigned ? snprintf(numbuf, sizeof numbuf, "%u", (unsigned)v)
-                       : snprintf(numbuf, sizeof numbuf, "%d", v);
-  return ret_str(vm, r, numbuf, (size_t)nn);
+  if (n == 0) {
+    char number[TCS_FORMAT_I32_MAX];
+    *out = tvm_str_new(vm, number, enum_number_text(v, e, number));
+    return *out ? TVM_OK : oom(vm);
+  }
+  EnumCombination combination = {names, found};
+  return join_text(vm, ", ", 2, n, enum_combination_text, &combination, out);
+}
+
+static TvmStatus fmt_enum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TvmString *s = NULL;
+  TvmStatus st = enum_to_string(vm, a[0].i, a[1].i, a[2].i, &s);
+  if (st == TVM_OK)
+    r[0].p = s;
+  return st;
 }
 
 /* ---- string ---- */
 
 static TvmStatus str_trim(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   size_t from, to;
   tcs_utf8_trim(SDATA(s), (size_t)s->len, &from, &to);
   return ret_str(vm, r, STR_DATA(s) + from, to - from);
@@ -242,9 +215,9 @@ static const char *find_bytes(const char *h, size_t hl, const char *n,
 
 static TvmStatus str_replace(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]), *old = S(a[1]), *nw = S(a[2]);
-  NONNULL_ARG(s && old, "");
+  NONNULL_ARG(s && old);
   if (old->len == 0)
-    return tvm_fault_msg(vm, "oldValue cannot be empty");
+    return tvm_fault(vm, TCS_FAULT_EMPTY_OLD_VALUE);
   size_t nl = nw ? (size_t)nw->len : 0;
   /* Counts the length, then writes */
   size_t total = 0;
@@ -286,7 +259,7 @@ static TvmStatus str_replace(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus str_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]), *sub = S(a[1]);
-  NONNULL_ARG(s && sub, "");
+  NONNULL_ARG(s && sub);
   r[0].i = find_bytes(STR_DATA(s), (size_t)s->len, STR_DATA(sub),
                       (size_t)sub->len) != NULL;
   return TVM_OK;
@@ -294,7 +267,7 @@ static TvmStatus str_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus str_starts(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]), *p = S(a[1]);
-  NONNULL_ARG(s && p, "");
+  NONNULL_ARG(s && p);
   r[0].i =
       p->len <= s->len && memcmp(STR_DATA(s), STR_DATA(p), (size_t)p->len) == 0;
   return TVM_OK;
@@ -302,7 +275,7 @@ static TvmStatus str_starts(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus str_ends(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]), *p = S(a[1]);
-  NONNULL_ARG(s && p, "");
+  NONNULL_ARG(s && p);
   r[0].i = p->len <= s->len && memcmp(STR_DATA(s) + s->len - p->len,
                                       STR_DATA(p), (size_t)p->len) == 0;
   return TVM_OK;
@@ -345,59 +318,53 @@ static TvmStatus str_compare(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return TVM_OK;
 }
 
-/* String conversion of Join elements (same as concatenation: float uses
- * runtime/fmt, bool is True / False, null is empty) */
-static size_t elem_str(const TvmType *lt, const char *e, char *buf,
-                       const char **out) {
-  switch (lt->elem_kind) {
-  case TVM_K_I32:
-    *out = buf;
-    return (size_t)snprintf(buf, 32, "%d", *(const int32_t *)e);
-  case TVM_K_F32:
-    *out = buf;
-    return tcs_format_f32(*(const float *)e, buf);
-  case TVM_K_BOOL:
-    *out = *(const uint8_t *)e ? "True" : "False";
-    return *(const uint8_t *)e ? 4 : 5;
-  default: {
-    const TvmString *s = *(const TvmString *const *)e;
-    *out = s ? STR_DATA(s) : "";
-    return s ? (size_t)s->len : 0;
-  }
-  }
+/* Element of a List<string>. A null element is an empty string */
+static size_t join_string_text(void *ctx, size_t index, char *scratch,
+                               const char **text) {
+  const TvmString *s = ((const TvmString *const *)ctx)[index];
+  (void)scratch;
+  *text = s ? STR_DATA(s) : NULL;
+  return s ? (size_t)s->len : 0;
 }
 
-static TvmStatus str_join(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+/* string.Join. A null separator is an empty string */
+static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
+                           void *ctx) {
   const TvmString *sep = S(a[0]);
   const TvmList *l = (const TvmList *)a[1].p;
-  NONNULL_ARG(l, "");
-  if (TVM_TYPE(l)->elem_kind == TVM_K_REF &&
-      TVM_TYPE(l)->elem_type != vm->string_type)
-    return tvm_fault_msg(vm, "ToString of this value is not supported");
-  size_t sl = sep ? (size_t)sep->len : 0, total = 0;
-  char buf[32];
-  const char *piece;
-  for (int32_t i = 0; i < l->count; i++)
-    total += elem_str(TVM_TYPE(l), l->data + (size_t)i * TVM_TYPE(l)->elem_size,
-                      buf, &piece) +
-             (i ? sl : 0);
-  char *out = (char *)malloc(total + 1);
-  if (!out)
-    return oom(vm);
-  size_t at = 0;
-  for (int32_t i = 0; i < l->count; i++) {
-    if (i && sl) {
-      memcpy(out + at, STR_DATA(sep), sl);
-      at += sl;
-    }
-    size_t n = elem_str(
-        TVM_TYPE(l), l->data + (size_t)i * TVM_TYPE(l)->elem_size, buf, &piece);
-    memcpy(out + at, piece, n);
-    at += n;
-  }
-  TvmStatus st = ret_str(vm, r, out, at);
-  free(out);
+  TvmString *s = NULL;
+  TvmStatus st =
+      join_text(vm, sep ? STR_DATA(sep) : NULL, sep ? (size_t)sep->len : 0,
+                (size_t)l->count, text, ctx, &s);
+  if (st == TVM_OK)
+    r[0].p = s;
   return st;
+}
+
+/* String.JoinString: the elements of a List<string> */
+static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
+  NONNULL_ARG(l);
+  if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
+      TVM_TYPE(l)->elem_type != vm->string_type)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  return join_list(vm, a, r, join_string_text, l->data);
+}
+
+/* String.JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of
+   the kind a[2] (TCS_VALUE_*), stringified as in concatenation */
+static TvmStatus str_joinvalues(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TvmList *l = (const TvmList *)a[1].p;
+  NONNULL_ARG(l);
+  /* The kind the module gives has to be the storage of the elements */
+  int stored = a[2].i == TCS_VALUE_F32    ? TVM_K_F32
+               : a[2].i == TCS_VALUE_BOOL ? TVM_K_BOOL
+                                          : TVM_K_I32;
+  if (a[2].i < TCS_VALUE_I32 || a[2].i > TCS_VALUE_CHAR ||
+      TVM_TYPE(l)->elem_kind != stored)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  TcsJoinValues values = {a[2].i, l->data};
+  return join_list(vm, a, r, tcs_join_value_text, &values);
 }
 
 static bool list_push_str(TvmVm *vm, TvmList *l, const char *p, size_t n) {
@@ -414,7 +381,7 @@ static TvmStatus str_split(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   TvmList *l = (TvmList *)a[0].p;
   const TvmString *s = S(a[1]), *sep = S(a[2]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   const char *p = STR_DATA(s), *end = p + s->len;
   if (!sep || sep->len == 0)
     return list_push_str(vm, l, p, (size_t)s->len) ? TVM_OK : oom(vm);
@@ -434,7 +401,7 @@ static TvmStatus str_split_ws(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   TvmList *l = (TvmList *)a[0].p;
   const TvmString *s = S(a[1]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   size_t pos = 0, start, stop;
   while (
       tcs_utf8_find_white_space(SDATA(s), (size_t)s->len, pos, &start, &stop)) {
@@ -449,7 +416,7 @@ static TvmStatus str_split_ws(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus str_upper(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   TvmString *o = tvm_str_new(vm, STR_DATA(s), (size_t)s->len);
   if (!o)
     return oom(vm);
@@ -464,7 +431,7 @@ static TvmStatus str_upper(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus str_lower(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   TvmString *o = tvm_str_new(vm, STR_DATA(s), (size_t)s->len);
   if (!o)
     return oom(vm);
@@ -478,7 +445,7 @@ static TvmStatus str_lower(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 }
 
 static TvmStatus str_bytelen(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  NONNULL_ARG(a[0].p, "");
+  NONNULL_ARG(a[0].p);
   r[0].i = S(a[0])->len;
   return TVM_OK;
 }
@@ -495,7 +462,7 @@ static int parse_float(const TvmString *s, float *out) {
 
 static TvmStatus int_parse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   if (!parse_int(S(a[0]), &r[0].i))
-    return tvm_fault_msg(vm, "input string was not in a correct format");
+    return tvm_fault(vm, TCS_FAULT_NUMBER_FORMAT);
   return TVM_OK;
 }
 
@@ -509,7 +476,7 @@ static TvmStatus int_tryparse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus float_parse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   if (!parse_float(S(a[0]), &r[0].f))
-    return tvm_fault_msg(vm, "input string was not in a correct format");
+    return tvm_fault(vm, TCS_FAULT_NUMBER_FORMAT);
   return TVM_OK;
 }
 
@@ -538,7 +505,7 @@ static TvmStatus io_write(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* Environment.GetEnvironmentVariable: null for a missing name */
 static TvmStatus os_getenv(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   char name[256];
   if ((size_t)s->len >= sizeof name || memchr(STR_DATA(s), 0, (size_t)s->len)) {
     r[0].p = NULL;
@@ -562,7 +529,7 @@ static TvmStatus os_getenv(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus char_cast(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   if ((uint32_t)a[0].i > 255)
-    return tvm_fault_msg(vm, "char out of range");
+    return tvm_fault(vm, TCS_FAULT_CHAR_RANGE);
   r[0].i = a[0].i;
   return TVM_OK;
 }
@@ -593,26 +560,25 @@ static size_t utf8_encode(uint32_t c, char *out) {
 static TvmStatus char_from_utf32(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t c = a[0].i;
   if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
-    return tvm_fault_msg(vm,
-                         "char.ConvertFromUtf32: not a Unicode scalar value");
+    return tvm_fault(vm, TCS_FAULT_UNICODE_SCALAR);
   char buf[4];
   return ret_str(vm, r, buf, utf8_encode((uint32_t)c, buf));
 }
 
 static TvmStatus rune_count(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   r[0].i = tcs_utf8_rune_count(SDATA(s), (size_t)s->len);
   return TVM_OK;
 }
 
 static TvmStatus rune_substring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   size_t from, to;
   if (!tcs_utf8_rune_range(SDATA(s), (size_t)s->len, a[1].i, a[2].i, &from,
                            &to))
-    return tvm_fault_msg(vm, "RuneSubstring: range is out of the string");
+    return tvm_fault(vm, TCS_FAULT_RUNE_SUBSTRING);
   return ret_str(vm, r, STR_DATA(s) + from, to - from);
 }
 
@@ -620,7 +586,7 @@ static TvmStatus rune_substring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
  * rune) */
 static TvmStatus rune_next(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmString *s = S(a[0]);
-  NONNULL_ARG(s, "");
+  NONNULL_ARG(s);
   uint32_t rune;
   size_t at = (size_t)a[1].i;
   at += tcs_utf8_decode(SDATA(s) + at, (size_t)s->len - at, &rune);
@@ -632,7 +598,7 @@ static TvmStatus rune_next(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* Utf8Bytes is the value (s, o, Length). At is a byte (out of range faults) */
 static TvmStatus u8_at(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   if ((uint32_t)a[3].i >= (uint32_t)a[2].i)
-    return tvm_fault_msg(vm, "index out of range");
+    return tvm_fault(vm, TCS_FAULT_BOUNDS);
   r[0].i = (uint8_t)STR_DATA(S(a[0]))[a[1].i + a[3].i];
   return TVM_OK;
 }
@@ -640,7 +606,7 @@ static TvmStatus u8_at(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 static TvmStatus u8_slice(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t len = a[2].i, start = a[3].i, count = a[4].i;
   if (start < 0 || count < 0 || start > len || count > len - start)
-    return tvm_fault_msg(vm, "Utf8Bytes.Slice: range is out of the bytes");
+    return tvm_fault(vm, TCS_FAULT_UTF8_BYTES_SLICE);
   r[0] = a[0];
   r[1].i = a[1].i + start;
   r[2].i = count;
@@ -669,48 +635,36 @@ static TvmStatus u8_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* ---- Math (il-spec §13: transcendental functions use runtime/math, the rest
  * are determined by IEEE-754) ---- */
 
-/* MathF.Min / Max (IEEE 754:2019 minimum / maximum): propagates a NaN in either
- * argument and treats -0 as less than +0.
- * Same shape as tcs_math_min / max in the C runtime: when x != y (also when
- * either is NaN) picks the NaN or the smaller / larger one, and when they are
- * equal (including the +0 and -0 pair) picks by sign. */
+/* The members of Math are runtime/math/tcs_math.c. One that checks its
+ * arguments returns false with the kind of fault */
 static TvmStatus m_min_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, y = a[1].f;
-  if (x != y)
-    r[0].f = x != x || x < y ? x : y;
-  else
-    r[0].f = signbit(x) ? x : y;
+  r[0].f = tcs_math_min_f32(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_max_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, y = a[1].f;
-  if (x != y)
-    r[0].f = x != x || x > y ? x : y;
-  else
-    r[0].f = signbit(y) ? x : y;
+  r[0].f = tcs_math_max_f32(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_min_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = a[0].i < a[1].i ? a[0].i : a[1].i;
+  r[0].i = tcs_math_min_i32(a[0].i, a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus m_max_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = a[0].i > a[1].i ? a[0].i : a[1].i;
+  r[0].i = tcs_math_max_i32(a[0].i, a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus m_abs_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[0].i == INT32_MIN)
-    return tvm_fault_msg(vm, "arithmetic overflow");
-  r[0].i = a[0].i < 0 ? -a[0].i : a[0].i;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_abs_i32(a[0].i, &r[0].i, &fault) ? TVM_OK
+                                                   : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_abs_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
@@ -721,30 +675,28 @@ static TvmStatus m_abs_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus m_sign_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].i = (a[0].i > 0) - (a[0].i < 0);
+  r[0].i = tcs_math_sign_i32(a[0].i);
   return TVM_OK;
 }
 
 static TvmStatus m_sign_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[0].f != a[0].f)
-    return tvm_fault_msg(
-        vm, "Function does not accept floating point Not-a-Number values.");
-  r[0].i = (a[0].f > 0) - (a[0].f < 0);
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_sign_f32(a[0].f, &r[0].i, &fault) ? TVM_OK
+                                                    : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_clamp_i(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[1].i > a[2].i)
-    return tvm_fault_msg(vm, "min cannot be greater than max");
-  r[0].i = a[0].i < a[1].i ? a[1].i : a[0].i > a[2].i ? a[2].i : a[0].i;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_clamp_i32(a[0].i, a[1].i, a[2].i, &r[0].i, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 static TvmStatus m_clamp_f(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  if (a[1].f > a[2].f)
-    return tvm_fault_msg(vm, "min cannot be greater than max");
-  r[0].f = a[0].f < a[1].f ? a[1].f : a[0].f > a[2].f ? a[2].f : a[0].f;
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_clamp_f32(a[0].f, a[1].f, a[2].f, &r[0].f, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 #define UNARY_F(fname, expr)                                                   \
@@ -771,77 +723,37 @@ static TvmStatus m_atan2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus m_pow(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  /* Exponent 2 is a multiplication (same as tcs2c) */
-  r[0].f = a[1].f == 2.0f ? a[0].f * a[0].f : tcs_powf(a[0].f, a[1].f);
+  r[0].f = tcs_math_pow(a[0].f, a[1].f);
   return TVM_OK;
 }
 
 static TvmStatus m_logb(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  float x = a[0].f, b = a[1].f;
-  if (b == 1.0f || (x != 1.0f && (b == 0.0f || b == INFINITY)))
-    r[0].f = NAN;
-  else if (b == 2.0f)
-    r[0].f = tcs_log2f(x);
-  else if (b == 10.0f)
-    r[0].f = tcs_log10f(x);
-  else
-    r[0].f = tcs_logf(x) / tcs_logf(b);
+  r[0].f = tcs_math_log(a[0].f, a[1].f);
   return TVM_OK;
-}
-
-/* Math.Round: midpoints go to even. A result rounded to 0 has the sign of x
-   (same as .NET and tcs2c). With digits, like .NET's MathF.Round(float, int),
-   it widens to double, multiplies by 10^digits, rounds, divides by 10^digits,
-   and converts back to float. digits of 46 or more make the rounding step
-   narrower than half of 2^-149, the smallest float spacing, so no float changes
- */
-static float round_even(float x, int32_t digits, int has_digits) {
-  if (has_digits && digits > 45)
-    return x;
-  double scale = 1.0;
-  for (int32_t i = 0; i < digits; i++)
-    scale *= 10.0;
-  double scaled = (double)x * scale;
-  double fl = floor(scaled);
-  double diff = scaled - fl;
-  double rounded;
-  if (diff > 0.5)
-    rounded = fl + 1.0;
-  else if (diff < 0.5)
-    rounded = fl;
-  else if (fmod(fl, 2.0) == 0.0)
-    rounded = fl;
-  else
-    rounded = fl + 1.0;
-  rounded = copysign(rounded, (double)x);
-  return (float)(has_digits ? rounded / scale : rounded);
 }
 
 static TvmStatus m_round(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)vm;
-  r[0].f = round_even(a[0].f, 0, 0);
+  r[0].f = tcs_math_round(a[0].f);
   return TVM_OK;
 }
 
 static TvmStatus m_round2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  /* As in .NET, digits has no upper limit; only negative values are rejected */
-  if (a[1].i < 0)
-    return tvm_fault_msg(vm,
-                         "Rounding digits must be greater than or equal to 0.");
-  r[0].f = round_even(a[0].f, a[1].i, 1);
-  return TVM_OK;
+  TcsFault fault;
+  return tcs_math_round_digits(a[0].f, a[1].i, &r[0].f, &fault)
+             ? TVM_OK
+             : tvm_fault(vm, fault);
 }
 
 /* ---- List ---- */
 
 static TvmStatus list_getrange(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   int32_t index = a[1].i, count = a[2].i;
   if (index < 0 || count < 0 || count > l->count - index)
-    return tvm_fault_msg(vm,
-                         "Offset and length were out of bounds for the List.");
+    return tvm_fault(vm, TCS_FAULT_LIST_RANGE);
   TvmList *out = tvm_list_new(vm, TVM_TYPE(l));
   if (!out)
     return oom(vm);
@@ -858,7 +770,7 @@ static TvmStatus list_getrange(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus list_copy(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   TvmSlot args[3] = {a[0], {0}, {0}};
   args[2].i = l->count;
   return list_getrange(vm, args, r);
@@ -875,21 +787,21 @@ static int32_t index_of(TvmVm *vm, const TvmList *l, const void *item) {
 
 static TvmStatus list_indexof(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   r[0].i = index_of(vm, l, &a[1]);
   return TVM_OK;
 }
 
 static TvmStatus list_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   r[0].i = index_of(vm, l, &a[1]) >= 0;
   return TVM_OK;
 }
 
 static TvmStatus list_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TvmList *l = (TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   int32_t i = index_of(vm, l, &a[1]);
   r[0].i = i >= 0;
   if (i >= 0)
@@ -919,7 +831,7 @@ static TvmSlot load_slot(const char *p, uint8_t kind) {
 
 static TvmStatus list_findindex(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[0].p;
-  NONNULL_ARG(l && a[1].p, "");
+  NONNULL_ARG(l && a[1].p);
   const char sig[] = {
       tvm_sig_letter(vm, TVM_TYPE(l)->elem_kind, TVM_TYPE(l)->elem_type), ':',
       'b', 0};
@@ -945,7 +857,7 @@ static TvmStatus list_findindex(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
  */
 static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TvmList *l = (TvmList *)a[0].p;
-  NONNULL_ARG(l && a[1].p, "");
+  NONNULL_ARG(l && a[1].p);
   const TvmClosure *pred = (const TvmClosure *)a[1].p;
   const char sig[] = {
       tvm_sig_letter(vm, TVM_TYPE(l)->elem_kind, TVM_TYPE(l)->elem_type), ':',
@@ -996,6 +908,9 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   }
   memset(l->data + (size_t)free_at * es, 0, (size_t)removed * es);
   l->count = free_at;
+  /* free_at reached the end only if nothing matched, and that returned above
+   */
+  l->version++;
   r[0].i = removed;
   return TVM_OK;
 }
@@ -1003,16 +918,17 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 static TvmStatus list_reverse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   TvmList *l = (TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   size_t es = TVM_TYPE(l)->elem_size;
   char tmp[256];
   if (es > sizeof tmp)
-    return tvm_fault_msg(vm, "element too large");
+    return tvm_fault(vm, TCS_FAULT_ELEMENT_SIZE);
   for (int32_t i = 0, j = l->count - 1; i < j; i++, j--) {
     memcpy(tmp, l->data + (size_t)i * es, es);
     memcpy(l->data + (size_t)i * es, l->data + (size_t)j * es, es);
     memcpy(l->data + (size_t)j * es, tmp, es);
   }
+  l->version++;
   return TVM_OK;
 }
 
@@ -1042,25 +958,19 @@ static int cmp_str(void *ctx, const void *a, const void *b, int *stop) {
 static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   TvmList *l = (TvmList *)a[0].p;
-  NONNULL_ARG(l, "");
+  NONNULL_ARG(l);
   void *scratch[4];
   char *data = l->data;
   size_t n = (size_t)l->count;
   TcsSortCompare cmp;
+  /* Sort counts as a change even when there is nothing to move */
+  l->version++;
   switch (TVM_TYPE(l)->elem_kind) {
   case TVM_K_I32:
     cmp = cmp_i32;
     break;
   case TVM_K_F32: {
-    float *v = (float *)data;
-    size_t left = 0;
-    for (size_t i = 0; i < n; i++)
-      if (v[i] != v[i]) {
-        float t = v[left];
-        v[left] = v[i];
-        v[i] = t;
-        left++;
-      }
+    size_t left = tcs_sort_nans_to_front((float *)data, n);
     data += left * sizeof(float);
     n -= left;
     cmp = cmp_f32;
@@ -1069,8 +979,7 @@ static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   default:
     if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
         TVM_TYPE(l)->elem_type != vm->string_type)
-      return tvm_fault_msg(
-          vm, "Sort without a comparison needs int, float or string elements");
+      return tvm_fault(vm, TCS_FAULT_SORT_ELEMENT_TYPE);
     cmp = cmp_str;
     break;
   }
@@ -1089,8 +998,7 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     return ret_str(vm, r, "", 0);
   const TvmType *ot = tvm_type_of(vm, o);
   if (!ot)
-    return tvm_fault_msg(
-        vm, "ToString of an object of the C module is not supported");
+    return tvm_fault(vm, TCS_FAULT_TO_STRING_C_OBJECT);
   switch (ot->tkind) {
   case TVM_T_STRING:
     r[0].p = (void *)o;
@@ -1098,14 +1006,13 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   case TVM_T_BOX: {
     const TvmBox *b = (const TvmBox *)o;
     if (ot->elem_kind == TVM_K_I32)
-      return ret_str(vm, r, buf,
-                     (size_t)snprintf(buf, sizeof buf, "%d", b->value.i));
+      return ret_str(vm, r, buf, tcs_format_i32(b->value.i, buf));
     if (ot->elem_kind == TVM_K_F32)
       return ret_str(vm, r, buf, tcs_format_f32(b->value.f, buf));
-    return b->value.i ? ret_str(vm, r, "True", 4) : ret_str(vm, r, "False", 5);
+    return ret_str(vm, r, buf, tcs_format_bool(b->value.i, buf));
   }
   default:
-    return tvm_fault_msg(vm, "ToString of this value is not supported");
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
   }
 }
 
@@ -1113,7 +1020,7 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
  * unchanged on each iteration (additions during enumeration fault) */
 static TvmStatus dict_version(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmDict *d = (const TvmDict *)a[0].p;
-  NONNULL_ARG(d, "");
+  NONNULL_ARG(d);
   r[0].i = d->version;
   return TVM_OK;
 }
@@ -1122,14 +1029,14 @@ static TvmStatus dict_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   const TvmDict *d = (const TvmDict *)a[0].p;
   if (d->version != a[1].i)
-    return tvm_fault_msg(vm, "collection was modified during enumeration");
+    return tvm_fault(vm, TCS_FAULT_COLLECTION_MODIFIED);
   return TVM_OK;
 }
 
 static TvmStatus dict_clear(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   TvmDict *d = (TvmDict *)a[0].p;
-  NONNULL_ARG(d, "");
+  NONNULL_ARG(d);
   if (d->entries)
     memset(d->entries, 0, (size_t)d->cap * TVM_TYPE(d)->dict_entry);
   if (d->buckets)
@@ -1158,144 +1065,93 @@ CHAR_PRED(ch_white, c == 32 || (c >= 9 && c <= 13))
 CHAR_PRED(ch_toupper, c >= 97 && c <= 122 ? c - 32 : c)
 CHAR_PRED(ch_tolower, c >= 65 && c <= 90 ? c + 32 : c)
 
+/* Elements that are values of an enum (the names String.FormatEnum writes
+   with G). The text of a combination does not fit the scratch of the join, so
+   it is written to spelled, which holds every name of the enum joined */
+typedef struct JoinEnum {
+  const int32_t *data;
+  TcsEnum *e;
+  TvmString **names;
+  char *spelled;
+} JoinEnum;
+
+static size_t join_enum_text(void *ctx, size_t index, char *scratch,
+                             const char **text) {
+  const JoinEnum *j = (const JoinEnum *)ctx;
+  uint32_t found[TCS_ENUM_MAX_NAMES];
+  uint32_t n = tcs_enum_names(j->e, j->data[index], false, found);
+  EnumCombination combination = {j->names, found};
+  if (n == 0) {
+    *text = scratch;
+    return enum_number_text(j->data[index], j->e, scratch);
+  }
+  if (n == 1)
+    return enum_combination_text(&combination, 0, scratch, text);
+  size_t len = 0;
+  tcs_join_length(2, n, enum_combination_text, &combination, &len);
+  tcs_join_write(", ", 2, n, enum_combination_text, &combination, j->spelled);
+  *text = j->spelled;
+  return len;
+}
+
 static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[1].p;
-  NONNULL_ARG(l, "");
-  /* Joins the FormatEnum name of each element with sep. Intermediate strings
-   * are protected from the GC with pin */
-  const TvmString *sep = S(a[0]);
-  TvmString *acc = tvm_str_new(vm, NULL, 0);
-  if (!acc)
+  NONNULL_ARG(l);
+  if (!enum_type_ok(vm, a[2].i) || TVM_TYPE(l)->elem_kind != TVM_K_I32)
+    return tvm_fault(vm, TCS_FAULT_TO_STRING);
+  JoinEnum join = {(const int32_t *)l->data, &vm->types[a[2].i].members,
+                   vm->consts + vm->enum_names[a[2].i], NULL};
+  size_t room = 1;
+  for (uint32_t i = 0; i < join.e->count; i++)
+    room += (size_t)join.names[i]->len + 2;
+  join.spelled = (char *)malloc(room);
+  if (!join.spelled)
     return oom(vm);
-  vm->pins[vm->npins++] = (void **)&acc;
-  TvmStatus st = TVM_OK;
-  for (int32_t i = 0; i < l->count && st == TVM_OK; i++) {
-    TvmSlot args[2], ret[1];
-    args[0].i = ((const int32_t *)l->data)[i];
-    args[1] = a[2];
-    st = fmt_enum(vm, args, ret);
-    if (st != TVM_OK)
-      break;
-    TvmString *name = (TvmString *)ret[0].p;
-    if (i && sep && sep->len) {
-      vm->pins[vm->npins++] = (void **)&name;
-      TvmString *t = tvm_str_concat(vm, acc, sep);
-      vm->npins--;
-      if (!t) {
-        st = oom(vm);
-        break;
-      }
-      acc = t;
-    }
-    TvmString *t = tvm_str_concat(vm, acc, name);
-    if (!t)
-      st = oom(vm);
-    else
-      acc = t;
-  }
-  vm->npins--;
-  if (st == TVM_OK)
-    r[0].p = acc;
+  TvmStatus st = join_list(vm, a, r, join_enum_text, &join);
+  free(join.spelled);
   return st;
 }
 
-/* ---- Random (il-spec §13): xoshiro256** (integers use 32-bit arithmetic,
-   floats use the upper 24 bits). Same steps as tcs_rand_* in tcs2c. An instance
-   is an object with 8 int leaves (64 bit × 4) ---- */
-
-#include <time.h>
+/* ---- Random (il-spec §13): the sequence is tcs_random_* (runtime/random). An
+   instance is an object with 8 int leaves (64 bit × 4) ---- */
 
 /* The state starts at byte 8 of the payload (after the pad of the type
  * descriptor; RandomT in the emitter) */
 static uint64_t *rand_state(void *o) { return (uint64_t *)((char *)o + 8); }
 
-static uint64_t rotl64(uint64_t x, int n) { return (x << n) | (x >> (64 - n)); }
-
-static uint64_t rand_next(uint64_t *s) {
-  uint64_t s0 = s[0], s1 = s[1], s2 = s[2] ^ s0, s3 = s[3] ^ s1;
-  uint64_t res = rotl64(s1 * 5, 7) * 9;
-  s[0] = s0 ^ s3;
-  s[1] = s1 ^ s2;
-  s[2] = s2 ^ (s1 << 17);
-  s[3] = rotl64(s3, 45);
-  return res;
-}
-
-static void rand_seed(uint64_t *s, uint32_t n1, uint32_t n2) {
-  s[0] = n1;
-  s[1] = 0xff;
-  s[2] = n2;
-  s[3] = 0;
-  for (int i = 0; i < 16; i++)
-    rand_next(s);
-}
-
-static uint32_t rand_auto_counter;
-
-static uint32_t rand_auto_seed(void) {
-  rand_auto_counter++;
-  return (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&rand_auto_counter ^
-         (rand_auto_counter * 0x9E3779B1u);
-}
-
-static uint32_t rand_project(uint64_t *s, uint32_t ran, uint32_t n) {
-  uint32_t lim = n;
-  for (int sh = 1; (lim & (lim + 1)) != 0; sh *= 2)
-    lim |= (lim >> sh);
-  while ((ran &= lim) > n)
-    ran = (uint32_t)rand_next(s);
-  return ran;
-}
-
-static TvmStatus rand_range_(TvmVm *vm, uint64_t *s, int32_t low, int32_t up,
-                             int32_t *out) {
-  uint64_t rv = rand_next(s);
-  if (low > up)
-    return tvm_fault_msg(vm, "interval is empty");
-  uint32_t p = rand_project(s, (uint32_t)rv, (uint32_t)up - (uint32_t)low);
-  *out = (int32_t)(p + (uint32_t)low);
-  return TVM_OK;
-}
-
 static TvmStatus random_seed(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  NONNULL_ARG(a[0].p, "");
-  rand_seed(rand_state(a[0].p), (uint32_t)a[1].i, 0);
+  NONNULL_ARG(a[0].p);
+  tcs_random_seed(rand_state(a[0].p), (uint32_t)a[1].i);
   return TVM_OK;
 }
 
 static TvmStatus random_autoseed(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  NONNULL_ARG(a[0].p, "");
-  rand_seed(rand_state(a[0].p), rand_auto_seed(), 0);
+  NONNULL_ARG(a[0].p);
+  tcs_random_seed(rand_state(a[0].p), tcs_random_auto_seed());
   return TVM_OK;
 }
 
-/* Next(min, max): the upper bound is exclusive. An empty range (max == min)
- * gives min, as in .NET.
- * For max < min, max is passed as the upper end unchanged to make the range
- * empty, which faults (max - 1 overflows when max is int.MinValue) */
+/* Next(min, max): [min, max). max < min faults */
 static TvmStatus random_next(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  NONNULL_ARG(a[0].p, "");
-  int32_t min = a[1].i, max = a[2].i;
-  return rand_range_(vm, rand_state(a[0].p), min, max > min ? max - 1 : max,
-                     &r[0].i);
+  NONNULL_ARG(a[0].p);
+  return tcs_random_next(rand_state(a[0].p), a[1].i, a[2].i, &r[0].i)
+             ? TVM_OK
+             : tvm_fault(vm, TCS_FAULT_EMPTY_INTERVAL);
 }
 
+/* Range(min, max): [min, max]. An empty range faults */
 static TvmStatus random_range(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  NONNULL_ARG(a[0].p, "");
-  return rand_range_(vm, rand_state(a[0].p), a[1].i, a[2].i, &r[0].i);
+  NONNULL_ARG(a[0].p);
+  return tcs_random_range(rand_state(a[0].p), a[1].i, a[2].i, &r[0].i)
+             ? TVM_OK
+             : tvm_fault(vm, TCS_FAULT_EMPTY_INTERVAL);
 }
 
-/* float in [0, 1) from the upper 24 bits */
 static TvmStatus random_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  NONNULL_ARG(a[0].p, "");
-  uint64_t x = rand_next(rand_state(a[0].p));
-  int64_t sx = (int64_t)(x >> 40);
-  float res = (float)sx * (0.5f / (float)(1 << 23));
-  if (sx < 0)
-    res += 1.0f;
-  r[0].f = res;
+  NONNULL_ARG(a[0].p);
+  r[0].f = tcs_random_float(rand_state(a[0].p));
   return TVM_OK;
 }
 
@@ -1304,7 +1160,7 @@ static TvmStatus random_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus set_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TvmDict *d = (TvmDict *)a[0].p;
-  NONNULL_ARG(d, "");
+  NONNULL_ARG(d);
   if (tvm_dict_find(vm, d, a[1]) >= 0) {
     r[0].i = 0;
     return TVM_OK;
@@ -1317,14 +1173,14 @@ static TvmStatus set_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 static TvmStatus set_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TvmDict *d = (TvmDict *)a[0].p;
-  NONNULL_ARG(d, "");
+  NONNULL_ARG(d);
   r[0].i = tvm_dict_find(vm, d, a[1]) >= 0;
   return TVM_OK;
 }
 
 static TvmStatus set_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TvmDict *d = (TvmDict *)a[0].p;
-  NONNULL_ARG(d, "");
+  NONNULL_ARG(d);
   r[0].i = tvm_dict_remove(vm, d, a[1]);
   return TVM_OK;
 }
@@ -1336,7 +1192,14 @@ static TvmStatus set_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)a;
   (void)r;
-  return tvm_fault_msg(vm, "switch expression has no matching arm");
+  return tvm_fault(vm, TCS_FAULT_SWITCH_NO_MATCH);
+}
+
+/* Dequeue / Peek of an empty Queue (.NET's InvalidOperationException) */
+static TvmStatus queue_empty(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)a;
+  (void)r;
+  return tvm_fault(vm, TCS_FAULT_QUEUE_EMPTY);
 }
 
 /* ---- Table ---- */
@@ -1344,10 +1207,8 @@ static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 const TvmIntrinsic tvm_intrinsics[] = {
     {"string.formatfloat", "fs", "s", fmt_float},
     {"string.formatint", "is", "s", fmt_int},
-    {"string.formatenum", "is", "s", fmt_enum},
-    {"fmt.i", "is", "s", fmt_i},
-    {"fmt.f", "fs", "s", fmt_f},
-    {"fmt.s", "ss", "s", fmt_s},
+    {"string.formatenum", "iii", "s", fmt_enum},
+    {"string.align", "si", "s", str_align},
     {"string.trim", "s", "s", str_trim},
     {"string.replace", "sss", "s", str_replace},
     {"string.contains", "ss", "b", str_contains},
@@ -1355,7 +1216,8 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"string.endswith", "ss", "b", str_ends},
     {"string.isnullorempty", "s", "b", str_empty},
     {"string.compareordinal", "ss", "i", str_compare},
-    {"string.join", "sL", "s", str_join},
+    {"string.joinstrings", "sL", "s", str_joinstrings},
+    {"string.joinvalues", "sLi", "s", str_joinvalues},
     {"string.split", "Lss", "", str_split},
     {"string.splitws", "Ls", "", str_split_ws},
     {"string.toupper", "s", "s", str_upper},
@@ -1367,6 +1229,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"float.tryparse", "s", "bf", float_tryparse},
     {"io.write", "s", "", io_write},
     {"switch.nomatch", "", "", switch_nomatch},
+    {"queue.empty", "", "", queue_empty},
     {"os.getenv", "s", "s", os_getenv},
     {"char.cast", "i", "i", char_cast},
     {"char.fromutf32", "i", "s", char_from_utf32},
@@ -1420,7 +1283,7 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"char.iswhitespace", "i", "b", ch_white},
     {"char.toupper", "i", "i", ch_toupper},
     {"char.tolower", "i", "i", ch_tolower},
-    {"string.joinenum", "sLs", "s", str_joinenum},
+    {"string.joinenum", "sLi", "s", str_joinenum},
     {"random.seed", "oi", "", random_seed},
     {"random.autoseed", "o", "", random_autoseed},
     {"random.next", "oii", "i", random_next},

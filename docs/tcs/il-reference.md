@@ -63,7 +63,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlParen(E) | 括弧 (評価順は §4 で規定済み — 表示用) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
-| IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は "Class.Method" / intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_format (printf の書式), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
+| IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は "Class.Method" / intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
 | IlDynCall(Callee, Args) | 式 callee の呼び出し (delegate 変数等) |
 | IlInvoke(Recv, Method, Args) | インスタンスメソッド (interface の呼び出しは実行時型で解決 §9) |
 | IlNewObj(TypeName, Args, Ctor) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor の名前 (既定は `new`)。struct は引数の無い zero 値 |
@@ -101,7 +101,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | IlWhile(Cond, Body, Trailer?) | while。Trailer は for 脱糖の incrementors |
 | IlRepeat(Body, Cond) | do-while |
 | IlNumericFor(Var, Start, Limit, Inclusive, Body) | 数値 for 最適化形。int の Var を Start にし、`Var < Limit` (Inclusive なら `Var <= Limit`) の間、本文の後に Var を 1 増やして (wrap する) 繰り返す。Limit は Start の後に 1 回だけ評価する。制御変数と比較が int (char と enum も) で、Limit が for の間に変わらず (定数か、lambda を含む member の本体のどこでも書かれない局所変数)、本文が制御変数に書かず捕捉もしないと builder が示せた場合のみ現れる。backend は比較を C# の条件のまま素の for にしてよい (while + 単一変数と観測等価) |
-| IlForeachList(Var, Coll, Body) | List/array の foreach (反復変数は反復ごと §7) |
+| IlForeachList(Var, Coll, Body) | List / 配列 / Queue の foreach (反復変数は反復ごと §7)。List と Queue は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べて、変わっていれば fault する |
 | IlForeachDict(Var, Coll, Body) | Dictionary の foreach (KeyValuePair 相当) |
 | IlForeachRunes(Var, Str, Body) | `string.EnumerateRunes()` の foreach (runtime/utf8 で code point を読む) |
 | IlForPairs(KVar, VVar?, Coll, Body) | List.Clear / Dictionary.Clear の lowering 産物 (`IlIife` の中で、全ての key に null の literal を代入する形)。tcs VM と C はこの形を runtime の clear にする |

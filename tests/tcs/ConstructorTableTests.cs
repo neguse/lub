@@ -146,7 +146,7 @@ public class ConstructorTableTests
             """;
         // The initializer's side effects happen before the division-by-zero fault
         var ex = Assert.Throws<InvalidOperationException>(() => RunVm(source, "var w = new W(0);"));
-        Assert.Contains("fault: division by zero", ex.Message);
+        Assert.Contains("fault: divide-by-zero: division by zero", ex.Message);
         Assert.Contains("stdout:\ninit", ex.Message.ReplaceLineEndings("\n"));
     }
 

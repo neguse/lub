@@ -58,12 +58,14 @@ static void tcs_gc_push(TcsGcHeader *hdr) {
   if (hdr->flags & (TCS_GC_MARK | TCS_GC_STATIC))
     return;
   hdr->flags |= TCS_GC_MARK;
+  if (hdr->kind == TCS_KIND_RAW) /* Holds no references: nothing to trace */
+    return;
   if (tcs_gc_mark_count == tcs_gc_mark_capacity) {
     size_t capacity =
         tcs_gc_mark_capacity == 0 ? 1024 : tcs_gc_mark_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_mark_stack, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_mark_stack = grown;
     tcs_gc_mark_capacity = capacity;
   }
@@ -85,7 +87,7 @@ static void tcs_wb(const void *owner) {
         tcs_gc_dirty_capacity == 0 ? 256 : tcs_gc_dirty_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_dirty, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_dirty = grown;
     tcs_gc_dirty_capacity = capacity;
   }
@@ -103,10 +105,32 @@ static void tcs_gc_mark_ptr(const void *pointer) {
    that traces the VM roots (statics and handles). The tcs2c --vm-host glue
    installs the VM functions (unused if missing) */
 typedef void (*TcsSlotFn)(void **slot);
-static void (*tcs_gc_foreign_refs)(void *payload, TcsSlotFn fn);
+/* fn has the shape the shared walker calls (runtime/model/tcs_walk), so that
+   the walk of a VM object reaches the GC without a function in between */
+static void (*tcs_gc_foreign_refs)(void *payload,
+                                   void (*fn)(void *ctx, void **slot),
+                                   void *ctx);
 static void (*tcs_gc_root_hook)(TcsSlotFn fn);
+/* Told about each tcs VM object (TCS_KIND_FOREIGN) of the old generation just
+ * before it is freed (the VM forgets what it keeps by the address) */
+static void (*tcs_gc_foreign_freed)(void *payload);
+
+/* GC.Collect() (il-spec §13): the locals of the function that calls it, as
+   roots for that one collection. value is the place of a local and layout
+   gives the references in it (a plain reference is tcs_layout_ptr). The
+   collection rewrites the ones it moves */
+typedef struct TcsGcLocal {
+  void *value;
+  const TcsLayout *layout;
+} TcsGcLocal;
+static const TcsGcLocal *tcs_gc_locals;
+static size_t tcs_gc_local_count;
 
 static void tcs_gc_mark_slot(void **slot) { tcs_gc_mark_ptr(*slot); }
+static void tcs_gc_mark_ref(void *ctx, void **slot) {
+  (void)ctx;
+  tcs_gc_mark_ptr(*slot);
+}
 
 static void tcs_gc_mark_value(const void *value, const TcsLayout *layout) {
   uint32_t i;
@@ -171,7 +195,7 @@ static void tcs_gc_trace(TcsGcHeader *hdr) {
   }
   case TCS_KIND_FOREIGN:
     if (tcs_gc_foreign_refs)
-      tcs_gc_foreign_refs(payload, tcs_gc_mark_slot);
+      tcs_gc_foreign_refs(payload, tcs_gc_mark_ref, NULL);
     break;
   default:
     break;
@@ -180,7 +204,7 @@ static void tcs_gc_trace(TcsGcHeader *hdr) {
 
 /* Old-generation mark-sweep. Roots are statics and host holds (at a boundary
    there are no young objects and no references on the C stack) */
-static void __attribute__((noinline)) tcs_gc_collect(void) {
+static TCS_NOINLINE void tcs_gc_collect(void) {
   TcsGcHeader *hdr;
   TcsGcHeader **link;
   size_t i;
@@ -195,6 +219,8 @@ static void __attribute__((noinline)) tcs_gc_collect(void) {
     tcs_gc_root_hook(tcs_gc_mark_slot);
   for (i = 0; i < tcs_gc_hold_count; i++)
     tcs_gc_mark_ptr(*tcs_gc_holds[i]);
+  for (i = 0; i < tcs_gc_local_count; i++)
+    tcs_gc_mark_value(tcs_gc_locals[i].value, tcs_gc_locals[i].layout);
   while (tcs_gc_mark_count > 0)
     tcs_gc_trace(tcs_gc_mark_stack[--tcs_gc_mark_count]);
 
@@ -208,6 +234,8 @@ static void __attribute__((noinline)) tcs_gc_collect(void) {
       link = &hdr->next;
     } else {
       *link = hdr->next;
+      if (hdr->kind == TCS_KIND_FOREIGN && tcs_gc_foreign_freed)
+        tcs_gc_foreign_freed(TCS_GC_PAYLOAD(hdr));
       free(hdr);
     }
   }
@@ -227,7 +255,7 @@ static TcsChunk *tcs_gc_chunk_new(size_t capacity) {
     capacity = TCS_GC_NURSERY_CHUNK;
   chunk = calloc(1, sizeof(*chunk) + capacity);
   if (chunk == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   chunk->capacity = capacity;
   tcs_gc_nursery_chunks++;
   return chunk;
@@ -237,7 +265,7 @@ static void *tcs_gc_alloc(uint32_t kind, const TcsLayout *layout, size_t size) {
   TcsGcHeader *hdr;
   size_t need;
   if (size > SIZE_MAX - sizeof(*hdr) - TCS_GC_ALIGN)
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   need = (sizeof(*hdr) + size + (TCS_GC_ALIGN - 1)) & ~(TCS_GC_ALIGN - 1);
   if (tcs_gc_nursery_cur == NULL) {
     tcs_gc_nursery = tcs_gc_nursery_cur = tcs_gc_chunk_new(need);
@@ -259,6 +287,30 @@ static void *tcs_gc_alloc(uint32_t kind, const TcsLayout *layout, size_t size) {
   hdr->kind = (uint16_t)kind;
   hdr->flags = 0;
   hdr->type_id = 0;
+  return TCS_GC_PAYLOAD(hdr);
+}
+
+/* An object that starts in the old generation: it never moves, and it is freed
+   by tcs_gc_collect. For a heap whose users hold objects by address (the tcs
+   VM on its own: its host functions keep pointers in C locals). Returns NULL
+   when there is no memory, so that such a user reports it in its own way */
+static void *tcs_gc_alloc_old(uint32_t kind, const TcsLayout *layout,
+                              size_t size) {
+  TcsGcHeader *hdr;
+  if (size > SIZE_MAX - sizeof(*hdr))
+    return NULL;
+  hdr = calloc(1, sizeof(*hdr) + size);
+  if (hdr == NULL)
+    return NULL;
+  hdr->layout = layout;
+  hdr->size = size;
+  hdr->kind = (uint16_t)kind;
+  hdr->flags = TCS_GC_OLD;
+  hdr->next = tcs_gc_objects;
+  tcs_gc_objects = hdr;
+  tcs_gc_object_count++;
+  tcs_gc_allocated_since += sizeof(*hdr) + size;
+  tcs_gc_old_bytes += sizeof(*hdr) + size;
   return TCS_GC_PAYLOAD(hdr);
 }
 
@@ -305,7 +357,7 @@ static void *tcs_gc_promote(void *pointer) {
     return TCS_GC_PAYLOAD(hdr->next);
   copy = malloc(sizeof(*copy) + hdr->size);
   if (copy == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   memcpy(copy, hdr, sizeof(*copy) + hdr->size);
   copy->flags = TCS_GC_OLD;
   copy->next = tcs_gc_objects;
@@ -322,7 +374,7 @@ static void *tcs_gc_promote(void *pointer) {
         tcs_gc_mark_capacity == 0 ? 1024 : tcs_gc_mark_capacity * 2;
     TcsGcHeader **grown = realloc(tcs_gc_mark_stack, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_mark_stack = grown;
     tcs_gc_mark_capacity = capacity;
   }
@@ -338,6 +390,10 @@ static void tcs_gc_forward_slot(void *slot) {
 }
 
 static void tcs_gc_forward_slot_p(void **slot) { tcs_gc_forward_slot(slot); }
+static void tcs_gc_forward_ref(void *ctx, void **slot) {
+  (void)ctx;
+  tcs_gc_forward_slot(slot);
+}
 
 static void tcs_gc_forward_value(void *value, const TcsLayout *layout) {
   uint32_t i;
@@ -400,7 +456,7 @@ static void tcs_gc_forward_object(TcsGcHeader *hdr) {
   }
   case TCS_KIND_FOREIGN:
     if (tcs_gc_foreign_refs)
-      tcs_gc_foreign_refs(payload, tcs_gc_forward_slot_p);
+      tcs_gc_foreign_refs(payload, tcs_gc_forward_ref, NULL);
     break;
   default:
     break;
@@ -408,7 +464,7 @@ static void tcs_gc_forward_object(TcsGcHeader *hdr) {
 }
 
 /* Frame boundary: the host calls this when the C# stack is empty */
-static void __attribute__((noinline)) tcs_gc_frame(void) {
+static TCS_NOINLINE void tcs_gc_frame(void) {
   size_t i;
   tcs_gc_mark_count = 0;
   tcs_gc_forward_statics();
@@ -416,6 +472,8 @@ static void __attribute__((noinline)) tcs_gc_frame(void) {
     tcs_gc_root_hook(tcs_gc_forward_slot_p);
   for (i = 0; i < tcs_gc_hold_count; i++)
     tcs_gc_forward_slot(tcs_gc_holds[i]);
+  for (i = 0; i < tcs_gc_local_count; i++)
+    tcs_gc_forward_value(tcs_gc_locals[i].value, tcs_gc_locals[i].layout);
   for (i = 0; i < tcs_gc_dirty_count; i++) {
     tcs_gc_dirty[i]->flags &= ~(uint32_t)TCS_GC_DIRTY;
     tcs_gc_forward_object(tcs_gc_dirty[i]);
@@ -433,6 +491,17 @@ static void __attribute__((noinline)) tcs_gc_frame(void) {
 #endif
 }
 
+/* GC.Collect(): a boundary in the middle of the entry function, with its
+   locals as roots, followed by a collection of the old generation */
+static void tcs_gc_collect_here(const TcsGcLocal *locals, size_t count) {
+  tcs_gc_locals = locals;
+  tcs_gc_local_count = count;
+  tcs_gc_frame();
+  tcs_gc_collect();
+  tcs_gc_locals = NULL;
+  tcs_gc_local_count = 0;
+}
+
 /* Pointer slots the host holds across frames (rewritten to the promotion target
  * at a boundary) */
 static void tcs_gc_hold(void **slot) {
@@ -440,7 +509,7 @@ static void tcs_gc_hold(void **slot) {
     size_t capacity = tcs_gc_hold_capacity == 0 ? 16 : tcs_gc_hold_capacity * 2;
     void ***grown = realloc(tcs_gc_holds, capacity * sizeof(*grown));
     if (grown == NULL)
-      tcs_fault("allocation");
+      tcs_fault(TCS_FAULT_ALLOCATION);
     tcs_gc_holds = grown;
     tcs_gc_hold_capacity = capacity;
   }

@@ -258,19 +258,26 @@ public sealed class CEmitter
         _emitClass = 0;
 
         _output.Add(RuntimePrelude());
+        // runtime/math and runtime/fmt return the kinds of fault, so fault goes first
+        _output.Add(RuntimeFault());
         _output.Add(RuntimeMath());
         // Number parsing in runtime/fmt uses the whitespace of runtime/utf8, so utf8 goes first
         _output.Add(RuntimeUtf8());
         _output.Add(RuntimeFmt());
+        _output.Add(RuntimeModel());
+        _output.Add(RuntimeRandom());
+        _output.Add(RuntimeSort());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
         _output.Add(RuntimeCollections());
+        _output.Add(RuntimeTypes());
         _output.Add(RuntimeStrings());
         _output.Add(RuntimeLib());
         if (VmHostSurface != null)
         {
             // Per-module mixing (--vm-host): the VM API and the VM (used by dispatchers and glue)
             Line("#include \"tcsvm.h\"");
+            _output.Add(RuntimeFile("core/tcs_vmheap.c"));
             Line("static TvmVm *tcs_vmh_vm;");
             // A VM string has the same byte layout as TcsString (shared heap, so it is not copied; docs/tcs/object-model.md §10.6)
             Line("static TcsString *");
@@ -328,7 +335,8 @@ public sealed class CEmitter
         if (CFail.Failed) return "";
         return string.Join("", _output)
             .Replace(ClosureDeclMarker, string.Join("\n", _closureDecls))
-            .Replace(LiteralsMarker, string.Join("\n", _literalDecls));
+            .Replace(LiteralsMarker, string.Join("\n", _literalDecls))
+            .Replace(TypeTableMarker, TypeTableBytes());
     }
 
     private void ValidateProgram()
@@ -660,7 +668,7 @@ public sealed class CEmitter
         foreach (var parameter in _currentMethodFact.OutParameters)
             DeclareLocal(parameter.Name, parameter.Type, ZeroInit(parameter.Type));
         // abstract / interface method: the dispatcher jumps to the implementation, so this body is never reached
-        if (method.Body == null) Line("tcs_fault(\"abstract-method\");");
+        if (method.Body == null) Line("tcs_fault(TCS_FAULT_ABSTRACT_METHOD);");
         else
         {
             EmitStats(method.Body.Stats);
@@ -853,7 +861,8 @@ public sealed class CEmitter
                     Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(index.Recv) + ";");
                     Line("int32_t " + idx + " = " + RenderExpr(index.Idx) + ";");
                     Line(sequenceType.ElementCName + " " + stored + " = " + value + ";");
-                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_at";
+                    // Storing to an index of a List counts as a change for a foreach over it
+                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at";
                     Line(sequenceType.ElementCName + " *" + place + " = (" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + idx + ");");
                     Line("*" + place + " = " + stored + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + sequence + ");");
@@ -945,6 +954,8 @@ public sealed class CEmitter
         Line("tcs_init_statics(void)");
         Line("{");
         _indent++;
+        // The type descriptors come first: a static initializer may already stringify an enum
+        Line("tcs_types_load(tcs_type_table, sizeof tcs_type_table);");
         Line("#ifdef TCS_VERIFY_TYPES");
         Line("tcs_verify_types();");
         Line("#endif");
@@ -1035,17 +1046,22 @@ public sealed class CEmitter
         return string.Join("", parts);
     }
 
-    private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c");
-    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c printf.c parse.c");
-    // Type descriptor parser and layout (docs/tcs/object-model.md). Used only by TCS_VERIFY_TYPES builds
-    private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_model.h tcs_model.c");
+    private string RuntimeMath() => EmbedRuntime("math", "TCS_MATH_STATIC", "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c");
+    private string RuntimeFault() => EmbedRuntime("fault", "TCS_FAULT_STATIC", "tcs_fault.h tcs_fault.c");
+    private string RuntimeFmt() => EmbedRuntime("fmt", "TCS_FMT_STATIC", "tcs_fmt.h f2s.c align.c parse.c value.c join.c");
+    // Type descriptor parser and layout, and the names Enum.ToString writes (docs/tcs/object-model.md §4)
+    private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
+    private string RuntimeSort() => EmbedRuntime("sort", "TCS_SORT_STATIC", "tcs_sort.h tcs_sort.c");
+    private string RuntimeRandom() => EmbedRuntime("random", "TCS_RANDOM_STATIC", "tcs_random.h tcs_random.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
     // Uses tcs_format_f32 from runtime/fmt, so it goes after the embedded runtime (Math, Utf8, Fmt)
     private string RuntimeCore() => RuntimeFile("core/tcs_core.c");
     private string RuntimeGc() => RuntimeFile("core/tcs_gc.c");
     private string RuntimeCollections() => RuntimeFile("core/tcs_collections.c");
+    // Reads the type descriptors with runtime/model and makes strings, so it goes after the embedded runtime and the core
+    private string RuntimeTypes() => RuntimeFile("core/tcs_types.c");
     private string RuntimeStrings() => RuntimeFile("core/tcs_strings.c");
     private string RuntimeLib() => RuntimeFile("core/tcs_lib.c");
 
@@ -1053,11 +1069,14 @@ public sealed class CEmitter
     public static List<string> RuntimeFileNames()
     {
         var list = new List<string>();
-        foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c".Split(' ')) list.Add("math/" + n);
-        foreach (var n in "tcs_fmt.h f2s.c printf.c parse.c".Split(' ')) list.Add("fmt/" + n);
-        foreach (var n in "tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
+        foreach (var n in "tcs_math.h tcs_math_internal.h atan2f.c exppowf.c log10f.c log2f.c logf.c sincosf.c tanf.c tcs_math.c".Split(' ')) list.Add("math/" + n);
+        foreach (var n in "tcs_fault.h tcs_fault.c".Split(' ')) list.Add("fault/" + n);
+        foreach (var n in "tcs_fmt.h f2s.c align.c parse.c value.c join.c".Split(' ')) list.Add("fmt/" + n);
+        foreach (var n in "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c".Split(' ')) list.Add("model/" + n);
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
-        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_strings.c tcs_lib.c".Split(' ')) list.Add("core/" + n);
+        foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
+        foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
+        foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c tcs_vmheap.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
 
@@ -1118,7 +1137,7 @@ public sealed class CEmitter
             // (int)x where x is T?: no value faults (same as .Value)
             var temp = Temp("opt");
             return "({ " + source.CName + " " + temp + " = " + RenderExpr(convert.Value) + "; "
-                + "if (!" + temp + ".has) tcs_fault(\"nullable-value\"); (" + target.CName + ")" + temp + ".v; })";
+                + "if (!" + temp + ".has) tcs_fault(TCS_FAULT_NULLABLE_VALUE); (" + target.CName + ")" + temp + ".v; })";
         }
         if (CType.Same(source, target)) return RenderExpr(convert.Value);
         if (CType.Same(target, CType.I32)) return "tcs_trunc_f32(" + RenderExpr(convert.Value) + ")";
@@ -2033,7 +2052,7 @@ public sealed class CEmitter
         }
         if (callee == "__tcs_cneg") return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
         if (callee == "__tcs_nonnull") return "((" + type.CName + ")tcs_nonnull(" + RenderExpr(call.Args[0]) + "))";
-        if (callee == "__tcs_nomatch") return "tcs_fault(\"switch-no-match\")";
+        if (callee == "__tcs_nomatch") return "tcs_fault(TCS_FAULT_SWITCH_NO_MATCH)";
         if (callee == "__tcs_writeline") return RenderPrint(call);
         if (callee == "__tcs_write")
         {
@@ -2569,30 +2588,63 @@ public sealed class CEmitter
         Line("}");
     }
 
+    // GC.Collect() (il-spec §13): passes the locals of this function that hold references to the collection, which rewrites the ones it moves.
+    // The binder allows it only in the body of the entry method, so no caller holds references below it.
+    // Besides the variables in scope, a foreach keeps what it walks in a C local of its own (_gcHidden)
+    private readonly List<string> _gcHidden = new List<string>();
+
+    private string RenderGcCollect()
+    {
+        var locals = new List<string>();
+        foreach (var scope in _scopes)
+        {
+            foreach (var v in scope.Values)
+            {
+                // A captured local is a pointer to its cell, and the KeyValuePair of a foreach is a pointer to the node
+                var layout = v.Boxed || v.Snapshot || v.Type.Kind == CTypeKind.Kvp ? "&tcs_layout_ptr" : LayoutRef(v.Type);
+                if (CFail.Failed) return "";
+                if (layout != "NULL") locals.Add($"{{ &{v.CName}, {layout} }}");
+            }
+        }
+        foreach (var h in _gcHidden) locals.Add($"{{ &{h}, &tcs_layout_ptr }}");
+        if (locals.Count == 0) return "tcs_gc_collect_here(NULL, 0)";
+        var temp = Temp("gc_locals");
+        return $"({{ const TcsGcLocal {temp}[] = {{ {string.Join(", ", locals)} }}; tcs_gc_collect_here({temp}, {locals.Count}); }})";
+    }
+
     private void EmitForeachList(IlForeachList loop)
     {
         var sequenceType = TypeOf(loop.Coll);
-        if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List
+        if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List && sequenceType.Kind != CTypeKind.Queue
             || sequenceType.Element == null)
         {
-            CFail.Report("IlForeachList requires a typed array/List, got " +
+            CFail.Report("IlForeachList requires a typed array/List/Queue, got " +
                 sequenceType.Display());
             return;
         }
         var sequence = Temp("foreach_sequence");
         var length = Temp("foreach_length");
         var index = Temp("foreach_index");
-        var lengthFunction = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_length" : "tcs_list_length";
-        var atFunction = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_at" : "tcs_list_at";
+        var lengthFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_length"
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count" : "tcs_list_length";
+        var atFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at"
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at" : "tcs_list_at";
+        // A List and a Queue count their changes. The loop reads the count and the length at the start and checks them before each step,
+        // also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET)
+        var changes = sequenceType.Kind == CTypeKind.List ? sequence
+            : sequenceType.Kind == CTypeKind.Queue ? sequence + "->items" : null;
+        var version = Temp("foreach_version");
 
         Line("{");
         _indent++;
         Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(loop.Coll) + ";");
+        _gcHidden.Add(sequence);
         Line("int32_t " + length + " = " + lengthFunction + "(" + sequence + ");");
-        Line("for (int32_t " + index + " = 0; " + index + " < " + length + "; " + index + "++) {");
+        if (changes != null) Line("uint32_t " + version + " = " + changes + "->version;");
+        Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
         _indent++;
+        if (changes != null) Line("tcs_list_check_version(" + changes + ", " + version + ", " + length + ", " + lengthFunction + "(" + sequence + "));");
+        Line("if (" + index + " >= " + length + ") break;");
         PushScope();
         _continueTargets.Add(null);
         _breakTargets.Add(null);
@@ -2604,6 +2656,7 @@ public sealed class CEmitter
         PopScope();
         _indent--;
         Line("}");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         _indent--;
         Line("}");
     }
@@ -2617,6 +2670,7 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         Line("TcsString *" + text + " = (TcsString *)tcs_nonnull(" + RenderExpr(loop.Str) + ");");
+        _gcHidden.Add(text);
         Line("size_t " + position + " = 0;");
         Line("while (" + position + " < " + text + "->length) {");
         _indent++;
@@ -2630,6 +2684,7 @@ public sealed class CEmitter
         PopScope();
         _indent--;
         Line("}");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         _indent--;
         Line("}");
     }
@@ -2735,13 +2790,14 @@ public sealed class CEmitter
         PushScope();
         Line("TcsDict *" + dictTemp + " = ({ TcsDict *d = " +
             RenderExpr(loop.Coll) + "; (TcsDict *)tcs_nonnull(d); });");
+        _gcHidden.Add(dictTemp);
         // Insertion order (support-matrix §18): walk order from the front. Holes from removed nodes are skipped, and adding a key midway faults
         var versionTemp = Temp("version");
         Line("uint32_t " + versionTemp + " = " + dictTemp + "->version;");
         Line("for (size_t " + bucketTemp + " = 0; " + bucketTemp + " < " + dictTemp + "->order_len; " + bucketTemp + "++)");
         Line("{");
         _indent++;
-        Line("if (" + dictTemp + "->version != " + versionTemp + ") tcs_fault(\"collection-modified\");");
+        Line("if (" + dictTemp + "->version != " + versionTemp + ") tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);");
         Line("TcsDictNode *" + nodeTemp + " = " + dictTemp + "->order[" + bucketTemp + "];");
         Line("if (" + nodeTemp + " == NULL) continue;");
         PushScope();
@@ -2767,6 +2823,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         if (_usedBreakLabels.Contains(breakLabel)) Line(breakLabel + ": ;");
+        _gcHidden.RemoveAt(_gcHidden.Count - 1);
         PopScope();
         _indent--;
         Line("}");
@@ -3573,7 +3630,8 @@ public sealed class CEmitter
             var valueTemp = Temp("dict_value");
             sb.Add($"{type.Element!.CName} {valueTemp} = " +
                 $"{RenderCoerced(entry.Value, type.Element!)}; ");
-            sb.Add($"*({type.Element!.CName} *)tcs_dict_put({dictTemp}, " +
+            // An entry of an initializer is an Add: the same key twice faults
+            sb.Add($"*({type.Element!.CName} *)tcs_dict_add({dictTemp}, " +
                 $"{DictKeyArgs(type.KeyType!, keyTemp)}) = {valueTemp}; ");
         }
         return $"({{ {JoinParts(sb)}{dictTemp}; }})";
@@ -3839,7 +3897,7 @@ public sealed class CEmitter
         if (_intrinsicNames == null)
         {
             var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower __tcs_format List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values".Split(' ')) set.Add(w);
+            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values Dict.Add __tcs_gc_collect".Split(' ')) set.Add(w);
             _intrinsicNames = set;
         }
         return _intrinsicNames;
@@ -3918,6 +3976,9 @@ public sealed class CEmitter
                 if (CFail.Failed) return CType.Void;
                 NumericJoin(TypeOf(args[0]), TypeOf(args[1]), "fmod");
                 return CType.F32;
+            case "__tcs_gc_collect":
+                RequireArity(call.Callee, args.Count, 0);
+                return CType.Void;
             case "__tcs_getenv":
                 RequireArity(call.Callee, args.Count, 1);
                 if (CFail.Failed) return CType.Void;
@@ -3933,15 +3994,6 @@ public sealed class CEmitter
                 RequireArity(call.Callee, args.Count, 1);
                 if (CFail.Failed) return CType.Void;
                 RequireType(CType.String, TypeOf(args[0]), call.Callee);
-                return CType.String;
-            case "__tcs_format":
-                if (args.Count == 0)
-                {
-                    CFail.Report("__tcs_format: missing format");
-                    return CType.Void;
-                }
-                RequireType(CType.String, TypeOf(args[0]), "__tcs_format");
-                for (var i = 1; i < args.Count; i++) FormatArgKind(TypeOf(args[i]));
                 return CType.String;
             case "List.RemoveAt":
                 RequireArity(call.Callee, args.Count, 2);
@@ -3959,6 +4011,13 @@ public sealed class CEmitter
                 RequireArity(call.Callee, args.Count, 1);
                 if (CFail.Failed) return CType.Void;
                 return CType.List(RequireDict(args[0], out var valueDict));
+            case "Dict.Add":
+                {
+                    RequireArity(call.Callee, args.Count, 3);
+                    if (CFail.Failed) return CType.Void;
+                    CheckAssignable(RequireDict(args[0], out _), args[2], "Dict.Add");
+                    return CType.Void;
+                }
         }
         if (call.Callee.StartsWith("String."))
             return TypeOfStringOp(call);
@@ -4023,6 +4082,8 @@ public sealed class CEmitter
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[1])));
                     return RenderOrderedCall("fmodf", type, values);
                 }
+            case "__tcs_gc_collect":
+                return RenderGcCollect();
             case "__tcs_getenv":
                 return $"tcs_getenv({RenderExpr(args[0])})";
             case "__tcs_cstr":
@@ -4031,8 +4092,6 @@ public sealed class CEmitter
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 1)";
             case "__tcs_lower":
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 0)";
-            case "__tcs_format":
-                return RenderFormat(call);
             case "List.RemoveAt":
                 {
                     var list = Temp("list");
@@ -4048,6 +4107,17 @@ public sealed class CEmitter
                 return $"tcs_dict_keys({RenderExpr(args[0])})";
             case "Dict.Values":
                 return $"tcs_dict_values({RenderExpr(args[0])})";
+            case "Dict.Add":
+                {
+                    // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add checks for a null receiver
+                    var slotType = RequireDict(args[0], out CType addDict);
+                    var addTemp = Temp("dict");
+                    var addKey = Temp("key");
+                    var addValue = Temp("stored");
+                    return $"({{ TcsDict *{addTemp} = {RenderExpr(args[0])}; {addDict.KeyType!.CName} {addKey} = {RenderExpr(args[1])}; " +
+                        $"{slotType.CName} {addValue} = {RenderCoerced(args[2], slotType)}; " +
+                        $"*({slotType.CName} *)tcs_dict_add({addTemp}, {DictKeyArgs(addDict.KeyType!, addKey)}) = {addValue}; }})";
+                }
         }
         if (call.Callee.StartsWith("String."))
             return RenderStringOp(call, type);
@@ -4066,45 +4136,6 @@ public sealed class CEmitter
             return CType.List(CType.Void);
         }
         return type;
-    }
-
-    // ---- __tcs_format (printf format) ----
-    private static string FormatArgKind(CType type)
-    {
-        switch (type.Kind)
-        {
-            case CTypeKind.I32: return "TCS_FMT_I32";
-            case CTypeKind.F32: return "TCS_FMT_F32";
-            case CTypeKind.Bool: return "TCS_FMT_BOOL";
-            case CTypeKind.String: return "TCS_FMT_STR";
-        }
-        CFail.Report($"__tcs_format does not support {type.Display()}");
-        return "";
-    }
-
-    private string RenderFormat(IlCall call)
-    {
-        var format = Temp("format");
-        var sb = new List<string>();
-        sb.Add($"TcsString *{format} = {RenderExpr(call.Args[0])}; ");
-        var entries = new List<string>();
-        for (var i = 1; i < call.Args.Count; i++)
-        {
-            var argType = TypeOf(call.Args[i]);
-            var temp = Temp("fmt_arg");
-            sb.Add($"{argType.CName} {temp} = {RenderExpr(call.Args[i])}; ");
-            var member = "";
-            if (argType.Kind == CTypeKind.I32) member = "i";
-            else if (argType.Kind == CTypeKind.F32) member = "f";
-            else if (argType.Kind == CTypeKind.Bool) member = "b";
-            else member = "s";
-            entries.Add($"{{ {FormatArgKind(argType)}, .{member} = {temp} }}");
-        }
-        if (entries.Count == 0)
-            return $"({{ {string.Join("", sb)}tcs_string_format({format}, 0, NULL); }})";
-        var array = Temp("fmt_args");
-        sb.Add($"TcsFormatArg {array}[] = {{ {string.Join(", ", entries)} }}; ");
-        return $"({{ {string.Join("", sb)}tcs_string_format({format}, {entries.Count}, {array}); }})";
     }
 
     // Turn a String.FormatFloat / String.FormatInt spec ("G", "E2", etc., il-spec §13) into a format character and precision (-1 if none)
@@ -4236,42 +4267,50 @@ public sealed class CEmitter
                 RequireType(CType.String, TypeOf(args[0]), name);
                 if (args.Count == 2) RequireType(CType.String, TypeOf(args[1]), "Split separator");
                 return CType.Array(CType.String);
+            case "Align":
+                RequireArity(name, args.Count, 2);
+                if (CFail.Failed) return CType.Void;
+                RequireType(CType.String, TypeOf(args[0]), name);
+                if (!(args[1] is IlLit))
+                {
+                    CFail.Report("String.Align: width is not a literal");
+                    return CType.Void;
+                }
+                return CType.String;
+            case "JoinString":
+            case "JoinInt":
+            case "JoinFloat":
+            case "JoinBool":
+            case "JoinChar":
             case "JoinEnum":
                 {
-                    RequireArity(name, args.Count, 3);
+                    RequireArity(name, args.Count, name == "JoinEnum" ? 3 : 2);
                     if (CFail.Failed) return CType.Void;
-                    RequireType(CType.String, TypeOf(args[0]), name);
-                    var enumValues = TypeOf(args[1]);
-                    if ((enumValues.Kind != CTypeKind.List && enumValues.Kind != CTypeKind.Array)
-                        || !CType.Same(enumValues.Element, CType.I32) || !(args[2] is IlLit))
+                    // A null separator is an empty string
+                    if (TypeOf(args[0]).Kind != CTypeKind.Null) RequireType(CType.String, TypeOf(args[0]), name);
+                    var values = TypeOf(args[1]);
+                    var element = JoinElementType(name);
+                    if ((values.Kind != CTypeKind.List && values.Kind != CTypeKind.Array) || !CType.Same(values.Element, element)
+                        || (name == "JoinEnum" && !(args[2] is IlLit)))
                     {
-                        CFail.Report($"String.JoinEnum: values must be enum values ({enumValues.Display()})");
+                        CFail.Report($"String.{name}: values must be a List or an array of {element.Display()} ({values.Display()})");
                         return CType.Void;
                     }
                     return CType.String;
                 }
-            case "Join":
+            case "JoinArgs":
                 {
                     if (args.Count < 2)
                     {
-                        CFail.Report("String.Join: expected 2+ arguments");
+                        CFail.Report("String.JoinArgs: expected 2+ arguments");
                         return CType.Void;
                     }
-                    RequireType(CType.String, TypeOf(args[0]), name);
-                    var values = TypeOf(args[1]);
-                    if (args.Count == 2 && (values.Kind == CTypeKind.List || values.Kind == CTypeKind.Array))
-                    {
-                        if (!CType.Same(values.Element, CType.String) && JoinValueKind(values.Element!) == null)
-                        {
-                            CFail.Report(
-                                $"String.Join: values must be string, i32, f32 or bool ({values.Element!.Display()})");
-                            return CType.Void;
-                        }
-                        return CType.String;
-                    }
-                    for (var i = 1; i < args.Count; i++) RequireType(CType.String, TypeOf(args[i]), "Join value");
+                    for (var i = 0; i < args.Count; i++) RequireType(CType.String, TypeOf(args[i]), i == 0 ? name : "Join value");
                     return CType.String;
                 }
+            case "JoinOther":
+                CFail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
+                return CType.Void;
             default:
                 CFail.Report($"unsupported String member: {name}");
                 return CType.Void;
@@ -4293,18 +4332,29 @@ public sealed class CEmitter
         switch (name)
         {
             case "FormatEnum": return RenderFormatEnum(call);
+            case "Align": return $"tcs_string_align({RenderExpr(args[0])}, {RenderExpr(args[1])})";
+            case "JoinString":
+            case "JoinInt":
+            case "JoinFloat":
+            case "JoinBool":
+            case "JoinChar":
             case "JoinEnum":
                 {
-                    var table = EnumTable(((IlLit)args[2]).S);
                     var sequence = TypeOf(args[1]);
                     var sep = Temp("sep");
-                    var seq = Temp("enum_values");
+                    var seq = Temp("join_values");
                     var sepValue = RenderExpr(args[0]);
                     var seqValue = RenderExpr(args[1]);
+                    string joined;
+                    if (name == "JoinString") joined = $"tcs_string_join_strings({sep}, (TcsString **){seq}->data, {seq}->length)";
+                    else if (name == "JoinEnum")
+                    {
+                        var table = EnumTable(((IlLit)args[2]).S);
+                        joined = $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, {table.Descriptor}, {table.Names})";
+                    }
+                    else joined = $"tcs_string_join_values({sep}, {seq}->data, {seq}->length, TCS_VALUE_{(name == "JoinInt" ? "I32" : name == "JoinFloat" ? "F32" : name == "JoinBool" ? "BOOL" : "CHAR")})";
                     return $"({{ TcsString *{sep} = {sepValue}; " +
-                        $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); " +
-                        $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, " +
-                        $"{EnumTableArgs(table)}); }})";
+                        $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); {joined}; }})";
                 }
             case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
@@ -4326,24 +4376,8 @@ public sealed class CEmitter
                     }
                     return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
                 }
-            case "Join":
+            case "JoinArgs":
                 {
-                    var values = TypeOf(args[1]);
-                    if (args.Count == 2 && (values.Kind == CTypeKind.List || values.Kind == CTypeKind.Array))
-                    {
-                        var join = values.Kind == CTypeKind.List ? "tcs_string_join_list" : "tcs_string_join_array";
-                        var kind = JoinValueKind(values.Element!);
-                        if (kind != null)
-                        {
-                            var withKind = StringArgs(args, 1);
-                            withKind.Add(new TypedValue(values, RenderExpr(args[1])));
-                            withKind.Add(new TypedValue(CType.I32, kind));
-                            return RenderOrderedCall($"{join}_values", type, withKind);
-                        }
-                        var plain = StringArgs(args, 1);
-                        plain.Add(new TypedValue(values, RenderExpr(args[1])));
-                        return RenderOrderedCall(join, type, plain);
-                    }
                     var sep = Temp("sep");
                     var items = Temp("join_items");
                     var sb = new List<string>();
@@ -4356,7 +4390,7 @@ public sealed class CEmitter
                         names.Add(temp);
                     }
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
-                    return $"({{ {string.Join("", sb)}tcs_string_join_items({sep}, {items}, {names.Count}); }})";
+                    return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
             default:
                 CFail.Report($"unsupported String member: {name}");
@@ -4364,16 +4398,13 @@ public sealed class CEmitter
         }
     }
 
-    // string.Join over value-type elements stringifies the elements the same way as concatenation (runtime TCS_JOIN_*)
-    private static string? JoinValueKind(CType element)
+    // The element type each String.Join* callee takes (il-spec §13). A char and an enum value are held as i32
+    private static CType JoinElementType(string name)
     {
-        switch (element.Kind)
-        {
-            case CTypeKind.I32: return "TCS_JOIN_I32";
-            case CTypeKind.F32: return "TCS_JOIN_F32";
-            case CTypeKind.Bool: return "TCS_JOIN_BOOL";
-        }
-        return null;
+        if (name == "JoinString") return CType.String;
+        if (name == "JoinFloat") return CType.F32;
+        if (name == "JoinBool") return CType.Bool;
+        return CType.I32;
     }
 
     // ---- TinySystem.Text (calls to TinySystem.Utf8.X; calls the runtime tcs_utf8_*) ----
@@ -4483,7 +4514,7 @@ public sealed class CEmitter
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
         if (name != "Seed")
             return RenderRandomMethod("tcs_random_shared()", false, name, call.Args);
-        return $"tcs_rand_seed(tcs_random_shared(), (uint32_t)({RenderExpr(call.Args[0])}), 0)";
+        return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
     }
 
     private CType TypeOfRandomNew(IlNewObj creation)
@@ -4511,22 +4542,14 @@ public sealed class CEmitter
         switch (name)
         {
             case "NextFloat":
-            case "NextSingle":
                 RequireArity($"Random.{name}", args.Count, 0);
                 return CType.F32;
             case "Next":
-                if (args.Count > 2)
-                {
-                    CFail.Report("Random.Next: expected 0-2 arguments");
-                    return CType.Void;
-                }
-                foreach (var a in args) RequireType(CType.I32, TypeOf(a), "Random.Next");
-                return CType.I32;
             case "Range":
-                RequireArity("Random.Range", args.Count, 2);
+                RequireArity($"Random.{name}", args.Count, 2);
                 if (CFail.Failed) return CType.Void;
-                RequireType(CType.I32, TypeOf(args[0]), "Random.Range");
-                RequireType(CType.I32, TypeOf(args[1]), "Random.Range");
+                RequireType(CType.I32, TypeOf(args[0]), $"Random.{name}");
+                RequireType(CType.I32, TypeOf(args[1]), $"Random.{name}");
                 return CType.I32;
             default:
                 CFail.Report($"unsupported Random member: {name}");
@@ -4547,35 +4570,15 @@ public sealed class CEmitter
         switch (name)
         {
             case "NextFloat":
-            case "NextSingle":
                 return $"({{ {head}tcs_rand_float({checkedR}); }})";
             case "Next":
-                {
-                    // Next() = tcs_rand_range(0, 2147483646), Next(max) =
-                    // Next(0, max), Next(min, max) = tcs_rand_below (the upper bound is exclusive; min for an empty range, a fault for max < min)
-                    if (args.Count == 0)
-                        return $"({{ {head}tcs_rand_range({checkedR}, 0, INT32_C(2147483646)); }})";
-                    if (args.Count == 1)
-                    {
-                        var one = new List<TypedValue>();
-                        one.Add(new TypedValue(CType.Random, r));
-                        one.Add(new TypedValue(CType.I32, "0"));
-                        one.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
-                        return $"({{ {head}" + RenderOrderedCall("tcs_rand_below", type, one, null, nullable) + "; })";
-                    }
-                    var two = new List<TypedValue>();
-                    two.Add(new TypedValue(CType.Random, r));
-                    two.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
-                    two.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall("tcs_rand_below", type, two, null, nullable) + "; })";
-                }
             case "Range":
                 {
                     var values = new List<TypedValue>();
                     values.Add(new TypedValue(CType.Random, r));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall("tcs_rand_range", type, values, null, nullable) + "; })";
+                    return $"({{ {head}" + RenderOrderedCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", type, values, null, nullable) + "; })";
                 }
             default:
                 CFail.Report($"unsupported Random member: {name}");
@@ -4679,38 +4682,23 @@ public sealed class CEmitter
         switch (name)
         {
             case "Min":
-                {
-                    if (type.Kind == CTypeKind.F32)
-                        return RenderOrderedCall("tcs_math_min", type, MathF32Args(args, 2));
-                    var a = Temp("min_a"); var b = Temp("min_b");
-                    return $"({{ {type.CName} {a} = {RenderExpr(args[0])}; {type.CName} {b} = " +
-                        $"{RenderExpr(args[1])}; {b} < {a} ? {b} : {a}; }})";
-                }
             case "Max":
                 {
-                    if (type.Kind == CTypeKind.F32)
-                        return RenderOrderedCall("tcs_math_max", type, MathF32Args(args, 2));
-                    var a = Temp("max_a"); var b = Temp("max_b");
-                    return $"({{ {type.CName} {a} = {RenderExpr(args[0])}; {type.CName} {b} = " +
-                        $"{RenderExpr(args[1])}; {b} > {a} ? {b} : {a}; }})";
+                    var values = new List<TypedValue>();
+                    for (var i = 0; i < 2; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
+                    return RenderOrderedCall((name == "Min" ? "tcs_math_min" : "tcs_math_max") + (type.Kind == CTypeKind.F32 ? "_f32" : "_i32"), type, values);
                 }
             case "Clamp":
                 {
                     var values = new List<TypedValue>();
                     for (var i = 0; i < 3; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderOrderedCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32" : "tcs_math_clamp_i32", type, values);
+                    return RenderOrderedCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32_or_fault" : "tcs_math_clamp_i32_or_fault", type, values);
                 }
             case "Abs":
-                if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32({RenderExpr(args[0])})";
+                if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32_or_fault({RenderExpr(args[0])})";
                 return $"fabsf({RenderExpr(args[0])})";
             case "Sign":
-                {
-                    var vt = TypeOf(args[0]);
-                    if (vt.Kind == CTypeKind.F32) return $"tcs_math_sign_f32({RenderExpr(args[0])})";
-                    var v = Temp("sign");
-                    return $"({{ {vt.CName} {v} = {RenderExpr(args[0])}; " +
-                        $"{v} > 0 ? INT32_C(1) : {v} < 0 ? -INT32_C(1) : INT32_C(0); }})";
-                }
+                return (TypeOf(args[0]).Kind == CTypeKind.F32 ? "tcs_math_sign_f32_or_fault" : "tcs_math_sign_i32") + $"({RenderExpr(args[0])})";
             case "CompareTo":
                 {
                     // -1 / 0 / 1. A float NaN is smaller than any other value, and two NaNs give 0
@@ -4735,13 +4723,8 @@ public sealed class CEmitter
             case "Pow": return RenderOrderedCall("tcs_math_pow", type, MathF32Args(args, 2));
             case "Log":
                 {
-                    if (args.Count == 2)
-                    {
-                        var values = MathF32Args(args, 2);
-                        values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderOrderedCall("tcs_math_log", type, values);
-                    }
-                    return $"tcs_math_log({RenderExpr(args[0])}, 0.0f, 0)";
+                    if (args.Count == 2) return RenderOrderedCall("tcs_math_log", type, MathF32Args(args, 2));
+                    return $"tcs_logf({RenderExpr(args[0])})";
                 }
             case "Round":
                 {
@@ -4749,10 +4732,9 @@ public sealed class CEmitter
                     {
                         var values = MathF32Args(args, 1);
                         values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                        values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderOrderedCall("tcs_math_round", type, values);
+                        return RenderOrderedCall("tcs_math_round_digits_or_fault", type, values);
                     }
-                    return $"tcs_math_round({RenderExpr(args[0])}, 0, 0)";
+                    return $"tcs_math_round({RenderExpr(args[0])})";
                 }
             default:
                 CFail.Report($"unsupported Math member: {name}");
@@ -4761,15 +4743,11 @@ public sealed class CEmitter
     }
 
     // ==== CEmitter.EnumNames ====
-    // Enum stringification `String.FormatEnum(v, spec)` (il-spec §13). For each spec, build only one pair of file-scope tables of names
-    // (string literals) and values, and the runtime
-    // tcs_enum_format looks them up by the String.FormatEnum rules (il-spec §13)
-
-    private readonly Dictionary<string, EnumTableInfo> _enumTables = new Dictionary<string, EnumTableInfo>();
+    // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the entry of the type in the type descriptors
 
     private CType TypeOfFormatEnum(IlCall call)
     {
-        RequireArity(call.Callee, call.Args.Count, 2);
+        RequireArity(call.Callee, call.Args.Count, 3);
         if (CFail.Failed) return CType.Void;
         var value = TypeOf(call.Args[0]);
         if (!CType.Same(value, CType.I32) && !CType.Same(value, CType.Nullable(CType.I32)))
@@ -4777,130 +4755,54 @@ public sealed class CEmitter
             CFail.Report($"String.FormatEnum: value is not an enum ({value.Display()})");
             return CType.Void;
         }
-        if (!(call.Args[1] is IlLit))
+        if (!(call.Args[1] is IlLit) || !(call.Args[2] is IlLit))
         {
-            CFail.Report("String.FormatEnum: spec is not a literal");
+            CFail.Report("String.FormatEnum: type and format are not literals");
             return CType.Void;
         }
         return CType.String;
     }
 
-    // Local function Format in the C# version
-    private static string EnumFormatText(string v, EnumTableInfo table)
-    {
-        return $"tcs_enum_format({v}, {EnumTableArgs(table)})";
-    }
-
-    // The table arguments of tcs_enum_format (names, values, count, Flags, unsigned)
-    private static string EnumTableArgs(EnumTableInfo table)
-    {
-        var flags = table.Flags ? "true" : "false";
-        var isUnsigned = table.Unsigned ? "true" : "false";
-        return $"{table.Names}, {table.Values}, {table.Count}, {flags}, {isUnsigned}";
-    }
-
     private string RenderFormatEnum(IlCall call)
     {
         var table = EnumTable(((IlLit)call.Args[1]).S);
+        var format = ((IlLit)call.Args[2]).S;
         var type = TypeOf(call.Args[0]);
-        if (type.Kind != CTypeKind.Nullable) return EnumFormatText(RenderExpr(call.Args[0]), table);
+        if (type.Kind != CTypeKind.Nullable) return EnumFormatText(RenderExpr(call.Args[0]), table, format);
         var temp = Temp("opt");
         var value = RenderExpr(call.Args[0]);
-        var formatted = EnumFormatText($"{temp}.v", table);
+        var formatted = EnumFormatText($"{temp}.v", table, format);
         var empty = InternStringLiteral(new List<int>());
         return $"({{ {type.CName} {temp} = {value}; " +
             $"{temp}.has ? {formatted} : {empty}; }})";
     }
 
-    private EnumTableInfo EnumTable(string specText)
+    // G writes the names of the enum, F a combination of names even when the enum is not [Flags], D the number
+    private static string EnumFormatText(string v, EnumTableInfo table, string format)
     {
-        EnumTableInfo? existing;
-        if (_enumTables.TryGetValue(specText, out existing)) return existing;
-        // Read spec as a UTF-8 byte sequence (',' and ':' never appear inside multi-byte characters, so this matches the character split in the C# version)
-        var spec = Utf8List(specText);
-        // Leading marks: `*` is Flags, and a following `+` is unsigned (a uint enum)
-        var flags = spec.Count > 0 && spec[0] == '*';
-        var segmentStart = flags ? 1 : 0;
-        var isUnsigned = segmentStart < spec.Count && spec[segmentStart] == '+';
-        if (isUnsigned) segmentStart++;
-        var entryNames = new List<List<int>>();
-        var entryValues = new List<int>();
-        for (var i = segmentStart; i <= spec.Count; i++)
-        {
-            if (i < spec.Count && spec[i] != ',') continue;
-            // Skip empty entries (StringSplitOptions.RemoveEmptyEntries)
-            if (i > segmentStart)
-            {
-                var colon = -1;
-                for (var j = segmentStart; j < i; j++)
-                {
-                    if (spec[j] == ':') colon = j;
-                }
-                if (colon < 0)
-                {
-                    CFail.Report($"invalid enum format spec: {specText}");
-                }
-                else
-                {
-                    var name = new List<int>();
-                    for (var j = segmentStart; j < colon; j++) name.Add(spec[j]);
-                    entryNames.Add(name);
-                    entryValues.Add(EnumSpecValue(spec, colon + 1, i, specText));
-                }
-            }
-            segmentStart = i + 1;
-        }
-        var id = _enumTables.Count;
-        var names = $"tcs_enum_names_{id}";
-        var values = $"tcs_enum_values_{id}";
-        var literals = new List<string>();
-        foreach (var n in entryNames) literals.Add(InternStringLiteral(n));
-        var valueTexts = new List<string>();
-        foreach (var v in entryValues) valueTexts.Add(I32Literal(v));
-        // C cannot express a zero-length array, so an enum with no members also gets one element
-        var nameList = literals.Count == 0 ? "NULL" : string.Join(", ", literals);
-        _literalDecls.Add($"static TcsString *const {names}[] = {{ " +
-            $"{nameList} }};");
-        var valueList = entryValues.Count == 0 ? "0" : string.Join(", ", valueTexts);
-        _literalDecls.Add($"static const int32_t {values}[] = {{ " +
-            $"{valueList} }};");
-        var table = new EnumTableInfo(names, values, entryValues.Count, flags, isUnsigned);
-        _enumTables[specText] = table;
-        return table;
+        if (format == "D") return $"tcs_enum_number({v}, {(table.Unsigned ? "true" : "false")})";
+        return $"tcs_enum_format({v}, {table.Descriptor}, {table.Names}, {(format == "F" ? "true" : "false")})";
     }
 
-    // Decimal integer in bytes [start, end) of spec (a leading sign is allowed; int.Parse(NumberStyles.AllowLeadingSign) in the C# version).
-    // Accumulates on the negative side, so even int.MinValue does not overflow
-    private static int EnumSpecValue(List<int> spec, int start, int end, string specText)
+    // The entry of an enum type in the type descriptors (added on first use) and the C expressions that reach its members and names at run time
+    private EnumTableInfo EnumTable(string typeName)
     {
-        var negative = false;
-        var i = start;
-        if (i < end && (spec[i] == '-' || spec[i] == '+'))
+        var info = _facts.EnumInfo(typeName);
+        if (info == null)
         {
-            negative = spec[i] == '-';
-            i++;
+            CFail.Report($"String.FormatEnum: no enum {typeName}");
+            return new EnumTableInfo("", "", false);
         }
-        if (i >= end)
+        var key = "enum:" + typeName;
+        int index;
+        if (!_typeTable.Index.TryGetValue(key, out index))
         {
-            CFail.Report($"invalid enum format spec: {specText}");
-            return 0;
+            index = _typeTable.Entries.Count;
+            _typeTable.Entries.Add(TypeTable.EnumEntry(info));
+            _typeTable.Index[key] = index;
         }
-        var value = 0;
-        for (; i < end; i++)
-        {
-            var c = spec[i];
-            if (c < '0' || c > '9')
-            {
-                CFail.Report($"invalid enum format spec: {specText}");
-                return 0;
-            }
-            value = value * 10 - (c - '0');
-        }
-        return negative ? value : -value;
+        return new EnumTableInfo($"&tcs_types[{index}].members", $"tcs_enum_strings[{index}]", info.IsUnsigned);
     }
-
-    private static string I32Literal(int value) =>
-        value == int.MinValue ? "INT32_MIN" : $"INT32_C({value})";
 
     // ---- Closures ----
 
@@ -5398,7 +5300,7 @@ public sealed class CEmitter
         var type = RequireNullable(val.E, "Value");
         var temp = Temp("opt");
         return $"({{ {type.CName} {temp} = {RenderExpr(val.E)}; " +
-            $"if (!{temp}.has) tcs_fault(\"nullable-value\"); {temp}.v; }})";
+            $"if (!{temp}.has) tcs_fault(TCS_FAULT_NULLABLE_VALUE); {temp}.v; }})";
     }
 
     private CType TypeOfNullableGetOrDefault(IlNullableGetOrDefault gd)
@@ -6887,9 +6789,9 @@ public sealed class CEmitter
                 string? vm = null;
                 if (_classes[cls.Name].IsInterface) vm = VmhDispatchBranch(fact, method.Name);
                 if (vm != null)
-                    Line("default: " + vm + " tcs_fault(\"dispatch\");");
+                    Line("default: " + vm + " tcs_fault(TCS_FAULT_DISPATCH);");
                 else
-                    Line("default: tcs_fault(\"dispatch\");");
+                    Line("default: tcs_fault(TCS_FAULT_DISPATCH);");
                 Line("}");
                 _indent--;
                 Line("}");
@@ -7887,9 +7789,7 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         Line("int n = 0;");
-        Line("tcs_gc_foreign_refs = tvm_heap_refs;");
-        Line("tcs_gc_root_hook = tvm_heap_roots;");
-        Line("tvm_use_heap(vm, &tcs_vmh_heap);");
+        Line("tcs_vmh_use(vm);");
         Line("tcs_vmh_vm = vm;");
         // Match type numbers (object-model §10.6): objects of this module's classes have the same type_id even when created in the VM,
         // and VM type tests check implementations of this module's interfaces with tcs_is_*
@@ -7909,67 +7809,15 @@ public sealed class CEmitter
         Line();
     }
 
-    // shared heap: function table that delegates VM allocation and collection to this module's runtime (nursery and old generation, write barrier)
+    // shared heap: the function table that gives this module's runtime to the VM as its heap is runtime/core/tcs_vmheap.c.
+    // What is written here is the part that knows this module: the locations of the references its statics hold (for repointing on reload, X-3)
     private void EmitVmSharedHeap()
     {
-        Line("static void *tcs_vmh_alloc(uint32_t kind, size_t size) { return tcs_gc_alloc(kind, NULL, size); }");
-        Line("static void tcs_vmh_enter(void) { tcs_gc_call_depth++; }");
-        Line("static void tcs_vmh_leave(void) { tcs_gc_call_depth--; }");
-        Line("static void tcs_vmh_barrier(const void *owner) { tcs_wb(owner); }");
-        Line("static void tcs_vmh_frame(void) { if (tcs_gc_call_depth == 0) tcs_gc_frame(); }");
-        // Rewiring for reload (X-3): passes all old-generation objects and the locations of this module's static and hold references
         Line("static void");
-        Line("tcs_vmh_visit_value(void *value, const TcsLayout *layout, TvmSlotFn fn)");
+        Line("tcs_vmh_visit_statics(TvmSlotFn fn)");
         Line("{");
         _indent++;
-        Line("uint32_t i;");
-        Line("if (layout == NULL) return;");
-        Line("for (i = 0; i < layout->count; i++) fn((void **)((unsigned char *)value + layout->offsets[i]));");
-        _indent--;
-        Line("}");
-        Line("static void");
-        Line("tcs_vmh_visit_object(TcsGcHeader *hdr, TvmSlotFn fn)");
-        Line("{");
-        _indent++;
-        Line("void *payload = TCS_GC_PAYLOAD(hdr);");
-        Line("size_t i;");
-        Line("switch (hdr->kind) {");
-        Line("case TCS_KIND_OBJECT: tcs_vmh_visit_value(payload, hdr->layout, fn); break;");
-        Line("case TCS_KIND_ARRAY: {");
-        Line("    TcsArray *array = payload;");
-        Line("    for (i = 0; hdr->layout != NULL && i < array->length; i++)");
-        Line("        tcs_vmh_visit_value(array->data + i * array->element_size, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_LIST: {");
-        Line("    TcsList *list = payload;");
-        Line("    for (i = 0; hdr->layout != NULL && list->data != NULL && i < list->length; i++)");
-        Line("        tcs_vmh_visit_value((unsigned char *)list->data + i * list->element_size, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_DICT_NODE: {");
-        Line("    TcsDictNode *node = payload;");
-        Line("    fn((void **)&node->key_s);");
-        Line("    tcs_vmh_visit_value(node->value, hdr->layout, fn);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_CLOSURE: {");
-        Line("    TcsClosure *closure = payload;");
-        Line("    size_t cells = (hdr->size - sizeof(TcsClosure)) / sizeof(void *);");
-        Line("    for (i = 0; i < cells; i++) fn(&closure->cells[i]);");
-        Line("    break;");
-        Line("}");
-        Line("case TCS_KIND_FOREIGN: tvm_heap_refs(payload, fn); break;");
-        Line("default: break;");
-        Line("}");
-        _indent--;
-        Line("}");
-        Line("static void");
-        Line("tcs_vmh_visit_all(TvmSlotFn fn)");
-        Line("{");
-        _indent++;
-        Line("TcsGcHeader *hdr;");
-        Line("size_t i;");
+        Line("(void)fn;");
         foreach (var cls in StaticOwners)
         {
             foreach (var field in cls.Fields)
@@ -7984,20 +7832,8 @@ public sealed class CEmitter
                     Line("tcs_vmh_visit_value(&" + name + ", " + LayoutRef(fact.Type) + ", fn);");
             }
         }
-        Line("for (i = 0; i < tcs_gc_hold_count; i++) fn(tcs_gc_holds[i]);");
-        Line("for (hdr = tcs_gc_objects; hdr != NULL; hdr = hdr->next) tcs_vmh_visit_object(hdr, fn);");
         _indent--;
         Line("}");
-        Line("static void");
-        Line("tcs_vmh_each(void (*fn)(void *payload, uint32_t kind, void *ctx), void *ctx)");
-        Line("{");
-        _indent++;
-        Line("TcsGcHeader *hdr;");
-        Line("for (hdr = tcs_gc_objects; hdr != NULL; hdr = hdr->next) fn(TCS_GC_PAYLOAD(hdr), hdr->kind, ctx);");
-        _indent--;
-        Line("}");
-        Line("static const TvmHeap tcs_vmh_heap = { tcs_vmh_alloc, tcs_vmh_enter, tcs_vmh_leave, tcs_vmh_barrier,");
-        Line("    tcs_vmh_frame, tcs_vmh_visit_all, tcs_vmh_each };");
         Line();
     }
 
@@ -8100,7 +7936,7 @@ public sealed class CEmitter
             sb.Add(VmhToSlot(fact.Parameters[i].Type, "v_" + Names.Id(fact.Parameters[i].Name) + "_" + i, "a[" + i + "]") + " ");
         bool hasRet = !CType.Same(fact.ReturnType, CType.Void);
         sb.Add("if (tvm_invoke_method(tcs_vmh_vm, v_self, \"" + method + "\", a, " + n + ", r, " + (hasRet ? "1" : "0") + ") != TVM_OK) ");
-        sb.Add("{ fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm)); tcs_fault(\"vm-method\"); } ");
+        sb.Add("{ fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm)); tcs_fault(TCS_FAULT_VM_METHOD); } ");
         sb.Add(hasRet ? "return " + VmhFromSlot(fact.ReturnType, "r[0]") + "; }" : "return; }");
         return string.Join("", sb);
     }
@@ -8156,7 +7992,7 @@ public sealed class CEmitter
         bool hasRet = t.Element.Kind != CTypeKind.Void;
         Line("if (tvm_invoke(tcs_vmh_vm, cells[0], args, " + ps.Count + ", rets, " + (hasRet ? "1" : "0") + ") != TVM_OK) {");
         Line("    fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm));");
-        Line("    tcs_fault(\"vm-delegate\");");
+        Line("    tcs_fault(TCS_FAULT_VM_DELEGATE);");
         Line("}");
         if (hasRet)
         {
@@ -8480,13 +8316,18 @@ public sealed class CEmitter
     // ==== CEmitter.TypeTable.cs ====
 
     // Put the type descriptors (docs/tcs/object-model.md §4) in the generated C as the same byte sequence as the VM: tcs_type_table.
-    // In TCS_VERIFY_TYPES builds, runtime/model reads this table at initialization and checks that the field offsets computed by the C struct rules (§5)
+    // The runtime reads this table at startup (tcs_types_load in runtime/core) and keeps the types for the life of the process.
+    // In TCS_VERIFY_TYPES builds it also checks that the field offsets computed by the C struct rules (§5)
     // match the offsetof values of the generated structs (M-2).
     // The table is also an input to the heap walker (§7) and to reload planning (§6).
 
+    private const string TypeTableMarker = "/*__TCS2C_TYPE_TABLE__*/";
+    // Entries of structs and classes come from EmitTypeTable; an enum is added when the code first stringifies it (EnumTable)
+    private readonly TypeTableBuilder _typeTable = new TypeTableBuilder();
+
     private void EmitTypeTable()
     {
-        var b = new TypeTableBuilder();
+        var b = _typeTable;
         foreach (var st in StructInfos)
             StructEntry(b, CType.Struct(st.Name));
         foreach (var cls in _program.Classes)
@@ -8494,7 +8335,42 @@ public sealed class CEmitter
             if (!cls.IsInterface) ClassEntry(b, cls);
         }
 
-        // String table and type table (same shape as the VM's .tcsb)
+        // The bytes are written when the whole program has been emitted (TypeTableBytes), since code emitted later adds entries
+        Line("/* Type descriptors (docs/tcs/object-model.md §4. Same format as the types in a VM .tcsb) */");
+        Line(TypeTableMarker);
+        Line("#ifdef TCS_VERIFY_TYPES");
+        Line("static void");
+        Line("tcs_verify_types(void)");
+        Line("{");
+        _indent++;
+        Line("static const struct { uint16_t type, field; uint32_t offset; } expect[] = {");
+        _indent++;
+        foreach (var c in b.Checks)
+            Line("{ " + c.Type + ", " + c.Field + ", (uint32_t)offsetof(" + c.Owner + ", " + c.Member + ") },");
+        Line("{ 0xFFFF, 0, 0 }");
+        _indent--;
+        Line("};");
+        Line("for (size_t i = 0; expect[i].type != 0xFFFF; i++) {");
+        _indent++;
+        Line("const TcsField *f = &tcs_types[expect[i].type].fields[expect[i].field];");
+        Line("if (f->offset != expect[i].offset) {");
+        _indent++;
+        Line("fprintf(stderr, \"type table: %s.%s at %u, the C struct has %u\\n\", tcs_types[expect[i].type].name, f->name, (unsigned)f->offset, (unsigned)expect[i].offset);");
+        Line("abort();");
+        _indent--;
+        Line("}");
+        _indent--;
+        Line("}");
+        _indent--;
+        Line("}");
+        Line("#endif");
+        Line();
+    }
+
+    // The declaration of tcs_type_table: the string table and the type table (same shape as the VM's .tcsb)
+    private string TypeTableBytes()
+    {
+        var b = _typeTable;
         var strings = new TypeTableStrings();
         foreach (var name in TypeTable.Names(b.Entries)) strings.Str(name);
         var data = new List<int>();
@@ -8507,56 +8383,16 @@ public sealed class CEmitter
         }
         TypeTable.Write(data, b.Entries, strings);
 
-        Line("/* Type descriptors (docs/tcs/object-model.md §4. Same format as the types in a VM .tcsb) */");
-        Line("static const unsigned char tcs_type_table[" + (data.Count > 1 ? data.Count : 1) + "] = {");
-        _indent++;
+        var lines = new List<string>();
+        lines.Add("static const unsigned char tcs_type_table[" + (data.Count > 1 ? data.Count : 1) + "] = {");
         for (int i = 0; i < data.Count; i += 24)
         {
             var row = new List<string>();
             for (int j = i; j < i + 24 && j < data.Count; j++) row.Add(data[j].ToString());
-            Line(string.Join(", ", row) + ",");
+            lines.Add("    " + string.Join(", ", row) + ",");
         }
-        _indent--;
-        Line("};");
-        Line("#ifdef TCS_VERIFY_TYPES");
-        _output.Add(RuntimeModel());
-        Line("static void");
-        Line("tcs_verify_types(void)");
-        Line("{");
-        _indent++;
-        Line("static const struct { uint16_t type, field; uint32_t offset; } expect[] = {");
-        _indent++;
-        foreach (var c in b.Checks)
-            Line("{ " + c.Type + ", " + c.Field + ", (uint32_t)offsetof(" + c.Owner + ", " + c.Member + ") },");
-        Line("{ 0xFFFF, 0, 0 }");
-        _indent--;
-        Line("};");
-        Line("TcsReader r = { tcs_type_table, tcs_type_table + sizeof tcs_type_table, 0 };");
-        Line("char **strings = NULL;");
-        Line("uint32_t nstrings = 0, ntypes = 0;");
-        Line("TcsType *types = NULL;");
-        Line("const char *err = tcs_model_read_strings(&r, &strings, &nstrings);");
-        Line("if (!err) err = tcs_model_read(&r, (const char *const *)strings, nstrings, &ntypes, &types);");
-        // A class payload starts after type_id (uint32_t) (§3, §5)
-        Line("if (!err) err = tcs_model_layout(types, ntypes, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(void *));");
-        Line("if (err) { fprintf(stderr, \"type table: %s\\n\", err); abort(); }");
-        Line("for (size_t i = 0; expect[i].type != 0xFFFF; i++) {");
-        _indent++;
-        Line("const TcsField *f = &types[expect[i].type].fields[expect[i].field];");
-        Line("if (f->offset != expect[i].offset) {");
-        _indent++;
-        Line("fprintf(stderr, \"type table: %s.%s at %u, the C struct has %u\\n\", types[expect[i].type].name, f->name, (unsigned)f->offset, (unsigned)expect[i].offset);");
-        Line("abort();");
-        _indent--;
-        Line("}");
-        _indent--;
-        Line("}");
-        Line("tcs_model_free(types, ntypes);");
-        Line("tcs_model_free_strings(strings, nstrings);");
-        _indent--;
-        Line("}");
-        Line("#endif");
-        Line();
+        lines.Add("};");
+        return string.Join("\n", lines);
     }
 
     private TypeTableInfo FieldInfo(TypeTableBuilder b, CType t)
@@ -8743,22 +8579,18 @@ public sealed class TypedValue
 
 // ---- Intrinsics ----
 
-// Result of CEmitter.EnumTable (the (Names, Values, Count, Flags) tuple in the C# version)
+// Result of CEmitter.EnumTable: the C expressions for the descriptor (TcsEnum *) and for the array of names
 public sealed class EnumTableInfo
 {
+    public string Descriptor;
     public string Names;
-    public string Values;
-    public int Count;
-    public bool Flags;
-    // A uint enum (a value not in the table is written as an unsigned number)
+    // A uint enum (a value no name can express is written as an unsigned number)
     public bool Unsigned;
 
-    public EnumTableInfo(string names, string values, int count, bool flags, bool isUnsigned)
+    public EnumTableInfo(string descriptor, string names, bool isUnsigned)
     {
+        Descriptor = descriptor;
         Names = names;
-        Values = values;
-        Count = count;
-        Flags = flags;
         Unsigned = isUnsigned;
     }
 }
@@ -8870,6 +8702,10 @@ public static class TypeTable
     public const int Iface = 8;
     public const int Object = 9;
     public const int Box = 10;
+    public const int Enum = 11;
+    // Flags of an Enum entry (TCS_ENUM_* in runtime/model/tcs_enum.h)
+    public const int EnumFlags = 1;
+    public const int EnumUnsigned = 2;
     public const int FlagRecord = 1;
     public const int FlagHasOnReload = 2;
     // External data class shared with the host: the payload has a uint64_t host_value aligned to 8 bytes after type_id (docs/tcs/object-model.md §3)
@@ -8950,7 +8786,26 @@ public static class TypeTable
             {
                 WriteU8(w, t.Element.Kind);
             }
+            else if (t.TKind == Enum)
+            {
+                WriteI32(w, t.MemberNames.Count);
+                for (int k = 0; k < t.MemberNames.Count; k++)
+                {
+                    WriteI32(w, str.Str(t.MemberNames[k]));
+                    WriteI32(w, t.MemberValues[k]);
+                }
+            }
         }
+    }
+
+    /// <summary>Entry of an enum: its members in the order of .NET's EnumInfo (docs/tcs/object-model.md §4.2).</summary>
+    public static TypeTableEntry EnumEntry(ExEnum e)
+    {
+        var entry = new TypeTableEntry(Enum, e.Name);
+        entry.Flags = (e.IsFlags ? EnumFlags : 0) | (e.IsUnsigned ? EnumUnsigned : 0);
+        entry.MemberNames = e.SortedNames;
+        entry.MemberValues = e.SortedValues;
+        return entry;
     }
 
     /// <summary>Collects names first (so the string table is written before the type table).</summary>
@@ -8961,6 +8816,7 @@ public static class TypeTable
         foreach (var t in types)
         {
             foreach (var f in t.Fields) names.Add(f.Name);
+            foreach (var m in t.MemberNames) names.Add(m);
         }
         return names;
     }
@@ -9045,6 +8901,9 @@ public sealed class TypeTableEntry
     public TypeTableInfo Key = new TypeTableInfo(0, 0);
     public List<TypeTableInfo> Params = new List<TypeTableInfo>();
     public List<TypeTableInfo> Rets = new List<TypeTableInfo>();
+    // Members of an enum
+    public List<string> MemberNames = new List<string>();
+    public List<int> MemberValues = new List<int>();
 
     public TypeTableEntry(int tkind, string name)
     {

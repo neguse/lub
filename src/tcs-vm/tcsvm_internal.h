@@ -3,6 +3,7 @@
 #ifndef TCSVM_INTERNAL_H
 #define TCSVM_INTERNAL_H
 
+#include "../tcs-runtime/fault/tcs_fault.h"
 #include "../tcs-runtime/model/tcs_model.h"
 #include "tcsvm.h"
 #include "tcsvm_ops.h"
@@ -12,7 +13,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 4u
+#define TVM_VERSION 8u
 
 /* Limit on the depth of nested entries from the runtime into the interpreter
    (such as a List.Sort comparison calling Sort). VM frames are counted in
@@ -90,6 +91,12 @@ _Static_assert(sizeof(TvmString) == sizeof(size_t),
 typedef struct TvmList {
   int32_t count, cap;
   char *data;
+  /* Counts the changes that a foreach over the list does not survive and that
+     may leave the length as it was: a removal, Clear, Sort, storing to an
+     index. foreach reads it and the length at the start (LIST_VER, LIST_LEN)
+     and faults when either has moved (LIST_CHK), which also catches Add and
+     Insert (the changes that .NET's List<T> counts). A Queue is a List */
+  uint32_t version;
 } TvmList;
 
 /* Dictionary: the list of entries in insertion order (enumeration is in
@@ -115,6 +122,10 @@ typedef struct TvmDict {
                        called (foreach faults on additions during enumeration) */
   char *entries;    /* blob */
   int32_t *buckets; /* blob: entry index + 1. 0 is empty, -1 is removed */
+  /* For keys compared by identity: the heap's epoch when the table was last
+     built. The hash of such a key is its address, so when objects may have
+     moved the table is built again (dict_refresh) */
+  uint32_t epoch;
 } TvmDict;
 
 #define DICT_ENTRY(d, i)                                                       \
@@ -323,6 +334,8 @@ struct TvmVm {
                          the type table is loaded or replaced by reload */
   uint32_t *type_ids; /* type_id of objects per type (TVM_TYPE_ID_VM + index, or
                          the tvm_host_type number) */
+  uint32_t *enum_names;        /* Per enum type: where its member names start in
+                                  consts (they follow the module's literals) */
   TvmIfaceCheck *iface_checks; /* --ref interface check per type
                                   (tvm_host_iface; NULL if none) */
   uint32_t nstatics;
@@ -366,15 +379,12 @@ struct TvmVm {
   bool faulting;  /* Writing a fault trace (outer frames append to it) */
   uint32_t depth; /* Depth of nested entries from the runtime (bounded because
                      they use the C stack) */
-  /* heap: non-moving mark-sweep (docs/tcs/vm-design.md §10). When debt reaches
-     limit, collects at a frame boundary (tvm_frame_end) or an interpreter
-     allocation point */
-  TvmGcHeader *objects;
+  /* heap (tcsvm_gc.c; docs/tcs/vm-design.md §10). On the VM's own heap, when
+     debt reaches limit, it collects at a frame boundary (tvm_frame_end) or an
+     interpreter allocation point */
   size_t gc_debt, gc_limit, gc_live, gc_count;
   bool gc_stress; /* Collects at every allocation point and frame boundary
                      (finds root leaks through differences in output) */
-  void **mark_stack;
-  size_t nmark, capmark;
   /* Reference locations held by the runtime C (the List.Sort work area and the
    * buffer being sorted) */
   void **pins[TVM_MAX_PINS];
@@ -401,6 +411,7 @@ struct TvmVm {
   /* shared heap (tvm_use_heap): leaves allocation and collection to the tcs2c
    * runtime */
   const TvmHeap *heap;
+  bool own_heap; /* heap is the runtime/core the VM embeds (tvm_heap_is_own) */
   /* Inspection (tcsvm_debug.c): tables after the module (replaced on reload),
    * state snapshots, weakly pinned objects */
   TvmDebug *debug;
@@ -491,6 +502,8 @@ tvm_alloc_fixed(size_t size); /* Object that is never collected (constants) */
 void tvm_free_fixed(void *p);
 void tvm_heap_free(TvmVm *vm);
 void tvm_gc_collect(TvmVm *vm);
+void tvm_heap_is_own(TvmVm *vm);
+void tvm_heap_forget(TvmVm *vm);
 /* Passes the reference locations inside an object (including blob pointers) to
  * fn in order. Shared by GC mark and reload repointing */
 void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
@@ -581,6 +594,10 @@ TvmStatus tvm_host_call(TvmVm *vm, const TvmIntrinsic *in,
 
 extern const TvmIntrinsic tvm_intrinsics[];
 extern const size_t tvm_nintrinsics;
+/* A fault of a kind of runtime/fault ("fault: <name>: <message>"), and a fault
+ * that a host function raises with a message of its own ("fault: <message>")
+ */
+TvmStatus tvm_fault(TvmVm *vm, TcsFault kind);
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what);
 int tvm_str_compare(const TvmString *a,
                     const TvmString *b); /* .NET ordinal (-1 / 0 / 1) */

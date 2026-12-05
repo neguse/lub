@@ -149,7 +149,7 @@ public sealed class CType
     {
         get
         {
-            if ((Kind == CTypeKind.Array || Kind == CTypeKind.List) && Element != null) return Element.CName;
+            if ((Kind == CTypeKind.Array || Kind == CTypeKind.List || Kind == CTypeKind.Queue) && Element != null) return Element.CName;
             CFail.Report("element type of a non-collection: " + Display());
             return "void";
         }

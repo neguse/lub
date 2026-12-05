@@ -44,7 +44,7 @@ internal static partial class Backends
                     if (!run.Stderr.Contains("fault:"))
                         throw new Xunit.Sdk.XunitException($"tcsvm exited with {run.ExitCode}:\n{run.Stderr}");
                     throw Exited($"tcsvm{(stress ? " (gc stress)" : "")} exited with {run.ExitCode}:\n{run.Stderr}\nstdout:\n{run.Stdout}",
-                        run.Stdout);
+                        run.Stdout, FaultKinds.OfVm(run.Stderr));
                 }
                 outputs.Add(stdout);
             }

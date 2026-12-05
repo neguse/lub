@@ -3,9 +3,9 @@ static TcsArray *tcs_array_new(int32_t length, size_t element_size,
                                const TcsLayout *layout) {
   TcsArray *array;
   if (length < 0)
-    tcs_fault("negative-array-length");
+    tcs_fault(TCS_FAULT_NEGATIVE_ARRAY_LENGTH);
   if ((size_t)length > (SIZE_MAX - sizeof(*array)) / element_size)
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   array = tcs_gc_alloc(TCS_KIND_ARRAY, layout,
                        sizeof(*array) + (size_t)length * element_size);
   array->length = (size_t)length;
@@ -16,14 +16,14 @@ static TcsArray *tcs_array_new(int32_t length, size_t element_size,
 static void *tcs_array_at(TcsArray *array, int32_t index) {
   tcs_nonnull(array);
   if (index < 0 || (size_t)index >= array->length)
-    tcs_fault("bounds");
+    tcs_fault(TCS_FAULT_BOUNDS);
   return array->data + (size_t)index * array->element_size;
 }
 
 static int32_t tcs_array_length(TcsArray *array) {
   tcs_nonnull(array);
   if (array->length > INT32_MAX)
-    tcs_fault("array-length-overflow");
+    tcs_fault(TCS_FAULT_ARRAY_LENGTH_OVERFLOW);
   return (int32_t)array->length;
 }
 
@@ -38,7 +38,7 @@ static void tcs_list_reserve(TcsList *list, size_t capacity) {
   if (capacity <= list->capacity)
     return;
   if (capacity > SIZE_MAX / list->element_size)
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   grown = tcs_alloc(capacity * list->element_size);
   if (list->length != 0)
     memcpy(grown, list->data, list->length * list->element_size);
@@ -55,9 +55,9 @@ static void tcs_list_add(TcsList *list, const void *value, size_t element_size,
     TCS_GC_HEADER(list)->layout = layout;
   }
   if (list->element_size != element_size)
-    tcs_fault("list-element-type");
+    tcs_fault(TCS_FAULT_LIST_ELEMENT_TYPE);
   if (list->length >= INT32_MAX)
-    tcs_fault("list-length-overflow");
+    tcs_fault(TCS_FAULT_LIST_LENGTH_OVERFLOW);
   if (list->length == list->capacity)
     tcs_list_reserve(list, list->capacity == 0 ? 4 : list->capacity * 2);
   memcpy((unsigned char *)list->data + list->length * list->element_size, value,
@@ -70,8 +70,23 @@ static void tcs_list_add(TcsList *list, const void *value, size_t element_size,
 static void *tcs_list_at(TcsList *list, int32_t index) {
   tcs_nonnull(list);
   if (index < 0 || (size_t)index >= list->length)
-    tcs_fault("bounds");
+    tcs_fault(TCS_FAULT_BOUNDS);
   return (unsigned char *)list->data + (size_t)index * list->element_size;
+}
+
+/* The place `list[index] = value` stores to. Storing counts as a change even
+ * when the value is the same */
+static void *tcs_list_set_at(TcsList *list, int32_t index) {
+  void *place = tcs_list_at(list, index);
+  list->version++;
+  return place;
+}
+
+/* foreach: faults when the list changed since version and length were read */
+static void tcs_list_check_version(TcsList *list, uint32_t version,
+                                   int32_t length, int32_t now) {
+  if (list->version != version || now != length)
+    tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);
 }
 
 static int32_t tcs_list_length(TcsList *list) {
@@ -84,17 +99,19 @@ static void tcs_list_clear(TcsList *list) {
   if (list->length != 0)
     memset(list->data, 0, list->length * list->element_size);
   list->length = 0;
+  list->version++;
 }
 
 static void tcs_list_remove_at(TcsList *list, int32_t index) {
   unsigned char *base;
   tcs_nonnull(list);
   if (index < 0 || (size_t)index >= list->length)
-    tcs_fault("bounds");
+    tcs_fault(TCS_FAULT_BOUNDS);
   base = (unsigned char *)list->data + (size_t)index * list->element_size;
   memmove(base, base + list->element_size,
           (list->length - (size_t)index - 1) * list->element_size);
   list->length--;
+  list->version++;
   memset((unsigned char *)list->data + list->length * list->element_size, 0,
          list->element_size);
 }
@@ -104,6 +121,8 @@ static void tcs_list_remove_at(TcsList *list, int32_t index) {
 static void tcs_list_truncate(TcsList *list, size_t length) {
   memset((unsigned char *)list->data + length * list->element_size, 0,
          (list->length - length) * list->element_size);
+  if (list->length != length)
+    list->version++;
   list->length = length;
 }
 
@@ -112,7 +131,7 @@ static void tcs_list_insert(TcsList *list, int32_t index, const void *value,
   unsigned char *base;
   tcs_nonnull(list);
   if (index < 0 || (size_t)index > list->length)
-    tcs_fault("bounds");
+    tcs_fault(TCS_FAULT_BOUNDS);
   tcs_list_add(list, value, element_size, layout);
   base = (unsigned char *)list->data + (size_t)index * list->element_size;
   memmove(base + list->element_size, base,
@@ -126,7 +145,7 @@ static TcsList *tcs_list_get_range(TcsList *list, int32_t index,
   tcs_nonnull(list);
   if (index < 0 || count < 0 || (size_t)index > list->length ||
       (size_t)count > list->length - (size_t)index)
-    tcs_fault("bounds");
+    tcs_fault(TCS_FAULT_LIST_RANGE);
   range = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
   if (count != 0) {
     tcs_list_reserve(range, (size_t)count);
@@ -142,7 +161,7 @@ static TcsArray *tcs_list_to_array(TcsList *list) {
   TcsArray *array;
   tcs_nonnull(list);
   if (list->length > INT32_MAX)
-    tcs_fault("list-length-overflow");
+    tcs_fault(TCS_FAULT_LIST_LENGTH_OVERFLOW);
   array = tcs_array_new((int32_t)list->length, list->element_size,
                         TCS_GC_HEADER(list)->layout);
   if (list->length != 0)
@@ -185,13 +204,14 @@ static void tcs_queue_enqueue(TcsQueue *queue, const void *value,
 static void *tcs_queue_front(TcsQueue *queue) {
   tcs_nonnull(queue);
   if (queue->head == queue->items->length)
-    tcs_fault("queue-empty");
+    tcs_fault(TCS_FAULT_QUEUE_EMPTY);
   return (unsigned char *)queue->items->data +
          queue->head * queue->items->element_size;
 }
 
 static void tcs_queue_drop(TcsQueue *queue) {
   memset(tcs_queue_front(queue), 0, queue->items->element_size);
+  queue->items->version++;
   if (++queue->head == queue->items->length) {
     queue->items->length = 0;
     queue->head = 0;
@@ -207,6 +227,13 @@ static void tcs_queue_clear(TcsQueue *queue) {
 static int32_t tcs_queue_count(TcsQueue *queue) {
   tcs_nonnull(queue);
   return (int32_t)(queue->items->length - queue->head);
+}
+
+/* foreach over a Queue walks its elements in place, from the front. Dequeue
+   and Clear move the version of items and Enqueue moves the count, so the loop
+   faults before it reads an element that moved */
+static void *tcs_queue_at(TcsQueue *queue, int32_t index) {
+  return tcs_list_at(queue->items, (int32_t)queue->head + index);
 }
 
 static TcsList *tcs_queue_to_list(TcsQueue *queue) {
@@ -324,7 +351,7 @@ static void tcs_dict_grow(TcsDict *dict) {
   TcsDictNode **buckets;
   size_t i;
   if (count > SIZE_MAX / sizeof(*buckets))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   buckets = tcs_alloc(count * sizeof(*buckets));
   for (i = 0; i < dict->bucket_count; i++) {
     TcsDictNode *node = dict->buckets[i];
@@ -350,7 +377,7 @@ static void tcs_dict_order_grow(TcsDict *dict) {
   size_t n = 0;
   TcsDictNode **order;
   if (cap > SIZE_MAX / sizeof(*order))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   order = tcs_alloc(cap * sizeof(*order));
   for (i = 0; i < dict->order_len; i++) {
     if (dict->order[i] == NULL)
@@ -364,15 +391,10 @@ static void tcs_dict_order_grow(TcsDict *dict) {
   tcs_wb(dict);
 }
 
-static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
+/* Adds a node for a key that is not in dict and returns its value slot */
+static void *tcs_dict_insert(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  TcsDictNode *node;
   size_t bucket;
-  /* The caller writes to the returned value slot: an existing node is
-   * registered as owner */
-  if (node != NULL) {
-    tcs_wb(node);
-    return node->value;
-  }
   if ((size_t)dict->count + 1 > dict->bucket_count * 2)
     tcs_dict_grow(dict);
   node = tcs_gc_alloc(TCS_KIND_DICT_NODE, TCS_GC_HEADER(dict)->layout,
@@ -397,10 +419,30 @@ static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
   return node->value;
 }
 
+/* `dict[key] = value`: the value slot of the key, added when it is missing */
+static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
+  /* The caller writes to the returned value slot: an existing node is
+   * registered as owner */
+  if (node != NULL) {
+    tcs_wb(node);
+    return node->value;
+  }
+  return tcs_dict_insert(dict, key_i, key_s);
+}
+
+/* `dict.Add(key, value)`: the value slot of a new key. A key that is already
+ * there faults (.NET throws ArgumentException) */
+static void *tcs_dict_add(TcsDict *dict, int32_t key_i, TcsString *key_s) {
+  if (tcs_dict_find(dict, key_i, key_s) != NULL)
+    tcs_fault(TCS_FAULT_DUPLICATE_KEY);
+  return tcs_dict_insert(dict, key_i, key_s);
+}
+
 static void *tcs_dict_at(TcsDict *dict, int32_t key_i, TcsString *key_s) {
   TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
   if (node == NULL)
-    tcs_fault("key-not-found");
+    tcs_fault(TCS_FAULT_KEY_NOT_FOUND);
   return node->value;
 }
 

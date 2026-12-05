@@ -14,11 +14,12 @@
    number) */
 #define TVM_OPS(X)                                                             \
   X(NOP)                                                                       \
-  X(MOV)     /* a = b */                                                       \
-  X(LDK)     /* a = imm32 (i32 / f32 bits / bool) */                           \
-  X(LDNULL)  /* a = null */                                                    \
-  X(LDSTR)   /* a = constant string #imm */                                    \
-  X(ADD_I32) /* a = b + c (wrap) */                                            \
+  X(GC_COLLECT) /* GC.Collect(): collects here */                              \
+  X(MOV)        /* a = b */                                                    \
+  X(LDK)        /* a = imm32 (i32 / f32 bits / bool) */                        \
+  X(LDNULL)     /* a = null */                                                 \
+  X(LDSTR)      /* a = constant string #imm */                                 \
+  X(ADD_I32)    /* a = b + c (wrap) */                                         \
   X(SUB_I32)                                                                   \
   X(MUL_I32)                                                                   \
   X(DIV_I32) /* Toward 0. Division by 0 and INT_MIN / -1 fault */              \
@@ -135,12 +136,18 @@
                      0..Count) */                                              \
   X(LIST_REMOVE_AT) /* a.RemoveAt(b) */                                        \
   X(LIST_CLEAR)     /* a.Clear() */                                            \
+  X(LIST_VER)       /* a = the change count of b (read at the start of a       \
+                       foreach) */                                             \
+  X(LIST_CHK)       /* faults when the change count of a is not b or its       \
+                       Count is not c (each step of a foreach) */              \
   X(NEWDICT)        /* a = new Dictionary type #c */                           \
   X(DICT_LEN)       /* a = b.Count */                                          \
   X(DICT_FIND) /* a = index of the entry for key c in b (a missing key faults) \
                 */                                                             \
   X(DICT_INS)  /* a = index of the entry for key c in b (added if missing; the \
                   value is 0) */                                               \
+  X(DICT_ADD)  /* a = index of a new entry for key c in b (a key that is       \
+                  already there faults; the value is 0) */                     \
   X(DICT_LDV_I32) /* a = value leaf @x of entry c in b */                      \
   X(DICT_LDV_F32)                                                              \
   X(DICT_LDV_B)                                                                \
@@ -216,8 +223,9 @@ enum {
   TVM_T_IFACE =
       8, /* interface. The value is an object of an implementing class */
   TVM_T_OBJECT =
-      9,          /* object. The value is any object (value types are boxed) */
-  TVM_T_BOX = 10, /* int / float / bool stored in an object */
+      9,           /* object. The value is any object (value types are boxed) */
+  TVM_T_BOX = 10,  /* int / float / bool stored in an object */
+  TVM_T_ENUM = 11, /* enum. Its members (a value of the enum is an i32) */
 };
 
 /* class flags */

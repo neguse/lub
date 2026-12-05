@@ -75,7 +75,7 @@ CLI publish:
 dotnet publish src/tcs -c Release -o publish/tcs
 ```
 
-publish 出力には `tcs c` が生成 C に埋め込む runtime の C (`runtime/core`、`math`、`fmt`、`model`、`utf8`) が `runtime/` 配下に同梱される。
+publish 出力には `tcs c` が生成 C に埋め込む runtime の C (`runtime/core`、`math`、`fault`、`fmt`、`model`、`utf8`) が `runtime/` 配下に同梱される。
 同梱の library (`TinySystem/Linq.cs` など) は CLI に埋め込まれるので、publish ディレクトリ単体で変換できる。
 runtime はバイナリの隣だけから読み、無ければ `tcs c` は失敗する。
 
@@ -103,7 +103,9 @@ subcommand (`check` / `vm` / `c`) の無い呼び出しは usage を stderr に�
 `tcs vm` の option (`--export`、`--watch`、`--reload-from`、`--trace`、`--dump-il` など) は `tcs vm --help` と [`src/tcs-vm/README.md`](../tcs-vm/README.md)、`tcs c` の option (`--lib`、`--digest-f32`、`--vm-host` など) は `tcs c --help` と [`tests/tcs-backends/README.md`](../../tests/tcs-backends/README.md)。
 
 `Math` の超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は `runtime/math` の C 実装で、tcs VM、C、.NET (`src/tcs-system/tcs-system.props`) で bit 単位で同じ結果になる。
-float の文字列化と `int` / `float` の `Parse` / `TryParse` は `runtime/fmt`、`TinySystem.Text` (`RuneCount` / `RuneSubstring` / `Utf8Bytes`) と `EnumerateRunes` は `runtime/utf8` の実装で、.NET と同じ結果を返す。
+Min / Max / Clamp / Abs / Sign / Round と、底つきの Log、Pow の引数の検査や NaN、-0 の扱いも `runtime/math` (`tcs_math.c`) にあり、tcs VM と C は同じ関数を呼ぶ。
+int / float / bool の文字列化、`string.Join`、`int` / `float` の `Parse` / `TryParse` は `runtime/fmt`、`TinySystem.Text` (`RuneCount` / `RuneSubstring` / `Utf8Bytes`) と `EnumerateRunes` は `runtime/utf8` の実装で、.NET と同じ結果を返す。
+enum の文字列化 (値から member の名前を引く所) は `runtime/model` (`tcs_enum.c`) にあり、tcs VM と C は同じ関数を呼ぶ。member の表はどちらも型記述子の表 (docs/tcs/object-model.md §4) から読む。C は起動のときに生成 C の中の表を読む。
 
 ### 準拠チェック
 
@@ -222,8 +224,10 @@ src/
   tcs-runtime/
     core/              # tcs c の C runtime (GC を含む)
     model/             # tcs VM と tcs c が共有する型記述子
-    sort/              # List.Sort の C 実装 (tcs VM が使う)
-    math/              # Math の超越関数の C 実装 (tcs c が埋め込み、tcs VM が link する)
+    fault/             # fault の種類の名前と文言の表 (tcs c が埋め込み、tcs VM が link する)
+    sort/              # List.Sort の C 実装
+    random/            # TinySystem.Random の C 実装
+    math/              # Math の C 実装: 超越関数と、Math の member の検査や特別な値 (tcs c が埋め込み、tcs VM が link する)
     fmt/               # float の文字列化の C 実装 (同上)
     utf8/              # 文字列の操作の C 実装 (同上)
   tcs-system/          # TinySystem (.NET で動かすときの型と、source で配る LINQ)

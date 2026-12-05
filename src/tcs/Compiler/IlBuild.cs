@@ -770,14 +770,15 @@ public sealed class IlBuild
                     var enumName = WrapEnumFormat(holeType, inner, format);
                     if (enumName is IlCall ec && ec.Callee == "String.FormatEnum") rendered = enumName;
                     if (rendered == null) rendered = WrapNumberFormat(holeType, inner, format);
-                    if (rendered == null) rendered = new IlCall("__tcs_format", Two(IlLiterals.Str(ConvertFormatSpecifier(format)), inner), null);
+                    // The binder accepts a format only for a type one of these writes (IsSupportedHoleFormat)
+                    if (rendered == null) return Unported("interpolation format", content);
                 }
                 else rendered = WrapFloatToString(content.A!, inner);
                 if (rendered == null) return null;
                 if (content.B != null)
                 {
                     if (!content.B.HasConst || content.B.Const == null || content.B.Const.Kind != ConstKind.Int) return null;
-                    rendered = new IlCall("__tcs_format", Two(IlLiterals.Str("%" + content.B.Const.I + "s"), rendered), null);
+                    rendered = new IlCall("String.Align", Two(rendered, IlLiterals.Int(content.B.Const.I)), null);
                 }
                 parts.Add(rendered);
             }
@@ -821,40 +822,6 @@ public sealed class IlBuild
             spec = kindText + digits;
         }
         return new IlCall(isFloat ? "String.FormatFloat" : "String.FormatInt", Two(value, IlLiterals.Str(spec)), null);
-    }
-
-    private static bool AllZeros(string s)
-    {
-        var u = new TinySystem.Text.Utf8Bytes(s);
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] != '0') return false;
-        }
-        return true;
-    }
-
-    // Converts a C# format specifier to a string.format specifier (printf style, read by runtime/fmt)
-    private static string ConvertFormatSpecifier(string fmt)
-    {
-        if (fmt == "") return "%s";
-        var first = Strings.Prefix(fmt, 1);
-        var c = first.ToUpper();
-        var precision = Strings.From(fmt, 1);
-        switch (c)
-        {
-            case "F": return precision == "" ? "%.6f" : "%." + precision + "f";
-            case "N": return precision == "" ? "%.2f" : "%." + precision + "f";
-            // The precision of D is the minimum number of digits excluding the sign (same as printf's %.Nd). Precision 0 is the same as no precision
-            case "D": return AllZeros(precision) ? "%d" : "%." + precision + "d";
-            case "X":
-                if (first == "X") return precision == "" ? "%X" : "%0" + precision + "X";
-                return precision == "" ? "%x" : "%0" + precision + "x";
-            case "E":
-                if (first == "E") return precision == "" ? "%E" : "%." + precision + "E";
-                return precision == "" ? "%e" : "%." + precision + "e";
-            case "G": return precision == "" ? "%g" : "%." + precision + "g";
-        }
-        return "%s";
     }
 
     // ---- Calls ----
@@ -1800,6 +1767,7 @@ public sealed class IlBuild
         {
             var facadeCallee = callee.A!.Type!.Name + "." + callee.Text;
             if (facadeCallee == "TinySystem.List.Sort") return SortCall(facadeCallee, call.List![0].A!.Type, args);
+            if (facadeCallee == "TinySystem.String.Join") return JoinCall(call, args);
             return new IlCall(facadeCallee, args, null);
         }
         if (id == "Int.TryParse" || id == "Float.TryParse") return BuildNumericTryParse(call, id == "Int.TryParse" ? "Int" : "Float");
@@ -1832,29 +1800,15 @@ public sealed class IlBuild
                 }
             case "Environment.GetEnvironmentVariable":
                 return new IlCall("__tcs_getenv", args, null);
+            case "GC.Collect":
+                return new IlCall("__tcs_gc_collect", args, null);
             case "String.IsNullOrEmpty":
             case "String.CompareOrdinal":
                 return new IlCall("String." + callee.Text, args, null);
             case "String.Join":
             case "String.JoinAny":
             case "String.JoinArgs":
-                {
-                    if (args.Count == 2)
-                    {
-                        var elem = IlTypes.ElementOf(NaturalType(call.List![1].A!));
-                        // Enum elements are converted to member names before Join (same as Enum.ToString)
-                        var joinSpec = elem != null ? EnumFormatSpec(elem, false) : null;
-                        if (joinSpec != null)
-                        {
-                            var ja = new List<IlExpr>();
-                            ja.Add(args[0]);
-                            ja.Add(args[1]);
-                            ja.Add(IlLiterals.Str(joinSpec));
-                            return new IlCall("String.JoinEnum", ja, null);
-                        }
-                    }
-                    return new IlCall("String.Join", args, null);
-                }
+                return JoinCall(call, args);
             case "Int.Parse":
                 return new IlCall("__tcs_iparse", args, null);
             case "Float.Parse":
@@ -1951,7 +1905,12 @@ public sealed class IlBuild
                 return new IlCall("String." + callee.Text, Two(recv, WrapCharArgs(call, args)[0]), null);
             // Instance methods of TinySystem.Random
             case "Random.Next":
+                // Next() is Next(0, int.MaxValue) and Next(max) is Next(0, max): the IL has the one form Next(min, max)
+                if (args.Count == 0) return new IlInvoke(recv, "Next", Two(IlLiterals.Int(0), IlLiterals.Int(2147483647)), null);
+                if (args.Count == 1) return new IlInvoke(recv, "Next", Two(IlLiterals.Int(0), args[0]), null);
+                return new IlInvoke(recv, "Next", args, null);
             case "Random.NextFloat":
+                return new IlInvoke(recv, "NextFloat", args, null);
             case "Random.Range":
                 return new IlInvoke(recv, callee.Text, args, null);
             case "Nullable.GetValueOrDefault":
@@ -2751,7 +2710,7 @@ public sealed class IlBuild
         return new IlNullableWrap(e, IlTypes.Display(t), null);
     }
 
-    // Dictionary.Add in statement position becomes an assignment to the key (IlAssign and IlIndex). It overwrites even if the key already exists; there is no fault corresponding to .NET's ArgumentException
+    // Dictionary.Add in statement position is IlCall("Dict.Add", [dict, key, value]): it adds a new key, and a key that is already there faults (.NET's ArgumentException)
     private bool BuildDictAddStatInto(Node call, IlPos? origin, List<IlStat> acc)
     {
         if (call.Sym == null || call.Sym.Builtin != "Dict.Add" || call.Count != 2) return false;
@@ -2766,7 +2725,7 @@ public sealed class IlBuild
         var valueArg = call.List[1].A!;
         var value = BuildExpr(valueArg);
         if (recv == null || key == null || value == null) return false;
-        acc.Add(new IlAssign(new IlIndex(recv, key, false, false, null), WrapStructCopy(valueArg, value), origin));
+        acc.Add(new IlCallStat(new IlCall("Dict.Add", Three(recv, key, WrapStructCopy(valueArg, value)), origin), origin));
         return true;
     }
 
@@ -3976,8 +3935,7 @@ public sealed class IlBuild
             acc.Add(new IlForeachDict(varName, coll, body, origin));
             return true;
         }
-        // Queue / HashSet iterate over a snapshot of the current elements
-        if (IlTypes.IsQueue(collType)) coll = new IlCall("TcsQueue.ToList", One(coll), null);
+        // A List, an array and a Queue are iterated in place (IlForeachList). A HashSet iterates over a snapshot of the current elements
         if (IlTypes.IsHashSet(collType)) coll = new IlCall("TcsHashSet.ToList", One(coll), null);
         // The iteration variable is a copy of the element (changes to a struct element are not kept in the original)
         var iterVar = new IlVar(varName, null);
@@ -5218,268 +5176,90 @@ public sealed class IlBuild
     }
 
     // Stringification of enum values (ToString / concatenation / interpolation / Console.WriteLine). As in .NET's Enum.ToString, a defined value is the member name,
-    // [Flags] (and format "F") join names with ", ", and a value that neither can express is a number. The name table is placed where the stringification happens (the second argument of String.FormatEnum)
+    // [Flags] (and format "F") join names with ", ", and a value that neither can express is a number.
+    // The IL names the enum type (the second argument of String.FormatEnum); its members are in the module's enum metadata
     private IlExpr? WrapEnumToString(TypeSym t, IlExpr value)
     {
-        return WrapEnumToStringFlags(t, value, false);
+        return FormatEnum(t, value, "G");
     }
 
-    private static IlExpr? WrapEnumToStringFlags(TypeSym t, IlExpr value, bool flags)
-    {
-        var spec = EnumFormatSpec(IlTypes.UnwrapNullable(t), flags);
-        if (spec == null) return null;
-        return new IlCall("String.FormatEnum", Two(value, IlLiterals.Str(spec)), null);
-    }
-
-    // Enum formats (`e.ToString("G")` and `{e:G}` in interpolation). G is the name, F is a combination of names, D is the number (String.FormatEnum without a name table).
+    // Enum formats (`e.ToString("G")` and `{e:G}` in interpolation). G is the name, F is a combination of names, D is the number.
     // null for other formats and for non-enum types
     private static IlExpr? WrapEnumFormat(TypeSym t, IlExpr value, string format)
     {
-        if (format == "G" || format == "g") return WrapEnumToStringFlags(t, value, false);
-        if (format == "F" || format == "f") return WrapEnumToStringFlags(t, value, true);
-        if (format == "D" || format == "d")
-        {
-            var prefix = EnumSpecPrefix(IlTypes.UnwrapNullable(t));
-            return prefix == null ? null : new IlCall("String.FormatEnum", Two(value, IlLiterals.Str(prefix)), null);
-        }
+        if (format == "G" || format == "g") return FormatEnum(t, value, "G");
+        if (format == "F" || format == "f") return FormatEnum(t, value, "F");
+        if (format == "D" || format == "d") return FormatEnum(t, value, "D");
         return null;
     }
 
-    // The mark placed before the name table of spec. A uint underlying type is `+` (a value not in the table is written as an unsigned number). null for a type that cannot make a spec
-    private static string? EnumSpecPrefix(TypeSym t)
+    private static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
     {
-        if (t.Kind != TypeKind.Enum) return null;
-        var b = IlTypes.EnumUnderlying(t);
-        if (b == null) return null;
-        if (b.Kind == TypeKind.UInt) return "+";
-        if (b.Kind == TypeKind.Byte || b.Kind == TypeKind.Short || b.Kind == TypeKind.Int) return "";
+        var type = EnumTypeRef(IlTypes.UnwrapNullable(t));
+        if (type == null) return null;
+        var args = new List<IlExpr>();
+        args.Add(value);
+        args.Add(IlLiterals.Str(type));
+        args.Add(IlLiterals.Str(format));
+        return new IlCall("String.FormatEnum", args, null);
+    }
+
+    // string.Join (il-spec §13). The callee names the kind of the elements, so a backend does not look at their type again:
+    // String.JoinString / JoinInt / JoinFloat / JoinBool / JoinChar (sep, values), String.JoinEnum (sep, values, type) for a List or an array,
+    // and String.JoinArgs (sep, a, b, ...) for strings given as arguments.
+    // Elements that cannot be stringified (a T?, object) are String.JoinOther (sep, values, type), which no backend accepts
+    private IlExpr JoinCall(Node call, List<IlExpr> args)
+    {
+        if (args.Count != 2) return new IlCall("String.JoinArgs", args, null);
+        var values = NaturalType(call.List![1].A!);
+        var elem = JoinElement(values);
+        var enumType = elem != null ? EnumTypeRef(elem) : null;
+        if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null);
+        var kind = elem != null ? JoinKind(elem) : null;
+        if (kind != null) return new IlCall("String.Join" + kind, args, null);
+        return new IlCall("String.JoinOther", Three(args[0], args[1], IlLiterals.Str(IlTypes.Display(elem ?? values))), null);
+    }
+
+    // The element type of what string.Join takes: a List, an array, or the Keys / Values of a Dictionary
+    public static TypeSym? JoinElement(TypeSym values)
+    {
+        if (values.Kind == TypeKind.KeyCollection) return values.Arg(0);
+        if (values.Kind == TypeKind.ValueCollection) return values.Arg(1);
+        return IlTypes.ElementOf(values);
+    }
+
+    // The suffix of the String.Join* callee for an element type. null for an element that cannot be stringified
+    public static string? JoinKind(TypeSym elem)
+    {
+        if (IlTypes.IsNullableValueType(elem)) return null;
+        if (elem.Kind == TypeKind.String) return "String";
+        if (IlTypes.IsChar(elem)) return "Char";
+        if (elem.Kind == TypeKind.Bool) return "Bool";
+        if (IlTypes.IsFloating(elem)) return "Float";
+        // An enum whose names are not written (EnumTypeRef) is its number
+        if (IlTypes.IsIntegral(elem) || elem.Kind == TypeKind.Enum) return "Int";
         return null;
     }
 
-    // spec is a list of `name:value` joined with `,`. Flags (and format "F") are prefixed with `*` and hold all members in the same order as .NET's EnumInfo
-    // (ascending unsigned value; kept as is if already sorted in declaration order, sorted otherwise). Otherwise it holds only the one name .NET picks for each value
-    // (for members with the same value, the first one in that order if there are 32 or fewer, otherwise the one binary search hits). A uint underlying type puts `+` before the name table
-    public static string? EnumFormatSpec(TypeSym t, bool forceFlags)
+    private static List<IlExpr> Three(IlExpr a, IlExpr b, IlExpr c)
     {
-        var prefix = EnumSpecPrefix(t);
-        if (prefix == null) return null;
-        var d = t.Decl!;
-        int bits = IlTypes.IntegerBits(IlTypes.EnumUnderlying(t)!);
-        var names = new List<string>();
-        var values = new List<int>();
-        foreach (var m in d.Members)
-        {
-            if (m.Kind != SymKind.EnumMember) continue;
-            names.Add(m.Name);
-            values.Add(m.ConstVal != null ? m.ConstVal.I : 0);
-        }
-        var order = new List<int>();
-        for (int i = 0; i < values.Count; i++) order.Add(i);
-        bool sorted = true;
-        for (int i = 0; i + 1 < values.Count; i++)
-        {
-            if (EnumKeyLess(values[i + 1], values[i], bits)) sorted = false;
-        }
-        if (!sorted)
-        {
-            // Same ordering as .NET's Array.Sort(keys, items) (introsort; 16 or fewer use insertion sort, which keeps the order of equal values,
-            // but more than that does not). The key is the value, the item is the declaration order
-            var keys = new List<int>();
-            foreach (var v in values) keys.Add(v);
-            EnumIntroSort(keys, order, 0, keys.Count, 2 * (Log2(keys.Count) + 1), bits);
-        }
-        var entries = new List<string>();
-        if (forceFlags || d.IsFlags)
-        {
-            foreach (var i in order) entries.Add(names[i] + ":" + values[i]);
-            return "*" + prefix + string.Join(",", entries);
-        }
-        int k = 0;
-        while (k < order.Count)
-        {
-            int key = values[order[k]];
-            int at;
-            if (order.Count <= 32) at = k;
-            else
-            {
-                // .NET's binary search (which of the equal values it hits is the same too)
-                int lo = 0;
-                int hi = order.Count - 1;
-                at = k;
-                while (lo <= hi)
-                {
-                    int mid = lo + ((hi - lo) >> 1);
-                    int v = values[order[mid]];
-                    if (EnumKeyEqual(v, key, bits))
-                    {
-                        at = mid;
-                        break;
-                    }
-                    if (EnumKeyLess(v, key, bits)) lo = mid + 1;
-                    else hi = mid - 1;
-                }
-            }
-            entries.Add(names[order[at]] + ":" + values[order[at]]);
-            // Skip equal values
-            int next = k + 1;
-            while (next < order.Count && EnumKeyEqual(values[order[next]], key, bits)) next++;
-            k = next;
-        }
-        return prefix + string.Join(",", entries);
-    }
-
-    private static int Log2(int n)
-    {
-        int r = 0;
-        while (n > 1)
-        {
-            n = n / 2;
-            r++;
-        }
+        var r = new List<IlExpr>();
+        r.Add(a);
+        r.Add(b);
+        r.Add(c);
         return r;
     }
 
-    // Sorts keys[lo..lo+len) and items with the same steps as .NET's ArraySortHelper<TKey, TValue>.IntroSort
-    private static void EnumIntroSort(List<int> keys, List<int> items, int lo, int len, int depthLimit, int bits)
+    // The name String.FormatEnum and String.JoinEnum use for an enum type: the name of its entry in the module's enum metadata (IlExport).
+    // null for a type that is not an enum of a supported underlying type
+    public static string? EnumTypeRef(TypeSym t)
     {
-        int size = len;
-        while (size > 1)
-        {
-            if (size <= 16)
-            {
-                if (size == 2)
-                {
-                    EnumSwapIfGreater(keys, items, lo, lo + 1, bits);
-                    return;
-                }
-                if (size == 3)
-                {
-                    EnumSwapIfGreater(keys, items, lo, lo + 1, bits);
-                    EnumSwapIfGreater(keys, items, lo, lo + 2, bits);
-                    EnumSwapIfGreater(keys, items, lo + 1, lo + 2, bits);
-                    return;
-                }
-                EnumInsertionSort(keys, items, lo, size, bits);
-                return;
-            }
-            if (depthLimit == 0)
-            {
-                EnumHeapSort(keys, items, lo, size, bits);
-                return;
-            }
-            depthLimit--;
-            int p = EnumPartition(keys, items, lo, size, bits);
-            EnumIntroSort(keys, items, lo + p + 1, size - (p + 1), depthLimit, bits);
-            size = p;
-        }
+        if (t.Kind != TypeKind.Enum || t.Decl == null) return null;
+        var b = IlTypes.EnumUnderlying(t);
+        if (b == null) return null;
+        if (b.Kind != TypeKind.UInt && b.Kind != TypeKind.Byte && b.Kind != TypeKind.Short && b.Kind != TypeKind.Int) return null;
+        return t.Decl.IsRef ? IlTypes.Display(t.Decl.SelfType()) : t.Decl.IlName;
     }
-
-    private static int EnumPartition(List<int> keys, List<int> items, int lo, int len, int bits)
-    {
-        int hi = len - 1;
-        int middle = hi >> 1;
-        EnumSwapIfGreater(keys, items, lo, lo + middle, bits);
-        EnumSwapIfGreater(keys, items, lo, lo + hi, bits);
-        EnumSwapIfGreater(keys, items, lo + middle, lo + hi, bits);
-        int pivot = keys[lo + middle];
-        EnumSwap(keys, items, lo + middle, lo + hi - 1);
-        int left = 0;
-        int right = hi - 1;
-        while (left < right)
-        {
-            left++;
-            while (EnumKeyLess(keys[lo + left], pivot, bits)) left++;
-            right--;
-            while (EnumKeyLess(pivot, keys[lo + right], bits)) right--;
-            if (left >= right) break;
-            EnumSwap(keys, items, lo + left, lo + right);
-        }
-        if (left != hi - 1) EnumSwap(keys, items, lo + left, lo + hi - 1);
-        return left;
-    }
-
-    private static void EnumInsertionSort(List<int> keys, List<int> items, int lo, int len, int bits)
-    {
-        for (int i = 0; i < len - 1; i++)
-        {
-            int t = keys[lo + i + 1];
-            int tv = items[lo + i + 1];
-            int j = i;
-            while (j >= 0 && EnumKeyLess(t, keys[lo + j], bits))
-            {
-                keys[lo + j + 1] = keys[lo + j];
-                items[lo + j + 1] = items[lo + j];
-                j--;
-            }
-            keys[lo + j + 1] = t;
-            items[lo + j + 1] = tv;
-        }
-    }
-
-    private static void EnumHeapSort(List<int> keys, List<int> items, int lo, int n, int bits)
-    {
-        for (int i = n >> 1; i >= 1; i--) EnumDownHeap(keys, items, lo, i, n, bits);
-        for (int i = n; i > 1; i--)
-        {
-            EnumSwap(keys, items, lo, lo + i - 1);
-            EnumDownHeap(keys, items, lo, 1, i - 1, bits);
-        }
-    }
-
-    private static void EnumDownHeap(List<int> keys, List<int> items, int lo, int i, int n, int bits)
-    {
-        int d = keys[lo + i - 1];
-        int dv = items[lo + i - 1];
-        while (i <= n >> 1)
-        {
-            int child = 2 * i;
-            if (child < n && EnumKeyLess(keys[lo + child - 1], keys[lo + child], bits)) child++;
-            if (!EnumKeyLess(d, keys[lo + child - 1], bits)) break;
-            keys[lo + i - 1] = keys[lo + child - 1];
-            items[lo + i - 1] = items[lo + child - 1];
-            i = child;
-        }
-        keys[lo + i - 1] = d;
-        items[lo + i - 1] = dv;
-    }
-
-    private static void EnumSwapIfGreater(List<int> keys, List<int> items, int i, int j, int bits)
-    {
-        if (i != j && EnumKeyLess(keys[j], keys[i], bits)) EnumSwap(keys, items, i, j);
-    }
-
-    private static void EnumSwap(List<int> keys, List<int> items, int i, int j)
-    {
-        int k = keys[i];
-        keys[i] = keys[j];
-        keys[j] = k;
-        int v = items[i];
-        items[i] = items[j];
-        items[j] = v;
-    }
-
-    // Unsigned comparison at the width of the underlying type
-    private static bool EnumKeyLess(int a, int b, int bits)
-    {
-        if (bits < 32)
-        {
-            int mask = (1 << bits) - 1;
-            return (a & mask) < (b & mask);
-        }
-        return (a ^ int.MinValue) < (b ^ int.MinValue);
-    }
-
-    private static bool EnumKeyEqual(int a, int b, int bits)
-    {
-        if (bits < 32)
-        {
-            int mask = (1 << bits) - 1;
-            return (a & mask) == (b & mask);
-        }
-        return a == b;
-    }
-
-    // ---- Default values of type arguments ----
 
     private static string TypeArgDefaultName(TypeSym p)
     {
@@ -5547,7 +5327,7 @@ public sealed class IlBuild
         return r;
     }
 
-    // The value passed as a type argument's default: a type argument passes on what it received, a mutable struct passes its zero value and how to copy it (a descriptor), an enum passes a descriptor of its name table
+    // The value passed as a type argument's default: a type argument passes on what it received, a mutable struct passes its zero value and how to copy it (a descriptor), an enum passes the name of its type (what String.FormatEnum takes)
     public IlExpr TypeArgDefaultValue(TypeSym t)
     {
         if (t.Kind == TypeKind.TypeParam)
@@ -5559,8 +5339,8 @@ public sealed class IlBuild
             return new IlStructDescriptor(TypeName(t), StructTypeArgDefaults(t), HasToStringOverride(t), null);
         if (t.Kind == TypeKind.Enum)
         {
-            var spec = EnumFormatSpec(t, false);
-            if (spec != null) return new IlCall("__tcs_etd", One(IlLiterals.Str(spec)), null);
+            var type = EnumTypeRef(t);
+            if (type != null) return new IlCall("__tcs_etd", One(IlLiterals.Str(type)), null);
         }
         return DefaultIl(t);
     }

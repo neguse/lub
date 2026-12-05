@@ -166,7 +166,37 @@ static int32_t probe(const TvmVm *vm, const TvmDict *d, TvmSlot key, uint32_t h,
   }
 }
 
+/* A key compared by identity hashes by its address. A heap that moves objects
+   (vm->heap) counts the times it may have moved them; when that count has
+   changed, the hashes are taken again and the table is rebuilt. The entries
+   stay where they are, so the enumeration order does not change */
+static void dict_refresh(const TvmVm *vm, const TvmDict *dict) {
+  TvmDict *d = (TvmDict *)dict;
+  if (vm->own_heap || TVM_TYPE(d)->key_kind != TVM_K_REF ||
+      key_is_string(vm, d))
+    return;
+  uint32_t now = vm->heap->epoch();
+  if (d->epoch == now)
+    return;
+  d->epoch = now;
+  if (!d->nbuckets)
+    return;
+  memset(d->buckets, 0, (size_t)d->nbuckets * sizeof(int32_t));
+  uint32_t mask = (uint32_t)d->nbuckets - 1;
+  for (int32_t k = 0; k < d->used; k++) {
+    TvmDictEntry *e = DICT_ENTRY(d, k);
+    if (!e->live)
+      continue;
+    e->hash = key_hash(vm, d, e->key);
+    uint32_t i = e->hash & mask;
+    while (d->buckets[i])
+      i = (i + 1) & mask;
+    d->buckets[i] = k + 1;
+  }
+}
+
 int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d, TvmSlot key) {
+  dict_refresh(vm, d);
   if (!d->nbuckets)
     return -1;
   bool found;
@@ -236,6 +266,7 @@ int32_t tvm_dict_insert(TvmVm *vm, TvmDict *d, TvmSlot key) {
 }
 
 bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key) {
+  dict_refresh(vm, d);
   if (!d->nbuckets)
     return false;
   bool found;
@@ -269,6 +300,7 @@ void tvm_list_remove_at(TvmList *list, int32_t at) {
   memmove(list->data + (size_t)at * es, list->data + (size_t)(at + 1) * es,
           (size_t)(list->count - at - 1) * es);
   list->count--;
+  list->version++;
   memset(list->data + (size_t)list->count * es, 0, es);
 }
 
@@ -341,7 +373,7 @@ bool tvm_record_eq(TvmVm *vm, const TvmObject *a, const TvmObject *b) {
  * everything */
 const TvmType *tvm_type_of(TvmVm *vm, const void *o) {
   const TvmGcHeader *h = GC_HEADER(o);
-  if (!vm->heap || h->kind == TVM_KIND_OBJECT)
+  if (h->kind == TVM_KIND_OBJECT)
     return h->type;
   if (h->kind == TVM_KIND_BLOB && vm->string_type != TVM_NO_TYPE)
     return &vm->types[vm->string_type];
@@ -376,6 +408,13 @@ bool tvm_is_type(TvmVm *vm, const TvmObject *o, const TvmType *t) {
         return true;
   }
   return false;
+}
+
+TvmStatus tvm_fault(TvmVm *vm, TcsFault kind) {
+  tvm_set_error(vm, "fault: %s: %s", tcs_fault_name(kind),
+                tcs_fault_message(kind));
+  vm->faulting = true;
+  return TVM_FAULT;
 }
 
 TvmStatus tvm_fault_msg(TvmVm *vm, const char *what) {
@@ -450,7 +489,9 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
                           ? &vm->types[TVM_TYPE(list)->elem_type]
                           : NULL;
   if (st && st->nleaves > 256)
-    return tvm_fault_msg(vm, "struct too large to sort");
+    return tvm_fault(vm, TCS_FAULT_SORT_STRUCT_SIZE);
+  /* Sort counts as a change even when there is nothing to move */
+  list->version++;
   char e =
       tvm_sig_letter(vm, TVM_TYPE(list)->elem_kind, TVM_TYPE(list)->elem_type);
   SortCtx ctx = {
@@ -468,14 +509,11 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
   if (ctx.es * 2 > sizeof scratch_small) {
     scratch = tvm_alloc_blob(vm, ctx.es * 2);
     if (!scratch)
-      return tvm_fault_msg(vm, "out of memory");
+      return tvm_fault(vm, TCS_FAULT_ALLOCATION);
   }
   void *data = list->data;
-  if (vm->npins + 3 > TVM_MAX_PINS) {
-    tvm_set_error(vm, "fault: stack overflow (nested sorts)");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (vm->npins + 3 > TVM_MAX_PINS)
+    return tvm_fault(vm, TCS_FAULT_SORT_NESTING);
   uint32_t pins0 = vm->npins;
   vm->pins[vm->npins++] = &data;
   if (ctx.kind == TVM_K_REF) {
@@ -486,7 +524,7 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
       vm->pins[vm->npins++] = &scratch;
     if (vm->nstruct_pins >= TVM_MAX_DEPTH) {
       vm->npins = pins0;
-      return tvm_fault_msg(vm, "stack overflow (nested sorts)");
+      return tvm_fault(vm, TCS_FAULT_SORT_NESTING);
     }
     vm->struct_pins[vm->nstruct_pins].base = (const char *)scratch;
     vm->struct_pins[vm->nstruct_pins].st = st;
@@ -500,13 +538,7 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
     vm->nstruct_pins--;
   if (sorted == TCS_SORT_STOPPED)
     return ctx.status;
-  if (sorted == TCS_SORT_INCONSISTENT) {
-    tvm_set_error(
-        vm,
-        "fault: Unable to sort because the IComparer.Compare() method returns "
-        "inconsistent results");
-    vm->faulting = true;
-    return TVM_FAULT;
-  }
+  if (sorted == TCS_SORT_INCONSISTENT)
+    return tvm_fault(vm, TCS_FAULT_SORT_COMPARER);
   return TVM_OK;
 }

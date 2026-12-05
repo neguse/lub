@@ -12,7 +12,7 @@ tcs の IL (`IlExport`) を入力に、型付き register VM 用の bytecode (`.
 - 実行系は C11 で書いた小さな VM (`tcsvm/`)。値は型タグを持たない 8 byte の slot で、命令が型を持つ (`ADD_I32` / `ADD_F32`)。il-spec の意味論 (i32 wrap、f32 single rounding、0-based 配列、C# の除算、fault) を命令と runtime の関数でそのまま実装する
 - struct は register では葉の field ごとの連続 register、heap では C と同じ inline 配置。class の field は固定 offset の load / store
 - **register の種類 (i32 / f32 / bool / ref) は関数ごとに固定**する。この 1 つの規則で、読み込み時の型検査 (verifier)、GC の精密な stack 走査、host から状態を読む口 (§14) が同じ表から得られる
-- GC は動かさない mark-sweep で、確保の地点とフレーム境界で回収する (§10)。C の module と heap と GC を共有する形もある (object-model §10)
+- heap と GC は C の出力と同じ runtime/core のもので、tcs VM はそれを埋め込む。object は動かさず、確保の地点とフレーム境界で回収する (§10)。C の module と heap と GC を共有する形もある (object-model §10)
 - hot reload は VM の機能 (§12)。method の差し替えは新版の関数表への入れ替え、layout の変更は生きている object を新しい layout で作り直して参照を張り替える。生きている object は heap から列挙するので、closure の捕捉、`List<S>`、Dictionary の struct の値も live で移る
 - 検証は C と .NET との差分 (§16)
 
@@ -79,7 +79,7 @@ C# source
 | VmEmitter | `VmBackend/` (`VmEmitter.cs`、`FunctionCompiler.cs`、`ModuleBuilder.cs`、`ReloadPlan.cs`) | TinyC# |
 | CLI と続く build | `Cli/VmRun.cs` (`tcs vm`)、`Api/TcsToVm.cs`、`Api/TcsSession.cs` | TinyC# |
 | VM | `src/tcs-vm/` (`tcsvm.h` が公開 API、`tcsvm_main.c` が CLI の `tcsvm`) | C11 |
-| 共有 runtime | `runtime/fmt`、`runtime/math`、`runtime/utf8`、`runtime/sort`、`runtime/model` (C backend と同じ実装) | C |
+| 共有 runtime | `runtime/fmt`、`runtime/math`、`runtime/utf8`、`runtime/random`、`runtime/sort`、`runtime/model` (C backend と同じ実装) | C |
 
 ## 6. 値と型の表現
 
@@ -273,7 +273,7 @@ little endian、pointer の size に依らない (wasm32 と 64 bit で同じ by
 header      magic "TCSB" / 形式の版 / 命令の表の hash
 strings     名前の表 (UTF-8)
 constants   string の literal
-types       型記述子の表 (VM と C が共有する byte 列の形。object-model §4.2)
+types       型記述子の表 (VM と C が共有する byte 列の形。object-model §4.2)。文字列化する enum の member もここに載る (object-model §4.3)
 selectors   interface の method (名前、関数型)
 intrinsics  使う runtime と host の関数の名前 (無い名前は読み込みエラー)
 statics     static の slot ごとの種類
@@ -305,11 +305,14 @@ register の種類が関数内で固定なので、data flow 解析 (JVM の ver
 
 ### 10.1 方式
 
-- 動かさない mark-sweep。object は header ごとに確保し、全 object を 1 本の列でつなぐ
-- root は static、保存された VM の frame (種類表で `ref` の register だけを見る)、runtime の pin、host の handle、`--trace` の記録と状態の控えが持つ object
-- 参照の位置は型記述子の葉から分かる (共有の walker、object-model §7)。精密 GC で、保守的な走査は無い
-- object を動かさないので、host の C が持つ pointer は回収の前後で変わらない
-- C の module と heap を共有するとき (`tvm_use_heap`、object-model §10.4) は、確保は C の runtime の nursery に置き、回収は C の runtime の GC がフレーム境界でだけ行う (VM の確保の地点では回収しない)
+- 確保と回収は runtime/core (C の出力の runtime) が行う。tcs VM は生成 C と同じやり方で runtime/core を埋め込み (`tcsvm_heap.c`)、heap の口 (`TvmHeap`) を通して使う。tcs VM の側 (`tcsvm_gc.c`) にあるのは、確保の入口、root の渡し方、object の中の辿り方だけ
+- tcs VM が自分で持つ heap では、object は runtime/core の旧世代に直に確保する。旧世代は動かさない mark-sweep で、object は header ごとに確保し、全 object を 1 本の列でつなぐ
+- root は static、保存された VM の frame (種類表で `ref` の register だけを見る)、runtime の pin、host の handle、`--trace` の記録と状態の控えが持つ object。回収のとき runtime/core が `tvm_heap_roots` を呼び、tcs VM がこれらを渡す
+- 参照の位置は型記述子の葉から分かる (共有の walker、object-model §7)。精密 GC で、保守的な走査は無い。runtime/core は tcs VM の object に会うと `tvm_heap_refs` で中を辿らせる
+- object を動かさないので、host の C が持つ pointer は回収の前後で変わらない。host の関数は object の field に参照を直に書いてよい (若い世代が無いので write barrier は要らない)
+- heap は process に 1 つで、同じ process の tcs VM は全部それを使う。object がどの VM のものかは、型が入っている型記述子の表で見分ける。`tvm_free` した VM の object は、次の回収で消える
+- 1 つの VM の host の関数が別の VM を動かしている間 (外側の VM が呼び出しの途中) に内側が回収するときは、外側の VM の object を全部生きているものとして扱う。外側の host の関数が、まだどこにもつないでいない object を C の変数に持っていることがあるため。外側のごみは、外側が自分の回収の地点に着いたときに回収する
+- C の module と heap を共有するとき (`tvm_use_heap`、object-model §10.4) は、確保は C の module の runtime の nursery に置き (若い object は動く)、回収はその runtime の GC がフレーム境界でだけ行う (VM の確保の地点では回収しない)
 
 ### 10.2 いつ回収するか
 
@@ -327,7 +330,7 @@ register の種類が関数内で固定なので、data flow 解析 (JVM の ver
 
 - il-spec §12 の fault は全部、命令か runtime 関数の中で検出する (null の member、範囲外、0 除算、除算 overflow、変換不能、cast 失敗、switch 式の no-match、`NVAL`、runtime の error)
 - fault は VM の stack を捨てて `tvm_call` から `TVM_FAULT` を返す。`longjmp` は使わず、native 関数の戻り値 (`TvmStatus`) で入れ子を抜ける (emscripten の `setjmp` の費用と、MSVC での移植の手間を避ける)。host の関数は `tvm_host_fault` で fault を返す
-- fault の情報は `tvm_error` の message で、種類と C# の stack trace (`fault: division by zero` に続いて `  at FaultDiv.Div (FaultDiv.cs:8)` の行が内側から外側へ) を持つ。trace は関数の行の表 (§14) から作る
+- fault の情報は `tvm_error` の message で、種類の名前、文言 (`src/tcs-runtime/fault/tcs_fault.h`)、C# の stack trace (`fault: divide-by-zero: division by zero` に続いて `  at FaultDiv.Div (FaultDiv.cs:8)` の行が内側から外側へ) を持つ。trace は関数の行の表 (§14) から作る
 - 観測としての fault の位置 (il-spec §12) は、命令が IL の評価順のまま並ぶので保たれる
 - dev の host は fault の後に process を止めなくてよい。fault したフレームの後で OnFrame を呼ぶのを止め、次の reload を待って再開する、といった扱いは host の道具であって il-spec の意味論の外
 
@@ -516,7 +519,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 - 入力は C backend と同じ `IlExport` の結果で、generic は特殊化済み (`Session.Specialize`)
 - 式の静的型は VmEmitter が IL から求める (`FunctionCompiler.TypeOf`)。C backend と `TcsC` の部品 (`ContractFacts`、型記述子の表 `TypeTable`、誤りの記録 `CFail`) を共有する
-- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と reload の計画 (`runtime/model`)。Random (xoshiro256**。同じ seed なら同じ列) と Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
+- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と reload の計画、enum の値から名前を引く表 (`runtime/model`)。Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
 
 ### 15.2 register 割り当て
 

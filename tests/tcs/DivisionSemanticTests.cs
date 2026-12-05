@@ -133,6 +133,6 @@ public class DivisionSemanticTests
                     }
                 }
                 """, "T.Test()"));
-        Assert.Contains("fault: division by zero", ex.Message);
+        Assert.Contains("fault: divide-by-zero: division by zero", ex.Message);
     }
 }

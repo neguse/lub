@@ -95,7 +95,7 @@ internal static partial class Backends
             var run = Run(Start(exe, []), RunTimeout);
             if (run.ExitCode != 0)
                 throw Exited($"C program exited with {run.ExitCode}:\n{run.Stderr}\n" +
-                    $"stdout:\n{run.Stdout}", run.Stdout);
+                    $"stdout:\n{run.Stdout}", run.Stdout, FaultKinds.OfC(run.Stderr));
             return run.Stdout.Replace("\r\n", "\n").TrimEnd('\n');
         }
         finally
@@ -157,23 +157,30 @@ internal static partial class Backends
     public static string AssertBackendParity(string source, string entryClass) =>
         AssertBackendParity([source], entryClass);
 
-    /// <summary>Requires C (normal + GC stress) and the VM to stop with a fault, real .NET to stop with an exception, and the
-    /// stdout up to that point to match (il-spec §12). Returns that stdout.</summary>
+    /// <summary>Requires C (normal + GC stress) and the VM to stop with a fault of the same kind, real .NET to stop with an exception
+    /// that this kind stands for (FaultKinds), and the stdout up to that point to match (il-spec §12). Returns that stdout.</summary>
     public static string AssertFaultParity(string source, string entryClass)
     {
-        var c = AssertBackendFaultParity(source, entryClass);
-        Assert.Equal(FaultedStdoutDotnet(source, entryClass), c);
-        return c;
+        var c = BackendFault(source, entryClass);
+        var dotnet = Faulted(() => RunDotnet(source, entryClass));
+        Assert.Equal(dotnet.Stdout, c.Stdout);
+        var thrown = (Exception)dotnet.Fault!;
+        Assert.True(FaultKinds.OfDotnet(thrown).Contains(c.Fault),
+            $"C and the VM fault with `{c.Fault}`, which does not stand for the {thrown.GetType().FullName} of .NET (FaultKinds)");
+        return c.Stdout;
     }
 
-    /// <summary>Requires C (normal + GC stress) and the VM to both stop with a fault, and the stdout up to the fault to match.
+    /// <summary>Requires C (normal + GC stress) and the VM to both stop with a fault of the same kind, and the stdout up to the fault to match.
     /// .NET is excluded only for faults where .NET does not stop (values that tcs defines more narrowly than C#).</summary>
-    public static string AssertBackendFaultParity(string source, string entryClass)
+    public static string AssertBackendFaultParity(string source, string entryClass) =>
+        BackendFault(source, entryClass).Stdout;
+
+    private static (string Stdout, string Fault) BackendFault(string source, string entryClass)
     {
-        var c = FaultedStdout(() => RunC([source], entryClass));
-        Assert.Equal(c, FaultedStdout(() => RunC([source], entryClass, stress: true)));
-        if (VmEnabled) Assert.Equal(c, FaultedStdout(() => RunVm([source], entryClass)));
-        return c;
+        var c = Faulted(() => RunC([source], entryClass));
+        Assert.Equal(c, Faulted(() => RunC([source], entryClass, stress: true)));
+        if (VmEnabled) Assert.Equal(c, Faulted(() => RunVm([source], entryClass)));
+        return (c.Stdout, (string)c.Fault!);
     }
 
     /// <summary>The stdout of running the same source on real .NET (Console.Out is one per process, so runs are sequential).
@@ -203,7 +210,7 @@ internal static partial class Backends
         {
             case DotnetOracle.Failure.Compile: throw new InvalidOperationException("C# compile failed:\n" + string.Join("\n", result.Errors));
             case DotnetOracle.Failure.Timeout: throw new InvalidOperationException($".NET timed out after {RunTimeout}");
-            case DotnetOracle.Failure.Threw: throw Exited($".NET threw: {result.Thrown}", result.Output);
+            case DotnetOracle.Failure.Threw: throw Exited($".NET threw: {result.Thrown}", result.Output, result.Thrown);
         }
         return result.Output.TrimEnd('\n');
     }
@@ -214,10 +221,8 @@ internal static partial class Backends
         [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))]);
 
-    private static string FaultedStdoutDotnet(string source, string entryClass) =>
-        FaultedStdout(() => RunDotnet(source, entryClass));
-
-    private static string FaultedStdout(Func<string> run)
+    /// <summary>The stdout up to the fault, and the fault: the name of its kind for C and the VM, the exception for .NET.</summary>
+    private static (string Stdout, object? Fault) Faulted(Func<string> run)
     {
         try
         {
@@ -227,17 +232,19 @@ internal static partial class Backends
         catch (InvalidOperationException exited)
             when (exited.Data[ExitedStdout] is string stdout)
         {
-            return stdout.Replace("\r\n", "\n").TrimEnd('\n');
+            return (stdout.Replace("\r\n", "\n").TrimEnd('\n'), exited.Data[ExitedFault]);
         }
     }
 
-    // Exception for a nonzero exit (including faults). Holds the stdout of the program that ran in Data
+    // Exception for a nonzero exit (including faults). Holds the stdout of the program that ran and the fault in Data
     private const string ExitedStdout = "stdout";
+    private const string ExitedFault = "fault";
 
-    private static InvalidOperationException Exited(string message, string stdout)
+    private static InvalidOperationException Exited(string message, string stdout, object? fault)
     {
         var error = new InvalidOperationException(message);
         error.Data[ExitedStdout] = stdout;
+        error.Data[ExitedFault] = fault;
         return error;
     }
 

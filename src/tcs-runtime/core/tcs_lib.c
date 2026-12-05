@@ -1,151 +1,11 @@
-/* ---- string.format ---- */
-enum { TCS_FMT_I32, TCS_FMT_F32, TCS_FMT_BOOL, TCS_FMT_STR };
-typedef struct TcsFormatArg {
-  int kind;
-  int32_t i;
-  float f;
-  bool b;
-  TcsString *s;
-} TcsFormatArg;
-
-static void tcs_format_append(unsigned char **buffer, size_t *length,
-                              size_t *capacity, const unsigned char *data,
-                              size_t count) {
-  if (*length + count > *capacity) {
-    unsigned char *grown;
-    while (*length + count > *capacity)
-      *capacity *= 2;
-    grown = realloc(*buffer, *capacity);
-    if (grown == NULL)
-      tcs_fault("allocation");
-    *buffer = grown;
-  }
-  memcpy(*buffer + *length, data, count);
-  *length += count;
-}
-
-static TcsString *tcs_format_arg_string(const TcsFormatArg *arg) {
-  switch (arg->kind) {
-  case TCS_FMT_I32:
-    return tcs_string_i32(arg->i);
-  case TCS_FMT_F32:
-    return tcs_string_f32(arg->f);
-  case TCS_FMT_BOOL:
-    return tcs_string_bool(arg->b);
-  default:
-    return tcs_string_tostring(arg->s);
-  }
-}
-
-/* IL string.format: flags [-+ #0], width/precision up to 2 digits.
-   %d is an integer, %f/%e/%g promote to double, %s stringifies, %c is a byte */
-static TcsString *tcs_string_format(TcsString *format, size_t argc,
-                                    const TcsFormatArg *argv) {
-  size_t capacity = 64;
-  size_t length = 0;
-  unsigned char *buffer = malloc(capacity);
-  size_t i = 0;
-  size_t next = 0;
-  TcsString *result;
-  tcs_nonnull(format);
-  if (buffer == NULL)
-    tcs_fault("allocation");
-  while (i < format->length) {
-    char spec[32];
-    size_t speclen = 0;
-    const TcsFormatArg *arg;
-    unsigned char c = format->data[i];
-    if (c != '%') {
-      tcs_format_append(&buffer, &length, &capacity, &c, 1);
-      i++;
-      continue;
-    }
-    i++;
-    if (i < format->length && format->data[i] == '%') {
-      tcs_format_append(&buffer, &length, &capacity, (const unsigned char *)"%",
-                        1);
-      i++;
-      continue;
-    }
-    spec[speclen++] = '%';
-    while (i < format->length && strchr("-+ #0", format->data[i]) != NULL &&
-           speclen < 8)
-      spec[speclen++] = (char)format->data[i++];
-    while (i < format->length && format->data[i] >= '0' &&
-           format->data[i] <= '9' && speclen < 12)
-      spec[speclen++] = (char)format->data[i++];
-    if (i < format->length && format->data[i] == '.') {
-      spec[speclen++] = (char)format->data[i++];
-      while (i < format->length && format->data[i] >= '0' &&
-             format->data[i] <= '9' && speclen < 16)
-        spec[speclen++] = (char)format->data[i++];
-    }
-    if (i >= format->length)
-      tcs_fault("invalid format string");
-    c = format->data[i++];
-    spec[speclen++] = (char)c;
-    if (next >= argc)
-      tcs_fault("bad argument to 'format' (no value)");
-    arg = &argv[next++];
-    {
-      /* Each conversion is done by runtime/fmt/printf.c (the same C as the VM)
-       */
-      TcsString *text = c == 's' ? tcs_format_arg_string(arg) : NULL;
-      size_t slen = text ? text->length : 0;
-      int kind = c == 's'                   ? TCS_PRINTF_STR
-                 : arg->kind == TCS_FMT_I32 ? TCS_PRINTF_I32
-                 : arg->kind == TCS_FMT_F32 ? TCS_PRINTF_F32
-                                            : TCS_PRINTF_STR;
-      const char *data = text ? (const char *)text->data : "";
-      const char *error = NULL;
-      char *out;
-      /* Gets the length of the result, then writes into an out of that size */
-      long written = tcs_printf_one(spec, speclen, kind, arg->i, arg->f, data,
-                                    slen, NULL, 0, &error);
-      if (written < 0)
-        tcs_fault(error);
-      out = malloc((size_t)written + 1);
-      if (out == NULL)
-        tcs_fault("allocation");
-      tcs_printf_one(spec, speclen, kind, arg->i, arg->f, data, slen, out,
-                     (size_t)written + 1, &error);
-      tcs_format_append(&buffer, &length, &capacity, (const unsigned char *)out,
-                        (size_t)written);
-      free(out);
-    }
-  }
-  result = tcs_string_new(buffer, length);
-  free(buffer);
-  return result;
-}
-
 /* ---- Math (TinySystem.Math; same semantics as the tcs VM) ---- */
 static int32_t tcs_trunc_f32(float value) {
   /* The i32 range is [-2^31, 2^31). -2147483649.0f rounds to -2^31 in f32,
        so the lower bound is compared with >= (NaN is false in both comparisons
      and faults) */
   if (!(value >= -2147483648.0f && value < 2147483648.0f))
-    tcs_fault("float-to-int");
+    tcs_fault(TCS_FAULT_FLOAT_TO_INT);
   return (int32_t)value;
-}
-
-static float tcs_math_log(float x, float base, int has_base) {
-  if (!has_base)
-    return tcs_logf(x);
-  /* Special values of MathF.Log(x, base) (not produced by logf(x) / logf(base))
-   */
-  if (base == 1.0f || (x != 1.0f && (base == 0.0f || base == INFINITY)))
-    return NAN;
-  if (base == 2.0f)
-    return tcs_log2f(x);
-  if (base == 10.0f)
-    return tcs_log10f(x);
-  return tcs_logf(x) / tcs_logf(base);
-}
-
-/* Exponent 2 is a multiplication (same as the tcs VM) */
-static float tcs_math_pow(float x, float y) {
-  return y == 2.0f ? x * x : tcs_powf(x, y);
 }
 
 /* float.Equals (EqualityComparer<float>.Default): in addition to ==, NaNs are
@@ -154,76 +14,46 @@ static bool tcs_float_equals(float a, float b) {
   return a == b || (a != a && b != b);
 }
 
-/* MathF.Min / Max (IEEE 754:2019 minimum / maximum): propagate NaN and
-   treat -0 as less than +0 */
-static float tcs_math_min(float a, float b) {
-  if (a != b)
-    return a != a || a < b ? a : b;
-  return signbit(a) ? a : b;
+/* The members of Math that check their arguments (runtime/math/tcs_math.c) */
+static int32_t tcs_math_clamp_i32_or_fault(int32_t value, int32_t min,
+                                           int32_t max) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_clamp_i32(value, min, max, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-static float tcs_math_max(float a, float b) {
-  if (a != b)
-    return a != a || a > b ? a : b;
-  return signbit(b) ? a : b;
+static float tcs_math_clamp_f32_or_fault(float value, float min, float max) {
+  float result;
+  TcsFault fault;
+  if (!tcs_math_clamp_f32(value, min, max, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-/* Math.Clamp: min > max faults (.NET's ArgumentException).
-   A NaN bound is not rejected because the comparison is false (same as .NET) */
-static int32_t tcs_math_clamp_i32(int32_t value, int32_t min, int32_t max) {
-  if (min > max)
-    tcs_fault("clamp-min-greater-than-max");
-  return value < min ? min : value > max ? max : value;
+static int32_t tcs_math_abs_i32_or_fault(int32_t x) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_abs_i32(x, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-static float tcs_math_clamp_f32(float value, float min, float max) {
-  if (min > max)
-    tcs_fault("clamp-min-greater-than-max");
-  return value < min ? min : value > max ? max : value;
+static int32_t tcs_math_sign_f32_or_fault(float x) {
+  int32_t result;
+  TcsFault fault;
+  if (!tcs_math_sign_f32(x, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
-/* Math.Abs(int): int.MinValue cannot change sign, so it faults (.NET's
-   OverflowException) */
-static int32_t tcs_math_abs_i32(int32_t x) {
-  return x < 0 ? tcs_checked_neg(x) : x;
-}
-
-/* Math.Sign(float): NaN faults (.NET's ArithmeticException) */
-static int32_t tcs_math_sign_f32(float x) {
-  if (x != x)
-    tcs_fault("sign-of-nan");
-  return (x > 0) - (x < 0);
-}
-
-/* C# Math.Round (banker's). A result rounded to 0 keeps the sign of x.
-   With digits, as in .NET's MathF.Round(float, int), it widens to double,
-   multiplies by 10^digits, rounds, divides by 10^digits, and converts back to
-   float. digits has no upper limit; a negative value faults. With 46 or more
-   digits, the rounding step is narrower than half of the smallest float spacing
-   2^-149, so no float changes */
-static float tcs_math_round(float x, int32_t digits, int has_digits) {
-  double scale = 1.0;
-  double scaled, fl, diff, rounded;
-  int32_t i;
-  if (has_digits && digits < 0)
-    tcs_fault("rounding-digits");
-  if (has_digits && digits > 45)
-    return x;
-  for (i = 0; has_digits && i < digits; i++)
-    scale *= 10.0;
-  scaled = (double)x * scale;
-  fl = floor(scaled);
-  diff = scaled - fl;
-  if (diff > 0.5)
-    rounded = fl + 1.0;
-  else if (diff < 0.5)
-    rounded = fl;
-  else if (fmod(fl, 2.0) == 0.0)
-    rounded = fl;
-  else
-    rounded = fl + 1.0;
-  rounded = copysign(rounded, (double)x);
-  return (float)(has_digits ? rounded / scale : rounded);
+static float tcs_math_round_digits_or_fault(float x, int32_t digits) {
+  float result;
+  TcsFault fault;
+  if (!tcs_math_round_digits(x, digits, &result, &fault))
+    tcs_fault(fault);
+  return result;
 }
 
 /* ---- List sort ----
@@ -233,141 +63,30 @@ static float tcs_math_round(float x, int32_t digits, int has_digits) {
    lifted function from the generated code */
 typedef int (*TcsCompare)(void *ctx, const void *left, const void *right);
 
-typedef struct TcsSort {
+/* List.Sort is tcs_sort (runtime/sort). A comparison of the generated C does
+   not return when it faults, so it never asks the sort to stop */
+typedef struct TcsListCompare {
   TcsCompare compare;
   void *ctx;
-  size_t es;
-  unsigned char *held; /* pivot, element being inserted, DownHeap element */
-  unsigned char *tmp;  /* for swap */
-} TcsSort;
+} TcsListCompare;
 
-static void tcs_sort_swap(TcsSort *s, unsigned char *keys, ptrdiff_t i,
-                          ptrdiff_t j) {
-  size_t es = s->es;
-  memcpy(s->tmp, keys + i * es, es);
-  memcpy(keys + i * es, keys + j * es, es);
-  memcpy(keys + j * es, s->tmp, es);
-}
-
-static void tcs_sort_swap_if_greater(TcsSort *s, unsigned char *keys,
-                                     ptrdiff_t i, ptrdiff_t j) {
-  if (s->compare(s->ctx, keys + i * s->es, keys + j * s->es) > 0)
-    tcs_sort_swap(s, keys, i, j);
-}
-
-static void tcs_sort_insertion(TcsSort *s, unsigned char *keys, ptrdiff_t n) {
-  size_t es = s->es;
-  ptrdiff_t i;
-  for (i = 0; i < n - 1; i++) {
-    ptrdiff_t j = i;
-    memcpy(s->held, keys + (i + 1) * es, es);
-    while (j >= 0 && s->compare(s->ctx, s->held, keys + j * es) < 0) {
-      memcpy(keys + (j + 1) * es, keys + j * es, es);
-      j--;
-    }
-    memcpy(keys + (j + 1) * es, s->held, es);
-  }
-}
-
-static void tcs_sort_down_heap(TcsSort *s, unsigned char *keys, ptrdiff_t i,
-                               ptrdiff_t n) {
-  size_t es = s->es;
-  memcpy(s->held, keys + (i - 1) * es, es);
-  while (i <= n >> 1) {
-    ptrdiff_t child = 2 * i;
-    if (child < n &&
-        s->compare(s->ctx, keys + (child - 1) * es, keys + child * es) < 0)
-      child++;
-    if (!(s->compare(s->ctx, s->held, keys + (child - 1) * es) < 0))
-      break;
-    memcpy(keys + (i - 1) * es, keys + (child - 1) * es, es);
-    i = child;
-  }
-  memcpy(keys + (i - 1) * es, s->held, es);
-}
-
-static void tcs_sort_heap(TcsSort *s, unsigned char *keys, ptrdiff_t n) {
-  ptrdiff_t i;
-  for (i = n >> 1; i >= 1; i--)
-    tcs_sort_down_heap(s, keys, i, n);
-  for (i = n; i > 1; i--) {
-    tcs_sort_swap(s, keys, 0, i - 1);
-    tcs_sort_down_heap(s, keys, 1, i - 1);
-  }
-}
-
-/* An inconsistent comparison makes the scan go outside the range.
-   .NET throws an exception there (IndexOutOfRangeException), so fault at the
-   same position */
-static ptrdiff_t tcs_sort_partition(TcsSort *s, unsigned char *keys,
-                                    ptrdiff_t n) {
-  size_t es = s->es;
-  ptrdiff_t hi = n - 1;
-  ptrdiff_t middle = hi >> 1;
-  ptrdiff_t left = 0;
-  ptrdiff_t right = hi - 1;
-  tcs_sort_swap_if_greater(s, keys, 0, middle);
-  tcs_sort_swap_if_greater(s, keys, 0, hi);
-  tcs_sort_swap_if_greater(s, keys, middle, hi);
-  memcpy(s->held, keys + middle * es, es);
-  tcs_sort_swap(s, keys, middle, hi - 1);
-  while (left < right) {
-    do {
-      if (++left > hi)
-        tcs_fault("Unable to sort because the IComparer.Compare() method "
-                  "returns inconsistent results");
-    } while (s->compare(s->ctx, keys + left * es, s->held) < 0);
-    do {
-      if (--right < 0)
-        tcs_fault("Unable to sort because the IComparer.Compare() method "
-                  "returns inconsistent results");
-    } while (s->compare(s->ctx, s->held, keys + right * es) < 0);
-    if (left >= right)
-      break;
-    tcs_sort_swap(s, keys, left, right);
-  }
-  if (left != hi - 1)
-    tcs_sort_swap(s, keys, left, hi - 1);
-  return left;
-}
-
-static void tcs_sort_intro(TcsSort *s, unsigned char *keys, ptrdiff_t n,
-                           int depth) {
-  while (n > 1) {
-    ptrdiff_t p;
-    if (n <= 16) {
-      if (n == 2) {
-        tcs_sort_swap_if_greater(s, keys, 0, 1);
-      } else if (n == 3) {
-        tcs_sort_swap_if_greater(s, keys, 0, 1);
-        tcs_sort_swap_if_greater(s, keys, 0, 2);
-        tcs_sort_swap_if_greater(s, keys, 1, 2);
-      } else {
-        tcs_sort_insertion(s, keys, n);
-      }
-      return;
-    }
-    if (depth == 0) {
-      tcs_sort_heap(s, keys, n);
-      return;
-    }
-    depth--;
-    p = tcs_sort_partition(s, keys, n);
-    tcs_sort_intro(s, keys + (p + 1) * s->es, n - p - 1, depth);
-    n = p;
-  }
+static int tcs_list_sort_compare(void *ctx, const void *left, const void *right,
+                                 int *stop) {
+  const TcsListCompare *c = ctx;
+  (void)stop;
+  return c->compare(c->ctx, left, right);
 }
 
 /* Sorts list[start..] (for float without a comparer, the rest after moving NaNs
  * to the front) */
 static void tcs_list_sort(TcsList *list, size_t start, TcsCompare compare,
                           void *ctx) {
-  TcsSort s;
+  TcsListCompare c = {compare, ctx};
   TcsList *scratch;
   size_t n;
-  size_t m;
-  int log2 = 0;
   tcs_nonnull(list);
+  /* Sort counts as a change even when there is nothing to move */
+  list->version++;
   n = list->length - start;
   if (n < 2)
     return;
@@ -376,34 +95,19 @@ static void tcs_list_sort(TcsList *list, size_t start, TcsCompare compare,
   scratch = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
   tcs_list_reserve(scratch, 2);
   scratch->length = 2;
-  s.compare = compare;
-  s.ctx = ctx;
-  s.es = list->element_size;
-  s.held = scratch->data;
-  s.tmp = (unsigned char *)scratch->data + s.es;
-  for (m = n; m > 1; m >>= 1)
-    log2++;
-  tcs_sort_intro(&s, (unsigned char *)list->data + start * s.es, (ptrdiff_t)n,
-                 2 * (log2 + 1));
+  /* An inconsistent comparison made the scan leave the range. .NET throws
+   * there (IndexOutOfRangeException) */
+  if (tcs_sort((unsigned char *)list->data + start * list->element_size, n,
+               list->element_size, scratch->data, tcs_list_sort_compare,
+               &c) == TCS_SORT_INCONSISTENT)
+    tcs_fault(TCS_FAULT_SORT_COMPARER);
 }
 
-/* Preprocessing for Sort of float without a comparer (.NET's
-   SortUtils.MoveNansToFront). Returns the number of NaNs */
+/* Preprocessing for Sort of float without a comparer. Returns the number of
+ * NaNs */
 static size_t tcs_list_move_nans_to_front(TcsList *list) {
-  float *values;
-  size_t left = 0;
-  size_t i;
   tcs_nonnull(list);
-  values = list->data;
-  for (i = 0; i < list->length; i++) {
-    if (values[i] != values[i]) {
-      float t = values[left];
-      values[left] = values[i];
-      values[i] = t;
-      left++;
-    }
-  }
-  return left;
+  return tcs_sort_nans_to_front(list->data, list->length);
 }
 
 /* copy constructor `new List<T>(source)`: copies the elements by value */
@@ -555,7 +259,7 @@ static void tcs_hashset_grow(TcsHashSet *set) {
   size_t count = set->bucket_count == 0 ? 4 : set->bucket_count * 2;
   int32_t *nexts;
   if (count > SIZE_MAX / sizeof(*nexts))
-    tcs_fault("allocation-overflow");
+    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   nexts = tcs_alloc(count * sizeof(*nexts));
   if (set->bucket_count != 0)
     memcpy(nexts, set->nexts, set->bucket_count * sizeof(*nexts));
@@ -713,115 +417,56 @@ static void tcs_dict_clear(TcsDict *dict) {
   dict->has_young = false;
 }
 
-/* ---- Random: xoshiro256** (il-spec §13). Integers are mapped to the range
-   with 32-bit arithmetic, floats are made from the upper 24 bits. With a fixed
-   seed the sequence matches the tcs VM ---- */
+/* ---- Random (il-spec §13): the sequence is tcs_random_* (runtime/random)
+ * ---- */
 /* Instance of TinySystem.Random. A GC object (no pointer slots);
    Shared is a single static (outside the heap, so the GC does not touch it) */
 typedef struct TcsRandom {
-  uint64_t s[4];
+  uint64_t s[TCS_RANDOM_WORDS];
 } TcsRandom;
 static const TcsLayout tcs_layout_random = {sizeof(TcsRandom), 0, NULL};
 static TcsRandom tcs_rand_shared_state;
 static int tcs_rand_shared_seeded;
-static uint32_t tcs_rand_auto_counter;
 
-static uint64_t tcs_rand_rotl(uint64_t x, int n) {
-  return (x << n) | (x >> (64 - n));
-}
-
-static uint64_t tcs_rand_next(TcsRandom *r) {
-  uint64_t *s = r->s;
-  uint64_t s0 = s[0];
-  uint64_t s1 = s[1];
-  uint64_t s2 = s[2] ^ s0;
-  uint64_t s3 = s[3] ^ s1;
-  uint64_t res = tcs_rand_rotl(s1 * 5, 7) * 9;
-  s[0] = s0 ^ s3;
-  s[1] = s1 ^ s2;
-  s[2] = s2 ^ (s1 << 17);
-  s[3] = tcs_rand_rotl(s3, 45);
-  return res;
-}
-
-/* seed (n1, n2): state = { n1, 0xff, n2, 0 }, discard the first 16 values */
-static void tcs_rand_seed(TcsRandom *r, uint32_t n1, uint32_t n2) {
-  int i;
-  r->s[0] = n1;
-  r->s[1] = 0xff;
-  r->s[2] = n2;
-  r->s[3] = 0;
-  for (i = 0; i < 16; i++)
-    tcs_rand_next(r);
-}
-
-/* No seed: differs per startup and per instance (derived from the time and
- * predictable; il-spec §13) */
-static uint32_t tcs_rand_auto_seed(void) {
-  tcs_rand_auto_counter++;
-  return (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&tcs_rand_shared_state ^
-         (tcs_rand_auto_counter * UINT32_C(0x9E3779B1));
+/* Random.Seed(seed): fixes the sequence of Shared */
+static void tcs_random_seed_shared(uint32_t seed) {
+  tcs_random_seed(tcs_rand_shared_state.s, seed);
+  tcs_rand_shared_seeded = 1;
 }
 
 /* Random.Shared (seeded on first reference) */
 static TcsRandom *tcs_random_shared(void) {
-  if (!tcs_rand_shared_seeded) {
-    tcs_rand_seed(&tcs_rand_shared_state, tcs_rand_auto_seed(), 0);
-    tcs_rand_shared_seeded = 1;
-  }
+  if (!tcs_rand_shared_seeded)
+    tcs_random_seed_shared(tcs_random_auto_seed());
   return &tcs_rand_shared_state;
 }
 
 static TcsRandom *tcs_random_new(uint32_t seed) {
   TcsRandom *r = tcs_new_object(&tcs_layout_random);
-  tcs_rand_seed(r, seed, 0);
+  tcs_random_seed(r->s, seed);
   return r;
 }
 
 static TcsRandom *tcs_random_new_auto(void) {
-  return tcs_random_new(tcs_rand_auto_seed());
+  return tcs_random_new(tcs_random_auto_seed());
 }
 
-/* float in [0, 1) from the upper 24 bits */
-static float tcs_rand_float(TcsRandom *r) {
-  uint64_t x;
-  int64_t sx;
-  float res;
-  x = tcs_rand_next(r);
-  sx = (int64_t)(x >> 40);
-  res = (float)sx * (0.5f / (float)(1 << 23));
-  if (sx < 0)
-    res += 1.0f;
-  return res;
+static float tcs_rand_float(TcsRandom *r) { return tcs_random_float(r->s); }
+
+/* Range(min, max): [min, max]. An empty range faults */
+static int32_t tcs_rand_range(TcsRandom *r, int32_t min, int32_t max) {
+  int32_t value;
+  if (!tcs_random_range(r->s, min, max, &value))
+    tcs_fault(TCS_FAULT_EMPTY_INTERVAL);
+  return value;
 }
 
-static uint32_t tcs_rand_project(TcsRandom *r, uint32_t ran, uint32_t n) {
-  uint32_t lim = n;
-  int sh;
-  for (sh = 1; (lim & (lim + 1)) != 0; sh *= 2)
-    lim |= (lim >> sh);
-  while ((ran &= lim) > n)
-    ran = (uint32_t)tcs_rand_next(r);
-  return ran;
-}
-
-/* Integer in [low, up] (32-bit arithmetic; an empty range faults) */
-static int32_t tcs_rand_range(TcsRandom *r, int32_t low, int32_t up) {
-  uint64_t rv;
-  uint32_t p;
-  rv = tcs_rand_next(r);
-  if (low > up)
-    tcs_fault("interval is empty");
-  p = tcs_rand_project(r, (uint32_t)rv, (uint32_t)up - (uint32_t)low);
-  return (int32_t)(p + (uint32_t)low);
-}
-
-/* Random.Next(min, max): the upper bound is exclusive. An empty range (max ==
- * min) gives min, as in .NET.
- * For max < min, max is passed as the upper end unchanged to make the range
- * empty, which faults (max - 1 overflows when max is int.MinValue) */
-static int32_t tcs_rand_below(TcsRandom *r, int32_t min, int32_t max) {
-  return tcs_rand_range(r, min, max > min ? max - 1 : max);
+/* Next(min, max): [min, max). max < min faults */
+static int32_t tcs_rand_next(TcsRandom *r, int32_t min, int32_t max) {
+  int32_t value;
+  if (!tcs_random_next(r->s, min, max, &value))
+    tcs_fault(TCS_FAULT_EMPTY_INTERVAL);
+  return value;
 }
 
 /* ---- char (integer code unit, ASCII tests / conversion; same table as Char in
@@ -829,14 +474,13 @@ static int32_t tcs_rand_below(TcsRandom *r, int32_t min, int32_t max) {
 static TcsString *tcs_string_from_byte(int32_t code) {
   unsigned char byte = (unsigned char)code;
   if (code < 0 || code > 255)
-    tcs_fault("string.char: value out of range");
+    tcs_fault(TCS_FAULT_CHAR_RANGE);
   return tcs_string_new(&byte, 1);
 }
 
 static int32_t tcs_char_cast(int32_t value) {
   if (value < 0 || value > 255)
-    tcs_fault("(char) cast: value is not in 0-255; use char.ConvertFromUtf32 "
-              "for a codepoint");
+    tcs_fault(TCS_FAULT_CHAR_RANGE);
   return value;
 }
 
@@ -846,7 +490,7 @@ static TcsString *tcs_string_from_codepoint(int32_t code) {
   unsigned char bytes[4];
   size_t length;
   if (code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-    tcs_fault("char.ConvertFromUtf32: not a Unicode scalar value");
+    tcs_fault(TCS_FAULT_UNICODE_SCALAR);
   if (code < 0x80) {
     bytes[0] = (unsigned char)code;
     length = 1;
@@ -902,7 +546,7 @@ static TcsString *tcs_getenv(TcsString *name) {
   tcs_nonnull(name);
   copy = malloc(name->length + 1);
   if (copy == NULL)
-    tcs_fault("allocation");
+    tcs_fault(TCS_FAULT_ALLOCATION);
   memcpy(copy, name->data, name->length);
   copy[name->length] = '\0';
   value = getenv(copy);

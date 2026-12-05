@@ -96,4 +96,38 @@ public class EnumToStringDifferentialTests
             Red
             """.ReplaceLineEndings("\n"), output);
     }
+
+    // Every value of a range gets the name .NET gives it: values that are far apart or negative, more than 32 members with
+    // equal values (where .NET's binary search picks the name), and [Flags] members with equal values
+    [CFact]
+    public void Enums_EveryValueOfARangeMatchesDotnet()
+    {
+        Backends.AssertParity("""
+            using System;
+            using System.Collections.Generic;
+            public enum Sparse { Low = -1000000, Minus = -3, Zero = 0, Seven = 7, Sixty = 60, High = 1000000, Top = 2147483647 }
+            public enum Wide { W0 = 0, W1 = 7, W2 = 14, W3 = 21, W4 = 5, W5 = 12, W6 = 19, W7 = 3, W8 = 10, W9 = 17, W10 = 1, W11 = 8, W12 = 15, W13 = 22, W14 = 6, W15 = 13, W16 = 20, W17 = 4, W18 = 11, W19 = 18, W20 = 2, W21 = 9, W22 = 16, W23 = 0, W24 = 7, W25 = 14, W26 = 21, W27 = 5, W28 = 12, W29 = 19, W30 = 3, W31 = 10, W32 = 17, W33 = 1, W34 = 8, W35 = 15, W36 = 22, W37 = 6, W38 = 13, W39 = 20 }
+            [Flags] public enum Bits { None = 0, A = 1, A2 = 1, B = 2, AB = 3, AB2 = 3, C = 4, Hi = 64 }
+            public static class P
+            {
+                public static void Main()
+                {
+                    var line = new List<string>();
+                    for (int v = -5; v <= 70; v++)
+                    {
+                        line.Clear();
+                        line.Add(((Sparse)v).ToString());
+                        line.Add(((Wide)v).ToString());
+                        line.Add(((Wide)v).ToString("F"));
+                        line.Add(((Bits)v).ToString());
+                        Console.WriteLine(string.Join("|", line));
+                    }
+                    Console.WriteLine(Sparse.Low + "|" + Sparse.High + "|" + Sparse.Top + "|" + (Sparse)(-2147483647));
+                    var all = new List<Wide>();
+                    for (int v = 0; v < 25; v++) all.Add((Wide)v);
+                    Console.WriteLine(string.Join(",", all));
+                }
+            }
+            """, "P");
+    }
 }
