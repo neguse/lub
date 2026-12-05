@@ -529,6 +529,7 @@ public sealed class Lexer
         {
             _pos += 2;
             while (_pos < _end && IdentPartAt(_pos)) _pos++;
+            CheckSeparators(start, true);
             return new Token(TokenKind.IntLit, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
         }
         while (_pos < _end && (IsDigit(_b[_pos]) || _b[_pos] == '_')) _pos++;
@@ -560,8 +561,31 @@ public sealed class Lexer
             _pos++;
         }
         var kind = isFloat ? TokenKind.FloatLit : TokenKind.IntLit;
+        CheckSeparators(start, false);
         return new Token(kind, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
     }
+
+    // A run of digit separators `_` goes between two digits of one digit sequence, or right after the 0x / 0b prefix and before a digit.
+    // StripUnderscore drops them, so a separator elsewhere would silently make another valid spelling (`1_.25f` would read as `1.25f`)
+    private void CheckSeparators(int start, bool prefixed)
+    {
+        for (int i = start; i < _pos; i++)
+        {
+            if (_b[i] != '_') continue;
+            bool afterPrefix = prefixed && i == start + 2;
+            int j = i;
+            while (j < _pos && _b[j] == '_') j++;
+            if (!afterPrefix && !IsDigitOf(_b[i - 1], prefixed) || j >= _pos || !IsDigitOf(_b[j], prefixed))
+            {
+                _diags.Error("CS1013", "Invalid number", _file, start);
+                return;
+            }
+            i = j;
+        }
+    }
+
+    // A binary literal's digits are checked by the binder, so 0x and 0b literals both take hex digits here
+    private static bool IsDigitOf(int c, bool prefixed) => prefixed ? HexValue(c) >= 0 : IsDigit(c);
 
     private static string StripUnderscore(string s)
     {
