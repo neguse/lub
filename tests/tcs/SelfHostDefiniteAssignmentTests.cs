@@ -71,6 +71,8 @@ public class SelfHostDefiniteAssignmentTests
     [InlineData("int a; int b; (a, b) = (b, 2); Use(a);")]
     [InlineData("int x; if (!(true)) Use(x); else x = 1; Use(x);")]
     [InlineData("int x; bool t = true && !false; if (t) x = 1; Use(x);")]
+    [InlineData("int x; string s = nameof(x); x = 1; Use(x);")]
+    [InlineData("int x; System.Func<string> f = () => nameof(x); x = 1; Use(x);")]
     public void MatchesReference(string body)
     {
         var source = Template.Replace("BODY", body);

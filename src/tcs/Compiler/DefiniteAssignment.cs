@@ -521,6 +521,8 @@ public sealed class DefiniteAssignment
 
     private void Call(Node e)
     {
+        // nameof reads only the name, not the value
+        if (e.Info == CallKind.Nameof) return;
         var callee = e.A!;
         bool conditional = callee.Kind == NodeKind.Member && callee.Value == 1;
         if (callee.Kind == NodeKind.Member) Expr(callee.A);
