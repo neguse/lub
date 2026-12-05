@@ -3863,14 +3863,24 @@ public sealed class Binder
             return;
         }
         TypeSym t;
-        if (e.A != null) t = _d.ResolveType(e.A, _scope!);
-        else if (expected != null) t = expected;
+        if (e.A != null)
+        {
+            t = _d.ResolveType(e.A, _scope!);
+            if (t.Kind == TypeKind.Nullable)
+            {
+                BindNewNullable(e, t);
+                return;
+            }
+            // A written T? that did not resolve to Nullable<T> is a nullable reference type (or a type parameter not known to be a struct)
+            if (e.A.Kind == NodeKind.NullableType && !t.IsError) Error("CS8628", "Cannot use a nullable reference type in object creation.", e);
+        }
+        // A target-typed new() whose target is T? creates a T
+        else if (expected != null) t = expected.Kind == TypeKind.Nullable ? expected.Elem : expected;
         else
         {
             Error("CS8754", "There is no target type for 'new()'", e);
             t = TypeSym.ErrorType;
         }
-        if (t.Kind == TypeKind.Nullable) t = t.Elem;
         e.Type = t;
         int n = e.Count;
         switch (t.Kind)
@@ -3992,6 +4002,36 @@ public sealed class Binder
                     Error("CS0143", "The type '" + t.Display() + "' has no constructors defined", e);
                     break;
                 }
+        }
+        if (e.B != null) BindObjectInitializer(e.B, t);
+    }
+
+    // new T?() is the T? without a value, and new T?(v) holds v. Nullable<T> has one constructor, which takes a T by value, and no members to initialize.
+    // The argument stays converted to T (not T?): the IL wraps it as the constructor does
+    private void BindNewNullable(Node e, TypeSym t)
+    {
+        e.Type = t;
+        int n = e.Count;
+        if (n > 1)
+        {
+            PreBindArgs(e);
+            Error("CS1729", "'" + t.Display() + "' does not contain a constructor that takes " + n + " arguments", e);
+        }
+        else if (n == 1)
+        {
+            var arg = e.Item(0);
+            if (arg.Has(Mods.Ref) || arg.Has(Mods.Out) || arg.Has(Mods.In))
+            {
+                PreBindArgs(e);
+                Error("CS1615", "Argument 1 may not be passed with the '" + (arg.Has(Mods.Ref) ? "ref" : arg.Has(Mods.Out) ? "out" : "in") + "' keyword", arg);
+            }
+            else
+            {
+                BindExpr(arg.A!, t.Elem);
+                var from = arg.A!.Type!;
+                if (!from.IsError && ImplicitKind(arg.A, from, t.Elem) < 0) Error("CS1503", "Argument 1: cannot convert from '" + from.Display() + "' to '" + t.Elem.Display() + "'", arg.A);
+                else arg.A = Coerce(arg.A, t.Elem);
+            }
         }
         if (e.B != null) BindObjectInitializer(e.B, t);
     }
