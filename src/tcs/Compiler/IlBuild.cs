@@ -4722,12 +4722,6 @@ public sealed class IlBuild
             case "Math.E": return IlLiterals.Float(2.718281828459045f);
             case "String.Empty": return new IlField(new IlVar("String", null), "Empty", null);
             case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null), "Shared", null);
-            case "Float.MaxValue": return IlLiterals.Float(float.MaxValue);
-            case "Float.MinValue": return IlLiterals.Float(float.MinValue);
-            case "Float.PositiveInfinity": return IlLiterals.Float(float.PositiveInfinity);
-            case "Float.NegativeInfinity": return IlLiterals.Float(float.NegativeInfinity);
-            case "Float.NaN": return IlLiterals.Float(float.NaN);
-            case "Float.Epsilon": return IlLiterals.Float(float.Epsilon);
         }
         var obj = BuildExpr(ma.A!);
         if (obj == null) return null;

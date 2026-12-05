@@ -250,12 +250,12 @@ public static class Builtins
         Add(d, "int.static", Const("MaxValue", "Int.MaxValue", I, ConstValue.OfInt(2147483647)));
         Add(d, "int.static", Const("MinValue", "Int.MinValue", I, ConstValue.OfInt(-2147483647 - 1)));
         Add(d, "float.static", POut(P(Method("TryParse", "Float.TryParse", B, true), "s", S), "result", F));
-        Add(d, "float.static", Prop("MaxValue", "Float.MaxValue", F, true));
-        Add(d, "float.static", Prop("MinValue", "Float.MinValue", F, true));
-        Add(d, "float.static", Prop("PositiveInfinity", "Float.PositiveInfinity", F, true));
-        Add(d, "float.static", Prop("NegativeInfinity", "Float.NegativeInfinity", F, true));
-        Add(d, "float.static", Prop("NaN", "Float.NaN", F, true));
-        Add(d, "float.static", Prop("Epsilon", "Float.Epsilon", F, true));
+        Add(d, "float.static", Const("MaxValue", "Float.MaxValue", F, ConstValue.OfFloat(float.MaxValue)));
+        Add(d, "float.static", Const("MinValue", "Float.MinValue", F, ConstValue.OfFloat(float.MinValue)));
+        Add(d, "float.static", Const("PositiveInfinity", "Float.PositiveInfinity", F, ConstValue.OfFloat(float.PositiveInfinity)));
+        Add(d, "float.static", Const("NegativeInfinity", "Float.NegativeInfinity", F, ConstValue.OfFloat(float.NegativeInfinity)));
+        Add(d, "float.static", Const("NaN", "Float.NaN", F, ConstValue.OfFloat(float.NaN)));
+        Add(d, "float.static", Const("Epsilon", "Float.Epsilon", F, ConstValue.OfFloat(float.Epsilon)));
         var charPreds = "IsDigit IsLetter IsLetterOrDigit IsWhiteSpace IsUpper IsLower".Split(' ');
         foreach (var name in charPreds) Add(d, "char.static", P(Method(name, "Char." + name, B, true), "c", C));
         Add(d, "char.static", P(Method("ToUpper", "Char.ToUpper", C, true), "c", C));

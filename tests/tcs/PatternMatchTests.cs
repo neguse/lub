@@ -90,6 +90,7 @@ public class PatternMatchTests
     [InlineData("return n is not > Nan;")]
     [InlineData("return n switch { > Nan => true, _ => false };")]
     [InlineData("switch (n) { case > Nan: return true; default: return false; }")]
+    [InlineData("return n is < float.NaN;")]
     public void RelationalPattern_NaNBound_IsCS8782(string body)
     {
         var result = Checker.Check(["public class T { public static bool Test() { const float Nan = 0f / 0f; float n = 2f; " + body + " } }"]);
