@@ -2588,7 +2588,9 @@ public sealed class Binder
             if (members != null)
             {
                 var first = members[0];
-                if (first.Kind != SymKind.Method && first.Kind != SymKind.EnumMember && first.IsStatic != isStatic && !first.IsConst)
+                // A const field and an enum member are static too
+                bool memberStatic = first.IsStatic || first.IsConst || first.Kind == SymKind.EnumMember;
+                if (first.Kind != SymKind.Method && memberStatic != isStatic)
                 {
                     if (isStatic) Error("CS0120", "An object reference is required for the non-static field, method, or property '" + rt.Decl.Name + "." + name + "'", e);
                     else Error("CS0176", "Member '" + rt.Decl.Name + "." + name + "' cannot be accessed with an instance reference; qualify it with a type name instead", e);
