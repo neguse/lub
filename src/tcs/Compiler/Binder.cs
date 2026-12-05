@@ -4935,7 +4935,8 @@ public sealed class Binder
     {
         string op = e.Text;
         var target = e.A!;
-        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && LookupLocal("_", null) == null)
+        // `_! = expr` is not a discard but an assignment to the name `_`, as in C#
+        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && !target.NullForgiving && LookupLocal("_", null) == null)
         {
             // _ = expr (discard)
             BindExpr(e.B!, null);
@@ -4946,6 +4947,9 @@ public sealed class Binder
         }
         BindExpr(target, null);
         CheckAssignable(target);
+        // C# does not allow the null-forgiving `!` on the target of an assignment (it does on ++ / -- and out arguments)
+        var forgiven = target.NullForgivingNode();
+        if (forgiven != null) Error("CS8598", "The suppression operator is not allowed in this context", forgiven);
         var tt = target.Type!;
         if (op == "=")
         {

@@ -2769,10 +2769,14 @@ public sealed class Parser
                 p.A = e;
                 e = Done(p);
             }
-            else if (IsP("!") && !IsPAt(1, "=") && IsPostfixBangContext())
+            else if (IsP("!"))
             {
-                // The null-forgiving `x!` affects only the type
+                // Right after an expression `!` is always the null-forgiving `x!` (`!=` is its own token), whatever follows it.
+                // It affects only the type, so the tree keeps only that it is written
+                var written = e.NullForgivingNode();
+                if (written != null) _diags.Error("CS8715", "Duplicate null suppression operator ('!')", _file, written.Pos);
                 Advance();
+                e.NullForgiving = true;
             }
             else if (IsKw("switch"))
             {
@@ -2795,32 +2799,6 @@ public sealed class Parser
             else break;
         }
         return e;
-    }
-
-    private bool IsPostfixBangContext()
-    {
-        var nx = PeekTok(1);
-        if (nx.Kind == TokenKind.Punct)
-        {
-            switch (nx.Text)
-            {
-                case ".":
-                case ")":
-                case ";":
-                case ",":
-                case "]":
-                case "[":
-                case "?.":
-                case "}":
-                case "(":
-                case "==":
-                case "??":
-                case ":":
-                    return true;
-            }
-            return false;
-        }
-        return nx.Kind == TokenKind.End;
     }
 
     // SwitchExpr: A = expression, List = SwitchArms (A = pattern, B = when, C = value)
