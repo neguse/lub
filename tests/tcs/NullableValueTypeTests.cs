@@ -371,4 +371,48 @@ public class NullableValueTypeTests
         Assert.Equal("v=1|none|v=3|none|v=2|v=1/v=3|none|v=1|True|n|none|none|v=3|v=9|False/" +
             "v=4|v=9||True|v=10|True|True/v=2/", result);
     }
+
+    // As in C#, void and a nullable type take no suffix (`void?`, `void[]`, `int? ?`), so the declaration is a syntax error at that suffix.
+    // C# reports CS1519 at the suffix of a member type; tcs reports there that the member name is missing
+    [Theory]
+    [InlineData("public static void? Main() { }", "A.cs(1,36): error CS1001")]
+    [InlineData("static void? F;", "A.cs(1,29): error CS1001")]
+    [InlineData("static void[] F() { return null; }", "A.cs(1,29): error CS1001")]
+    [InlineData("static int? ? V = 7;", "A.cs(1,30): error CS1001")]
+    [InlineData("static string? ? V = \"ok\";", "A.cs(1,33): error CS1001")]
+    [InlineData("static int?[]? ? A;", "A.cs(1,33): error CS1001")]
+    [InlineData("static (int, int)? ? P;", "A.cs(1,37): error CS1001")]
+    [InlineData("static int? ? F() => 1;", "A.cs(1,30): error CS1001")]
+    [InlineData("static void F(int? ? v) { }", "A.cs(1,37): error CS1001")]
+    public void InvalidTypeSuffix_IsSyntaxError(string member, string error)
+    {
+        var result = Checker.Check(["public class P { " + member + " }"], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.StartsWith(error, StringComparison.Ordinal));
+    }
+
+    // The ? suffix on a value type, an array, a tuple, a type argument, a type parameter, and string, and `? :`, `??`, and `?.` after expressions are valid
+    [Fact]
+    public void ValidNullableSuffixes_Run()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            using System.Collections.Generic;
+            public class T
+            {
+                static int?[] A = new int?[] { 1, 2 };
+                static int?[]? B = null;
+                static int[]? C = new int[] { 3 };
+                static (int, int)? P = (4, 5);
+                static List<int?> L = new List<int?> { 6 };
+                static string? S = "s";
+                static U? Id<U>(U? x) where U : struct => x;
+                static int? Pick(bool c, int? v) => c ? v : null;
+                public static string Test()
+                {
+                    int? n = Id<int>(7);
+                    return A[1] + "|" + (B == null) + "|" + C[0] + "|" + P.Value.Item2 + "|" + L[0] + "|" + S + "|" + n + "|" + (Pick(false, 8) ?? 9) + "|" + L?.Count;
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("2|True|3|5|6|s|7|9|1", result);
+    }
 }
