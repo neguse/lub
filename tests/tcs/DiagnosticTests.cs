@@ -157,6 +157,38 @@ public class DiagnosticTests
         }
     }
 
+    // A const needs a value, as a local or as a field, also when it is the later declarator of a list
+    [Theory]
+    [InlineData("const int N;")]
+    [InlineData("const string N;")]
+    [InlineData("const bool N;")]
+    [InlineData("const E N;")]
+    [InlineData("const int A = 1, B;")]
+    public void Const_WithoutValue_IsCS0145(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0145:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const var N = 7;")]
+    [InlineData("const var N = \"ok\";")]
+    [InlineData("const var N = (int)7;")]
+    public void Const_Var_IsCS0822(string declaration)
+    {
+        var result = Checker.Check(["public class T { public static void Test() { " + declaration + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0822:"));
+    }
+
     [Fact]
     public void NestedTypeError_IsNotHiddenByOuterEnumConversion()
     {

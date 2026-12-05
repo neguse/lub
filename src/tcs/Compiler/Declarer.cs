@@ -908,6 +908,7 @@ public sealed class Declarer
                             s.Decl = v;
                             v.Sym = s;
                             if (s.IsConst) s.ConstState = -1;
+                            if (s.IsConst && v.A == null) _c.Error("CS0145", "A const field requires a value to be provided", v);
                             CheckDuplicate(t, s, v);
                             t.AddMember(s);
                         }
