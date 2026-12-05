@@ -110,6 +110,85 @@ public class DiagnosticTests
             error => error.Contains($"error {diagnosticId}:"));
     }
 
+    // A const can only have a simple numeric type, char, bool, string, an enum, or a reference type (whose value is null).
+    // Nullable value types, structs and tuples cannot be const, as a local or as a field.
+    [Theory]
+    [InlineData("const int? n = null;")]
+    [InlineData("const int? n = 1;")]
+    [InlineData("const float? n = null;")]
+    [InlineData("const bool? n = null;")]
+    [InlineData("const E? n = null;")]
+    [InlineData("const S? n = null;")]
+    [InlineData("const S n = default;")]
+    [InlineData("const (int, int) n = default;")]
+    public void Const_OfTypeThatCannotBeConst_IsCS0283(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public struct S { public int X; } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public struct S { public int X; } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0283:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const int n = 1;")]
+    [InlineData("const float n = 1.5f;")]
+    [InlineData("const bool n = true;")]
+    [InlineData("const char n = 'a';")]
+    [InlineData("const string n = null;")]
+    [InlineData("const E n = E.A;")]
+    [InlineData("const object n = null;")]
+    [InlineData("const C n = null;")]
+    public void Const_OfTypeThatCanBeConst_IsAccepted(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class C { } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class C { } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.True(result.Success, string.Join("\n", result.Errors));
+        }
+    }
+
+    // A const needs a value, as a local or as a field, also when it is the later declarator of a list
+    [Theory]
+    [InlineData("const int N;")]
+    [InlineData("const string N;")]
+    [InlineData("const bool N;")]
+    [InlineData("const E N;")]
+    [InlineData("const int A = 1, B;")]
+    public void Const_WithoutValue_IsCS0145(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0145:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const var N = 7;")]
+    [InlineData("const var N = \"ok\";")]
+    [InlineData("const var N = (int)7;")]
+    public void Const_Var_IsCS0822(string declaration)
+    {
+        var result = Checker.Check(["public class T { public static void Test() { " + declaration + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0822:"));
+    }
+
     [Fact]
     public void NestedTypeError_IsNotHiddenByOuterEnumConversion()
     {

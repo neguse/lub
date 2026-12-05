@@ -896,6 +896,8 @@ public sealed class Declarer
                 case NodeKind.Field:
                     {
                         var ft = ResolveType(m.A!, scope);
+                        if (m.Has(Mods.Const) && !ft.CanBeConst)
+                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
                         foreach (var v in m.List!)
                         {
                             var s = new Symbol(SymKind.Field, v.Text, ft);
@@ -906,6 +908,7 @@ public sealed class Declarer
                             s.Decl = v;
                             v.Sym = s;
                             if (s.IsConst) s.ConstState = -1;
+                            if (s.IsConst && v.A == null) _c.Error("CS0145", "A const field requires a value to be provided", v);
                             CheckDuplicate(t, s, v);
                             t.AddMember(s);
                         }

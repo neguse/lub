@@ -587,7 +587,7 @@ public sealed class Binder
             decl.A = BindValue(decl.A, f.Type);
             if (decl.A.HasConst) f.ConstVal = decl.A.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
-            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError) { }
+            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
             else Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", decl.A);
         }
         f.ConstState = 2;
@@ -805,6 +805,9 @@ public sealed class Binder
     {
         bool isVar = s.A!.Kind == NodeKind.TypeName && s.A.Text == "var" && s.A.List == null && s.A.A == null && _d.LookupTypeByName("var", 0, _scope!) == null;
         TypeSym? declared = isVar ? null : _d.ResolveType(s.A, _scope!);
+        if (s.Has(Mods.Const) && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.A);
+        else if (s.Has(Mods.Const) && declared != null && !declared.CanBeConst)
+            Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
             TypeSym t;
@@ -844,8 +847,9 @@ public sealed class Binder
             if (s.Has(Mods.Const))
             {
                 l.IsConst = true;
-                if (v.A != null && v.A.HasConst) l.ConstVal = v.A.Const;
-                else if (v.A != null && t.Kind != TypeKind.Double && !t.IsError) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
+                if (v.A == null) Error("CS0145", "A const field requires a value to be provided", v);
+                else if (v.A.HasConst) l.ConstVal = v.A.Const;
+                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
             }
             // Locals without an initializer are tracked by definite assignment analysis (DefiniteAssignment). structs and tuples can be assigned per field, so they are not tracked
             if (v.A == null && !l.IsConst && !(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
