@@ -129,6 +129,21 @@ public class TopLevelStatementTests
         Assert.Equal("1", result);
     }
 
+    [Fact]
+    public void NamespaceEndingWithSemicolon_DoesNotGiveItsFileTopLevelStatements()
+    {
+        var result = Checker.Check([
+            """
+            System.Console.WriteLine(1);
+            """,
+            """
+            namespace N { class X {} };
+            """
+        ], ["a.cs", "b.cs"]);
+
+        Assert.Empty(result.Errors);
+    }
+
     // A token that cannot start a statement after a declaration is a syntax error, not a misplaced statement
     [Fact]
     public void StrayTokenAfterDeclaration_IsNotCS8803()
