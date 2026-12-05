@@ -4876,6 +4876,8 @@ public sealed class IlBuild
     {
         var op = bin.Text;
         if (op == "is" || op == "as") return Unported("is / as", bin);
+        // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the run-time remainder faults on it (il-spec §5)
+        if (op == "%" && bin.HasConst && bin.Const != null && bin.Const.Kind == ConstKind.Int) return IlLiterals.Int(bin.Const.I);
         // Skip the int → float conversion of float arithmetic operands (the VM and C operations promote int to float)
         bool arithmetic = op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
         bool builtinOp = bin.Sym == null || bin.Sym.Builtin != "";
