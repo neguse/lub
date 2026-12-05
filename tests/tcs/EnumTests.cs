@@ -62,6 +62,22 @@ public class EnumTests
         Assert.Equal("True", result);
     }
 
+    // E - E is the difference in the base type; two different enum types have no subtraction (CS0019)
+    [Fact]
+    public void EnumSubtraction_OfDifferentEnumTypes_IsCS0019()
+    {
+        var result = Checker.Check(["public enum E { A = 7 } public enum F { B = 2 } public class T { public static int Test() => E.A - F.B; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0019:"));
+    }
+
+    [Fact]
+    public void EnumSubtraction_OfSameEnumType_IsDifference()
+    {
+        var result = TestHelper.CompileAndRunVm("public enum E { A = 7, B = 2 } public static class T { public static int Test() => E.A - E.B; }", "T.Test()");
+        Assert.Equal("5", result);
+    }
+
     [Fact]
     public void IntegerToEnum_AndNotEquals_AreAllowed()
     {
