@@ -8,6 +8,7 @@ public class LocalModifierTests
     [InlineData("static int x = 7, y = 8; return x + y;")]
     [InlineData("static System.Func<int> f = () => 7; return f();")]
     [InlineData("static static int x = 7; return x;")]
+    [InlineData("async int x = 7; return x;")]
     public void LocalVariable_WithStatic_IsCS0106(string body)
     {
         var result = Checker.Check(["public class T { public static int Test() { " + body + " } }"]);
