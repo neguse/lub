@@ -119,6 +119,7 @@ public sealed class Declarer
         }
         foreach (var t in _c.Types) DeclareHeader(t);
         foreach (var t in _c.Types) DeclareMembers(t);
+        foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) AssignIlNames(t);
         CheckStructCycles();
     }
@@ -835,6 +836,19 @@ public sealed class Declarer
     }
 
     // ---- Member declarations ----
+
+    // A readonly struct cannot be changed after construction: its instance fields are readonly (CS8340) and its instance auto properties have no set accessor (CS8341).
+    // Host declarations from --ref are not checked
+    private void CheckReadonlyStruct(TypeDeclSym t)
+    {
+        if (!t.IsStruct || t.IsRef || !t.Decl.Has(Mods.Readonly)) return;
+        foreach (var m in t.Members)
+        {
+            if (m.IsStatic) continue;
+            if (m.Kind == SymKind.Field && !m.IsReadonly) _c.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.Decl!);
+            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _c.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.Decl!);
+        }
+    }
 
     private void DeclareMembers(TypeDeclSym t)
     {
