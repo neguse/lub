@@ -687,4 +687,19 @@ public class DiagnosticTests
             w => w.Contains("T[] cannot store null elements")));
         Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
     }
+
+    // A modifier written twice on one declaration is CS1004, on types, methods, fields, properties and accessors
+    [Theory]
+    [InlineData("public class Program { public static static void Main() { } }")]
+    [InlineData("public public class Extra { }")]
+    [InlineData("public class Program { static readonly readonly int Value = 7; }")]
+    [InlineData("public class Program { public static int Property { get; private private set; } = 7; }")]
+    [InlineData("public class Program { private const const int N = 1; }")]
+    [InlineData("public readonly readonly struct S { }")]
+    public void Modifier_WrittenTwice_IsCS1004(string source)
+    {
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1004:"));
+    }
 }

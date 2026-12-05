@@ -417,6 +417,8 @@ public sealed class Parser
                 }
             }
             if (m == 0) break;
+            // `file` shares the Private bit, so only the same modifier written twice is a duplicate
+            if ((mods & m) != 0 && Cur.Text != "file") Error("CS1004", "Duplicate '" + Cur.Text + "' modifier");
             mods |= m;
             Advance();
         }
