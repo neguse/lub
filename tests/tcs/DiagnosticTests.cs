@@ -101,11 +101,21 @@ public class DiagnosticTests
     [InlineData("static int Read(int value = count) => value;")]
     [InlineData("static int Read(C value = new C()) => 0;")]
     [InlineData("static int Read(int[] value = new int[0]) => 0;")]
+    [InlineData("static int Read(int value = (Next())) => value;")]
+    [InlineData("static int Read(C value = (new C())) => 0;")]
     public void ParameterDefault_NotConstant_IsCS1736(string method)
     {
         var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
+    }
+
+    // A parenthesized default is the same value as without the parentheses
+    [Fact]
+    public void ParameterDefault_Parenthesized_Runs()
+    {
+        var result = TestHelper.CompileAndRunVm("public struct S { public int X; } public static class T { static int Read(S value = (new S()), (int, int) pair = (default((int, int)))) => value.X + pair.Item1 + 1; public static int Test() => Read(); }", "T.Test()");
+        Assert.Equal("1", result);
     }
 
     [Fact]
@@ -129,6 +139,11 @@ public class DiagnosticTests
     [InlineData("S value = default(S)")]
     [InlineData("S value = new S()")]
     [InlineData("C value = null")]
+    [InlineData("S value = (default)")]
+    [InlineData("S value = ((default(S)))")]
+    [InlineData("S value = (new S())")]
+    [InlineData("S value = (new())")]
+    [InlineData("(int, int) value = (default((int, int)))")]
     public void ParameterDefault_Constant_IsAccepted(string parameter)
     {
         var result = Checker.Check(["public enum E { A } public struct S { public int X; } public class C { } public class T { static int Read(" + parameter + ") => 0; public static int Test() => Read(); }"]);
