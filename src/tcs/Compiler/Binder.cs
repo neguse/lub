@@ -1723,6 +1723,7 @@ public sealed class Binder
                     return;
                 }
                 if (_instanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
+                CheckStructThisInLambda(e);
                 e.Type = _type.SelfType();
                 return;
             case NodeKind.SwitchExpr: BindSwitchExpr(e, expected); return;
@@ -2255,6 +2256,13 @@ public sealed class Binder
     }
 
     // Member reference (if receiver is null, implicit this or static)
+    // this of a struct is a copy of the receiver, which a lambda may outlive, so a lambda inside a struct cannot use it or its instance members (CS1673)
+    private void CheckStructThisInLambda(Node at)
+    {
+        if (_lambda == null || _type == null || !_type.IsStruct || _static) return;
+        Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
+    }
+
     private void BindMemberRef(Node e, Node? receiver, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
     {
         var first = members[0];
@@ -2301,6 +2309,7 @@ public sealed class Binder
         {
             Error("CS0120", "An object reference is required for the non-static field, method, or property '" + owner.Name + "." + first.Name + "'", e);
         }
+        else if (implicitThis && !first.IsStatic) CheckStructThisInLambda(e);
         if (first.Owner != null && first.Owner.TypeParams.Count > 0 && receiver != null && receiver.Type != null)
         {
             e.Type = first.Type.Subst(receiver.Type.Args, null);
@@ -2853,6 +2862,7 @@ public sealed class Binder
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Owner.Name + "." + m.Name + "'", callee);
             }
+            else if (m.Owner != null && !m.IsStatic && receiver == null && !isExt) CheckStructThisInLambda(callee);
             if (receiver != null && receiver.Info == RefKind.Type && !m.IsStatic && !isExt)
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Name + "'", callee);
