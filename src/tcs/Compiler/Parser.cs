@@ -1103,9 +1103,13 @@ public sealed class Parser
         {
             return null;
         }
+        // C# reads void without a suffix (it is valid only as a return type), so `void? F()` and `void[] F()` are syntax errors at the suffix
+        if (t.Kind == NodeKind.PredefType && t.Text == "void") return t;
         // Suffixes: ? and []
         while (true)
         {
+            // As in C#, a nullable type takes no second ?, so `int? ?` is a syntax error at the second ?
+            if (IsP("?") && t.Kind == NodeKind.NullableType) break;
             if (IsP("?") && !speculative)
             {
                 var n = NAt(NodeKind.NullableType, t.Pos);
