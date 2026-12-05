@@ -3074,35 +3074,75 @@ public sealed class Binder
         return false;
     }
 
+    // The argument is bound first, and its form is checked only when it binds without a C# error (as Roslyn does),
+    // so an error in the expression itself is reported instead of CS8081 / CS8082 / CS8084
     private void BindNameof(Node e)
     {
         var arg = e.Item(0).A!;
-        string name = arg.Kind == NodeKind.Member ? arg.Text : arg.Kind == NodeKind.Name ? arg.Text : "";
-        if (name == "") Error("CS8081", "Expression does not have a name", arg);
-        else
+        var nonName = NonNamePart(arg, true);
+        int save = _c.Diags.Items.Count;
+        // A target-typed expression (a lambda, default, new(), []) is never a name, and nameof gives it no target to bind to
+        if (!IsTargetTyped(arg))
         {
-            int save = _c.Diags.Items.Count;
             var saveNameof = _nameof;
             _nameof = true;
             BindExpr(arg, null);
             _nameof = saveNameof;
-            // nameof only reads the name and does not call the API (BCL members not in the subset can be written too)
-            var kept = new List<Diagnostic>();
-            for (int i = save; i < _c.Diags.Items.Count; i++)
-            {
-                if (_c.Diags.Items[i].Code != "TCS1002") kept.Add(_c.Diags.Items[i]);
-            }
-            _c.Diags.Truncate(save);
-            foreach (var d in kept)
-            {
-                _c.Diags.Items.Add(d);
-                if (d.IsError) _c.Diags.ErrorCount++;
-            }
+        }
+        // nameof only reads the name and does not call the API (BCL members not in the subset can be written too)
+        var kept = new List<Diagnostic>();
+        bool bindError = false;
+        for (int i = save; i < _c.Diags.Items.Count; i++)
+        {
+            var d = _c.Diags.Items[i];
+            if (d.Code == "TCS1002") continue;
+            kept.Add(d);
+            if (d.IsError && d.Code.StartsWith("CS")) bindError = true;
+        }
+        _c.Diags.Truncate(save);
+        foreach (var d in kept)
+        {
+            _c.Diags.Items.Add(d);
+            if (d.IsError) _c.Diags.ErrorCount++;
+        }
+        if (!bindError)
+        {
+            if (nonName == arg) Error("CS8081", "Expression does not have a name.", arg);
+            else if (nonName != null) Error("CS8082", "Sub-expression cannot be used in an argument to nameof.", nonName);
+            else if (arg.Type!.Kind == TypeKind.MethodGroup && arg.List != null) Error("CS8084", "Type parameters are not allowed on a method group as an argument to 'nameof'.", arg);
         }
         e.Info = CallKind.Nameof;
         e.Type = TypeSym.StringType;
         e.HasConst = true;
-        e.Const = ConstValue.OfString(name);
+        e.Const = ConstValue.OfString(nonName == null ? arg.Text : "");
+    }
+
+    // The part of a nameof argument that keeps it from having the form of a name (C# §12.8.23), or null if it has that form.
+    // A name is a simple name, or a member access whose receiver is a name, this, or a predefined type. With `!` or ?. it is not a name
+    private static Node? NonNamePart(Node e, bool top)
+    {
+        if (e.NullForgiving || IsConditionalAccess(e)) return e;
+        switch (e.Kind)
+        {
+            case NodeKind.Name:
+                // A predefined type (int of int.MaxValue) is a Name with Value = 1, and it names nothing on its own
+                return top && e.Value == 1 ? e : null;
+            case NodeKind.Member:
+                return NonNamePart(e.A!, false);
+            case NodeKind.This:
+                return top ? e : null;
+        }
+        return e;
+    }
+
+    // Whether the expression is a ?. / ?[ chain: C# makes the whole chain after the first ?. one conditional access, which is not a member access
+    private static bool IsConditionalAccess(Node e)
+    {
+        for (var n = e; n.Kind == NodeKind.Member || n.Kind == NodeKind.Index || n.Kind == NodeKind.Call; n = n.A!)
+        {
+            if (n.Kind != NodeKind.Call && n.Value == 1) return true;
+        }
+        return false;
     }
 
     // Whether an argument is an expression whose type is not determined on its own (target-typed)

@@ -363,6 +363,92 @@ public class IdentifierTests
         Assert.Equal([error], result.Errors);
     }
 
+    // The argument of nameof replaces ARG at (13,16)
+    private const string NameofArgumentProbe = """
+        using System.Collections.Generic;
+        public class C
+        {
+            public int X;
+            public C Next = null!;
+            public int Get<T>() => 1;
+        }
+        public class Probe
+        {
+            static C Make() => new C();
+            static int F<T>() => 1;
+            string Run(object o, C c, string s, C[] arr) =>
+                nameof(ARG);
+        }
+        """;
+
+    // The argument of nameof has the form of a name: a simple name, or a member access whose receiver has that form or is this or a predefined type.
+    // Otherwise it is CS8081 for the whole argument or CS8082 for a receiver, and a method group with type arguments is CS8084 (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("new C().X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("Make().X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("((C)o).X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("(true ? c : c).X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("(c = new C()).X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("(c).X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("c!.X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("c.Next!.X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("arr[0].X", "CS8082: Sub-expression cannot be used in an argument to nameof.")]
+    [InlineData("F<int>", "CS8084: Type parameters are not allowed on a method group as an argument to 'nameof'.")]
+    [InlineData("Probe.F<int>", "CS8084: Type parameters are not allowed on a method group as an argument to 'nameof'.")]
+    [InlineData("c.Get<int>", "CS8084: Type parameters are not allowed on a method group as an argument to 'nameof'.")]
+    [InlineData("s!", "CS8081: Expression does not have a name.")]
+    [InlineData("c.X!", "CS8081: Expression does not have a name.")]
+    [InlineData("c?.X", "CS8081: Expression does not have a name.")]
+    [InlineData("c?.Next.X", "CS8081: Expression does not have a name.")]
+    [InlineData("(s)", "CS8081: Expression does not have a name.")]
+    [InlineData("this", "CS8081: Expression does not have a name.")]
+    [InlineData("arr[0]", "CS8081: Expression does not have a name.")]
+    [InlineData("s + s", "CS8081: Expression does not have a name.")]
+    [InlineData("default", "CS8081: Expression does not have a name.")]
+    [InlineData("() => 1", "CS8081: Expression does not have a name.")]
+    public void NameofArgument_WithoutTheFormOfAName_IsAnError(string argument, string error)
+    {
+        var result = Checker.Check([NameofArgumentProbe.Replace("ARG", argument)]);
+
+        Assert.Equal(["(13,16): error " + error], result.Errors);
+    }
+
+    // An error in the argument itself is reported instead of the errors on its form, as .NET does
+    [Theory]
+    [InlineData("undefined + 1", "(13,16): error CS0103: The name 'undefined' does not exist in the current context")]
+    [InlineData("(undefined)", "(13,17): error CS0103: The name 'undefined' does not exist in the current context")]
+    [InlineData("undefined!", "(13,16): error CS0103: The name 'undefined' does not exist in the current context")]
+    [InlineData("new Undefined().X", "(13,20): error CS0246: The type or namespace name 'Undefined' could not be found (are you missing a using directive or an assembly reference?)")]
+    public void NameofArgument_WithAnErrorInside_ReportsThatError(string argument, string error)
+    {
+        var result = Checker.Check([NameofArgumentProbe.Replace("ARG", argument)]);
+
+        Assert.Equal([error], result.Errors);
+    }
+
+    [Fact]
+    public void NameofArgument_WithTheFormOfAName_IsTheLastName()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            using System.Collections.Generic;
+            public class C
+            {
+                public int X;
+                public C Next = null!;
+                public int Get<T>() => 1;
+            }
+            public class Probe
+            {
+                static int F<T>() => 1;
+                public string Run(C c, string s) =>
+                    nameof(c.X) + nameof(c.Next.X) + nameof(F) + nameof(c.Get) + nameof(s) + nameof(List<int>)
+                    + nameof(this.Run) + nameof(int.MaxValue) + nameof(List<int>.Count) + nameof(Probe.F);
+            }
+            """, "new Probe().Run(new C(), \"\")");
+
+        Assert.Equal("XXFGetsListRunMaxValueCountF", output);
+    }
+
     // IL uses `self` as the name of a method's receiver. Declaring it
     // breaks the receiver, so it is TCS1001 (the generated temp `__tcs_` falls under the rule for identifiers starting with `__`;
     // see IdentifierDiagnosticTests).
