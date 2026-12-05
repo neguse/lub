@@ -3774,11 +3774,12 @@ public sealed class Binder
         return _member != null && (_member.Kind == SymKind.Ctor || _member == f || _inInitAccessor) && f.Owner == _type;
     }
 
-    // Writing an instance member of a struct writes the struct that holds it, so that struct has to be a writable variable.
+    // Writing an instance member of a struct writes the struct that holds it (unless it goes through a readonly setter), so that struct has to be a writable variable.
     // Checked after the member itself, as C# reports the member's own error first
     private void CheckStructMemberReceiver(Node e)
     {
         if (e.Kind != NodeKind.Member || e.Sym!.IsStatic || e.Sym.Owner == null || !e.Sym.Owner.IsStruct) return;
+        if (e.Info == RefKind.Property && HasReadonlySetter(e.Sym)) return;
         var source = NonWritableStructSource(e.A!);
         if (source == null) return;
         if (source.Info == RefKind.Field && source.Sym!.IsReadonly)
@@ -3789,6 +3790,14 @@ public sealed class Binder
         }
         // Members of a struct value returned by a property or method cannot be modified
         Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!) + "' because it is not a variable", e);
+    }
+
+    // A setter that C# does not let change `this`, so calling it does not write the struct: a property of a readonly struct, a readonly property, or a readonly set accessor
+    private static bool HasReadonlySetter(Symbol p)
+    {
+        if (p.Owner != null && p.Owner.Decl.Has(Mods.Readonly)) return true;
+        var d = p.Decl;
+        return d != null && d.Kind == NodeKind.Property && (d.Has(Mods.Readonly) || d.C != null && d.C.Has(Mods.Readonly));
     }
 
     // Method matching a delegate signature (same parameter types; return value the same or a reference conversion)

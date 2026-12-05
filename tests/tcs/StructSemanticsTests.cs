@@ -507,6 +507,74 @@ public class StructSemanticsTests
         Assert.Single(result.Errors);
     }
 
+    private const string ReadonlySetterTypes = """
+        public readonly struct R { public static int Count; public readonly int F; public int P { get => F; set { Count += value; } } }
+        public struct U { public static int Count; public int F; public int P { get => F; readonly set { Count += value; } } }
+        public struct V { public static int Count; public int F; public readonly int P { get => F; set { Count += value; } } }
+        public struct W { public static int Count; public int F; public int P { readonly get => F; set { Count += value; } } }
+        public struct O { public R R; }
+        public class H { public readonly R Rv; public readonly U Uv; public readonly V Vv; public readonly W Wv; public readonly O Ov; public static readonly R Shared; }
+        public class T
+        {
+            static R MakeR() => default;
+            static U MakeU() => default;
+            static V MakeV() => default;
+            static W MakeW() => default;
+
+        """;
+
+    // A setter that cannot change `this` (of a readonly struct, a readonly property, or a readonly set accessor) does not write the struct,
+    // so it can be called on a readonly field or on a value. A readonly get accessor alone does not make the setter readonly
+    [Theory]
+    [InlineData("h.Rv.P = 7;")]
+    [InlineData("h.Rv.P += 7; h.Rv.P++;")]
+    [InlineData("H.Shared.P = 7;")]
+    [InlineData("h.Ov.R.P = 7;")]
+    [InlineData("MakeR().P = 7; MakeR().P++;")]
+    [InlineData("h.Uv.P = 7;")]
+    [InlineData("MakeU().P = 7;")]
+    [InlineData("h.Vv.P = 7;")]
+    [InlineData("MakeV().P = 7;")]
+    public void ReadonlySetter_OnReadonlyFieldOrValue_IsAccepted(string statements)
+    {
+        var result = Checker.Check([ReadonlySetterTypes + "public static void Write(H h) { " + statements + " } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    [Theory]
+    [InlineData("h.Wv.P = 7;", "CS1648")]
+    [InlineData("MakeW().P = 7;", "CS1612")]
+    public void ReadonlyGetterOnly_OnReadonlyFieldOrValue_IsRejected(string statements, string code)
+    {
+        var result = Checker.Check([ReadonlySetterTypes + "public static void Write(H h) { " + statements + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
+
+    [Fact]
+    public void ReadonlySetter_OnReadonlyFieldOrValue_CallsSetter()
+    {
+        var result = TestHelper.CompileAndRunVm(ReadonlySetterTypes + """
+                public static string Test()
+                {
+                    var h = new H();
+                    h.Rv.P = 1;
+                    h.Rv.P += 2;
+                    h.Rv.P++;
+                    H.Shared.P = 4;
+                    h.Ov.R.P = 8;
+                    MakeR().P = 16;
+                    h.Uv.P = 1;
+                    MakeU().P = 2;
+                    h.Vv.P = 1;
+                    MakeV().P = 2;
+                    return $"{R.Count}|{U.Count}|{V.Count}|{h.Uv.F}|{h.Vv.F}";
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("32|3|3|0|0", result);
+    }
+
     [Fact]
     public void ReadonlyRecordStruct_CreateReadEquality()
     {
