@@ -857,6 +857,7 @@ public sealed class Declarer
                     s.ConstState = em.A == null ? 0 : -1;
                     if (em.A == null) s.ConstVal = null;
                     em.Value = next;
+                    CheckDuplicate(t, s, em);
                     t.AddMember(s);
                 }
             }
