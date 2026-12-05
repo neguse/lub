@@ -178,9 +178,9 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 機能 | 状態 | 備考 |
 |------|:----:|------|
 | `class` 宣言 | **Y** | |
-| `struct` 宣言 | **Y** | field / method / property / 演算子 / static member / パラメータ付き ctor (複数可)。indexer は TCS1001 `StructMember(IndexerDeclaration)` |
+| `struct` 宣言 | **Y** | field / method / property / 演算子 / static member / パラメータ付き ctor (複数可)。indexer は TCS1001 `StructMember(IndexerDeclaration)`、引数なしの ctor は TCS1001 `StructMember(ConstructorDeclaration)` (`new S()` は常に 0 の値で、field の初期化子は走らない) |
 | `record` 宣言 (C# 9) | **P** | positional record |
-| `record struct` 宣言 (C# 10) | **Y** | readonly 含む。Equals/GetHashCode 呼びは対象外、文字列化は `ToString` を override すれば書け、しなければ TCS1001 `UnsupportedToString(T)` |
+| `record struct` 宣言 (C# 10) | **Y** | readonly 含む。Equals/GetHashCode 呼びは対象外、文字列化は `ToString` を override すれば書け、しなければ TCS1001 `UnsupportedToString(T)`。空の primary parameter list (`record struct R()`) は引数なしの ctor なので、struct と同じく TCS1001 `StructMember(ConstructorDeclaration)` |
 | `interface` 宣言 | **Y** | 出力なし |
 | `enum` 宣言 | **Y** | |
 | `delegate` 宣言 | **-** | |
