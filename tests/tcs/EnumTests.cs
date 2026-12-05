@@ -81,6 +81,33 @@ public class EnumTests
         Assert.Equal("True", result);
     }
 
+    // A member without a value is the previous one plus 1, which must fit in the base of the enum (CS0543)
+    [Theory]
+    [InlineData("byte", "A = 255, B")]
+    [InlineData("sbyte", "A = 127, B")]
+    [InlineData("short", "A = 32767, B")]
+    [InlineData("ushort", "A = 65535, B")]
+    [InlineData("int", "A = 2147483647, B")]
+    [InlineData("uint", "A = 4294967295, B")]
+    [InlineData("byte", "A = 254, B, C")]
+    public void EnumMember_NextValueOutOfRange_IsCS0543(string baseType, string members)
+    {
+        var result = Checker.Check(["public enum E : " + baseType + " { " + members + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0543:"));
+    }
+
+    [Theory]
+    [InlineData("byte", "A = 254, B", "255")]
+    [InlineData("sbyte", "A = -3, B, C", "-2")]
+    [InlineData("short", "A = 32766, B", "32767")]
+    [InlineData("int", "A = -1, B", "0")]
+    public void EnumMember_NextValueInRange_IsPreviousPlusOne(string baseType, string members, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public enum E : " + baseType + " { " + members + " } public static class T { public static string Test() => $\"{(" + baseType + ")E.B}\"; }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     // #14: the default value of an enum-typed field / property without an initializer is 0 (default(E))
     [Fact]
     public void EnumField_DefaultIsZero()

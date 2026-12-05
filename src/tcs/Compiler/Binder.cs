@@ -264,18 +264,19 @@ public sealed class Binder
     private void BindEnum(TypeDeclSym t)
     {
         EnterType(t, null, true);
-        int next = 0;
+        Symbol? prev = null;
         foreach (var m in t.Members)
         {
             if (m.Kind != SymKind.EnumMember) continue;
-            next = EnsureEnumValue(m, next);
+            EnsureEnumValue(m, prev);
+            prev = m;
         }
     }
 
-    // Determine the value of m, and return the default value for the next member
-    private int EnsureEnumValue(Symbol m, int next)
+    // Determine the value of m, whose previous member is prev (null for the first member)
+    private void EnsureEnumValue(Symbol m, Symbol? prev)
     {
-        if (m.ConstVal != null) return m.ConstVal.I + 1;
+        if (m.ConstVal != null) return;
         var em = m.Decl!;
         if (em.A != null)
         {
@@ -291,12 +292,21 @@ public sealed class Binder
                 m.ConstVal = ConstValue.OfInt(0);
             }
         }
-        else
+        else if (prev == null) m.ConstVal = ConstValue.OfInt(0);
+        else if (IsLargestOf(m.Owner!.EnumBase!, prev.ConstVal!.I))
         {
-            m.ConstVal = ConstValue.OfInt(next);
+            Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", em);
+            m.ConstVal = ConstValue.OfInt(0);
         }
+        else m.ConstVal = ConstValue.OfInt(prev.ConstVal.I + 1);
         m.ConstState = 2;
-        return m.ConstVal.I + 1;
+    }
+
+    // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
+    private static bool IsLargestOf(TypeSym t, int v)
+    {
+        if (IlTypes.IntegerBits(t) < 32) return IlTypes.WrapInteger(t, v + 1) != v + 1;
+        return v == (IlTypes.IsUnsignedInteger(t) ? -1 : int.MaxValue);
     }
 
     // Value of an enum member (it depends on the previous member's value, so values are determined in order from the start of the enum)
@@ -310,7 +320,7 @@ public sealed class Binder
         var saveLocals = _locals;
         var saveLambda = _lambda;
         var saveStmt = _stmt;
-        int next = 0;
+        Symbol? prev = null;
         _type = m.Owner;
         _scope = _d.ScopeOf(m.Owner!);
         _locals = new LocalScope(null);
@@ -323,7 +333,8 @@ public sealed class Binder
                 Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!);
                 o.ConstVal = ConstValue.OfInt(0);
             }
-            next = EnsureEnumValue(o, next);
+            EnsureEnumValue(o, prev);
+            prev = o;
             if (o == m) break;
         }
         _type = saveType;
