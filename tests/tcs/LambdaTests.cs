@@ -170,4 +170,66 @@ public class LambdaTests
         var result = TestHelper.CompileAndRunVm(declaration + " public static class T { public static int Test() { var s = new S(); return s.Make()() >= 0 ? 1 : 0; } }", "T.Test()");
         Assert.Equal("1", result);
     }
+
+    // A static lambda captures nothing: an outer local or parameter is CS8820, also from a lambda nested in it or around it
+    [Theory]
+    [InlineData("static System.Func<int> Make() { int x = 7; return static () => x; }")]
+    [InlineData("static System.Func<int> Make(int p) => static () => p;")]
+    [InlineData("static System.Func<int> Make() { int x = 7; return static () => { System.Func<int> g = () => x; return g(); }; }")]
+    [InlineData("static System.Func<System.Func<int>> Make() { int x = 7; return () => static () => x; }")]
+    public void StaticLambda_UsingOuterVariable_IsCS8820(string declaration)
+    {
+        var result = Checker.Check(["public class T { " + declaration + " public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8820:"));
+    }
+
+    // A static lambda has no this: an explicit this, an instance member, and an instance method call are CS8821
+    [Theory]
+    [InlineData("int y = 1; System.Func<int> Make() => static () => this.y;")]
+    [InlineData("int y = 1; System.Func<int> Make() => static () => y;")]
+    [InlineData("int M() => 1; System.Func<int> Make() => static () => M();")]
+    [InlineData("int y = 1; System.Func<System.Func<int>> Make() => static () => () => y;")]
+    public void StaticLambda_UsingThis_IsCS8821(string declaration)
+    {
+        var result = Checker.Check(["public class T { " + declaration + " public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8821:"));
+    }
+
+    // A constant, the static lambda's own locals and parameters, static members, and nameof stay valid
+    [Theory]
+    [InlineData("static System.Func<int> Make() { const int k = 3; return static () => k; }")]
+    [InlineData("static System.Func<int, System.Func<int>> Make() => static (int a) => () => a;")]
+    [InlineData("static System.Func<int> Make() => static () => { int z = 1; System.Func<int> g = () => z; return g(); };")]
+    [InlineData("static int S() => 2; static System.Func<int> Make() => static () => S();")]
+    [InlineData("static int f = 1; static System.Func<int> Make() => static () => f;")]
+    [InlineData("static System.Func<int, int> Make() => static x => x + 1;")]
+    [InlineData("static System.Func<string> Make() { int x = 1; return static () => nameof(x); }")]
+    [InlineData("int y = 1; System.Func<string> Make() => static () => nameof(this.y);")]
+    public void StaticLambda_NotCapturing_IsAccepted(string declaration)
+    {
+        var result = Checker.Check(["public class T { " + declaration + " public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    // In a struct and for an out parameter, the error is the one a normal lambda gets (CS1673, CS1628), as in .NET
+    [Theory]
+    [InlineData("public struct S { public int X; public System.Func<int> Make() => static () => X; }", "CS1673", "CS8821")]
+    [InlineData("public struct S { public int X; public System.Func<string> Make() => static () => nameof(this.X); }", "CS1673", "CS8821")]
+    [InlineData("public class S { static System.Func<int> Make(out int x) { x = 1; return static () => x; } }", "CS1628", "CS8820")]
+    public void StaticLambda_InStructOrWithOutParameter_ReportsTheNormalLambdaError(string declaration, string expected, string absent)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => 0; }"]);
+        Assert.Contains(result.Errors, error => error.Contains("error " + expected + ":"));
+        Assert.DoesNotContain(result.Errors, error => error.Contains("error " + absent + ":"));
+    }
+
+    // A static lambda that captures nothing runs as a normal lambda
+    [Fact]
+    public void StaticLambda_NotCapturing_Runs()
+    {
+        var result = TestHelper.CompileAndRunVm("public static class T { const int K = 3; public static int Test() { System.Func<int, int> f = static x => x + K; return f(4); } }", "T.Test()");
+        Assert.Equal("7", result);
+    }
 }

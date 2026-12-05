@@ -349,7 +349,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 名前付き引数 `F(x: 1)` (C# 4) | **-** | TCS1001 `NamedArgument`。位置渡しに落ちて別の意味になるため build を止める error (§24) |
 | `await` 式 (C# 5) | **N/A** | |
 | 式ツリー `Expression<>` (C# 3) | **N/A** | |
-| 静的ラムダ `static =>` (C# 9) | **-** | |
+| 静的ラムダ `static =>` (C# 9) | **Y** | 何も捕捉しない。外側の local と parameter (const を除く) を使うと CS8820、this (暗黙の this での instance member の参照も) を使うと CS8821。`nameof` の中は使用にならない |
 | ラムダのデフォルト引数 (C# 12) | **-** | |
 | ラムダの戻り値型 (C# 10) | **-** | |
 | ラムダに `params` (C# 12) | **-** | |

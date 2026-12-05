@@ -79,6 +79,8 @@ sealed class LocalScope
     public LocalScope? Parent;
     // Lambda boundary
     public bool IsLambda;
+    // Boundary of a static lambda, which captures nothing
+    public bool IsStatic;
 
     public LocalScope(LocalScope? parent)
     {
@@ -92,6 +94,8 @@ sealed class LambdaFrame
     public TypeSym? Ret;
     public List<Node> Returns = new List<Node>();
     public bool Infer;
+    // This lambda or an enclosing one is static, so this is not available
+    public bool Static;
 }
 
 public sealed class Binder
@@ -698,11 +702,13 @@ public sealed class Binder
 
     // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
     // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
+    // A static lambda captures nothing, so it cannot use an outer local or parameter other than a constant (CS8820)
     // nameof reads only the name, so a lookup inside it captures nothing
     private LocalSym? LookupLocal(string name, Node? at)
     {
         var s = _locals;
         bool crossedLambda = false;
+        bool crossedStatic = false;
         while (s != null)
         {
             if (s.Vars.TryGetValue(name, out var l))
@@ -711,10 +717,12 @@ public sealed class Binder
                 {
                     l.Captured = true;
                     if (l.IsParam && l.IsOut && at != null) Error("CS1628", "Cannot use ref, out, or in parameter '" + name + "' inside an anonymous method, lambda expression, query expression, or local function", at);
+                    else if (crossedStatic && !l.IsConst && at != null) Error("CS8820", "A static anonymous function cannot contain a reference to '" + name + "'.", at);
                 }
                 return l;
             }
             if (s.IsLambda) crossedLambda = true;
+            if (s.IsStatic) crossedStatic = true;
             s = s.Parent;
         }
         return null;
@@ -1726,7 +1734,7 @@ public sealed class Binder
                     return;
                 }
                 if (_instanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
-                CheckStructThisInLambda(e);
+                CheckThisInLambda(e);
                 e.Type = _type.SelfType();
                 return;
             case NodeKind.SwitchExpr: BindSwitchExpr(e, expected); return;
@@ -2258,14 +2266,16 @@ public sealed class Binder
         return TypeSym.ErrorType;
     }
 
-    // Member reference (if receiver is null, implicit this or static)
     // this of a struct is a copy of the receiver, which a lambda may outlive, so a lambda inside a struct cannot use it or its instance members (CS1673)
-    private void CheckStructThisInLambda(Node at)
+    // A static lambda has no this (CS8821); nameof reads only the name, so there it may name this
+    private void CheckThisInLambda(Node at)
     {
-        if (_lambda == null || _type == null || !_type.IsStruct || _static) return;
-        Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
+        if (_lambda == null || _type == null || _static) return;
+        if (_type.IsStruct) Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
+        else if (_lambda.Static && !_nameof) Error("CS8821", "A static anonymous function cannot contain a reference to 'this' or 'base'.", at);
     }
 
+    // Member reference (if receiver is null, implicit this or static)
     private void BindMemberRef(Node e, Node? receiver, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
     {
         var first = members[0];
@@ -2312,7 +2322,7 @@ public sealed class Binder
         {
             Error("CS0120", "An object reference is required for the non-static field, method, or property '" + owner.Name + "." + first.Name + "'", e);
         }
-        else if (implicitThis && !first.IsStatic && !_nameof) CheckStructThisInLambda(e);
+        else if (implicitThis && !first.IsStatic && !_nameof) CheckThisInLambda(e);
         if (first.Owner != null && first.Owner.TypeParams.Count > 0 && receiver != null && receiver.Type != null)
         {
             e.Type = first.Type.Subst(receiver.Type.Args, null);
@@ -2865,7 +2875,7 @@ public sealed class Binder
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Owner.Name + "." + m.Name + "'", callee);
             }
-            else if (m.Owner != null && !m.IsStatic && receiver == null && !isExt) CheckStructThisInLambda(callee);
+            else if (m.Owner != null && !m.IsStatic && receiver == null && !isExt) CheckThisInLambda(callee);
             if (receiver != null && receiver.Info == RefKind.Type && !m.IsStatic && !isExt)
             {
                 Error("CS0120", "An object reference is required for the non-static field, method, or property '" + m.Name + "'", callee);
@@ -3713,10 +3723,12 @@ public sealed class Binder
         var frame = new LambdaFrame();
         frame.Ret = infer ? null : del.Ret;
         frame.Infer = infer;
+        frame.Static = e.Has(Mods.Static) || (saveLambda != null && saveLambda.Static);
         _lambda = frame;
         _depth = 0;
         PushScope();
         _locals!.IsLambda = true;
+        _locals.IsStatic = e.Has(Mods.Static);
         for (int i = 0; i < e.Count; i++)
         {
             var p = e.Item(i);
