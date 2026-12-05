@@ -110,6 +110,53 @@ public class DiagnosticTests
             error => error.Contains($"error {diagnosticId}:"));
     }
 
+    // A const can only have a simple numeric type, char, bool, string, an enum, or a reference type (whose value is null).
+    // Nullable value types, structs and tuples cannot be const, as a local or as a field.
+    [Theory]
+    [InlineData("const int? n = null;")]
+    [InlineData("const int? n = 1;")]
+    [InlineData("const float? n = null;")]
+    [InlineData("const bool? n = null;")]
+    [InlineData("const E? n = null;")]
+    [InlineData("const S? n = null;")]
+    [InlineData("const S n = default;")]
+    [InlineData("const (int, int) n = default;")]
+    public void Const_OfTypeThatCannotBeConst_IsCS0283(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public struct S { public int X; } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public struct S { public int X; } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.False(result.Success);
+            Assert.Contains(result.Errors, error => error.Contains("error CS0283:"));
+        }
+    }
+
+    [Theory]
+    [InlineData("const int n = 1;")]
+    [InlineData("const float n = 1.5f;")]
+    [InlineData("const bool n = true;")]
+    [InlineData("const char n = 'a';")]
+    [InlineData("const string n = null;")]
+    [InlineData("const E n = E.A;")]
+    [InlineData("const object n = null;")]
+    [InlineData("const C n = null;")]
+    public void Const_OfTypeThatCanBeConst_IsAccepted(string declaration)
+    {
+        foreach (var source in new[]
+        {
+            "public enum E { A } public class C { } public class T { public static void Test() { " + declaration + " } }",
+            "public enum E { A } public class C { } public class T { " + declaration + " }",
+        })
+        {
+            var result = Checker.Check([source]);
+            Assert.True(result.Success, string.Join("\n", result.Errors));
+        }
+    }
+
     [Fact]
     public void NestedTypeError_IsNotHiddenByOuterEnumConversion()
     {
@@ -607,52 +654,5 @@ public class DiagnosticTests
         Assert.Equal(2, collectionNulls.Count(
             w => w.Contains("T[] cannot store null elements")));
         Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
-    }
-
-    // A const can only have a simple numeric type, char, bool, string, an enum, or a reference type (whose value is null).
-    // Nullable value types, structs and tuples cannot be const, as a local or as a field.
-    [Theory]
-    [InlineData("const int? n = null;")]
-    [InlineData("const int? n = 1;")]
-    [InlineData("const float? n = null;")]
-    [InlineData("const bool? n = null;")]
-    [InlineData("const E? n = null;")]
-    [InlineData("const S? n = null;")]
-    [InlineData("const S n = default;")]
-    [InlineData("const (int, int) n = default;")]
-    public void Const_OfTypeThatCannotBeConst_IsCS0283(string declaration)
-    {
-        foreach (var source in new[]
-        {
-            "public enum E { A } public struct S { public int X; } public class T { public static void Test() { " + declaration + " } }",
-            "public enum E { A } public struct S { public int X; } public class T { " + declaration + " }",
-        })
-        {
-            var result = Checker.Check([source]);
-            Assert.False(result.Success);
-            Assert.Contains(result.Errors, error => error.Contains("error CS0283:"));
-        }
-    }
-
-    [Theory]
-    [InlineData("const int n = 1;")]
-    [InlineData("const float n = 1.5f;")]
-    [InlineData("const bool n = true;")]
-    [InlineData("const char n = 'a';")]
-    [InlineData("const string n = null;")]
-    [InlineData("const E n = E.A;")]
-    [InlineData("const object n = null;")]
-    [InlineData("const C n = null;")]
-    public void Const_OfTypeThatCanBeConst_IsAccepted(string declaration)
-    {
-        foreach (var source in new[]
-        {
-            "public enum E { A } public class C { } public class T { public static void Test() { " + declaration + " } }",
-            "public enum E { A } public class C { } public class T { " + declaration + " }",
-        })
-        {
-            var result = Checker.Check([source]);
-            Assert.True(result.Success, string.Join("\n", result.Errors));
-        }
     }
 }
