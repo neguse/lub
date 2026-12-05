@@ -896,6 +896,8 @@ public sealed class Declarer
                 case NodeKind.Field:
                     {
                         var ft = ResolveType(m.A!, scope);
+                        if (m.Has(Mods.Const) && !ft.CanBeConst)
+                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
                         foreach (var v in m.List!)
                         {
                             var s = new Symbol(SymKind.Field, v.Text, ft);
