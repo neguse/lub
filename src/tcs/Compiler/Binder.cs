@@ -3917,6 +3917,8 @@ public sealed class Binder
         {
             // with { } and new T { } have no members
             if (init.List == null) return;
+            // Each member is set at most once in one initializer (CS1912)
+            var initialized = new List<Symbol>();
             foreach (var item in init.List)
             {
                 if (item.Kind == NodeKind.MemberInit)
@@ -3934,6 +3936,8 @@ public sealed class Binder
                         continue;
                     }
                     if (member.IsStatic) Error("CS1914", "Static field or property '" + member.Name + "' cannot be assigned in an object initializer", item);
+                    if (initialized.Contains(member)) Error("CS1912", "Duplicate initialization of member '" + member.Name + "'", item);
+                    else initialized.Add(member);
                     bool nestedInit = item.A!.Kind == NodeKind.ObjectInit || item.A.Kind == NodeKind.CollectionInit;
                     if (member.Kind == SymKind.Property && !member.HasSetter && !member.IsInit && !nestedInit) Error("CS0200", "Property or indexer '" + member.Name + "' cannot be assigned to -- it is read only", item);
                     item.Sym = member;
