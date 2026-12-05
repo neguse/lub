@@ -802,30 +802,49 @@ public sealed class Lexer
         return -1;
     }
 
+    // Reads characters up to the closing quote, as Roslyn does: an unescaped quote always closes the literal, and a newline or the end of the file
+    // ends it unclosed without becoming its content. The count of characters read decides between empty (CS1011), one, and too many (CS1012)
     private Token CharLiteral(int start)
     {
         _pos++;
+        int count = 0;
         int value = 0;
-        if (_pos < _end && _b[_pos] == '\\')
+        while (true)
         {
-            string s = Escape(start);
-            var u = new Utf8Bytes(s);
-            if (u.Length == 1) value = u[0];
-            else value = -1;
+            if (_pos >= _end || NewLine(_pos) > 0)
+            {
+                _diags.Error("CS1010", "Newline in constant", _file, start);
+                break;
+            }
+            if (_b[_pos] == '\'')
+            {
+                _pos++;
+                break;
+            }
+            int c = CharLiteralChar(start);
+            if (count == 0) value = c;
+            count++;
         }
-        else if (_pos < _end)
-        {
-            value = _b[_pos];
-            if (value >= 0x80) value = -1;
-            _pos++;
-            while (_pos < _end && _b[_pos] >= 0x80 && _b[_pos] < 0xC0) _pos++;
-        }
-        if (_pos < _end && _b[_pos] == '\'') _pos++;
-        else _diags.Error("CS1012", "Too many characters in character literal", _file, start);
-        if (value < 0) _diags.Error("TCS1001", "unsupported syntax: NonAsciiCharLiteral", _file, start);
+        if (count == 0) _diags.Error("CS1011", "Empty character literal", _file, start);
+        else if (count > 1) _diags.Error("CS1012", "Too many characters in character literal", _file, start);
+        else if (value < 0) _diags.Error("TCS1001", "unsupported syntax: NonAsciiCharLiteral", _file, start);
         var t = new Token(TokenKind.CharLit, start, _pos, "");
         t.Value = value < 0 ? 0 : value;
         return t;
+    }
+
+    // Reads one character of a char literal (an escape, or one UTF-8 sequence) and returns its byte, or -1 when it is not a single ASCII byte
+    private int CharLiteralChar(int litStart)
+    {
+        if (_b[_pos] == '\\')
+        {
+            var u = new Utf8Bytes(Escape(litStart));
+            return u.Length == 1 ? u[0] : -1;
+        }
+        int c = _b[_pos];
+        _pos++;
+        while (_pos < _end && _b[_pos] >= 0x80 && _b[_pos] < 0xC0) _pos++;
+        return c < 0x80 ? c : -1;
     }
 
     // For an interpolated string only the range of the contents is recorded; the parser re-reads that range of the same file for the hole expressions

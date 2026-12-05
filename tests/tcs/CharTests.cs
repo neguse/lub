@@ -71,6 +71,32 @@ public class CharTests
         Assert.Single(result.Errors, e => e.Contains("NonAsciiCharLiteral"));
     }
 
+    // A char literal holds exactly one character, as in C#. An unescaped quote closes it, so `''` is empty (CS1011) and `'''` is an empty literal and then an unclosed one.
+    // The end of the file leaves it unclosed (CS1010)
+    [Theory]
+    [InlineData("'''; }", "A.cs(1,51): error CS1011")]
+    [InlineData("''; }", "A.cs(1,51): error CS1011")]
+    [InlineData("'ab'; }", "A.cs(1,51): error CS1012")]
+    [InlineData("'a", "A.cs(1,51): error CS1010")]
+    public void MalformedCharLiteral_IsError(string rest, string error)
+    {
+        var result = Checker.Check(["public class T { public static int Test() => (int)" + rest], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.StartsWith(error, StringComparison.Ordinal));
+    }
+
+    // Escaped quotes and newlines, a double quote, and a raw tab are each one character
+    [Fact]
+    public void CharLiteral_EscapesAndRawTab_AreOneCharacter()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                public static string Test() => (int)'\'' + " " + (int)'\n' + " " + (int)'\r' + " " + (int)'"' + " " + (int)'\\' + " " + (int)'TAB' + " " + (int)'\u0041';
+            }
+            """.Replace("TAB", "\t"), "T.Test()");
+        Assert.Equal("39 10 13 34 92 9 65", result);
+    }
+
     [Fact]
     public void CharArithmetic_WrapsLikeInt_AndFormats()
     {
