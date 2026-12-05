@@ -1017,11 +1017,34 @@ public sealed class Declarer
                         m.Sym = s;
                         s.Type = ResolveType(m.A!, scope);
                         s.Params = Params(m, scope);
+                        if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
                         break;
                     }
             }
         }
+    }
+
+    // A user-defined operator of a class or struct is public and static (CS0558), returns a value (CS0590),
+    // and takes the containing type (or its T?): as its parameter when unary (CS0562), as one of its parameters when binary (CS0563).
+    // An interface operator is a static abstract member, which tcs does not support
+    private void CheckOperator(TypeDeclSym t, Node m, Symbol s)
+    {
+        if (!m.Has(Mods.Public) || !m.Has(Mods.Static))
+        {
+            var types = new List<string>();
+            foreach (var p in s.Params!) types.Add(p.Type.Display());
+            _c.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Text + "(" + string.Join(", ", types) + ")' must be declared static and public", m);
+        }
+        if (s.Type.Kind == TypeKind.Void) _c.Error("CS0590", "User-defined operators cannot return void", m);
+        bool takesOwner = false;
+        foreach (var p in s.Params!)
+        {
+            if (p.Type.IsError || IlTypes.UnwrapNullable(p.Type).Decl == t) takesOwner = true;
+        }
+        if (takesOwner) return;
+        if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", m);
+        else if (s.Params.Count == 2) _c.Error("CS0563", "One of the parameters of a binary operator must be the containing type", m);
     }
 
     // Marker for where T : class (the parser puts it in bit 1 of the type argument's Value)
