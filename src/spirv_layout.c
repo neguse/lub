@@ -75,7 +75,8 @@ SpirvBinding spirv_binding(const ShaderReflection *r, SpirvResourceKind kind,
                             : SPIRV_SET_VERTEX_RESOURCES;
   int n_tex = count_textures(r, stage);
   int n_ro_stex = count_storage_texs(r, stage, true);
-  // Where writable resources start: at the head of its own set for compute, after the read-only resources for graphics.
+  // Where writable resources start: at the head of its own set for compute,
+  // after the read-only resources for graphics.
   int write_set = compute ? SPIRV_SET_COMPUTE_WRITE : read_set;
   int write_base =
       compute ? 0 : n_tex + n_ro_stex + count_storage_bufs(r, stage, true);

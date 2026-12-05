@@ -997,8 +997,10 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
   return pair_samplers(out, stage, ss, err, errsz);
 }
 
-// Slang puts everything in set 0 by default, and strict drivers crash because the VkPipelineLayout and the SPIR-V disagree.
-// patch_spirv_bindings_from_reflection rewrites the decorations to the set and binding of spirv_layout.h.
+// Slang puts everything in set 0 by default, and strict drivers crash because
+// the VkPipelineLayout and the SPIR-V disagree.
+// patch_spirv_bindings_from_reflection rewrites the decorations to the set and
+// binding of spirv_layout.h.
 enum class SpvStage { Vertex, Fragment, Compute };
 
 SglShaderStage to_sgl_stage(SpvStage stage) {

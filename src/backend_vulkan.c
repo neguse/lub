@@ -28,7 +28,8 @@
 //     sets from a list of pools that grows on demand; begin_frame resets them
 //     and releases the pools the slot's previous frame left unused.
 //   * Descriptor set layouts are built per shader from ShaderReflection.
-//     The SPIR-V is the SHADER_TARGET_SDLGPU output, so spirv_binding in spirv_layout.h decides the set and binding of each resource.
+//     The SPIR-V is the SHADER_TARGET_SDLGPU output, so spirv_binding in
+//     spirv_layout.h decides the set and binding of each resource.
 //   * Image layouts are tracked per image and transitioned lazily. Barriers
 //     and copies requested inside a pass suspend dynamic rendering and
 //     resume it with LOAD ops (D3D12 allows these mid-pass, Vulkan doesn't).
@@ -176,7 +177,8 @@ typedef struct VkbImage {
 typedef struct SetBindingInfo {
   int binding;
   VkDescriptorType type;
-  // The format the shader declared for each STORAGE_IMAGE (an empty slot is filled with a placeholder image of this format)
+  // The format the shader declared for each STORAGE_IMAGE (an empty slot is
+  // filled with a placeholder image of this format)
   SglPixelFormat storage_fmt;
 } SetBindingInfo;
 
@@ -230,7 +232,8 @@ typedef struct VkbState {
   bool dynamic_rendering;     // If false, passes are drawn with VkRenderPass
   const char *device_exts[6]; // extensions vkb_init enables on the device
   uint32_t n_device_exts;
-  // Vertex and fragment shaders can write to storage (vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics are enabled)
+  // Vertex and fragment shaders can write to storage
+  // (vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics are enabled)
   bool vertex_stores;
   bool fragment_stores;
   VkDevice device;
@@ -301,9 +304,10 @@ typedef struct VkbState {
   // Dummy resources for unbound descriptor slots (parity with the d3d12
   // backend's null SRV/UAV writes; Vulkan descriptors can't be null).
   VkbImage *dummy_tex; // 1x1 white, SHADER_READ_ONLY
-  // A 1x1 image in GENERAL for each format that can be a storage texture (SGL_PF_RGBA8 to SGL_PF_RGBA32F).
-  // An image in a format other than the one the shader declared reads and writes undefined values (the validation layer warns too).
-  // NULL for a format the device cannot use as storage.
+  // A 1x1 image in GENERAL for each format that can be a storage texture
+  // (SGL_PF_RGBA8 to SGL_PF_RGBA32F). An image in a format other than the one
+  // the shader declared reads and writes undefined values (the validation layer
+  // warns too). NULL for a format the device cannot use as storage.
   VkbImage *dummy_storage[SGL_PF_RGBA32F + 1];
   VkbBuffer *dummy_ubuf;
   VkbBuffer *dummy_sbuf;
@@ -1596,8 +1600,9 @@ static bool vkb_init(Process *proc) {
       .pNext = g.dynamic_rendering ? (void *)&dynamic : (void *)&sync2,
       .timelineSemaphore = VK_TRUE,
   };
-  // The features for writing to storage from vertex and fragment shaders are enabled when the device has them.
-  // On a device without them, vkb_make_shader refuses such a shader.
+  // The features for writing to storage from vertex and fragment shaders are
+  // enabled when the device has them. On a device without them, vkb_make_shader
+  // refuses such a shader.
   VkPhysicalDeviceFeatures supported;
   vkGetPhysicalDeviceFeatures(g.phys, &supported);
   VkPhysicalDeviceFeatures features = {
@@ -2527,8 +2532,9 @@ static void vkb_destroy_image(BackendImage h) {
 
 // --- shaders / descriptor set layouts
 // ----------------------------------------------
-// The SPIR-V is the SHADER_TARGET_SDLGPU output, and spirv_binding (spirv_layout.h) decides the set and binding of each resource.
-// Textures and samplers are combined descriptors (Sampler2D in the sdlgpu prelude).
+// The SPIR-V is the SHADER_TARGET_SDLGPU output, and spirv_binding
+// (spirv_layout.h) decides the set and binding of each resource. Textures and
+// samplers are combined descriptors (Sampler2D in the sdlgpu prelude).
 
 static void vkb_set_info_add(SetInfo *sets, int n_sets, SpirvBinding at,
                              VkDescriptorType type,
@@ -2552,8 +2558,9 @@ static void vkb_set_info_add(SetInfo *sets, int n_sets, SpirvBinding at,
   s->count++;
 }
 
-// Places every resource of the reflection at the set and binding spirv_binding gives.
-// Graphics uniforms are VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, and per-draw uniforms switch by offset only.
+// Places every resource of the reflection at the set and binding spirv_binding
+// gives. Graphics uniforms are VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, and
+// per-draw uniforms switch by offset only.
 static void vkb_collect_sets(const ShaderReflection *r,
                              VkDescriptorType ub_type, SetInfo *sets,
                              int n_sets) {
@@ -2570,7 +2577,8 @@ static void vkb_collect_sets(const ShaderReflection *r,
   for (int i = 0; i < r->storage_buf_count; ++i)
     vkb_set_info_add(sets, n_sets, spirv_binding(r, SPIRV_STORAGE_BUF, i),
                      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0);
-  // Sorted in ascending binding order because dynamic offsets are passed in binding number order.
+  // Sorted in ascending binding order because dynamic offsets are passed in
+  // binding number order.
   for (int si = 0; si < n_sets; ++si) {
     SetInfo *out = &sets[si];
     for (int i = 1; i < out->count; ++i) {
@@ -3152,7 +3160,8 @@ static void vkb_write_default(SetWrites *w, VkDescriptorSet set,
     w->ids[i * 2] = g.dummy_tex->gen;
     break;
   case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
-    // A shader cannot use a format the device cannot use as storage either, so fill with rgba8
+    // A shader cannot use a format the device cannot use as storage either, so
+    // fill with rgba8
     VkbImage *im = b->storage_fmt >= SGL_PF_RGBA8 &&
                            b->storage_fmt <= SGL_PF_RGBA32F &&
                            g.dummy_storage[b->storage_fmt]
@@ -3315,7 +3324,8 @@ static void vkb_apply_bindings(const BindingsDesc *b) {
         continue;
       for (int j = 0; j < refl->storage_buf_count; ++j) {
         const ShaderStorageBuf *sb = &refl->storage_bufs[j];
-        // A draw binds read-only storage buffers (writable ones stay placeholder buffers, as on d3d12)
+        // A draw binds read-only storage buffers (writable ones stay
+        // placeholder buffers, as on d3d12)
         if (sb->stage != stages[s].stage || !sb->readonly ||
             strcmp(sb->name, b->storage_bufs[i].name) != 0)
           continue;
@@ -3374,7 +3384,8 @@ static void vkb_apply_uniforms(SglShaderStage stage, int slot, const void *data,
 }
 
 // Binds the vertex and fragment uniform sets that changed.
-// Returns false if a set cannot be allocated, or if the upload of a uniform the set binds failed.
+// Returns false if a set cannot be allocated, or if the upload of a uniform the
+// set binds failed.
 static bool vkb_flush_uniform_sets(void) {
   static const struct {
     int set_index;
@@ -3484,7 +3495,8 @@ static void vkb_dispatch(Process *proc, const ComputeDispatchDesc *d) {
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p->compute_pipe);
 
   // Three sets: read-only resources, writable storage, and uniforms.
-  // Of the resources passed, only those whose spirv_binding set is this set are written.
+  // Of the resources passed, only those whose spirv_binding set is this set are
+  // written.
   for (int set_index = 0; set_index < p->n_sets; ++set_index) {
     const SetInfo *info = &p->sets[set_index];
     if (info->count == 0)

@@ -5,14 +5,20 @@
 extern "C" {
 #endif
 
-// The descriptor set and binding each shader resource sits at in SHADER_TARGET_SDLGPU SPIR-V.
-// shader.cpp rewrites the SPIR-V decorations to these numbers, and the sdlgpu backend (SDL_GPU) and the vulkan backend run shaders with a layout of these numbers.
-// The sets follow the SDL_GPU rule (SDL_CreateGPUShader and SDL_CreateGPUComputePipeline in SDL_gpu.h) and are split per stage as SPIRV_SET_* below.
-// In the read-only resource set, textures (one descriptor combined with the sampler), storage textures and storage buffers come in that order.
-// In the compute writable set, storage textures come before storage buffers.
-// SDL_GPU has no storage writable from a graphics stage, so lub places it in the stage's resource set after the read-only resources, in the same order as the compute writable set.
-// A uniform block's binding is its slot.
-// Within each kind, the order is the reflection slot, which for SHADER_TARGET_SDLGPU is numbered from 0 per stage, kind and read/write (remap_stage_for_sdlgpu in shader.cpp).
+// The descriptor set and binding each shader resource sits at in
+// SHADER_TARGET_SDLGPU SPIR-V. shader.cpp rewrites the SPIR-V decorations to
+// these numbers, and the sdlgpu backend (SDL_GPU) and the vulkan backend run
+// shaders with a layout of these numbers. The sets follow the SDL_GPU rule
+// (SDL_CreateGPUShader and SDL_CreateGPUComputePipeline in SDL_gpu.h) and are
+// split per stage as SPIRV_SET_* below. In the read-only resource set, textures
+// (one descriptor combined with the sampler), storage textures and storage
+// buffers come in that order. In the compute writable set, storage textures
+// come before storage buffers. SDL_GPU has no storage writable from a graphics
+// stage, so lub places it in the stage's resource set after the read-only
+// resources, in the same order as the compute writable set. A uniform block's
+// binding is its slot. Within each kind, the order is the reflection slot,
+// which for SHADER_TARGET_SDLGPU is numbered from 0 per stage, kind and
+// read/write (remap_stage_for_sdlgpu in shader.cpp).
 enum {
   SPIRV_SET_VERTEX_RESOURCES = 0,
   SPIRV_SET_VERTEX_UNIFORMS = 1,
