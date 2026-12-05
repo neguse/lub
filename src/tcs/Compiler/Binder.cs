@@ -694,7 +694,9 @@ public sealed class Binder
         }
     }
 
-    private LocalSym? LookupLocal(string name)
+    // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
+    // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
+    private LocalSym? LookupLocal(string name, Node? at)
     {
         var s = _locals;
         bool crossedLambda = false;
@@ -702,7 +704,11 @@ public sealed class Binder
         {
             if (s.Vars.TryGetValue(name, out var l))
             {
-                if (crossedLambda) l.Captured = true;
+                if (crossedLambda)
+                {
+                    l.Captured = true;
+                    if (l.IsParam && l.IsOut && at != null) Error("CS1628", "Cannot use ref, out, or in parameter '" + name + "' inside an anonymous method, lambda expression, query expression, or local function", at);
+                }
                 return l;
             }
             if (s.IsLambda) crossedLambda = true;
@@ -2117,7 +2123,7 @@ public sealed class Binder
         }
         if (e.List == null)
         {
-            var l = LookupLocal(name);
+            var l = LookupLocal(name, e);
             if (l != null)
             {
                 e.Info = RefKind.Local;
@@ -4901,7 +4907,7 @@ public sealed class Binder
     {
         string op = e.Text;
         var target = e.A!;
-        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && LookupLocal("_") == null)
+        if (op == "=" && target.Kind == NodeKind.Name && target.Text == "_" && LookupLocal("_", null) == null)
         {
             // _ = expr (discard)
             BindExpr(e.B!, null);
