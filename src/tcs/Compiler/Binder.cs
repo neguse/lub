@@ -1768,14 +1768,14 @@ public sealed class Binder
         string t = e.Text;
         var u = new TinySystem.Text.Utf8Bytes(t);
         int n = u.Length;
-        // suffix
+        // suffix: at most one U and one L, in either order. A repeated letter stays with the digits, which reject it (CS1013)
         bool unsigned = false;
         bool isLong = false;
         while (n > 0)
         {
             int c = u[n - 1];
-            if (c == 'u' || c == 'U') unsigned = true;
-            else if (c == 'l' || c == 'L') isLong = true;
+            if ((c == 'u' || c == 'U') && !unsigned) unsigned = true;
+            else if ((c == 'l' || c == 'L') && !isLong) isLong = true;
             else break;
             n--;
         }
