@@ -126,6 +126,36 @@ public class LiteralTests
         Assert.Equal("hello world", result);
     }
 
+    // A float literal too large for float is CS0594, with or without a minus in front and as a const or field initializer.
+    // One too small to tell from zero is 0, as in C#
+    [Theory]
+    [InlineData("float x = 1e39f;")]
+    [InlineData("float x = -1e39f;")]
+    [InlineData("const float x = 3.4028236e38f;")]
+    public void FloatLiteral_OutOfRange_IsCS0594(string statement)
+    {
+        var result = Checker.Check(["public class T { public static float Test() { " + statement + " return x; } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0594:"));
+    }
+
+    [Fact]
+    public void FloatLiteral_OutOfRange_AsFieldInitializer_IsCS0594()
+    {
+        var result = Checker.Check(["public class T { static float x = 1e39f; public static float Test() => x; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0594:"));
+    }
+
+    [Theory]
+    [InlineData("3.4028235e38f", "3.4028235E+38")]
+    [InlineData("1e-100f", "0")]
+    public void FloatLiteral_InRangeOrUnderflow_IsAccepted(string literal, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public static class T { public static string Test() => (" + literal + ").ToString(); }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     // T79: Binary literals
     [Fact]
     public void BinaryLiteral_0b1010()
