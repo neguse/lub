@@ -4033,7 +4033,9 @@ public sealed class Binder
         e.Type = TypeSym.ArrayOf(elem);
         if (e.B != null) e.B = BindValue(e.B, TypeSym.IntType);
         if (e.C != null) BindArrayElements(e.C, elem);
-        if (e.B != null && e.C != null)
+        if (e.B != null && e.B.HasConst && e.B.Const!.Kind == ConstKind.Int && e.B.Const.I < 0)
+            Error("CS0248", "Cannot create an array with a negative size", e.B);
+        else if (e.B != null && e.C != null)
         {
             // n in new T[n] { ... } is a constant equal to the number of elements
             if (!e.B.HasConst) Error("CS0150", "A constant value is expected", e.B);
