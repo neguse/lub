@@ -2101,13 +2101,17 @@ public sealed class Binder
         return null;
     }
 
+    // As in C# 10, the interpolated string is a constant when every hole is a non-null string constant with no alignment or format
     private void BindInterp(Node e)
     {
+        bool constant = true;
+        string folded = "";
         if (e.List != null)
         {
             foreach (var part in e.List)
             {
-                if (part.Kind == NodeKind.InterpHole)
+                if (part.Kind != NodeKind.InterpHole) folded += part.Text;
+                else
                 {
                     BindExpr(part.A!, null);
                     CheckStringifiable(part.A!);
@@ -2121,10 +2125,17 @@ public sealed class Binder
                         Error("TCS1001", "unsupported syntax: UnsupportedFormatSpecifier(" + part.Text + ")", part);
                     if (part.B != null) part.B = BindValue(part.B, TypeSym.IntType);
                     if (part.B != null && !part.B.HasConst) Error("CS0150", "A constant value is expected", part.B);
+                    if (part.B == null && part.Text == "" && part.A!.HasConst && part.A.Const!.Kind == ConstKind.String) folded += part.A.Const.S;
+                    else constant = false;
                 }
             }
         }
         e.Type = TypeSym.StringType;
+        if (constant)
+        {
+            e.HasConst = true;
+            e.Const = ConstValue.OfString(folded);
+        }
     }
 
     // Whether an interpolation hole's format can be mapped to the same string as .NET. bool / string / char / Rune and types with ToString do not use the format (.NET also ignores it unless the type is IFormattable)
