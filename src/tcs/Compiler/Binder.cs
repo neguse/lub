@@ -509,7 +509,7 @@ public sealed class Binder
     private void CheckParameterDefault(Node p)
     {
         var e = p.B!;
-        while (e.Kind == NodeKind.Conv) e = e.A!;
+        while (e.Kind == NodeKind.Conv || e.Kind == NodeKind.Paren) e = e.A!;
         if (e.HasConst || e.Kind == NodeKind.DefaultLit || e.Type != null && e.Type.IsError) return;
         if (e.Kind == NodeKind.New && e.Type != null && e.Type.IsValueType && (e.List == null || e.List.Count == 0) && e.B == null) return;
         Error("CS1736", "Default parameter value for '" + p.Text + "' must be a compile-time constant", p.B!);
