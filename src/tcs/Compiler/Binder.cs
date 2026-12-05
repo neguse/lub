@@ -1612,7 +1612,7 @@ public sealed class Binder
         return -1;
     }
 
-    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, and byte to short and ushort but not to sbyte
+    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, byte to short and ushort but not to sbyte, and only ushort converts to uint
     private static int NumericImplicit(TypeSym from, TypeSym to)
     {
         switch (from.Kind)
@@ -1630,7 +1630,7 @@ public sealed class Binder
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.Short:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long || to.Kind == TypeKind.UInt && IlTypes.IsUnsignedInteger(from)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.UInt:
@@ -4476,13 +4476,13 @@ public sealed class Binder
                     }
                     return;
                 }
-                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, lt))
+                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, rt, lt))
                 {
                     e.B = Coerce(e.B, lt.Decl!.EnumBase!);
                     e.Type = lt;
                     return;
                 }
-                if (rt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.A, rt))
+                if (rt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.A, lt, rt))
                 {
                     e.A = Coerce(e.A, rt.Decl!.EnumBase!);
                     e.Type = rt;
@@ -4504,7 +4504,7 @@ public sealed class Binder
                     e.Type = lt.Decl!.EnumBase!;
                     return;
                 }
-                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, lt))
+                if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(e.B, rt, lt))
                 {
                     e.B = Coerce(e.B, lt.Decl!.EnumBase!);
                     e.Type = lt;
@@ -4605,10 +4605,9 @@ public sealed class Binder
 
     // Enum + and - take the underlying type U (E + U, U + E, E - U), so the integer operand must convert implicitly to U (a constant must fit in U).
     // The tcs relaxation that converts between enums and integers is for assignment, so an enum operand never matches U here (E + E and E + F are CS0019 as in C#).
-    private bool ConvertsToEnumBase(Node operand, TypeSym enumType)
+    private bool ConvertsToEnumBase(Node? operand, TypeSym operandType, TypeSym enumType)
     {
-        var t = operand.Type!;
-        return t.IsIntegral && ImplicitKind(operand, t, enumType.Decl!.EnumBase!) >= 0;
+        return operandType.IsIntegral && ImplicitKind(operand, operandType, enumType.Decl!.EnumBase!) >= 0;
     }
 
     // A constant int converts to uint if the value fits (C# implicit constant conversion; `h * 16777619` is a uint operation)
@@ -5018,8 +5017,13 @@ public sealed class Binder
             if (bop == "+" || bop == "-")
             {
                 // a op= b is a = (E)(a op b): E + U and E - U, and E - E whose result in U converts back to E
-                if (ConvertsToEnumBase(e.B, tt)) e.B = Coerce(e.B, tt.Decl!.EnumBase!);
-                else if (bop == "+" || !TypeSym.Same(rt, tt)) Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
+                bool nullable = rt.Kind == TypeKind.Nullable;
+                var operand = nullable ? rt.Elem : rt;
+                bool applies = ConvertsToEnumBase(nullable ? null : e.B, operand, tt) || bop == "-" && TypeSym.Same(operand, tt);
+                if (!applies) Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
+                // A T? operand picks the lifted operator, and then b must convert implicitly to E, which T? does not
+                else if (nullable) Error("CS0266", "Cannot implicitly convert type '" + rt.Display() + "' to '" + tt.Display() + "'. An explicit conversion exists (are you missing a cast?)", e);
+                else e.B = Coerce(e.B, tt.Decl!.EnumBase!);
                 return;
             }
         }
