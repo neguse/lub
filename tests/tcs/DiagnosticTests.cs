@@ -94,6 +94,47 @@ public class DiagnosticTests
         Assert.Contains("error CS", result.Errors[0]);
     }
 
+    // A parameter default is a constant, default / default(T), or new S() of a value type; anything else would run at every call (CS1736)
+    [Theory]
+    [InlineData("static int Read(int value = Next()) => value;")]
+    [InlineData("static string Read(string value = Name()) => value;")]
+    [InlineData("static int Read(int value = count) => value;")]
+    [InlineData("static int Read(C value = new C()) => 0;")]
+    [InlineData("static int Read(int[] value = new int[0]) => 0;")]
+    public void ParameterDefault_NotConstant_IsCS1736(string method)
+    {
+        var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
+    }
+
+    [Fact]
+    public void RecordParameterDefault_NotConstant_IsCS1736()
+    {
+        var result = Checker.Check(["public class T { public static int Next() => 1; } public record R(int X = T.Next());"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
+    }
+
+    [Theory]
+    [InlineData("int value = 7")]
+    [InlineData("int value = -1")]
+    [InlineData("float value = 1")]
+    [InlineData("E value = E.A")]
+    [InlineData("string value = null")]
+    [InlineData("string value = \"a\" + \"b\"")]
+    [InlineData("int? value = null")]
+    [InlineData("int? value = 5")]
+    [InlineData("S value = default")]
+    [InlineData("S value = default(S)")]
+    [InlineData("S value = new S()")]
+    [InlineData("C value = null")]
+    public void ParameterDefault_Constant_IsAccepted(string parameter)
+    {
+        var result = Checker.Check(["public enum E { A } public struct S { public int X; } public class C { } public class T { static int Read(" + parameter + ") => 0; public static int Test() => Read(); }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Theory]
     [InlineData("public class T { public static int Test() { int x = \"oops\"; return x; } }", "CS0029")]
     [InlineData("public class T { public static int Test() { int x = 1.5f; return x; } }", "CS0266")]

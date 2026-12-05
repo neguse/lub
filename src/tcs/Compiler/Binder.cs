@@ -390,6 +390,7 @@ public sealed class Binder
                 if (pn.B != null)
                 {
                     pn.B = BindValue(pn.B, t.RecordParams[i].Type);
+                    CheckParameterDefault(pn);
                     t.RecordParams[i].Default = pn.B;
                 }
             }
@@ -485,6 +486,17 @@ public sealed class Binder
         return r;
     }
 
+    // A parameter default is evaluated by each call that omits the argument, so C# allows only values with no effects:
+    // a constant, default / default(T), or new S() of a value type with no arguments (CS1736)
+    private void CheckParameterDefault(Node p)
+    {
+        var e = p.B!;
+        while (e.Kind == NodeKind.Conv) e = e.A!;
+        if (e.HasConst || e.Kind == NodeKind.DefaultLit || e.Type != null && e.Type.IsError) return;
+        if (e.Kind == NodeKind.New && e.Type != null && e.Type.IsValueType && (e.List == null || e.List.Count == 0) && e.B == null) return;
+        Error("CS1736", "Default parameter value for '" + p.Text + "' must be a compile-time constant", p.B!);
+    }
+
     private void DeclareParams(Node decl, Symbol m)
     {
         if (decl.List == null || m.Params == null) return;
@@ -496,7 +508,11 @@ public sealed class Binder
             ls.IsOut = m.Params[i].IsOut;
             p.Local = ls;
             DeclareLocal(ls, p);
-            if (p.B != null) p.B = BindValue(p.B, m.Params[i].Type);
+            if (p.B != null)
+            {
+                p.B = BindValue(p.B, m.Params[i].Type);
+                CheckParameterDefault(p);
+            }
         }
     }
 
