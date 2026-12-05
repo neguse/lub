@@ -67,6 +67,31 @@ public class LambdaTests
         Assert.Equal("42", result);
     }
 
+    // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628)
+    [Theory]
+    [InlineData("static System.Func<int> Make(out int x) { x = 7; return () => x; }")]
+    [InlineData("static System.Action Make(out int x) { x = 7; return () => { x++; }; }")]
+    [InlineData("static System.Func<System.Func<int>> Make(out int x) { x = 7; return () => () => x; }")]
+    public void Lambda_UsingOutParameter_IsCS1628(string method)
+    {
+        var result = Checker.Check(["public class T { " + method + " public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1628:"));
+    }
+
+    [Fact]
+    public void Lambda_UsingCopyOfOutParameter_IsAccepted()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public static class T
+            {
+                static System.Func<int> Make(out int x) { x = 7; int copy = x; return () => copy; }
+                public static int Test() { System.Func<int> f = Make(out int n); return f() + n; }
+            }
+            """, "T.Test()");
+        Assert.Equal("14", result);
+    }
+
     [Fact]
     public void DelegateField_DirectInvocation_InstanceStaticAndUnqualified()
     {
