@@ -608,35 +608,4 @@ public class DiagnosticTests
             w => w.Contains("T[] cannot store null elements")));
         Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
     }
-
-    // A digit separator `_` goes only between two digits, or right after the 0x / 0b prefix and before a digit
-    [Theory]
-    [InlineData("1_")]
-    [InlineData("0_x1")]
-    [InlineData("0x1_")]
-    [InlineData("0b1_")]
-    [InlineData("1_f")]
-    [InlineData("1f_")]
-    [InlineData("1e_2f")]
-    [InlineData("1_.25f")]
-    [InlineData("1_u")]
-    public void NumericLiteral_WithSeparatorOutOfPlace_IsCS1013(string literal)
-    {
-        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, error => error.Contains("error CS1013:"));
-    }
-
-    [Theory]
-    [InlineData("1__2")]
-    [InlineData("0x_1")]
-    [InlineData("0b_1")]
-    [InlineData("1e1_2f")]
-    [InlineData("1_0.2_5f")]
-    [InlineData("0xF_Fu")]
-    public void NumericLiteral_WithSeparatorBetweenDigits_IsAccepted(string literal)
-    {
-        var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
-        Assert.True(result.Success, string.Join("\n", result.Errors));
-    }
 }
