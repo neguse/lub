@@ -4396,6 +4396,13 @@ public sealed class Binder
         return null;
     }
 
+    // Whether e is the default literal without a type; parentheses around it leave it the same literal, as in C#
+    private static bool IsDefaultLiteral(Node e)
+    {
+        while (e.Kind == NodeKind.Paren) e = e.A!;
+        return e.Kind == NodeKind.DefaultLit && e.A == null;
+    }
+
     private void BindBinary(Node e, TypeSym? expected)
     {
         string op = e.Text;
@@ -4417,15 +4424,15 @@ public sealed class Binder
             return;
         }
         // == default / != default: the type of default comes from the other operand
-        if ((op == "==" || op == "!=") && e.A!.Kind == NodeKind.DefaultLit && e.A.A == null)
+        if ((op == "==" || op == "!=") && IsDefaultLiteral(e.A!))
         {
             BindExpr(e.B!, null);
-            BindExpr(e.A, e.B!.Type);
+            BindExpr(e.A!, e.B!.Type);
         }
-        else if ((op == "==" || op == "!=") && e.B!.Kind == NodeKind.DefaultLit && e.B.A == null)
+        else if ((op == "==" || op == "!=") && IsDefaultLiteral(e.B!))
         {
             BindExpr(e.A!, null);
-            BindExpr(e.B, e.A!.Type);
+            BindExpr(e.B!, e.A!.Type);
         }
         else
         {
