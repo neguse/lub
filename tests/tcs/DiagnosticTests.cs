@@ -104,6 +104,7 @@ public class DiagnosticTests
     [InlineData("static int Read(int value = (Next())) => value;")]
     [InlineData("static int Read(C value = (new C())) => 0;")]
     [InlineData("static int? Read(int? value = new int?(5)) => value;")]
+    [InlineData("static string Read(string value = $\"{Name()}\") => value;")]
     public void ParameterDefault_NotConstant_IsCS1736(string method)
     {
         var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
@@ -246,6 +247,58 @@ public class DiagnosticTests
         var result = Checker.Check(["public class T { public static void Test() { " + declaration + " } }"]);
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("error CS0822:"));
+    }
+
+    // An interpolated string is a constant only when every hole is a non-null string constant with no alignment or format
+    [Theory]
+    [InlineData("$\"\"")]
+    [InlineData("$\"abc\"")]
+    [InlineData("$\"{A}c\"")]
+    [InlineData("$\"{A}{(A + \"b\")}{nameof(T)}\"")]
+    [InlineData("$\"{$\"{A}\"}\"")]
+    [InlineData("$\"{Y}\"")]
+    public void Const_InterpolationOfStringConstants_IsAccepted(string value)
+    {
+        var result = Checker.Check(["public class T { const string A = \"a\"; const string Y = $\"{A}\"; const string X = " + value + "; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    [Theory]
+    [InlineData("$\"{3}\"")]
+    [InlineData("$\"{I}\"")]
+    [InlineData("$\"{C}\"")]
+    [InlineData("$\"{N}\"")]
+    [InlineData("$\"{null}\"")]
+    [InlineData("$\"{s}\"")]
+    [InlineData("$\"{A}{s}\"")]
+    [InlineData("$\"{A,3}\"")]
+    [InlineData("$\"{A,0}\"")]
+    [InlineData("$\"{A:x}\"")]
+    [InlineData("$\"{$\"{I}\"}\"")]
+    public void Const_InterpolationThatIsNotConstant_IsCS0133(string value)
+    {
+        var result = Checker.Check(["public class T { const string A = \"a\"; const string N = null; const char C = 'c'; const int I = 3; static string s = \"x\"; const string X = " + value + "; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS0133:"));
+    }
+
+    // A : with nothing after it in a hole is CS8089 at the :, in every kind of interpolated string and also where the string would be a constant (the only error, as in C#)
+    [Theory]
+    [InlineData("const string X = $\"{A:}\";")]
+    [InlineData("static string X = $\"{s:}\";")]
+    [InlineData("static string X = $\"a{n,3:}b\";")]
+    [InlineData("static string X = $\"{s:} {n:}\";")]
+    [InlineData("static string X = $@\"{s:}\";")]
+    [InlineData("static string X = $\"\"\"{s:}\"\"\";")]
+    [InlineData("static string X = $$\"\"\"{{s:}}\"\"\";")]
+    public void Interpolation_EmptyFormatSpecifier_IsCS8089(string declaration)
+    {
+        var source = "public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; " + declaration + " }";
+        var expected = new List<string>();
+        for (int at = source.IndexOf(":}", StringComparison.Ordinal); at >= 0; at = source.IndexOf(":}", at + 1, StringComparison.Ordinal))
+            expected.Add("A.cs(1," + (at + 1) + "): error CS8089: Empty format specifier.");
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Equal(expected, result.Errors);
     }
 
     [Fact]

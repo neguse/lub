@@ -3071,7 +3071,12 @@ public sealed class Parser
         hole.A = sub.Expression();
         if (sub.Accept(",")) hole.B = sub.Expression();
         if (sub.Cur.Kind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, sub.Cur.Pos);
-        if (formatAt >= 0) hole.Text = _file.Slice(formatAt + 1, close);
+        if (formatAt >= 0)
+        {
+            hole.Text = _file.Slice(formatAt + 1, close);
+            // As in C#, a : with nothing after it is an error rather than the same as no format
+            if (hole.Text == "") _diags.Error("CS8089", "Empty format specifier.", _file, formatAt);
+        }
         return Done(hole);
     }
 
