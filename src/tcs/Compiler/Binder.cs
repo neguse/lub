@@ -76,6 +76,9 @@ public static class ForeachKind
 sealed class LocalScope
 {
     public Dictionary<string, LocalSym> Vars = new Dictionary<string, LocalSym>();
+    // The declarations of this scope and of its closed nested scopes that have not clashed with another one, as their nodes by name.
+    // A local's scope is its whole block, so a later declaration in this scope still clashes with those of the nested scopes
+    public Dictionary<string, List<Node>> Unclashed = new Dictionary<string, List<Node>>();
     public LocalScope? Parent;
     // Lambda boundary
     public bool IsLambda;
@@ -658,24 +661,24 @@ public sealed class Binder
 
     private void PopScope()
     {
-        _locals = _locals!.Parent;
+        var closed = _locals!;
+        _locals = closed.Parent;
+        // Names inside a lambda may hide the locals outside it (C# 8), so its declarations clash with nothing outside it
+        if (closed.IsLambda || _locals == null) return;
+        foreach (var kv in closed.Unclashed)
+        {
+            if (_locals.Unclashed.TryGetValue(kv.Key, out var into))
+            {
+                foreach (var at in kv.Value) into.Add(at);
+            }
+            else _locals.Unclashed[kv.Key] = kv.Value;
+        }
     }
 
     private void DeclareLocal(LocalSym l, Node at)
     {
         if (l.Name == "_") return;
-        var s = _locals;
-        while (s != null)
-        {
-            if (s.Vars.ContainsKey(l.Name))
-            {
-                if (s == _locals) Error("CS0128", "A local variable or function named '" + l.Name + "' is already defined in this scope", at);
-                else if (!s.IsLambda) Error("CS0136", "A local or parameter named '" + l.Name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
-                break;
-            }
-            if (s.IsLambda) break;
-            s = s.Parent;
-        }
+        CheckClash(l.Name, at);
         // Avoid names IL refers to by their bare name (LocalNames.IsReserved) and global type names (IL refers to types by name).
         // A renamed name must not collide with other identifiers in the file
         string ln = l.Name;
@@ -688,6 +691,38 @@ public sealed class Binder
         l.Depth = _depth;
         _locals!.Vars[l.Name] = l;
     }
+
+    // A declaration clashes with the nearest declaration of the same name in a scope that contains it, whichever comes first (CS0128 / CS0136).
+    // The check stops at a lambda boundary, and each declaration is reported once
+    private void CheckClash(string name, Node at)
+    {
+        var s = _locals;
+        while (s != null)
+        {
+            if (s.Vars.ContainsKey(name))
+            {
+                if (s == _locals) Error("CS0128", "A local variable or function named '" + name + "' is already defined in this scope", at);
+                else if (!s.IsLambda) EnclosingNameError(name, at);
+                return;
+            }
+            if (s.IsLambda) break;
+            s = s.Parent;
+        }
+        // The current scope has no earlier declaration of the name, so the ones recorded under it are in closed nested scopes
+        if (_locals!.Unclashed.TryGetValue(name, out var nested))
+        {
+            foreach (var n in nested) EnclosingNameError(name, n);
+            nested.Clear();
+        }
+        else
+        {
+            nested = new List<Node>();
+            _locals.Unclashed[name] = nested;
+        }
+        nested.Add(at);
+    }
+
+    private void EnclosingNameError(string name, Node at) => Error("CS0136", "A local or parameter named '" + name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
 
     // Local variables declared inside expressions (out var and patterns). They are declared before the statement
     private void DeclareExprLocal(LocalSym l, Node at)
@@ -796,10 +831,11 @@ public sealed class Binder
                 PopScope();
                 break;
             case NodeKind.DoWhile:
+                // The body is nested in the scope of the condition's variables, as in while
+                PushScope();
                 _depth++;
                 BindEmbedded(s.B!);
                 _depth--;
-                PushScope();
                 s.A = BindCondition(s.A!);
                 PopScope();
                 break;
@@ -1070,10 +1106,13 @@ public sealed class Binder
         _depth++;
         BindEmbedded(s.B!);
         _depth--;
-        // The update expression runs after the body, so it is bound after the body (CS0165 is decided after seeing the body's assignments)
+        // The update expression runs after the body, so it is bound after the body (CS0165 is decided after seeing the body's assignments).
+        // Its variables are in a scope of their own that the body is not in
         if (s.List2 != null)
         {
+            PushScope();
             for (int i = 0; i < s.List2.Count; i++) s.List2[i] = BindExprStatementExpr(s.List2[i]);
+            PopScope();
         }
         PopScope();
     }
