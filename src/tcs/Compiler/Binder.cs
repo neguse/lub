@@ -1875,6 +1875,8 @@ public sealed class Binder
         }
         float v = 0f;
         if (!float.TryParse(digits, out v)) Error("CS1013", "Invalid number", e);
+        // Parsing rounds a value too large for float to infinity; one too small rounds to 0, which C# accepts
+        else if ((last == 'f' || last == 'F') && v > float.MaxValue) Error("CS0594", "Floating-point constant is outside the range of type 'float'", e);
         e.HasConst = true;
         e.Const = ConstValue.OfFloat(v);
         e.Type = TypeSym.FloatType;
