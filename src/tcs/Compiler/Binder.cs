@@ -4463,6 +4463,8 @@ public sealed class Binder
             case "-":
                 if (lt.Kind == TypeKind.Enum && rt.Kind == TypeKind.Enum)
                 {
+                    // E - E is the difference in the base type; two different enum types have no subtraction
+                    if (!TypeSym.Same(lt, rt)) Error("CS0019", "Operator '-' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                     e.Type = lt.Decl!.EnumBase!;
                     return;
                 }
