@@ -5631,7 +5631,7 @@ public sealed class Binder
     {
         BindExpr(e.A!, null);
         var it = e.A!.Type!;
-        e.B = BindPattern(e.B!, it);
+        e.B = BindPattern(e.B!, it, e.Value == 1);
         e.Type = TypeSym.BoolType;
     }
 
@@ -5677,7 +5677,8 @@ public sealed class Binder
         return t;
     }
 
-    private Node BindPattern(Node p, TypeSym input)
+    // typeTest: p is the type of a type test (`x is T`) rather than a pattern
+    private Node BindPattern(Node p, TypeSym input, bool typeTest = false)
     {
         switch (p.Kind)
         {
@@ -5697,6 +5698,7 @@ public sealed class Binder
                     if (TryResolveTypeQuiet(p.A!, out var t))
                     {
                         p.Type = t;
+                        CheckNullableTestType(p.A!, t, typeTest);
                         CheckTypeTest(input, t, p);
                         return p;
                     }
@@ -5709,6 +5711,7 @@ public sealed class Binder
                 {
                     var t = _d.ResolveType(p.A!, _scope!);
                     p.Type = t;
+                    CheckNullableTestType(p.A!, t, false);
                     CheckTypeTest(input, t, p);
                     var l = new LocalSym(p.Text, t);
                     p.Local = l;
@@ -5768,6 +5771,7 @@ public sealed class Binder
                     if (p.A != null)
                     {
                         t = _d.ResolveType(p.A, _scope!);
+                        CheckNullableTestType(p.A, t, false);
                         CheckTypeTest(input, t, p);
                     }
                     p.Type = t;
@@ -5807,6 +5811,18 @@ public sealed class Binder
     {
         if (p.Kind == NodeKind.PatType || p.Kind == NodeKind.PatDecl) return p.Type!;
         return input;
+    }
+
+    // C# takes a nullable type only as the type of a type test, and there only a nullable value type (`x is int?`)
+    private void CheckNullableTestType(Node typeNode, TypeSym t, bool typeTest)
+    {
+        if (t.IsError) return;
+        bool value = t.Kind == TypeKind.Nullable;
+        if (!value && typeNode.Kind != NodeKind.NullableType) return;
+        if (typeTest && value) return;
+        string underlying = value ? t.Elem.Display() : t.Display();
+        if (typeTest) Error("CS8650", "It is not legal to use nullable reference type '" + underlying + "?' in an is-type expression; use the underlying type '" + underlying + "' instead.", typeNode);
+        else Error("CS8116", "It is not legal to use nullable type '" + underlying + "?' in a pattern; use the underlying type '" + underlying + "' instead.", typeNode);
     }
 
     private void CheckTypeTest(TypeSym input, TypeSym t, Node at)

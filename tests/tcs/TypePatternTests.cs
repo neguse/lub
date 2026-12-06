@@ -279,4 +279,54 @@ public class TypePatternTests
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("error CS1003:"));
     }
+
+    private const string NullablePatternPrelude = "public class P { public int? V; } public static class T { public static void Test() { int? n = 1; object o = 1; string s = \"a\"; P p = new P(); ";
+
+    // A pattern takes no nullable type: only the type of a type test (`n is int?`) can be one
+    [Theory]
+    [InlineData("if (n is int? x) { }")]
+    [InlineData("bool b = n is (int?);")]
+    [InlineData("bool b = n is ((int?));")]
+    [InlineData("bool b = n is int? and 1;")]
+    [InlineData("bool b = n is (int?) and 1;")]
+    [InlineData("bool b = n is not int?;")]
+    [InlineData("bool b = n is not int? ? true : false;")]
+    [InlineData("bool b = n is null or int?;")]
+    [InlineData("bool b = n is int? { };")]
+    [InlineData("bool b = p is { V: int? };")]
+    [InlineData("string r = n switch { int? => \"a\", _ => \"b\" };")]
+    [InlineData("switch (n) { case int?: break; }")]
+    [InlineData("bool b = o is int? q;")]
+    [InlineData("bool b = s is string? t;")]
+    [InlineData("bool b = o is (string?);")]
+    public void NullableType_InPattern_IsCS8116(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8116:"));
+    }
+
+    // C# reads the `?` before a name as the conditional operator and reports the missing `:`. tcs reads a nullable type and rejects it as one in a pattern
+    [Theory]
+    [InlineData("bool b = n is int? or null;")]
+    [InlineData("switch (n) { case int? y: break; }")]
+    [InlineData("switch (n) { case int? when true: break; }")]
+    [InlineData("string r = n switch { int? z => \"a\", _ => \"b\" };")]
+    public void NullableType_BeforeNameInPattern_IsError(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // The type of a type test can be a nullable value type, but not an annotated reference type
+    [Theory]
+    [InlineData("bool b = s is string?;")]
+    [InlineData("bool b = s is string? ? true : false;")]
+    [InlineData("bool b = o is P? && true;")]
+    public void NullableReferenceType_InTypeTest_IsCS8650(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8650:"));
+    }
 }

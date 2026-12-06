@@ -2109,7 +2109,7 @@ public sealed class Parser
         return 0;
     }
 
-    // Binary: Text = operator, A, B. Is: A = expression, B = pattern. As: A = expression, B = type
+    // Binary: Text = operator, A, B. Is: A = expression, B = pattern, Value = 1 for a type test (`x is T`). As: A = expression, B = type
     private Node BinaryExpression(int minPrec)
     {
         var left = UnaryExpression();
@@ -2122,7 +2122,10 @@ public sealed class Parser
                 var isn = NAt(NodeKind.Is, left.Pos);
                 Advance();
                 isn.A = left;
+                int right = Cur.Pos;
                 isn.B = Pattern();
+                // A type alone outside parentheses is a type test, not a pattern
+                if (isn.B.Kind == NodeKind.PatType && isn.B.Pos == right) isn.Value = 1;
                 left = Done(isn);
                 continue;
             }
