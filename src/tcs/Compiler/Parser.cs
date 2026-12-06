@@ -366,6 +366,8 @@ public sealed class Parser
                 if (result == null) result = new List<Node>();
                 result.Add(Done(a));
                 if (!Accept(",")) break;
+                // One comma may follow the last attribute
+                if (IsP("]")) break;
             }
             Expect("]");
         }

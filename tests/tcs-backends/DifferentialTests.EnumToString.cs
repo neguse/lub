@@ -130,4 +130,28 @@ public class EnumToStringDifferentialTests
             }
             """, "P");
     }
+
+    // A comma after the last attribute of a list changes nothing: the enum is [Flags] all the same
+    [CFact]
+    public void FlagsWithTrailingComma_ToStringMatchesDotnet()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            [Flags,] public enum One { A = 1, B = 2 }
+            [Serializable, Flags,] public enum Two { A = 1, B = 2 }
+            [type: Flags,] public enum Target { A = 1, B = 2 }
+            public static class P
+            {
+                [Obsolete,] static int F() { return 1; }
+                public static void Main()
+                {
+            #pragma warning disable CS0612
+                    Console.WriteLine((One.A | One.B) + "|" + (Two.A | Two.B) + "|" + (Target.A | Target.B) + "|" + F());
+            #pragma warning restore CS0612
+                }
+            }
+            """, "P");
+
+        Assert.Equal("A, B|A, B|A, B|1", output);
+    }
 }
