@@ -887,6 +887,20 @@ public class DiagnosticTests
         Assert.Contains(result.Errors, error => error.Contains("error CS1001:"));
     }
 
+    // The braces of one element of a collection initializer hold the arguments of one Add call, so they take no trailing comma either.
+    // The comma after the braced element belongs to the initializer and stays valid
+    [Theory]
+    [InlineData("var d = new Dictionary<int, int> { { 1, 2, } };")]
+    [InlineData("var d = new Dictionary<int, int> { { 1, 2, }, };")]
+    [InlineData("var d = new Dictionary<int, int> { { 1, 2 }, { 3, 4, } };")]
+    [InlineData("var d = new Dictionary<int, int> { { 1, , 2 } };")]
+    public void TrailingComma_InElementInitializer_IsCS1525(string statement)
+    {
+        var result = Checker.Check(["using System.Collections.Generic; public static class T { public static void Test() { " + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1525: Invalid expression term"));
+    }
+
     // Initializers, enum members, switch expression arms and property patterns take a trailing comma; empty lists take none
     [Fact]
     public void TrailingComma_WhereCSharpAllowsIt_Runs()
@@ -905,12 +919,13 @@ public class DiagnosticTests
             var p = new P { X = 3, Y = 4, };
             var l = new List<int> { 5, 6, };
             var d = new Dictionary<int, int> { { 7, 8 }, };
+            var g = new Dictionary<int, int> { { 13, 14 }, { 15, 16 } };
             var e = new Dictionary<int, int> { [9] = 10, };
             int s = a[0] switch { 1 => 11, _ => 0, };
             bool m = p is { X: 3, Y: 4, };
             System.Func<int> f = () => 12;
-            System.Console.WriteLine(T.Sum(a) + "," + p.Y + "," + l[1] + "," + d[7] + "," + e[9] + "," + s + "," + m + "," + E.B + "," + f() + "," + T.Zero());
+            System.Console.WriteLine(T.Sum(a) + "," + p.Y + "," + l[1] + "," + d[7] + "," + e[9] + "," + s + "," + m + "," + E.B + "," + f() + "," + T.Zero() + "," + g[15]);
             """);
-        Assert.Equal("3,4,6,8,10,11,True,B,12,0", result);
+        Assert.Equal("3,4,6,8,10,11,True,B,12,0,16", result);
     }
 }
