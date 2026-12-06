@@ -259,6 +259,35 @@ public class LiteralTests
         Assert.False(result.Success);
     }
 
+    // A default literal arm of a conditional takes the type of the other arm (the natural type of the conditional), and only the result converts to the target type, with or without parentheses around the literal
+    [Theory]
+    [InlineData("object o = b ? default : 1; return o == null;", "False")]
+    [InlineData("object o = b ? (default) : 1; return o == null;", "False")]
+    [InlineData("object o = b ? ((default)) : 1; return o == null;", "False")]
+    [InlineData("object o = b ? 1 : default; return o == null;", "False")]
+    [InlineData("object o = !b ? 1 : (default); return o == null;", "False")]
+    [InlineData("object o = b ? default : 1; return (int)o == 0;", "True")]
+    [InlineData("int? n = b ? default : 1; return n == null;", "False")]
+    [InlineData("int? n = b ? (default) : 1; return n == null;", "False")]
+    [InlineData("int? n = b ? (default) : 1; return n == 0;", "True")]
+    [InlineData("float f = b ? (default) : 1; return f == 0;", "True")]
+    [InlineData("object o = b ? default : \"s\"; return o == null;", "True")]
+    [InlineData("object o = b ? (default) : \"s\"; return o == null;", "True")]
+    [InlineData("return G(b) == null;", "False")]
+    [InlineData("object o = b ? default(int) : 1; return o == null;", "False")]
+    [InlineData("int x = b ? default : 1; return x == 0;", "True")]
+    [InlineData("var x = b ? (default) : 1; return x == 0;", "True")]
+    [InlineData("object o = b ? null : 1; return o == null;", "True")]
+    [InlineData("int? n = b ? null : 1; return n == null;", "True")]
+    [InlineData("int? n = b ? default : null; return n == null;", "True")]
+    [InlineData("int x = b ? default : default; return x == 0;", "True")]
+    [InlineData("return IsNull(b ? (default) : 1);", "False")]
+    public void Default_InConditionalArm_TakesOtherArmType(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { static object G(bool b) => b ? (default) : 1; static bool IsNull(object o) { return o == null; } public static bool Test() { bool b = true; " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
     [Theory]
     [InlineData("1uu")]
