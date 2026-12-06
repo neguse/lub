@@ -133,7 +133,8 @@ public static class Builtins
         if (!system) Add(d, owner, P(Method("Ceil", "Math.Ceiling", F, true), "x", F));
         Add(d, owner, P(P(Method("Round", "Math.RoundDigits", R, true), "x", R), "digits", I));
         Add(d, owner, P(P(Method("Log", "Math.LogBase", R, true), "x", R), "newBase", R));
-        Add(d, owner, Prop("PI", "Math.PI", R, true));
+        // System.Math.PI is a const double and TinySystem.Math.PI a const float. A double is carried as a float, so both hold the float value
+        Add(d, owner, Const("PI", "Math.PI", R, ConstValue.OfFloat(3.1415927f)));
     }
 
     private static Dictionary<string, List<Symbol>> Table()
