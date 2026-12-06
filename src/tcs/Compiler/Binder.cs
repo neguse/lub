@@ -5769,7 +5769,7 @@ public sealed class Binder
                     // Constant
                     var c = new Node(NodeKind.PatConst, p.File, p.Pos);
                     c.A = TypeNodeToExpr(p.A!);
-                    return BindPattern(c, input, narrowed: narrowed);
+                    return BindPattern(c, input, false, narrowed);
                 }
             case NodeKind.PatDecl:
                 {
@@ -5820,17 +5820,17 @@ public sealed class Binder
                     return p;
                 }
             case NodeKind.PatNot:
-                p.A = BindPattern(p.A!, input, narrowed: narrowed);
+                p.A = BindPattern(p.A!, input, false, narrowed);
                 p.Type = input;
                 return p;
             case NodeKind.PatAnd:
-                p.A = BindPattern(p.A!, input, narrowed: narrowed);
-                p.B = BindPattern(p.B!, NarrowedType(p.A, input), narrowed: narrowed || NarrowsToUnderlying(p.A));
+                p.A = BindPattern(p.A!, input, false, narrowed);
+                p.B = BindPattern(p.B!, NarrowedType(p.A, input), false, narrowed || NarrowsToUnderlying(p.A));
                 p.Type = input;
                 return p;
             case NodeKind.PatOr:
-                p.A = BindPattern(p.A!, input, narrowed: narrowed);
-                p.B = BindPattern(p.B!, input, narrowed: narrowed);
+                p.A = BindPattern(p.A!, input, false, narrowed);
+                p.B = BindPattern(p.B!, input, false, narrowed);
                 p.Type = input;
                 return p;
             case NodeKind.PatProp:
