@@ -3074,11 +3074,31 @@ public sealed class Parser
         if (sub.Cur.Kind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, sub.Cur.Pos);
         if (formatAt >= 0)
         {
-            hole.Text = _file.Slice(formatAt + 1, close);
-            // As in C#, a : with nothing after it is an error rather than the same as no format
-            if (hole.Text == "") _diags.Error("CS8089", "Empty format specifier.", _file, formatAt);
+            // As in C#, a : with nothing after it and a format that ends in whitespace are errors.
+            // A format reported here is left out of the hole, so the binder does not report it a second time
+            if (formatAt + 1 == close) _diags.Error("CS8089", "Empty format specifier.", _file, formatAt);
+            else if (EndsInWhitespace(_file.Bytes, formatAt + 1, close)) _diags.Error("CS8088", "A format specifier may not contain trailing whitespace.", _file, formatAt);
+            else hole.Text = _file.Slice(formatAt + 1, close);
         }
         return Done(hole);
+    }
+
+    // Whether the last character of the non-empty text from start to end is a C# whitespace or newline character:
+    // space, tab, vertical tab, form feed, U+001A, U+FEFF, the space separators (Zs), and CR, LF, U+0085, U+2028, U+2029.
+    // The lead byte of a UTF-8 sequence is compared too, so the tail of another character does not match
+    private static bool EndsInWhitespace(Utf8Bytes b, int start, int end)
+    {
+        int c = b[end - 1];
+        if (c == ' ' || c == '\t' || c == 0x0B || c == 0x0C || c == 0x1A || c == '\r' || c == '\n') return true;
+        if (end - start >= 2 && b[end - 2] == 0xC2) return c == 0x85 || c == 0xA0;
+        if (end - start < 3) return false;
+        int lead = b[end - 3];
+        int mid = b[end - 2];
+        if (lead == 0xE1) return mid == 0x9A && c == 0x80;
+        if (lead == 0xE2) return mid == 0x80 && (c >= 0x80 && c <= 0x8A || c == 0xA8 || c == 0xA9 || c == 0xAF) || mid == 0x81 && c == 0x9F;
+        if (lead == 0xE3) return mid == 0x80 && c == 0x80;
+        if (lead == 0xEF) return mid == 0xBB && c == 0xBF;
+        return false;
     }
 
     // The hole does not close before the end of the content (also when a comment runs to the end of the line containing the closing })
