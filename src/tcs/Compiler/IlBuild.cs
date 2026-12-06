@@ -4023,11 +4023,13 @@ public sealed class IlBuild
     private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType, string? typeRef)
     {
         // Matching a value-type input (T / T?) against the same value type T only checks whether it has a value (also for numbers, bool, and enum).
-        // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is)
+        // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is).
+        // `is T?` tests the same thing as `is T`, so a null T? input does not match its own type
         if (patternType != null && patternType.IsValueType && inputType != null)
         {
-            if (TypeSym.Same(inputType, patternType)) return IlLiterals.Bool(true);
-            if (IlTypes.IsNullableValueType(inputType) && TypeSym.Same(inputType.Elem, patternType)) return new IlNullableHasValue(expr, null);
+            var valueType = IlTypes.UnwrapNullable(patternType);
+            if (TypeSym.Same(inputType, valueType)) return IlLiterals.Bool(true);
+            if (IlTypes.IsNullableValueType(inputType) && TypeSym.Same(inputType.Elem, valueType)) return new IlNullableHasValue(expr, null);
         }
         var primTest = PrimTypeTest(expr, patternType);
         if (primTest != null) return primTest;
