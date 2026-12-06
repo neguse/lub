@@ -4718,7 +4718,6 @@ public sealed class IlBuild
         switch (id)
         {
             // System.Math consts inline the double value
-            case "Math.PI": return IlLiterals.Float(3.141592653589793f);
             case "Math.E": return IlLiterals.Float(2.718281828459045f);
             case "String.Empty": return new IlField(new IlVar("String", null), "Empty", null);
             case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null), "Shared", null);
