@@ -288,6 +288,47 @@ public class LiteralTests
         Assert.Equal(expected, result);
     }
 
+    // Parentheses around a target-typed argument leave it the same argument, however many there are
+    [Theory]
+    [InlineData("F(default)", "1")]
+    [InlineData("F((default))", "1")]
+    [InlineData("F(((default)))", "1")]
+    [InlineData("F((((default))))", "1")]
+    [InlineData("G((null))", "True")]
+    [InlineData("G(((null)))", "True")]
+    [InlineData("H((new()))", "5")]
+    [InlineData("H(((new())))", "5")]
+    [InlineData("new D(((default))).V", "1")]
+    [InlineData("P(((null)))", "string")]
+    public void TargetTypedArgument_InParentheses_IsTheSameArgument(string expr, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class C { public int V = 5; }
+            public class D { public int V; public D(int v) { V = v + 1; } }
+            public class T
+            {
+                static int F(int x) => x + 1;
+                static bool G(string s) => s == null;
+                static int H(C c) => c.V;
+                static string P(int x) => "int";
+                static string P(string s) => "string";
+                public static object Test() => EXPR;
+            }
+            """.Replace("EXPR", expr), "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Parentheses do not make a target-typed argument fit a parameter it does not fit without them
+    [Theory]
+    [InlineData("F(null)")]
+    [InlineData("F(((null)))")]
+    [InlineData("F(((new())))")]
+    public void TargetTypedArgument_InParentheses_StillNeedsAFittingParameter(string expr)
+    {
+        var result = Checker.Check(["public class Program { static int F(int x) => x + 1; public static void Main() { System.Console.WriteLine(" + expr + "); } }"]);
+        Assert.False(result.Success);
+    }
+
     // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
     [Theory]
     [InlineData("1uu")]
@@ -311,5 +352,47 @@ public class LiteralTests
     {
         var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
         Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    // A `\` as the last byte of the file escapes nothing: the literal ends at the end of the file, unclosed, and what follows is reported there.
+    // In a string or char literal the lone `\` is CS1009, as in C#
+    [Theory]
+    [InlineData("string S = \"\\")]
+    [InlineData("char C = '\\")]
+    public void Literal_EndingFileWithBackslash_IsUnclosed(string member)
+    {
+        var source = "public class P { public static " + member;
+        var result = Checker.Check([source], ["A.cs"]);
+        int literal = source.Length - 1;
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + literal + "): error CS1010", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (literal + 1) + "): error CS1009", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (literal + 2) + "): error CS1003", StringComparison.Ordinal));
+    }
+
+    // In an interpolated string C# reports only the unclosed literal (or the unclosed hole), not the lone `\`
+    [Theory]
+    [InlineData("$\"\\", "CS1010")]
+    [InlineData("$\"a\\", "CS1010")]
+    [InlineData("$\"{1:\\", "CS8076")]
+    public void InterpolatedString_EndingFileWithBackslash_IsUnclosed(string literal, string code)
+    {
+        var source = "public class P { public static string S = " + literal;
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.Contains("error " + code, StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Errors, e => e.Contains("error CS1009", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (source.Length + 1) + "): error CS1003", StringComparison.Ordinal));
+    }
+
+    // An escape that ends a literal or its text is still read whole
+    [Fact]
+    public void Literal_EndingWithEscape_IsAccepted()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                public static string Test() => "a\\" + '\\' + $"b\\" + $"{1}\\";
+            }
+            """, "T.Test()");
+        Assert.Equal("""a\\b\1\""", result);
     }
 }
