@@ -105,9 +105,15 @@ public class DiagnosticTests
     [InlineData("static int Read(C value = (new C())) => 0;")]
     [InlineData("static int? Read(int? value = new int?(5)) => value;")]
     [InlineData("static string Read(string value = $\"{Name()}\") => value;")]
+    [InlineData("static int? Read(int? value = (int?)5) => value;")]
+    [InlineData("static int? Read(int? value = ((int?)(5))) => value;")]
+    [InlineData("static float? Read(float? value = (float?)1.5f) => value;")]
+    [InlineData("static float? Read(float? value = (int?)5) => value;")]
+    [InlineData("static bool? Read(bool? value = (bool?)true) => value;")]
+    [InlineData("static E? Read(E? value = (E?)E.A) => value;")]
     public void ParameterDefault_NotConstant_IsCS1736(string method)
     {
-        var result = Checker.Check(["public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
+        var result = Checker.Check(["public enum E { A } public class C { } public class T { static int count; static int Next() => ++count; static string Name() => \"n\"; " + method + " }"]);
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("error CS1736:"));
     }
@@ -148,6 +154,9 @@ public class DiagnosticTests
     [InlineData("(int, int) value = (default((int, int)))")]
     [InlineData("int? value = new int?()")]
     [InlineData("S? value = new S?()")]
+    [InlineData("int? value = (int)5")]
+    [InlineData("int? value = (int?)null")]
+    [InlineData("int? value = default(int?)")]
     public void ParameterDefault_Constant_IsAccepted(string parameter)
     {
         var result = Checker.Check(["public enum E { A } public struct S { public int X; } public class C { } public class T { static int Read(" + parameter + ") => 0; public static int Test() => Read(); }"]);
