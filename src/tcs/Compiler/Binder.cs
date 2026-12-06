@@ -922,13 +922,13 @@ public sealed class Binder
     {
         if (_lambda != null)
         {
-            if (s.A == null) return;
             if (_lambda.Infer)
             {
-                BindExpr(s.A, null);
+                if (s.A != null) BindExpr(s.A, null);
                 _lambda.Returns.Add(s);
                 return;
             }
+            if (s.A == null) return;
             if (_lambda.Ret == null || _lambda.Ret.Kind == TypeKind.Void)
             {
                 s.A = BindExprStatementExpr(s.A);
@@ -3435,8 +3435,10 @@ public sealed class Binder
         }
         if (arg.Kind == NodeKind.Lambda && t1.Kind == TypeKind.Delegate && t2.Kind == TypeKind.Delegate)
         {
-            // Inferred lambda return type X: Func<.., X> is better; otherwise the better conversion between the return types
+            // A delegate that returns a value is better than one that returns nothing. Inferred lambda return type X: Func<.., X> is better; otherwise the better conversion between the return types
             if (t1.Ret == null || t2.Ret == null || TypeSym.Same(t1.Ret, t2.Ret)) return 0;
+            if (t2.Ret.Kind == TypeKind.Void) return 1;
+            if (t1.Ret.Kind == TypeKind.Void) return -1;
             var x = LambdaReturnFor(arg, t1);
             if (x != null)
             {
@@ -3445,7 +3447,6 @@ public sealed class Binder
                 if (s1 && !s2) return 1;
                 if (s2 && !s1) return -1;
             }
-            if (t1.Ret.Kind == TypeKind.Void || t2.Ret.Kind == TypeKind.Void) return 0;
             bool r12 = IsImplicitlyConvertible(t1.Ret, t2.Ret);
             bool r21 = IsImplicitlyConvertible(t2.Ret, t1.Ret);
             if (r12 && !r21) return 1;
@@ -3593,7 +3594,7 @@ public sealed class Binder
         if (p.Ret != null && a.Ret != null) Unify(p.Ret, a.Ret, result);
     }
 
-    // Return type when the lambda is bound with the delegate's parameter types (VoidType for void, null if unknown)
+    // Return type when the lambda is bound with the delegate's parameter types (VoidType for void, null if unknown or if the body fits every return type)
     private TypeSym? LambdaReturnFor(Node lambda, TypeSym del)
     {
         if (del.Args == null || del.Args.Count != lambda.Count) return null;
@@ -3923,7 +3924,8 @@ public sealed class Binder
         e.Type = del;
     }
 
-    // If del's Ret is ErrorType and infer is set, infer and return the return type
+    // If del's Ret is ErrorType and infer is set, infer and return the return type.
+    // VoidType means the body returns no value, so it fits only a delegate that returns nothing; null means no type is known, and the body may fit any delegate.
     private TypeSym? BindLambdaInfer(Node e, TypeSym del, bool infer)
     {
         var ps = del.Args!;
@@ -3989,15 +3991,19 @@ public sealed class Binder
                 Error("CS1643", "Not all code paths return a value in lambda expression of type '" + del.Display() + "'", e);
             if (infer)
             {
+                bool returnsValue = false;
                 foreach (var r in frame.Returns)
                 {
-                    if (r.A != null && r.A.Type != null && r.A.Type.Kind != TypeKind.Null)
+                    if (r.A == null) continue;
+                    returnsValue = true;
+                    if (r.A.Type != null && r.A.Type.Kind != TypeKind.Null)
                     {
                         result = r.A.Type;
                         break;
                     }
                 }
-                if (result == null && frame.Returns.Count == 0) result = TypeSym.VoidType;
+                // A body with no return statement and an unreachable end never hands back control, so it fits every return type and stays null
+                if (!returnsValue && (frame.Returns.Count > 0 || CanComplete(e.B))) result = TypeSym.VoidType;
             }
         }
         PopScope();
