@@ -165,6 +165,8 @@ public sealed class Node
     public int Flags;
     // The null-forgiving `x!` is written on this expression. It has no runtime meaning; it is kept for the C# rules on where `!` may be written
     public bool NullForgiving;
+    // Name: written as a verbatim identifier (@name). Text is the same either way; only a rule that depends on how the name is spelled reads this
+    public bool Verbatim;
     public Node? A;
     public Node? B;
     public Node? C;
@@ -273,6 +275,7 @@ public sealed class Node
         n.Value = Value;
         n.Flags = Flags;
         n.NullForgiving = NullForgiving;
+        n.Verbatim = Verbatim;
         n.Info = Info;
         n.HasConst = HasConst;
         n.Const = Const;
