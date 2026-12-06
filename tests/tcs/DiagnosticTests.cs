@@ -310,6 +310,68 @@ public class DiagnosticTests
         Assert.Equal(expected, result.Errors);
     }
 
+    // A format that ends in a whitespace or newline character is CS8088 at the :, whatever the type of the hole and in every kind of interpolated string (the only error, as in C#)
+    [Theory]
+    [InlineData("static string X = $\"[{s: }]\";")]
+    [InlineData("static string X = $\"[{s:abc }]\";")]
+    [InlineData("static string X = $\"[{s:\t}]\";")]
+    [InlineData("static string X = $\"[{b: }]\";")]
+    [InlineData("static string X = $\"[{p: }]\";")]
+    [InlineData("static string X = $\"[{n: }]\";")]
+    [InlineData("static string X = $\"[{n,3: }]\";")]
+    [InlineData("static string X = $\"[{n:D }]\";")]
+    [InlineData("static string X = $\"[{f:F2 }]\";")]
+    [InlineData("static string X = $\"[{e:G }]\";")]
+    [InlineData("static string X = $\"{s: } {n:D\t}\";")]
+    [InlineData("const string X = $\"{A: }\";")]
+    [InlineData("static string X = $@\"[{n: }]\";")]
+    [InlineData("static string X = $@\"[{s:a\n}]\";")]
+    [InlineData("static string X = $@\"[{s:a\r\n}]\";")]
+    [InlineData("static string X = $@\"[{s:a\u0085}]\";")]
+    [InlineData("static string X = $@\"[{s:a\u2028}]\";")]
+    [InlineData("static string X = $@\"[{s:a\u2029}]\";")]
+    [InlineData("static string X = $\"\"\"[{n: }]\"\"\";")]
+    [InlineData("static string X = $\"\"\"\n  [{s:a\n}]\n  \"\"\";")]
+    [InlineData("static string X = $$\"\"\"[{{s:a }}]\"\"\";")]
+    [InlineData("static string X = $\"[{s:a\u000B}]\";")]
+    [InlineData("static string X = $\"[{s:a\u000C}]\";")]
+    [InlineData("static string X = $\"[{s:a\u001A}]\";")]
+    [InlineData("static string X = $\"[{s:a\u00A0}]\";")]
+    [InlineData("static string X = $\"[{s:a\u1680}]\";")]
+    [InlineData("static string X = $\"[{s:a\u2000}]\";")]
+    [InlineData("static string X = $\"[{s:a\u200A}]\";")]
+    [InlineData("static string X = $\"[{s:a\u202F}]\";")]
+    [InlineData("static string X = $\"[{s:a\u205F}]\";")]
+    [InlineData("static string X = $\"[{s:a\u3000}]\";")]
+    [InlineData("static string X = $\"[{s:a\uFEFF}]\";")]
+    public void Interpolation_FormatSpecifierEndingInWhitespace_IsCS8088(string declaration)
+    {
+        var source = "public enum E { M } public class P { } public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; static float f = 1; static E e; static bool b; static P p = new P(); " + declaration + " }";
+        var file = new Tcs.SourceFile(0, "A.cs", source, false);
+        var expected = new List<string>();
+        for (int at = source.IndexOf(':'); at >= 0; at = source.IndexOf(':', at + 1))
+            expected.Add("A.cs(" + file.LineOf(at) + "," + file.ColumnOf(at) + "): error CS8088: A format specifier may not contain trailing whitespace.");
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Equal(expected, result.Errors);
+    }
+
+    // Whitespace before the end of a format, and a character that is not whitespace in C# (U+200B, U+001F), are not trailing whitespace
+    [Theory]
+    [InlineData("$\"[{s: a}]\"")]
+    [InlineData("$\"[{s:a y}]\"")]
+    [InlineData("$\"[{s:abc}]\"")]
+    [InlineData("$\"[{s:a\u200B}]\"")]
+    [InlineData("$\"[{s:a\u001F}]\"")]
+    [InlineData("$\"[{n:D3}]\"")]
+    [InlineData("$\"[{n,3:D3}]\"")]
+    [InlineData("$@\"[{s:a\ny}]\"")]
+    [InlineData("$\"\"\"[{s: a}]\"\"\"")]
+    public void Interpolation_FormatSpecifierNotEndingInWhitespace_IsAccepted(string value)
+    {
+        var result = Checker.Check(["public class T { static string s = \"x\"; static int n = 3; static string X = " + value + "; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void NestedTypeError_IsNotHiddenByOuterEnumConversion()
     {
