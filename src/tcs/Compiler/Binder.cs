@@ -4398,8 +4398,19 @@ public sealed class Binder
             {
                 if (item.Kind == NodeKind.ArrayInit)
                 {
-                    Error("CS1061", "Invalid collection initializer element", item);
-                    continue;
+                    // { x } holds the arguments of one Add call, and Add of these collections takes one argument: the element is x itself
+                    if (item.Count == 0)
+                    {
+                        Error("CS1920", "Element initializer cannot be empty", item);
+                        continue;
+                    }
+                    if (item.Count != 1)
+                    {
+                        foreach (var arg in item.List!) BindExpr(arg, null);
+                        Error("CS1501", "No overload for method 'Add' takes " + item.Count + " arguments", item);
+                        continue;
+                    }
+                    item = item.Item(0);
                 }
                 init.List[i] = BindValue(item, t.Elem);
                 if (t.Kind == TypeKind.Queue) Unsupported("Queue initializer", item);
