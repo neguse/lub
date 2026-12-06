@@ -1140,9 +1140,10 @@ public sealed class Parser
             }
             else if (IsP("?") && speculative)
             {
-                // Distinguish from the expression `a ? b : c`: nullable only when the type is followed by an identifier or > , ) ]
+                // Distinguish from the expression `a ? b : c`: as in C#, the ? is the conditional operator only when its operand can follow.
+                // An identifier (`T? name`) and [ (`T?[]`) can start an operand, but are read as following a nullable type
                 var nx = PeekTok(1);
-                bool ok = nx.Kind == TokenKind.Ident && !nx.IsKeyword || nx.Kind == TokenKind.Punct && (nx.Text == ">" || nx.Text == "," || nx.Text == ")" || nx.Text == "[" || nx.Text == "]");
+                bool ok = nx.Kind == TokenKind.Ident && !nx.IsKeyword || nx.Kind == TokenKind.Punct && nx.Text == "[" || !CanStartExpression(nx);
                 if (!ok) break;
                 var n = NAt(NodeKind.NullableType, t.Pos);
                 Advance();
@@ -1169,6 +1170,61 @@ public sealed class Parser
             else break;
         }
         return t;
+    }
+
+    // Whether C# can read the token as the first token of an expression
+    private static bool CanStartExpression(Token t)
+    {
+        switch (t.Kind)
+        {
+            case TokenKind.End:
+                return false;
+            case TokenKind.Ident:
+                if (!t.IsKeyword) return true;
+                if (IsPredefTypeName(t.Text)) return t.Text != "void";
+                switch (t.Text)
+                {
+                    case "true":
+                    case "false":
+                    case "null":
+                    case "this":
+                    case "base":
+                    case "new":
+                    case "typeof":
+                    case "default":
+                    case "sizeof":
+                    case "checked":
+                    case "unchecked":
+                    case "delegate":
+                    case "stackalloc":
+                    case "throw":
+                    case "ref":
+                    case "static":
+                        return true;
+                }
+                return false;
+            case TokenKind.Punct:
+                switch (t.Text)
+                {
+                    case "(":
+                    case "[":
+                    case "+":
+                    case "-":
+                    case "!":
+                    case "~":
+                    case "++":
+                    case "--":
+                    case "&":
+                    case "*":
+                    case "^":
+                    case "..":
+                    case "::":
+                        return true;
+                }
+                return false;
+            default:
+                return true;
+        }
     }
 
     // TypeName: Text = name, List = type arguments, A = qualifier (the outer name)
@@ -3201,7 +3257,8 @@ public sealed class Parser
                     return Done(d);
                 }
                 if (IsP("{")) return PropertyPattern(type);
-                if (IsTypePatternEnd() && LooksLikeType(type))
+                // A nullable type is no constant, so it is a type whatever follows (`x is int? == true`)
+                if ((type.Kind == NodeKind.NullableType || IsTypePatternEnd()) && LooksLikeType(type))
                 {
                     var tp = NAt(NodeKind.PatType, type.Pos);
                     tp.A = type;
