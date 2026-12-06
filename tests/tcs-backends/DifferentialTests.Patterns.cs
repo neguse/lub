@@ -177,6 +177,45 @@ public class PatternsDifferentialTests
         Assert.Equal("A\nA\nB\nzero\nbig4\nD5\nbig6\nzero\nbig4\nbig5\nbig6\n2\nloop9\nloop9\nearly9\ngt3", output);
     }
 
+    // A cast to the nullable input's own type is read as a conversion to its underlying type, so (int?)5 matches like 5, and (int?)null like null
+    [CFact]
+    public void CastToNullableInputType_MatchesLikeUnderlyingConstant()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            public enum E { A, B }
+            public static class P
+            {
+                static int? N(int? x) => x;
+                static string Label(int? n)
+                {
+                    switch (n)
+                    {
+                        case (int?)5: return "five";
+                        case (int?)null: return "null";
+                        default: return "other";
+                    }
+                }
+                static string Arm(int? n) => n switch { (int?)5 => "five", (int?)null => "null", _ => "other" };
+                static string Row(int? n)
+                {
+                    return (n is (int?)5) + "," + (n is not (int?)5) + "," + (n is (int?)4 or (int?)5) + "," + (n is (int?)null) + "," + Label(n) + "," + Arm(n);
+                }
+                public static void Main()
+                {
+                    Console.WriteLine(Row(N(null)));
+                    Console.WriteLine(Row(N(5)));
+                    Console.WriteLine(Row(N(6)));
+                    E? e = E.B;
+                    bool? b = true;
+                    float? f = 5f;
+                    Console.WriteLine((e is (E?)E.B) + "," + (e is (E?)E.A) + "," + (b is (bool?)true) + "," + (f is (float?)5f) + "," + (e is (E?)null));
+                }
+            }
+            """, "P");
+        Assert.Equal("False,True,False,True,null,null\nTrue,False,True,False,five,five\nFalse,True,False,False,other,other\nTrue,False,True,True,False", output);
+    }
+
     // Matching with a field as the input matches the object read first, even if a getter along the way replaces the field (#88)
     [CFact]
     public void PropertyPattern_FieldInputReadOnce()

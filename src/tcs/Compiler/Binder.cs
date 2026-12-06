@@ -5644,6 +5644,29 @@ public sealed class Binder
         return t;
     }
 
+    // The value of a constant or relational pattern whose input is a nullable value type, when it is written as a cast to that same type.
+    // C# converts the value to the input type and then, for such an input, drops that conversion and converts its operand to the underlying type instead.
+    // So (int?)5 on an int? input is read as (int)5, a constant, although (int?)5 itself is not one; only the outermost cast is dropped, so (int?)(int?)5 stays a non-constant.
+    // A null constant is kept as it is, because it is compared with the nullable value itself.
+    private Node CastToInputAsUnderlying(Node value, TypeSym input)
+    {
+        if (input.Kind != TypeKind.Nullable) return value;
+        var cast = value;
+        while (cast.Kind == NodeKind.Paren) cast = cast.A!;
+        if (cast.Kind != NodeKind.Cast || cast.HasConst || !TypeSym.Same(cast.Type!, input)) return value;
+        // BindCast converts an operand that converts implicitly with a Conv node, which is part of the dropped conversion
+        var operand = cast.B!;
+        if (operand.Kind == NodeKind.Conv && TypeSym.Same(operand.Type!, input)) operand = operand.A!;
+        var underlying = new Node(NodeKind.Cast, cast.File, cast.Pos);
+        underlying.End = cast.End;
+        underlying.B = operand;
+        // The cast as written has already reported what is wrong with the conversion
+        int save = _c.Diags.Items.Count;
+        ConvertExplicitly(underlying, input.Elem!);
+        _c.Diags.Truncate(save);
+        return underlying;
+    }
+
     private Node BindPattern(Node p, TypeSym input)
     {
         switch (p.Kind)
@@ -5686,7 +5709,8 @@ public sealed class Binder
                 {
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
                     BindExpr(p.A!, target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? null : target);
-                    var vt = p.A!.Type!;
+                    p.A = CastToInputAsUnderlying(p.A!, input);
+                    var vt = p.A.Type!;
                     if (!p.A.HasConst && !IsHostEnumMember(p.A))
                     {
                         if (!vt.IsError) Error("CS0150", "A constant value is expected", p.A);
@@ -5699,7 +5723,8 @@ public sealed class Binder
                     }
                     else if (target.Kind != TypeKind.Object && !input.IsError)
                     {
-                        p.A = Coerce(p.A, target);
+                        // A null constant is compared with the nullable value itself, so it converts to the input type, not to the underlying type
+                        p.A = Coerce(p.A, p.A.Const != null && p.A.Const.Kind == ConstKind.Null ? input : target);
                     }
                     p.Type = input;
                     return p;
@@ -5707,7 +5732,8 @@ public sealed class Binder
             case NodeKind.PatRel:
                 {
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
-                    p.A = BindValue(p.A!, target);
+                    BindExpr(p.A!, target);
+                    p.A = Coerce(CastToInputAsUnderlying(p.A!, input), target);
                     if (!p.A.HasConst && !IsHostEnumMember(p.A)) Error("CS0150", "A constant value is expected", p.A);
                     // NaN compares false with every value, so a relational pattern cannot use it as its bound
                     else if (p.A.HasConst && p.A.Const!.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", p.A);
