@@ -120,6 +120,7 @@ public sealed class Binder
     private TypeScope? _scope;
     private bool _static;
     private bool _inInitAccessor;
+    private bool _inReadonlyAccessor;
 
     // Whether inside an instance field / auto property initializer (instance members and this cannot be used)
     private bool _instanceFieldInit;
@@ -484,6 +485,7 @@ public sealed class Binder
         _returnType = ret;
         // Inside an init accessor, as in a constructor, readonly fields and init properties can be assigned
         _inInitAccessor = acc.Text == "init";
+        _inReadonlyAccessor = acc.Has(Mods.Readonly);
         PushScope();
         if (value != null) DeclareLocal(value, acc);
         if (acc.A != null)
@@ -501,6 +503,7 @@ public sealed class Binder
         }
         PopScope();
         _inInitAccessor = false;
+        _inReadonlyAccessor = false;
     }
 
     // The file has `using TinySystem;` and does not have `using System;`
@@ -1332,14 +1335,15 @@ public sealed class Binder
     }
 
     // Whether the last statement transfers control out (check for fall-through in switch sections)
-    // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), or a readonly field that cannot be written here.
-    // null when it is one: local, parameter, this, field of a struct variable, class field, array element
+    // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), a readonly field that cannot be written here,
+    // or the `this` of a readonly member (the `this` node, or the field that is read through an implicit `this`).
+    // null when it is one: local, parameter, writable this, field of a struct variable, class field, array element
     private Node? NonWritableStructSource(Node r)
     {
         switch (r.Kind)
         {
             case NodeKind.This:
-                return null;
+                return ThisIsReadonly() ? r : null;
             case NodeKind.Paren:
                 return NonWritableStructSource(r.A!);
             case NodeKind.Name:
@@ -1351,7 +1355,7 @@ public sealed class Binder
                     // A struct in a readonly field is part of the field, so its members are as readonly as the field
                     if (f.IsReadonly && !CanAssignReadonly(f)) return r;
                     if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return null;
-                    if (r.Kind == NodeKind.Name) return null;
+                    if (r.Kind == NodeKind.Name) return ThisIsReadonly() ? r : null;
                     return r.A != null ? NonWritableStructSource(r.A) : r;
                 }
                 return r.Info != RefKind.Property && r.Info != RefKind.MethodGroup ? null : r;
@@ -3829,8 +3833,14 @@ public sealed class Binder
     // Checked after the member itself, as C# reports the member's own error first
     private void CheckStructMemberReceiver(Node e)
     {
-        if (e.Kind != NodeKind.Member || e.Sym!.IsStatic || e.Sym.Owner == null || !e.Sym.Owner.IsStruct) return;
+        if (e.Sym!.IsStatic || e.Sym.Owner == null || !e.Sym.Owner.IsStruct) return;
         if (e.Info == RefKind.Property && HasReadonlySetter(e.Sym)) return;
+        // A member named without a receiver is a member of `this`
+        if (e.Kind == NodeKind.Name)
+        {
+            if (ThisIsReadonly()) Error("CS1604", "Cannot assign to '" + e.Sym.Name + "' because it is read-only", e);
+            return;
+        }
         var source = NonWritableStructSource(e.A!);
         if (source == null) return;
         if (source.Info == RefKind.Field && source.Sym!.IsReadonly)
@@ -3839,8 +3849,38 @@ public sealed class Binder
             else Error("CS1648", "Members of readonly field '" + ValueSourceName(source) + "' cannot be modified (except in a constructor or a variable initializer)", e);
             return;
         }
+        // The readonly `this`, or a field read through it without a receiver
+        if (source.Kind == NodeKind.This || source.Kind == NodeKind.Name && source.Info == RefKind.Field)
+        {
+            Error("CS1604", "Cannot assign to '" + MemberAccessText(e) + "' because it is read-only", e);
+            return;
+        }
         // Members of a struct value returned by a property or method cannot be modified
         Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!) + "' because it is not a variable", e);
+    }
+
+    // Whether `this` is a readonly variable in the member being bound: an instance method, property or accessor that is readonly itself or belongs to a readonly struct.
+    // A constructor and an init accessor write `this`
+    private bool ThisIsReadonly()
+    {
+        if (_type == null || !_type.IsStruct || _static || _member == null || _inInitAccessor) return false;
+        if (_member.Kind != SymKind.Method && _member.Kind != SymKind.Property) return false;
+        return _type.Decl.Has(Mods.Readonly) || _member.Decl != null && _member.Decl.Has(Mods.Readonly) || _inReadonlyAccessor;
+    }
+
+    // The text of a chain of member accesses as C# names it in a diagnostic, like this.N.X
+    private static string MemberAccessText(Node e)
+    {
+        switch (e.Kind)
+        {
+            case NodeKind.This:
+                return "this";
+            case NodeKind.Paren:
+                return MemberAccessText(e.A!);
+            case NodeKind.Member:
+                return MemberAccessText(e.A!) + "." + e.Sym!.Name;
+        }
+        return e.Sym!.Name;
     }
 
     // A setter that C# does not let change `this`, so calling it does not write the struct: a property of a readonly struct, a readonly property, or a readonly set accessor
