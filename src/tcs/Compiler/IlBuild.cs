@@ -4103,6 +4103,8 @@ public sealed class IlBuild
                 return new IlBin(IlBinOp.And, new IlNullableHasValue(x, null), new IlBin(IlBinOp.Ne, value, value, null), null);
             });
         }
+        // A null constant matches as null whatever type it was cast to: built as written, (int?)null is a nullable value, and comparing an object with it is not a null test
+        if (constant.HasConst && constant.Const != null && constant.Const.Kind == ConstKind.Null) return new IlBin(IlBinOp.Eq, input, IlLiterals.Null(), null);
         var v = BuildExpr(constant);
         return v == null ? null : new IlBin(IlBinOp.Eq, input, v, null);
     }

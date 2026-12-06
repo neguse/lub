@@ -204,6 +204,43 @@ public class PatternMatchTests
         Assert.Equal(expected, result);
     }
 
+    // C# has no constant of a nullable value type other than null, so a value cast to one is not a constant pattern
+    [Theory]
+    [InlineData("return o is (int?)5;")]
+    [InlineData("return o is ((int?)5);")]
+    [InlineData("return o is not (int?)5;")]
+    [InlineData("switch (o) { case (int?)5: return true; } return false;")]
+    [InlineData("return o switch { (int?)5 => true, _ => false };")]
+    [InlineData("return o is (float?)5f;")]
+    [InlineData("return o is (bool?)true;")]
+    [InlineData("return o is (E?)E.B;")]
+    [InlineData("int x = 5; return o is (int?)x;")]
+    public void NullableCastOfValue_OnObjectInput_IsCS0150(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { object o = new Dog(); " + body + " } }"]);
+        Assert.False(result.Success);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("error CS0150:", error);
+    }
+
+    // null cast to a nullable value type is the null constant, so on an object input it matches null only
+    [Theory]
+    [InlineData("object o = new Dog(); return o is (int?)null;", "False")]
+    [InlineData("object o = null; return o is (int?)null;", "True")]
+    [InlineData("object o = new Dog(); return o is not (int?)null;", "True")]
+    [InlineData("object o = null; return o is ((int?)(null));", "True")]
+    [InlineData("object o = null; return o is (E?)null;", "True")]
+    [InlineData("object o = null; return o is (float?)null or (bool?)null;", "True")]
+    [InlineData("object o = null; switch (o) { case (int?)null: return true; } return false;", "True")]
+    [InlineData("object o = new Dog(); return o switch { (int?)null => true, _ => false };", "False")]
+    [InlineData("object o = new Dog(); return o is (string)null;", "False")]
+    [InlineData("object o = null; return o is (object)null;", "True")]
+    public void NullCastToNullable_OnObjectInput_MatchesNull(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     [Fact]
     public void ParenthesizedConstant_InCaseLabelAndSwitchArm()
     {
