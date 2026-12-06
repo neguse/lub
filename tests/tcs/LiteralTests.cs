@@ -259,6 +259,47 @@ public class LiteralTests
         Assert.False(result.Success);
     }
 
+    // Parentheses around a target-typed argument leave it the same argument, however many there are
+    [Theory]
+    [InlineData("F(default)", "1")]
+    [InlineData("F((default))", "1")]
+    [InlineData("F(((default)))", "1")]
+    [InlineData("F((((default))))", "1")]
+    [InlineData("G((null))", "True")]
+    [InlineData("G(((null)))", "True")]
+    [InlineData("H((new()))", "5")]
+    [InlineData("H(((new())))", "5")]
+    [InlineData("new D(((default))).V", "1")]
+    [InlineData("P(((null)))", "string")]
+    public void TargetTypedArgument_InParentheses_IsTheSameArgument(string expr, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class C { public int V = 5; }
+            public class D { public int V; public D(int v) { V = v + 1; } }
+            public class T
+            {
+                static int F(int x) => x + 1;
+                static bool G(string s) => s == null;
+                static int H(C c) => c.V;
+                static string P(int x) => "int";
+                static string P(string s) => "string";
+                public static object Test() => EXPR;
+            }
+            """.Replace("EXPR", expr), "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Parentheses do not make a target-typed argument fit a parameter it does not fit without them
+    [Theory]
+    [InlineData("F(null)")]
+    [InlineData("F(((null)))")]
+    [InlineData("F(((new())))")]
+    public void TargetTypedArgument_InParentheses_StillNeedsAFittingParameter(string expr)
+    {
+        var result = Checker.Check(["public class Program { static int F(int x) => x + 1; public static void Main() { System.Console.WriteLine(" + expr + "); } }"]);
+        Assert.False(result.Success);
+    }
+
     // An integer literal takes at most one U and one L suffix; a repeated suffix letter is not part of the number
     [Theory]
     [InlineData("1uu")]

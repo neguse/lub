@@ -3221,7 +3221,9 @@ public sealed class Binder
         }
         if (IsTargetTyped(a))
         {
-            var k = a.Kind == NodeKind.Paren ? a.A! : a;
+            // IsTargetTyped looks through every pair of parentheses, so the kind is read the same way: PreBindArgs left this argument unbound, and it has no type to fall back on
+            var k = a;
+            while (k.Kind == NodeKind.Paren) k = k.A!;
             switch (k.Kind)
             {
                 case NodeKind.Lambda:
