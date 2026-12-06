@@ -283,4 +283,46 @@ public class LiteralTests
         var result = Checker.Check(["public class Program { public static void Main() { System.Console.WriteLine(" + literal + "); } }"]);
         Assert.True(result.Success, string.Join("\n", result.Errors));
     }
+
+    // A `\` as the last byte of the file escapes nothing: the literal ends at the end of the file, unclosed, and what follows is reported there.
+    // In a string or char literal the lone `\` is CS1009, as in C#
+    [Theory]
+    [InlineData("string S = \"\\")]
+    [InlineData("char C = '\\")]
+    public void Literal_EndingFileWithBackslash_IsUnclosed(string member)
+    {
+        var source = "public class P { public static " + member;
+        var result = Checker.Check([source], ["A.cs"]);
+        int literal = source.Length - 1;
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + literal + "): error CS1010", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (literal + 1) + "): error CS1009", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (literal + 2) + "): error CS1003", StringComparison.Ordinal));
+    }
+
+    // In an interpolated string C# reports only the unclosed literal (or the unclosed hole), not the lone `\`
+    [Theory]
+    [InlineData("$\"\\", "CS1010")]
+    [InlineData("$\"a\\", "CS1010")]
+    [InlineData("$\"{1:\\", "CS8076")]
+    public void InterpolatedString_EndingFileWithBackslash_IsUnclosed(string literal, string code)
+    {
+        var source = "public class P { public static string S = " + literal;
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Contains(result.Errors, e => e.Contains("error " + code, StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Errors, e => e.Contains("error CS1009", StringComparison.Ordinal));
+        Assert.Contains(result.Errors, e => e.StartsWith("A.cs(1," + (source.Length + 1) + "): error CS1003", StringComparison.Ordinal));
+    }
+
+    // An escape that ends a literal or its text is still read whole
+    [Fact]
+    public void Literal_EndingWithEscape_IsAccepted()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                public static string Test() => "a\\" + '\\' + $"b\\" + $"{1}\\";
+            }
+            """, "T.Test()");
+        Assert.Equal("""a\\b\1\""", result);
+    }
 }

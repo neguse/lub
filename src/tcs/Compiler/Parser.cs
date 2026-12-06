@@ -2907,7 +2907,8 @@ public sealed class Parser
                 run = i;
                 continue;
             }
-            if (!t.Verbatim && c == '\\')
+            // A `\` that ends the content ends the file too: the literal is already reported as unclosed, and C# does not report the `\` as well
+            if (!t.Verbatim && c == '\\' && i + 1 < end)
             {
                 text.Add(_file.Slice(run, i));
                 var sub = new Lexer(_file, _diags, i, end);

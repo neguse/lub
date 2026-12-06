@@ -739,11 +739,15 @@ public sealed class Lexer
         return t;
     }
 
+    // The position after the `\` at p and the byte it escapes. A `\` that is the last byte escapes nothing, so the result never passes end
+    private static int EscapedEnd(int p, int end) => p + 2 <= end ? p + 2 : end;
+
     // _pos points at '\'. Returns the string value of the escape read and advances _pos
     private string Escape(int litStart)
     {
+        int at = _pos;
         int c = Peek(1);
-        _pos += 2;
+        _pos = EscapedEnd(_pos, _end);
         switch (c)
         {
             case 'n': return "\n";
@@ -775,7 +779,7 @@ public sealed class Lexer
                     return char.ConvertFromUtf32(v);
                 }
         }
-        _diags.Error("CS1009", "Unrecognized escape sequence", _file, _pos - 2);
+        _diags.Error("CS1009", "Unrecognized escape sequence", _file, at);
         return "";
     }
 
@@ -877,7 +881,7 @@ public sealed class Lexer
                 }
                 if (!verbatim && c == '\\' || verbatim && c == '"' && Peek(1) == '"')
                 {
-                    _pos += 2;
+                    _pos = EscapedEnd(_pos, _end);
                     continue;
                 }
                 if (c == '"' || !verbatim && NewLine(_pos) > 0) break;
@@ -897,7 +901,7 @@ public sealed class Lexer
                 }
                 if (!verbatim && c == '\\')
                 {
-                    _pos += 2;
+                    _pos = EscapedEnd(_pos, _end);
                     continue;
                 }
                 if (c == '{')
