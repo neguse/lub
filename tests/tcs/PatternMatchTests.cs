@@ -275,4 +275,136 @@ public class PatternMatchTests
             """, "T.Test()");
         Assert.Equal("cast|mul|other|cast|mul|other|concat|other", result);
     }
+
+    // In a case label, parentheses and a property pattern the constant is a whole constant expression,
+    // so the relational operators and the ones that bind looser belong to it
+    [Theory]
+    [InlineData("bool", "true", "1 == 1")]
+    [InlineData("bool", "true", "1 != 2")]
+    [InlineData("bool", "true", "1 < 2")]
+    [InlineData("bool", "true", "true && true")]
+    [InlineData("bool", "true", "false || true")]
+    [InlineData("bool", "true", "false ? false : true")]
+    [InlineData("bool", "true", "KB && true")]
+    [InlineData("bool", "true", "(false) || true")]
+    [InlineData("bool", "true", "(true) ? true : false")]
+    [InlineData("int", "3", "7 & 3")]
+    [InlineData("int", "3", "1 ^ 2")]
+    [InlineData("int", "3", "1 | 2")]
+    [InlineData("int", "3", "KI | 2")]
+    [InlineData("int", "3", "(1) | 2")]
+    public void Constant_WithLooseOperators_InCaseLabelParenthesesAndProperty(string type, string value, string constant)
+    {
+        var result = TestHelper.CompileAndRunVm($$"""
+            public class Box { public {{type}} P; }
+            public class T
+            {
+                const bool KB = true;
+                const int KI = 1;
+
+                static string Label({{type}} v)
+                {
+                    switch (v)
+                    {
+                        case {{constant}}: return "yes";
+                        default: return "no";
+                    }
+                }
+
+                static string ParenLabel({{type}} v)
+                {
+                    switch (v)
+                    {
+                        case ({{constant}}): return "yes";
+                        default: return "no";
+                    }
+                }
+
+                static string NotLabel({{type}} v)
+                {
+                    switch (v)
+                    {
+                        case not {{constant}}: return "no";
+                        default: return "yes";
+                    }
+                }
+
+                public static string Test()
+                {
+                    {{type}} v = {{value}};
+                    var box = new Box { P = v };
+                    bool paren = v is ({{constant}});
+                    bool property = box is { P: {{constant}} };
+                    return $"{Label(v)}|{ParenLabel(v)}|{NotLabel(v)}|{paren}|{property}";
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("yes|yes|yes|True|True", result);
+    }
+
+    // A switch expression arm reads the same constant, without the conditional operator
+    [Theory]
+    [InlineData("bool", "true", "1 == 1")]
+    [InlineData("bool", "true", "1 != 2")]
+    [InlineData("bool", "true", "1 < 2")]
+    [InlineData("bool", "true", "true && true")]
+    [InlineData("bool", "true", "false || true")]
+    [InlineData("bool", "true", "KB && true")]
+    [InlineData("int", "3", "7 & 3")]
+    [InlineData("int", "3", "1 ^ 2")]
+    [InlineData("int", "3", "1 | 2")]
+    [InlineData("int", "3", "(1) | 2")]
+    public void Constant_WithLooseOperators_InSwitchArm(string type, string value, string constant)
+    {
+        var result = TestHelper.CompileAndRunVm($$"""
+            public class T
+            {
+                const bool KB = true;
+
+                public static string Test()
+                {
+                    {{type}} v = {{value}};
+                    return v switch
+                    {
+                        {{constant}} => "yes",
+                        _ => "no",
+                    };
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("yes", result);
+    }
+
+    [Fact]
+    public void ConditionalConstant_InSwitchArm_IsSyntaxError()
+    {
+        var result = Checker.Check(["""
+            public class T
+            {
+                public static string Test(bool v) => v switch
+                {
+                    false ? false : true => "yes",
+                    _ => "no",
+                };
+            }
+            """]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1003:") && error.Contains("'=>' expected"));
+    }
+
+    // After `is` without parentheses the pattern ends before a relational or looser operator
+    [Theory]
+    [InlineData("bool v = false; return v is false && false;", "False")]
+    [InlineData("bool v = false; return v is true || true;", "True")]
+    [InlineData("bool v = false; return v is true == false;", "True")]
+    [InlineData("bool v = false; return v is (true) || true;", "True")]
+    [InlineData("bool v = false; return v is not false || true;", "True")]
+    [InlineData("bool v = false; return v is true ? false : true;", "True")]
+    [InlineData("object o = new Dog(); bool f = false; return o is Dog && f;", "False")]
+    [InlineData("object o = new Dog(); bool f = true; return o is Cat || f;", "True")]
+    public void Constant_AfterIs_EndsBeforeRelationalOperator(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
 }

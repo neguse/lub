@@ -1812,7 +1812,7 @@ public sealed class Parser
                 }
                 var cl = N(NodeKind.CaseLabel);
                 Advance();
-                cl.A = Pattern();
+                cl.A = Pattern(PatternConstant.Conditional);
                 if (IsContextual("when"))
                 {
                     Advance();
@@ -2066,7 +2066,7 @@ public sealed class Parser
                 var isn = NAt(NodeKind.Is, left.Pos);
                 Advance();
                 isn.A = left;
-                isn.B = Pattern();
+                isn.B = Pattern(PatternConstant.AboveRelational);
                 left = Done(isn);
                 continue;
             }
@@ -2865,7 +2865,7 @@ public sealed class Parser
         while (!IsP("}") && Cur.Kind != TokenKind.End)
         {
             var arm = N(NodeKind.SwitchArm);
-            arm.A = Pattern();
+            arm.A = Pattern(PatternConstant.Coalescing);
             if (IsContextual("when"))
             {
                 Advance();
@@ -3102,49 +3102,60 @@ public sealed class Parser
     // PatOr / PatAnd: A, B. PatNot: A. PatRel: Text = operator, A = expression.
     // PatConst: A = expression. PatType: A = type. PatDecl: A = type, Text = name. PatVar: Text. PatDiscard.
     // PatProp: A = type (may be null), List = PropSubs (Text = name, A = pattern), Text = name (when given)
-    public Node Pattern() => OrPattern();
+    public Node Pattern(PatternConstant constant) => OrPattern(constant);
 
-    private Node OrPattern()
+    // The loosest expression that a constant in a pattern is read as. It depends on where the pattern stands:
+    // after `is` the constant ends before a relational or looser operator (`x is 1 == y` is `(x is 1) == y`),
+    // a switch expression arm reads up to `??` and leaves out the conditional operator,
+    // and a case label, parentheses and a property pattern read a whole conditional expression (`case 1 | 2:`)
+    public enum PatternConstant
     {
-        var left = AndPattern();
+        AboveRelational,
+        Coalescing,
+        Conditional,
+    }
+
+    private Node OrPattern(PatternConstant constant)
+    {
+        var left = AndPattern(constant);
         while (IsContextual("or"))
         {
             var o = NAt(NodeKind.PatOr, left.Pos);
             Advance();
             o.A = left;
-            o.B = AndPattern();
+            o.B = AndPattern(constant);
             left = Done(o);
         }
         return left;
     }
 
-    private Node AndPattern()
+    private Node AndPattern(PatternConstant constant)
     {
-        var left = NotPattern();
+        var left = NotPattern(constant);
         while (IsContextual("and"))
         {
             var a = NAt(NodeKind.PatAnd, left.Pos);
             Advance();
             a.A = left;
-            a.B = NotPattern();
+            a.B = NotPattern(constant);
             left = Done(a);
         }
         return left;
     }
 
-    private Node NotPattern()
+    private Node NotPattern(PatternConstant constant)
     {
         if (IsContextual("not"))
         {
             var n = N(NodeKind.PatNot);
             Advance();
-            n.A = NotPattern();
+            n.A = NotPattern(constant);
             return Done(n);
         }
-        return PrimaryPattern();
+        return PrimaryPattern(constant);
     }
 
-    private Node PrimaryPattern()
+    private Node PrimaryPattern(PatternConstant constant)
     {
         if (IsP("<") || IsP("<=") || IsP(">") || IsP(">="))
         {
@@ -3154,12 +3165,12 @@ public sealed class Parser
             return Done(r);
         }
         // A cast (`(int)3`) and parentheses followed by an operator of the constant (`("a") + "b"`, `(1 + 2) * 3`) start a constant expression, read at the end
-        if (IsP("(") && !IsCast(true) && !IsConstantOperatorAfterParen())
+        if (IsP("(") && !IsCast(true) && !IsConstantOperatorAfterParen(constant))
         {
             // Parenthesized pattern or tuple constant
             int save = _i;
             Advance();
-            var inner = Pattern();
+            var inner = Pattern(PatternConstant.Conditional);
             if (Accept(")")) return inner;
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
@@ -3203,7 +3214,7 @@ public sealed class Parser
                     return Done(d);
                 }
                 if (IsP("{")) return PropertyPattern(type);
-                if (IsTypePatternEnd() && LooksLikeType(type))
+                if (IsTypePatternEnd(constant) && LooksLikeType(type))
                 {
                     var tp = NAt(NodeKind.PatType, type.Pos);
                     tp.A = type;
@@ -3213,20 +3224,33 @@ public sealed class Parser
             _i = save;
         }
         var cp = N(NodeKind.PatConst);
-        cp.A = BinaryExpression(ConstantPatternPrec);
+        cp.A = constant switch
+        {
+            PatternConstant.Conditional => ConditionalExpression(),
+            PatternConstant.Coalescing => NullCoalescing(),
+            _ => BinaryExpression(RelationalPrec),
+        };
         return Done(cp);
     }
 
-    // A constant pattern's expression takes only the operators that bind tighter than the relational ones (`x is 1 + 2`)
-    private const int ConstantPatternPrec = 7;
+    // The precedence of the relational operators in BinaryPrecedence
+    private const int RelationalPrec = 7;
+
+    // Whether the current token is an operator that continues a constant pattern's expression
+    private bool IsConstantOperator(PatternConstant constant)
+    {
+        if (IsP("?")) return constant == PatternConstant.Conditional;
+        if (IsP("??")) return constant != PatternConstant.AboveRelational;
+        return BinaryPrecedence(out _) > (constant == PatternConstant.AboveRelational ? RelationalPrec : 0);
+    }
 
     // Whether the `)` that closes the current `(` is followed by an operator that a constant pattern's expression takes.
     // C# reads parentheses holding a constant as a parenthesized expression, so such an operator continues it instead of ending the pattern
-    private bool IsConstantOperatorAfterParen()
+    private bool IsConstantOperatorAfterParen(PatternConstant constant)
     {
         int save = _i;
         SkipBalanced("(", ")");
-        bool result = BinaryPrecedence(out _) > ConstantPatternPrec;
+        bool result = IsConstantOperator(constant);
         _i = save;
         return result;
     }
@@ -3234,7 +3258,8 @@ public sealed class Parser
     // Decides whether to read it as a type pattern: the shape of a type name (the Binder decides for shapes identical to a constant Member access)
     private bool LooksLikeType(Node t) => true;
 
-    private bool IsTypePatternEnd()
+    // `&&` and `||` end a type only where they also end a constant (`x is A && y`). Elsewhere they continue a constant that starts with a name (`case K && true:`)
+    private bool IsTypePatternEnd(PatternConstant constant)
     {
         if (Cur.Kind == TokenKind.End) return true;
         if (Cur.Kind == TokenKind.Punct)
@@ -3246,11 +3271,12 @@ public sealed class Parser
                 case "=>":
                 case ",":
                 case "}":
-                case "&&":
-                case "||":
                 case "?":
                 case ";":
                     return true;
+                case "&&":
+                case "||":
+                    return constant == PatternConstant.AboveRelational;
             }
             return false;
         }
@@ -3274,7 +3300,7 @@ public sealed class Parser
                 sub.Text = sub.Text + "." + Advance().Text;
             }
             Expect(":");
-            sub.A = Pattern();
+            sub.A = Pattern(PatternConstant.Conditional);
             p.Add(Done(sub));
             if (!Accept(",")) break;
         }
