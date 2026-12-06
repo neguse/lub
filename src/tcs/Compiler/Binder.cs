@@ -5416,7 +5416,8 @@ public sealed class Binder
         {
             e.B = Coerce(e.B, to);
             e.Info = ConvKind.Identity;
-            if (e.B.HasConst)
+            // C# has no constant of a nullable value type other than null, so a cast of a value to one is not a constant expression
+            if (e.B.HasConst && (to.Kind != TypeKind.Nullable || e.B.Const!.Kind == ConstKind.Null))
             {
                 e.HasConst = true;
                 e.Const = e.B.Const;
