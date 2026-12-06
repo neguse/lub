@@ -642,6 +642,79 @@ public class StructSemanticsTests
         Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
+    // `readonly` on a method, a property or an accessor is written once, on an instance member of a struct:
+    // not on a static member (CS8657), not on both a property and its accessor (CS8660) or on both accessors (CS8661),
+    // on an accessor only when the property has both (CS8664), not on an init accessor (CS8903),
+    // and not where an auto property still has a set accessor to write `this` (CS8658 / CS8659)
+    [Theory]
+    [InlineData("public int P { readonly get => F; }", "CS8664: 'S.P': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor")]
+    [InlineData("public int P { readonly get; }", "CS8664: 'S.P': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor")]
+    [InlineData("public int P { readonly set { } }", "CS8664: 'S.P': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor")]
+    [InlineData("public int P { readonly init { } }", "CS8664: 'S.P': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", "CS8903: 'init' accessors cannot be marked 'readonly'. Mark 'S.P' readonly instead.")]
+    [InlineData("public int P { get => F; readonly init { } }", "CS8903: 'init' accessors cannot be marked 'readonly'. Mark 'S.P' readonly instead.")]
+    [InlineData("public readonly int P { readonly get => F; set { } }", "CS8660: Cannot specify 'readonly' modifiers on both property or indexer 'S.P' and its accessor. Remove one of them.")]
+    [InlineData("public int P { readonly get => F; readonly set { } }", "CS8661: Cannot specify 'readonly' modifiers on both accessors of property or indexer 'S.P'. Instead, put a 'readonly' modifier on the property itself.")]
+    [InlineData("public static int P { readonly get => G; set => G = value; }", "CS8657: Static member 'S.P.get' cannot be marked 'readonly'.")]
+    [InlineData("public static int P { get; readonly set; }", "CS8657: Static member 'S.P.set' cannot be marked 'readonly'.")]
+    [InlineData("public static int P { readonly get => G; }", "CS8664: 'S.P': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", "CS8657: Static member 'S.P.get' cannot be marked 'readonly'.")]
+    [InlineData("public static int P { readonly get => G; readonly set { } }", "CS8661: Cannot specify 'readonly' modifiers on both accessors of property or indexer 'S.P'. Instead, put a 'readonly' modifier on the property itself.", "CS8657: Static member 'S.P.get' cannot be marked 'readonly'.", "CS8657: Static member 'S.P.set' cannot be marked 'readonly'.")]
+    [InlineData("public static readonly int P => 1;", "CS8657: Static member 'S.P' cannot be marked 'readonly'.")]
+    [InlineData("public static readonly int P { get; set; }", "CS8657: Static member 'S.P' cannot be marked 'readonly'.")]
+    [InlineData("public static readonly int P { readonly get => G; set { } }", "CS8657: Static member 'S.P' cannot be marked 'readonly'.", "CS8660: Cannot specify 'readonly' modifiers on both property or indexer 'S.P' and its accessor. Remove one of them.")]
+    [InlineData("public static readonly int M() => 1;", "CS8657: Static member 'S.M()' cannot be marked 'readonly'.")]
+    [InlineData("public static readonly T M<T>(T a, int[] b, S? c) => a;", "CS8657: Static member 'S.M<T>(T, int[], S?)' cannot be marked 'readonly'.")]
+    [InlineData("public int P { get; readonly set; }", "CS8658: Auto-implemented 'set' accessor 'S.P.set' cannot be marked 'readonly'.")]
+    [InlineData("public readonly int P { get; set; }", "CS8659: Auto-implemented property 'S.P' cannot be marked 'readonly' because it has a 'set' accessor.")]
+    [InlineData("public readonly int P { get; readonly set; }", "CS8659: Auto-implemented property 'S.P' cannot be marked 'readonly' because it has a 'set' accessor.", "CS8660: Cannot specify 'readonly' modifiers on both property or indexer 'S.P' and its accessor. Remove one of them.")]
+    [InlineData("public readonly S(int x) { F = x; }", "CS0106: The modifier 'readonly' is not valid for this item")]
+    [InlineData("public static readonly S operator +(S a, S b) => a;", "CS0106: The modifier 'readonly' is not valid for this item")]
+    public void ReadonlyModifier_MisplacedInStruct_IsRejected(string member, params string[] expected)
+    {
+        var result = Checker.Check(["public struct S { public int F; public static int G; " + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        foreach (var e in expected) Assert.Contains(result.Errors, error => error.Contains("error " + e));
+        Assert.Equal(expected.Length, result.Errors.Count);
+    }
+
+    // Outside a struct `this` is not a variable a member could change, so `readonly` is not a modifier of a method, a property or an accessor there (CS0106, once per modifier)
+    [Theory]
+    [InlineData("public class K { public int F; public int P { readonly get => F; set => F = value; } }", 1)]
+    [InlineData("public class K { public int F; public readonly int M() => F; }", 1)]
+    [InlineData("public class K { public readonly int P => 1; }", 1)]
+    [InlineData("public class K { public int P { readonly get => 1; } }", 1)]
+    [InlineData("public class K { public int F; public readonly int P { readonly get => F; set { } } }", 2)]
+    [InlineData("public class K { public static readonly int M() => 1; }", 1)]
+    [InlineData("public static class K { public static readonly int M() => 1; }", 1)]
+    [InlineData("public record K(int X) { public readonly int M() => X; }", 1)]
+    [InlineData("public interface K { readonly int M(); readonly int P { get; } }", 2)]
+    public void ReadonlyModifier_OnMemberOutsideStruct_IsRejected(string declaration, int count)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.All(result.Errors, error => Assert.Contains("error CS0106: The modifier 'readonly' is not valid for this item", error));
+        Assert.Equal(count, result.Errors.Count);
+    }
+
+    [Theory]
+    [InlineData("public struct S { public int F; public int P { readonly get => F; set => F = value; } }")]
+    [InlineData("public struct S { public int F; public static int G; public int P { get => F; readonly set { G = value; } } }")]
+    [InlineData("public struct S { public int P { readonly get; set; } }")]
+    [InlineData("public struct S { public int F; public readonly int P { get => F; } }")]
+    [InlineData("public struct S { public int F; public readonly int P => F; }")]
+    [InlineData("public struct S { public static int G; public readonly int P { get => G; set { G = value; } } }")]
+    [InlineData("public struct S { public readonly int P { get; } }")]
+    [InlineData("public struct S { public readonly int P { get; init; } }")]
+    [InlineData("public struct S { public int F; public readonly int M() => F; public readonly T Id<T>(T a) => a; }")]
+    [InlineData("public readonly struct S { public readonly int M() => 1; public int P { readonly get => 1; set { } } }")]
+    [InlineData("public record struct S(int X) { public readonly int M() => X; public int P { readonly get => X; set { } } }")]
+    [InlineData("public struct S { public readonly int F; public static readonly int G = 1; public static int P { get; set; } public static int M() => G; }")]
+    [InlineData("public class K { public readonly int F; public static readonly int G = 1; public int P { get; set; } public int Q { get; init; } }")]
+    public void ReadonlyModifier_WellPlaced_IsAccepted(string declaration)
+    {
+        var result = Checker.Check([declaration + " public class T { public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void ReadonlyRecordStruct_CreateReadEquality()
     {
