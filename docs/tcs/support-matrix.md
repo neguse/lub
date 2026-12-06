@@ -133,7 +133,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 
 | 型 | 状態 | 備考 |
 |----|:----:|------|
-| `void` | **Y** | 戻り値型として |
+| `void` | **Y** | 戻り値型として。それ以外の位置は C# と同じく拒否する (parameter の型は CS1536、field の型は CS0670、property の型は CS0547、local の型や型引数などほかの位置は CS1547) |
 | Nullable 値型 (`int?`) | **Y** | `null`/値/HasValue/Value/GetValueOrDefault (`GetValueOrDefault(x)` の受け手が変数なら、x を評価した後のその変数の値を見る)/`??`/`??=`/`?.` (receiver が `S?` の member / method、結果の `T?` wrap)/null 比較/lifted 演算子 (算術・bit・比較・`bool?` の三値 `&` `\|`)。IL は明示ノード (il-spec §3)、C backend は `{ has, v }`。`.Value` の値なしは fault、文字列化は空文字列 |
 | Nullable 参照型 (`string?`) | **N/A** | 注釈は型の検査だけに使う。参照型は注釈によらず null を持てる |
 | タプル `(int, string)` | **Y** | 戻り値、分解、`(a, b) = (b, a)`、変数と field への保持、`List<(int, int)>`、配列、`T?`。7 要素まで (8 要素以上は TCS1001 `TupleArity`)。tcs VM と C は struct、.NET は ValueTuple |

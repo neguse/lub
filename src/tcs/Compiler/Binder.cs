@@ -587,14 +587,14 @@ public sealed class Binder
         {
             foreach (var p in fn.List)
             {
-                var pt = p.A != null ? _d.ResolveType(p.A, _scope!) : TypeSym.ErrorType;
+                var pt = p.A != null ? _d.ResolveParamType(p.A, _scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Text, pt);
                 ls.IsParam = true;
                 p.Local = ls;
                 DeclareLocal(ls, p);
             }
         }
-        var ret = fn.A != null ? _d.ResolveType(fn.A, _scope!) : TypeSym.VoidType;
+        var ret = fn.A != null ? _d.ResolveReturnType(fn.A, _scope!) : TypeSym.VoidType;
         _returnType = ret;
         if (fn.B != null) BindBlock(fn.B);
         else if (fn.C != null)
@@ -4021,8 +4021,8 @@ public sealed class Binder
             var pt = ps[i];
             if (p.A != null)
             {
-                var declared = _d.ResolveType(p.A, _scope!);
-                if (!TypeSym.Same(declared, pt) && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
+                var declared = _d.ResolveParamType(p.A, _scope!);
+                if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
             var l = new LocalSym(p.Text, pt);
