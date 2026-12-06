@@ -449,6 +449,59 @@ public class IdentifierTests
         Assert.Equal("XXFGetsListRunMaxValueCountF", output);
     }
 
+    // The argument of nameof replaces ARG at (8,16)
+    private const string NameofExtensionProbe = """
+        public class C
+        {
+            public int Get() => 1;
+        }
+        public class Probe
+        {
+            public string Run(C c) =>
+                nameof(ARG);
+        }
+        public static class Ext
+        {
+            public static int Twice(this C c) => 2;
+            public static int Get(this C c, int n) => n;
+            public static int OnProbe(this Probe p) => 3;
+            public static int OnAny<T>(this T value) => 4;
+            public static int OnString(this string s) => 5;
+        }
+        """;
+
+    // A name that the receiver finds only as an extension method names no member, so it is not an argument of nameof (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("c.Twice")]
+    [InlineData("this.OnProbe")]
+    [InlineData("c.OnAny")]
+    public void NameofArgument_ThatIsAnExtensionMethodGroup_IsAnError(string argument)
+    {
+        var result = Checker.Check([NameofExtensionProbe.Replace("ARG", argument)]);
+
+        Assert.Equal(["(8,16): error CS8093: Extension method groups are not allowed as an argument to 'nameof'."], result.Errors);
+    }
+
+    // An extension method that does not accept the receiver is not found at all
+    [Fact]
+    public void NameofArgument_ThatIsAnExtensionMethodOfAnotherType_IsNotFound()
+    {
+        var result = Checker.Check([NameofExtensionProbe.Replace("ARG", "c.OnString")]);
+
+        Assert.Equal(["(8,16): error CS1061: 'C' does not contain a definition for 'OnString'"], result.Errors);
+    }
+
+    // An extension method is a name as a method of its static class, and an instance member of the same name is found before the extension method
+    [Fact]
+    public void NameofArgument_ThatNamesAMethodBesideAnExtensionMethod_IsTheLastName()
+    {
+        var output = TestHelper.CompileAndRunVm(
+            NameofExtensionProbe.Replace("nameof(ARG)", "nameof(Ext.Twice) + nameof(c.Get) + nameof(Ext.Get) + c.Twice()"),
+            "new Probe().Run(new C())");
+
+        Assert.Equal("TwiceGetGet2", output);
+    }
+
     // IL uses `self` as the name of a method's receiver. Declaring it
     // breaks the receiver, so it is TCS1001 (the generated temp `__tcs_` falls under the rule for identifiers starting with `__`;
     // see IdentifierDiagnosticTests).

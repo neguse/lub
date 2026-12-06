@@ -3128,6 +3128,14 @@ public sealed class Binder
             if (nonName == arg) Error("CS8081", "Expression does not have a name.", arg);
             else if (nonName != null) Error("CS8082", "Sub-expression cannot be used in an argument to nameof.", nonName);
             else if (arg.Type!.Kind == TypeKind.MethodGroup && arg.List != null) Error("CS8084", "Type parameters are not allowed on a method group as an argument to 'nameof'.", arg);
+            else if (arg.ExtGroup)
+            {
+                // The receiver's type has no member of this name, so the name is only that of extension methods, which nameof cannot name.
+                // When none of them accepts the receiver, the name is not found at all
+                var recvType = RecvType(arg.A!);
+                if (AnyExtensionAccepts(arg.Cands!, recvType)) Error("CS8093", "Extension method groups are not allowed as an argument to 'nameof'.", arg);
+                else Error("CS1061", "'" + recvType.Display() + "' does not contain a definition for '" + arg.Text + "'", arg);
+            }
         }
         e.Info = CallKind.Nameof;
         e.Type = TypeSym.StringType;
@@ -3693,6 +3701,23 @@ public sealed class Binder
         return false;
     }
 
+    // Whether the extension method's first parameter accepts a receiver of type recv. A first parameter with a type parameter accepts any receiver
+    private bool ExtensionAccepts(Symbol ext, TypeSym recv)
+    {
+        if (ext.Params == null || ext.Params.Count == 0) return false;
+        var pt = ext.Params[0].Type;
+        return pt.ContainsTypeParam() || IsImplicitlyConvertible(recv, pt);
+    }
+
+    private bool AnyExtensionAccepts(List<Symbol> cands, TypeSym recv)
+    {
+        foreach (var c in cands)
+        {
+            if (c.Owner != null && IsNamespaceVisible(c.Owner.Namespace) && ExtensionAccepts(c, recv)) return true;
+        }
+        return false;
+    }
+
     // C# searches extension methods from the innermost namespace scope outward, and stops at the first set that has a candidate accepting the receiver.
     // Within one scope, it looks first at the set of types declared in that namespace, then at the set of types imported by the usings written in that namespace.
     // Arguments other than the receiver are not checked, so when the inner set's candidates do not match the arguments, it is an error (where C# would move outward)
@@ -3711,9 +3736,7 @@ public sealed class Binder
                     string ns = c.Owner!.Namespace;
                     if (pass == 0 ? ns != level : !ImportedAt(ns, level)) continue;
                     group.Add(c);
-                    if (c.Params == null || c.Params.Count == 0) continue;
-                    var pt = c.Params[0].Type;
-                    if (pt.ContainsTypeParam() || IsImplicitlyConvertible(recv, pt)) accepts = true;
+                    if (ExtensionAccepts(c, recv)) accepts = true;
                 }
                 if (accepts) return group;
             }
