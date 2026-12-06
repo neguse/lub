@@ -207,4 +207,126 @@ public class TypePatternTests
             """, "T.Test()");
         Assert.Equal("2|2|2|2", result);
     }
+
+    // After `is T`, C# reads `?` as the nullable suffix exactly when the token after it cannot start an expression.
+    // Otherwise the `?` is the conditional operator.
+    [Fact]
+    public void IsNullableType_BeforeTokenThatStartsNoExpression_IsTypeTest()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                static string F(bool b, int k) => b ? "a" : "b";
+                public static string Test()
+                {
+                    int? n = 1;
+                    var a = n is int? ? 1 : 2;
+                    bool b = n is int?;
+                    var c = n is int? && true;
+                    var d = n is int? || false;
+                    var e = n is int? == true;
+                    var f = n is int? != false;
+                    var h = n is int? is bool;
+                    var i = b ? n is int? : false;
+                    var j = new bool[] { n is int?, n is int? };
+                    var k = F(n is int?, 0) + ((n is int?) ? "a" : "b");
+                    return $"{a}|{b}|{c}|{d}|{e}|{f}|{h}|{i}|{j[1]}|{k}|{n is int?}";
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("1|True|True|True|True|True|True|True|True|aa|True", result);
+    }
+
+    [Fact]
+    public void IsType_BeforeConditionalOperand_IsConditional()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public class T
+            {
+                public static string Test()
+                {
+                    int? n = 1;
+                    bool t = true;
+                    var a = n is int ? 1 : 2;
+                    var b = n is int? -1 : 2;
+                    var c = n is int ? (1) : 2;
+                    var d = n is int ? "s" : "n";
+                    var e = n is int ? 'c' : 'n';
+                    var f = n is int ? 1.5f : 2.5f;
+                    var g = n is int ? $"{n}" : "n";
+                    var h = n is int ? true : false;
+                    var i = n is int ? !t : t;
+                    var j = n is int ? new int[3].Length : 2;
+                    var k = n is int ? int.MaxValue : 2;
+                    var l = n is int ? default(int) : 2;
+                    var m = n is int ? null : "n";
+                    var o = n is int ? ~0 : 2;
+                    var p = n is int ? +1 : 2;
+                    return $"{a}|{b}|{c}|{d}|{e}|{f}|{g}|{h}|{i}|{j}|{k}|{l}|{m}|{o}|{p}";
+                }
+            }
+            """, "T.Test()");
+        Assert.Equal("1|-1|1|s|c|1.5|1|True|False|3|2147483647|0||-1|1", result);
+    }
+
+    // `^` and `&` start a unary expression in C#, so the `?` before them is the conditional operator and the `:` is missing
+    [Theory]
+    [InlineData("bool b = n is int? ^ false;")]
+    [InlineData("bool b = n is int? & true;")]
+    public void IsType_QuestionBeforeUnaryOperator_IsSyntaxError(string statement)
+    {
+        var result = Checker.Check(["public static class T { public static void Test() { int? n = 1; " + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1003:"));
+    }
+
+    private const string NullablePatternPrelude = "public class P { public int? V; } public static class T { public static void Test() { int? n = 1; object o = 1; string s = \"a\"; P p = new P(); ";
+
+    // A pattern takes no nullable type: only the type of a type test (`n is int?`) can be one
+    [Theory]
+    [InlineData("if (n is int? x) { }")]
+    [InlineData("bool b = n is (int?);")]
+    [InlineData("bool b = n is ((int?));")]
+    [InlineData("bool b = n is int? and 1;")]
+    [InlineData("bool b = n is (int?) and 1;")]
+    [InlineData("bool b = n is not int?;")]
+    [InlineData("bool b = n is not int? ? true : false;")]
+    [InlineData("bool b = n is null or int?;")]
+    [InlineData("bool b = n is int? { };")]
+    [InlineData("bool b = p is { V: int? };")]
+    [InlineData("string r = n switch { int? => \"a\", _ => \"b\" };")]
+    [InlineData("switch (n) { case int?: break; }")]
+    [InlineData("bool b = o is int? q;")]
+    [InlineData("bool b = s is string? t;")]
+    [InlineData("bool b = o is (string?);")]
+    public void NullableType_InPattern_IsCS8116(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8116:"));
+    }
+
+    // C# reads the `?` before a name as the conditional operator and reports the missing `:`. tcs reads a nullable type and rejects it as one in a pattern
+    [Theory]
+    [InlineData("bool b = n is int? or null;")]
+    [InlineData("switch (n) { case int? y: break; }")]
+    [InlineData("switch (n) { case int? when true: break; }")]
+    [InlineData("string r = n switch { int? z => \"a\", _ => \"b\" };")]
+    public void NullableType_BeforeNameInPattern_IsError(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // The type of a type test can be a nullable value type, but not an annotated reference type
+    [Theory]
+    [InlineData("bool b = s is string?;")]
+    [InlineData("bool b = s is string? ? true : false;")]
+    [InlineData("bool b = o is P? && true;")]
+    public void NullableReferenceType_InTypeTest_IsCS8650(string statement)
+    {
+        var result = Checker.Check([NullablePatternPrelude + statement + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS8650:"));
+    }
 }
