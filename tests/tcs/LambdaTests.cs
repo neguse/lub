@@ -232,4 +232,60 @@ public class LambdaTests
         var result = TestHelper.CompileAndRunVm("public static class T { const int K = 3; public static int Test() { System.Func<int, int> f = static x => x + K; return f(4); } }", "T.Test()");
         Assert.Equal("7", result);
     }
+
+    // A block body with no return statement and an unreachable end converts to a delegate of any return type, and overload resolution prefers the delegate that returns a value
+    [Theory]
+    [InlineData("static int F(System.Func<bool> f) => 1;", "F(() => { while (true) { } })", "1")]
+    [InlineData("static int F(System.Func<bool> f) => 1;", "F(() => { for (; ; ) { } })", "1")]
+    [InlineData("static int F(System.Func<int, string> f) => 1;", "F(x => { while (true) { x++; } })", "1")]
+    [InlineData("static int F<U>(System.Func<U> f) => 1;", "F<bool>(() => { while (true) { } })", "1")]
+    [InlineData("static int F(System.Action f) => 1;", "F(() => { while (true) { } })", "1")]
+    [InlineData("static int F(System.Action f) => 1; static int F(System.Func<bool> f) => 2;", "F(() => { while (true) { } })", "2")]
+    [InlineData("static int F(System.Func<bool> f) => 2; static int F(System.Action f) => 1;", "F(() => { while (true) { } })", "2")]
+    [InlineData("class C { public int V; public C(System.Func<int> f) { V = 1; } }", "new C(() => { while (true) { } }).V", "1")]
+    public void BlockLambda_NeverReturning_ConvertsToValueReturningDelegate(string declaration, string call, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { " + declaration + " public static int Test() => " + call + "; }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Between a delegate that returns a value and one that returns nothing, the one that returns a value is the better conversion of a lambda that fits both
+    [Theory]
+    [InlineData("static int F(System.Action f) => 1; static int F(System.Func<float> f) => 2;")]
+    [InlineData("static int F(System.Func<float> f) => 2; static int F(System.Action f) => 1;")]
+    public void Lambda_FittingVoidAndValueDelegates_PrefersValueDelegate(string declaration)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { static int V() => 1; " + declaration + " public static int Test() => F(() => V()); }", "T.Test()");
+        Assert.Equal("2", result);
+    }
+
+    // A block body that can end, or that has a return without a value, still does not convert to a delegate that returns a value
+    [Theory]
+    [InlineData("F(() => { })", "1")]
+    [InlineData("F(() => { while (true) { break; } })", "1")]
+    [InlineData("F(() => { while (true) { return; } })", "1")]
+    [InlineData("F(() => { while (true) { return true; } })", "2")]
+    public void BlockLambda_OverloadOfVoidAndValueDelegates_FollowsTheBody(string call, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { static int F(System.Action f) => 1; static int F(System.Func<bool> f) => 2; public static int Test() => " + call + "; }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("F(() => { })")]
+    [InlineData("F(() => { while (true) { break; } })")]
+    [InlineData("F(() => { while (true) { return; } })")]
+    public void BlockLambda_EndingOrReturningNothing_DoesNotConvertToValueReturningDelegate(string call)
+    {
+        var result = Checker.Check(["public class T { static int F(System.Func<bool> f) => 1; public static int Test() => " + call + "; }"]);
+        Assert.False(result.Success);
+    }
+
+    // No return type can be inferred from a block body with no return statement, so a type argument that only the return type gives stays unknown
+    [Fact]
+    public void BlockLambda_NeverReturning_GivesNoTypeArgument()
+    {
+        var result = Checker.Check(["public class T { static int F<U>(System.Func<U> f) => 1; public static int Test() => F(() => { while (true) { } }); }"]);
+        Assert.False(result.Success);
+    }
 }
