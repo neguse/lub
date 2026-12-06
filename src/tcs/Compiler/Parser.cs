@@ -2252,6 +2252,7 @@ public sealed class Parser
                 {
                     // Name: Text = name, List = type arguments
                     var n = N(NodeKind.Name);
+                    n.Verbatim = t.Verbatim;
                     n.Text = Advance().Text;
                     TypeArgumentsInExpression(n);
                     return Done(n);

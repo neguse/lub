@@ -3057,11 +3057,12 @@ public sealed class Binder
 
     // nameof is not a keyword, so nameof(x) is also a call of the simple name nameof.
     // It is the nameof operator only when it has one plain argument and the name, looked up as invoked, finds nothing (C# §12.8.23).
+    // A verbatim @nameof is never the operator: @ makes it an identifier with no contextual meaning (§6.4.3).
     // A lookup for an invocation drops members that cannot be invoked (§12.5.1), so only a local, a method, or a field or property of delegate type makes it an ordinary call
     private bool IsNameofOperator(Node call)
     {
         var callee = call.A!;
-        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
+        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.Verbatim || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
         if (LookupLocal("nameof", null) != null) return false;
         var t = _type;
         while (t != null)

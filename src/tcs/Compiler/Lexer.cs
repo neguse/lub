@@ -30,6 +30,7 @@ public sealed class Token
     public bool SpaceBefore;
     public int ContentStart;
     public int ContentEnd;
+    // Written with a leading @ (a verbatim string, or a verbatim identifier)
     public bool Verbatim;
     // The number of $ in a raw interpolated string (enclosed by $$ and three or more "), which is the number of { } around a hole. 0 if not raw
     public int RawDollars;
@@ -510,6 +511,7 @@ public sealed class Lexer
         string text = string.Join("", parts);
         var t = new Token(TokenKind.Ident, start, _pos, text);
         t.IsKeyword = !verbatim && !escaped && IsKeyword(text);
+        t.Verbatim = verbatim;
         _file.Identifiers.Add(text);
         var bytes = new Utf8Bytes(text);
         for (int i = 0; i < bytes.Length; i++)
