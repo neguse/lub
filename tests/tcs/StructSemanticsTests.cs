@@ -575,6 +575,73 @@ public class StructSemanticsTests
         Assert.Equal("32|3|3|0|0", result);
     }
 
+    private const string ReadonlyMemberTypes = """
+        public class K { public int X; }
+        public struct In { public int X; public int P { get => X; set { X = value; } } }
+        public struct S
+        {
+            public int F; public In N; public K Kf; public int[] A; public static int St;
+            public int Auto { get; set; }
+            public int P { get => F; set { F = value; } }
+            public int RP { get => F; readonly set { St = value; } }
+
+        """;
+
+    // `this` is a readonly variable in a readonly method, property or accessor of a struct,
+    // so its instance fields (through nested struct fields too) and its properties with a setter that writes `this` cannot be written
+    [Theory]
+    [InlineData("public readonly void M(int v) { F = v; }", "F")]
+    [InlineData("public readonly void M(int v) { this.F = v; }", "this.F")]
+    [InlineData("public readonly void M(int v) { (F) = v; }", "F")]
+    [InlineData("public readonly void M(int v) => F = v;", "F")]
+    [InlineData("public readonly void M(int v) { F += v; }", "F")]
+    [InlineData("public readonly void M() { F++; }", "F")]
+    [InlineData("public readonly void M() { --this.F; }", "this.F")]
+    [InlineData("public readonly void M(int v) { N.X = v; }", "N.X")]
+    [InlineData("public readonly void M(int v) { this.N.X = v; }", "this.N.X")]
+    [InlineData("public readonly void M(int v) { N.P = v; }", "N.P")]
+    [InlineData("public readonly void M(int v) { P = v; }", "P")]
+    [InlineData("public readonly void M(int v) { this.P = v; }", "this.P")]
+    [InlineData("public readonly void M(int v) { P += v; }", "P")]
+    [InlineData("public readonly void M(int v) { Auto = v; }", "Auto")]
+    [InlineData("public readonly void M() { Auto++; }", "Auto")]
+    [InlineData("public readonly void M() { int y; (F, y) = (1, 2); }", "F")]
+    [InlineData("public readonly int Q => F++;", "F")]
+    [InlineData("public readonly int Q { get { F = 1; return F; } }", "F")]
+    [InlineData("public readonly int Q { get => F; set { F = value; } }", "F")]
+    [InlineData("public int Q { readonly get { F++; return F; } set { F = value; } }", "F")]
+    [InlineData("public int Q { get => F; readonly set { F = value; } }", "F")]
+    [InlineData("public int Q { get => F; readonly set => F = value; }", "F")]
+    public void ReadonlyMember_WritingThis_IsRejected(string member, string target)
+    {
+        var result = Checker.Check([ReadonlyMemberTypes + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error CS1604: Cannot assign to '" + target + "' because it is read-only"));
+        Assert.Single(result.Errors);
+    }
+
+    // A readonly member can still write what is not part of `this`: a static, an object or array a field refers to, a copy of `this`,
+    // and a property whose setter is readonly. Members and accessors without readonly write `this` as before
+    [Theory]
+    [InlineData("public readonly void M(int v) { St = v; S.St += v; St++; }")]
+    [InlineData("public readonly void M(int v) { Kf.X = v; this.Kf.X++; A[0] = v; this.A[0] += v; }")]
+    [InlineData("public readonly void M(int v) { RP = v; this.RP = v; }")]
+    [InlineData("public readonly void M(int v) { var s = this; s.F = v; s.N.X = v; s.P = v; s.Auto++; int l = F; l++; }")]
+    [InlineData("public readonly int M() { return F + N.X + RP; }")]
+    [InlineData("public readonly In M(int v) { var n = new In { X = v }; return n; }")]
+    [InlineData("public static void M(S s, int v) { s.F = v; s.N.X = v; }")]
+    [InlineData("public void M(int v) { F = v; this.F += v; F++; N.X = v; N.P = v; P = v; Auto = v; }")]
+    [InlineData("public int Q { get { F++; return F; } set { F = value; } }")]
+    [InlineData("public int Q { readonly get => F; set { F = value; } }")]
+    [InlineData("public int Q { get { F++; return F; } readonly set { St = value; } }")]
+    [InlineData("public int Q { get => F; init { F = value; N.X = value; } }")]
+    [InlineData("public S(int v) { F = v; N = default; N.X = v; Kf = null; A = null; Auto = v; }")]
+    public void ReadonlyMember_WritingOutsideThis_AndOtherMembers_AreAccepted(string member)
+    {
+        var result = Checker.Check([ReadonlyMemberTypes + member + " } public class T { public static int Test() => 0; }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
     [Fact]
     public void ReadonlyRecordStruct_CreateReadEquality()
     {
