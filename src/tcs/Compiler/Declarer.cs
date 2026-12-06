@@ -322,6 +322,18 @@ public sealed class Declarer
 
     // ---- Type resolution ----
 
+    private static bool IsVoid(Node n) => n.Kind == NodeKind.PredefType && n.Text == "void";
+
+    // void is a type only as a return type: ResolveType rejects it (CS1547), and a parameter has its own diagnostic
+    public TypeSym ResolveReturnType(Node n, TypeScope scope) => IsVoid(n) ? TypeSym.VoidType : ResolveType(n, scope);
+
+    public TypeSym ResolveParamType(Node n, TypeScope scope)
+    {
+        if (!IsVoid(n)) return ResolveType(n, scope);
+        _c.Error("CS1536", "Invalid parameter type 'void'", n);
+        return TypeSym.ErrorType;
+    }
+
     // Record the resolved type on the type syntax node (generic monomorphization looks for the positions of type references)
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
@@ -393,7 +405,9 @@ public sealed class Declarer
             case "string": return TypeSym.StringType;
             case "char": return TypeSym.CharType;
             case "byte": return TypeSym.ByteType;
-            case "void": return TypeSym.VoidType;
+            case "void":
+                _c.Error("CS1547", "Keyword 'void' cannot be used in this context", at);
+                return TypeSym.ErrorType;
             case "object": return TypeSym.ObjectType;
             case "uint": return TypeSym.UIntType;
             case "short": return TypeSym.ShortType;
@@ -695,11 +709,11 @@ public sealed class Declarer
         {
             foreach (var p in decl.Decl.B.List)
             {
-                var pt = p.A != null ? ResolveType(p.A, decl.Scope!) : TypeSym.ErrorType;
+                var pt = p.A != null ? ResolveParamType(p.A, decl.Scope!) : TypeSym.ErrorType;
                 ps.Add(args != null ? pt.Subst(args, null) : pt);
             }
         }
-        var ret = ResolveType(decl.Decl.C!, decl.Scope!);
+        var ret = ResolveReturnType(decl.Decl.C!, decl.Scope!);
         return TypeSym.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
     }
 
@@ -890,7 +904,7 @@ public sealed class Declarer
             var positional = n.A.List != null ? n.A.List : new List<Node>();
             foreach (var p in positional)
             {
-                var pt = ResolveType(p.A!, scope);
+                var pt = ResolveParamType(p.A!, scope);
                 var ps = new ParamSym(p.Text, pt);
                 ps.Default = p.B;
                 t.RecordParams.Add(ps);
@@ -917,7 +931,13 @@ public sealed class Declarer
             {
                 case NodeKind.Field:
                     {
-                        var ft = ResolveType(m.A!, scope);
+                        TypeSym ft;
+                        if (IsVoid(m.A!) && !m.Has(Mods.Const))
+                        {
+                            _c.Error("CS0670", "Field cannot have void type", m.A!);
+                            ft = TypeSym.ErrorType;
+                        }
+                        else ft = ResolveType(m.A!, scope);
                         if (m.Has(Mods.Const) && !ft.CanBeConst)
                             _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
                         foreach (var v in m.List!)
@@ -938,7 +958,13 @@ public sealed class Declarer
                     }
                 case NodeKind.Property:
                     {
-                        var pt = ResolveType(m.A!, scope);
+                        TypeSym pt;
+                        if (IsVoid(m.A!))
+                        {
+                            _c.Error("CS0547", "'" + t.Name + "." + m.Text + "': property or indexer cannot have void type", m);
+                            pt = TypeSym.ErrorType;
+                        }
+                        else pt = ResolveType(m.A!, scope);
                         var s = new Symbol(SymKind.Property, m.Text, pt);
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
@@ -979,7 +1005,7 @@ public sealed class Declarer
                             s.TypeParamConstraints = ResolveConstraints(m.List2, mscope, true);
                             s.TypeParamClass = ClassFlags(m.List2);
                         }
-                        s.Type = ResolveType(m.A!, mscope);
+                        s.Type = ResolveReturnType(m.A!, mscope);
                         s.Params = Params(m, mscope);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
@@ -1040,7 +1066,7 @@ public sealed class Declarer
                         s.IsStatic = true;
                         s.Decl = m;
                         m.Sym = s;
-                        s.Type = ResolveType(m.A!, scope);
+                        s.Type = ResolveReturnType(m.A!, scope);
                         s.Params = Params(m, scope);
                         if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
@@ -1267,7 +1293,7 @@ public sealed class Declarer
         if (m.List == null) return result;
         foreach (var p in m.List)
         {
-            var pt = ResolveType(p.A!, scope);
+            var pt = ResolveParamType(p.A!, scope);
             var ps = new ParamSym(p.Text, pt);
             ps.IsOut = p.Has(Mods.Out);
             ps.IsByRef = p.Has(Mods.Out) || p.Has(Mods.Ref) || p.Has(Mods.In);
