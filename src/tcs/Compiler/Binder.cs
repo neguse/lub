@@ -5530,6 +5530,12 @@ public sealed class Binder
                     e.HasConst = true;
                     e.Const = to.Kind == TypeKind.Enum ? EnumConst(c, to) : c;
                 }
+                else if (from.Kind == TypeKind.Double && to.Kind == TypeKind.Float && c.Kind == ConstKind.Float)
+                {
+                    // A double constant is carried as a float, so the value is already the float one
+                    e.HasConst = true;
+                    e.Const = c;
+                }
                 else if (e.Info == ConvKind.IntToFloat && c.Kind == ConstKind.Int)
                 {
                     e.HasConst = true;
