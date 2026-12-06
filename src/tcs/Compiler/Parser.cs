@@ -2308,6 +2308,7 @@ public sealed class Parser
                 {
                     // Name: Text = name, List = type arguments
                     var n = N(NodeKind.Name);
+                    n.Verbatim = t.Verbatim;
                     n.Text = Advance().Text;
                     TypeArgumentsInExpression(n);
                     return Done(n);
@@ -2640,10 +2641,11 @@ public sealed class Parser
                 {
                     var pair = N(NodeKind.ArrayInit);
                     Advance();
-                    while (!IsP("}") && Cur.Kind != TokenKind.End)
+                    if (!IsP("}") && Cur.Kind != TokenKind.End)
                     {
-                        pair.Add(Expression());
-                        if (!Accept(",")) break;
+                        // No trailing comma: the braces hold the arguments of one Add call, and an argument follows every comma
+                        do pair.Add(Expression());
+                        while (Accept(","));
                     }
                     Expect("}");
                     init.Add(Done(pair));

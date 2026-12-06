@@ -363,6 +363,49 @@ public class IdentifierTests
         Assert.Equal([error], result.Errors);
     }
 
+    // A verbatim @nameof is always an ordinary name, never the nameof operator (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("static string Run(int x) => @nameof(x);", "(1,50): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string S = @nameof(Run); static void Run() { }", "(1,40): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run<T>(T x) => @nameof(x); static string Use() => Run(1);", "(1,51): error CS0103: The name 'nameof' does not exist in the current context")]
+    public void VerbatimNameof_IsNotTheOperator(string members, string error)
+    {
+        var result = Checker.Check(["public class Probe { " + members + " }"]);
+
+        Assert.Equal([error], result.Errors);
+    }
+
+    // @nameof calls a member named nameof or a local named nameof as nameof does
+    [Fact]
+    public void VerbatimNameof_CallsAMemberNamedNameof()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            using System;
+
+            public class WithMethod
+            {
+                static string nameof(int v) => "m" + v;
+                public static string Call(int x) => @nameof(x) + nameof(x);
+            }
+
+            public class WithLocal
+            {
+                public static string Call(int x)
+                {
+                    Func<int, string> @nameof = v => "l" + v;
+                    return @nameof(x);
+                }
+            }
+
+            public class WithParameter
+            {
+                public static string Call(Func<int, string> @nameof, int x) => @nameof(x);
+            }
+            """, "WithMethod.Call(3) + \"|\" + WithLocal.Call(3) + \"|\" + WithParameter.Call(v => \"p\" + v, 3)");
+
+        Assert.Equal("m3m3|l3|p3", output);
+    }
+
     // The argument of nameof replaces ARG at (13,16)
     private const string NameofArgumentProbe = """
         using System.Collections.Generic;

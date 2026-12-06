@@ -875,6 +875,7 @@ public sealed class Specializer
         r.Value = n.Value;
         r.Flags = n.Flags;
         r.NullForgiving = n.NullForgiving;
+        r.Verbatim = n.Verbatim;
         r.Mirror = n.Mirror;
         r.Oblivious = n.Oblivious;
         r.Appended = n.Appended;
