@@ -407,4 +407,145 @@ public class PatternMatchTests
         var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
         Assert.Equal(expected, result);
     }
+
+    // C# reads a cast to the nullable input's own type as a conversion to its underlying type, so (int?)5 on an int? input matches like 5
+    [Theory]
+    [InlineData("int? n = 5; return n is (int?)5;", "True")]
+    [InlineData("int? n = 6; return n is (int?)5;", "False")]
+    [InlineData("int? n = null; return n is (int?)5;", "False")]
+    [InlineData("int? n = 5; return n is ((int?)5) && n is (int?)(5);", "True")]
+    [InlineData("int? n = 5; return n is not (int?)5;", "False")]
+    [InlineData("int? n = 5; return n is (int?)4 or (int?)5;", "True")]
+    [InlineData("int? n = 5; switch (n) { case (int?)5: return true; } return false;", "True")]
+    [InlineData("int? n = 6; switch (n) { case (int?)5: return true; } return false;", "False")]
+    [InlineData("int? n = 5; return n switch { (int?)5 => true, _ => false };", "True")]
+    [InlineData("int? n = 5; return n is (int?)C.K;", "False")]
+    [InlineData("int? n = 3; return n is (int?)C.K;", "True")]
+    [InlineData("int? n = 5; return n is (int?)(2 + 3);", "True")]
+    [InlineData("int? n = 5; return n is (int?)(int)5;", "True")]
+    [InlineData("int? n = 1; return n is (int?)E.B;", "True")]
+    [InlineData("int? n = 97; return n is (int?)'a';", "True")]
+    [InlineData("E? e = E.B; return e is (E?)E.B;", "True")]
+    [InlineData("E? e = E.A; return e is (E?)E.B;", "False")]
+    [InlineData("E? e = E.B; return e is (E?)1;", "True")]
+    [InlineData("bool? b = true; return b is (bool?)true;", "True")]
+    [InlineData("float? f = 5f; return f is (float?)5;", "True")]
+    public void CastToNullableInputType_MatchesUnderlyingConstant(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // The bound of a relational pattern is read the same way
+    [Theory]
+    [InlineData("int? n = 5; return n is > (int?)4;")]
+    [InlineData("int? n = 5; return n is >= (int?)5 and < 6;")]
+    [InlineData("int? n = 5; return n is < ((int?)C.K) or > (int?)(4);")]
+    [InlineData("E? e = E.B; return e is >= (E?)E.A;")]
+    [InlineData("float? f = 5f; return f is <= (float?)5;")]
+    public void CastToNullableInputType_AsRelationalBound_IsAccepted(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    // A null constant cast to the nullable input's own type stays null, and matches an input with no value
+    [Theory]
+    [InlineData("int? n = 5; return n is (int?)null;", "False")]
+    [InlineData("int? n = null; return n is (int?)null;", "True")]
+    [InlineData("int? n = null; return n is ((int?)null);", "True")]
+    [InlineData("int? n = null; return n is (int?)(int?)null;", "True")]
+    [InlineData("int? n = 5; return n is not (int?)null;", "True")]
+    [InlineData("int? n = null; switch (n) { case (int?)null: return true; } return false;", "True")]
+    [InlineData("int? n = 5; return n switch { (int?)null => true, _ => false };", "False")]
+    [InlineData("E? e = null; return e is (E?)null;", "True")]
+    public void NullCastToNullableInputType_MatchesNoValue(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // Only one cast is read as a conversion to the underlying type, and what it converts must be a constant
+    [Theory]
+    [InlineData("int? n = 5; return n is (int?)(int?)5;")]
+    [InlineData("int? n = 5; int x = 5; return n is (int?)x;")]
+    [InlineData("int? n = 5; return n is (int?)5 + 0;")]
+    [InlineData("int? n = 5; return n is > (int?)(int?)4;")]
+    [InlineData("int? n = 5; int x = 4; return n is > (int?)x;")]
+    [InlineData("int? n = 5; switch (n) { case (int?)(int?)5: return true; } return false;")]
+    public void CastToNullableInputType_OfNonConstant_IsCS0150(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("error CS0150:", error);
+    }
+
+    // A cast to a nullable type other than the input's own type is not a constant of the input
+    [Theory]
+    [InlineData("int m = 5; return m is (int?)5;")]
+    [InlineData("float? f = 5f; return f is (int?)5;")]
+    [InlineData("object o = 5; return o is (int?)5;")]
+    public void CastToOtherNullableType_IsRejected(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // default of a nullable value type is not a constant in C#, so it is not a null pattern
+    [Theory]
+    [InlineData("int? n = 5; return n is default(int?);")]
+    [InlineData("int? n = 5; return n is (int?)default;")]
+    [InlineData("int? n = 5; return n is ((int?)default);")]
+    [InlineData("int? n = 5; return n is (int?)(default);")]
+    [InlineData("int? n = 5; return n is (int?)default(int?);")]
+    public void DefaultOfNullableInputType_IsRejected(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // After a pattern of an `and` that proves the input has a value, C# narrows the input to the underlying type, so a cast to the nullable type is no longer a cast to the input type
+    [Theory]
+    [InlineData("int? n = 5; return n is > 4 and < (int?)6;")]
+    [InlineData("int? n = 5; return n is 5 and (int?)5;")]
+    [InlineData("int? n = 5; return n is > 4 and (int?)null;")]
+    [InlineData("int? n = 5; return n is > 4 and not (int?)6;")]
+    [InlineData("int? n = 5; return n is > 4 and ((int?)5 or (int?)6);")]
+    [InlineData("int? n = 5; return n is (> 4 or < 0) and (int?)5;")]
+    [InlineData("int? n = 5; return n is {} and (int?)5;")]
+    [InlineData("int? n = 5; return n is int and (int?)5;")]
+    [InlineData("int? n = 5; return n is > 0 and < 9 and (int?)5;")]
+    public void CastToNullableType_AfterNarrowingPattern_IsRejected(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // `not`, a null constant and `or` with a side that does not narrow leave the input nullable
+    [Theory]
+    [InlineData("int? n = 5; return n is not null and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not 3 and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is (5 or null) and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is null or (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not (null or 3) and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not not 5 and (int?)5;", "True")]
+    [InlineData("int? n = 6; return n is not null and (int?)5;", "False")]
+    public void CastToNullableInputType_AfterPatternThatDoesNotNarrow_Matches(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
+    // A null constant must still convert to the input type
+    [Theory]
+    [InlineData("int? n = 5; return n is (string)null;", "CS0029")]
+    [InlineData("int? n = 5; return n is (bool?)null;", "CS0029")]
+    [InlineData("int m = 5; return m is (int?)null;", "CS0266")]
+    public void NullCastToOtherType_OnValueInput_IsRejected(string body, string code)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("error " + code + ":"));
+    }
 }
