@@ -323,6 +323,51 @@ public class PatternMatchTests
         Assert.False(result.Success);
     }
 
+    // default of a nullable value type is not a constant in C#, so it is not a null pattern
+    [Theory]
+    [InlineData("int? n = 5; return n is default(int?);")]
+    [InlineData("int? n = 5; return n is (int?)default;")]
+    [InlineData("int? n = 5; return n is ((int?)default);")]
+    [InlineData("int? n = 5; return n is (int?)(default);")]
+    [InlineData("int? n = 5; return n is (int?)default(int?);")]
+    public void DefaultOfNullableInputType_IsRejected(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // After a pattern of an `and` that proves the input has a value, C# narrows the input to the underlying type, so a cast to the nullable type is no longer a cast to the input type
+    [Theory]
+    [InlineData("int? n = 5; return n is > 4 and < (int?)6;")]
+    [InlineData("int? n = 5; return n is 5 and (int?)5;")]
+    [InlineData("int? n = 5; return n is > 4 and (int?)null;")]
+    [InlineData("int? n = 5; return n is > 4 and not (int?)6;")]
+    [InlineData("int? n = 5; return n is > 4 and ((int?)5 or (int?)6);")]
+    [InlineData("int? n = 5; return n is (> 4 or < 0) and (int?)5;")]
+    [InlineData("int? n = 5; return n is {} and (int?)5;")]
+    [InlineData("int? n = 5; return n is int and (int?)5;")]
+    [InlineData("int? n = 5; return n is > 0 and < 9 and (int?)5;")]
+    public void CastToNullableType_AfterNarrowingPattern_IsRejected(string body)
+    {
+        var result = Checker.Check([ParenTypes + "public class T { public static bool Test() { " + body + " } }"]);
+        Assert.False(result.Success);
+    }
+
+    // `not`, a null constant and `or` with a side that does not narrow leave the input nullable
+    [Theory]
+    [InlineData("int? n = 5; return n is not null and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not 3 and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is (5 or null) and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is null or (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not (null or 3) and (int?)5;", "True")]
+    [InlineData("int? n = 5; return n is not not 5 and (int?)5;", "True")]
+    [InlineData("int? n = 6; return n is not null and (int?)5;", "False")]
+    public void CastToNullableInputType_AfterPatternThatDoesNotNarrow_Matches(string body, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm(ParenTypes + "public class T { public static bool Test() { " + body + " } }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     // A null constant must still convert to the input type
     [Theory]
     [InlineData("int? n = 5; return n is (string)null;", "CS0029")]
