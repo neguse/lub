@@ -65,6 +65,36 @@ public partial class LocalScopeTests
         Assert.Equal(["1:CS0136"], Errors("do { int x = 1; }\nwhile (n is int x && x < 0);"));
     }
 
+    // The body of a lambda is nested in the scope of the lambda's own parameters, and so are the variables an expression body declares
+    [Theory]
+    [InlineData("Func<int, int> f = x => { int x = 1; return x; };")]
+    [InlineData("Func<int, int> f = (int x) => { int x = 1; return x; };")]
+    [InlineData("Action<int> a = x => { int x = 1; Console.WriteLine(x); };")]
+    [InlineData("Func<int, int> f = x => { { int x = 1; } return x; };")]
+    [InlineData("Func<int, int> f = x => { int s = 0; foreach (int x in new int[] { 1, 2 }) s += x; return s; };")]
+    [InlineData("Func<int, bool> f = x => Read(out int x);")]
+    [InlineData("Func<int, bool> f = x => Read(out var y) && n is int x;")]
+    [InlineData("Action<int> a = x => Read(out int x);")]
+    [InlineData("int x = 0;\nFunc<int, int> f = x => { int x = 1; return x; };", 2)]
+    public void LambdaBodyLocal_SameNameAsItsParameter_IsCS0136(string statements, int line = 1)
+    {
+        Assert.Equal([line + ":CS0136"], Errors(statements));
+    }
+
+    [Theory]
+    [InlineData("int x = 0;\nFunc<int, int> f = x => x + 1;")]
+    [InlineData("int x = 0;\nFunc<int> f = () => { int x = 1; return x; };")]
+    [InlineData("int x = 0;\nFunc<bool> f = () => Read(out int x);")]
+    [InlineData("Func<int, Func<int, int>> f = x => x => x + 1;")]
+    [InlineData("Func<int, Func<int>> f = x => () => { int x = 1; return x; };")]
+    [InlineData("Func<int, Func<bool>> f = x => () => Read(out int x);")]
+    [InlineData("Func<int, Func<int, int>> f = x => y => { int x = 1; return x + y; };")]
+    [InlineData("Func<int, bool> f = x => Read(out int y) && y > x;\nFunc<int, bool> g = x => Read(out int y) && y > x;")]
+    public void LambdaNames_SameNameAsLocalOutsideTheLambda_AreAccepted(string statements)
+    {
+        Assert.Empty(Errors(statements));
+    }
+
     // Each declaration is checked against the nearest enclosing declaration of the name, and is reported once
     [Theory]
     [InlineData("{\n{ int x = 1; }\nint x = 2;\n}\nint x = 3;", "2:CS0136", "3:CS0136")]

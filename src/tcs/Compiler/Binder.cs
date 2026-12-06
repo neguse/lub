@@ -80,7 +80,7 @@ sealed class LocalScope
     // A local's scope is its whole block, so a later declaration in this scope still clashes with those of the nested scopes
     public Dictionary<string, List<Node>> Unclashed = new Dictionary<string, List<Node>>();
     public LocalScope? Parent;
-    // Lambda boundary
+    // Holds the parameters of a lambda. The names inside the lambda may hide those outside this scope
     public bool IsLambda;
     // Boundary of a static lambda, which captures nothing
     public bool IsStatic;
@@ -726,7 +726,7 @@ public sealed class Binder
     }
 
     // A declaration clashes with the nearest declaration of the same name in a scope that contains it, whichever comes first (CS0128 / CS0136).
-    // The check stops at a lambda boundary, and each declaration is reported once
+    // The check stops after the scope of a lambda's own parameters, which its body is nested in, and each declaration is reported once
     private void CheckClash(string name, Node at)
     {
         var s = _locals;
@@ -735,7 +735,7 @@ public sealed class Binder
             if (s.Vars.ContainsKey(name))
             {
                 if (s == _locals) Error("CS0128", "A local variable or function named '" + name + "' is already defined in this scope", at);
-                else if (!s.IsLambda) EnclosingNameError(name, at);
+                else EnclosingNameError(name, at);
                 return;
             }
             if (s.IsLambda) break;
@@ -4034,6 +4034,8 @@ public sealed class Binder
         if (e.A != null)
         {
             _stmt = null;
+            // The variables an expression body declares are in a scope nested in that of the parameters, as the locals of a block body are
+            PushScope();
             if (infer)
             {
                 BindExpr(e.A, null);
@@ -4047,6 +4049,7 @@ public sealed class Binder
             {
                 e.A = BindValue(e.A, del.Ret);
             }
+            PopScope();
         }
         else if (e.B != null)
         {
