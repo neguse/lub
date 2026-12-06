@@ -5336,6 +5336,16 @@ public sealed class Binder
             Error("CS0266", "Cannot implicitly convert type 'float' to '" + tt.Display() + "'. An explicit conversion exists (are you missing a cast?)", e);
     }
 
+    // The type to bind a conditional arm that has no type of its own to, where other is the type of the other arm.
+    // The default literal converts to any type, so the type of the other arm is the natural type of the conditional and the literal takes it, as in C#; the target type applies only to the result.
+    // The other target-typed arms, and the default literal beside an arm that has no type either, take the target type.
+    private static TypeSym? UntypedArmType(Node arm, TypeSym other, TypeSym? expected)
+    {
+        bool otherHasType = other.Kind != TypeKind.Null && other.Kind != TypeKind.Lambda && other.Kind != TypeKind.MethodGroup && !other.IsError;
+        if (IsDefaultLiteral(arm) && otherHasType) return other;
+        return expected ?? other;
+    }
+
     private void BindConditional(Node e, TypeSym? expected)
     {
         e.A = BindCondition(e.A!);
@@ -5344,12 +5354,12 @@ public sealed class Binder
         if (bTarget && !cTarget)
         {
             BindExpr(e.C!, expected);
-            BindExpr(e.B!, expected ?? e.C!.Type);
+            BindExpr(e.B!, UntypedArmType(e.B!, e.C!.Type!, expected));
         }
         else if (cTarget && !bTarget)
         {
             BindExpr(e.B!, expected);
-            BindExpr(e.C!, expected ?? e.B!.Type);
+            BindExpr(e.C!, UntypedArmType(e.C!, e.B!.Type!, expected));
         }
         else
         {
@@ -5373,8 +5383,6 @@ public sealed class Binder
             result = expected != null && expected.IsNullable && IsImplicitlyConvertible(bt, expected) ? expected : TypeSym.NullableOf(bt);
             e.TargetTyped = true;
         }
-        else if (e.B.Kind == NodeKind.DefaultLit && e.B.A == null) result = ct;
-        else if (e.C.Kind == NodeKind.DefaultLit && e.C.A == null) result = bt;
         else if (IsTargetTyped(e.B) || IsTargetTyped(e.C) || bt.Kind == TypeKind.Lambda || ct.Kind == TypeKind.Lambda) result = expected;
         else if (IsImplicitlyConvertible(bt, ct) && !IsImplicitlyConvertible(ct, bt)) result = ct;
         else if (IsImplicitlyConvertible(ct, bt) && !IsImplicitlyConvertible(bt, ct)) result = bt;
