@@ -871,6 +871,55 @@ public sealed class Declarer
         }
     }
 
+    // `readonly` on a method, a property or an accessor says that the member does not change `this`, so C# takes it once, on an instance member of a struct that could change it:
+    // a constructor, an operator and a member outside a struct do not take the modifier (CS0106) and a static member has no `this` (CS8657).
+    // Binder and IlBuild read these modifiers as that promise, so a misplaced one must not get past here.
+    // Host declarations from --ref are not checked
+    private void CheckReadonlyPlacement(TypeDeclSym t, Node m, Symbol s)
+    {
+        if (t.IsRef) return;
+        Node? get = m.Kind == NodeKind.Property ? m.B : null;
+        Node? set = m.Kind == NodeKind.Property ? m.C : null;
+        bool onGet = get != null && get.Has(Mods.Readonly);
+        bool onSet = set != null && set.Has(Mods.Readonly);
+        if (!t.IsStruct || m.Kind == NodeKind.Ctor || m.Kind == NodeKind.OperatorDecl)
+        {
+            if (m.Has(Mods.Readonly)) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", m);
+            if (onGet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", get!);
+            if (onSet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", set!);
+            return;
+        }
+        if (m.Kind == NodeKind.Method)
+        {
+            if (!m.Has(Mods.Readonly) || !s.IsStatic) return;
+            var types = new List<string>();
+            foreach (var p in s.Params!) types.Add(p.Type.Display());
+            string typeParams = s.TypeParams != null ? "<" + string.Join(", ", s.TypeParams) + ">" : "";
+            _c.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", m);
+            return;
+        }
+        string name = t.Name + "." + s.Name;
+        if (m.Has(Mods.Readonly))
+        {
+            if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", m);
+            else if (s.IsAuto && s.HasSetter) _c.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", m);
+        }
+        if (onGet && onSet) _c.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", m);
+        else if ((onGet || onSet) && (get == null || set == null)) _c.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", m);
+        if (onGet) CheckReadonlyAccessor(m, s, get!, name);
+        if (onSet) CheckReadonlyAccessor(m, s, set!, name);
+    }
+
+    // A readonly accessor does not repeat the modifier of its property (CS8660), and it is an accessor that has a `this` it can leave unchanged:
+    // a static accessor has no `this` (CS8657), and an init accessor (CS8903) and the set accessor of an auto property (CS8658) exist to write it
+    private void CheckReadonlyAccessor(Node m, Symbol s, Node acc, string name)
+    {
+        if (m.Has(Mods.Readonly)) _c.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", acc);
+        else if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "." + acc.Text + "' cannot be marked 'readonly'.", acc);
+        else if (acc.Text == "init") _c.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", acc);
+        else if (acc.Text == "set" && acc.A == null && acc.B == null) _c.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", acc);
+    }
+
     private void DeclareMembers(TypeDeclSym t)
     {
         var scope = ScopeOf(t);
@@ -977,6 +1026,7 @@ public sealed class Declarer
                         bool setAuto = m.C == null || m.C.A == null && m.C.B == null;
                         s.IsAuto = getAuto && setAuto && !t.IsInterface;
                         if (t.IsInterface) s.IsAuto = false;
+                        CheckReadonlyPlacement(t, m, s);
                         CheckDuplicate(t, s, m);
                         t.AddMember(s);
                         break;
@@ -1007,6 +1057,7 @@ public sealed class Declarer
                         }
                         s.Type = ResolveReturnType(m.A!, mscope);
                         s.Params = Params(m, mscope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
                             s.IsExtension = true;
@@ -1043,6 +1094,7 @@ public sealed class Declarer
                         s.Decl = m;
                         m.Sym = s;
                         s.Params = Params(m, scope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (s.IsStatic)
                         {
                             _c.Error("TCS1001", "unsupported syntax: StaticConstructor", m);
@@ -1068,6 +1120,7 @@ public sealed class Declarer
                         m.Sym = s;
                         s.Type = ResolveReturnType(m.A!, scope);
                         s.Params = Params(m, scope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
                         break;
