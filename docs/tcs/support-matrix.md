@@ -133,7 +133,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 
 | 型 | 状態 | 備考 |
 |----|:----:|------|
-| `void` | **Y** | 戻り値型として |
+| `void` | **Y** | 戻り値型として。それ以外の位置は C# と同じく拒否する (parameter の型は CS1536、field の型は CS0670、property の型は CS0547、local の型や型引数などほかの位置は CS1547) |
 | Nullable 値型 (`int?`) | **Y** | `null`/値/HasValue/Value/GetValueOrDefault (`GetValueOrDefault(x)` の受け手が変数なら、x を評価した後のその変数の値を見る)/`??`/`??=`/`?.` (receiver が `S?` の member / method、結果の `T?` wrap)/null 比較/lifted 演算子 (算術・bit・比較・`bool?` の三値 `&` `\|`)。IL は明示ノード (il-spec §3)、C backend は `{ has, v }`。`.Value` の値なしは fault、文字列化は空文字列 |
 | Nullable 参照型 (`string?`) | **N/A** | 注釈は型の検査だけに使う。参照型は注釈によらず null を持てる |
 | タプル `(int, string)` | **Y** | 戻り値、分解、`(a, b) = (b, a)`、変数と field への保持、`List<(int, int)>`、配列、`T?`。7 要素まで (8 要素以上は TCS1001 `TupleArity`)。tcs VM と C は struct、.NET は ValueTuple |
@@ -304,14 +304,14 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | object への値の変換 (boxing) | **P** | int / float / bool だけ。char / byte / enum などは IL で int と同じ値になるので TCS1001 `ValueBoxing` (文字列連結、補間、`Console.WriteLine` の引数は文字列にするだけなので書ける) |
 | `(T)x` (キャスト) | **Y** | 数値変換は il-spec §5 / §6 の契約: `(int)f` は 0 方向 truncation (`__tcs_trunc`)、整数 (int / uint / short / byte / char など) → float は f32 へ丸める (暗黙変換の代入・引数・return・比較の昇格と、`(float?)x` も同じ。定数は float literal に畳む)。C は `(float)` / `tcs_trunc_f32`。object / interface / 型引数からの cast は実行時に型を確かめ、合わなければ fault する (class / record、generic でない interface、string、bool、int、float)。List / Dictionary / Queue / HashSet / 配列 / delegate / generic な型 / 型引数 `T` / enum / char / byte / `T?` への cast は TCS1001 `UnverifiableCast` |
 | `is null` / `is not null` | **Y** | |
-| `is Type` | **Y** | designation なしの binary 形も対応。判定できる型は §5 の型パターンの行 |
+| `is Type` | **Y** | designation なしの binary 形も対応。判定できる型は §5 の型パターンの行。値型の `T?` の入力を `T?` で判定する `n is int?` は、`n is int` と同じく値の有無を見る |
 | `new T(args)` | **Y** | |
 | `??=` (null 合体代入, C# 8) | **Y** | 式位置の値は代入後の左辺。左辺が `T?` なら値は `T` (C# の型)。受け手 / 添字は右辺より先に確定する (右辺が受け手の local を差し替えても元の object に書く) |
 | `?[]` (null 条件インデクサ, C# 6) | **Y** | List / 配列 |
 | `?.Prop = v` (null条件代入, C# 14) | **-** | |
 | `as` (安全キャスト) | **-** | |
 | `typeof(T)` | **-** | |
-| `nameof(x)` (C# 6) | **Y** | 定数文字列。C# の定数式として両 backend で畳む (T250)。`nameof` という名前の local か呼び出せる member (method、delegate 型の field / property) があれば通常 call |
+| `nameof(x)` (C# 6) | **Y** | 定数文字列。C# の定数式として両 backend で畳む (T250)。`nameof` という名前の local か呼び出せる member (method、delegate 型の field / property) があれば通常 call。verbatim 識別子の `@nameof(x)` は常に通常 call |
 | `default` / `default(T)` (C# 7.1) | **Y** | 型別 default |
 | `sizeof(T)` | **N/A** | |
 | `~` (ビット反転) | **Y** | 整数のみ (32 bit、下記注記) |

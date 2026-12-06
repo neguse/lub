@@ -363,6 +363,49 @@ public class IdentifierTests
         Assert.Equal([error], result.Errors);
     }
 
+    // A verbatim @nameof is always an ordinary name, never the nameof operator (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("static string Run(int x) => @nameof(x);", "(1,50): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string S = @nameof(Run); static void Run() { }", "(1,40): error CS0103: The name 'nameof' does not exist in the current context")]
+    [InlineData("static string Run<T>(T x) => @nameof(x); static string Use() => Run(1);", "(1,51): error CS0103: The name 'nameof' does not exist in the current context")]
+    public void VerbatimNameof_IsNotTheOperator(string members, string error)
+    {
+        var result = Checker.Check(["public class Probe { " + members + " }"]);
+
+        Assert.Equal([error], result.Errors);
+    }
+
+    // @nameof calls a member named nameof or a local named nameof as nameof does
+    [Fact]
+    public void VerbatimNameof_CallsAMemberNamedNameof()
+    {
+        var output = TestHelper.CompileAndRunVm("""
+            using System;
+
+            public class WithMethod
+            {
+                static string nameof(int v) => "m" + v;
+                public static string Call(int x) => @nameof(x) + nameof(x);
+            }
+
+            public class WithLocal
+            {
+                public static string Call(int x)
+                {
+                    Func<int, string> @nameof = v => "l" + v;
+                    return @nameof(x);
+                }
+            }
+
+            public class WithParameter
+            {
+                public static string Call(Func<int, string> @nameof, int x) => @nameof(x);
+            }
+            """, "WithMethod.Call(3) + \"|\" + WithLocal.Call(3) + \"|\" + WithParameter.Call(v => \"p\" + v, 3)");
+
+        Assert.Equal("m3m3|l3|p3", output);
+    }
+
     // The argument of nameof replaces ARG at (13,16)
     private const string NameofArgumentProbe = """
         using System.Collections.Generic;
@@ -447,6 +490,59 @@ public class IdentifierTests
             """, "new Probe().Run(new C(), \"\")");
 
         Assert.Equal("XXFGetsListRunMaxValueCountF", output);
+    }
+
+    // The argument of nameof replaces ARG at (8,16)
+    private const string NameofExtensionProbe = """
+        public class C
+        {
+            public int Get() => 1;
+        }
+        public class Probe
+        {
+            public string Run(C c) =>
+                nameof(ARG);
+        }
+        public static class Ext
+        {
+            public static int Twice(this C c) => 2;
+            public static int Get(this C c, int n) => n;
+            public static int OnProbe(this Probe p) => 3;
+            public static int OnAny<T>(this T value) => 4;
+            public static int OnString(this string s) => 5;
+        }
+        """;
+
+    // A name that the receiver finds only as an extension method names no member, so it is not an argument of nameof (the expected errors are those of .NET)
+    [Theory]
+    [InlineData("c.Twice")]
+    [InlineData("this.OnProbe")]
+    [InlineData("c.OnAny")]
+    public void NameofArgument_ThatIsAnExtensionMethodGroup_IsAnError(string argument)
+    {
+        var result = Checker.Check([NameofExtensionProbe.Replace("ARG", argument)]);
+
+        Assert.Equal(["(8,16): error CS8093: Extension method groups are not allowed as an argument to 'nameof'."], result.Errors);
+    }
+
+    // An extension method that does not accept the receiver is not found at all
+    [Fact]
+    public void NameofArgument_ThatIsAnExtensionMethodOfAnotherType_IsNotFound()
+    {
+        var result = Checker.Check([NameofExtensionProbe.Replace("ARG", "c.OnString")]);
+
+        Assert.Equal(["(8,16): error CS1061: 'C' does not contain a definition for 'OnString'"], result.Errors);
+    }
+
+    // An extension method is a name as a method of its static class, and an instance member of the same name is found before the extension method
+    [Fact]
+    public void NameofArgument_ThatNamesAMethodBesideAnExtensionMethod_IsTheLastName()
+    {
+        var output = TestHelper.CompileAndRunVm(
+            NameofExtensionProbe.Replace("nameof(ARG)", "nameof(Ext.Twice) + nameof(c.Get) + nameof(Ext.Get) + c.Twice()"),
+            "new Probe().Run(new C())");
+
+        Assert.Equal("TwiceGetGet2", output);
     }
 
     // IL uses `self` as the name of a method's receiver. Declaring it

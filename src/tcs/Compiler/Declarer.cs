@@ -322,6 +322,18 @@ public sealed class Declarer
 
     // ---- Type resolution ----
 
+    private static bool IsVoid(Node n) => n.Kind == NodeKind.PredefType && n.Text == "void";
+
+    // void is a type only as a return type: ResolveType rejects it (CS1547), and a parameter has its own diagnostic
+    public TypeSym ResolveReturnType(Node n, TypeScope scope) => IsVoid(n) ? TypeSym.VoidType : ResolveType(n, scope);
+
+    public TypeSym ResolveParamType(Node n, TypeScope scope)
+    {
+        if (!IsVoid(n)) return ResolveType(n, scope);
+        _c.Error("CS1536", "Invalid parameter type 'void'", n);
+        return TypeSym.ErrorType;
+    }
+
     // Record the resolved type on the type syntax node (generic monomorphization looks for the positions of type references)
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
@@ -393,7 +405,9 @@ public sealed class Declarer
             case "string": return TypeSym.StringType;
             case "char": return TypeSym.CharType;
             case "byte": return TypeSym.ByteType;
-            case "void": return TypeSym.VoidType;
+            case "void":
+                _c.Error("CS1547", "Keyword 'void' cannot be used in this context", at);
+                return TypeSym.ErrorType;
             case "object": return TypeSym.ObjectType;
             case "uint": return TypeSym.UIntType;
             case "short": return TypeSym.ShortType;
@@ -695,11 +709,11 @@ public sealed class Declarer
         {
             foreach (var p in decl.Decl.B.List)
             {
-                var pt = p.A != null ? ResolveType(p.A, decl.Scope!) : TypeSym.ErrorType;
+                var pt = p.A != null ? ResolveParamType(p.A, decl.Scope!) : TypeSym.ErrorType;
                 ps.Add(args != null ? pt.Subst(args, null) : pt);
             }
         }
-        var ret = ResolveType(decl.Decl.C!, decl.Scope!);
+        var ret = ResolveReturnType(decl.Decl.C!, decl.Scope!);
         return TypeSym.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
     }
 
@@ -857,6 +871,55 @@ public sealed class Declarer
         }
     }
 
+    // `readonly` on a method, a property or an accessor says that the member does not change `this`, so C# takes it once, on an instance member of a struct that could change it:
+    // a constructor, an operator and a member outside a struct do not take the modifier (CS0106) and a static member has no `this` (CS8657).
+    // Binder and IlBuild read these modifiers as that promise, so a misplaced one must not get past here.
+    // Host declarations from --ref are not checked
+    private void CheckReadonlyPlacement(TypeDeclSym t, Node m, Symbol s)
+    {
+        if (t.IsRef) return;
+        Node? get = m.Kind == NodeKind.Property ? m.B : null;
+        Node? set = m.Kind == NodeKind.Property ? m.C : null;
+        bool onGet = get != null && get.Has(Mods.Readonly);
+        bool onSet = set != null && set.Has(Mods.Readonly);
+        if (!t.IsStruct || m.Kind == NodeKind.Ctor || m.Kind == NodeKind.OperatorDecl)
+        {
+            if (m.Has(Mods.Readonly)) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", m);
+            if (onGet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", get!);
+            if (onSet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", set!);
+            return;
+        }
+        if (m.Kind == NodeKind.Method)
+        {
+            if (!m.Has(Mods.Readonly) || !s.IsStatic) return;
+            var types = new List<string>();
+            foreach (var p in s.Params!) types.Add(p.Type.Display());
+            string typeParams = s.TypeParams != null ? "<" + string.Join(", ", s.TypeParams) + ">" : "";
+            _c.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", m);
+            return;
+        }
+        string name = t.Name + "." + s.Name;
+        if (m.Has(Mods.Readonly))
+        {
+            if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", m);
+            else if (s.IsAuto && s.HasSetter) _c.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", m);
+        }
+        if (onGet && onSet) _c.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", m);
+        else if ((onGet || onSet) && (get == null || set == null)) _c.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", m);
+        if (onGet) CheckReadonlyAccessor(m, s, get!, name);
+        if (onSet) CheckReadonlyAccessor(m, s, set!, name);
+    }
+
+    // A readonly accessor does not repeat the modifier of its property (CS8660), and it is an accessor that has a `this` it can leave unchanged:
+    // a static accessor has no `this` (CS8657), and an init accessor (CS8903) and the set accessor of an auto property (CS8658) exist to write it
+    private void CheckReadonlyAccessor(Node m, Symbol s, Node acc, string name)
+    {
+        if (m.Has(Mods.Readonly)) _c.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", acc);
+        else if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "." + acc.Text + "' cannot be marked 'readonly'.", acc);
+        else if (acc.Text == "init") _c.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", acc);
+        else if (acc.Text == "set" && acc.A == null && acc.B == null) _c.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", acc);
+    }
+
     private void DeclareMembers(TypeDeclSym t)
     {
         var scope = ScopeOf(t);
@@ -890,7 +953,7 @@ public sealed class Declarer
             var positional = n.A.List != null ? n.A.List : new List<Node>();
             foreach (var p in positional)
             {
-                var pt = ResolveType(p.A!, scope);
+                var pt = ResolveParamType(p.A!, scope);
                 var ps = new ParamSym(p.Text, pt);
                 ps.Default = p.B;
                 t.RecordParams.Add(ps);
@@ -917,7 +980,13 @@ public sealed class Declarer
             {
                 case NodeKind.Field:
                     {
-                        var ft = ResolveType(m.A!, scope);
+                        TypeSym ft;
+                        if (IsVoid(m.A!) && !m.Has(Mods.Const))
+                        {
+                            _c.Error("CS0670", "Field cannot have void type", m.A!);
+                            ft = TypeSym.ErrorType;
+                        }
+                        else ft = ResolveType(m.A!, scope);
                         if (m.Has(Mods.Const) && !ft.CanBeConst)
                             _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
                         foreach (var v in m.List!)
@@ -938,7 +1007,13 @@ public sealed class Declarer
                     }
                 case NodeKind.Property:
                     {
-                        var pt = ResolveType(m.A!, scope);
+                        TypeSym pt;
+                        if (IsVoid(m.A!))
+                        {
+                            _c.Error("CS0547", "'" + t.Name + "." + m.Text + "': property or indexer cannot have void type", m);
+                            pt = TypeSym.ErrorType;
+                        }
+                        else pt = ResolveType(m.A!, scope);
                         var s = new Symbol(SymKind.Property, m.Text, pt);
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
@@ -951,6 +1026,7 @@ public sealed class Declarer
                         bool setAuto = m.C == null || m.C.A == null && m.C.B == null;
                         s.IsAuto = getAuto && setAuto && !t.IsInterface;
                         if (t.IsInterface) s.IsAuto = false;
+                        CheckReadonlyPlacement(t, m, s);
                         CheckDuplicate(t, s, m);
                         t.AddMember(s);
                         break;
@@ -979,8 +1055,9 @@ public sealed class Declarer
                             s.TypeParamConstraints = ResolveConstraints(m.List2, mscope, true);
                             s.TypeParamClass = ClassFlags(m.List2);
                         }
-                        s.Type = ResolveType(m.A!, mscope);
+                        s.Type = ResolveReturnType(m.A!, mscope);
                         s.Params = Params(m, mscope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
                             s.IsExtension = true;
@@ -1017,6 +1094,7 @@ public sealed class Declarer
                         s.Decl = m;
                         m.Sym = s;
                         s.Params = Params(m, scope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (s.IsStatic)
                         {
                             _c.Error("TCS1001", "unsupported syntax: StaticConstructor", m);
@@ -1040,8 +1118,9 @@ public sealed class Declarer
                         s.IsStatic = true;
                         s.Decl = m;
                         m.Sym = s;
-                        s.Type = ResolveType(m.A!, scope);
+                        s.Type = ResolveReturnType(m.A!, scope);
                         s.Params = Params(m, scope);
+                        CheckReadonlyPlacement(t, m, s);
                         if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
                         break;
@@ -1267,7 +1346,7 @@ public sealed class Declarer
         if (m.List == null) return result;
         foreach (var p in m.List)
         {
-            var pt = ResolveType(p.A!, scope);
+            var pt = ResolveParamType(p.A!, scope);
             var ps = new ParamSym(p.Text, pt);
             ps.IsOut = p.Has(Mods.Out);
             ps.IsByRef = p.Has(Mods.Out) || p.Has(Mods.Ref) || p.Has(Mods.In);

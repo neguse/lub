@@ -151,6 +151,29 @@ public class ObjectInitializerTests
         Assert.Equal("1|2|8|3|4", result);
     }
 
+    // The braces of one element hold the arguments of one Add call: List and HashSet have no Add of two arguments (CS1501), and the braces are never empty (CS1920).
+    // One argument converts to the element type as the element without braces does
+    [Theory]
+    [InlineData("new List<int> { { 1, 2 } }", "error CS1501: No overload for method 'Add' takes 2 arguments")]
+    [InlineData("new List<int> { 1, { 2, 3, 4 } }", "error CS1501: No overload for method 'Add' takes 3 arguments")]
+    [InlineData("new HashSet<int> { { 1, 2 } }", "error CS1501: No overload for method 'Add' takes 2 arguments")]
+    [InlineData("new Holder { Items = { { 1, 2 } } }", "error CS1501: No overload for method 'Add' takes 2 arguments")]
+    [InlineData("new List<int> { { } }", "error CS1920: Element initializer cannot be empty")]
+    [InlineData("new HashSet<int> { 1, { } }", "error CS1920: Element initializer cannot be empty")]
+    [InlineData("new List<int> { { \"a\" } }", "error CS0029:")]
+    public void CollectionInitializer_BracedElement_ThatAddDoesNotTake_IsRejected(string creation, string expected)
+    {
+        var source = """
+            using System.Collections.Generic;
+            public class Holder { public List<int> Items = new List<int>(); }
+            public class T { public static object Test() => CREATION; }
+            """.Replace("CREATION", creation);
+        var result = Checker.Check([source]);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains(expected));
+        Assert.DoesNotContain(result.Errors, error => error.Contains("error CS1061:"));
+    }
+
     // One object initializer sets each member at most once, also inside a nested initializer (CS1912)
     [Theory]
     [InlineData("new Box { X = 1, X = 7 }")]

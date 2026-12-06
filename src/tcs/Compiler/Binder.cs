@@ -80,7 +80,7 @@ sealed class LocalScope
     // A local's scope is its whole block, so a later declaration in this scope still clashes with those of the nested scopes
     public Dictionary<string, List<Node>> Unclashed = new Dictionary<string, List<Node>>();
     public LocalScope? Parent;
-    // Lambda boundary
+    // Holds the parameters of a lambda. The names inside the lambda may hide those outside this scope
     public bool IsLambda;
     // Boundary of a static lambda, which captures nothing
     public bool IsStatic;
@@ -587,14 +587,14 @@ public sealed class Binder
         {
             foreach (var p in fn.List)
             {
-                var pt = p.A != null ? _d.ResolveType(p.A, _scope!) : TypeSym.ErrorType;
+                var pt = p.A != null ? _d.ResolveParamType(p.A, _scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Text, pt);
                 ls.IsParam = true;
                 p.Local = ls;
                 DeclareLocal(ls, p);
             }
         }
-        var ret = fn.A != null ? _d.ResolveType(fn.A, _scope!) : TypeSym.VoidType;
+        var ret = fn.A != null ? _d.ResolveReturnType(fn.A, _scope!) : TypeSym.VoidType;
         _returnType = ret;
         if (fn.B != null) BindBlock(fn.B);
         else if (fn.C != null)
@@ -726,7 +726,7 @@ public sealed class Binder
     }
 
     // A declaration clashes with the nearest declaration of the same name in a scope that contains it, whichever comes first (CS0128 / CS0136).
-    // The check stops at a lambda boundary, and each declaration is reported once
+    // The check stops after the scope of a lambda's own parameters, which its body is nested in, and each declaration is reported once
     private void CheckClash(string name, Node at)
     {
         var s = _locals;
@@ -735,7 +735,7 @@ public sealed class Binder
             if (s.Vars.ContainsKey(name))
             {
                 if (s == _locals) Error("CS0128", "A local variable or function named '" + name + "' is already defined in this scope", at);
-                else if (!s.IsLambda) EnclosingNameError(name, at);
+                else EnclosingNameError(name, at);
                 return;
             }
             if (s.IsLambda) break;
@@ -3061,11 +3061,12 @@ public sealed class Binder
 
     // nameof is not a keyword, so nameof(x) is also a call of the simple name nameof.
     // It is the nameof operator only when it has one plain argument and the name, looked up as invoked, finds nothing (C# §12.8.23).
+    // A verbatim @nameof is never the operator: @ makes it an identifier with no contextual meaning (§6.4.3).
     // A lookup for an invocation drops members that cannot be invoked (§12.5.1), so only a local, a method, or a field or property of delegate type makes it an ordinary call
     private bool IsNameofOperator(Node call)
     {
         var callee = call.A!;
-        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
+        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.Verbatim || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
         if (LookupLocal("nameof", null) != null) return false;
         var t = _type;
         while (t != null)
@@ -3128,6 +3129,14 @@ public sealed class Binder
             if (nonName == arg) Error("CS8081", "Expression does not have a name.", arg);
             else if (nonName != null) Error("CS8082", "Sub-expression cannot be used in an argument to nameof.", nonName);
             else if (arg.Type!.Kind == TypeKind.MethodGroup && arg.List != null) Error("CS8084", "Type parameters are not allowed on a method group as an argument to 'nameof'.", arg);
+            else if (arg.ExtGroup)
+            {
+                // The receiver's type has no member of this name, so the name is only that of extension methods, which nameof cannot name.
+                // When none of them accepts the receiver, the name is not found at all
+                var recvType = RecvType(arg.A!);
+                if (AnyExtensionAccepts(arg.Cands!, recvType)) Error("CS8093", "Extension method groups are not allowed as an argument to 'nameof'.", arg);
+                else Error("CS1061", "'" + recvType.Display() + "' does not contain a definition for '" + arg.Text + "'", arg);
+            }
         }
         e.Info = CallKind.Nameof;
         e.Type = TypeSym.StringType;
@@ -3693,6 +3702,23 @@ public sealed class Binder
         return false;
     }
 
+    // Whether the extension method's first parameter accepts a receiver of type recv. A first parameter with a type parameter accepts any receiver
+    private bool ExtensionAccepts(Symbol ext, TypeSym recv)
+    {
+        if (ext.Params == null || ext.Params.Count == 0) return false;
+        var pt = ext.Params[0].Type;
+        return pt.ContainsTypeParam() || IsImplicitlyConvertible(recv, pt);
+    }
+
+    private bool AnyExtensionAccepts(List<Symbol> cands, TypeSym recv)
+    {
+        foreach (var c in cands)
+        {
+            if (c.Owner != null && IsNamespaceVisible(c.Owner.Namespace) && ExtensionAccepts(c, recv)) return true;
+        }
+        return false;
+    }
+
     // C# searches extension methods from the innermost namespace scope outward, and stops at the first set that has a candidate accepting the receiver.
     // Within one scope, it looks first at the set of types declared in that namespace, then at the set of types imported by the usings written in that namespace.
     // Arguments other than the receiver are not checked, so when the inner set's candidates do not match the arguments, it is an error (where C# would move outward)
@@ -3711,9 +3737,7 @@ public sealed class Binder
                     string ns = c.Owner!.Namespace;
                     if (pass == 0 ? ns != level : !ImportedAt(ns, level)) continue;
                     group.Add(c);
-                    if (c.Params == null || c.Params.Count == 0) continue;
-                    var pt = c.Params[0].Type;
-                    if (pt.ContainsTypeParam() || IsImplicitlyConvertible(recv, pt)) accepts = true;
+                    if (ExtensionAccepts(c, recv)) accepts = true;
                 }
                 if (accepts) return group;
             }
@@ -3998,8 +4022,8 @@ public sealed class Binder
             var pt = ps[i];
             if (p.A != null)
             {
-                var declared = _d.ResolveType(p.A, _scope!);
-                if (!TypeSym.Same(declared, pt) && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
+                var declared = _d.ResolveParamType(p.A, _scope!);
+                if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
             var l = new LocalSym(p.Text, pt);
@@ -4011,6 +4035,8 @@ public sealed class Binder
         if (e.A != null)
         {
             _stmt = null;
+            // The variables an expression body declares are in a scope nested in that of the parameters, as the locals of a block body are
+            PushScope();
             if (infer)
             {
                 BindExpr(e.A, null);
@@ -4024,6 +4050,7 @@ public sealed class Binder
             {
                 e.A = BindValue(e.A, del.Ret);
             }
+            PopScope();
         }
         else if (e.B != null)
         {
@@ -4371,8 +4398,19 @@ public sealed class Binder
             {
                 if (item.Kind == NodeKind.ArrayInit)
                 {
-                    Error("CS1061", "Invalid collection initializer element", item);
-                    continue;
+                    // { x } holds the arguments of one Add call, and Add of these collections takes one argument: the element is x itself
+                    if (item.Count == 0)
+                    {
+                        Error("CS1920", "Element initializer cannot be empty", item);
+                        continue;
+                    }
+                    if (item.Count != 1)
+                    {
+                        foreach (var arg in item.List!) BindExpr(arg, null);
+                        Error("CS1501", "No overload for method 'Add' takes " + item.Count + " arguments", item);
+                        continue;
+                    }
+                    item = item.Item(0);
                 }
                 init.List[i] = BindValue(item, t.Elem);
                 if (t.Kind == TypeKind.Queue) Unsupported("Queue initializer", item);
@@ -5504,6 +5542,12 @@ public sealed class Binder
                     e.HasConst = true;
                     e.Const = to.Kind == TypeKind.Enum ? EnumConst(c, to) : c;
                 }
+                else if (from.Kind == TypeKind.Double && to.Kind == TypeKind.Float && c.Kind == ConstKind.Float)
+                {
+                    // A double constant is carried as a float, so the value is already the float one
+                    e.HasConst = true;
+                    e.Const = c;
+                }
                 else if (e.Info == ConvKind.IntToFloat && c.Kind == ConstKind.Int)
                 {
                     e.HasConst = true;
@@ -5598,7 +5642,7 @@ public sealed class Binder
     {
         BindExpr(e.A!, null);
         var it = e.A!.Type!;
-        e.B = BindPattern(e.B!, it);
+        e.B = BindPattern(e.B!, it, e.Value == 1);
         e.Type = TypeSym.BoolType;
     }
 
@@ -5695,9 +5739,10 @@ public sealed class Binder
         return false;
     }
 
+    // typeTest: p is the type of a type test (`x is T`) rather than a pattern
     // narrowed: an earlier pattern of an `and` has narrowed a nullable value type input to its underlying type.
     // input keeps the nullable type, which is what the match reads, so only the reading of the pattern's value follows the narrowing
-    private Node BindPattern(Node p, TypeSym input, bool narrowed = false)
+    private Node BindPattern(Node p, TypeSym input, bool typeTest = false, bool narrowed = false)
     {
         switch (p.Kind)
         {
@@ -5717,18 +5762,20 @@ public sealed class Binder
                     if (TryResolveTypeQuiet(p.A!, out var t))
                     {
                         p.Type = t;
+                        CheckNullableTestType(p.A!, t, typeTest);
                         CheckTypeTest(input, t, p);
                         return p;
                     }
                     // Constant
                     var c = new Node(NodeKind.PatConst, p.File, p.Pos);
                     c.A = TypeNodeToExpr(p.A!);
-                    return BindPattern(c, input, narrowed);
+                    return BindPattern(c, input, narrowed: narrowed);
                 }
             case NodeKind.PatDecl:
                 {
                     var t = _d.ResolveType(p.A!, _scope!);
                     p.Type = t;
+                    CheckNullableTestType(p.A!, t, false);
                     CheckTypeTest(input, t, p);
                     var l = new LocalSym(p.Text, t);
                     p.Local = l;
@@ -5773,17 +5820,17 @@ public sealed class Binder
                     return p;
                 }
             case NodeKind.PatNot:
-                p.A = BindPattern(p.A!, input, narrowed);
+                p.A = BindPattern(p.A!, input, narrowed: narrowed);
                 p.Type = input;
                 return p;
             case NodeKind.PatAnd:
-                p.A = BindPattern(p.A!, input, narrowed);
-                p.B = BindPattern(p.B!, NarrowedType(p.A, input), narrowed || NarrowsToUnderlying(p.A));
+                p.A = BindPattern(p.A!, input, narrowed: narrowed);
+                p.B = BindPattern(p.B!, NarrowedType(p.A, input), narrowed: narrowed || NarrowsToUnderlying(p.A));
                 p.Type = input;
                 return p;
             case NodeKind.PatOr:
-                p.A = BindPattern(p.A!, input, narrowed);
-                p.B = BindPattern(p.B!, input, narrowed);
+                p.A = BindPattern(p.A!, input, narrowed: narrowed);
+                p.B = BindPattern(p.B!, input, narrowed: narrowed);
                 p.Type = input;
                 return p;
             case NodeKind.PatProp:
@@ -5792,6 +5839,7 @@ public sealed class Binder
                     if (p.A != null)
                     {
                         t = _d.ResolveType(p.A, _scope!);
+                        CheckNullableTestType(p.A, t, false);
                         CheckTypeTest(input, t, p);
                     }
                     p.Type = t;
@@ -5831,6 +5879,18 @@ public sealed class Binder
     {
         if (p.Kind == NodeKind.PatType || p.Kind == NodeKind.PatDecl) return p.Type!;
         return input;
+    }
+
+    // C# takes a nullable type only as the type of a type test, and there only a nullable value type (`x is int?`)
+    private void CheckNullableTestType(Node typeNode, TypeSym t, bool typeTest)
+    {
+        if (t.IsError) return;
+        bool value = t.Kind == TypeKind.Nullable;
+        if (!value && typeNode.Kind != NodeKind.NullableType) return;
+        if (typeTest && value) return;
+        string underlying = value ? t.Elem.Display() : t.Display();
+        if (typeTest) Error("CS8650", "It is not legal to use nullable reference type '" + underlying + "?' in an is-type expression; use the underlying type '" + underlying + "' instead.", typeNode);
+        else Error("CS8116", "It is not legal to use nullable type '" + underlying + "?' in a pattern; use the underlying type '" + underlying + "' instead.", typeNode);
     }
 
     private void CheckTypeTest(TypeSym input, TypeSym t, Node at)

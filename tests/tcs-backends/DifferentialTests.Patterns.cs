@@ -245,4 +245,38 @@ public class PatternsDifferentialTests
             """, "P");
         Assert.Equal("True\n9\nTrue\n9", output);
     }
+
+    // A null constant cast to a nullable value type ((int?)null) is still the null constant, so on an object input it matches null only
+    [CFact]
+    public void NullCastToNullable_OnObjectInput_MatchesNull()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            public enum E { A, B }
+            public static class P
+            {
+                static object O(object x) => x;
+                static string Label(object o)
+                {
+                    switch (o)
+                    {
+                        case (int?)null: return "null";
+                        default: return "other";
+                    }
+                }
+                static string Arm(object o) => o switch { (int?)null => "null", _ => "other" };
+                public static void Main()
+                {
+                    object o = O("t");
+                    object n = O(null);
+                    Console.WriteLine((o is (int?)null) + "," + (n is (int?)null));
+                    Console.WriteLine((o is not (int?)null) + "," + (n is not (int?)null));
+                    Console.WriteLine((n is (int?)(null)) + "," + (n is ((int?)null)) + "," + (n is (E?)null) + "," + (n is (float?)null or (bool?)null));
+                    Console.WriteLine(Label(o) + "," + Label(n) + "," + Arm(o) + "," + Arm(n));
+                    Console.WriteLine((o is (string)null) + "," + (n is (object)null) + "," + (n is null));
+                }
+            }
+            """, "P");
+        Assert.Equal("False,True\nTrue,False\nTrue,True,True,True\nother,null,other,null\nFalse,True,True", output);
+    }
 }

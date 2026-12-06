@@ -4023,11 +4023,13 @@ public sealed class IlBuild
     private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType, string? typeRef)
     {
         // Matching a value-type input (T / T?) against the same value type T only checks whether it has a value (also for numbers, bool, and enum).
-        // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is)
+        // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is).
+        // `is T?` tests the same thing as `is T`, so a null T? input does not match its own type
         if (patternType != null && patternType.IsValueType && inputType != null)
         {
-            if (TypeSym.Same(inputType, patternType)) return IlLiterals.Bool(true);
-            if (IlTypes.IsNullableValueType(inputType) && TypeSym.Same(inputType.Elem, patternType)) return new IlNullableHasValue(expr, null);
+            var valueType = IlTypes.UnwrapNullable(patternType);
+            if (TypeSym.Same(inputType, valueType)) return IlLiterals.Bool(true);
+            if (IlTypes.IsNullableValueType(inputType) && TypeSym.Same(inputType.Elem, valueType)) return new IlNullableHasValue(expr, null);
         }
         var primTest = PrimTypeTest(expr, patternType);
         if (primTest != null) return primTest;
@@ -4103,6 +4105,8 @@ public sealed class IlBuild
                 return new IlBin(IlBinOp.And, new IlNullableHasValue(x, null), new IlBin(IlBinOp.Ne, value, value, null), null);
             });
         }
+        // A null constant matches as null whatever type it was cast to: built as written, (int?)null is a nullable value, and comparing an object with it is not a null test
+        if (constant.HasConst && constant.Const != null && constant.Const.Kind == ConstKind.Null) return new IlBin(IlBinOp.Eq, input, IlLiterals.Null(), null);
         var v = BuildExpr(constant);
         return v == null ? null : new IlBin(IlBinOp.Eq, input, v, null);
     }
@@ -4718,7 +4722,6 @@ public sealed class IlBuild
         switch (id)
         {
             // System.Math consts inline the double value
-            case "Math.PI": return IlLiterals.Float(3.141592653589793f);
             case "Math.E": return IlLiterals.Float(2.718281828459045f);
             case "String.Empty": return new IlField(new IlVar("String", null), "Empty", null);
             case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null), "Shared", null);
