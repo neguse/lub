@@ -278,68 +278,56 @@ public sealed class ModuleBuilder
 
     // ---- Types ----
 
-    public VType Parse(string type0)
+    public VType Parse(string type) => Map(IlType.Read(type));
+
+    public VType Map(IlType t)
     {
-        string type = type0.Trim();
-        int n = ContractFacts.Len(type);
-        // A nullable annotation on a reference type does not change the type. A value type's T? is Nullable, which is not held yet
-        if (type.EndsWith("?"))
+        switch (t.Kind)
         {
-            var inner = Parse(ContractFacts.Sub(type, 0, n - 1));
-            return inner.IsRef ? inner : VType.OfNullable(inner);
+            case IlTypeKind.Named: return MapNamed(t.Text);
+            case IlTypeKind.Array: return VType.OfArray(Map(t.Elem));
+            // A nullable annotation on a reference type does not change the type
+            case IlTypeKind.Nullable:
+                {
+                    var inner = Map(t.Elem);
+                    return inner.IsRef ? inner : VType.OfNullable(inner);
+                }
+            // Dictionary Keys / Values are a List in insertion order in the VM (the receiver of LINQ)
+            case IlTypeKind.DictKeys:
+            case IlTypeKind.DictValues:
+                {
+                    var dict = Map(t.Elem);
+                    if (CFail.Failed) return VType.Void;
+                    if (dict.Tag == VT.Dict) return VType.OfList(t.Kind == IlTypeKind.DictKeys ? dict.Key! : dict.Value!);
+                    return MapNamed(t.Text);
+                }
         }
-        if (type.EndsWith("[]")) return VType.OfArray(Parse(ContractFacts.Sub(type, 0, n - 2)));
-        // Dictionary Keys / Values are a List in insertion order in the VM (the receiver of LINQ)
-        if (type.EndsWith(">.ValueCollection"))
+        var args = new List<VType>();
+        foreach (var a in t.Args) args.Add(Map(a));
+        var ret = t.Ret != null ? Map(t.Ret) : VType.Void;
+        if (CFail.Failed) return VType.Void;
+        switch (t.Kind)
         {
-            var vd = Parse(ContractFacts.Sub(type, 0, n - ContractFacts.Len(".ValueCollection")));
-            if (CFail.Failed) return VType.Void;
-            if (vd.Tag == VT.Dict) return VType.OfList(vd.Value!);
-        }
-        if (type.EndsWith(">.KeyCollection"))
-        {
-            var kd = Parse(ContractFacts.Sub(type, 0, n - ContractFacts.Len(".KeyCollection")));
-            if (CFail.Failed) return VType.Void;
-            if (kd.Tag == VT.Dict) return VType.OfList(kd.Key!);
-        }
-        int lt = ContractFacts.IndexOfByte(type, '<');
-        if (lt > 0 && type.EndsWith(">"))
-        {
-            string head = ContractFacts.Sub(type, 0, lt);
-            var args = new List<VType>();
-            foreach (var a in SplitArgs(ContractFacts.Sub(type, lt + 1, n - 1))) args.Add(Parse(a));
-            if (CFail.Failed) return VType.Void;
-            if ((head == "System.Collections.Generic.List" || head == "List") && args.Count == 1) return VType.OfList(args[0]);
-            if ((head == "System.Collections.Generic.Dictionary" || head == "Dictionary") && args.Count == 2) return VType.OfDict(args[0], args[1]);
-            if (head == "System.Func" || head == "Func")
-            {
-                var ps = new List<VType>();
-                for (int i = 0; i < args.Count - 1; i++) ps.Add(args[i]);
-                return VType.OfFunc(ps, args[args.Count - 1]);
-            }
-            if (head == "System.Action" || head == "Action") return VType.OfFunc(args, VType.Void);
+            case IlTypeKind.List: return VType.OfList(args[0]);
+            case IlTypeKind.Dict: return VType.OfDict(args[0], args[1]);
+            case IlTypeKind.Func: return VType.OfFunc(args, ret);
             // Predicate<T> / Comparison<T> are the same function types as Func<T, bool> / Func<T, T, int> (same as tcs2c)
-            if ((head == "System.Predicate" || head == "Predicate") && args.Count == 1)
-            {
-                var ps = new List<VType>();
-                ps.Add(args[0]);
-                return VType.OfFunc(ps, VType.Bool);
-            }
-            if ((head == "System.Comparison" || head == "Comparison") && args.Count == 1)
-            {
-                var ps = new List<VType>();
-                ps.Add(args[0]);
-                ps.Add(args[0]);
-                return VType.OfFunc(ps, VType.Int);
-            }
-            if ((head == "System.Nullable" || head == "Nullable") && args.Count == 1) return VType.OfNullable(args[0]);
-            if ((head == "System.Collections.Generic.KeyValuePair" || head == "KeyValuePair") && args.Count == 2) return VType.OfKvp(args[0], args[1]);
+            case IlTypeKind.Predicate: return VType.OfFunc(args, VType.Bool);
+            case IlTypeKind.Comparison:
+                args.Add(args[0]);
+                return VType.OfFunc(args, VType.Int);
+            case IlTypeKind.KeyValuePair: return VType.OfKvp(args[0], args[1]);
             // Queue<T> is a List in the VM (Dequeue removes the first element), and HashSet<T> is Dictionary<T, bool> (enumeration is in the same order as .NET)
-            if ((head == "System.Collections.Generic.Queue" || head == "Queue") && args.Count == 1) return VType.OfList(args[0]);
-            if ((head == "System.Collections.Generic.HashSet" || head == "HashSet") && args.Count == 1) return VType.OfDict(args[0], VType.Bool);
-            CFail.Report("type '" + type + "' is not in the VM yet");
-            return VType.Void;
+            case IlTypeKind.Queue: return VType.OfList(args[0]);
+            case IlTypeKind.HashSet: return VType.OfDict(args[0], VType.Bool);
         }
+        CFail.Report("type '" + t.Text + "' is not in the VM yet");
+        return VType.Void;
+    }
+
+    // A type that is looked up by its name: built-in types, enums, user types, and the interfaces of a --ref module
+    private VType MapNamed(string type)
+    {
         if (type == "int" || type == "uint" || type == "char" || type == "byte" || type == "sbyte" || type == "short" || type == "ushort") return VType.Int;
         if (type == "object") return VType.Object;
         // TinySystem facade. An unqualified name applies only when there is no user type with the same name (the user type shadows it, same as the C backend)
@@ -349,7 +337,6 @@ public sealed class ModuleBuilder
         if (type == "bool") return VType.Bool;
         if (type == "void") return VType.Void;
         if (type == "string") return VType.String;
-        if (type == "System.Action" || type == "Action") return VType.OfFunc(new List<VType>(), VType.Void);
         string name = Canon(type);
         ExClass? cls;
         if (Classes.TryGetValue(name, out cls)) return cls.IsInterface ? VType.OfIface(name) : VType.OfClass(name);
@@ -385,27 +372,6 @@ public sealed class ModuleBuilder
         if (host != null) return VType.OfHostIface(host);
         CFail.Report("type '" + type + "' is not in the VM yet");
         return VType.Void;
-    }
-
-    private static List<string> SplitArgs(string s)
-    {
-        var list = new List<string>();
-        var u = new Utf8Bytes(s);
-        int depth = 0;
-        int start = 0;
-        for (int i = 0; i < u.Length; i++)
-        {
-            int c = u[i];
-            if (c == '<' || c == '(' || c == '[') depth++;
-            else if (c == '>' || c == ')' || c == ']') depth--;
-            else if (c == ',' && depth == 0)
-            {
-                list.Add(ContractFacts.Sub(s, start, i));
-                start = i + 1;
-            }
-        }
-        list.Add(ContractFacts.Sub(s, start, u.Length));
-        return list;
     }
 
     // Leaf sequence of a type (computed only once per type. The caller does not modify the sequence)

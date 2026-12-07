@@ -50,6 +50,10 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 
 意味論は il-spec の該当節に従う。tcs VM と C の backend が読まない field はそう書く。
 
+型を持つ field (Type、ElementType、TargetType など) は型の表示名の文字列である。
+表示名の形 (配列、`?`、List や Dictionary や Func などの型引数) を読むのは `Compiler/IlType.cs` の `IlType.Read` だけで、tcs VM と C はその結果を自分の型に写す。
+名前で引く型 (組み込みの型、enum、user の型) は、backend が自分の表で引く。
+
 ### 式 (IlExpr)
 
 | ノード | 意味 |

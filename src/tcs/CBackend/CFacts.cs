@@ -175,28 +175,6 @@ public sealed class ContractFacts
         return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, "void", false, null, null));
     }
 
-    // Split a string of the form "A, B<C, D>, E" at top-level commas
-    public static List<string> SplitTypeArgs(string text)
-    {
-        var parts = new List<string>();
-        var u = new Utf8Bytes(text);
-        int depth = 0;
-        int start = 0;
-        for (int i = 0; i < u.Length; i++)
-        {
-            int c = u[i];
-            if (c == '<') depth++;
-            else if (c == '>') depth--;
-            else if (c == ',' && depth == 0)
-            {
-                parts.Add(Sub(text, start, i));
-                start = i + 1;
-            }
-        }
-        parts.Add(Sub(text, start, u.Length));
-        return parts;
-    }
-
     // UTF-8 byte positions [start, end)
     public static string Sub(string text, int start, int end) => new Utf8Bytes(text).Slice(start, end - start).ToString();
 
@@ -223,94 +201,73 @@ public sealed class ContractFacts
         return failed ? null : t;
     }
 
-    public CType MapType(string displayName)
-    {
-        string text = displayName.Trim();
-        if (text.StartsWith("global::")) text = Strings.From(text, 8);
-        int n = Len(text);
-        if (text.EndsWith("[]")) return CType.Array(MapType(Sub(text, 0, n - 2)));
-        // Nullable<T>: T? for value types; for reference types such as `string?`, the reference itself
-        if (text.EndsWith("?")) return MakeNullable(MapType(Sub(text, 0, n - 1)));
-        foreach (var prefix in "System.Nullable< Nullable<".Split(' '))
-        {
-            if (text.StartsWith(prefix) && text.EndsWith(">")) return MakeNullable(MapType(Sub(text, Len(prefix), n - 1)));
-        }
-        if (text == "System.Action" || text == "Action") return CType.Closure(CType.Void, new List<CType>());
-        foreach (var prefix in "System.Action< Action<".Split(' '))
-        {
-            if (text.StartsWith(prefix) && text.EndsWith(">"))
-            {
-                var args = new List<CType>();
-                foreach (var a in SplitTypeArgs(Sub(text, Len(prefix), n - 1))) args.Add(MapType(a));
-                return CType.Closure(CType.Void, args);
-            }
-        }
-        foreach (var prefix in "System.Func< Func<".Split(' '))
-        {
-            if (text.StartsWith(prefix) && text.EndsWith(">"))
-            {
-                var args = new List<CType>();
-                foreach (var a in SplitTypeArgs(Sub(text, Len(prefix), n - 1))) args.Add(MapType(a));
-                var ps = new List<CType>();
-                for (int i = 0; i < args.Count - 1; i++) ps.Add(args[i]);
-                return CType.Closure(args[args.Count - 1], ps);
-            }
-        }
-        // Predicate<T> / Comparison<T> are the same closures as Func<T, bool> / Func<T, T, int> (arguments to List.FindIndex / Sort etc.)
-        foreach (var prefix in "System.Predicate< Predicate< System.Comparison< Comparison<".Split(' '))
-        {
-            if (!text.StartsWith(prefix) || !text.EndsWith(">")) continue;
-            var t = MapType(Sub(text, Len(prefix), n - 1));
-            var ps = new List<CType>();
-            ps.Add(t);
-            if (prefix.EndsWith("Comparison<"))
-            {
-                ps.Add(t);
-                return CType.Closure(CType.I32, ps);
-            }
-            return CType.Closure(CType.Bool, ps);
-        }
-        // Dictionary Keys / Values are copies as key / value Lists in C as well (Dict.Keys / Values)
-        foreach (var member in ".KeyCollection .ValueCollection".Split(' '))
-        {
-            if (!text.EndsWith(member)) continue;
-            var dict = MapType(Sub(text, 0, n - Len(member)));
-            if (dict.Kind == CTypeKind.Dict) return CType.List(member == ".KeyCollection" ? dict.KeyType! : dict.Element!);
-        }
-        if ((text.StartsWith("System.Collections.Generic.Dictionary<") || text.StartsWith("Dictionary<")) && text.EndsWith(">"))
-        {
-            string inner = Sub(text, IndexOfByte(text, '<') + 1, n - 1);
-            int comma = IndexOfByte(inner, ',');
-            if (comma < 0)
-            {
-                CFail.Report("unsupported IL type: " + displayName);
-                return CType.Void;
-            }
-            var key = MapType(Sub(inner, 0, comma));
-            if (!IsDictKey(key))
-            {
-                CFail.Report("Dictionary key type not supported: " + displayName);
-                return CType.Void;
-            }
-            return CType.Dict(key, MapType(Strings.From(inner, comma + 1)));
-        }
-        string genericSet = "System.Collections.Generic.HashSet<";
-        if (text.StartsWith(genericSet) && text.EndsWith(">"))
-        {
-            var element = MapType(Sub(text, Len(genericSet), n - 1));
-            if (!IsDictKey(element))
-            {
-                CFail.Report("HashSet element type not supported: " + displayName);
-                return CType.Void;
-            }
-            return CType.HashSet(element);
-        }
-        string genericQueue = "System.Collections.Generic.Queue<";
-        if (text.StartsWith(genericQueue) && text.EndsWith(">")) return CType.Queue(MapType(Sub(text, Len(genericQueue), n - 1)));
-        string genericList = "System.Collections.Generic.List<";
-        if (text.StartsWith(genericList) && text.EndsWith(">")) return CType.List(MapType(Sub(text, Len(genericList), n - 1)));
-        if (text.StartsWith("List<") && text.EndsWith(">")) return CType.List(MapType(Sub(text, 5, n - 1)));
+    public CType MapType(string displayName) => Map(IlType.Read(displayName));
 
+    public CType Map(IlType t)
+    {
+        switch (t.Kind)
+        {
+            case IlTypeKind.Array: return CType.Array(Map(t.Elem));
+            // Nullable<T>: T? for value types; for reference types such as `string?`, the reference itself
+            case IlTypeKind.Nullable: return MakeNullable(Map(t.Elem));
+            case IlTypeKind.Func:
+                {
+                    var ps = new List<CType>();
+                    foreach (var a in t.Args) ps.Add(Map(a));
+                    return CType.Closure(t.Ret != null ? Map(t.Ret) : CType.Void, ps);
+                }
+            // Predicate<T> / Comparison<T> are the same closures as Func<T, bool> / Func<T, T, int> (arguments to List.FindIndex / Sort etc.)
+            case IlTypeKind.Predicate:
+            case IlTypeKind.Comparison:
+                {
+                    var arg = Map(t.Elem);
+                    var ps = new List<CType>();
+                    ps.Add(arg);
+                    if (t.Kind == IlTypeKind.Predicate) return CType.Closure(CType.Bool, ps);
+                    ps.Add(arg);
+                    return CType.Closure(CType.I32, ps);
+                }
+            // Dictionary Keys / Values are copies as key / value Lists in C as well (Dict.Keys / Values)
+            case IlTypeKind.DictKeys:
+            case IlTypeKind.DictValues:
+                {
+                    var dict = Map(t.Elem);
+                    if (dict.Kind == CTypeKind.Dict) return CType.List(t.Kind == IlTypeKind.DictKeys ? dict.KeyType! : dict.Element!);
+                    return MapNamed(t.Text);
+                }
+            case IlTypeKind.Dict:
+                {
+                    var key = Map(t.Args[0]);
+                    if (!IsDictKey(key))
+                    {
+                        CFail.Report("Dictionary key type not supported: " + t.Text);
+                        return CType.Void;
+                    }
+                    return CType.Dict(key, Map(t.Args[1]));
+                }
+            case IlTypeKind.HashSet:
+                {
+                    // Without the namespace it is a user type
+                    if (t.Short) return MapNamed(t.Text);
+                    var element = Map(t.Elem);
+                    if (!IsDictKey(element))
+                    {
+                        CFail.Report("HashSet element type not supported: " + t.Text);
+                        return CType.Void;
+                    }
+                    return CType.HashSet(element);
+                }
+            case IlTypeKind.Queue:
+                if (t.Short) return MapNamed(t.Text);
+                return CType.Queue(Map(t.Elem));
+            case IlTypeKind.List: return CType.List(Map(t.Elem));
+        }
+        return MapNamed(t.Text);
+    }
+
+    // A type that is looked up by its name: built-in types, enums, and user types
+    private CType MapNamed(string text)
+    {
         // For user type display names (a class named `@float`), user classes and structs are looked up before the built-in type with the same spelling (float)
         string aliased = IlTypeName(text);
         if (aliased != text)
@@ -355,7 +312,7 @@ public sealed class ContractFacts
         if (text == "Utf8Bytes" && !Classes.ContainsKey("Utf8Bytes") && !Structs.ContainsKey("Utf8Bytes")) return CType.Utf8Bytes;
         if (Classes.ContainsKey(text)) return CType.Ref(text);
         if (Structs.ContainsKey(text)) return CType.Struct(text);
-        CFail.Report("unsupported IL type: " + displayName);
+        CFail.Report("unsupported IL type: " + text);
         return CType.Void;
     }
 
