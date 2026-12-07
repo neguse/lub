@@ -53,10 +53,13 @@ public class IlTypingTests
     }
 
     [Fact]
-    public void OrOnReferencesIsNotBool()
+    public void OrOnReferencesIsTheNullCoalescing()
     {
         Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Bool), Var(IlType.Bool), null)));
-        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.String), IlLiterals.Str(""), null)));
+        Assert.Equal("string", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.String), IlLiterals.Str(""), null)));
+        Assert.Equal("string", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(null), IlLiterals.Str(""), null)));
+        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Named("object")), IlLiterals.Str(""), null)));
+        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Named("C")), Var(IlType.Named("D")), null)));
     }
 
     [Fact]

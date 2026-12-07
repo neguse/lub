@@ -33,9 +33,11 @@ public static class IlTyping
                 return IlType.Bool;
             case IlBinOp.Concat:
                 return IlType.String;
-            // Or on bool is the short-circuit or. On reference operands it is the null coalescing, whose value is one of the operands
+            // Or on bool is the short-circuit or. On reference operands it is the null coalescing, whose value is one of the operands:
+            // `s Or ""` (a null operand of a concatenation made "") is a string
             case IlBinOp.Or:
                 if (l != null && l.Kind == IlTypeKind.Bool) return IlType.Bool;
+                if (r != null && r.Kind == IlTypeKind.String && (l == null || IsString(l))) return IlType.String;
                 return null;
             case IlBinOp.DivNum:
             case IlBinOp.RemNum:
@@ -75,6 +77,12 @@ public static class IlTyping
                 return e != null && IsInteger(e) ? IlType.Int : null;
         }
         return null;
+    }
+
+    private static bool IsString(IlType t)
+    {
+        if (t.Kind == IlTypeKind.Nullable) return t.Elem.Kind == IlTypeKind.String;
+        return t.Kind == IlTypeKind.String;
     }
 
     // A type whose value is an i32
