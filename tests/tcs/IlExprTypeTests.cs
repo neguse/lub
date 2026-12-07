@@ -65,4 +65,22 @@ public class IlExprTypeTests
         var e = Returned("int", "x + 1", "int x");
         Assert.DoesNotContain("int", TcsVm.IlNodes.Dump(e));
     }
+
+    [Fact]
+    public void NullLiteralHasNoTypeOfItsOwn()
+    {
+        var e = Returned("string?", "null");
+        Assert.Null(e.Ty);
+    }
+
+    [Fact]
+    public void DoubleValueIsFloat()
+    {
+        // MathF is not in the subset, and System.Math returns double: the IL value is f32
+        var e = Returned("float", "(float)System.Math.Sqrt(x)", "float x");
+        var types = new List<string>();
+        Collect(e, types);
+        Assert.DoesNotContain(types, t => t.EndsWith(":double"));
+        Assert.Contains("IlCall:float", types);
+    }
 }

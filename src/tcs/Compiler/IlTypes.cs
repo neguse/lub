@@ -207,6 +207,14 @@ public static class IlTypes
         return t.Il;
     }
 
+    // The type of the value of an expression. A double is computed as f32 and a Rune is its code point (il-spec §3), so they are float and int here
+    public static IlType ValueType(TypeSym t)
+    {
+        if (t.Kind == TypeKind.Double) return IlType.Float;
+        if (t.Kind == TypeKind.Rune) return IlType.Int;
+        return Type(t);
+    }
+
     private static IlType PlainType(TypeSym t)
     {
         string text = DisplayPlain(t);

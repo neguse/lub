@@ -1525,6 +1525,14 @@ public sealed class CEmitter
 
     private CType TypeOf(IlExpr expr)
     {
+        if (expr.Ty == null) return TypeOfInferred(expr);
+        // A value of uint, short, ushort or sbyte is an i32. As the type of a field or a parameter these are not mapped (the C backend does not store them)
+        if (expr.Ty.Kind == IlTypeKind.UInt || expr.Ty.Kind == IlTypeKind.Short) return CType.I32;
+        return _facts.Map(expr.Ty);
+    }
+
+    private CType TypeOfInferred(IlExpr expr)
+    {
         switch (expr)
         {
             case IlLit literal: return TypeOfLiteral(literal);

@@ -268,6 +268,7 @@ public sealed class ContractFacts
             case IlTypeKind.Queue:
                 return CType.Queue(Map(t.Elem));
             case IlTypeKind.List: return CType.List(Map(t.Elem));
+            case IlTypeKind.KeyValuePair: return CType.Kvp(Map(t.Args[0]), Map(t.Args[1]));
         }
         return MapNamed(t.Text);
     }

@@ -564,7 +564,9 @@ public sealed class IlBuild
     {
         var built = BuildUntyped(expr);
         if (built == null || built.Ty != null || !HasValueType(expr.Type)) return built;
-        return IlTyped.With(built, IlTypes.Type(expr.Type!));
+        // null has no type of its own: the place it goes to gives it one
+        if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
+        return IlTyped.With(built, IlTypes.ValueType(expr.Type!));
     }
 
     // Whether an expression of this type is a value (a type name, a method group, a lambda before its target is known, and null are not)

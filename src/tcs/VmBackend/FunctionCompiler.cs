@@ -1348,6 +1348,12 @@ public sealed class FunctionCompiler
 
     private VType TypeOf(IlExpr e)
     {
+        if (e.Ty != null) return _m.Map(e.Ty);
+        return TypeOfInferred(e);
+    }
+
+    private VType TypeOfInferred(IlExpr e)
+    {
         var refEq = RefEq(e);
         if (refEq != null) return TypeOf(refEq);
         if (e is IlLit lit) return LitType(lit);
@@ -1778,6 +1784,19 @@ public sealed class FunctionCompiler
     }
 
     private Val Expr(IlExpr e, Val? dest = null, bool discard = false)
+    {
+        // The runtime returns a List where the checked type is an array (String.Split): the value is made an array here, so that every reader sees the checked type
+        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && VType.Same(TypeOfInferred(e), VType.OfList(_m.Map(e.Ty.Elem))))
+        {
+            var array = Convert(ExprBuilt(e, null, false), _m.Map(e.Ty));
+            if (dest == null) return array;
+            Store(dest, array);
+            return dest;
+        }
+        return ExprBuilt(e, dest, discard);
+    }
+
+    private Val ExprBuilt(IlExpr e, Val? dest, bool discard)
     {
         // After an error is reported, the shape (leaf count) is unreliable, so nothing more is built (the caller reports the error)
         if (CFail.Failed) return dest != null ? dest : BadVal();
