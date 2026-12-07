@@ -50,9 +50,11 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 
 意味論は il-spec の該当節に従う。tcs VM と C の backend が読まない field はそう書く。
 
-型を持つ field (Type、ElementType、TargetType など) は型の表示名の文字列である。
-表示名の形 (配列、`?`、List や Dictionary や Func などの型引数) を読むのは `Compiler/IlType.cs` の `IlType.Read` だけで、tcs VM と C はその結果を自分の型に写す。
-名前で引く型 (組み込みの型、enum、user の型) は、backend が自分の表で引く。
+型を持つ field (node の Type、ElementType、KeyType、ObjectType、TargetType と、export の field、引数、戻り値の型) は `IlType` (`Compiler/IlType.cs`) で、型の形 (配列、`?`、List や Dictionary や Func などの型引数) を構造で持つ。
+tcs VM と C はその構造を自分の型に写し、型の文字列を読まない。
+`IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
+名前で引く型 (組み込みの型、enum、user の型) は、backend が `Text` を自分の表で引く。
+宣言した型を名前で指す field (IlNewObj の TypeName、IlCast と IlIsType の TypeRef など) は文字列である。
 
 ### 式 (IlExpr)
 
@@ -73,7 +75,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | IlNewObj(TypeName, Args, Ctor) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor の名前 (既定は `new`)。struct は引数の無い zero 値 |
 | IlTable(Entries, ElementType, KeyType, IsArray, ObjectType) | List / 配列 / Dictionary の literal と object initializer の項の並び。entry = 配列項 / Key つきの項 / NameKey つきの項 (`name = v`)。ElementType は配列 / List の要素型、KeyType は Dictionary の key の型、IsArray は配列、ObjectType は NameKey の項で作る型 (`--ref` の data class か struct) |
 | IlNewArray(ElementType, Length, Default) | 固定長配列生成 (§11)。Default は要素の default 値 (値型は IL、struct は IlNewObj の zero 値、参照型は null)。tcs VM と C は zero 初期化で、Default を読まない |
-| IlNewQueue(Type) / IlNewHashSet(Type) | 空の Queue / HashSet の生成。Type は型の表示名 |
+| IlNewQueue(Type) / IlNewHashSet(Type) | 空の Queue / HashSet の生成。Type は作る型 |
 | IlNumericConvert(Value, TargetType, Unbox) | 数の変換 (TargetType は int / float)。object の値からなら unbox で、実行時の型が違えば fault。Unbox はその印で、tcs VM と C は読まない (Value の型と TargetType から検査を作る) |
 | IlRefCast(Value, TargetType) | 参照の値の cast。tcs VM と C は TargetType から実行時の型の検査を作る |
 | IlStructCopy(E, TypeName, Nullable) | 値型の copy 地点 (§10)。Nullable は E が struct の T? (値があるときだけ中を copy)。tcs VM は register の move か heap との間の葉の load / store、C は素の値代入 |
@@ -84,7 +86,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | IlMethodGroup(TypeRef, Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
 | IlWith(Src, Overrides) | record with (shallow copy + 上書き)。record class なら実行時型の layout で copy、record struct なら値 copy |
 | IlStructDescriptor(TypeName, NewArgs, HasToString) | struct を入れた型引数の既定値の作り方。単相化した IL には現れない |
-| IlNullableWrap(E, Type) | T → T? (Type = T の display 名) |
+| IlNullableWrap(E, Type) | T → T? (Type = T) |
 | IlNullableHasValue(E) | HasValue / `!= null` / `is not null` |
 | IlNullableValue(E) | .Value (値なしは fault) |
 | IlNullableGetOrDefault(E, Default) | `??` / GetValueOrDefault。Default は T か T?、値なしのときだけ評価 |
@@ -96,7 +98,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 | ノード | 意味 |
 |---|---|
 | IlBlock(Stats) | 文列 (scope。IlIf 等の arm が持つ) |
-| IlLocal(Name, Init?, Type?) | 変数導入 (identity は §7)。Type は宣言型の display 文字列 (var も推論型、is-pattern / out var の前宣言も symbol 型)。Init が null の literal / closure / 派生型のときは backend は Type を優先する |
+| IlLocal(Name, Init?, Type?) | 変数導入 (identity は §7)。Type は宣言型 (var も推論型、is-pattern / out var の前宣言も symbol 型)。Init が null の literal / closure / 派生型のときは backend は Type を優先する |
 | IlAssign(Target, Value) | place への store (§10) |
 | IlMultiAssign(Targets, Values, Declare) | 多重代入 (分解 / out 引数)。自作メソッドの out の呼び出しは `Targets` = [戻り値 (void なら無し), out...]、`Values` = [out を除いた引数の call] で、out の順は `ExMethod.OutParameters` の順。Math.TryParse* と Dict.TryGet も同じ形 (Targets = [見つかったか, 値]) |
 | IlBreakScope(Body) | break スコープ: 本文内のループに束縛されない IlBreak がここを抜ける (switch 文の早期 break)。continue は外側ループ束縛のまま。C は block + goto label |

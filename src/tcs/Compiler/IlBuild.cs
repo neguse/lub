@@ -76,7 +76,7 @@ public sealed class IlBuild
         {
             var dl = d.Local;
             // A discard (`out var _`) has no type
-            acc.Add(new IlLocal(dl != null ? dl.IlName : "_", null, dl != null && d.Text != "_" ? IlTypes.Display(dl.Type) : null, origin));
+            acc.Add(new IlLocal(dl != null ? dl.IlName : "_", null, dl != null && d.Text != "_" ? IlTypes.Type(dl.Type) : null, origin));
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class IlBuild
                             init = WrapStructCopy(v.A, init);
                         }
                         var name = v.Local != null ? v.Local.IlName : v.Text;
-                        var declaredType = v.Local != null ? IlTypes.Display(LocalDisplayType(stmt, v.Local.Type)) : null;
+                        var declaredType = v.Local != null ? IlTypes.Type(LocalDisplayType(stmt, v.Local.Type)) : null;
                         // A conditional expression in an initializer becomes a statement (same policy as in return position)
                         if (init is IlTernary lt)
                         {
@@ -154,7 +154,7 @@ public sealed class IlBuild
                         {
                             var condVar = new IlVar("__tcs_cond" + _condHoist, null);
                             _condHoist++;
-                            acc.Add(new IlLocal(condVar.Name, null, "bool", origin));
+                            acc.Add(new IlLocal(condVar.Name, null, IlType.Bool, origin));
                             foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
                             if (shape.Chain != null) acc.Add(IlTree.WithOrigin(SwitchChainAsAssigns(shape.Chain, condVar), origin));
                             else acc.Add(new IlAssign(condVar, shape.Tail!, origin));
@@ -639,7 +639,7 @@ public sealed class IlBuild
             case NodeKind.ArrayInit:
                 {
                     var at = expr.Type;
-                    return BuildArrayItems(expr, at != null && at.Kind == TypeKind.Array ? IlTypes.Display(at.Elem) : null);
+                    return BuildArrayItems(expr, at != null && at.Kind == TypeKind.Array ? IlTypes.Type(at.Elem) : null);
                 }
         }
         return Unported("expression", expr);
@@ -681,7 +681,7 @@ public sealed class IlBuild
                     // int? → float? converts only when there is a value
                     if (IlTypes.UnwrapNullable(conv.Type!).Kind != TypeKind.Float) return inner;
                     if (IsFloatConverted(inner) || promoted) return inner;
-                    if (!IlTypes.IsNullableValueType(NaturalType(conv.A!))) return ApplyNullableConversion(conv, new IlNumericConvert(inner, "float", false, null));
+                    if (!IlTypes.IsNullableValueType(NaturalType(conv.A!))) return ApplyNullableConversion(conv, new IlNumericConvert(inner, IlType.Float, false, null));
                     return new IlLiftedUn(IlUnOp.ToFloat, inner, null);
                 }
             case ConvKind.IntToFloat:
@@ -696,7 +696,7 @@ public sealed class IlBuild
                         return ApplyNullableConversion(conv, FloatLit(f));
                     }
                     // int → float? wraps into T? after the numeric conversion
-                    return ApplyNullableConversion(conv, new IlNumericConvert(inner, "float", false, null));
+                    return ApplyNullableConversion(conv, new IlNumericConvert(inner, IlType.Float, false, null));
                 }
         }
         return Unported("conversion " + conv.Info, conv);
@@ -715,7 +715,7 @@ public sealed class IlBuild
     private static bool IsFloatConverted(IlExpr built)
     {
         while (built is IlParen paren) built = paren.E;
-        if (built is IlNumericConvert nc && nc.TargetType == "float") return true;
+        if (built is IlNumericConvert nc && nc.TargetType.Text == "float") return true;
         if (built is IlLit lit && lit.Kind == IlLitKind.Float) return true;
         if (built is IlLiftedUn lu && lu.Op == IlUnOp.ToFloat) return true;
         return false;
@@ -940,7 +940,7 @@ public sealed class IlBuild
         // The result of an inner ?. (a nested IIFE) is already T? (the type of Roslyn's nested ConditionalAccess)
         if (resultType != null && resultType.IsValueType && resultType.Kind != TypeKind.Void && !IlTypes.IsNullableValueType(resultType) && !(whenNotNull is IlNullableWrap)
             && !IsConditionalCore(whenNotNull))
-            whenNotNull = new IlNullableWrap(whenNotNull, IlTypes.Display(resultType), null);
+            whenNotNull = new IlNullableWrap(whenNotNull, IlTypes.Type(resultType), null);
         var ca = new IlVar("__tcs_ca", null);
         IlExpr cond = nullableValue ? new IlNullableHasValue(ca, null) : new IlBin(IlBinOp.Ne, ca, IlLiterals.Null(), null);
         var thenStats = new List<IlStat>();
@@ -1119,7 +1119,7 @@ public sealed class IlBuild
         var assigns = new List<DAssign>();
         var declared = new List<DTarget>();
         DeclaredNames(target, declared);
-        foreach (var d in declared) acc.Add(new IlLocal(d.Name, null, IlTypes.Display(d.Type!), origin));
+        foreach (var d in declared) acc.Add(new IlLocal(d.Name, null, IlTypes.Type(d.Type!), origin));
         if (!FixPlaces(target, stats)) return false;
         if (!BindValues(target, rhs, stats, assigns)) return false;
         AddAssigns(assigns, stats);
@@ -1284,7 +1284,7 @@ public sealed class IlBuild
         }
         var temp = NewDeconstructTemp();
         var declType = target.Type ?? sourceType;
-        stats.Add(new IlLocal(temp, value, declType != null ? IlTypes.Display(declType) : null, null));
+        stats.Add(new IlLocal(temp, value, declType != null ? IlTypes.Type(declType) : null, null));
         assigns.Add(new DAssign(target, ConvertDeconstructed(new IlVar(temp, null), sourceType, target.Type)));
         return true;
     }
@@ -1304,7 +1304,7 @@ public sealed class IlBuild
         if (!(value is IlVar v && v.Name.StartsWith("__tcs_d")))
         {
             var temp = NewDeconstructTemp();
-            stats.Add(new IlLocal(temp, (value is IlVar) ? CopyIfMutableStruct(type, value) : value, type != null ? IlTypes.Display(type) : null, null));
+            stats.Add(new IlLocal(temp, (value is IlVar) ? CopyIfMutableStruct(type, value) : value, type != null ? IlTypes.Type(type) : null, null));
             holder = new IlVar(temp, null);
         }
         for (int i = 0; i < members.Count; i++)
@@ -1326,8 +1326,8 @@ public sealed class IlBuild
     {
         if (target == null || source == null || TypeSym.Same(source, target)) return value;
         var inner = IlTypes.IsNullableValueType(target) ? target.Elem : target;
-        if (inner.Kind == TypeKind.Float && IlTypes.IsIntegralSource(source)) value = new IlNumericConvert(value, "float", false, null);
-        if (IlTypes.IsNullableValueType(target) && !IlTypes.IsNullableValueType(source)) return new IlNullableWrap(value, IlTypes.Display(inner), null);
+        if (inner.Kind == TypeKind.Float && IlTypes.IsIntegralSource(source)) value = new IlNumericConvert(value, IlType.Float, false, null);
+        if (IlTypes.IsNullableValueType(target) && !IlTypes.IsNullableValueType(source)) return new IlNullableWrap(value, IlTypes.Type(inner), null);
         return value;
     }
 
@@ -1363,7 +1363,7 @@ public sealed class IlBuild
         var declared = new List<DTarget>();
         DeclaredNames(target, declared);
         var all = new List<IlStat>();
-        foreach (var d in declared) all.Add(new IlLocal(d.Name, null, IlTypes.Display(d.Type!), null));
+        foreach (var d in declared) all.Add(new IlLocal(d.Name, null, IlTypes.Type(d.Type!), null));
         var item = NewDeconstructTemp();
         if (!BindValue(target, new IlVar(item, null), elementType, stats, assigns)) return false;
         AddAssigns(assigns, stats);
@@ -1453,7 +1453,7 @@ public sealed class IlBuild
         var targets = new List<IlExpr>();
         targets.Add(new IlVar("__tcs_ret", null));
         foreach (var o in outs) targets.Add(o);
-        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Display(m.Type), null));
+        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(m.Type), null));
         stats.Add(new IlMultiAssign(targets, One(built), false, null));
         stats.Add(new IlReturn(new IlVar("__tcs_ret", null), null));
         return new IlIife(stats, null);
@@ -1473,7 +1473,7 @@ public sealed class IlBuild
         targets.Add(new IlVar("__tcs_ret", null));
         foreach (var o in outs) targets.Add(o);
         var stats = new List<IlStat>();
-        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Display(m.Type), null));
+        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(m.Type), null));
         stats.Add(new IlMultiAssign(targets, One(built), false, null));
         acc.Add(new IlDo(new IlBlock(stats), origin));
         return true;
@@ -1527,7 +1527,7 @@ public sealed class IlBuild
         targets.Add(new IlVar("__tcs_ret", null));
         foreach (var o in outs) targets.Add(o);
         var stats = new List<IlStat>();
-        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Display(ret), null));
+        stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(ret), null));
         stats.Add(new IlMultiAssign(targets, One(value), false, null));
         stats.Add(new IlReturn(new IlVar("__tcs_ret", null), null));
         return stats;
@@ -2144,7 +2144,7 @@ public sealed class IlBuild
             var valueNode = creation.List![0].A!;
             var value = BuildExpr(valueNode);
             if (value == null) return null;
-            return new IlNullableWrap(WrapStructCopy(valueNode, value), IlTypes.Display(t.Elem), null);
+            return new IlNullableWrap(WrapStructCopy(valueNode, value), IlTypes.Type(t.Elem), null);
         }
         if (IlTypes.IsList(t))
         {
@@ -2160,7 +2160,7 @@ public sealed class IlBuild
                 foreach (var c in ListElementCopier(t)) cargs.Add(c);
                 return new IlCall("List.Copy", cargs, null);
             }
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Display(t.Elem), null, false, null, null);
+            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null);
             var items = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2171,12 +2171,12 @@ public sealed class IlBuild
                     items.Add(new IlTableEntry(null, WrapStructCopy(e, built), null));
                 }
             }
-            return new IlTable(items, IlTypes.Display(t.Elem), null, false, null, null);
+            return new IlTable(items, IlTypes.Type(t.Elem), null, false, null, null);
         }
-        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Display(t), null);
+        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), null);
         if (IlTypes.IsHashSet(t))
         {
-            var created = new IlNewHashSet(IlTypes.Display(t), null);
+            var created = new IlNewHashSet(IlTypes.Type(t), null);
             if (init == null) return created;
             // Add each item, as C# does
             var stats = new List<IlStat>();
@@ -2195,7 +2195,7 @@ public sealed class IlBuild
         }
         if (IlTypes.IsDict(t))
         {
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Display(t.Arg(1)), IlTypes.Display(t.Arg(0)), false, null, null);
+            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null);
             var entries = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2220,7 +2220,7 @@ public sealed class IlBuild
                     entries.Add(new IlTableEntry(key, WrapStructCopy(valueNode, value), null));
                 }
             }
-            return new IlTable(entries, IlTypes.Display(t.Arg(1)), IlTypes.Display(t.Arg(0)), false, null, null);
+            return new IlTable(entries, IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null);
         }
         // `new T()` (T : new()) creates a new value from the received default-value descriptor
         if (t.Kind == TypeKind.TypeParam)
@@ -2233,7 +2233,7 @@ public sealed class IlBuild
         {
             // --ref types are named tables (ctor arguments are not supported)
             if (creation.Count > 0) return null;
-            return BuildRefTypeTable(init, IlTypes.Display(t));
+            return BuildRefTypeTable(init, IlTypes.Type(t));
         }
         if (IlTypes.IsUtf8Bytes(t))
         {
@@ -2362,7 +2362,7 @@ public sealed class IlBuild
         return true;
     }
 
-    private IlExpr? BuildRefTypeTable(Node? init, string type)
+    private IlExpr? BuildRefTypeTable(Node? init, IlType type)
     {
         var entries = new List<IlTableEntry>();
         if (init == null || init.List == null) return new IlTable(entries, null, null, false, type, null);
@@ -2391,7 +2391,7 @@ public sealed class IlBuild
     {
         var at = na.Type;
         var elem = at != null && at.Kind == TypeKind.Array ? at.Elem : null;
-        var elemText = elem != null ? IlTypes.Display(elem) : null;
+        var elemText = elem != null ? IlTypes.Type(elem) : null;
         if (na.C != null) return BuildArrayItems(na.C, elemText);
         if (na.B != null && elem != null)
         {
@@ -2404,7 +2404,7 @@ public sealed class IlBuild
         return new IlTable(new List<IlTableEntry>(), elemText, null, true, null, null);
     }
 
-    private IlExpr? BuildArrayItems(Node init, string? elementType)
+    private IlExpr? BuildArrayItems(Node init, IlType? elementType)
     {
         var items = new List<IlTableEntry>();
         if (init.List != null)
@@ -2484,11 +2484,11 @@ public sealed class IlBuild
         {
             bool runtimeTest = (srcType.IsReferenceLike || srcType.Kind == TypeKind.TypeParam) && srcType.Kind != TypeKind.Null;
             if (runtimeTest)
-                return new IlNumericConvert(value, target.Kind == TypeKind.Int ? "int" : "float", true, null);
+                return new IlNumericConvert(value, target.Kind == TypeKind.Int ? IlType.Int : IlType.Float, true, null);
             bool toInt = target.Kind == TypeKind.Int;
             // T? is not a special type, so the conversion remains
             if (!toInt && IlTypes.IsFloating(srcType) && !IlTypes.IsNullableValueType(srcType)) return value;
-            return new IlNumericConvert(value, toInt ? "int" : "float", false, null);
+            return new IlNumericConvert(value, toInt ? IlType.Int : IlType.Float, false, null);
         }
         // (float?)x where x is int?: converts only when there is a value
         if (target.Kind == TypeKind.Nullable && target.Elem.Kind == TypeKind.Float && srcType.Kind == TypeKind.Nullable && IlTypes.IsIntegralSource(srcType.Elem))
@@ -2497,8 +2497,8 @@ public sealed class IlBuild
         if (target.Kind == TypeKind.Nullable && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.Null)
         {
             if (target.Elem.Kind == TypeKind.Float && IlTypes.IsIntegralSource(srcType) && !IsFloatConverted(value))
-                value = new IlNumericConvert(value, "float", false, null);
-            return new IlNullableWrap(CastToEnum(target.Elem, srcType, value), IlTypes.Display(target.Elem), null);
+                value = new IlNumericConvert(value, IlType.Float, false, null);
+            return new IlNullableWrap(CastToEnum(target.Elem, srcType, value), IlTypes.Type(target.Elem), null);
         }
         if (target.Kind == TypeKind.Enum) return CastToEnum(target, srcType, value);
         // (E?)x where x is T?: wraps when there is a value (lifted)
@@ -2511,7 +2511,7 @@ public sealed class IlBuild
             return new IlCast(value, CheckTypeName(target), null);
         if (!IsReferenceType(target) && target.Kind != TypeKind.Bool && target.Kind != TypeKind.Nullable) return value;
         // The `?` annotation on a cast type remains only in a #nullable enable context
-        return new IlRefCast(value, IlTypes.Display(cast.File.NullableEnabled ? target : target.WithoutAnnotation()), null);
+        return new IlRefCast(value, IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation()), null);
     }
 
     // An explicit conversion from an integer or another enum to an enum wraps the value into the range of the underlying type (unchanged from the same enum)
@@ -2544,7 +2544,7 @@ public sealed class IlBuild
         {
             var check = BuildTypeCheck(input, inputType, target, null);
             if (check == null) return null;
-            return new IlTernary(check, new IlRefCast(input, IlTypes.Display(target), null), IlLiterals.Null(), null);
+            return new IlTernary(check, new IlRefCast(input, IlTypes.Type(target), null), IlLiterals.Null(), null);
         });
     }
 
@@ -2619,7 +2619,7 @@ public sealed class IlBuild
     {
         var type = NaturalType(operand);
         if (IlTypes.IsNullableValueType(type))
-            return new IlLiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, new IlNullableWrap(IlLiterals.Int(1), "int", null), null);
+            return new IlLiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, new IlNullableWrap(IlLiterals.Int(1), IlType.Int, null), null);
         return WrapToEnum(type, new IlBin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null));
     }
 
@@ -2649,7 +2649,7 @@ public sealed class IlBuild
     {
         if (!lifted) return new IlParen(new IlBin(op, value, IlLiterals.Int(k), null), null);
         var lop = op == IlBinOp.BitAnd ? IlLiftedOp.BitAnd : op == IlBinOp.Shl ? IlLiftedOp.Shl : IlLiftedOp.Shr;
-        return new IlParen(new IlLiftedBin(lop, value, new IlNullableWrap(IlLiterals.Int(k), "int", null), null), null);
+        return new IlParen(new IlLiftedBin(lop, value, new IlNullableWrap(IlLiterals.Int(k), IlType.Int, null), null), null);
     }
 
     // Ordering comparison of a uint enum: flipping the sign bit of both sides and comparing as signed gives the unsigned order
@@ -2716,7 +2716,7 @@ public sealed class IlBuild
     {
         if (IsNullableWrapped(e)) return e;
         if (e is IlParen p) return new IlParen(WrapInsideParen(p.E, t), p.Origin);
-        return new IlNullableWrap(e, IlTypes.Display(t), null);
+        return new IlNullableWrap(e, IlTypes.Type(t), null);
     }
 
     // Dictionary.Add in statement position is IlCall("Dict.Add", [dict, key, value]): it adds a new key, and a key that is already there faults (.NET's ArgumentException)
@@ -3638,7 +3638,7 @@ public sealed class IlBuild
                 }
                 // Attach the declared type (`for (float y = -1; ...)` looks like int from the initial value)
                 var name = v.Local != null ? v.Local.IlName : v.Text;
-                loop.Add(new IlLocal(name, init, v.Local != null ? IlTypes.Display(v.Local.Type) : null, origin));
+                loop.Add(new IlLocal(name, init, v.Local != null ? IlTypes.Type(v.Local.Type) : null, origin));
             }
         }
         IlExpr cond = IlLiterals.Bool(true);
@@ -3932,7 +3932,7 @@ public sealed class IlBuild
             var converted = BuildExpr(f.D);
             if (converted == null) return false;
             var stats = new List<IlStat>();
-            stats.Add(new IlLocal(varName, CopyIfMutableStruct(f.Local!.Type, converted), IlTypes.Display(f.Local.Type), null));
+            stats.Add(new IlLocal(varName, CopyIfMutableStruct(f.Local!.Type, converted), IlTypes.Type(f.Local.Type), null));
             foreach (var st in body.Stats) stats.Add(st);
             body = new IlBlock(stats);
             varName = item.IlName;
@@ -4243,7 +4243,7 @@ public sealed class IlBuild
         IlExpr recv = input;
         if (nullableValue) recv = new IlNullableValue(input, null);
         else if (patternType != null && patternType.IsReferenceLike && subpatterns.Count > 0 && (inputType == null || !TypeSym.Same(inputType, patternType)))
-            recv = new IlRefCast(input, IlTypes.Display(patternType), null);
+            recv = new IlRefCast(input, IlTypes.Type(patternType), null);
         foreach (var sub in subpatterns)
         {
             var sym = sub.Sym;
@@ -4308,8 +4308,8 @@ public sealed class IlBuild
     private IlLocal SwitchDesignationLocal(Node dp, TypeSym? inputType, IlExpr sw)
     {
         var name = dp.Local!.IlName;
-        if (IsStructDesignation(dp, inputType)) return new IlLocal(name, null, IlTypes.Display(dp.Local.Type), null);
-        return new IlLocal(name, sw, IlTypes.Display(dp.Local.Type), null);
+        if (IsStructDesignation(dp, inputType)) return new IlLocal(name, null, IlTypes.Type(dp.Local.Type), null);
+        return new IlLocal(name, sw, IlTypes.Type(dp.Local.Type), null);
     }
 
     // The root pattern of a switch arm and case. A property pattern with a variable matches, for a reference type, against the variable the predeclaration initialized with the input, and

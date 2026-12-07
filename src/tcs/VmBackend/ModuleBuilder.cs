@@ -262,7 +262,7 @@ public sealed class ModuleBuilder
         ExClass? cls;
         if (Classes.TryGetValue(n, out cls)) return cls.IsInterface ? VType.OfIface(n) : VType.OfClass(n);
         if (Structs.ContainsKey(n)) return VType.OfStruct(n);
-        return Parse(name);
+        return MapNamed(name);
     }
 
     public int EnumValue(string enumName, string member)
@@ -277,8 +277,6 @@ public sealed class ModuleBuilder
     }
 
     // ---- Types ----
-
-    public VType Parse(string type) => Map(IlType.Read(type));
 
     public VType Map(IlType t)
     {
@@ -405,7 +403,7 @@ public sealed class ModuleBuilder
             case VT.Struct:
                 foreach (var f in Structs[t.Name].Fields)
                 {
-                    if (!f.IsStatic) Flatten(Parse(f.Type), SubPath(path, f.Name), list, depth + 1);
+                    if (!f.IsStatic) Flatten(Map(f.Type), SubPath(path, f.Name), list, depth + 1);
                 }
                 return;
             case VT.Nullable:
@@ -446,7 +444,7 @@ public sealed class ModuleBuilder
         var list = new List<Leaf>();
         foreach (var f in Classes[t.Name].Fields)
         {
-            if (!f.IsStatic) Flatten(Parse(f.Type), f.Name, list, 0);
+            if (!f.IsStatic) Flatten(Map(f.Type), f.Name, list, 0);
         }
         if (!CFail.Failed) _objectLeaves[key] = list;
         return list;
@@ -469,7 +467,7 @@ public sealed class ModuleBuilder
         }
         foreach (var f in fields)
         {
-            if (f.Name == field && !f.IsStatic) return Parse(f.Type);
+            if (f.Name == field && !f.IsStatic) return Map(f.Type);
         }
         CFail.Report("no field '" + field + "' in " + owner.Display());
         return VType.Void;
@@ -584,7 +582,7 @@ public sealed class ModuleBuilder
         foreach (var n in Classes[cls].Interfaces)
         {
             if (Classes.ContainsKey(Canon(n)) || n.Contains("<") || n.StartsWith("System.")) continue;
-            var t = Parse(n);
+            var t = MapNamed(n);
             if (t.Tag == VT.HostIface) r.Add(t);
         }
         return r;
@@ -595,8 +593,8 @@ public sealed class ModuleBuilder
     public VType SelectorType(ExMethod method)
     {
         var types = new List<VType>();
-        foreach (var p in method.ParameterTypes) types.Add(Parse(p));
-        var ret = Parse(method.ReturnType);
+        foreach (var p in method.ParameterTypes) types.Add(Map(p));
+        var ret = Map(method.ReturnType);
         if (method.OutParameters.Count == 0) return VType.OfFunc(types, ret);
         var ins = new List<VType>();
         var outTypes = new List<VType>();
@@ -738,7 +736,7 @@ public sealed class ModuleBuilder
             type = VType.Int;
             return 0;
         }
-        type = Parse(info.Type);
+        type = Map(info.Type);
         int slot = _statics.Count;
         foreach (var l in Leaves(type)) _statics.Add(Info(l.Type));
         var sf = new StaticField(cls + "." + field, slot, type);
@@ -1094,7 +1092,7 @@ public sealed class ModuleBuilder
         {
             foreach (var f in Structs[t.Name].Fields)
             {
-                if (!f.IsStatic) r.Add(new NamedType(f.Name, Parse(f.Type)));
+                if (!f.IsStatic) r.Add(new NamedType(f.Name, Map(f.Type)));
             }
         }
         else if (t.Tag == VT.Nullable)
@@ -1144,7 +1142,7 @@ public sealed class ModuleBuilder
                     var fields = new List<NamedType>();
                     foreach (var f in info.Fields)
                     {
-                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Parse(f.Type)));
+                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Map(f.Type)));
                     }
                     e.Fields = Fields(fields);
                     foreach (var i in Interfaces(t.Name)) e.Interfaces.Add(TypeIndex(VType.OfIface(i)));

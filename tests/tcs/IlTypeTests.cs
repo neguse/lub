@@ -79,4 +79,23 @@ public class IlTypeTests
         Assert.Equal(IlTypeKind.Generic, t.Kind);
         Assert.Equal(["int", "List(float)"], t.Args.Select(Shape));
     }
+
+    [Fact]
+    public void ExportHoldsTypesAsShapes()
+    {
+        var program = IlExport.Export(["""
+            using System.Collections.Generic;
+            public class Bag
+            {
+                public List<int> Items = new List<int>();
+                public Dictionary<string, float[]> Find(int? key) { return new Dictionary<string, float[]>(); }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var bag = Assert.Single(program.Classes);
+        Assert.Equal("List(int)", Shape(bag.Fields[0].Type));
+        var find = bag.Methods.Single(m => m.Name == "Find");
+        Assert.Equal("Dict(string, Array(float))", Shape(find.ReturnType));
+        Assert.Equal("Nullable(int)", Shape(Assert.Single(find.ParameterTypes)));
+    }
 }

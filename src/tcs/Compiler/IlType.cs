@@ -46,6 +46,20 @@ public sealed class IlType
 
     public IlType Elem => Args[0];
 
+    public static readonly IlType Void = new IlType(IlTypeKind.Named, "void");
+    public static readonly IlType Int = new IlType(IlTypeKind.Named, "int");
+    public static readonly IlType Float = new IlType(IlTypeKind.Named, "float");
+    public static readonly IlType Bool = new IlType(IlTypeKind.Named, "bool");
+    public static readonly IlType String = new IlType(IlTypeKind.Named, "string");
+    // The type of a declaration whose symbol is missing (the program has diagnostics)
+    public static readonly IlType Unknown = new IlType(IlTypeKind.Named, "?");
+
+    // A type the backend looks up by the name of its declaration
+    public static IlType Named(string name)
+    {
+        return new IlType(IlTypeKind.Named, name);
+    }
+
     private static IlType Of1(IlTypeKind kind, string text, IlType arg)
     {
         var t = new IlType(kind, text);

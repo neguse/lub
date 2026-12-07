@@ -438,32 +438,32 @@ public static class IlNodes
         if (node is IlTable nIlTable)
         {
             var n = nIlTable;
-            return "IlTable(" + Nodes(n.Entries) + ", " + Str(n.ElementType) + ", " + Str(n.KeyType) + ", " + (n.IsArray ? "True" : "False") + ", " + Str(n.ObjectType) + ")";
+            return "IlTable(" + Nodes(n.Entries) + ", " + TypeStr(n.ElementType) + ", " + TypeStr(n.KeyType) + ", " + (n.IsArray ? "True" : "False") + ", " + TypeStr(n.ObjectType) + ")";
         }
         if (node is IlNewArray nIlNewArray)
         {
             var n = nIlNewArray;
-            return "IlNewArray(" + Str(n.ElementType) + ", " + Dump(n.Length) + ", " + Dump(n.Default) + ")";
+            return "IlNewArray(" + TypeStr(n.ElementType) + ", " + Dump(n.Length) + ", " + Dump(n.Default) + ")";
         }
         if (node is IlNewQueue nIlNewQueue)
         {
             var n = nIlNewQueue;
-            return "IlNewQueue(" + Str(n.Type) + ")";
+            return "IlNewQueue(" + TypeStr(n.Type) + ")";
         }
         if (node is IlNewHashSet nIlNewHashSet)
         {
             var n = nIlNewHashSet;
-            return "IlNewHashSet(" + Str(n.Type) + ")";
+            return "IlNewHashSet(" + TypeStr(n.Type) + ")";
         }
         if (node is IlNumericConvert nIlNumericConvert)
         {
             var n = nIlNumericConvert;
-            return "IlNumericConvert(" + Dump(n.Value) + ", " + Str(n.TargetType) + ", " + (n.Unbox ? "True" : "False") + ")";
+            return "IlNumericConvert(" + Dump(n.Value) + ", " + TypeStr(n.TargetType) + ", " + (n.Unbox ? "True" : "False") + ")";
         }
         if (node is IlRefCast nIlRefCast)
         {
             var n = nIlRefCast;
-            return "IlRefCast(" + Dump(n.Value) + ", " + Str(n.TargetType) + ")";
+            return "IlRefCast(" + Dump(n.Value) + ", " + TypeStr(n.TargetType) + ")";
         }
         if (node is IlIsType nIlIsType)
         {
@@ -498,7 +498,7 @@ public static class IlNodes
         if (node is IlNullableWrap nIlNullableWrap)
         {
             var n = nIlNullableWrap;
-            return "IlNullableWrap(" + Dump(n.E) + ", " + Str(n.Type) + ")";
+            return "IlNullableWrap(" + Dump(n.E) + ", " + TypeStr(n.Type) + ")";
         }
         if (node is IlNullableHasValue nIlNullableHasValue)
         {
@@ -550,7 +550,7 @@ public static class IlNodes
         if (node is IlLocal nIlLocal)
         {
             var n = nIlLocal;
-            return "IlLocal(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + Str(n.Type) + ")";
+            return "IlLocal(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + TypeStr(n.Type) + ")";
         }
         if (node is IlAssign nIlAssign)
         {
@@ -636,6 +636,9 @@ public static class IlNodes
     }
 
     private static string Str(string? s) => s == null ? "null" : "\"" + s + "\"";
+
+    // A type is written as its display name
+    private static string TypeStr(IlType? t) => t == null ? "null" : Str(t.Text);
 
     private static string Strs(List<string> items)
     {

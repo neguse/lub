@@ -57,9 +57,9 @@ public sealed class FunctionCompiler
             CFail.Report(_f.Name + ": no IL body");
             return;
         }
-        _returnType = _m.Parse(method.ReturnType);
+        _returnType = _m.Map(method.ReturnType);
         var types = new List<VType>();
-        foreach (var t in method.ParameterTypes) types.Add(_m.Parse(t));
+        foreach (var t in method.ParameterTypes) types.Add(_m.Map(t));
         var names = new List<string>();
         var ins = new List<VType>();
         var outs = new List<NamedType>();
@@ -86,9 +86,9 @@ public sealed class FunctionCompiler
             CFail.Report(_f.Name + ": no IL body");
             return;
         }
-        _returnType = _m.Parse(method.ReturnType);
+        _returnType = _m.Map(method.ReturnType);
         var types = new List<VType>();
-        foreach (var t in method.ParameterTypes) types.Add(_m.Parse(t));
+        foreach (var t in method.ParameterTypes) types.Add(_m.Map(t));
         var names = new List<string>();
         var ins = new List<VType>();
         var outs = new List<NamedType>();
@@ -112,7 +112,7 @@ public sealed class FunctionCompiler
         var selfType = VType.OfStruct(_className);
         _returnType = VType.Void;
         var types = new List<VType>();
-        foreach (var t in ctor.ParameterTypes) types.Add(_m.Parse(t));
+        foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
         foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(_m.Info(l.Type));
         var body = ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
         _captured = IlWalk.Captured(body);
@@ -146,7 +146,7 @@ public sealed class FunctionCompiler
         var names = new List<string>();
         if (ctor != null)
         {
-            foreach (var t in ctor.ParameterTypes) types.Add(_m.Parse(t));
+            foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
             foreach (var p in ctor.Parameters) names.Add(p);
         }
         Prologue(body, VType.OfClass(_className), names, types, null, false);
@@ -196,7 +196,7 @@ public sealed class FunctionCompiler
     /// (a C# field initializer cannot read this).</summary>
     public void CompileFieldInit(ExField field)
     {
-        _returnType = _m.Parse(field.Type);
+        _returnType = _m.Map(field.Type);
         Prologue(field.Init!, null, new List<string>(), new List<VType>(), null, false);
         EmitReturn(field.Init);
         Finish();
@@ -721,7 +721,7 @@ public sealed class FunctionCompiler
         {
             VType type;
             VType? inferred;
-            if (local.Type != null) type = _m.Parse(local.Type);
+            if (local.Type != null) type = _m.Map(local.Type);
             else if (local.Init != null) type = TypeOf(local.Init);
             else if (_untyped.TryGetValue(local.Name, out inferred)) type = inferred!;
             else
@@ -1368,7 +1368,7 @@ public sealed class FunctionCompiler
             if (hv != null)
             {
                 var fv = _m.ForeignValue(hv);
-                if (fv != null) return fv.HasConstant ? VType.Int : _m.Parse(fv.Type);
+                if (fv != null) return fv.HasConstant ? VType.Int : _m.Map(fv.Type);
             }
         }
         if (e is IlField rf && rf.Recv is IlVar rv && rv.Name == "TinySystem.Random" && rf.Name == "Shared") return VType.Random();
@@ -1412,7 +1412,7 @@ public sealed class FunctionCompiler
                     CFail.Report($"{_f.Name}: no host interface method {rt.Name}.{inv.Method}");
                     return VType.Int;
                 }
-                return _m.Parse(fm.ReturnType);
+                return _m.Map(fm.ReturnType);
             }
             if (rt.Tag == VT.Class && _m.Classes.TryGetValue(rt.Name, out ExClass? hostClass) && hostClass.IsExternal)
             {
@@ -1422,19 +1422,19 @@ public sealed class FunctionCompiler
                     CFail.Report($"{_f.Name}: no host method {rt.Name}.{inv.Method}");
                     return VType.Int;
                 }
-                return _m.Parse(hm.ReturnType);
+                return _m.Map(hm.ReturnType);
             }
-            return _m.Parse(InstanceMethod(rt, inv.Method).ReturnType);
+            return _m.Map(InstanceMethod(rt, inv.Method).ReturnType);
         }
         if (e is IlDynCall d)
         {
             var sr = StaticRef(d.Callee, out ExMethod? srMethod);
-            if (sr != null) return _m.Parse(srMethod!.ReturnType);
+            if (sr != null) return _m.Map(srMethod!.ReturnType);
             var hn = HostName(d.Callee);
             if (hn != null)
             {
                 var hm = _m.ForeignMethod(hn);
-                if (hm != null) return _m.Parse(hm.ReturnType);
+                if (hm != null) return _m.Map(hm.ReturnType);
             }
             var ft = TypeOf(d.Callee);
             if (ft.Tag == VT.Func) return ft.Ret!;
@@ -1442,18 +1442,18 @@ public sealed class FunctionCompiler
             return VType.Int;
         }
         if (e is IlNewObj n) return _m.ParseTypeRef(n.TypeName);
-        if (e is IlNewQueue q) return _m.Parse(q.Type);
-        if (e is IlNewHashSet h) return _m.Parse(h.Type);
-        if (e is IlNewArray a) return VType.OfArray(_m.Parse(a.ElementType));
+        if (e is IlNewQueue q) return _m.Map(q.Type);
+        if (e is IlNewHashSet h) return _m.Map(h.Type);
+        if (e is IlNewArray a) return VType.OfArray(_m.Map(a.ElementType));
         if (e is IlTable t) return TableType(t);
-        if (e is IlNumericConvert nc) return _m.Parse(nc.TargetType);
+        if (e is IlNumericConvert nc) return _m.Map(nc.TargetType);
         if (e is IlStructCopy sc) return TypeOf(sc.E);
         if (e is IlTernary tern) return TernaryType(TypeOf(tern.T), TypeOf(tern.F));
         if (e is IlIife iife) return IifeType(iife);
         if (e is IlIsType || e is IlIsPrimType || e is IlNullableHasValue) return VType.Bool;
         if (e is IlCast cast) return _m.ParseTypeRef(cast.TypeRef);
-        if (e is IlRefCast rc) return _m.Parse(rc.TargetType);
-        if (e is IlNullableWrap w) return VType.OfNullable(_m.Parse(w.Type));
+        if (e is IlRefCast rc) return _m.Map(rc.TargetType);
+        if (e is IlNullableWrap w) return VType.OfNullable(_m.Map(w.Type));
         if (e is IlNullableValue nv)
         {
             var nt = TypeOf(nv.E);
@@ -1494,7 +1494,7 @@ public sealed class FunctionCompiler
     {
         if (t.ElementType == null && t.ObjectType != null)
         {
-            var host = _m.Parse(t.ObjectType);
+            var host = _m.Map(t.ObjectType);
             if (host.Tag == VT.Class) return host; // A record of a host data class
             if (host.Tag == VT.Struct) return host; // A --ref struct
         }
@@ -1503,8 +1503,8 @@ public sealed class FunctionCompiler
             CFail.Report($"{_f.Name}: table without element type");
             return VType.Int;
         }
-        var elem = _m.Parse(t.ElementType);
-        if (t.KeyType != null) return VType.OfDict(_m.Parse(t.KeyType), elem);
+        var elem = _m.Map(t.ElementType);
+        if (t.KeyType != null) return VType.OfDict(_m.Map(t.KeyType), elem);
         return t.IsArray ? VType.OfArray(elem) : VType.OfList(elem);
     }
 
@@ -1551,11 +1551,11 @@ public sealed class FunctionCompiler
         if (callee == "Dict.ContainsKey") return VType.Bool;
         if (callee.EndsWith(".op_Equality")) return VType.Bool;
         var sm = StructMember(callee, out ExMethod? smMethod, out ExCtor? smCtor);
-        if (sm != null) return smCtor != null ? VType.OfStruct(sm) : _m.Parse(smMethod!.ReturnType);
+        if (sm != null) return smCtor != null ? VType.OfStruct(sm) : _m.Map(smMethod!.ReturnType);
         var lt = LibraryType(c);
         if (lt != null) return lt;
         StaticMethod(callee, out ExMethod method);
-        return _m.Parse(method.ReturnType);
+        return _m.Map(method.ReturnType);
     }
 
     private string StaticMethod(string callee, out ExMethod method)
@@ -1840,14 +1840,14 @@ public sealed class FunctionCompiler
             return SharedRandom(dest);
         if (e is IlNewQueue nq)
         {
-            var t = _m.Parse(nq.Type);
+            var t = _m.Map(nq.Type);
             var d = dest != null ? dest : Temp(t);
             Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(t));
             return d;
         }
         if (e is IlNewHashSet nh)
         {
-            var t = _m.Parse(nh.Type);
+            var t = _m.Map(nh.Type);
             var d = dest != null ? dest : Temp(t);
             Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(t));
             return d;
@@ -1905,7 +1905,7 @@ public sealed class FunctionCompiler
             return NewObj(n, dest);
         if (e is IlNewArray a)
         {
-            var type = VType.OfArray(_m.Parse(a.ElementType));
+            var type = VType.OfArray(_m.Map(a.ElementType));
             var alen = ExprAs(a.Length, VType.Int, null);
             var d = dest != null ? dest : Temp(type);
             Emit(Op.NEWARR, d.Reg, alen.Reg, _m.TypeIndex(type));
@@ -1932,7 +1932,7 @@ public sealed class FunctionCompiler
             return Expr(sc.E, dest, false);
         if (e is IlNumericConvert nc)
         {
-            var to = _m.Parse(nc.TargetType);
+            var to = _m.Map(nc.TargetType);
             var v = Expr(nc.Value, null, false);
             if (v.Type.IsRef && to.Tag == VT.Prim)
             {
@@ -2053,7 +2053,7 @@ public sealed class FunctionCompiler
         }
         if (e is IlRefCast rc)
         {
-            var to = _m.Parse(rc.TargetType);
+            var to = _m.Map(rc.TargetType);
             if (P2Regs.IsNil(rc.Value)) return ExprAs(rc.Value, to, dest);
             var v = Expr(rc.Value, null, false);
             if (!v.Type.IsRef && v.Type.Tag != VT.Null)
@@ -2075,7 +2075,7 @@ public sealed class FunctionCompiler
         }
         if (e is IlNullableWrap w)
         {
-            var inner = _m.Parse(w.Type);
+            var inner = _m.Map(w.Type);
             var v = ExprAs(w.E, inner, null);
             var d = dest != null ? dest : Temp(VType.OfNullable(inner));
             EmitImm(Op.LDK, d.Regs[0], 1);
@@ -2784,7 +2784,7 @@ public sealed class FunctionCompiler
         }
         var index = _m.Request(st + "." + ctor.Name, def => new FunctionCompiler(_m, def, st).CompileStructCtor(ctor, inits));
         var types = new List<VType>();
-        foreach (var p in ctor.ParameterTypes) types.Add(_m.Parse(p));
+        foreach (var p in ctor.ParameterTypes) types.Add(_m.Map(p));
         var selfT = VType.OfStruct(st);
         var rets = new List<VType>();
         rets.Add(selfT);
@@ -2807,7 +2807,7 @@ public sealed class FunctionCompiler
         var names = new List<string>();
         for (int i = 0; i < ft.Params.Count; i++) names.Add("__a" + i);
         var implTypes = new List<VType>();
-        foreach (var p in impl.ParameterTypes) implTypes.Add(_m.Parse(p));
+        foreach (var p in impl.ParameterTypes) implTypes.Add(_m.Map(p));
         var args = new List<IlExpr>();
         args.Add(new IlVar("self", null));
         for (int i = 0; i < names.Count; i++)
@@ -2842,7 +2842,7 @@ public sealed class FunctionCompiler
     private Val EmitCall(Op op, int index, IlExpr? recv, ExMethod method, List<IlExpr> args, Val? dest)
     {
         var paramTypes = new List<VType>();
-        foreach (var p in method.ParameterTypes) paramTypes.Add(_m.Parse(p));
+        foreach (var p in method.ParameterTypes) paramTypes.Add(_m.Map(p));
         if (paramTypes.Count != args.Count)
         {
             CFail.Report(_f.Name + ": default arguments are not in the VM yet");
@@ -2870,7 +2870,7 @@ public sealed class FunctionCompiler
             at += n;
         }
         if (recv != null) Emit(Op.NNULL, block); // C# checks for null after evaluating the arguments
-        return CallTail(op, block, index, _m.Parse(method.ReturnType), dest);
+        return CallTail(op, block, index, _m.Map(method.ReturnType), dest);
     }
 
     private Val CallTail(Op op, int block, int index, VType retType, Val? dest)
@@ -2910,7 +2910,7 @@ public sealed class FunctionCompiler
         withSelf.Receiver = fm.Receiver;
         withSelf.MethodName = fm.MethodName;
         withSelf.Parameters = new List<ExForeignParameter>();
-        withSelf.Parameters.Add(new ExForeignParameter("self", recvType.Name, false, null));
+        withSelf.Parameters.Add(new ExForeignParameter("self", IlType.Named(recvType.Name), false, null));
         foreach (var fp in fm.Parameters) withSelf.Parameters.Add(fp);
         var hostArgs = new List<IlExpr>();
         hostArgs.Add(inv.Recv);
@@ -3073,7 +3073,7 @@ public sealed class FunctionCompiler
             }
         }
         var rets = new List<VType>();
-        var ret0 = _m.Parse(m.ReturnType);
+        var ret0 = _m.Map(m.ReturnType);
         if (ret0.Tag != VT.Void) rets.Add(ret0);
         var r = HostCallLeaves(name, m, args, rets);
         if (ret0.Tag == VT.Void) return new Val(VType.Void, new List<int>());
@@ -3092,11 +3092,11 @@ public sealed class FunctionCompiler
     private List<VType> HostOutTypes(ExForeignMethod m)
     {
         var rets = new List<VType>();
-        var ret0 = _m.Parse(m.ReturnType);
+        var ret0 = _m.Map(m.ReturnType);
         if (ret0.Tag != VT.Void) rets.Add(ret0);
         foreach (var p in m.Parameters)
         {
-            if (p.IsOut) rets.Add(_m.Parse(p.Type));
+            if (p.IsOut) rets.Add(_m.Map(p.Type));
         }
         return rets;
     }
@@ -3108,7 +3108,7 @@ public sealed class FunctionCompiler
         foreach (var p in m.Parameters)
         {
             if (p.IsOut) continue;
-            types.Add(_m.Parse(p.Type));
+            types.Add(_m.Map(p.Type));
             ins.Add(p);
         }
         var all = new List<IlExpr>();
@@ -3255,7 +3255,7 @@ public sealed class FunctionCompiler
             index = RequestMethod(cls, method);
         }
         var paramTypes = new List<VType>();
-        foreach (var p in method.ParameterTypes) paramTypes.Add(_m.Parse(p));
+        foreach (var p in method.ParameterTypes) paramTypes.Add(_m.Map(p));
         bool sameParams = paramTypes.Count == ft.Params.Count;
         if (sameParams)
         {
@@ -3268,7 +3268,7 @@ public sealed class FunctionCompiler
                 }
             }
         }
-        if (!sameParams || !VType.Same(_m.Parse(method.ReturnType), ft.Ret))
+        if (!sameParams || !VType.Same(_m.Map(method.ReturnType), ft.Ret))
         {
             CFail.Report(_f.Name + ": method group " + g.Method + " with converted signature is not in the VM yet");
             return BadVal();
@@ -3374,7 +3374,7 @@ public sealed class FunctionCompiler
         var paramTypes = new List<VType>();
         if (ctor != null)
         {
-            foreach (var p in ctor.ParameterTypes) paramTypes.Add(_m.Parse(p));
+            foreach (var p in ctor.ParameterTypes) paramTypes.Add(_m.Map(p));
         }
         if (paramTypes.Count != n.Args.Count)
         {
@@ -3449,7 +3449,7 @@ public sealed class FunctionCompiler
                     }
                     IlExpr? value = entry != null && entry.NameKey != null ? entry.Value : field.Init;
                     if (value == null) continue;
-                    var ft = _m.Parse(field.Type);
+                    var ft = _m.Map(field.Type);
                     var v = ExprAs(value, ft, null);
                     StorePlace(Place.Make(ft, "field", 0, d, null, null, LeafIndex(_m.ObjectLeaves(type), field.Name), null), v);
                 }
@@ -4210,7 +4210,7 @@ public sealed class FunctionCompiler
             {
                 VType lt;
                 VType? inferred;
-                if (l.Type != null) lt = _m.Parse(l.Type);
+                if (l.Type != null) lt = _m.Map(l.Type);
                 else if (l.Init != null) lt = TypeOf(l.Init);
                 else if (_untyped.TryGetValue(l.Name, out inferred)) lt = inferred!;
                 else lt = VType.Void;
@@ -4770,13 +4770,13 @@ public sealed class FunctionCompiler
         }
         if (method == null || method.OutParameters.Count == 0) return null;
         var types = new List<VType>();
-        foreach (var pt in method.ParameterTypes) types.Add(_m.Parse(pt));
+        foreach (var pt in method.ParameterTypes) types.Add(_m.Map(pt));
         var outs = new List<VType>();
         for (var i = 0; i < method.Parameters.Count; i++)
         {
             if (method.OutParameters.Contains(method.Parameters[i])) outs.Add(types[i]);
         }
-        return new OutInfo(cls, method, _m.Parse(method.ReturnType), outs, isStruct);
+        return new OutInfo(cls, method, _m.Map(method.ReturnType), outs, isStruct);
     }
 
     /// <summary>Call of a function with outs: returns a value with the leaves of the return value followed by the leaves of the outs.</summary>
@@ -4789,7 +4789,7 @@ public sealed class FunctionCompiler
             return StructCall(call, info.Class, info.Method, all, null);
         var index = RequestMethod(info.Class, info.Method);
         var types = new List<VType>();
-        foreach (var pt in info.Method.ParameterTypes) types.Add(_m.Parse(pt));
+        foreach (var pt in info.Method.ParameterTypes) types.Add(_m.Map(pt));
         var inTypes = new List<VType>();
         for (var i = 0; i < info.Method.Parameters.Count; i++)
         {
@@ -4845,13 +4845,13 @@ public sealed class FunctionCompiler
     {
         var index = _m.Request(st + "." + method.Name, def => new FunctionCompiler(_m, def, st).CompileStructMethod(method));
         var types = new List<VType>();
-        foreach (var pt in method.ParameterTypes) types.Add(_m.Parse(pt));
+        foreach (var pt in method.ParameterTypes) types.Add(_m.Map(pt));
         var inTypes = new List<VType>();
         for (var i = 0; i < method.Parameters.Count; i++)
         {
             if (!method.OutParameters.Contains(method.Parameters[i])) inTypes.Add(types[i]);
         }
-        var ret = _m.Parse(method.ReturnType);
+        var ret = _m.Map(method.ReturnType);
         var rets = new List<VType>();
         if (extraRets != null)
         {

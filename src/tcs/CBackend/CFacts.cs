@@ -96,7 +96,7 @@ public sealed class ContractFacts
         {
             foreach (var field in cls.Fields)
             {
-                var fact = new FieldFact(cls.Name, field.Name, MapType(field.Type), field.IsStatic, field.Init, field);
+                var fact = new FieldFact(cls.Name, field.Name, Map(field.Type), field.IsStatic, field.Init, field);
                 string key = Pair(cls.Name, field.Name);
                 if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + cls.Name + "." + field.Name);
                 else _fields[key] = fact;
@@ -111,7 +111,7 @@ public sealed class ContractFacts
             {
                 string key = Pair(st.Name, field.Name);
                 if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + st.Name + "." + field.Name);
-                else _fields[key] = new FieldFact(st.Name, field.Name, MapType(field.Type), true, field.Init, field);
+                else _fields[key] = new FieldFact(st.Name, field.Name, Map(field.Type), true, field.Init, field);
             }
         }
     }
@@ -140,7 +140,7 @@ public sealed class ContractFacts
                 if (method.OutParameters.Contains(p.Name)) outs.Add(p);
                 else ins.Add(p);
             }
-            var fact = new MethodFact(owner, method.Name, method.IsStatic, MapType(method.ReturnType), ins, method);
+            var fact = new MethodFact(owner, method.Name, method.IsStatic, Map(method.ReturnType), ins, method);
             fact.OutParameters = outs;
             string key = Pair(owner, method.Name);
             if (_methods.ContainsKey(key)) CFail.Report("method overloads are not supported: " + owner + "." + method.Name);
@@ -149,11 +149,11 @@ public sealed class ContractFacts
     }
 
     // Parameter name / type / default value when omitted (the caller fills omitted trailing arguments with default values)
-    public List<ParameterFact> ParameterFacts(List<string> names, List<string> types, List<IlExpr?> defaults)
+    public List<ParameterFact> ParameterFacts(List<string> names, List<IlType> types, List<IlExpr?> defaults)
     {
         var list = new List<ParameterFact>();
         for (int i = 0; i < names.Count; i++)
-            list.Add(new ParameterFact(names[i], MapType(types[i]), i < defaults.Count ? defaults[i] : null));
+            list.Add(new ParameterFact(names[i], Map(types[i]), i < defaults.Count ? defaults[i] : null));
         return list;
     }
 
@@ -172,7 +172,7 @@ public sealed class ContractFacts
         FieldFact? fact;
         if (_fields.TryGetValue(Pair(cls, name), out fact)) return fact;
         CFail.Report("unknown field: " + cls + "." + name);
-        return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, "void", false, null, null));
+        return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, IlType.Void, false, null, null));
     }
 
     // UTF-8 byte positions [start, end)
@@ -190,18 +190,16 @@ public sealed class ContractFacts
         return -1;
     }
 
-    // MapType that leaves no error on failure
-    public CType? TryMapType(string displayName)
+    // Map that leaves no error on failure
+    public CType? TryMap(IlType type)
     {
         string saved = CFail.Error;
         CFail.Error = "";
-        var t = MapType(displayName);
+        var t = Map(type);
         bool failed = CFail.Failed;
         CFail.Error = saved;
         return failed ? null : t;
     }
-
-    public CType MapType(string displayName) => Map(IlType.Read(displayName));
 
     public CType Map(IlType t)
     {
@@ -396,7 +394,7 @@ public sealed class ContractFacts
         }
         foreach (var f in st.Fields)
         {
-            if (f.Name == fieldName) return MapType(f.Type);
+            if (f.Name == fieldName) return Map(f.Type);
         }
         CFail.Report("unknown struct field: " + structName + "." + fieldName);
         return CType.Void;

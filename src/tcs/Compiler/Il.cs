@@ -120,22 +120,22 @@ public record IlTableEntry(IlExpr? Key, IlExpr Value, string? NameKey);
 
 // Table construction (List / Dictionary literals, option tables of reference types).
 // ElementType is the element type of an array / List literal (for the C backend)
-public record IlTable(List<IlTableEntry> Entries, string? ElementType, string? KeyType, bool IsArray, string? ObjectType, IlPos? Origin) : IlExpr;
+public record IlTable(List<IlTableEntry> Entries, IlType? ElementType, IlType? KeyType, bool IsArray, IlType? ObjectType, IlPos? Origin) : IlExpr;
 
 // Fixed-length array `new T[n]`. Elements are T's default value (Default: its IL for value types, the IlNewObj zero value for structs, null for reference types)
-public record IlNewArray(string ElementType, IlExpr Length, IlExpr? Default, IlPos? Origin) : IlExpr;
+public record IlNewArray(IlType ElementType, IlExpr Length, IlExpr? Default, IlPos? Origin) : IlExpr;
 
 // Creation of an empty Queue / HashSet. Type is the type's display name (element type for the C backend)
-public record IlNewQueue(string Type, IlPos? Origin) : IlExpr;
+public record IlNewQueue(IlType Type, IlPos? Origin) : IlExpr;
 
-public record IlNewHashSet(string Type, IlPos? Origin) : IlExpr;
+public record IlNewHashSet(IlType Type, IlPos? Origin) : IlExpr;
 
 // Numeric conversion (TargetType is int / float). From an object / type argument value it is an unbox, and it faults if the runtime type differs.
 // Unbox marks a conversion from an object / type argument value (it can fault in the runtime type check). The VM and C backends do not read it and decide from Value's type
-public record IlNumericConvert(IlExpr Value, string TargetType, bool Unbox, IlPos? Origin) : IlExpr;
+public record IlNumericConvert(IlExpr Value, IlType TargetType, bool Unbox, IlPos? Origin) : IlExpr;
 
 // Cast of a reference value. The VM and C backends build the runtime type check from TargetType
-public record IlRefCast(IlExpr Value, string TargetType, IlPos? Origin) : IlExpr;
+public record IlRefCast(IlExpr Value, IlType TargetType, IlPos? Origin) : IlExpr;
 
 // Class type test: T or a class derived from it (il-spec §9)
 public record IlIsType(IlExpr E, string TypeRef, bool IsInterface, IlPos? Origin) : IlExpr;
@@ -169,7 +169,7 @@ public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlPos? Orig
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----
 
 // Implicit conversion T → T?. Type is T's display name
-public record IlNullableWrap(IlExpr E, string Type, IlPos? Origin) : IlExpr;
+public record IlNullableWrap(IlExpr E, IlType Type, IlPos? Origin) : IlExpr;
 
 // HasValue / `!= null` / `is not null` (bool)
 public record IlNullableHasValue(IlExpr E, IlPos? Origin) : IlExpr;
@@ -227,8 +227,8 @@ public record IlWith(IlExpr Src, List<IlOverride> Overrides, IlPos? Origin) : Il
 
 public record IlBlock(List<IlStat> Stats);
 
-// Variable introduction. Type is the declared type (a display string; set even when there is an Init)
-public record IlLocal(string Name, IlExpr? Init, string? Type, IlPos? Origin) : IlStat;
+// Variable introduction. Type is the declared type (set even when there is an Init)
+public record IlLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
 
 public record IlAssign(IlExpr Target, IlExpr Value, IlPos? Origin) : IlStat;
 

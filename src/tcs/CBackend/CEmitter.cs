@@ -190,9 +190,9 @@ public sealed class CEmitter
     {
         var st = new ExStruct();
         st.Name = CType.Utf8BytesStruct;
-        st.Fields.Add(new ExField("Text", "string", false, null, null));
-        st.Fields.Add(new ExField("Start", "int", false, null, null));
-        st.Fields.Add(new ExField("Length", "int", false, null, null));
+        st.Fields.Add(new ExField("Text", IlType.String, false, null, null));
+        st.Fields.Add(new ExField("Start", IlType.Int, false, null, null));
+        st.Fields.Add(new ExField("Length", IlType.Int, false, null, null));
         st.LayoutHash = "0";
         return st;
     }
@@ -207,7 +207,7 @@ public sealed class CEmitter
             main.Name = "Main";
             main.IsStatic = true;
             main.Body = program.TopLevel;
-            main.ReturnType = "void";
+            main.ReturnType = IlType.Void;
             var top = new ExClass();
             top.Name = "TopLevel";
             top.LayoutHash = "0";
@@ -733,7 +733,7 @@ public sealed class CEmitter
                 CFail.Report("local has no initializer/type: " + _currentMethodFact.ClassName + "." + _currentMethod.Name + "." + local.Name);
                 return;
             }
-            var declared = _facts.MapType(local.Type);
+            var declared = _facts.Map(local.Type);
             var zero = ZeroInit(declared);
             DeclareLocal(local.Name, declared, zero);
             return;
@@ -742,14 +742,14 @@ public sealed class CEmitter
         CType? declaredClosure = null;
         if (local.Type != null)
         {
-            var mapped = _facts.TryMapType(local.Type);
+            var mapped = _facts.TryMap(local.Type);
             if (mapped != null && mapped.Kind == CTypeKind.Closure) declaredClosure = mapped;
         }
         var type = declaredClosure != null ? declaredClosure : TypeOf(local.Init);
         // If the declared type (contract) accepts the initializer's type, use it as the local's type (`float f = 2` / `string s = null` / `Shape s = new Rect()`)
         if (local.Type != null)
         {
-            var declaredType = _facts.TryMapType(local.Type);
+            var declaredType = _facts.TryMap(local.Type);
             if (declaredType != null && !CType.Same(declaredType, type)
                 && (declaredType.CanAssignFrom(type) || IsPatternBindable(declaredType, type)))
                 type = declaredType;
@@ -1118,7 +1118,7 @@ public sealed class CEmitter
     // Numeric cast (int / float target). IL makes float → int explicit with __tcs_trunc, so what reaches here is int ↔ float widening, identity (char / enum), and unboxing from T? / object
     private CType TypeOfNumericConvert(IlNumericConvert convert)
     {
-        var target = convert.TargetType == "int" ? CType.I32 : CType.F32;
+        var target = convert.TargetType.Text == "int" ? CType.I32 : CType.F32;
         var source = TypeOf(convert.Value);
         if (CType.Same(source, CType.Object)) return target;
         if (source.Kind == CTypeKind.Nullable) source = source.Element!;
@@ -1147,7 +1147,7 @@ public sealed class CEmitter
     // Cast to a reference type / bool / T? / object. IL makes user class downcasts explicit with IlCast. Casts from object are checked by the runtime tag (the equivalent of C#'s InvalidCastException is a fault)
     private CType TypeOfRefCast(IlRefCast cast)
     {
-        var target = _facts.MapType(cast.TargetType);
+        var target = _facts.Map(cast.TargetType);
         var source = TypeOf(cast.Value);
         if (CType.Same(source, target) || target.CanAssignFrom(source)) return target;
         if (CType.Same(source, CType.Object) && (target.IsNullable || target.Kind == CTypeKind.Nullable || CType.Same(target, CType.Bool)))
@@ -2930,7 +2930,7 @@ public sealed class CEmitter
                 case IlLocal local:
                     {
                         CType? type = null;
-                        if (local.Type != null) type = _facts.TryMapType(local.Type);
+                        if (local.Type != null) type = _facts.TryMap(local.Type);
                         if (type == null)
                         {
                             if (local.Init == null)
@@ -3580,9 +3580,9 @@ public sealed class CEmitter
             }
         }
         CType? key = null;
-        if (table.KeyType != null) key = _facts.MapType(table.KeyType);
+        if (table.KeyType != null) key = _facts.Map(table.KeyType);
         CType? value = null;
-        if (table.ElementType != null) value = _facts.MapType(table.ElementType);
+        if (table.ElementType != null) value = _facts.Map(table.ElementType);
         foreach (var entry in table.Entries)
         {
             if (entry.Key == null)
@@ -5278,7 +5278,7 @@ public sealed class CEmitter
 
     private CType TypeOfNullableWrap(IlNullableWrap wrap)
     {
-        var declared = _facts.MapType(wrap.Type);
+        var declared = _facts.Map(wrap.Type);
         if (declared.Kind == CTypeKind.Nullable) return declared;
         var element = IsNullableElementKind(declared.Kind) ? declared : TypeOf(wrap.E);
         if (!IsNullableElementKind(element.Kind))
@@ -5686,7 +5686,7 @@ public sealed class CEmitter
                 bool ready = true;
                 foreach (var f in pending[i].Fields)
                 {
-                    var embedded = _facts.MapType(f.Type);
+                    var embedded = _facts.Map(f.Type);
                     if (embedded.Kind == CTypeKind.StructVal && !emitted.Contains(embedded.Name!))
                     {
                         ready = false;
@@ -5706,7 +5706,7 @@ public sealed class CEmitter
             Line("typedef struct {");
             _indent++;
             foreach (var field in next.Fields)
-                Line(_facts.MapType(field.Type).CName + " " +
+                Line(_facts.Map(field.Type).CName + " " +
                     Names.Field(field.Name) + ";");
             _indent--;
             Line("} Tcs_" + Names.Id(next.Name) + ";");
@@ -5936,13 +5936,13 @@ public sealed class CEmitter
             foreach (var field in st.Fields)
             {
                 Names.Id(field.Name);
-                EnsureSupportedStorageType(_facts.MapType(field.Type),
+                EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"field {st.Name}.{field.Name}");
             }
             foreach (var field in st.StaticFields)
             {
                 Names.Id(field.Name);
-                EnsureSupportedStorageType(_facts.MapType(field.Type),
+                EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"static field {st.Name}.{field.Name}");
             }
             foreach (var method in st.Methods)
@@ -5988,7 +5988,7 @@ public sealed class CEmitter
         }
         for (int i = 0; i < ctor.Parameters.Count; i++)
             list.Add(new ParameterFact(
-                ctor.Parameters[i], _facts.MapType(ctor.ParameterTypes[i]), null));
+                ctor.Parameters[i], _facts.Map(ctor.ParameterTypes[i]), null));
         return list;
     }
 
@@ -6056,7 +6056,7 @@ public sealed class CEmitter
         metadata.IsStatic = true;
         metadata.Parameters = ctor.Parameters;
         metadata.Body = ctor.Body;
-        metadata.ReturnType = st.Name;
+        metadata.ReturnType = IlType.Named(st.Name);
         metadata.ParameterTypes = ctor.ParameterTypes;
         _currentMethodFact = new MethodFact(st.Name, ctor.Name, true, type,
             factParameters, metadata);
@@ -6091,7 +6091,7 @@ public sealed class CEmitter
         foreach (var field in st.Fields)
         {
             if (field.Init == null) continue;
-            var fieldType = _facts.MapType(field.Type);
+            var fieldType = _facts.Map(field.Type);
             CheckAssignable(fieldType, field.Init,
                 $"initializer of {st.Name}.{field.Name}");
             Line($"(*v_self).{Names.Field(field.Name)} = " +
@@ -6344,7 +6344,7 @@ public sealed class CEmitter
         {
             foreach (var f in st.Fields)
             {
-                if (IsRuntimeEqualityType(_facts.MapType(f.Type))) return true;
+                if (IsRuntimeEqualityType(_facts.Map(f.Type))) return true;
             }
         }
         foreach (var cls in _program.Classes)
@@ -6401,7 +6401,7 @@ public sealed class CEmitter
             _indent++;
             var parts = new List<string>();
             foreach (var f in st.Fields)
-                parts.Add(FieldEqualExpr(_facts.MapType(f.Type),
+                parts.Add(FieldEqualExpr(_facts.Map(f.Type),
                     $"a->{Names.Field(f.Name)}", $"b->{Names.Field(f.Name)}"));
             Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
             _indent--;
@@ -6873,7 +6873,7 @@ public sealed class CEmitter
 
     private CType TypeOfTable(IlTable table)
     {
-        if (table.ObjectType != null) return _facts.MapType(table.ObjectType);
+        if (table.ObjectType != null) return _facts.Map(table.ObjectType);
         bool hasKey = false;
         bool hasNameKey = false;
         foreach (var e in table.Entries)
@@ -6889,7 +6889,7 @@ public sealed class CEmitter
             return CType.Void;
         }
         CType? element = null;
-        if (table.ElementType != null) element = _facts.MapType(table.ElementType);
+        if (table.ElementType != null) element = _facts.Map(table.ElementType);
         foreach (var entry in table.Entries)
         {
             // If the contract has an element type, each item only needs to be assignable to it (including derived → base
@@ -6978,7 +6978,7 @@ public sealed class CEmitter
 
     private CType TypeOfNewQueue(IlNewQueue queue)
     {
-        var type = _facts.MapType(queue.Type);
+        var type = _facts.Map(queue.Type);
         EnsureSupportedStorageType(type, "Queue element type");
         return type;
     }
@@ -6993,7 +6993,7 @@ public sealed class CEmitter
 
     private CType TypeOfNewHashSet(IlNewHashSet set)
     {
-        var type = _facts.MapType(set.Type);
+        var type = _facts.Map(set.Type);
         EnsureSupportedStorageType(type, "HashSet element type");
         return type;
     }
@@ -7009,7 +7009,7 @@ public sealed class CEmitter
     private CType TypeOfNewArray(IlNewArray array)
     {
         RequireType(CType.I32, TypeOf(array.Length), "array length");
-        var element = _facts.MapType(array.ElementType);
+        var element = _facts.Map(array.ElementType);
         var result = CType.Array(element);
         EnsureSupportedStorageType(result, "IlNewArray element type");
         return result;
@@ -7091,7 +7091,7 @@ public sealed class CEmitter
         string owner = receiverName;
         var name = ShortName(method);
         var parameters = ForeignParameters(method);
-        var returnType = _facts.MapType(method.ReturnType);
+        var returnType = _facts.Map(method.ReturnType);
         foreach (var target in _program.Classes)
         {
             if (target.IsInterface || target.Name == owner || !IsAncestorOrSame(owner, target.Name)) continue;
@@ -7125,7 +7125,7 @@ public sealed class CEmitter
 
     private string ForeignDispatcherSignature(ExForeignMethod method)
     {
-        string head = "static " + _facts.MapType(method.ReturnType).CName + " "
+        string head = "static " + _facts.Map(method.ReturnType).CName + " "
             + Names.Dispatch(method.Receiver!, ShortName(method)) + "(";
         var parts = new List<string>();
         parts.Add(CType.Ref(method.Receiver!).CName + " v_self");
@@ -7142,7 +7142,7 @@ public sealed class CEmitter
             if (overriders.Count == 0) continue;
             var args = new List<string>();
             for (int i = 0; i < method.Parameters.Count; i++) args.Add("v_" + i);
-            bool isVoid = CType.Same(_facts.MapType(method.ReturnType), CType.Void);
+            bool isVoid = CType.Same(_facts.Map(method.ReturnType), CType.Void);
             Line(ForeignDispatcherSignature(method));
             Line("{");
             _indent++;
@@ -7196,7 +7196,7 @@ public sealed class CEmitter
     private List<ParameterFact> ForeignParameters(ExForeignMethod method)
     {
         var list = new List<ParameterFact>();
-        foreach (var p in method.Parameters) list.Add(new ParameterFact(p.Name, _facts.MapType(p.Type), p.Default));
+        foreach (var p in method.Parameters) list.Add(new ParameterFact(p.Name, _facts.Map(p.Type), p.Default));
         return list;
     }
 
@@ -7204,10 +7204,10 @@ public sealed class CEmitter
     {
         foreach (var method in _program.ForeignMethods)
         {
-            string returnName = _facts.MapType(method.ReturnType).CName;
+            string returnName = _facts.Map(method.ReturnType).CName;
             var parameters = new List<string>();
             if (method.Receiver != null) parameters.Add(CType.Ref(method.Receiver).CName);
-            foreach (var p in method.Parameters) parameters.Add(_facts.MapType(p.Type).CName + (p.IsOut ? " *" : ""));
+            foreach (var p in method.Parameters) parameters.Add(_facts.Map(p.Type).CName + (p.IsOut ? " *" : ""));
             Line("extern " + returnName + " " + HostName(method.Name) + "("
                 + (parameters.Count == 0 ? "void" : string.Join(", ", parameters)) + ");");
             if (ForeignOverriders(method).Count > 0)
@@ -7216,7 +7216,7 @@ public sealed class CEmitter
         foreach (var value in _program.ForeignValues)
         {
             if (value.HasConstant) continue;
-            Line("extern " + _facts.MapType(value.Type).CName + " " + HostName(value.Name) + "(void);");
+            Line("extern " + _facts.Map(value.Type).CName + " " + HostName(value.Name) + "(void);");
         }
         Line();
     }
@@ -7235,7 +7235,7 @@ public sealed class CEmitter
         args = CompleteArguments(parameters, args, method.Name);
         for (int i = 0; i < args.Count && i < parameters.Count; i++)
             CheckAssignable(parameters[i].Type, args[i], "argument " + i + " of " + method.Name);
-        return _facts.MapType(method.ReturnType);
+        return _facts.Map(method.ReturnType);
     }
 
     // An instance method in IlCall("<class>.<method>", [self, args...]) is an explicit base
@@ -7290,7 +7290,7 @@ public sealed class CEmitter
     // Returns the C expression of the value and puts its type in type
     private string RenderForeignValue(ExForeignValue value, out CType type)
     {
-        var mapped = _facts.MapType(value.Type);
+        var mapped = _facts.Map(value.Type);
         if (value.HasConstant)
         {
             type = CType.I32;
@@ -7374,14 +7374,14 @@ public sealed class CEmitter
             }
         }
         if (method == null || callArgs == null) return false;
-        var returnType = _facts.MapType(method.ReturnType);
+        var returnType = _facts.Map(method.ReturnType);
         int results = CType.Same(returnType, CType.Void) ? 0 : 1;
         var inputs = new List<ParameterFact>();
         int outCount = 0;
         foreach (var p in method.Parameters)
         {
             if (p.IsOut) outCount++;
-            else inputs.Add(new ParameterFact(p.Name, _facts.MapType(p.Type), p.Default));
+            else inputs.Add(new ParameterFact(p.Name, _facts.Map(p.Type), p.Default));
         }
         var args = CompleteArguments(inputs, callArgs, method.Name);
         RequireArity(method.Name, multi.Targets.Count, results + outCount);
@@ -7391,7 +7391,7 @@ public sealed class CEmitter
         int output = results;
         foreach (var parameter in method.Parameters)
         {
-            var type = _facts.MapType(parameter.Type);
+            var type = _facts.Map(parameter.Type);
             if (parameter.IsOut)
             {
                 var targetExpr = multi.Targets[output];
@@ -8074,7 +8074,7 @@ public sealed class CEmitter
                     if (!_facts.Structs.TryGetValue(t.Name!, out st)) return false;
                     foreach (var f in st.Fields)
                     {
-                        if (!f.IsStatic && !VmhBlittable(_facts.MapType(f.Type), depth + 1)) return false;
+                        if (!f.IsStatic && !VmhBlittable(_facts.Map(f.Type), depth + 1)) return false;
                     }
                     return true;
                 }
@@ -8147,7 +8147,7 @@ public sealed class CEmitter
         var cName = Names.Class(structName);
         foreach (var field in st.Fields)
         {
-            var type = _facts.MapType(field.Type);
+            var type = _facts.Map(field.Type);
             var at = "offsetof(" + cName + ", " + Names.Field(field.Name) + ")";
             if (IsPointerType(type))
                 result.Add(at);
@@ -8450,7 +8450,7 @@ public sealed class CEmitter
             {
                 if (f.IsStatic) continue;
                 fieldNames.Add(f.Name);
-                fieldTypes.Add(_facts.MapType(f.Type));
+                fieldTypes.Add(_facts.Map(f.Type));
                 fieldMembers.Add(Names.Field(f.Name));
             }
         }

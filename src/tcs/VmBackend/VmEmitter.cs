@@ -212,7 +212,7 @@ public static class VmEmitter
             main.Name = "Main";
             main.IsStatic = true;
             main.Body = program0.TopLevel;
-            main.ReturnType = "void";
+            main.ReturnType = IlType.Void;
             top.Methods.Add(main);
             program.Classes.Add(top);
             if (entryClass == "") entryClass = "TopLevel";

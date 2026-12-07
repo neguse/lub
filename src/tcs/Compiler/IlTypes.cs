@@ -197,6 +197,12 @@ public static class IlTypes
         return string.Join(".", parts);
     }
 
+    // The type as IL holds it
+    public static IlType Type(TypeSym t)
+    {
+        return IlType.Read(Display(t));
+    }
+
     // Roslyn's ToDisplayString (the type notation for the C backend)
     public static string Display(TypeSym t)
     {

@@ -53,6 +53,8 @@ def dump_expr(typ, f):
         return f'Dump({v})'
     if b == 'string':
         return f'Str({v})'
+    if b == 'IlType':
+        return f'TypeStr({v})'
     if b == 'bool':
         return f'({v} ? "True" : "False")'
     if b == 'int':
@@ -136,6 +138,9 @@ lines.append('        return "?";')
 lines.append('    }')
 lines.append('')
 lines.append('    private static string Str(string? s) => s == null ? "null" : "\\"" + s + "\\"";')
+lines.append('')
+lines.append('    // A type is written as its display name')
+lines.append('    private static string TypeStr(IlType? t) => t == null ? "null" : Str(t.Text);')
 lines.append('')
 for name, elem in (('Strs', 'string'), ('NullableStrs', 'string?')):
     lines.append(f'    private static string {name}(List<{elem}> items)')

@@ -108,7 +108,7 @@ public class RefTypeAccessTests
         Assert.Empty(result.Diagnostics);
         var status = result.ForeignMethods.Single(m => m.Receiver == "Readback");
         Assert.EndsWith(".status", status.Name);
-        Assert.Equal("string", status.ReturnType);
+        Assert.Equal("string", status.ReturnType.Text);
         Assert.Null(result.ForeignMethods.Single(m => m.Name == "gfx.readback").Receiver);
     }
 
