@@ -67,4 +67,44 @@ public class IlTypingTests
     {
         Assert.Equal("float", TypeOf(IlTyping.Paren(Var(IlType.Float), null)));
     }
+
+    private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+
+    [Fact]
+    public void NullableOperationsFollowTheWrappedType()
+    {
+        var wrapped = IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null);
+        Assert.Equal(IlTypeKind.Nullable, wrapped.Ty!.Kind);
+        Assert.Equal("int?", TypeOf(wrapped));
+        Assert.Equal("int", TypeOf(IlTyping.NullableValue(Var(NullableInt), null)));
+        Assert.Null(TypeOf(IlTyping.NullableValue(Var(null), null)));
+        Assert.Equal("bool", TypeOf(IlTyping.NullableHasValue(Var(null), null)));
+        Assert.Equal("int", TypeOf(IlTyping.NullableGetOrDefault(Var(NullableInt), Var(null), null)));
+        Assert.Equal("float", TypeOf(IlTyping.NullableGetOrDefault(Var(null), Var(IlType.Float), null)));
+    }
+
+    [Fact]
+    public void CastsAndTypeChecksHaveTheTypeTheyName()
+    {
+        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), "C", false, null)));
+        Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), IlType.Named("C"), null)));
+        Assert.Equal("float", TypeOf(IlTyping.NumericConvert(Var(IlType.Int), IlType.Float, false, null)));
+    }
+
+    [Fact]
+    public void TernaryNeedsBothArmsToAgree()
+    {
+        Assert.Equal("int", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), IlLiterals.Int(0), null)));
+        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), Var(IlType.Float), null)));
+        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.String), IlLiterals.Null(), null)));
+    }
+
+    [Fact]
+    public void IndexHasTheElementType()
+    {
+        var ints = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
+        Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), true, false, null)));
+        Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), true, false, null)));
+        Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), true, false, null)));
+    }
 }
