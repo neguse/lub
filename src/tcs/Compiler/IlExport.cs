@@ -535,7 +535,7 @@ public sealed class IlExporter
                 if (m.Kind != SymKind.EnumMember) continue;
                 int value = m.ConstVal != null ? m.ConstVal.I : 0;
                 var key = RefTypePath(d) + "." + m.IlName;
-                AddValue(result, new ExForeignValue(key, IlType.Read(display), true, value));
+                AddValue(result, new ExForeignValue(key, IlType.Named(display), true, value));
                 info.MemberNames.Add(HostNames.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }

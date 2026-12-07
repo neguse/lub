@@ -1,7 +1,7 @@
 using Tcs;
 namespace TinyCs.Tests;
 
-/// <summary>IL の型の表示名を構造に読む関数 (Compiler/IlType.cs) を確かめる。</summary>
+/// <summary>IL が型を構造で持つこと (Compiler/IlType.cs) を、export した field の型で確かめる。</summary>
 public class IlTypeTests
 {
     // One line per node kind, so that a failure shows the whole shape
@@ -10,92 +10,143 @@ public class IlTypeTests
         string args = string.Join(", ", t.Args.Select(Shape));
         switch (t.Kind)
         {
-            case IlTypeKind.Named: return t.Text;
+            case IlTypeKind.Named: return "Named:" + t.Text;
             case IlTypeKind.Generic: return "Generic:" + t.Text;
+            case IlTypeKind.Class:
+            case IlTypeKind.Struct:
+            case IlTypeKind.Interface:
+            case IlTypeKind.Enum:
+                return t.Kind + ":" + t.Name;
             case IlTypeKind.Func: return "Func(" + args + ") -> " + (t.Ret != null ? Shape(t.Ret) : "void");
         }
-        return t.Kind + (t.Short ? "~" : "") + "(" + args + ")";
+        return t.Args.Count == 0 ? t.Kind.ToString() : t.Kind + "(" + args + ")";
+    }
+
+    // The type of the field `F` of class `Holder`, declared with the given type syntax
+    private static IlType FieldType(string type, string declarations = "", bool specialize = false)
+    {
+        var program = IlExport.Export(["""
+            using System;
+            using System.Collections.Generic;
+            using TinySystem;
+            using TinySystem.Text;
+            #nullable enable
+            """ + "\n" + declarations + "\npublic class Holder { public " + type + " F = default!; }"], specializeGenerics: specialize);
+        Assert.Empty(program.Diagnostics);
+        return program.Classes.Single(c => c.Name == "Holder").Fields.Single(f => f.Name == "F").Type;
     }
 
     [Theory]
-    [InlineData("int", "int")]
-    [InlineData(" int ", "int")]
-    [InlineData("global::Game.Player", "Game.Player")]
-    [InlineData("int[]", "Array(int)")]
-    [InlineData("int[][]", "Array(Array(int))")]
-    [InlineData("int?", "Nullable(int)")]
-    [InlineData("string?[]", "Array(Nullable(string))")]
-    [InlineData("System.Nullable<int>", "Nullable(int)")]
-    [InlineData("Nullable<int>", "Nullable~(int)")]
-    [InlineData("System.Collections.Generic.List<int>", "List(int)")]
-    [InlineData("List<int>", "List~(int)")]
-    [InlineData("System.Collections.Generic.Dictionary<string, int>", "Dict(string, int)")]
-    [InlineData("Dictionary<string, int>", "Dict~(string, int)")]
-    [InlineData("System.Collections.Generic.HashSet<int>", "HashSet(int)")]
-    [InlineData("HashSet<int>", "HashSet~(int)")]
-    [InlineData("System.Collections.Generic.Queue<Game.Item>", "Queue(Game.Item)")]
-    [InlineData("System.Collections.Generic.KeyValuePair<int, string>", "KeyValuePair(int, string)")]
-    [InlineData("System.Collections.Generic.Dictionary<int, string>.KeyCollection", "DictKeys(Dict(int, string))")]
-    [InlineData("System.Collections.Generic.Dictionary<int, string>.ValueCollection", "DictValues(Dict(int, string))")]
-    [InlineData("System.Action", "Func() -> void")]
+    [InlineData("int", "Int")]
+    [InlineData("float", "Float")]
+    [InlineData("bool", "Bool")]
+    [InlineData("string", "String")]
+    [InlineData("object", "Object")]
+    [InlineData("char", "Char")]
+    [InlineData("byte", "Byte")]
+    [InlineData("uint", "UInt")]
+    [InlineData("ushort", "Short")]
+    [InlineData("Utf8Bytes", "Utf8Bytes")]
+    [InlineData("Random", "Random")]
+    [InlineData("int[]", "Array(Int)")]
+    [InlineData("int[][]", "Array(Array(Int))")]
+    [InlineData("int?", "Nullable(Int)")]
+    [InlineData("string?", "Nullable(String)")]
+    [InlineData("string?[]", "Array(Nullable(String))")]
+    [InlineData("List<int>", "List(Int)")]
+    [InlineData("Dictionary<string, int>", "Dict(String, Int)")]
+    [InlineData("HashSet<int>", "HashSet(Int)")]
+    [InlineData("Queue<float>", "Queue(Float)")]
+    [InlineData("Dictionary<int, List<float[]>?>", "Dict(Int, Nullable(List(Array(Float))))")]
     [InlineData("Action", "Func() -> void")]
-    [InlineData("System.Action<int, string>", "Func(int, string) -> void")]
-    [InlineData("System.Func<int>", "Func() -> int")]
-    [InlineData("System.Func<int, float, bool>", "Func(int, float) -> bool")]
-    [InlineData("System.Predicate<int>", "Predicate(int)")]
-    [InlineData("System.Comparison<Game.Item>", "Comparison(Game.Item)")]
-    public void ReadsTheShapeOfADisplayName(string text, string shape)
+    [InlineData("Action<int, string>", "Func(Int, String) -> void")]
+    [InlineData("Func<int>", "Func() -> Int")]
+    [InlineData("Func<int, float, bool>", "Func(Int, Float) -> Bool")]
+    [InlineData("Predicate<int>", "Func(Int) -> Bool")]
+    [InlineData("Comparison<string>", "Func(String, String) -> Int")]
+    public void BuiltInTypesHaveTheirOwnKinds(string type, string shape)
     {
-        Assert.Equal(shape, Shape(IlType.Read(text)));
+        Assert.Equal(shape, Shape(FieldType(type)));
     }
 
-    [Theory]
-    // Commas inside a nested type argument, a tuple, or an array rank do not split the arguments
-    [InlineData("System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int a, float b)>>", "Dict(int, List((int a, float b)))")]
-    [InlineData("System.Func<(int, int), System.Func<int, int>, bool>", "Func((int, int), Func(int) -> int) -> bool")]
-    [InlineData("System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, int[]>?>", "List(Nullable(Dict(string, Array(int))))")]
-    public void SplitsTypeArgumentsAtTheTopLevelOnly(string text, string shape)
-    {
-        Assert.Equal(shape, Shape(IlType.Read(text)));
-    }
+    private const string Declared = """
+        namespace Game
+        {
+            public class Player { }
+            public struct Point { public int X; }
+            public interface IThing { }
+            public enum Color { Red }
+            public class @float { }
+        }
+        public class Random { }
+        """;
 
     [Theory]
-    // A name that is not one of the built-in generic types, or has another number of arguments, is left to the lookup by name
-    [InlineData("Game.Box<int>", "Generic:Game.Box<int>")]
-    [InlineData("System.IEquatable<Game.Item>", "Generic:System.IEquatable<Game.Item>")]
-    [InlineData("System.Collections.Generic.List<int, int>", "Generic:System.Collections.Generic.List<int, int>")]
-    [InlineData("System.Collections.Generic.Dictionary<int>", "Generic:System.Collections.Generic.Dictionary<int>")]
-    [InlineData("(int, float)", "(int, float)")]
-    [InlineData("Game.Outer.KeyCollection", "Game.Outer.KeyCollection")]
-    public void LeavesOtherNamesToTheLookup(string text, string shape)
+    [InlineData("Game.Player", "Class:Game_Player")]
+    [InlineData("Game.Point", "Struct:Game_Point")]
+    [InlineData("Game.IThing", "Interface:Game_IThing")]
+    [InlineData("Game.Color", "Enum:Game_Color")]
+    [InlineData("List<Game.Player>", "List(Class:Game_Player)")]
+    [InlineData("Game.Point?", "Nullable(Struct:Game_Point)")]
+    // A user type whose name is spelled like a built-in type is still the user type
+    [InlineData("Game.@float", "Class:Game_float")]
+    [InlineData("global::Random", "Class:Random")]
+    public void DeclaredTypesCarryTheNameOfTheirExport(string type, string shape)
     {
-        Assert.Equal(shape, Shape(IlType.Read(text)));
+        var t = FieldType(type, Declared);
+        Assert.Equal(shape, Shape(t));
     }
 
     [Fact]
-    public void GenericKeepsItsArguments()
+    public void DeclaredTypeNameIsTheNameOfTheExportedEntry()
     {
-        var t = IlType.Read("Game.Pair<int, System.Collections.Generic.List<float>>");
-        Assert.Equal(IlTypeKind.Generic, t.Kind);
-        Assert.Equal(["int", "List(float)"], t.Args.Select(Shape));
+        var program = IlExport.Export([Declared + "\npublic class Holder { public Game.Player P = new Game.Player(); public Game.Point Q; }"]);
+        Assert.Empty(program.Diagnostics);
+        var holder = program.Classes.Single(c => c.Name == "Holder");
+        Assert.Contains(program.Classes, c => c.Name == holder.Fields[0].Type.Name);
+        Assert.Contains(program.Structs, s => s.Name == holder.Fields[1].Type.Name);
     }
 
     [Fact]
-    public void ExportHoldsTypesAsShapes()
+    public void DictionaryKeysHoldTheDictionary()
     {
         var program = IlExport.Export(["""
             using System.Collections.Generic;
-            public class Bag
+            public class Holder
             {
-                public List<int> Items = new List<int>();
-                public Dictionary<string, float[]> Find(int? key) { return new Dictionary<string, float[]>(); }
+                public static int Count(Dictionary<string, int> d)
+                {
+                    var keys = d.Keys;
+                    return keys.Count;
+                }
             }
             """]);
         Assert.Empty(program.Diagnostics);
-        var bag = Assert.Single(program.Classes);
-        Assert.Equal("List(int)", Shape(bag.Fields[0].Type));
-        var find = bag.Methods.Single(m => m.Name == "Find");
-        Assert.Equal("Dict(string, Array(float))", Shape(find.ReturnType));
-        Assert.Equal("Nullable(int)", Shape(Assert.Single(find.ParameterTypes)));
+        var body = program.Classes.Single().Methods.Single().Body!;
+        var keys = body.Stats.OfType<IlLocal>().Single(l => l.Name == "keys");
+        Assert.Equal("DictKeys(Dict(String, Int))", Shape(keys.Type!));
+        Assert.Equal("System.Collections.Generic.Dictionary<string, int>.KeyCollection", keys.Type!.Text);
+    }
+
+    [Fact]
+    public void TextIsTheDisplayName()
+    {
+        Assert.Equal("System.Collections.Generic.Dictionary<string, float[]>?", FieldType("Dictionary<string, float[]>?").Text);
+        Assert.Equal("System.Func<int, bool>", FieldType("Predicate<int>").Text);
+        Assert.Equal("Game.Player", FieldType("Game.Player", Declared).Text);
+    }
+
+    [Fact]
+    public void UnclosedGenericTypeIsLookedUpByText()
+    {
+        var t = FieldType("Box<int>", "public class Box<T> { public T Value = default!; }");
+        Assert.Equal("Generic:Box<int>", Shape(t));
+        Assert.Equal("Class", FieldType("Box<int>", "public class Box<T> { public T Value = default!; }", specialize: true).Kind.ToString());
+    }
+
+    [Fact]
+    public void TypesOutsideTheSubsetAreLookedUpByText()
+    {
+        Assert.Equal("Named:(int, float)", Shape(FieldType("(int, float)")));
     }
 }

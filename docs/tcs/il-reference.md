@@ -50,10 +50,16 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 
 意味論は il-spec の該当節に従う。tcs VM と C の backend が読まない field はそう書く。
 
-型を持つ field (node の Type、ElementType、KeyType、ObjectType、TargetType と、export の field、引数、戻り値の型) は `IlType` (`Compiler/IlType.cs`) で、型の形 (配列、`?`、List や Dictionary や Func などの型引数) を構造で持つ。
-tcs VM と C はその構造を自分の型に写し、型の文字列を読まない。
+型を持つ field (node の Type、ElementType、KeyType、ObjectType、TargetType と、export の field、引数、戻り値の型) は `IlType` (`Compiler/IlType.cs`) である。
+`IlTypes.Type` が検査済みの型 (`TypeSym`) から作り、種類 (`IlTypeKind`) で次を見分ける。
+
+- 組み込みの型: Void、Int、Float、Bool、String、Object、Char、Byte、UInt、Short、Utf8Bytes、Random。
+- program が宣言した型: Class、Struct、Interface、Enum。`Name` は export の項 (`ExClass.Name` など) の名前。
+- 形のある型: Array、Nullable、List、Dict、HashSet、Queue、KeyValuePair、DictKeys、DictValues、Func。要素や引数は `Args`、戻り値は `Ret`。
+- Named と Generic: `--ref` の型、tuple、閉じていない generic の型、subset の外の型 (double など)。backend が `Text` を自分の表で引き、無ければそこで止める。
+
+tcs VM と C は種類を自分の型に写し、型の文字列の形を読まない。
 `IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
-名前で引く型 (組み込みの型、enum、user の型) は、backend が `Text` を自分の表で引く。
 宣言した型を名前で指す field (IlNewObj の TypeName、IlCast と IlIsType の TypeRef など) は文字列である。
 
 ### 式 (IlExpr)

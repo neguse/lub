@@ -205,6 +205,29 @@ public sealed class ContractFacts
     {
         switch (t.Kind)
         {
+            case IlTypeKind.Void: return CType.Void;
+            // char is an integer code unit (il-spec §3), and byte is the result of indexing Utf8Bytes
+            case IlTypeKind.Int:
+            case IlTypeKind.Char:
+            case IlTypeKind.Byte:
+                return CType.I32;
+            case IlTypeKind.Float: return CType.F32;
+            case IlTypeKind.Bool: return CType.Bool;
+            case IlTypeKind.String: return CType.String;
+            case IlTypeKind.Object: return CType.Object;
+            case IlTypeKind.Random: return CType.Random;
+            case IlTypeKind.Utf8Bytes: return CType.Utf8Bytes;
+            case IlTypeKind.Class:
+            case IlTypeKind.Interface:
+                if (Classes.ContainsKey(t.Name)) return CType.Ref(t.Name);
+                break;
+            case IlTypeKind.Struct:
+                if (Structs.ContainsKey(t.Name)) return CType.Struct(t.Name);
+                break;
+            // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
+            case IlTypeKind.Enum:
+                if (_enums.ContainsKey(t.Name)) return CType.I32;
+                break;
             case IlTypeKind.Array: return CType.Array(Map(t.Elem));
             // Nullable<T>: T? for value types; for reference types such as `string?`, the reference itself
             case IlTypeKind.Nullable: return MakeNullable(Map(t.Elem));
@@ -213,17 +236,6 @@ public sealed class ContractFacts
                     var ps = new List<CType>();
                     foreach (var a in t.Args) ps.Add(Map(a));
                     return CType.Closure(t.Ret != null ? Map(t.Ret) : CType.Void, ps);
-                }
-            // Predicate<T> / Comparison<T> are the same closures as Func<T, bool> / Func<T, T, int> (arguments to List.FindIndex / Sort etc.)
-            case IlTypeKind.Predicate:
-            case IlTypeKind.Comparison:
-                {
-                    var arg = Map(t.Elem);
-                    var ps = new List<CType>();
-                    ps.Add(arg);
-                    if (t.Kind == IlTypeKind.Predicate) return CType.Closure(CType.Bool, ps);
-                    ps.Add(arg);
-                    return CType.Closure(CType.I32, ps);
                 }
             // Dictionary Keys / Values are copies as key / value Lists in C as well (Dict.Keys / Values)
             case IlTypeKind.DictKeys:
@@ -245,8 +257,6 @@ public sealed class ContractFacts
                 }
             case IlTypeKind.HashSet:
                 {
-                    // Without the namespace it is a user type
-                    if (t.Short) return MapNamed(t.Text);
                     var element = Map(t.Elem);
                     if (!IsDictKey(element))
                     {
@@ -256,58 +266,18 @@ public sealed class ContractFacts
                     return CType.HashSet(element);
                 }
             case IlTypeKind.Queue:
-                if (t.Short) return MapNamed(t.Text);
                 return CType.Queue(Map(t.Elem));
             case IlTypeKind.List: return CType.List(Map(t.Elem));
         }
         return MapNamed(t.Text);
     }
 
-    // A type that is looked up by its name: built-in types, enums, and user types
+    // A type that is looked up by its display name: a --ref type and a tuple. What is outside the subset stops here
     private CType MapNamed(string text)
     {
-        // For user type display names (a class named `@float`), user classes and structs are looked up before the built-in type with the same spelling (float)
-        string aliased = IlTypeName(text);
-        if (aliased != text)
-        {
-            if (Classes.ContainsKey(aliased)) return CType.Ref(aliased);
-            if (Structs.ContainsKey(aliased)) return CType.Struct(aliased);
-        }
-        text = aliased;
-        switch (text)
-        {
-            case "void": return CType.Void;
-            case "int":
-            case "System.Int32":
-                return CType.I32;
-            case "float":
-            case "System.Single":
-                return CType.F32;
-            case "bool":
-            case "System.Boolean":
-                return CType.Bool;
-            case "string":
-            case "System.String":
-                return CType.String;
-            case "object":
-            case "System.Object":
-                return CType.Object;
-            // char is an integer code unit (il-spec §3)
-            case "char":
-            case "System.Char":
-                return CType.I32;
-            // Result of indexing Utf8Bytes. Expressions that would truncate are stopped by TCS1001 ByteNarrowing
-            case "byte":
-            case "System.Byte":
-                return CType.I32;
-        }
+        text = IlTypeName(text);
         // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
         if (_enums.ContainsKey(text)) return CType.I32;
-        // Instance of TinySystem.Random (a user class Random is a different thing)
-        if (text == "TinySystem.Random") return CType.Random;
-        if (text == "Random" && !Classes.ContainsKey("Random")) return CType.Random;
-        if (text == "TinySystem.Text.Utf8Bytes") return CType.Utf8Bytes;
-        if (text == "Utf8Bytes" && !Classes.ContainsKey("Utf8Bytes") && !Structs.ContainsKey("Utf8Bytes")) return CType.Utf8Bytes;
         if (Classes.ContainsKey(text)) return CType.Ref(text);
         if (Structs.ContainsKey(text)) return CType.Struct(text);
         CFail.Report("unsupported IL type: " + text);
