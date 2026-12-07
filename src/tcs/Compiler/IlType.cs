@@ -66,6 +66,7 @@ public sealed class IlType
     public static readonly IlType Float = new IlType(IlTypeKind.Float, "float");
     public static readonly IlType Bool = new IlType(IlTypeKind.Bool, "bool");
     public static readonly IlType String = new IlType(IlTypeKind.String, "string");
+    public static readonly IlType Random = new IlType(IlTypeKind.Random, "TinySystem.Random");
     // The type of a declaration whose symbol is missing (the program has diagnostics)
     public static readonly IlType Unknown = new IlType(IlTypeKind.Named, "?");
 

@@ -111,13 +111,13 @@ public static class IlLiterals
 {
     public static IlLit Null() => new IlLit(IlLitKind.Null, 0, 0f, "", null, null);
 
-    public static IlLit Bool(bool value) => new IlLit(IlLitKind.Bool, value ? 1 : 0, 0f, "", null, null);
+    public static IlLit Bool(bool value) => new IlLit(IlLitKind.Bool, value ? 1 : 0, 0f, "", IlType.Bool, null);
 
-    public static IlLit Int(int value) => new IlLit(IlLitKind.Int, value, 0f, "", null, null);
+    public static IlLit Int(int value) => new IlLit(IlLitKind.Int, value, 0f, "", IlType.Int, null);
 
-    public static IlLit Float(float value) => new IlLit(IlLitKind.Float, 0, value, "", null, null);
+    public static IlLit Float(float value) => new IlLit(IlLitKind.Float, 0, value, "", IlType.Float, null);
 
-    public static IlLit Str(string value) => new IlLit(IlLitKind.String, 0, 0f, value, null, null);
+    public static IlLit Str(string value) => new IlLit(IlLitKind.String, 0, 0f, value, IlType.String, null);
 
     // Literal for a binder constant
     public static IlLit Of(ConstValue c)
