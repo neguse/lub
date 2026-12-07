@@ -200,10 +200,11 @@ public static class IlTypes
     // The type as IL holds it
     public static IlType Type(TypeSym t)
     {
+        if (t.Il != null) return t.Il;
         var plain = PlainType(t);
         // `string?`: the annotation of a reference type
-        if (t.Annotated) return IlType.Of1(IlTypeKind.Nullable, plain.Text + "?", plain);
-        return plain;
+        t.Il = t.Annotated ? IlType.Of1(IlTypeKind.Nullable, plain.Text + "?", plain) : plain;
+        return t.Il;
     }
 
     private static IlType PlainType(TypeSym t)

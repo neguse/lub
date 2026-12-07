@@ -66,6 +66,8 @@ public sealed class TypeSym
     public bool Annotated;
     // A type without a nullable context (type syntax inserted by monomorphization). Does not annotate var locals
     public bool Oblivious;
+    // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
+    public IlType? Il;
 
     public TypeSym(TypeKind kind, string name)
     {
