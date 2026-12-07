@@ -9,7 +9,6 @@ internal sealed class CBackendException(string message) : Exception(message);
 /// </summary>
 internal static class SelfHostC
 {
-    private static readonly object Gate = new();
 
     /// <summary>Generates C (Tcs.TcsToC). TinyC# diagnostics become InvalidOperationException, and C backend errors become CBackendException.</summary>
     public static string Emit(string[] sources, string? entryClass, bool lib = false, bool digestF32 = false,
@@ -21,7 +20,8 @@ internal static class SelfHostC
         foreach (var source in referenceSources ?? [])
             job.Inputs.Reference(source);
         Tcs.TcsResult? result = null;
-        lock (Gate)
+        // The C and the VM backends record their error in the same static (CFail), so both take the same gate
+        lock (TinyCs.Vm.SelfHostVm.Gate)
         {
             while (result == null) result = job.Step();
         }
