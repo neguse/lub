@@ -109,15 +109,15 @@ public sealed class BigDec
 // The text of a float value is determined with integer arithmetic only, so it is the same string whether tcs runs on .NET, C, or wasm
 public static class IlLiterals
 {
-    public static IlLit Null() => new IlLit(IlLitKind.Null, 0, 0f, "", null);
+    public static IlLit Null() => new IlLit(IlLitKind.Null, 0, 0f, "", null, null);
 
-    public static IlLit Bool(bool value) => new IlLit(IlLitKind.Bool, value ? 1 : 0, 0f, "", null);
+    public static IlLit Bool(bool value) => new IlLit(IlLitKind.Bool, value ? 1 : 0, 0f, "", null, null);
 
-    public static IlLit Int(int value) => new IlLit(IlLitKind.Int, value, 0f, "", null);
+    public static IlLit Int(int value) => new IlLit(IlLitKind.Int, value, 0f, "", null, null);
 
-    public static IlLit Float(float value) => new IlLit(IlLitKind.Float, 0, value, "", null);
+    public static IlLit Float(float value) => new IlLit(IlLitKind.Float, 0, value, "", null, null);
 
-    public static IlLit Str(string value) => new IlLit(IlLitKind.String, 0, 0f, value, null);
+    public static IlLit Str(string value) => new IlLit(IlLitKind.String, 0, 0f, value, null, null);
 
     // Literal for a binder constant
     public static IlLit Of(ConstValue c)

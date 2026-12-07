@@ -2025,7 +2025,7 @@ public sealed class CEmitter
         if (foreign != null) return RenderForeignIlCall(foreign, call.Args);
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
-            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null));
+            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
         var type = TypeOfCall(call);
         string callee = call.Callee;
         if (callee == "__tcs_idiv")
@@ -2082,7 +2082,7 @@ public sealed class CEmitter
         {
             RequireArity(call.Callee, call.Args.Count, 2);
             if (CFail.Failed) return CType.Bool;
-            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null));
+            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
         }
         if (call.Callee == "__tcs_cneg")
         {
@@ -2332,7 +2332,7 @@ public sealed class CEmitter
         if (call.Callee is IlField field && field.Recv is IlVar recv
             && (recv.Name == "MathF" || recv.Name == "Math")
             && !_classes.ContainsKey(recv.Name) && TryResolve(recv.Name) == null)
-            return new IlCall("Math." + (field.Name == "Ceiling" ? "Ceil" : field.Name), call.Args, null);
+            return new IlCall("Math." + (field.Name == "Ceiling" ? "Ceil" : field.Name), call.Args, null, null);
         return null;
     }
 
@@ -3800,7 +3800,7 @@ public sealed class CEmitter
         for (var i = 0; i < temps.Count; i++)
         {
             if (outTargets[i] is IlVar discard && discard.Name == "_") continue;
-            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null), null));
+            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null, null), null));
         }
         return true;
     }
@@ -3867,7 +3867,7 @@ public sealed class CEmitter
                 else CFail.Report("multi-assign declaration target is not a variable");
                 continue;
             }
-            EmitAssign(new IlAssign(multi.Targets[i], new IlVar(temp, null), null));
+            EmitAssign(new IlAssign(multi.Targets[i], new IlVar(temp, null, null), null));
         }
     }
 
@@ -3927,7 +3927,7 @@ public sealed class CEmitter
 
     private CType TypeOfIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
         var args = call.Args;
         if (call.Callee.StartsWith("Random."))
             return TypeOfRandomOp(call);
@@ -4029,7 +4029,7 @@ public sealed class CEmitter
 
     private string RenderIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
         var type = TypeOfIntrinsic(call);
         // If typing recorded an error, do not look at the arguments (the C# version exited with an exception)
         if (CFail.Failed) return "";
@@ -4871,7 +4871,7 @@ public sealed class CEmitter
                 break;
             case IlClosure nested:
                 foreach (var name in FreeNames(nested))
-                    FreeExpr(new IlVar(name, null), w, bound);
+                    FreeExpr(new IlVar(name, null, null), w, bound);
                 break;
             case IlIife iife: FreeBlock(iife.Stats, bound, null, null, w); break;
             default: Walk(e, w, bound); break;

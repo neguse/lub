@@ -1058,7 +1058,7 @@ public sealed class IlExporter
                         g.Name = "get_" + p.Name;
                         g.ReturnType = type;
                         var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar("self", null), impl.Name, null), null));
+                        body.Add(new IlReturn(new IlField(new IlVar("self", null, null), impl.Name, null, null), null));
                         g.Body = new IlBlock(body);
                         methods.Add(g);
                     }
@@ -1070,7 +1070,7 @@ public sealed class IlExporter
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar("self", null), impl.Name, null), new IlVar("value", null), null));
+                        body.Add(new IlAssign(new IlField(new IlVar("self", null, null), impl.Name, null, null), new IlVar("value", null, null), null));
                         s.Body = new IlBlock(body);
                         methods.Add(s);
                     }
@@ -1221,7 +1221,7 @@ public sealed class IlExporter
                 var p = decl.A.List[i];
                 ctor.Parameters.Add(p.Text);
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                body.Add(new IlAssign(new IlField(new IlVar("self", null), p.Text, null), new IlVar(p.Text, null), null));
+                body.Add(new IlAssign(new IlField(new IlVar("self", null, null), p.Text, null, null), new IlVar(p.Text, null, null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null, decl, false);

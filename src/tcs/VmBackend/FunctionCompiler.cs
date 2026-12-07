@@ -130,7 +130,7 @@ public sealed class FunctionCompiler
         EndStatement();
         foreach (var field in initializers)
         {
-            Assign(new IlField(new IlVar("self", null), field.Name, null), field.Init!);
+            Assign(new IlField(new IlVar("self", null, null), field.Name, null, null), field.Init!);
             EndStatement();
         }
         Block(body, false);
@@ -152,7 +152,7 @@ public sealed class FunctionCompiler
         Prologue(body, VType.OfClass(_className), names, types, null, false);
         foreach (var field in initializers)
         {
-            Assign(new IlField(new IlVar("self", null), field.Name, null), field.Init!);
+            Assign(new IlField(new IlVar("self", null, null), field.Name, null, null), field.Init!);
             EndStatement();
         }
         if (ctor != null && ctor.BaseArgs.Count > 0)
@@ -604,7 +604,7 @@ public sealed class FunctionCompiler
     // The VM's == compares references, so read it as an Eq binary operation (null if there is none)
     private static IlExpr? RefEq(IlExpr e)
     {
-        if (e is IlCall c && c.Callee == "__tcs_refeq" && c.Args.Count == 2) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], null);
+        if (e is IlCall c && c.Callee == "__tcs_refeq" && c.Args.Count == 2) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], null, null);
         return null;
     }
 
@@ -730,7 +730,7 @@ public sealed class FunctionCompiler
                 return;
             }
             Declare(local.Name, type, local.Init);
-            if (local.Init != null) TraceValue(new IlVar(local.Name, local.Origin), local.Origin);
+            if (local.Init != null) TraceValue(new IlVar(local.Name, null, local.Origin), local.Origin);
         }
         else if (s is IlAssign discard && discard.Target is IlVar dv && dv.Name == "_" && Lookup("_") == null)
         {
@@ -1539,7 +1539,7 @@ public sealed class FunctionCompiler
     {
         var callee = c.Callee;
         if (callee.StartsWith("TinySystem.Dict.") || callee.StartsWith("TinySystem.Math."))
-            return CallType(new IlCall(Strings.From(callee, ContractFacts.Len("TinySystem.")), c.Args, c.Origin));
+            return CallType(new IlCall(Strings.From(callee, ContractFacts.Len("TinySystem.")), c.Args, null, c.Origin));
         if (callee == "List.Remove") return VType.Bool;
         if (callee == "__tcs_irem" || callee == "__tcs_idiv" || callee == "__tcs_trunc" || callee == "__tcs_cadd"
             || callee == "__tcs_csub" || callee == "__tcs_cmul" || callee == "__tcs_cneg" || callee == "Math.CompareTo"
@@ -2173,7 +2173,7 @@ public sealed class FunctionCompiler
                 else Emit(Op.MOV, d0.Reg, v.Regs[0]);
                 return d0;
             }
-            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, null), dest);
+            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, null, null), dest);
         }
         if (b.Op == IlBinOp.Concat)
         {
@@ -2549,7 +2549,7 @@ public sealed class FunctionCompiler
     {
         // TinySystem.Dict.X / TinySystem.Math.X are the same as Dict.X / Math.X
         if (c.Callee.StartsWith("TinySystem.Dict.") || c.Callee.StartsWith("TinySystem.Math."))
-            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, c.Origin), dest, discard);
+            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, null, c.Origin), dest, discard);
         if (c.Callee == "__tcs_irem" || c.Callee == "__tcs_idiv" || c.Callee == "__tcs_cadd" || c.Callee == "__tcs_csub"
             || c.Callee == "__tcs_cmul")
         {
@@ -2809,17 +2809,17 @@ public sealed class FunctionCompiler
         var implTypes = new List<VType>();
         foreach (var p in impl.ParameterTypes) implTypes.Add(_m.Map(p));
         var args = new List<IlExpr>();
-        args.Add(new IlVar("self", null));
+        args.Add(new IlVar("self", null, null));
         for (int i = 0; i < names.Count; i++)
         {
             if (!VType.Same(implTypes[i], ft.Params[i]))
-                args.Add(new IlRefCast(new IlVar(names[i], null), impl.ParameterTypes[i], null));
+                args.Add(new IlRefCast(new IlVar(names[i], null, null), impl.ParameterTypes[i], null, null));
             else
-                args.Add(new IlVar(names[i], null));
+                args.Add(new IlVar(names[i], null, null));
         }
         var invokeArgs = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) invokeArgs.Add(args[i]);
-        IlExpr call = new IlInvoke(new IlVar("self", null), impl.Name, invokeArgs, null);
+        IlExpr call = new IlInvoke(new IlVar("self", null, null), impl.Name, invokeArgs, null, null);
         IlStat body;
         if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, null);
         else body = new IlReturn(call, null);
@@ -3157,7 +3157,7 @@ public sealed class FunctionCompiler
         if (srClass != null)
         {
             if (_m.IsStruct(srClass))
-                return StructCall(new IlCall(srClass + "." + srMethod!.Name, dc.Args, null), srClass, srMethod!, null, dest);
+                return StructCall(new IlCall(srClass + "." + srMethod!.Name, dc.Args, null, null), srClass, srMethod!, null, dest);
             return EmitCall(Op.CALL, RequestMethod(srClass, srMethod!), null, srMethod!, dc.Args, dest);
         }
         var ft = TypeOf(dc.Callee);
@@ -3715,10 +3715,10 @@ public sealed class FunctionCompiler
         {
             var format = ((IlLit)c.Args[2]).S;
             var withType = P4Lists.ReplaceArg(c.Args, 1, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[1]).S)));
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Origin);
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), null, c.Origin);
         }
         if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Origin);
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), null, c.Origin);
         if (lname == "String.JoinOther")
         {
             CFail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
@@ -3732,7 +3732,7 @@ public sealed class FunctionCompiler
             withKind.Add(c.Args[0]);
             withKind.Add(c.Args[1]);
             withKind.Add(IlLiterals.Int(kind));
-            c = new IlCall("String.JoinValues", withKind, c.Origin);
+            c = new IlCall("String.JoinValues", withKind, null, c.Origin);
             lname = "String.JoinValues";
         }
         if (lname == "String.FormatFloat" || lname == "String.FormatInt" || lname == "String.FormatEnum")
@@ -3747,7 +3747,7 @@ public sealed class FunctionCompiler
                 var end = new Label();
                 Jump(Op.JF, none, nv.Regs[0]);
                 var inner = CopyToTemp(new Val(fnt.Inner!, P4Lists.RegsFrom(nv.Regs, 1)));
-                Scoped(inner, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), null), d));
+                Scoped(inner, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), null, null), d));
                 Jump(Op.JMP, end);
                 Mark(none);
                 EmitImm(Op.LDSTR, d.Reg, _m.Const(new List<int>()));
@@ -3780,7 +3780,7 @@ public sealed class FunctionCompiler
                 Jump(Op.JMP, top);
                 Mark(exit);
                 if (lname == "List.Copy") return dest == null ? list : Store2(dest, list);
-                return Scoped(list, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, ai, x), null), dest));
+                return Scoped(list, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, ai, x), null, null), dest));
             }
         }
         if (lname == "List.Contains" || lname == "List.IndexOf" || lname == "TcsQueue.Contains")
@@ -3795,7 +3795,7 @@ public sealed class FunctionCompiler
             {
                 // Remove of a struct element: finds the index by value equality and, if found, does RemoveAt
                 var list = CopyToTemp(Expr(c.Args[0]));
-                var at = Scoped(list, x => StructFind(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), c.Origin), rlt, true, null));
+                var at = Scoped(list, x => StructFind(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), null, c.Origin), rlt, true, null));
                 var d = dest ?? Temp(VType.Bool);
                 var none = new Label();
                 var end = new Label();
@@ -3844,7 +3844,7 @@ public sealed class FunctionCompiler
                 EmitImm(Op.LDK, zero.Reg, 0);
                 var filled = new Label();
                 Jump(Op.JT_LT_I32, filled, zero.Reg, count.Reg);
-                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), null), null);
+                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), null, null), null);
                 Mark(filled);
                 var d = dest ?? Temp(qt.Elem!);
                 LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, zero, 0, qt), d);
@@ -3888,11 +3888,11 @@ public sealed class FunctionCompiler
             return new Val(VType.Void, new List<int>());
         }
         if (callee == "TcsQueue.ToList" && TypeOf(c.Args[0]).Tag == VT.List)
-            return Library(new IlCall("List.Copy", P4Lists.Exprs1(c.Args[0]), null), dest);
+            return Library(new IlCall("List.Copy", P4Lists.Exprs1(c.Args[0]), null, null), dest);
         if (callee == "TcsQueue.Contains")
-            return Library(new IlCall("List.Contains", P4Lists.Exprs2(c.Args[0], c.Args[1]), null), dest);
+            return Library(new IlCall("List.Contains", P4Lists.Exprs2(c.Args[0], c.Args[1]), null, null), dest);
         if (callee == "TcsHashSet.ToList")
-            return Library(new IlCall("Dict.Keys", P4Lists.Exprs1(c.Args[0]), null), dest);
+            return Library(new IlCall("Dict.Keys", P4Lists.Exprs1(c.Args[0]), null, null), dest);
         if (callee == "TcsHashSet.Add" || callee == "TcsHashSet.Remove" || callee == "TcsHashSet.Contains")
         {
             var st = TypeOf(c.Args[0]);
@@ -4074,7 +4074,7 @@ public sealed class FunctionCompiler
         var scope = new Dictionary<string, Var>();
         scope[name] = Var.OfReg(v);
         _scopes.Add(scope);
-        var r = body(new IlVar(name, null));
+        var r = body(new IlVar(name, null, null));
         _scopes.RemoveAt(_scopes.Count - 1);
         if (r == null)
         {
@@ -4544,7 +4544,7 @@ public sealed class FunctionCompiler
     {
         if (e is IlDynCall dc && dc.Callee is IlField f && f.Recv is IlVar owner && Lookup(owner.Name) == null
             && _m.ClassInfo(owner.Name) != null)
-            return new IlCall(owner.Name + "." + f.Name, dc.Args, dc.Origin);
+            return new IlCall(owner.Name + "." + f.Name, dc.Args, null, dc.Origin);
         return e;
     }
 
@@ -4555,7 +4555,7 @@ public sealed class FunctionCompiler
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
-            if (rt.Tag == VT.Class) return OutCall(new IlCall(rt.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null));
+            if (rt.Tag == VT.Class) return OutCall(new IlCall(rt.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
         }
         return null;
     }
@@ -4578,12 +4578,12 @@ public sealed class FunctionCompiler
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
             {
-                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null));
+                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
                     var nv = new List<IlExpr>();
-                    nv.Add(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null));
+                    nv.Add(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
                     ma = new IlMultiAssign(ma.Targets, nv, ma.Declare, ma.Origin);
                 }
             }

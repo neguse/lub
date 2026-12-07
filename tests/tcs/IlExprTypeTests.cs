@@ -1,0 +1,68 @@
+using Tcs;
+namespace TinyCs.Tests;
+
+/// <summary>構文の式から作った IL の式が、検査済みの型 (Ty) を持つことを確かめる。</summary>
+public class IlExprTypeTests
+{
+    // The value of `return <expr>;` in the body of `static <type> F(...)`
+    private static IlExpr Returned(string returnType, string expr, string parameters = "", string declarations = "")
+    {
+        var program = IlExport.Export(["""
+            using System.Collections.Generic;
+            """ + "\n" + declarations + "\npublic class Holder { public int Field; public static int G(int v) { return v; } public static " + returnType + " F(" + parameters + ") { return " + expr + "; } }"]);
+        Assert.Empty(program.Diagnostics);
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!;
+        return Assert.IsType<IlReturn>(body.Stats.Last()).Value!;
+    }
+
+    [Theory]
+    [InlineData("int", "1 + 2", "", "int")]
+    [InlineData("float", "x * 2f", "float x", "float")]
+    [InlineData("bool", "x < y", "int x, int y", "bool")]
+    [InlineData("string", "s + x", "string s, int x", "string")]
+    [InlineData("int", "x", "int x", "int")]
+    [InlineData("int", "h.Field", "Holder h", "int")]
+    [InlineData("int", "xs[0]", "List<int> xs", "int")]
+    [InlineData("int", "xs.Count", "List<int> xs", "int")]
+    [InlineData("string", "d[k]", "Dictionary<int, string> d, int k", "string")]
+    [InlineData("int", "G(x)", "int x", "int")]
+    [InlineData("List<float>", "new List<float>()", "", "System.Collections.Generic.List<float>")]
+    public void ExpressionCarriesItsCheckedType(string returnType, string expr, string parameters, string type)
+    {
+        var e = Returned(returnType, expr, parameters, "public static class Ext { }");
+        Assert.NotNull(e.Ty);
+        Assert.Equal(type, e.Ty!.Text);
+    }
+
+    [Fact]
+    public void SubexpressionsCarryTheirTypes()
+    {
+        var program = IlExport.Export(["""
+            public class Holder
+            {
+                public static float F(int x, float y) { return x * 2 + y; }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var value = Assert.IsType<IlReturn>(program.Classes.Single().Methods.Single().Body!.Stats.Last()).Value!;
+        var typed = new List<string>();
+        Collect(value, typed);
+        Assert.Contains("IlVar:int", typed);
+        Assert.Contains("IlVar:float", typed);
+        Assert.Contains("IlLit:int", typed);
+        Assert.Equal("float", value.Ty!.Text);
+    }
+
+    private static void Collect(object node, List<string> into)
+    {
+        if (node is IlExpr e && e.Ty != null) into.Add(TcsVm.IlNodes.Name(e) + ":" + e.Ty.Text);
+        foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
+    }
+
+    [Fact]
+    public void TypeIsNotPartOfTheDumpText()
+    {
+        var e = Returned("int", "x + 1", "int x");
+        Assert.DoesNotContain("int", TcsVm.IlNodes.Dump(e));
+    }
+}

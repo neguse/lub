@@ -64,6 +64,10 @@ tcs VM と C は種類を自分の型に写し、型の文字列の形を読ま�
 
 ### 式 (IlExpr)
 
+式はどれも `Ty` (`IlType?`) を持つ。C# の式 1 つから作った IL の式には、その式の検査済みの型が入る。
+builder が自分で組み立てた式 (一時の変数の参照、lowering の途中の式) は `Ty` が null である。
+下の表は `Ty` と `Origin` を省いて書く。
+
 | ノード | 意味 |
 |---|---|
 | IlLit(Kind, I, F, S) | literal の値。Kind (`IlLitKind`: Null / Bool / Int / Float / String) が読む member を決める: Bool と Int は I (bool は 0 / 1、char は code unit、uint は同じ 32 bit の int、int.MinValue もそのまま)、Float は F (f32 の値。NaN と ±∞ も値のまま)、String は S (escape の無い値)。作り方と診断の表示は `IlLiterals` |
