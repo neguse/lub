@@ -115,7 +115,7 @@ public sealed class IlBuild
                         // A conditional expression in an initializer becomes a statement (same policy as in return position)
                         if (init is IlTernary lt)
                         {
-                            var varNode = new IlVar(name, null, null);
+                            var varNode = new IlVar(name, declaredType, null);
                             acc.Add(new IlLocal(name, null, declaredType, origin));
                             var thenB = new IlBlock(One(new IlAssign(varNode, lt.T, null)));
                             var elseB = new IlBlock(One(new IlAssign(varNode, lt.F, null)));
@@ -127,7 +127,7 @@ public sealed class IlBuild
                             var shape = TryGetValueChainShape(li);
                             if (shape != null)
                             {
-                                var varNode = new IlVar(name, null, null);
+                                var varNode = new IlVar(name, declaredType, null);
                                 acc.Add(new IlLocal(name, null, declaredType, origin));
                                 foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
                                 if (shape.Chain != null) acc.Add(IlTree.WithOrigin(SwitchChainAsAssigns(shape.Chain, varNode), origin));
@@ -152,7 +152,7 @@ public sealed class IlBuild
                         var shape = TryGetValueChainShape(condIife);
                         if (shape != null)
                         {
-                            var condVar = new IlVar("__tcs_cond" + _condHoist, null, null);
+                            var condVar = new IlVar("__tcs_cond" + _condHoist, IlType.Bool, null);
                             _condHoist++;
                             acc.Add(new IlLocal(condVar.Name, null, IlType.Bool, origin));
                             foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
@@ -427,7 +427,7 @@ public sealed class IlBuild
         var t = p.Local.Type;
         if (!CopiesOnEntryWhenWritten(t)) return null;
         if (!(IsCapturedByLambda(fn, p.Local) || IsWritten(fn, p.Local, false))) return null;
-        return CopyIfMutableStruct(t, new IlVar(IlNames.ParamName(p), null, null));
+        return CopyIfMutableStruct(t, new IlVar(IlNames.ParamName(p), ValueTypeOf(t), null));
     }
 
     // Targets of the entry copy. Generic structs are excluded because only the caller has the copier for the type argument
@@ -567,6 +567,14 @@ public sealed class IlBuild
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
         return IlTyped.With(built, IlTypes.ValueType(expr.Type!));
+    }
+
+    // The type of a value of this type, for an expression the builder makes itself. Null when a value of this type has no IL type.
+    // A type taken from a symbol can still name a type parameter where the use site has its argument, so such a type is not used
+    private static IlType? ValueTypeOf(TypeSym? t)
+    {
+        if (!HasValueType(t) || t!.ContainsTypeParam()) return null;
+        return IlTypes.ValueType(t);
     }
 
     // Whether an expression of this type is a value (a type name, a method group, a lambda before its target is known, and null are not)
@@ -862,7 +870,7 @@ public sealed class IlBuild
         if (prop != null)
         {
             foreach (var st in prop.Setup) stats.Add(st);
-            IlExpr pv = new IlVar("__tcs_v", null, null);
+            IlExpr pv = new IlVar("__tcs_v", ValueTypeOf(operand.Type), null);
             stats.Add(new IlLocal("__tcs_v", prefix ? StepValue(operand, BuildPropGet(prop), increment) : BuildPropGet(prop), null, null));
             stats.Add(new IlCallStat(BuildPropSet(prop, prefix ? pv : StepValue(operand, pv, increment)), null));
             stats.Add(new IlReturn(pv, null));
@@ -881,7 +889,7 @@ public sealed class IlBuild
             if (target == null) return null;
             read = target;
         }
-        IlExpr value = new IlVar("__tcs_v", null, null);
+        IlExpr value = new IlVar("__tcs_v", ValueTypeOf(operand.Type), null);
         stats.Add(new IlLocal("__tcs_v", prefix ? StepValue(operand, read, increment) : read, null, null));
         stats.Add(new IlAssign(read, prefix ? value : StepValue(operand, value, increment), null));
         stats.Add(new IlReturn(value, null));
@@ -960,14 +968,14 @@ public sealed class IlBuild
         bool nullableValue = IlTypes.IsNullableValueType(receiverType);
         var underlying = nullableValue ? receiverType.Elem : receiverType;
         var objName = nullableValue ? "__tcs_cav" : "__tcs_ca";
-        var whenNotNull = BuildConditionalWhenNotNull(path, bottom, top, new IlVar(objName, null, null), underlying);
+        var whenNotNull = BuildConditionalWhenNotNull(path, bottom, top, new IlVar(objName, ValueTypeOf(underlying), null), underlying);
         if (whenNotNull == null) return null;
         var resultType = path[top].Type;
         // The result of an inner ?. (a nested IIFE) is already T? (the type of Roslyn's nested ConditionalAccess)
         if (resultType != null && resultType.IsValueType && resultType.Kind != TypeKind.Void && !IlTypes.IsNullableValueType(resultType) && !(whenNotNull is IlNullableWrap)
             && !IsConditionalCore(whenNotNull))
             whenNotNull = new IlNullableWrap(whenNotNull, IlTypes.Type(resultType), null, null);
-        var ca = new IlVar("__tcs_ca", null, null);
+        var ca = new IlVar("__tcs_ca", receiver.Ty ?? ValueTypeOf(receiverType), null);
         IlExpr cond = nullableValue ? new IlNullableHasValue(ca, null, null) : IlTyping.Bin(IlBinOp.Ne, ca, IlLiterals.Null(), null);
         var thenStats = new List<IlStat>();
         if (nullableValue) thenStats.Add(new IlLocal(objName, new IlNullableValue(ca, null, null), null, null));
@@ -1272,7 +1280,7 @@ public sealed class IlBuild
 
     private static IlExpr RenameVars(IlExpr e, Dictionary<string, string> renames)
     {
-        if (e is IlVar v && renames.TryGetValue(v.Name, out var name)) return new IlVar(name, null, null);
+        if (e is IlVar v && renames.TryGetValue(v.Name, out var name)) return new IlVar(name, v.Ty, null);
         var kids = IlTree.Children(e);
         if (kids.Count == 0) return e;
         var renamed = new List<IlExpr>();
@@ -1311,7 +1319,7 @@ public sealed class IlBuild
         var temp = NewDeconstructTemp();
         var declType = target.Type ?? sourceType;
         stats.Add(new IlLocal(temp, value, declType != null ? IlTypes.Type(declType) : null, null));
-        assigns.Add(new DAssign(target, ConvertDeconstructed(new IlVar(temp, null, null), sourceType, target.Type)));
+        assigns.Add(new DAssign(target, ConvertDeconstructed(new IlVar(temp, ValueTypeOf(declType), null), sourceType, target.Type)));
         return true;
     }
 
@@ -1331,11 +1339,11 @@ public sealed class IlBuild
         {
             var temp = NewDeconstructTemp();
             stats.Add(new IlLocal(temp, (value is IlVar) ? CopyIfMutableStruct(type, value) : value, type != null ? IlTypes.Type(type) : null, null));
-            holder = new IlVar(temp, null, null);
+            holder = new IlVar(temp, ValueTypeOf(type), null);
         }
         for (int i = 0; i < members.Count; i++)
         {
-            if (!BindValue(target.Items[i], new IlField(holder, members[i].Name, null, null), members[i].Type, stats, assigns)) return false;
+            if (!BindValue(target.Items[i], new IlField(holder, members[i].Name, ValueTypeOf(members[i].Type), null), members[i].Type, stats, assigns)) return false;
         }
         return true;
     }
@@ -1361,7 +1369,7 @@ public sealed class IlBuild
     {
         foreach (var a in assigns)
         {
-            if (a.Target.Kind == DTarget.KDeclared) stats.Add(new IlAssign(new IlVar(a.Target.Name, null, null), a.Value, null));
+            if (a.Target.Kind == DTarget.KDeclared) stats.Add(new IlAssign(new IlVar(a.Target.Name, ValueTypeOf(a.Target.Type), null), a.Value, null));
             else if (a.Target.Kind == DTarget.KPlace) stats.Add(new IlAssign(a.Target.Fixed!, a.Value, null));
         }
     }
@@ -1391,7 +1399,7 @@ public sealed class IlBuild
         var all = new List<IlStat>();
         foreach (var d in declared) all.Add(new IlLocal(d.Name, null, IlTypes.Type(d.Type!), null));
         var item = NewDeconstructTemp();
-        if (!BindValue(target, new IlVar(item, null, null), elementType, stats, assigns)) return false;
+        if (!BindValue(target, new IlVar(item, ValueTypeOf(elementType), null), elementType, stats, assigns)) return false;
         AddAssigns(assigns, stats);
         foreach (var s in stats) all.Add(s);
         foreach (var s in body.Stats) all.Add(s);
@@ -1477,11 +1485,11 @@ public sealed class IlBuild
             return new IlIife(stats, null, null);
         }
         var targets = new List<IlExpr>();
-        targets.Add(new IlVar("__tcs_ret", null, null));
+        targets.Add(new IlVar("__tcs_ret", ValueTypeOf(m.Type), null));
         foreach (var o in outs) targets.Add(o);
         stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(m.Type), null));
         stats.Add(new IlMultiAssign(targets, One(built), false, null));
-        stats.Add(new IlReturn(new IlVar("__tcs_ret", null, null), null));
+        stats.Add(new IlReturn(new IlVar("__tcs_ret", ValueTypeOf(m.Type), null), null));
         return new IlIife(stats, null, null);
     }
 
@@ -1496,7 +1504,7 @@ public sealed class IlBuild
             return true;
         }
         var targets = new List<IlExpr>();
-        targets.Add(new IlVar("__tcs_ret", null, null));
+        targets.Add(new IlVar("__tcs_ret", ValueTypeOf(m.Type), null));
         foreach (var o in outs) targets.Add(o);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(m.Type), null));
@@ -1550,12 +1558,12 @@ public sealed class IlBuild
     private static List<IlStat> RetMultiAssign(List<IlExpr> outs, IlExpr value, TypeSym ret)
     {
         var targets = new List<IlExpr>();
-        targets.Add(new IlVar("__tcs_ret", null, null));
+        targets.Add(new IlVar("__tcs_ret", ValueTypeOf(ret), null));
         foreach (var o in outs) targets.Add(o);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(ret), null));
         stats.Add(new IlMultiAssign(targets, One(value), false, null));
-        stats.Add(new IlReturn(new IlVar("__tcs_ret", null, null), null));
+        stats.Add(new IlReturn(new IlVar("__tcs_ret", ValueTypeOf(ret), null), null));
         return stats;
     }
 
@@ -1630,7 +1638,7 @@ public sealed class IlBuild
             if (callee.Kind == NodeKind.Name && callee.Sym != null && (callee.Sym.Kind == SymKind.Field || callee.Sym.Kind == SymKind.Property))
             {
                 if (callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym)) return null;
-                IlExpr owner = callee.Sym.IsStatic ? new IlVar(TypeRef(callee.Sym.Owner!), null, null) : new IlVar("self", null, null);
+                IlExpr owner = callee.Sym.IsStatic ? new IlVar(TypeRef(callee.Sym.Owner!), null, null) : new IlVar("self", IlTypes.Type(callee.Sym.Owner!.SelfType()), null);
                 return new IlDynCall(new IlField(owner, N(callee.Sym), null, null), args0, null, null);
             }
             var fn = BuildExpr(callee);
@@ -1685,11 +1693,11 @@ public sealed class IlBuild
             if (IlTypes.IsUserStruct(m.Owner!.SelfType()))
             {
                 var all = new List<IlExpr>();
-                all.Add(new IlVar("self", null, null));
+                all.Add(new IlVar("self", IlTypes.Type(m.Owner.SelfType()), null));
                 foreach (var a in args) all.Add(a);
                 return new IlCall(TypeRef(m.Owner) + "." + N(m), all, null, null);
             }
-            return new IlInvoke(new IlVar("self", null, null), N(m), args, null, null);
+            return new IlInvoke(new IlVar("self", IlTypes.Type(m.Owner.SelfType()), null), N(m), args, null, null);
         }
         return Unported("callee", call);
     }
@@ -1808,7 +1816,7 @@ public sealed class IlBuild
                 var stats = new List<IlStat>();
                 stats.Add(new IlLocal("__tcs_val", r, null, null));
                 stats.Add(new IlLocal("__tcs_fb", a[0], null, null));
-                stats.Add(new IlReturn(new IlNullableGetOrDefault(new IlVar("__tcs_val", null, null), new IlVar("__tcs_fb", null, null), null, null), null));
+                stats.Add(new IlReturn(new IlNullableGetOrDefault(new IlVar("__tcs_val", r.Ty, null), new IlVar("__tcs_fb", a[0].Ty, null), null, null), null));
                 return new IlIife(stats, null, null);
             });
         switch (id)
@@ -1990,7 +1998,7 @@ public sealed class IlBuild
         var parameters = new List<string>();
         parameters.Add("__tcs_a");
         parameters.Add("__tcs_b");
-        var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", null, null)), FlipSignBit(new IlVar("__tcs_b", null, null))), null, null);
+        var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), null, null);
         return new IlCall("List.Sort", Two(args[0], new IlClosure(parameters, null, compare, new List<string>(), null, null)), null, null);
     }
 
@@ -2027,7 +2035,7 @@ public sealed class IlBuild
         {
             var name = "__tcs_arg" + i;
             stats.Add(new IlLocal(name, args[i], null, null));
-            temps.Add(new IlVar(name, null, null));
+            temps.Add(new IlVar(name, args[i].Ty, null));
         }
         var result = build(place, temps);
         if (result == null) return null;
@@ -2051,9 +2059,9 @@ public sealed class IlBuild
     private static IlExpr? OutTarget(Node arg)
     {
         var a = arg.A!;
-        if (a.Kind == NodeKind.PatDecl) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, null, null);
+        if (a.Kind == NodeKind.PatDecl) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, a.Local != null ? ValueTypeOf(a.Local.Type) : null, null);
         if (a.Kind == NodeKind.PatDiscard) return new IlVar("_", null, null);
-        if (a.Kind == NodeKind.Name) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, null, null);
+        if (a.Kind == NodeKind.Name) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, a.Local != null ? ValueTypeOf(a.Local.Type) : null, null);
         return null;
     }
 
@@ -2069,10 +2077,10 @@ public sealed class IlBuild
         var target = OutTarget(outArg);
         if (target == null) return null;
         var stats = new List<IlStat>();
-        var targets = Two(new IlVar("__tcs_found", null, null), new IlVar("__tcs_v", null, null));
+        var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null));
         stats.Add(new IlMultiAssign(targets, One(new IlCall("Math.TryParse" + kind, Two(text, kind == "Float" ? IlLiterals.Float(0f) : IlLiterals.Int(0)), null, null)), true, null));
-        stats.Add(new IlAssign(target, new IlVar("__tcs_v", null, null), null));
-        stats.Add(new IlReturn(new IlVar("__tcs_found", null, null), null));
+        stats.Add(new IlAssign(target, new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null), null));
+        stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
         return new IlIife(stats, null, null);
     }
 
@@ -2092,15 +2100,15 @@ public sealed class IlBuild
         var valueType = dictType.Kind == TypeKind.Dict ? dictType.Arg(1) : null;
         var defaultValue = DefaultIl(valueType);
         var stats = new List<IlStat>();
-        var targets = Two(new IlVar("__tcs_found", null, null), new IlVar("__tcs_v", null, null));
+        var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", ValueTypeOf(valueType), null));
         var getArgs = new List<IlExpr>();
         getArgs.Add(recv);
         getArgs.Add(key);
         getArgs.Add(defaultValue);
         stats.Add(new IlMultiAssign(targets, One(new IlCall("Dict.TryGet", getArgs, null, null)), true, null));
         // The value written to out is a copy of the stored value
-        stats.Add(new IlAssign(target, CopyIfMutableStruct(valueType, new IlVar("__tcs_v", null, null)), null));
-        stats.Add(new IlReturn(new IlVar("__tcs_found", null, null), null));
+        stats.Add(new IlAssign(target, CopyIfMutableStruct(valueType, new IlVar("__tcs_v", ValueTypeOf(valueType), null)), null));
+        stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
         return new IlIife(stats, null, null);
     }
 
@@ -2131,8 +2139,8 @@ public sealed class IlBuild
     {
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_obj", recv, null, null));
-        var body = new IlBlock(One(new IlAssign(new IlIndex(new IlVar("__tcs_obj", null, null), new IlVar("k", null, null), false, false, null, null), IlLiterals.Null(), null)));
-        stats.Add(new IlForPairs("k", null, new IlVar("__tcs_obj", null, null), body, null));
+        var body = new IlBlock(One(new IlAssign(new IlIndex(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("k", null, null), false, false, null, null), IlLiterals.Null(), null)));
+        stats.Add(new IlForPairs("k", null, new IlVar("__tcs_obj", recv.Ty, null), body, null));
         return new IlIife(stats, null, null);
     }
 
@@ -2199,10 +2207,10 @@ public sealed class IlBuild
             }
             return new IlTable(items, IlTypes.Type(t.Elem), null, false, null, null, null);
         }
-        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), null, null);
+        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
         if (IlTypes.IsHashSet(t))
         {
-            var created = new IlNewHashSet(IlTypes.Type(t), null, null);
+            var created = new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
             if (init == null) return created;
             // Add each item, as C# does
             var stats = new List<IlStat>();
@@ -2213,10 +2221,10 @@ public sealed class IlBuild
                 {
                     var built = BuildExpr(e);
                     if (built == null) return null;
-                    stats.Add(new IlCallStat(new IlCall("TcsHashSet.Add", Two(new IlVar("__tcs_set", null, null), built), null, null), null));
+                    stats.Add(new IlCallStat(new IlCall("TcsHashSet.Add", Two(new IlVar("__tcs_set", created.Ty, null), built), null, null), null));
                 }
             }
-            stats.Add(new IlReturn(new IlVar("__tcs_set", null, null), null));
+            stats.Add(new IlReturn(new IlVar("__tcs_set", created.Ty, null), null));
             return new IlIife(stats, null, null);
         }
         if (IlTypes.IsDict(t))
@@ -2340,8 +2348,8 @@ public sealed class IlBuild
     {
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_init", ctor, null, null));
-        if (!AddInitializerStats(new IlVar("__tcs_init", null, null), init, stats, created)) return null;
-        stats.Add(new IlReturn(new IlVar("__tcs_init", null, null), null));
+        if (!AddInitializerStats(new IlVar("__tcs_init", ctor.Ty, null), init, stats, created)) return null;
+        stats.Add(new IlReturn(new IlVar("__tcs_init", ctor.Ty, null), null));
         return new IlIife(stats, null, null);
     }
 
@@ -2361,7 +2369,7 @@ public sealed class IlBuild
             var rhsNode = e.A!;
             if (rhsNode.Kind == NodeKind.ObjectInit || rhsNode.Kind == NodeKind.CollectionInit)
             {
-                IlExpr member = customProp ? PropGet(target, initName, false, structOwner, new List<IlExpr>()) : Ex(new IlField(target, initName, null, null));
+                IlExpr member = customProp ? PropGet(target, initName, false, structOwner, new List<IlExpr>()) : Ex(new IlField(target, initName, ValueTypeOf(memberType), null));
                 if (rhsNode.Kind == NodeKind.ObjectInit)
                 {
                     if (!AddInitializerStats(member, rhsNode, stats, memberType)) return false;
@@ -2383,7 +2391,7 @@ public sealed class IlBuild
             if (rhs == null) return false;
             var value = TypeArgStoreCopy(memberType, WrapStructCopy(rhsNode, rhs));
             if (customProp) stats.Add(new IlCallStat(PropSet(target, initName, false, value, structOwner, new List<IlExpr>()), null));
-            else stats.Add(new IlAssign(new IlField(target, initName, null, null), value, null));
+            else stats.Add(new IlAssign(new IlField(target, initName, ValueTypeOf(memberType), null), value, null));
         }
         return true;
     }
@@ -3020,7 +3028,7 @@ public sealed class IlBuild
         {
             var recv = BuildFixedReceiver(x.A);
             if (recv == null) return null;
-            return new LoweredTarget(recv.Setup, new IlField(recv.Access, x.Sym != null ? N(x.Sym) : x.Text, null, null));
+            return new LoweredTarget(recv.Setup, new IlField(recv.Access, x.Sym != null ? N(x.Sym) : x.Text, ValueTypeOf(x.Type), null));
         }
         if (x.Kind == NodeKind.Index && (force || HasLvalueSideEffect(x, x.A!)))
         {
@@ -3033,7 +3041,7 @@ public sealed class IlBuild
             var setup = new List<IlStat>();
             setup.Add(new IlLocal("__tcs_obj", recv, null, null));
             setup.Add(new IlLocal("__tcs_idx", index, null, null));
-            return new LoweredTarget(setup, new IlIndex(new IlVar("__tcs_obj", null, null), new IlVar("__tcs_idx", null, null), plusOne, IlTypes.HasNilableElements(rt), null, null));
+            return new LoweredTarget(setup, new IlIndex(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("__tcs_idx", index.Ty, null), plusOne, IlTypes.HasNilableElements(rt), null, null));
         }
         return null;
     }
@@ -3056,13 +3064,13 @@ public sealed class IlBuild
         if (whole == null) return null;
         var s = new List<IlStat>();
         s.Add(new IlLocal("__tcs_obj", whole, null, null));
-        return new LoweredTarget(s, new IlVar("__tcs_obj", null, null));
+        return new LoweredTarget(s, new IlVar("__tcs_obj", whole.Ty, null));
     }
 
     // Rebuilds the StructPlaceBase path from __tcs_obj (= baseExpr)
     private IlExpr? BuildStructPlace(Node place, Node baseExpr, List<IlStat> setup)
     {
-        if (place == baseExpr) return new IlVar("__tcs_obj", null, null);
+        if (place == baseExpr) return new IlVar("__tcs_obj", ValueTypeOf(baseExpr.Type), null);
         var p = StripConv(place);
         if (p != place) return BuildStructPlace(p, baseExpr, setup);
         switch (p.Kind)
@@ -3072,7 +3080,7 @@ public sealed class IlBuild
             case NodeKind.Member:
                 {
                     var inner = BuildStructPlace(p.A!, baseExpr, setup);
-                    return inner == null ? null : new IlField(inner, N(p.Sym!), null, null);
+                    return inner == null ? null : new IlField(inner, N(p.Sym!), ValueTypeOf(p.Type), null);
                 }
             case NodeKind.Index:
                 {
@@ -3080,7 +3088,7 @@ public sealed class IlBuild
                     if (index == null) return null;
                     setup.Add(new IlLocal("__tcs_idx", index, null, null));
                     var at = NaturalType(p.A!);
-                    return new IlIndex(new IlVar("__tcs_obj", null, null), new IlVar("__tcs_idx", null, null), true, IlTypes.HasNilableElements(at), null, null);
+                    return new IlIndex(new IlVar("__tcs_obj", ValueTypeOf(at), null), new IlVar("__tcs_idx", index.Ty, null), true, IlTypes.HasNilableElements(at), null, null);
                 }
         }
         return null;
@@ -3096,7 +3104,7 @@ public sealed class IlBuild
         if (x.Kind == NodeKind.Name)
         {
             if (prop.IsStatic) return new PropTarget(new List<IlStat>(), new IlVar(TypeRef(prop.Owner!), null, null), N(prop), true, null, StaticAccessorArgs(prop, null));
-            return new PropTarget(new List<IlStat>(), new IlVar("self", null, null), N(prop), false, IlTypes.IsUserStruct(prop.Owner!.SelfType()) ? TypeRef(prop.Owner) : null, new List<IlExpr>());
+            return new PropTarget(new List<IlStat>(), new IlVar("self", IlTypes.Type(prop.Owner!.SelfType()), null), N(prop), false, IlTypes.IsUserStruct(prop.Owner!.SelfType()) ? TypeRef(prop.Owner) : null, new List<IlExpr>());
         }
         if (x.Kind != NodeKind.Member || x.A == null) return null;
         if (prop.IsStatic) return new PropTarget(new List<IlStat>(), new IlVar(TypeRef(prop.Owner!), null, null), N(prop), true, null, StaticAccessorArgs(prop, x.A));
@@ -3193,7 +3201,7 @@ public sealed class IlBuild
         if (right == null) return null;
         var stats = new List<IlStat>();
         foreach (var st in prop.Setup) stats.Add(st);
-        var value = new IlVar("__tcs_v", null, null);
+        var value = new IlVar("__tcs_v", ValueTypeOf(NaturalType(assign.A!)), null);
         var get = BuildPropGet(prop);
         var set = new IlCallStat(BuildPropSet(prop, CopyIfMutableStruct(NaturalType(assign.A!), value)), null);
         if (assign.Text == "=")
@@ -3396,8 +3404,8 @@ public sealed class IlBuild
         if (recv == null || right == null) return null;
         var member = ma.Sym!;
         string? owner = member.Kind == SymKind.Property && IsCustomProperty(member) ? TypeRef(member.Owner!) : null;
-        IlExpr read = owner != null ? PropGet(recv, N(member), false, owner, new List<IlExpr>()) : Ex(new IlField(recv, N(member), null, null));
-        IlExpr v = new IlVar("__tcs_v", null, null);
+        IlExpr read = owner != null ? PropGet(recv, N(member), false, owner, new List<IlExpr>()) : Ex(new IlField(recv, N(member), ValueTypeOf(ma.Type), null));
+        IlExpr v = new IlVar("__tcs_v", ValueTypeOf(ma.Type), null);
         // Protects `__tcs_v`, used as the value of the expression, from the setter modifying value
         IlStat write;
         if (owner != null) write = new IlCallStat(PropSet(recv, N(member), false, asValue ? CopyIfMutableStruct(NaturalType(ma), v) : v, owner, new List<IlExpr>()), null);
@@ -3439,7 +3447,7 @@ public sealed class IlBuild
             if (!written) return built;
         }
         stats.Add(new IlLocal(temp, built, null, null));
-        return new IlVar(temp, null, null);
+        return new IlVar(temp, built.Ty, null);
     }
 
     private IlExpr? RebuildSlot(Node place, Node stop, IlExpr root)
@@ -3451,7 +3459,7 @@ public sealed class IlBuild
         if (p.Kind == NodeKind.Member)
         {
             var inner = RebuildSlot(p.A!, stop, root);
-            return inner == null ? null : new IlField(inner, N(p.Sym!), null, null);
+            return inner == null ? null : new IlField(inner, N(p.Sym!), ValueTypeOf(p.Type), null);
         }
         return null;
     }
@@ -3475,7 +3483,7 @@ public sealed class IlBuild
             if (stats == null) iife = null;
             else
             {
-                stats.Add(new IlReturn(new IlVar("__tcs_v", null, null), null));
+                stats.Add(new IlReturn(new IlVar("__tcs_v", ValueTypeOf(assign.Type), null), null));
                 iife = new IlIife(stats, null, null);
             }
         }
@@ -4011,7 +4019,7 @@ public sealed class IlBuild
         }
         var name = "__tcs_pat" + _patternTempDepth;
         _patternTempDepth++;
-        var applied = build(new IlVar(name, null, null));
+        var applied = build(new IlVar(name, input.Ty, null));
         _patternTempDepth--;
         if (applied == null) return null;
         var stats = new List<IlStat>();
@@ -4162,7 +4170,7 @@ public sealed class IlBuild
             case NodeKind.PatDecl:
                 {
                     if (IsStructDesignation(pattern, inputType))
-                        return BuildStructDeclarationIs(new IlVar(pattern.Local!.IlName, null, null), governing, inputType!, pattern.Type!);
+                        return BuildStructDeclarationIs(new IlVar(pattern.Local!.IlName, ValueTypeOf(pattern.Local.Type), null), governing, inputType!, pattern.Type!);
                     return BuildTypeCheck(governing, inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type));
                 }
             case NodeKind.PatProp:
@@ -4276,7 +4284,7 @@ public sealed class IlBuild
             var propName = sym != null ? N(sym) : sub.Text;
             IlExpr propExpr = sym != null && sym.Kind == SymKind.Property && IsCustomProperty(sym)
                 ? new IlInvoke(recv, "get_" + propName, new List<IlExpr>(), null, null)
-                : new IlField(recv, propName, null, null);
+                : new IlField(recv, propName, ValueTypeOf(sub.Type), null);
             var cond = BuildIsSubPattern(propExpr, sub.A!, sub.Type);
             if (cond == null) return null;
             conditions.Add(cond);
@@ -4352,7 +4360,7 @@ public sealed class IlBuild
     {
         var matched = BuildPropertyMatch(input, pattern, inputType);
         if (matched == null) return null;
-        var bind = BuildStructDeclarationIs(new IlVar(pattern.Local!.IlName, null, null), input, inputType, pattern.Local.Type);
+        var bind = BuildStructDeclarationIs(new IlVar(pattern.Local!.IlName, ValueTypeOf(pattern.Local.Type), null), input, inputType, pattern.Local.Type);
         return IlTyping.Bin(IlBinOp.And, matched, bind, null);
     }
 
@@ -4367,16 +4375,16 @@ public sealed class IlBuild
             var name = pattern.Local!.IlName;
             if (IsStructDesignation(pattern, inputType))
             {
-                if (pattern.Kind == NodeKind.PatDecl) return BuildStructDeclarationIs(new IlVar(name, null, null), expr, inputType, pattern.Type!);
+                if (pattern.Kind == NodeKind.PatDecl) return BuildStructDeclarationIs(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), expr, inputType, pattern.Type!);
                 return BindPatternInput(expr, input => BuildStructPropertyDesignation(pattern, input, inputType));
             }
             // A reference-type variable binds the input first, then the variable is matched
             var check = pattern.Kind == NodeKind.PatDecl
-                ? BuildTypeCheck(new IlVar(name, null, null), inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type))
-                : BuildPropertyMatch(new IlVar(name, null, null), pattern, inputType);
+                ? BuildTypeCheck(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type))
+                : BuildPropertyMatch(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), pattern, inputType);
             if (check == null) return null;
             var stats = new List<IlStat>();
-            stats.Add(new IlAssign(new IlVar(name, null, null), expr, null));
+            stats.Add(new IlAssign(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), expr, null));
             stats.Add(new IlReturn(check, null));
             return new IlIife(stats, null, null);
         }
@@ -4399,7 +4407,7 @@ public sealed class IlBuild
         var governing = BuildExpr(sx.A!);
         if (governing == null) return null;
         var inputType = NaturalType(sx.A!);
-        var sw = new IlVar("__tcs_sw", null, null);
+        var sw = new IlVar("__tcs_sw", governing.Ty, null);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_sw", governing, null, null));
         if (sx.List != null)
@@ -4450,7 +4458,7 @@ public sealed class IlBuild
         var governing = BuildExpr(switchStmt.A!);
         if (governing == null) return false;
         var inputType = NaturalType(switchStmt.A!);
-        var sw = new IlVar("__tcs_sw", null, null);
+        var sw = new IlVar("__tcs_sw", governing.Ty, null);
         var products = new List<IlStat>();
         products.Add(new IlLocal("__tcs_sw", governing, null, origin));
         Node? defaultSection = null;
@@ -4597,7 +4605,7 @@ public sealed class IlBuild
                 var name = p.Local != null ? p.Local.IlName : p.Text;
                 paramList.Add(name);
                 var t = p.Local != null ? p.Local.Type : null;
-                var c = CopyIfMutableStruct(t, new IlVar(name, null, null));
+                var c = CopyIfMutableStruct(t, new IlVar(name, ValueTypeOf(t), null));
                 if (c is IlStructCopy sc) copies.Add(new IlAssign(sc.E, sc, null));
             }
         }
@@ -4676,10 +4684,10 @@ public sealed class IlBuild
                     if (s.Kind == SymKind.Property && IsCustomProperty(s))
                     {
                         if (s.IsStatic) return new IlDynCall(new IlField(new IlVar(TypeRef(s.Owner!), null, null), "get_" + N(s), null, null), StaticAccessorArgs(s, null), null, null);
-                        if (IlTypes.IsUserStruct(s.Owner!.SelfType())) return new IlCall(TypeRef(s.Owner) + ".get_" + N(s), One(new IlVar("self", null, null)), null, null);
-                        return new IlInvoke(new IlVar("self", null, null), "get_" + N(s), new List<IlExpr>(), null, null);
+                        if (IlTypes.IsUserStruct(s.Owner!.SelfType())) return new IlCall(TypeRef(s.Owner) + ".get_" + N(s), One(new IlVar("self", IlTypes.Type(s.Owner.SelfType()), null)), null, null);
+                        return new IlInvoke(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), "get_" + N(s), new List<IlExpr>(), null, null);
                     }
-                    if (!s.IsStatic) return new IlField(new IlVar("self", null, null), N(s), null, null);
+                    if (!s.IsStatic) return new IlField(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), N(s), null, null);
                     return new IlField(new IlVar(TypeRef(s.Owner!), null, null), N(s), null, null);
                 }
             case RefKind.EnumMember:
@@ -4695,8 +4703,8 @@ public sealed class IlBuild
     private IlExpr EnumMemberIl(Symbol sym)
     {
         // A --ref enum that belongs to neither a namespace nor a type uses a path of the enum's own name
-        if (sym.Owner != null && sym.Owner.IsRef && sym.Owner.IlName == "") return new IlField(new IlVar(HostNames.HostPathSegment(sym.Owner.Name), null, null), N(sym), null, null);
-        return new IlField(new IlVar(TypeRef(sym.Owner!), null, null), N(sym), null, null);
+        if (sym.Owner != null && sym.Owner.IsRef && sym.Owner.IlName == "") return new IlField(new IlVar(HostNames.HostPathSegment(sym.Owner.Name), null, null), N(sym), ValueTypeOf(sym.Type), null);
+        return new IlField(new IlVar(TypeRef(sym.Owner!), null, null), N(sym), ValueTypeOf(sym.Type), null);
     }
 
     private IlExpr? BuildMemberAccess(Node ma)
@@ -4749,8 +4757,8 @@ public sealed class IlBuild
         {
             // System.Math consts inline the double value
             case "Math.E": return IlLiterals.Float(2.718281828459045f);
-            case "String.Empty": return new IlField(new IlVar("String", null, null), "Empty", null, null);
-            case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null, null), "Shared", null, null);
+            case "String.Empty": return new IlField(new IlVar("String", null, null), "Empty", IlType.String, null);
+            case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null, null), "Shared", IlType.Random, null);
         }
         var obj = BuildExpr(ma.A!);
         if (obj == null) return null;
@@ -4766,7 +4774,7 @@ public sealed class IlBuild
             case "Dict.Values": return new IlCall("Dict.Values", One(obj), null, null);
             case "Array.Length": return new IlLen(obj, null, null);
             case "Rune.Value": return obj;
-            case "Utf8.Length": return new IlField(obj, "Length", null, null);
+            case "Utf8.Length": return new IlField(obj, "Length", IlType.Int, null);
             case "KVP.Key": return new IlField(obj, "Key", null, null);
             case "KVP.Value": return new IlField(obj, "Value", null, null);
         }
@@ -4886,7 +4894,7 @@ public sealed class IlBuild
             var pn = "__tcs_a" + i;
             parameters.Add(pn);
             var param = method.Params![i];
-            args.Add(!param.IsOut && IlTypes.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, new IlVar(pn, null, null)) : Ex(new IlVar(pn, null, null)));
+            args.Add(!param.IsOut && IlTypes.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, new IlVar(pn, ValueTypeOf(param.Type), null)) : Ex(new IlVar(pn, ValueTypeOf(param.Type), null)));
         }
         foreach (var t in typeArgDefaults) args.Add(t);
         IlExpr groupCall = new IlCall(TypeRef(method.Owner!) + "." + N(method), args, null, null);
@@ -4920,7 +4928,7 @@ public sealed class IlBuild
     // The IIFE `local __tcs_l = first; return build(__tcs_l)`
     private static IlExpr? SnapshotOperand(IlExpr first, System.Func<IlExpr, IlExpr?> build)
     {
-        var applied = build(new IlVar("__tcs_l", null, null));
+        var applied = build(new IlVar("__tcs_l", first.Ty, null));
         if (applied == null) return null;
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_l", first, null, null));
@@ -5174,7 +5182,7 @@ public sealed class IlBuild
         if (method == null) return null;
         if (IlTypes.IsUserStruct(t))
             return EmptyIfNull(new IlCall(TypeRef(t.Decl) + "." + N(method), One(WrapStructCopy(src, built)), null, null));
-        var value = new IlVar("__tcs_v", null, null);
+        var value = new IlVar("__tcs_v", built.Ty, null);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_v", built, null, null));
         stats.Add(new IlReturn(EmptyIfNull(new IlTernary(IlTyping.Bin(IlBinOp.Ne, value, IlLiterals.Null(), null),
@@ -5308,7 +5316,7 @@ public sealed class IlBuild
         var decl = Ctx.CurrentDecl;
         if (decl == null || decl.TypeParams.Count == 0) return null;
         if (decl.DeclKind == DeclKinds.Interface || decl.DeclKind == DeclKinds.Enum) return null;
-        return Ctx.TypeArgDefaultsOnSelf ? new IlField(new IlVar("self", null, null), name, null, null) : new IlVar(name, null, null);
+        return Ctx.TypeArgDefaultsOnSelf ? new IlField(new IlVar("self", IlTypes.Type(decl.SelfType()), null), name, null, null) : new IlVar(name, null, null);
     }
 
     // IL for a default value: an IlNewObj of the zero value for a source struct, the default passed by the caller for a type argument, a literal otherwise
