@@ -364,8 +364,8 @@ internal sealed class TcsBindingGen
     private ExMethod? EventHook(ExClass entry)
     {
         var found = StaticMethod(entry, "OnEvent");
-        if (found != null && (found.ReturnType != "void" || found.Parameters.Count != 1
-            || found.ParameterTypes[0] != ApiModelLoader.RootNamespace + ".EventData"))
+        if (found != null && (found.ReturnType.Text != "void" || found.Parameters.Count != 1
+            || found.ParameterTypes[0].Text != ApiModelLoader.RootNamespace + ".EventData"))
         {
             GenError.Report(entry.Name + ".OnEvent must be static void (Lub.EventData) to be an entry");
             return null;
@@ -396,8 +396,8 @@ internal sealed class TcsBindingGen
             Line("static int32_t tcs_game_on_error(const char *message) { (void)message; return LUB_ERROR_ACTION_LOG; }");
             return;
         }
-        if (found.ReturnType != ApiModelLoader.RootNamespace + ".ErrorAction" || found.Parameters.Count != 1
-            || found.ParameterTypes[0] != "string")
+        if (found.ReturnType.Text != ApiModelLoader.RootNamespace + ".ErrorAction" || found.Parameters.Count != 1
+            || found.ParameterTypes[0].Text != "string")
         {
             GenError.Report(entry.Name + ".OnError must be static Lub.ErrorAction (string) to be an entry");
             return;
@@ -420,8 +420,8 @@ internal sealed class TcsBindingGen
             return;
         }
         int expected = parameter == "" ? 0 : 1;
-        if (found.ReturnType != "void" || found.Parameters.Count != expected
-            || (expected == 1 && found.ParameterTypes[0] != "float"))
+        if (found.ReturnType.Text != "void" || found.Parameters.Count != expected
+            || (expected == 1 && found.ParameterTypes[0].Text != "float"))
         {
             GenError.Report(entry.Name + "." + method + " must be static void " + (expected == 1 ? "(float)" : "()") + " to be an entry");
             return;
