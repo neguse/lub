@@ -320,4 +320,28 @@ public class IlExportTests
             """]);
         Assert.NotEqual(ownerHash, Assert.Single(grown.Classes).LayoutHash);
     }
+
+    // A type whose static initializers are all constants is initialized at the start. Any other initializer makes the type
+    // initialize on the first read or write of one of its statics (C# §15.5.6.2: forward references and cycles)
+    [Fact]
+    public void Export_SaysWhichTypesInitializeTheirStaticsLazily()
+    {
+        var result = IlExport.Export(["""
+            using System.Collections.Generic;
+            public class Constants { public static int A = 1; public static float B = -(2.5f + 1); public static string S = "x"; public int Instance = Make(); static int Make() => 1; }
+            public class Computed { public static int A = 1; public static List<int> Items = new List<int>(); }
+            public class Reading { public static int A = Constants.A; }
+            public class NoInit { public static int A; }
+            public struct Plain { public static int Unit = 3; public int X; }
+            public struct Built { public static Plain Origin = new Plain(); public int X; }
+            """]);
+        Assert.Empty(result.Diagnostics);
+        bool Lazy(string name) => result.Classes.Single(c => c.Name == name).LazyStatics;
+        Assert.False(Lazy("Constants"));
+        Assert.True(Lazy("Computed"));
+        Assert.True(Lazy("Reading"));
+        Assert.False(Lazy("NoInit"));
+        Assert.False(result.Structs.Single(s => s.Name == "Plain").LazyStatics);
+        Assert.True(result.Structs.Single(s => s.Name == "Built").LazyStatics);
+    }
 }

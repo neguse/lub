@@ -498,7 +498,7 @@ public sealed class CEmitter
         // Statics of lazily initialized classes are accessed through an accessor (lvalue)
         foreach (var cls in StaticOwners)
         {
-            if (!HasLazyStatics(cls)) continue;
+            if (!cls.LazyStatics) continue;
             Line("static void " + Names.StaticInit(cls.Name) + "(void);");
             foreach (var field in cls.Fields)
             {
@@ -511,32 +511,10 @@ public sealed class CEmitter
         Line();
     }
 
-    // Whether this is a constant expression (a combination of literals). A class with a non-constant static initializer is initialized on first access, as in C# (handles forward references / cycles)
-    private static bool IsConstantExpr(IlExpr expr)
-    {
-        switch (expr)
-        {
-            case IlLit: return true;
-            case IlParen paren: return IsConstantExpr(paren.E);
-            case IlUn unary: return IsConstantExpr(unary.E);
-            case IlBin binary: return IsConstantExpr(binary.L) && IsConstantExpr(binary.R);
-        }
-        return false;
-    }
-
-    private bool HasLazyStatics(ExClass cls)
-    {
-        foreach (var f in cls.Fields)
-        {
-            if (f.IsStatic && f.Init != null && !IsConstantExpr(f.Init)) return true;
-        }
-        return false;
-    }
-
     // Place expression for a static field (for a lazy class, an accessor that guarantees initialization)
     private string StaticFieldPlace(ExClass cls, string field)
     {
-        if (HasLazyStatics(cls)) return "(*" + Names.StaticPlace(cls.Name, field) + "())";
+        if (cls.LazyStatics) return "(*" + Names.StaticPlace(cls.Name, field) + "())";
         return Names.StaticField(cls.Name, field);
     }
 
@@ -916,7 +894,7 @@ public sealed class CEmitter
         // Class with a non-constant initializer: runs once on first access. The flag is set first, so a circular reference reads the in-progress value (default), as in C#
         foreach (var cls in StaticOwners)
         {
-            if (!HasLazyStatics(cls)) continue;
+            if (!cls.LazyStatics) continue;
             Line("static void");
             Line(Names.StaticInit(cls.Name) + "(void)");
             Line("{");
@@ -942,11 +920,11 @@ public sealed class CEmitter
         // Fill in constant-only classes first. A lazy class's initializer reads other classes' statics directly without accessors, so constant classes declared later must also have their values before they are read
         foreach (var cls in StaticOwners)
         {
-            if (!HasLazyStatics(cls)) EmitStaticFieldInits(cls);
+            if (!cls.LazyStatics) EmitStaticFieldInits(cls);
         }
         foreach (var cls in StaticOwners)
         {
-            if (HasLazyStatics(cls)) Line(Names.StaticInit(cls.Name) + "();");
+            if (cls.LazyStatics) Line(Names.StaticInit(cls.Name) + "();");
         }
         _indent--;
         Line("}");
@@ -5244,6 +5222,7 @@ public sealed class CEmitter
             owner.Name = st.Name;
             owner.BaseName = null;
             owner.Fields = st.StaticFields;
+            owner.LazyStatics = st.LazyStatics;
             owner.LayoutHash = st.LayoutHash;
             owner.Methods = new List<ExMethod>();
             if (owners.ContainsKey(st.Name))

@@ -17,6 +17,9 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //                                  instance field の (名前:型;) 列の FNV-1a。
 //                                  struct 型 field は内部レイアウトへ再帰展開
 //                                  (struct 内部変更が owner の hash に伝播)
+//   .LazyStatics                 — static の初期化を始めでなく、static を初めて読み書きする時に
+//                                  1 度だけ行う型 (C# §15.5.6.2)。static の initializer に定数 (literal の
+//                                  組み合わせ) でないものがあると true。ExStruct も同じ field を持つ
 //   .Methods: (Name, IsStatic, Parameters, Body, ReturnType, ParameterTypes)
 //     Body == null は IL 未対応 method (診断構文等)。backend は拒否してよい。
 //     custom property accessor は get_X/set_X 名でここに現れる (T224)

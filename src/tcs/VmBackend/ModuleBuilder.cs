@@ -760,15 +760,6 @@ public sealed class ModuleBuilder
     // ---- Static initialization (same as il-spec and tcs2c): types whose initializers are only constants are initialized first,
     //      other types only once, on the first read or write of a static (same as C# §15.5.6.2; handles forward references and cycles) ----
 
-    private static bool IsConstantExpr(IlExpr e)
-    {
-        if (e is IlLit) return true;
-        if (e is IlParen p) return IsConstantExpr(p.E);
-        if (e is IlUn u) return IsConstantExpr(u.E);
-        if (e is IlBin b) return IsConstantExpr(b.L) && IsConstantExpr(b.R);
-        return false;
-    }
-
     /// <summary>Types with static fields (classes and structs) in declaration order.</summary>
     public List<StaticOwner> StaticOwners()
     {
@@ -798,12 +789,13 @@ public sealed class ModuleBuilder
         return r;
     }
 
-    public bool IsLazyStatic(string owner)
+    public bool IsLazyStatic(string owner0)
     {
-        foreach (var f in StaticFieldsOf(Canon(owner)))
-        {
-            if (f.IsStatic && f.Init != null && !IsConstantExpr(f.Init)) return true;
-        }
+        string owner = Canon(owner0);
+        ExClass? c;
+        if (Classes.TryGetValue(owner, out c)) return c.LazyStatics;
+        ExStruct? s;
+        if (Structs.TryGetValue(owner, out s)) return s.LazyStatics;
         return false;
     }
 
