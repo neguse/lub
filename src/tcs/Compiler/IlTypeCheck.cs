@@ -2,10 +2,10 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-/// <summary>export した IL の値の式がすべて型を持つことの検査。型を持たなくてよいのは、行き先が型を決める null の literal (と、それを包む括弧) だけ。</summary>
+/// <summary>export した IL の値の式と local がすべて型を持つことの検査。型を持たなくてよい式は、行き先が型を決める null の literal (と、それを包む括弧) だけ。local の型は宣言か初期値が持つ。</summary>
 public static class IlTypeCheck
 {
-    /// <summary>型を持たない式の説明。全部が型を持てば空。</summary>
+    /// <summary>型を持たない式と local の説明。全部が型を持てば空。</summary>
     public static List<string> Untyped(ExportResult program)
     {
         var found = new List<string>();
@@ -46,6 +46,9 @@ public static class IlTypeCheck
         if (node == null) return;
         if (node is IlExpr e && e.Ty == null && !TakesItsTypeFromItsPlace(e))
             found.Add(where + ": " + IlNodes.Name(e) + " has no type: " + IlNodes.Dump(e));
+        // A local takes its type from its declaration or from its initial value. `_` with neither is a discard
+        if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
+            found.Add(where + ": local " + local.Name + " has no type");
         foreach (var child in IlNodes.Children(node)) Walk(child, where, found);
     }
 

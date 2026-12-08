@@ -44,7 +44,7 @@ tcs/
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型を付けた写し (gen-ilnodes.py が Il.cs から作る)
-    IlTypeCheck.cs       IL の値の式がすべて型を持つことの検査
+    IlTypeCheck.cs       IL の値の式と local がすべて型を持つことの検査
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
     Specialize.cs        generic の単相化
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)

@@ -34,6 +34,25 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Untyped(ProgramReturning(IlLiterals.Int(1))));
     }
 
+    private static ExportResult ProgramDeclaring(IlLocal local)
+    {
+        var program = ProgramReturning(IlLiterals.Int(1));
+        program.Classes[0].Methods[0].Body!.Stats.Insert(0, local);
+        return program;
+    }
+
+    // A local gets its type from its declaration or from its initial value. `_` with neither is a discard
+    [Fact]
+    public void LocalWithoutATypeIsReported()
+    {
+        Assert.Equal(["Holder.F: local x has no type"], IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("x", null, null, null))));
+        Assert.Equal(["Holder.F: local x has no type"], IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("x", IlLiterals.Null(), null, null))));
+        Assert.Empty(IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("x", null, IlType.Int, null))));
+        Assert.Empty(IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("x", IlLiterals.Null(), IlType.String, null))));
+        Assert.Empty(IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("x", IlLiterals.Int(1), null, null))));
+        Assert.Empty(IlTypeCheck.Untyped(ProgramDeclaring(new IlLocal("_", null, null, null))));
+    }
+
     // The check runs on every export of a program without errors, and a miss is an internal error
     [Fact]
     public void ExportOfAProgramRunsTheCheck()

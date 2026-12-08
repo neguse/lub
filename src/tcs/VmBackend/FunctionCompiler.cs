@@ -18,7 +18,6 @@ public sealed class FunctionCompiler
     private List<int> _hi = new List<int>();
     private List<Dictionary<string, Var>> _scopes = new List<Dictionary<string, Var>>();
     // Type of a local without a written type (`IlLocal("__tcs_ret", null, null)`): determined from the left-hand side of a later multiple assignment in the same statement sequence
-    private Dictionary<string, VType> _untyped = new Dictionary<string, VType>();
     // Free temp registers (RegInfo.Key() → in push order; the last pushed is used first)
     private Dictionary<string, List<int>> _free = new Dictionary<string, List<int>>();
     private List<int> _temps = new List<int>();
@@ -589,29 +588,8 @@ public sealed class FunctionCompiler
     private void Block(IlBlock block, bool newScope = true)
     {
         if (newScope) _scopes.Add(new Dictionary<string, Var>());
-        TypeUntypedLocals(block.Stats);
         foreach (var s in block.Stats) Stat(s);
         if (newScope) _scopes.RemoveAt(_scopes.Count - 1);
-    }
-
-    /// <summary>A local with neither a type nor an initial value gets the type of its position on the left-hand side of the following multiple assignment (which receives the result of an out call).
-    /// IL turns an out call inside an expression (`bool ok = Host.Try(x, out y)`) into an IIFE temp and a multiple assignment.</summary>
-    private void TypeUntypedLocals(List<IlStat> stats)
-    {
-        for (int i = 0; i < stats.Count; i++)
-        {
-            if (!(stats[i] is IlLocal l) || l.Type != null || l.Init != null || l.Name == "_") continue;
-            for (int k = i + 1; k < stats.Count; k++)
-            {
-                if (!(stats[k] is IlMultiAssign ma)) continue;
-                var types = MultiTypes(ma);
-                for (int t = 0; t < ma.Targets.Count && t < types.Count; t++)
-                {
-                    if (ma.Targets[t] is IlVar v && v.Name == l.Name) _untyped[l.Name] = types[t];
-                }
-                if (_untyped.ContainsKey(l.Name)) break;
-            }
-        }
     }
 
     // --trace: self's register + 1 attached to the line marker (0 unless this is an instance method of a class)
@@ -686,10 +664,8 @@ public sealed class FunctionCompiler
         else if (s is IlLocal local)
         {
             VType type;
-            VType? inferred;
             if (local.Type != null) type = _m.Map(local.Type);
             else if (local.Init != null) type = TypeOf(local.Init);
-            else if (_untyped.TryGetValue(local.Name, out inferred)) type = inferred!;
             else
             {
                 CFail.Report($"{_f.Name}: local {local.Name} has no type");
@@ -3818,7 +3794,6 @@ public sealed class FunctionCompiler
         var end = new Label();
         _iifes.Add(new IifeFrame(d, end, type));
         _scopes.Add(new Dictionary<string, Var>());
-        TypeUntypedLocals(iife.Stats);
         foreach (var st in iife.Stats) Stat(st);
         _scopes.RemoveAt(_scopes.Count - 1);
         _iifes.RemoveAt(_iifes.Count - 1);
@@ -4055,64 +4030,6 @@ public sealed class FunctionCompiler
     }
 
     // ---- Multiple assignment (out arguments, deconstruction) ----
-
-    /// <summary>Types of the values on the right-hand side of a multiple assignment.</summary>
-    private List<VType> MultiTypes(IlMultiAssign ma)
-    {
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall c0 && c0.Callee == "Math.TryParseInt")
-        {
-            var r0 = new List<VType>();
-            r0.Add(VType.Bool);
-            r0.Add(VType.Int);
-            return r0;
-        }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall c1 && c1.Callee == "Math.TryParseFloat")
-        {
-            var r1 = new List<VType>();
-            r1.Add(VType.Bool);
-            r1.Add(VType.Float);
-            return r1;
-        }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall tg && tg.Callee == "Dict.TryGet")
-        {
-            var dt = TypeOf(tg.Args[0]);
-            if (dt.Tag == VT.Dict)
-            {
-                var r2 = new List<VType>();
-                r2.Add(VType.Bool);
-                r2.Add(dt.Value!);
-                return r2;
-            }
-        }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlHostCall hc0)
-            return HostOutTypes(HostMethod(hc0.Name));
-        if (ma.Values.Count == 1)
-        {
-            var info = OutCallOf(ma.Values[0]);
-            if (info != null)
-            {
-                var list = new List<VType>();
-                if (info.Ret.Tag != VT.Void) list.Add(info.Ret);
-                foreach (var o in info.Outs) list.Add(o);
-                return list;
-            }
-        }
-        var types = new List<VType>();
-        foreach (var v in ma.Values) types.Add(TypeOf(v));
-        return types;
-    }
-
-    private OutInfo? OutCallOf(IlExpr e0)
-    {
-        var e = e0;
-        if (e is IlStaticCall sc) return OutCall(Named(sc));
-        if (e is IlInvoke inv)
-        {
-            var rt = TypeOf(inv.Recv);
-            if (rt.Tag == VT.Class) return OutCall(new IlCall(rt.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
-        }
-        return null;
-    }
 
     private void MultiAssign(IlMultiAssign ma0)
     {
