@@ -204,7 +204,7 @@ internal sealed class VmBindingGen
         if (game == null) return true;
         foreach (var v in game.ForeignValues)
         {
-            if (!v.HasConstant && v.Name == hostName) return true;
+            if (v.Name == hostName) return true;
         }
         return false;
     }

@@ -178,10 +178,7 @@ internal sealed class TcsBindingGen
         var calls = new HashSet<string>();
         foreach (var m in game.ForeignMethods) calls.Add(m.Name);
         var values = new HashSet<string>();
-        foreach (var v in game.ForeignValues)
-        {
-            if (!v.HasConstant) values.Add(v.Name);
-        }
+        foreach (var v in game.ForeignValues) values.Add(v.Name);
         var functionNs = new List<ApiNamespace>();
         var functions = new List<ApiFunction>();
         foreach (var ns in model.Namespaces)

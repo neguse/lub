@@ -252,7 +252,6 @@ public sealed class ModuleBuilder
     /// <summary>Name of a type that can have static fields (class or struct).</summary>
     public bool IsTypeName(string name) => Classes.ContainsKey(Canon(name)) || Structs.ContainsKey(Canon(name));
 
-    public bool IsEnum(string name) => _enums.ContainsKey(Canon(name));
 
     /// <summary>Type name of IlNewObj / IlIsType / IlCast. IL writes user type names here rather than display names
     /// (the `@float` class is `float`), so user classes and structs are looked up before built-in types with the same spelling.</summary>
@@ -263,17 +262,6 @@ public sealed class ModuleBuilder
         if (Classes.TryGetValue(n, out cls)) return cls.IsInterface ? VType.OfIface(n) : VType.OfClass(n);
         if (Structs.ContainsKey(n)) return VType.OfStruct(n);
         return MapNamed(name);
-    }
-
-    public int EnumValue(string enumName, string member)
-    {
-        var e = _enums[Canon(enumName)];
-        for (int i = 0; i < e.MemberNames.Count; i++)
-        {
-            if (e.MemberNames[i] == member) return e.MemberValues[i];
-        }
-        CFail.Report("no member " + member + " in enum " + enumName);
-        return 0;
     }
 
     // ---- Types ----

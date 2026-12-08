@@ -1374,13 +1374,10 @@ public sealed class FunctionCompiler
             if (hv != null)
             {
                 var fv = _m.ForeignValue(hv);
-                if (fv != null) return fv.HasConstant ? VType.Int : _m.Map(fv.Type);
+                if (fv != null) return _m.Map(fv.Type);
             }
         }
         if (e is IlField rf && rf.Recv is IlVar rv && rv.Name == "TinySystem.Random" && rf.Name == "Shared") return VType.Random();
-        if (e is IlField mf && mf.Recv is IlVar mc && (mc.Name == "TinySystem.Math" || mc.Name == "Math" || mc.Name == "MathF")
-            && (mf.Name == "PI" || mf.Name == "E" || mf.Name == "Tau") && Lookup(mc.Name) == null) return VType.Float;
-        if (e is IlField ef && ef.Recv is IlVar en && Lookup(en.Name) == null && _m.IsEnum(en.Name)) return VType.Int;
         if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
         {
             _m.Static(cls.Name, sf.Name, out VType stype);
@@ -1841,13 +1838,7 @@ public sealed class FunctionCompiler
                 var fv = _m.ForeignValue(hv);
                 if (fv != null)
                 {
-                    // Host values: enum constants are literals; others are read through a host function with no arguments (getter)
-                    if (fv.HasConstant)
-                    {
-                        var d0 = dest != null ? dest : Temp(VType.Int);
-                        EmitImm(Op.LDK, d0.Reg, fv.Constant);
-                        return d0;
-                    }
+                    // A host value is read through a host function with no arguments (getter)
                     var getter = new ExForeignMethod();
                     getter.Name = hv;
                     getter.ReturnType = fv.Type;
@@ -1869,26 +1860,6 @@ public sealed class FunctionCompiler
             var t = _m.Map(nh.Type);
             var d = dest != null ? dest : Temp(t);
             Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(t));
-            return d;
-        }
-        if (e is IlField mf && mf.Recv is IlVar mc
-            && (mc.Name == "TinySystem.Math" || mc.Name == "Math" || mc.Name == "MathF")
-            && (mf.Name == "PI" || mf.Name == "E" || mf.Name == "Tau")
-            && Lookup(mc.Name) == null)
-        {
-            var d = dest != null ? dest : Temp(VType.Float);
-            // Binary32 bit patterns of MathF.PI / MathF.E / MathF.Tau (BitConverter.SingleToUInt32Bits in the C# version)
-            int value;
-            if (mf.Name == "PI") value = 0x40490FDB;
-            else if (mf.Name == "E") value = 0x402DF854;
-            else value = 0x40C90FDB;
-            EmitImm(Op.LDK, d.Reg, value);
-            return d;
-        }
-        if (e is IlField ef && ef.Recv is IlVar en && Lookup(en.Name) == null && _m.IsEnum(en.Name))
-        {
-            var d = dest != null ? dest : Temp(VType.Int);
-            EmitImm(Op.LDK, d.Reg, _m.EnumValue(en.Name, ef.Name));
             return d;
         }
         if (e is IlField || e is IlIndex)

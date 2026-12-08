@@ -19,7 +19,7 @@ module / class / record class / enum / interface / method / field。
 
 - property・indexer・event・ループ構文・パターン・式位置の制御フロー・
   文字列補間は IL に存在しない（構築時 lowering 済み。examples 決定 1-2）
-- enum は i32 定数の集合。実行時表現は i32。
+- enum は i32 定数の集合。実行時表現は i32。member の参照は IL を作るときに値の literal にする (--ref の enum も同じで、host には聞かない)。
   基底型に依る意味は IL を作るときに i32 の演算にする。
   8 / 16 bit の基底型への変換と演算の結果は基底型の範囲へ wrap する (符号なしは `v & 0xFF` / `v & 0xFFFF`、符号付きは `(v << 24) >> 24` / `(v << 16) >> 16`)。
   uint の enum の大小比較は両方の operand の符号の bit を反転してから比べ (`(a ^ int.MinValue) < (b ^ int.MinValue)`)、比較なしの `List.Sort` は同じ比べ方の比較関数を渡す `List.Sort(list, comparison)` にする

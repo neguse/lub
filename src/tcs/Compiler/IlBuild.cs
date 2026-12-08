@@ -4699,12 +4699,10 @@ public sealed class IlBuild
         return Unported("identifier " + id.Info, id);
     }
 
-    // Enum members are fields of the type's table (a --ref enum uses the host path and UPPER_SNAKE names)
-    private IlExpr EnumMemberIl(Symbol sym)
+    // An enum member is its number, with the type of the enum: the names are needed only to write a value as text, and that call names the enum type (FormatEnum)
+    private static IlExpr EnumMemberIl(Symbol sym)
     {
-        // A --ref enum that belongs to neither a namespace nor a type uses a path of the enum's own name
-        if (sym.Owner != null && sym.Owner.IsRef && sym.Owner.IlName == "") return new IlField(new IlVar(HostNames.HostPathSegment(sym.Owner.Name), null, null), N(sym), ValueTypeOf(sym.Type), null);
-        return new IlField(new IlVar(TypeRef(sym.Owner!), null, null), N(sym), ValueTypeOf(sym.Type), null);
+        return new IlLit(IlLitKind.Int, sym.ConstVal != null ? sym.ConstVal.I : 0, 0f, "", IlTypes.Type(sym.Type), null);
     }
 
     private IlExpr? BuildMemberAccess(Node ma)
@@ -4716,7 +4714,6 @@ public sealed class IlBuild
             if (ma.Type != null && ma.Type.Decl != null) return new IlVar(TypeRef(ma.Type.Decl), null, null);
             return Unported("type member", ma);
         }
-        if (ma.Info == RefKind.Namespace) return new IlVar(ma.Text, null, null);
         if (sym == null) return Unported("member without symbol", ma);
         var constLit = ConstLiteral(sym);
         if (constLit != null) return constLit;
@@ -4752,12 +4749,8 @@ public sealed class IlBuild
     {
         var id = sym.Builtin;
         var recvType = ma.A != null ? ma.A.Type : null;
-        if (IsFacadeReceiver(ma.A)) return new IlField(new IlVar(ma.A!.Type!.Name, null, null), ma.Text, null, null);
         switch (id)
         {
-            // System.Math consts inline the double value
-            case "Math.E": return IlLiterals.Float(2.718281828459045f);
-            case "String.Empty": return new IlField(new IlVar("String", null, null), "Empty", IlType.String, null);
             case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null, null), "Shared", IlType.Random, null);
         }
         var obj = BuildExpr(ma.A!);

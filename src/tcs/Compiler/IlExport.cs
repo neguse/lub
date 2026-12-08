@@ -147,15 +147,11 @@ public sealed class ExForeignValue
 {
     public string Name;
     public IlType Type;
-    public bool HasConstant;
-    public int Constant;
 
-    public ExForeignValue(string name, IlType type, bool hasConstant, int constant)
+    public ExForeignValue(string name, IlType type)
     {
         Name = name;
         Type = type;
-        HasConstant = hasConstant;
-        Constant = constant;
     }
 }
 
@@ -441,7 +437,7 @@ public sealed class IlExporter
             if (sym.IsStatic && !sym.Owner.IsEnum && sym.Kind == SymKind.Field)
             {
                 var key = RefTypePath(sym.Owner) + "." + sym.IlName;
-                AddValue(result, new ExForeignValue(key, IlTypes.Type(sym.Type), false, 0));
+                AddValue(result, new ExForeignValue(key, IlTypes.Type(sym.Type)));
             }
             else ForeignType(sym.Owner.SelfType(), result, enums);
             return true;
@@ -534,8 +530,6 @@ public sealed class IlExporter
             {
                 if (m.Kind != SymKind.EnumMember) continue;
                 int value = m.ConstVal != null ? m.ConstVal.I : 0;
-                var key = RefTypePath(d) + "." + m.IlName;
-                AddValue(result, new ExForeignValue(key, IlType.Named(display), true, value));
                 info.MemberNames.Add(HostNames.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }

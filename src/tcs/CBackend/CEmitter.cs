@@ -1657,28 +1657,11 @@ public sealed class CEmitter
     {
         cName = "";
         type = CType.Void;
-        if (field.Recv is IlVar enumRecv && TryResolve(enumRecv.Name) == null)
-        {
-            if (_facts.TryEnumConstant(enumRecv.Name, field.Name, out int constant))
-            {
-                cName = Constants.I32(constant);
-                type = CType.I32;
-                return true;
-            }
-        }
         if (field.Recv is IlVar randomRecv && field.Name == "Shared"
             && IsRandomTypeName(randomRecv.Name) && TryResolve(randomRecv.Name) == null)
         {
             cName = "tcs_random_shared()";
             type = CType.Random;
-            return true;
-        }
-        if (field.Recv is IlVar mathRecv && (mathRecv.Name == "Math" || mathRecv.Name == "MathF") && field.Name == "PI"
-            && TryResolve(mathRecv.Name) == null && !_classes.ContainsKey(mathRecv.Name))
-        {
-            // Result of Constants.F32((float)Math.PI) (the bits of float π are 0x40490fdb)
-            cName = "tcs_f32(UINT32_C(0x40490fdb))";
-            type = CType.F32;
             return true;
         }
         if (field.Recv is IlVar receiver)
@@ -7223,7 +7206,6 @@ public sealed class CEmitter
         }
         foreach (var value in _program.ForeignValues)
         {
-            if (value.HasConstant) continue;
             Line("extern " + _facts.Map(value.Type).CName + " " + HostName(value.Name) + "(void);");
         }
         Line();
@@ -7298,13 +7280,7 @@ public sealed class CEmitter
     // Returns the C expression of the value and puts its type in type
     private string RenderForeignValue(ExForeignValue value, out CType type)
     {
-        var mapped = _facts.Map(value.Type);
-        if (value.HasConstant)
-        {
-            type = CType.I32;
-            return Constants.I32(value.Constant);
-        }
-        type = mapped;
+        type = _facts.Map(value.Type);
         return HostName(value.Name) + "()";
     }
 
