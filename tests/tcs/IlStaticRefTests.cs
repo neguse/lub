@@ -238,4 +238,56 @@ public class IlStaticRefTests
         Assert.Equal(callee, call.Callee);
         Assert.Equal(count, call.Args.Count);
     }
+
+    // No variable node names a type: every static reference has its own node
+    [Fact]
+    public void NoVariableNamesAType()
+    {
+        var program = IlExport.Export(["""
+            using System;
+            namespace Game
+            {
+                public enum Color { Red, Green }
+                public struct Size { public static int Unit = 3; public int W; public static Size Make(int w) { var s = new Size(); s.W = w; return s; } }
+                public class Counter
+                {
+                    public static int Count;
+                    static int backing;
+                    public static int Total { get { return backing; } set { backing = value; } }
+                    public static Func<int, int> Twice = x => x * 2;
+                    public static Func<int, int> Thrice { get { return x => x * 3; } }
+                    public static int Next() { return Count + 1; }
+                }
+            }
+            public class Holder
+            {
+                public static int F()
+                {
+                    Game.Counter.Count = Game.Counter.Next();
+                    Game.Counter.Total += 2;
+                    Game.Counter.Total++;
+                    Eng.Gfx.Begin(Eng.Gfx.Width);
+                    var c = Game.Color.Green;
+                    return Game.Counter.Twice(1) + Game.Counter.Thrice(1) + Game.Size.Make(2).W + Game.Size.Unit + (int)c + (Eng.Gfx.Poll(out int x) ? x : 0);
+                }
+            }
+            """], referenceSources: [Host]);
+        Assert.Empty(program.Diagnostics);
+        var types = new HashSet<string> { "Game", "Eng", "Eng.Gfx", "Eng_Gfx", "Gfx", "Holder" };
+        foreach (var c in program.Classes) types.Add(c.Name);
+        foreach (var s in program.Structs) types.Add(s.Name);
+        foreach (var e in program.Enums) types.Add(e);
+        var names = new List<string>();
+        foreach (var c in program.Classes)
+            foreach (var m in c.Methods)
+                if (m.Body != null) CollectVars(m.Body, names);
+        Assert.NotEmpty(names);
+        Assert.DoesNotContain(names, n => types.Contains(n));
+    }
+
+    private static void CollectVars(object node, List<string> into)
+    {
+        if (node is IlVar v) into.Add(v.Name);
+        foreach (var child in TcsVm.IlNodes.Children(node)) CollectVars(child, into);
+    }
 }

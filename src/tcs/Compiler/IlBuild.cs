@@ -1631,7 +1631,9 @@ public sealed class IlBuild
             {
                 bool customProperty = callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym);
                 if (callee.Sym.IsStatic && !customProperty) return new IlDynCall(StaticField(callee.Sym), args0, null, null);
-                var recv0 = callee.Sym.IsStatic ? Ex(new IlVar(TypeRef(callee.Sym.Owner!), null, null)) : BuildExpr(callee.A!);
+                if (callee.Sym.IsStatic)
+                    return new IlDynCall(StaticCall(callee.Sym.Owner!, "get_" + N(callee.Sym), StaticAccessorArgs(callee.Sym, callee.A), null, null), args0, null, null);
+                var recv0 = BuildExpr(callee.A!);
                 if (recv0 == null) return null;
                 if (customProperty)
                     return new IlDynCall(new IlInvoke(recv0, "get_" + N(callee.Sym), new List<IlExpr>(), null, null), args0, null, null);
@@ -2367,7 +2369,7 @@ public sealed class IlBuild
             var rhsNode = e.A!;
             if (rhsNode.Kind == NodeKind.ObjectInit || rhsNode.Kind == NodeKind.CollectionInit)
             {
-                IlExpr member = customProp ? PropGet(target, initName, false, structOwner, new List<IlExpr>()) : Ex(new IlField(target, initName, ValueTypeOf(memberType), null));
+                IlExpr member = customProp ? PropGet(target, initName, null, structOwner, new List<IlExpr>()) : Ex(new IlField(target, initName, ValueTypeOf(memberType), null));
                 if (rhsNode.Kind == NodeKind.ObjectInit)
                 {
                     if (!AddInitializerStats(member, rhsNode, stats, memberType)) return false;
@@ -2388,7 +2390,7 @@ public sealed class IlBuild
             var rhs = BuildExpr(rhsNode);
             if (rhs == null) return false;
             var value = TypeArgStoreCopy(memberType, WrapStructCopy(rhsNode, rhs));
-            if (customProp) stats.Add(new IlCallStat(PropSet(target, initName, false, value, structOwner, new List<IlExpr>()), null));
+            if (customProp) stats.Add(new IlCallStat(PropSet(target, initName, null, value, structOwner, new List<IlExpr>()), null));
             else stats.Add(new IlAssign(new IlField(target, initName, ValueTypeOf(memberType), null), value, null));
         }
         return true;
@@ -3092,51 +3094,52 @@ public sealed class IlBuild
         var prop = x.Sym;
         if (x.Kind == NodeKind.Name)
         {
-            if (prop.IsStatic) return new PropTarget(new List<IlStat>(), new IlVar(TypeRef(prop.Owner!), null, null), N(prop), true, null, StaticAccessorArgs(prop, null));
-            return new PropTarget(new List<IlStat>(), new IlVar("self", IlTypes.Type(prop.Owner!.SelfType()), null), N(prop), false, IlTypes.IsUserStruct(prop.Owner!.SelfType()) ? TypeRef(prop.Owner) : null, new List<IlExpr>());
+            if (prop.IsStatic) return new PropTarget(new List<IlStat>(), null, N(prop), TypeRef(prop.Owner!), null, StaticAccessorArgs(prop, null));
+            return new PropTarget(new List<IlStat>(), new IlVar("self", IlTypes.Type(prop.Owner!.SelfType()), null), N(prop), null, IlTypes.IsUserStruct(prop.Owner!.SelfType()) ? TypeRef(prop.Owner) : null, new List<IlExpr>());
         }
         if (x.Kind != NodeKind.Member || x.A == null) return null;
-        if (prop.IsStatic) return new PropTarget(new List<IlStat>(), new IlVar(TypeRef(prop.Owner!), null, null), N(prop), true, null, StaticAccessorArgs(prop, x.A));
+        if (prop.IsStatic) return new PropTarget(new List<IlStat>(), null, N(prop), TypeRef(prop.Owner!), null, StaticAccessorArgs(prop, x.A));
         string? owner = IlTypes.IsUserStruct(NaturalType(x.A)) ? TypeRef(prop.Owner!) : null;
         if (HasLvalueSideEffect(x.A, x.A) || (fixUnstable && !IsStableRead(x.A) && IsReferenceType(NaturalType(x.A))))
         {
             var fixedRecv = BuildFixedReceiver(x.A);
             if (fixedRecv == null) return null;
-            return new PropTarget(fixedRecv.Setup, fixedRecv.Access, N(prop), false, owner, new List<IlExpr>());
+            return new PropTarget(fixedRecv.Setup, fixedRecv.Access, N(prop), null, owner, new List<IlExpr>());
         }
         var recv = BuildExpr(x.A);
         if (recv == null) return null;
-        return new PropTarget(new List<IlStat>(), recv, N(prop), false, owner, new List<IlExpr>());
+        return new PropTarget(new List<IlStat>(), recv, N(prop), null, owner, new List<IlExpr>());
     }
 
     private static IlExpr BuildPropGet(PropTarget p)
     {
-        return PropGet(p.Recv, p.Name, p.IsStatic, p.StructOwner, p.StaticArgs);
+        return PropGet(p.Recv, p.Name, p.StaticOwner, p.StructOwner, p.StaticArgs);
     }
 
-    private static IlExpr PropGet(IlExpr recv, string name, bool isStatic, string? structOwner, List<IlExpr> staticArgs)
+    // staticOwner is the type of a static property (it has no receiver); structOwner is the struct of an instance property
+    private static IlExpr PropGet(IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs)
     {
-        if (structOwner != null) return new IlStaticCall(structOwner, "get_" + name, One(recv), null, null);
-        if (isStatic) return new IlStaticCall(((IlVar)recv).Name, "get_" + name, staticArgs, null, null);
-        return new IlInvoke(recv, "get_" + name, new List<IlExpr>(), null, null);
+        if (staticOwner != null) return new IlStaticCall(staticOwner, "get_" + name, staticArgs, null, null);
+        if (structOwner != null) return new IlStaticCall(structOwner, "get_" + name, One(recv!), null, null);
+        return new IlInvoke(recv!, "get_" + name, new List<IlExpr>(), null, null);
     }
 
     private static IlExpr BuildPropSet(PropTarget p, IlExpr value)
     {
-        return PropSet(p.Recv, p.Name, p.IsStatic, value, p.StructOwner, p.StaticArgs);
+        return PropSet(p.Recv, p.Name, p.StaticOwner, value, p.StructOwner, p.StaticArgs);
     }
 
-    private static IlExpr PropSet(IlExpr recv, string name, bool isStatic, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
+    private static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
     {
-        if (structOwner != null) return new IlStaticCall(structOwner, "set_" + name, Two(recv, value), null, null);
-        if (isStatic)
+        if (staticOwner != null)
         {
             var args = new List<IlExpr>();
             args.Add(value);
             foreach (var a in staticArgs) args.Add(a);
-            return new IlStaticCall(((IlVar)recv).Name, "set_" + name, args, null, null);
+            return new IlStaticCall(staticOwner, "set_" + name, args, null, null);
         }
-        return new IlInvoke(recv, "set_" + name, One(value), IlType.Void, null);
+        if (structOwner != null) return new IlStaticCall(structOwner, "set_" + name, Two(recv!, value), null, null);
+        return new IlInvoke(recv!, "set_" + name, One(value), IlType.Void, null);
     }
 
     // Assignment to a custom property in statement position
@@ -3393,11 +3396,11 @@ public sealed class IlBuild
         if (recv == null || right == null) return null;
         var member = ma.Sym!;
         string? owner = member.Kind == SymKind.Property && IsCustomProperty(member) ? TypeRef(member.Owner!) : null;
-        IlExpr read = owner != null ? PropGet(recv, N(member), false, owner, new List<IlExpr>()) : Ex(new IlField(recv, N(member), ValueTypeOf(ma.Type), null));
+        IlExpr read = owner != null ? PropGet(recv, N(member), null, owner, new List<IlExpr>()) : Ex(new IlField(recv, N(member), ValueTypeOf(ma.Type), null));
         IlExpr v = new IlVar("__tcs_v", ValueTypeOf(ma.Type), null);
         // Protects `__tcs_v`, used as the value of the expression, from the setter modifying value
         IlStat write;
-        if (owner != null) write = new IlCallStat(PropSet(recv, N(member), false, asValue ? CopyIfMutableStruct(NaturalType(ma), v) : v, owner, new List<IlExpr>()), null);
+        if (owner != null) write = new IlCallStat(PropSet(recv, N(member), null, asValue ? CopyIfMutableStruct(NaturalType(ma), v) : v, owner, new List<IlExpr>()), null);
         else write = new IlAssign(read, v, null);
         if (assign.Text == "??=")
         {
@@ -4682,7 +4685,6 @@ public sealed class IlBuild
             case RefKind.EnumMember:
                 return EnumMemberIl(sym!);
             case RefKind.Type:
-                if (id.Type != null && id.Type.Decl != null) return new IlVar(TypeRef(id.Type.Decl), null, null);
                 return Unported("type reference", id);
         }
         return Unported("identifier " + id.Info, id);
@@ -4700,7 +4702,6 @@ public sealed class IlBuild
         var sym = ma.Sym;
         if (ma.Info == RefKind.Type)
         {
-            if (ma.Type != null && ma.Type.Decl != null) return new IlVar(TypeRef(ma.Type.Decl), null, null);
             return Unported("type member", ma);
         }
         if (sym == null) return Unported("member without symbol", ma);
@@ -5610,18 +5611,18 @@ public sealed class StructSlot
 public sealed class PropTarget
 {
     public List<IlStat> Setup;
-    public IlExpr Recv;
+    public IlExpr? Recv;
     public string Name;
-    public bool IsStatic;
+    public string? StaticOwner;
     public string? StructOwner;
     public List<IlExpr> StaticArgs;
 
-    public PropTarget(List<IlStat> setup, IlExpr recv, string name, bool isStatic, string? structOwner, List<IlExpr> staticArgs)
+    public PropTarget(List<IlStat> setup, IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs)
     {
         Setup = setup;
         Recv = recv;
         Name = name;
-        IsStatic = isStatic;
+        StaticOwner = staticOwner;
         StructOwner = structOwner;
         StaticArgs = staticArgs;
     }

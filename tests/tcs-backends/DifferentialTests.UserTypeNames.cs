@@ -131,6 +131,27 @@ public class UserTypeNamesDifferentialTests
         Assert.Equal("6 4 8", output);
     }
 
+    // A delegate from a static property with a body is called through its getter
+    [CFact]
+    public void DelegateOfAStaticPropertyWithABody_IsCalledThroughItsGetter()
+    {
+        var output = Backends.AssertParity("""
+            public class Ops
+            {
+                static int factor = 3;
+                public static System.Func<int, int> Scale { get { return x => x * factor; } }
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    System.Console.WriteLine(Ops.Scale(4));
+                }
+            }
+            """, "P");
+        Assert.Equal("12", output);
+    }
+
     // The same goes for TinySystem.Text.Utf8Bytes (hidden by the user class Utf8Bytes)
     [CFact]
     public void UserClassNamedUtf8Bytes_ShadowsTinySystemText()
