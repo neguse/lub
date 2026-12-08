@@ -2131,7 +2131,7 @@ public sealed class IlBuild
     // IL for List.Add
     private static IlCall ListAdd(TypeSym listType, IlExpr recv, List<IlExpr> args)
     {
-        return new IlCall("List.Add", Prepend(recv, args), null, null);
+        return new IlCall("List.Add", Prepend(recv, args), IlType.Void, null);
     }
 
     // List.Clear / Dictionary.Clear: set every key to nil (the C and VM backends turn this shape into the runtime's clear)
@@ -2221,7 +2221,7 @@ public sealed class IlBuild
                 {
                     var built = BuildExpr(e);
                     if (built == null) return null;
-                    stats.Add(new IlCallStat(new IlCall("TcsHashSet.Add", Two(new IlVar("__tcs_set", created.Ty, null), built), null, null), null));
+                    stats.Add(new IlCallStat(new IlCall("TcsHashSet.Add", Two(new IlVar("__tcs_set", created.Ty, null), built), IlType.Void, null), null));
                 }
             }
             stats.Add(new IlReturn(new IlVar("__tcs_set", created.Ty, null), null));
@@ -3147,7 +3147,7 @@ public sealed class IlBuild
             foreach (var a in staticArgs) args.Add(a);
             return new IlDynCall(new IlField(recv, "set_" + name, null, null), args, null, null);
         }
-        return new IlInvoke(recv, "set_" + name, One(value), null, null);
+        return new IlInvoke(recv, "set_" + name, One(value), IlType.Void, null);
     }
 
     // Assignment to a custom property in statement position
@@ -4042,9 +4042,9 @@ public sealed class IlBuild
     {
         if (patternType == null) return null;
         var t = IlTypes.UnwrapNullable(patternType);
-        if (t.Kind == TypeKind.String) return new IlIsPrimType(expr, IlPrimType.String, null, null);
-        if (t.Kind == TypeKind.Bool) return new IlIsPrimType(expr, IlPrimType.Bool, null, null);
-        if (t.Kind == TypeKind.Enum || IlTypes.IsIntegral(t) || IlTypes.IsFloating(t)) return new IlIsPrimType(expr, IlPrimType.Number, null, null);
+        if (t.Kind == TypeKind.String) return new IlIsPrimType(expr, IlPrimType.String, IlType.Bool, null);
+        if (t.Kind == TypeKind.Bool) return new IlIsPrimType(expr, IlPrimType.Bool, IlType.Bool, null);
+        if (t.Kind == TypeKind.Enum || IlTypes.IsIntegral(t) || IlTypes.IsFloating(t)) return new IlIsPrimType(expr, IlPrimType.Number, IlType.Bool, null);
         return null;
     }
 
@@ -4334,7 +4334,7 @@ public sealed class IlBuild
             var stats = new List<IlStat>();
             stats.Add(new IlIf(Arm(IlTyping.NullableHasValue(input, null), new IlBlock(inner)), null, null));
             stats.Add(new IlReturn(IlLiterals.Bool(false), null));
-            return IlTyping.Iife(stats, null);
+            return new IlIife(stats, IlType.Bool, null);
         })!;
     }
 

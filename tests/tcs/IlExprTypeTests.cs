@@ -83,4 +83,25 @@ public class IlExprTypeTests
         Assert.DoesNotContain(types, t => t.EndsWith(":double"));
         Assert.Contains("IlCall:float", types);
     }
+
+    [Fact]
+    public void TypeChecksAndVoidCallsMadeByTheBuilderCarryTypes()
+    {
+        var program = IlExport.Export(["""
+            using System.Collections.Generic;
+            public class Item { int v; public int Value { get { return v; } set { v = value; } } }
+            public class Holder
+            {
+                public static bool IsText(object o) { return o is string s && s == "a"; }
+                public static HashSet<int> Set() { return new HashSet<int> { 1 }; }
+                public static Item Make() { return new Item { Value = 2 }; }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var typed = new List<string>();
+        foreach (var m in program.Classes.Single(c => c.Name == "Holder").Methods) Collect(m.Body!, typed);
+        Assert.Contains("IlIsPrimType:bool", typed);
+        Assert.Contains("IlCall:void", typed);
+        Assert.Contains("IlInvoke:void", typed);
+    }
 }
