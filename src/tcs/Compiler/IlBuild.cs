@@ -3737,7 +3737,7 @@ public sealed class IlBuild
     }
 
     // Turns `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) into a numeric for.
-    // Only when the control variable and the comparison are int and it can be shown that limit does not change during the for and that the body neither writes to the control variable nor captures it.
+    // Only when the increment of the control variable is a 32 bit signed addition (int, char, an enum of int), the comparison is between ints, and it can be shown that limit does not change during the for and that the body neither writes to the control variable nor captures it.
     // null (a general for) when it cannot be shown
     private IlNumericFor? TryBuildSimpleFor(Node forStmt)
     {
@@ -3745,7 +3745,8 @@ public sealed class IlBuild
         var declNode = forStmt.List[0];
         if (declNode.List == null || declNode.List.Count != 1) return null;
         var decl = declNode.List[0];
-        if (decl.A == null || decl.Local == null || !IsIntValueType(decl.Local.Type)) return null;
+        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
+        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return null;
         var varName = decl.Text;
         var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
         if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return null;
@@ -3769,6 +3770,15 @@ public sealed class IlBuild
         var body = BuildBlock(forStmt.B!);
         if (start == null || limit == null || body == null) return null;
         return new IlNumericFor(decl.Local.IlName, start, limit, condNode.Text == "<=", body, null);
+    }
+
+    // Types whose `++` is the 32 bit signed addition with nothing after it (int, char, an enum of int; T? is not included)
+    private static bool IncrementsAsInt32(TypeSym? t)
+    {
+        if (t == null) return false;
+        if (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char) return true;
+        var underlying = t.Kind == TypeKind.Enum ? IlTypes.EnumUnderlying(t) : null;
+        return underlying != null && underlying.Kind == TypeKind.Int;
     }
 
     // Types whose IL value is an int (int, char, enum; T? is not included)
