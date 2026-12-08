@@ -40,6 +40,9 @@ typedef struct StateSlot {
   // State written by App.Save (NULL if none)
   uint8_t *bytes;
   size_t size;
+  // Phys2d worlds of the app, written with the state (NULL if none)
+  uint8_t *phys;
+  size_t phys_size;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
 } StateSlot;
@@ -228,6 +231,12 @@ static StateSlot *state_find(struct OpenApps *s, int32_t slot) {
     if (s->states[i].slot == slot)
       return &s->states[i];
   return NULL;
+}
+
+static void state_free(StateSlot *st) {
+  free(st->bytes);
+  SDL_free(st->phys);
+  free(st->input);
 }
 
 // Find the kept copy for the number, or create an empty one if there is none
@@ -438,15 +447,23 @@ LubStatus lub_app_save(LubContext *ctx, LubHandle handle, int32_t slot,
     SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
   } else if (app->app_hooks->save(o->player, &bytes, &size, s->state_error,
                                   sizeof(s->state_error))) {
-    StateSlot *st = state_get(s, slot);
+    uint8_t *phys = NULL;
+    size_t phys_size = 0;
+    StateSlot *st = phys2d_state_save(&o->app->phys, &phys, &phys_size)
+                        ? state_get(s, slot)
+                        : NULL;
     if (st) {
       free(st->bytes);
+      SDL_free(st->phys);
       st->bytes = bytes;
       st->size = size;
+      st->phys = phys;
+      st->phys_size = phys_size;
       state_result(s, true, error, out);
       return LUB_OK;
     }
     free(bytes);
+    SDL_free(phys);
     SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
   }
   state_result(s, false, error, out);
@@ -472,11 +489,22 @@ LubStatus lub_app_load(LubContext *ctx, LubHandle handle, int32_t slot,
                  (int)slot);
   } else {
     open_app_player(app, o);
-    if (!o->player)
+    // The worlds are built beside the ones the app has, and take their place
+    // only when the module accepts the state. A refused Load changes nothing.
+    PhysState worlds;
+    if (!o->player) {
       SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
-    else
-      ok = app->app_hooks->load(o->player, st->bytes, st->size, s->state_error,
-                                sizeof(s->state_error));
+    } else if (!phys2d_state_read(&worlds, st->phys, st->phys_size)) {
+      SDL_snprintf(s->state_error, sizeof(s->state_error),
+                   "the physics worlds could not be built (out of memory, or "
+                   "too many worlds)");
+    } else if (app->app_hooks->load(o->player, st->bytes, st->size,
+                                    s->state_error, sizeof(s->state_error))) {
+      phys2d_state_take(&o->app->phys, &worlds);
+      ok = true;
+    } else {
+      phys2d_state_shutdown(&worlds);
+    }
   }
   state_result(s, ok, error, out);
   return LUB_OK;
@@ -488,8 +516,7 @@ void lub_app_drop(LubContext *ctx, int32_t slot) {
   StateSlot *st = s ? state_find(s, slot) : NULL;
   if (!st)
     return;
-  free(st->bytes);
-  free(st->input);
+  state_free(st);
   *st = s->states[--s->nstates];
 }
 
@@ -516,10 +543,8 @@ void api_app_shutdown(App *app) {
     return;
   for (int i = 0; i < s->n; ++i)
     open_app_close(app, &s->e[i]);
-  for (int i = 0; i < s->nstates; ++i) {
-    free(s->states[i].bytes);
-    free(s->states[i].input);
-  }
+  for (int i = 0; i < s->nstates; ++i)
+    state_free(&s->states[i]);
   free(s->states);
   free(s->e);
   free(s);

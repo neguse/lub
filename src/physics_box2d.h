@@ -37,3 +37,14 @@ typedef struct PhysState {
 
 void phys2d_state_init(PhysState *state);
 void phys2d_state_shutdown(PhysState *state);
+
+// Saved copy of the worlds of a state (App.Save / App.Load).
+// Writes every world into bytes (free with SDL_free). Call between steps.
+// false if out of memory.
+bool phys2d_state_save(PhysState *state, uint8_t **bytes, size_t *size);
+// Builds the worlds written by phys2d_state_save in out (not initialized
+// before the call). The handles are the ones the worlds had when they were
+// written. false if the bytes cannot be read, and out is then empty.
+bool phys2d_state_read(PhysState *out, const uint8_t *bytes, size_t size);
+// Replaces the worlds of state with the worlds of from. from becomes empty.
+void phys2d_state_take(PhysState *state, PhysState *from);

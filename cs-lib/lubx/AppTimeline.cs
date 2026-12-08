@@ -10,7 +10,7 @@ namespace Lubx;
 /// Steps the opened app instead of App.Step, and for each frame records the state before stepping (App.Save), the input shown (StepInput.Keep), and dt.
 /// While paused, Step loads the state of the paused frame, recreates that frame with the recorded input and dt, and draws it (if the code is fixed, it redraws with the fixed code).
 /// The records use capacity slot numbers starting at firstSlot. Do not use the same numbers for other App.Save calls.
-/// The physics world, sound, and files are not rolled back (same as App.Load).
+/// The Phys2d worlds go back with the state. The Phys3d worlds, sound, and files are not rolled back (same as App.Load).
 /// </summary>
 public class AppTimeline
 {

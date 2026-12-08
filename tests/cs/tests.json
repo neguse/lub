@@ -94,7 +94,8 @@
     "TestAppObserve",
     "TestInspectSet",
     "TestAppTimeline",
-    "TestAppPick"
+    "TestAppPick",
+    "TestAppPhysics"
   ],
   "_runtime": "Tests whose pass or fail is the exit code. They run on every backend of the OS: sdlgpu and vulkan on Linux, metal on macOS, d3d12 on Windows",
   "visual": [
@@ -131,6 +132,7 @@
     "TestInspectSet": "App.Use is available only on the tcs VM player",
     "TestAppTimeline": "App.Use is available only on the tcs VM player",
     "TestAppPick": "App.Use is available only on the tcs VM player",
+    "TestAppPhysics": "App.Use is available only on the tcs VM player",
     "TestAppInputs": "App.Inputs is collected only by the player that can read a .csproj, and returns null on .NET execution",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },

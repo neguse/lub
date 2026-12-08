@@ -672,12 +672,8 @@ static void command_queue_free(PhysCommandQueue *queue) {
   memset(queue, 0, sizeof(*queue));
 }
 
-// Returns NULL on failure (out of memory).
-static PhysCommand *command_queue_push(PhysWorld *w, PhysBody *b,
-                                       PhysCommandKind kind) {
-  if (!w || !b || !b->key)
-    return NULL;
-  PhysCommandQueue *queue = &w->commands;
+// A zeroed command at the end of the queue (NULL if out of memory).
+static PhysCommand *command_queue_slot(PhysCommandQueue *queue) {
   if (queue->count >= queue->cap) {
     int new_cap = queue->cap ? queue->cap * 2 : 32;
     PhysCommand *new_items = (PhysCommand *)SDL_realloc(
@@ -691,11 +687,21 @@ static PhysCommand *command_queue_push(PhysWorld *w, PhysBody *b,
   }
   PhysCommand *cmd = &queue->items[queue->count++];
   memset(cmd, 0, sizeof(*cmd));
-  cmd->body_key = phys_strdup(b->key);
-  if (!cmd->body_key) {
-    queue->count--;
+  return cmd;
+}
+
+// Returns NULL on failure (out of memory).
+static PhysCommand *command_queue_push(PhysWorld *w, PhysBody *b,
+                                       PhysCommandKind kind) {
+  if (!w || !b || !b->key)
+    return NULL;
+  char *key = phys_strdup(b->key);
+  PhysCommand *cmd = key ? command_queue_slot(&w->commands) : NULL;
+  if (!cmd) {
+    SDL_free(key);
     return NULL;
   }
+  cmd->body_key = key;
   cmd->kind = kind;
   if (B2_IS_NON_NULL(b->id) && b2Body_IsValid(b->id))
     cmd->body_id_key = b2StoreBodyId(b->id);
@@ -4414,3 +4420,4 @@ static LubStatus p2_counters(LubContext *ctx, LubHandle world,
 }
 
 #include "physics_box2d_api.inc"
+#include "physics_box2d_state.inc"

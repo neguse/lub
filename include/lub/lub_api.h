@@ -3210,25 +3210,30 @@ LUB_API LubStatus lub_app_send_event(LubContext *ctx, LubHandle app,
                                      const LubEventData *e, bool *out);
 
 // 開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換え
-// る)。状態は、app の C# の static の全部と、そこから届く object。控えはこの
-// app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。物理の
-// world、音、file、key で宣言した資源の中身は入らない。まだ `Step` していない
-// app は、module を読み込んで `OnInit` を呼んでから書く。書けたら true。書け
-// なければ false で、理由が error に入る (module を読めない、`Bindings` を
-// static から持っている、など)。
+// る)。状態は、app の C# の static の全部と、そこから届く object、それに
+// `Phys2d` の world の全部。控えはこの app (開いた側) が持ち、`Drop` で捨て
+// るか、この app が終わるまで残る。 `Phys3d` の world、音、file、key で宣言
+// した資源の中身は入らない。まだ `Step` していない app は、module を読み込ん
+// で `OnInit` を呼んでから書く。書けたら true。書けなければ false で、理由が
+// error に入る (module を読めない、`Bindings` を static から持っている、な
+// ど)。
 LUB_API LubStatus lub_app_save(LubContext *ctx, LubHandle app, int32_t slot,
                                LubStr *error, bool *out);
 
-// 番号 slot の控えを、開いた app に読み込む。 app の C# の static は控えの値
-// に置き換わり、次の `Step` はそこから続く。控えを書いた app と別の app に
-// も、控えた後にコードを変えた app にも読み込める。関数の中身は違ってよ
-// い。class と struct の形が違えば、field を名前で対応させて移す (種類と型が
-// 同じ field は控えの値、足した field と型を変えた field は初期化子の値、消
-// した field は捨てる)。物理の world、音、file は読み込む前のまま。資源の ref
-// は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えな
-// い。まだ `Step` していない app は、module を読み込んで `OnInit` を呼んでか
-// ら読み込む。読み込めたら true。断ったら false で、app の状態は変わらず、理
-// 由が error に入る (控えが無い、控えにある型が今の版に無い、など)。
+// 番号 slot の控えを、開いた app に読み込む。 app の C# の static と `Phys2d`
+// の world は控えのものに置き換わり、次の `Step` はそこから続く。 world は控
+// えたときの続きを、控えたときと同じに進む (body の位置と速度、触れている
+// 組、event、`Step` を待っている力)。控えを書いた app と別の app にも、控え
+// た後にコードを変えた app にも読み込める。関数の中身は違ってよい。class と
+// struct の形が違えば、field を名前で対応させて移す (種類と型が同じ field は
+// 控えの値、足した field と型を変えた field は初期化子の値、消した field は
+// 捨てる)。 `Phys3d` の world、音、file は読み込む前のまま。資源の ref は控
+// えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。
+// `Phys2d` の ref (WorldRef、BodyRef など) は world と一緒に移るので、別の
+// app に読み込んでもそのまま使える。まだ `Step` していない app は、module を
+// 読み込んで `OnInit` を呼んでから読み込む。読み込めたら true。断ったら false
+// で、app の状態は変わらず、理由が error に入る (控えが無い、控えにある型が
+// 今の版に無い、など)。
 LUB_API LubStatus lub_app_load(LubContext *ctx, LubHandle app, int32_t slot,
                                LubStr *error, bool *out);
 

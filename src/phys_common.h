@@ -59,6 +59,32 @@ static inline int32_t phys_handle_alloc(PhysHandles *h, void *ptr, int kind) {
   return id;
 }
 
+// Puts an object at a handle that was handed out before (a saved state read
+// back). false if out of memory.
+static inline bool phys_handle_put(PhysHandles *h, int32_t id, void *ptr,
+                                   int kind) {
+  if (id <= 0)
+    return false;
+  if (id >= h->slot_cap) {
+    int32_t cap = h->slot_cap ? h->slot_cap : 256;
+    while (cap <= id)
+      cap *= 2;
+    PhysHandleSlot *slots = (PhysHandleSlot *)SDL_realloc(
+        h->slots, sizeof(PhysHandleSlot) * (size_t)cap);
+    if (!slots)
+      return false;
+    memset(slots + h->slot_cap, 0,
+           sizeof(PhysHandleSlot) * (size_t)(cap - h->slot_cap));
+    h->slots = slots;
+    h->slot_cap = cap;
+  }
+  h->slots[id].ptr = ptr;
+  h->slots[id].kind = kind;
+  if (h->next_handle <= id)
+    h->next_handle = id + 1;
+  return true;
+}
+
 static inline void phys_handle_release(PhysHandles *h, int32_t id) {
   if (id <= 0 || id >= h->slot_cap)
     return;
