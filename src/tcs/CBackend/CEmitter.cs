@@ -3158,9 +3158,8 @@ public sealed class CEmitter
             case "Count":
                 RequireArity(call.Callee, call.Args.Count, 1);
                 return CType.I32;
-            // For struct elements, IL attaches a reference to op_Equality as the third argument
             case "Contains":
-                RequireArity(call.Callee, call.Args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, call.Args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, call.Args[1], call.Callee);
                 return CType.Bool;
@@ -3229,24 +3228,16 @@ public sealed class CEmitter
         var elem = seq.Element!;
         switch (name)
         {
-            // For mutable struct elements, IL attaches a reference to `S.__copy` as the second argument
-            // (C copies elements by value, so it is not read)
             case "Copy":
-                if (args.Count != 1 && args.Count != 2)
-                {
-                    CFail.Report("List.Copy: expected 1 argument");
-                    return CType.Void;
-                }
+                RequireArity(call.Callee, args.Count, 1);
                 return CType.List(elem);
-            // For struct elements, IL attaches a reference to op_Equality as the third argument
-            // (C generates a memberwise comparison from the element type, so it is not read)
             case "Contains":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, args[1], call.Callee);
                 return CType.Bool;
             case "IndexOf":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, args[1], call.Callee);
                 return CType.I32;
@@ -3261,13 +3252,9 @@ public sealed class CEmitter
                 RequireType(CType.I32, TypeOf(args[1]), "Insert index");
                 if (!IsClosureValue(args[2])) CheckAssignable(elem, args[2], call.Callee);
                 return CType.Void;
-            // For mutable struct elements, IL attaches a reference to `S.__copy` at the end
             case "GetRange":
-                if (args.Count != 3 && args.Count != 4)
-                {
-                    CFail.Report("List.GetRange: expected 2 arguments");
-                    return CType.Void;
-                }
+                RequireArity(call.Callee, args.Count, 3);
+                if (CFail.Failed) return CType.Void;
                 if (seq.Kind != CTypeKind.List)
                 {
                     CFail.Report("GetRange: receiver is not a List");
@@ -3292,7 +3279,7 @@ public sealed class CEmitter
                 }
                 return CType.I32;
             case "Remove":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 if (seq.Kind != CTypeKind.List)
                 {

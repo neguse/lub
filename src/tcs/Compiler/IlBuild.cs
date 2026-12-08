@@ -1913,19 +1913,15 @@ public sealed class IlBuild
             case "List.Contains":
             case "List.IndexOf":
             case "List.Remove":
-                return new IlCall("List." + callee.Text, Prepend(recv, WithStructElementOps(recvType, callee.Text, args)), null, null);
+                return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
             case "List.FindIndex":
             case "List.RemoveAll":
             case "List.Insert":
                 return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
             case "List.GetRange":
-                {
-                    var ga = Prepend(recv, args);
-                    foreach (var c in ListElementCopier(recvType)) ga.Add(c);
-                    return new IlCall("List.GetRange", ga, null, null);
-                }
+                return new IlCall("List.GetRange", Prepend(recv, args), null, null);
             case "Queue.Contains":
-                return new IlCall("TcsQueue.Contains", Prepend(recv, WithStructElementOps(recvType, "Contains", args)), null, null);
+                return new IlCall("TcsQueue.Contains", Prepend(recv, args), null, null);
             case "Dict.ContainsKey":
             case "Dict.Remove":
                 return new IlCall("Dict." + callee.Text, Two(recv, args[0]), null, null);
@@ -2160,18 +2156,6 @@ public sealed class IlBuild
         return IlTyping.Iife(stats, null);
     }
 
-    // Contains / IndexOf / Remove on struct elements use value equality. The per-type op_Equality is passed as the last argument
-    private List<IlExpr> WithStructElementOps(TypeSym? listType, string methodName, List<IlExpr> args)
-    {
-        if (methodName != "Contains" && methodName != "IndexOf" && methodName != "Remove") return args;
-        var elem = IlTypes.ElementOf(listType);
-        if (!IlTypes.IsUserStruct(elem)) return args;
-        var r = new List<IlExpr>();
-        foreach (var a in args) r.Add(a);
-        r.Add(new IlField(new IlVar(TypeName(elem!), null, null), "op_Equality", null, null));
-        return r;
-    }
-
     private static List<IlExpr> Prepend(IlExpr first, List<IlExpr> rest)
     {
         var r = new List<IlExpr>();
@@ -2200,15 +2184,13 @@ public sealed class IlBuild
         {
             if (creation.Count == 1)
             {
-                // Copy constructor `new List<T>(source)`. For mutable struct elements, passes the per-type __copy
+                // Copy constructor `new List<T>(source)`
                 var srcArg = creation.List![0];
                 var st = NaturalType(srcArg.A!);
                 if (init != null || srcArg.Has(Mods.Ref) || srcArg.Has(Mods.Out) || !(IlTypes.IsArray(st) || IlTypes.IsList(st) || IlTypes.IsDictCollection(st))) return null;
                 var source = BuildExpr(srcArg.A!);
                 if (source == null) return null;
-                var cargs = One(source);
-                foreach (var c in ListElementCopier(t)) cargs.Add(c);
-                return new IlCall("List.Copy", cargs, null, null);
+                return new IlCall("List.Copy", One(source), null, null);
             }
             if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null, null);
             var items = new List<IlTableEntry>();
@@ -2424,15 +2406,6 @@ public sealed class IlBuild
             entries.Add(new IlTableEntry(null, WrapStructCopy(e.A, value), e.Sym != null ? N(e.Sym) : e.Text));
         }
         return new IlTable(entries, null, null, false, type, null, null);
-    }
-
-    // The per-type __copy for mutable struct elements, passed to List operations that copy elements (copy constructor, GetRange)
-    private List<IlExpr> ListElementCopier(TypeSym? listType)
-    {
-        var r = new List<IlExpr>();
-        var elem = IlTypes.ElementOf(listType);
-        if (elem != null && IlTypes.IsMutableStruct(elem)) r.Add(new IlField(new IlVar(TypeName(elem), null, null), "__copy", null, null));
-        return r;
     }
 
     // ---- Arrays ----

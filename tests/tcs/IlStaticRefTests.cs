@@ -215,4 +215,27 @@ public class IlStaticRefTests
         if (node is IlHostCall call) into.Add(call);
         foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
     }
+
+    // A collection call on struct elements carries only the values: the equality and the copy of the element follow from its type
+    [Theory]
+    [InlineData("bool", "Data.list.Contains(new S())", "List.Contains", 2)]
+    [InlineData("int", "Data.list.IndexOf(new S())", "List.IndexOf", 2)]
+    [InlineData("bool", "Data.list.Remove(new S())", "List.Remove", 2)]
+    [InlineData("bool", "Data.queue.Contains(new S())", "TcsQueue.Contains", 2)]
+    [InlineData("System.Collections.Generic.List<S>", "Data.list.GetRange(0, 1)", "List.GetRange", 3)]
+    [InlineData("System.Collections.Generic.List<S>", "new System.Collections.Generic.List<S>(Data.list)", "List.Copy", 1)]
+    public void CollectionCallOnStructElementsTakesOnlyValues(string type, string expr, string callee, int count)
+    {
+        var program = Program(type, expr, """
+            public struct S { public int X; }
+            public class Data
+            {
+                public static System.Collections.Generic.List<S> list = new System.Collections.Generic.List<S>();
+                public static System.Collections.Generic.Queue<S> queue = new System.Collections.Generic.Queue<S>();
+            }
+            """);
+        var call = Assert.IsType<IlCall>(Returned(program));
+        Assert.Equal(callee, call.Callee);
+        Assert.Equal(count, call.Args.Count);
+    }
 }

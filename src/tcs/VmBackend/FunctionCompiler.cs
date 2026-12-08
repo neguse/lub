@@ -3438,7 +3438,6 @@ public sealed class FunctionCompiler
         if (i >= c.Args.Count) return VType.Void;
         var a = c.Args[i];
         if (a is IlClosure || a is IlMethodGroup) return VType.Void;
-        if (a is IlField af && (af.Name == "__copy" || af.Name == "op_Equality")) return VType.Void;
         return TypeOf(a);
     }
 

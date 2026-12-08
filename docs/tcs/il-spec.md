@@ -143,8 +143,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   copy constructor の要素の `T?` は copy しない
 - lambda の struct parameter は入口で copy する（runtime の関数は要素を
   copy せずに渡すため、呼び出し側では copy できない）。copy constructor
-  (`new List<T>(source)`) は新しい List に要素の copy を入れる（IL は末尾引数に
-  `S.__copy` 参照を付け、要素を値で写す backend は読まなくてよい）
+  (`new List<T>(source)`) は新しい List に要素の copy を入れる
 - static method の method group (IlMethodGroup) の struct parameter も、lambda と同じく受ける側で copy する。readonly struct と `T?` の parameter は copy しない。tcs VM の method group は関数を直接指す closure で struct を葉の register の値で渡し、C は値渡しの thunk なので、どちらも copy を足さない
 - out parameter は呼び出しごとの新しい変数で、呼び出しの正常な完了で値が渡る。自作メソッドの受け手は `out var` / `out _` と、呼び出しの中から見えない局所変数 (lambda に capture されない物) だけなので (TCS1001)、out を別名で観測する手段は無い。IL は method の out parameter を `ExMethod.OutParameters` に並べ (本文は parameter に代入する)、呼び出しを `IlMultiAssign` (受け手は [戻り値, out...]、値は out を除いた引数の呼び出し) で表す。tcs VM は戻り値の後ろの register で、C はポインタで写す
 - struct 配列の要素は互いに独立した place。連続メモリ配置は backend 表現の
@@ -168,8 +167,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
   は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
-  (IL は末尾引数に `S.op_Equality` 参照を付け、要素型から判る backend は
-  読まなくてよい)。record struct の `with` は IlWith (値 copy + 上書き)
+  (backend が要素の型から決める)。record struct の `with` は IlWith (値 copy + 上書き)
 - `new S[n]` / `new int[n]` の要素は default 値 (IlNewArray.Default。struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string
