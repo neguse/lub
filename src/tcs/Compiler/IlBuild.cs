@@ -1203,7 +1203,7 @@ public sealed class IlBuild
             }
         }
         var targets = new List<IlExpr>();
-        foreach (var n in names) targets.Add(new IlVar(n, null, null));
+        for (int ti = 0; ti < names.Count; ti++) targets.Add(new IlVar(names[ti], ValueTypeOf(target.Items[ti].Type), null));
         if (rhs.Kind == NodeKind.Tuple && rhs.List != null && rhs.List.Count == targets.Count)
         {
             foreach (var a in rhs.List)
@@ -1224,6 +1224,8 @@ public sealed class IlBuild
                     src = TypeSym.FloatType;
                 }
                 values.Add(ConvertDeconstructed(WrapStructCopy(el, built), src, tt));
+                // A discard has no declared type: it takes the value as it is
+                if (target.Items[i].Kind == DTarget.KDiscard) targets[i] = new IlVar("_", values[i].Ty, null);
             }
             acc.Add(new IlMultiAssign(targets, values, declare, origin));
             return 1;
@@ -1459,9 +1461,16 @@ public sealed class IlBuild
         foreach (var a in call.List)
         {
             if (!a.Has(Mods.Out)) continue;
-            r.Add(new IlVar(OutArgumentName(a), null, null));
+            r.Add(OutVariable(a));
         }
         return r;
+    }
+
+    // The variable an out argument is received in, with the type of the argument (the type of a discard is the type the callee writes)
+    private static IlExpr OutVariable(Node arg)
+    {
+        var e = StripConv(arg.A!);
+        return new IlVar(OutArgumentName(arg), ValueTypeOf(e.Local != null ? e.Local.Type : e.Type), null);
     }
 
     private static string OutArgumentName(Node arg)
@@ -1529,7 +1538,7 @@ public sealed class IlBuild
         {
             foreach (var a in call.List)
             {
-                if (a.Has(Mods.Out)) outTargets.Add(new IlVar(OutArgumentName(a), null, null));
+                if (a.Has(Mods.Out)) outTargets.Add(OutVariable(a));
                 else if (a.Has(Mods.Ref)) return null;
                 else
                 {
@@ -2074,7 +2083,7 @@ public sealed class IlBuild
     {
         var a = arg.A!;
         if (a.Kind == NodeKind.PatDecl) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, a.Local != null ? ValueTypeOf(a.Local.Type) : null, null);
-        if (a.Kind == NodeKind.PatDiscard) return new IlVar("_", null, null);
+        if (a.Kind == NodeKind.PatDiscard) return new IlVar("_", ValueTypeOf(a.Type), null);
         if (a.Kind == NodeKind.Name) return new IlVar(a.Local != null ? a.Local.IlName : a.Text, a.Local != null ? ValueTypeOf(a.Local.Type) : null, null);
         return null;
     }
@@ -2153,7 +2162,7 @@ public sealed class IlBuild
     {
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_obj", recv, null, null));
-        var body = new IlBlock(One(new IlAssign(IlTyping.Index(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("k", null, null), false, false, null), IlLiterals.Null(), null)));
+        var body = new IlBlock(One(new IlAssign(IlTyping.Index(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("k", recv.Ty != null && recv.Ty.Kind == IlTypeKind.Dict ? recv.Ty.Args[0] : IlType.Int, null), false, false, null), IlLiterals.Null(), null)));
         stats.Add(new IlForPairs("k", null, new IlVar("__tcs_obj", recv.Ty, null), body, null));
         return IlTyping.Iife(stats, null);
     }
@@ -3973,7 +3982,7 @@ public sealed class IlBuild
         // A List, an array and a Queue are iterated in place (IlForeachList). A HashSet iterates over a snapshot of the current elements
         if (IlTypes.IsHashSet(collType)) coll = new IlCall("TcsHashSet.ToList", One(coll), null, null);
         // The iteration variable is a copy of the element (changes to a struct element are not kept in the original)
-        var iterVar = new IlVar(varName, null, null);
+        var iterVar = new IlVar(varName, f.Local != null ? ValueTypeOf(f.Local.Type) : null, null);
         var copied = f.D != null ? iterVar : CopyIfMutableStruct(f.Local != null ? f.Local.Type : null, iterVar);
         if (copied is IlStructCopy)
         {
@@ -4662,7 +4671,7 @@ public sealed class IlBuild
         switch (id.Info)
         {
             case RefKind.Local:
-                return new IlVar(id.Local!.IlName, null, null);
+                return new IlVar(id.Local!.IlName, HasValueType(id.Type) ? IlTypes.ValueType(id.Type!) : ValueTypeOf(id.Local.Type), null);
             case RefKind.MethodGroup:
                 {
                     var m = id.Sym;
@@ -5300,11 +5309,11 @@ public sealed class IlBuild
     public IlExpr? TypeArgDefaultIl(TypeSym p)
     {
         var name = TypeArgDefaultName(p);
-        if (p.IsMethodParam) return new IlVar(name, null, null);
+        if (p.IsMethodParam) return new IlVar(name, IlTypes.ValueType(p), null);
         var decl = Ctx.CurrentDecl;
         if (decl == null || decl.TypeParams.Count == 0) return null;
         if (decl.DeclKind == DeclKinds.Interface || decl.DeclKind == DeclKinds.Enum) return null;
-        return Ctx.TypeArgDefaultsOnSelf ? new IlField(new IlVar("self", IlTypes.Type(decl.SelfType()), null), name, null, null) : new IlVar(name, null, null);
+        return Ctx.TypeArgDefaultsOnSelf ? new IlField(new IlVar("self", IlTypes.Type(decl.SelfType()), null), name, IlTypes.ValueType(p), null) : new IlVar(name, IlTypes.ValueType(p), null);
     }
 
     // IL for a default value: an IlNewObj of the zero value for a source struct, the default passed by the caller for a type argument, a literal otherwise
