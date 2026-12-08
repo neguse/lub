@@ -26,7 +26,6 @@ public static class IlTree
             case IlDo x14: return x14 with { Origin = origin };
             case IlBreakScope x15: return x15 with { Origin = origin };
             case IlMultiAssign x16: return x16 with { Origin = origin };
-            case IlForPairs x17: return x17 with { Origin = origin };
         }
         return s;
     }

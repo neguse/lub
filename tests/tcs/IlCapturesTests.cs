@@ -46,10 +46,9 @@ public class IlCapturesTests
     {
         var loop = new IlNumericFor("i", Var("from"), Var("to"), false, Block(new IlAssign(Var("s"), Var("i"), null)), null);
         var each = new IlForeachList("item", Var("list"), Block(new IlAssign(Var("s"), Var("item"), null)), null);
-        var pairs = new IlForPairs("k", "v", Var("dict"), Block(new IlAssign(Var("k"), Var("v"), null)), null);
         var declare = new IlMultiAssign(new List<IlExpr> { Var("m"), Var("n") }, new List<IlExpr> { Var("pair") }, true, null);
-        var body = Block(loop, each, pairs, declare, new IlReturn(IlTyping.Bin(IlBinOp.AddNum, Var("m"), Var("n"), null), null));
-        Assert.Equal(["from", "to", "s", "list", "dict", "pair"], Running(body).Free);
+        var body = Block(loop, each, declare, new IlReturn(IlTyping.Bin(IlBinOp.AddNum, Var("m"), Var("n"), null), null));
+        Assert.Equal(["from", "to", "s", "list", "pair"], Running(body).Free);
     }
 
     [Fact]

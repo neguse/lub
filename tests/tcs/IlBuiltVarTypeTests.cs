@@ -33,7 +33,6 @@ public class IlBuiltVarTypeTests
             public static int Outs(string s) { int.TryParse(s, out _); Two(out var a, out string b); Two(out _, out b); return a + (b == "" ? 0 : 1); }
             public static float Decon() { var (a, b) = (1, "x"); int c; string d; (c, d) = (2, "y"); (_, var e) = (3, 4f); return a + c + e + (b == d ? 0 : 1); }
             public static int Each(List<Pt> points, HashSet<int> set) { int n = 0; foreach (var p in points) n += p.X; foreach (var i in set) n += i; return n; }
-            public static void Clear(Dictionary<string, int> d, List<int> l) { d.Clear(); l.Clear(); }
             public static T Dflt<T>() { return default(T)!; }
         }
         """;
@@ -87,7 +86,6 @@ public class IlBuiltVarTypeTests
     [InlineData("Decon", "e", "Float")]
     [InlineData("Each", "p", "Struct")]
     [InlineData("Each", "i", "Int")]
-    [InlineData("Clear", "k", "String")]
     [InlineData("Dflt", "__tcs_dm_T", "Named")]
     public void VariableHasTheTypeOfItsDeclaration(string method, string name, string kind)
     {

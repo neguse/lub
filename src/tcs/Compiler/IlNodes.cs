@@ -309,12 +309,6 @@ public static class IlNodes
             foreach (var x in n.Targets) r.Add(x);
             foreach (var x in n.Values) r.Add(x);
         }
-        else if (node is IlForPairs nIlForPairs)
-        {
-            var n = nIlForPairs;
-            if (n.Coll != null) r.Add(n.Coll);
-            if (n.Body != null) r.Add(n.Body);
-        }
         return r;
     }
 
@@ -379,7 +373,6 @@ public static class IlNodes
         if (node is IlDo) return "IlDo";
         if (node is IlBreakScope) return "IlBreakScope";
         if (node is IlMultiAssign) return "IlMultiAssign";
-        if (node is IlForPairs) return "IlForPairs";
         return "?";
     }
 
@@ -667,11 +660,6 @@ public static class IlNodes
         {
             var n = nIlMultiAssign;
             return "IlMultiAssign(" + Nodes(n.Targets) + ", " + Nodes(n.Values) + ", " + (n.Declare ? "True" : "False") + ")";
-        }
-        if (node is IlForPairs nIlForPairs)
-        {
-            var n = nIlForPairs;
-            return "IlForPairs(" + Str(n.KVar) + ", " + Str(n.VVar) + ", " + Dump(n.Coll) + ", " + Dump(n.Body) + ")";
         }
         return "?";
     }
