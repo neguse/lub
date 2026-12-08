@@ -406,6 +406,7 @@ typedef enum LubPhys3dJointType {
   LUB_PHYS3D_JOINT_TYPE_SPHERICAL = 7,
   LUB_PHYS3D_JOINT_TYPE_WELD = 8,
   LUB_PHYS3D_JOINT_TYPE_WHEEL = 9,
+  LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK = 10,
 } LubPhys3dJointType;
 
 // contact / sensor event の種類。
@@ -1837,21 +1838,6 @@ typedef struct LubInitialState3d {
   bool awake;
 } LubInitialState3d;
 
-typedef struct LubMotionLocks3d {
-  bool has_linear_x;
-  bool linear_x;
-  bool has_linear_y;
-  bool linear_y;
-  bool has_linear_z;
-  bool linear_z;
-  bool has_angular_x;
-  bool angular_x;
-  bool has_angular_y;
-  bool angular_y;
-  bool has_angular_z;
-  bool angular_z;
-} LubMotionLocks3d;
-
 // event / query / callback が返す shape の識別 (3D)。壊した shape の end の
 // event でも Body と Shape には宣言の key が入り、Valid が false になる。
 typedef struct LubShapeView3d {
@@ -1930,14 +1916,15 @@ typedef struct LubBeginOpts3d {
 
 // body の宣言。 `Type` は `Phys3d.BodyType.Static` / `Kinematic` / `Dynamic`
 // (既定 Static)。 `Version` を上げると `Initial` の状態で作り直される (リス
-// ポーンの定型)。
+// ポーンの定型)。 `FixedRotation` は body を回らなくする。動く向きを止める、1
+// つの軸のまわりだけ回す、には joint の `MotionLock` を使う。
 typedef struct LubBodyDesc3d {
   bool has_version;
   int32_t version;
   bool has_type;
   int32_t type; // LubPhys3dBodyType
-  bool has_motion_locks;
-  LubMotionLocks3d motion_locks;
+  bool has_fixed_rotation;
+  bool fixed_rotation;
   bool has_bullet;
   bool bullet;
   bool has_enabled;
@@ -2469,7 +2456,13 @@ typedef struct LubJointTargetDesc3d {
 
 // joint の宣言。有効フィールドは type ごとに異なる。 anchor はワールド座標。
 // body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の
-// body を宣言した後に宣言する。
+// body を宣言した後に宣言する。 MotionLock は、B の動きを A の frame の軸に
+// 沿って止める。 `LockLinearX` / `LockLinearY` / `LockLinearZ` は、B の frame
+// の原点がその軸の向きに動くのを止める (1 つで面の上、2 つで線の上、3 つで
+// 点)。 `LockAngularXY` は、B の frame の z 軸を A の frame の z 軸と平行に
+// 保つ (z 軸まわりには回れる)。 `LockLinearZ` と `LockAngularXY` で、xy 平面
+// の上の 2D の動きになる。 world に対して止めるには、A を static の body に
+// する。
 typedef struct LubJointDesc3d {
   bool has_version;
   int32_t version;
@@ -2561,6 +2554,14 @@ typedef struct LubJointDesc3d {
   float lower_twist_angle;
   bool has_upper_twist_angle;
   float upper_twist_angle;
+  bool has_lock_linear_x;
+  bool lock_linear_x;
+  bool has_lock_linear_y;
+  bool lock_linear_y;
+  bool has_lock_linear_z;
+  bool lock_linear_z;
+  bool has_lock_angular_x_y;
+  bool lock_angular_x_y;
   bool has_spring;
   LubJointSpringDesc3d spring;
   bool has_limit;
@@ -2996,7 +2997,7 @@ typedef struct LubProfile3d {
   float solve_impulses;
   float integrate_positions;
   float relax_impulses;
-  float apply_restitution;
+  float restitution;
   float store_impulses;
   float split_islands;
   float transforms;

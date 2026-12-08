@@ -429,8 +429,6 @@ public static class Tonton22
             Version = f.Gen,
             LinearDamping = 0.1f,
             AngularDamping = 0.5f,
-            // Lock yaw: the capsule is rotationally symmetric, so this does not affect physics, and the rendering side can freely choose the visual facing (squarely toward the opponent)
-            MotionLocks = new MotionLocks3d { AngularY = true },
             Initial = new InitialState3d { X = f.HomeX, Y = topY + 0.02f, Z = 0.0f },
         });
         if (body == null)
@@ -530,7 +528,7 @@ public static class Tonton22
         Phys3d.AddTorque(body, new Vec3d
         {
             X = spring.X - pose.Wx * balKd,
-            Y = 0.0f, // yaw is locked with motionLocks
+            Y = -pose.Wy * balKd, // The capsule is symmetric about its axis, so its spin is only damped
             Z = spring.Z - pose.Wz * balKd,
         });
         // No steering while down (no flailing during the aftermath of the result)
@@ -985,7 +983,8 @@ public static class Tonton22
         }
 
         // Wrestlers: SDF daruma (skinning + procedural bone animation).
-        // Layer the yaw that squarely faces the opponent and the landing squash on top of the physics pose.
+        // Layer the yaw that squarely faces the opponent and the landing squash on top of the lean of the physics pose.
+        // The capsule spins freely about its own axis, so the spin of the pose is not shown: only the rotation that takes up to where the capsule points.
         EnsureDaruma(darumaNow);
         for (int i = 0; i < fighters.Count; i++)
         {
@@ -1005,7 +1004,12 @@ public static class Tonton22
             var upv = q * Vec3.Up();
             bool falling = upv.Y < 0.6f;
             float pulse = f.Tactic == taOsu ? f.Pulse : 0.0f;
-            var model = Renderer3d.PoseMat(pose) * Mat4.RotateY(-yaw)
+            var leanAxis = Vec3.Up().Cross(upv);
+            float leanSin = leanAxis.Length();
+            var lean = leanSin > 1e-5f
+                ? Mat4.Rotate((float)Math.Atan2(leanSin, upv.Y), leanAxis / leanSin)
+                : Mat4.Identity();
+            var model = Mat4.Translate(new Vec3(pose.X, pose.Y, pose.Z)) * lean * Mat4.RotateY(-yaw)
                 * Mat4.Scale(new Vec3(1.0f + sq * 0.6f, 1.0f - sq, 1.0f + sq * 0.6f));
             renNow.Draw(mesh, model, new Draw3dOpts
             {

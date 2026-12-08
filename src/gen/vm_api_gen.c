@@ -348,7 +348,6 @@ typedef struct VmLub_BodyRef3d VmLub_BodyRef3d;
 typedef struct VmLub_ShapeRef3d VmLub_ShapeRef3d;
 typedef struct VmLub_JointRef3d VmLub_JointRef3d;
 typedef struct VmLub_InitialState3d VmLub_InitialState3d;
-typedef struct VmLub_MotionLocks3d VmLub_MotionLocks3d;
 typedef struct VmLub_ShapeView3d VmLub_ShapeView3d;
 typedef struct VmLub_PreSolveContact3d VmLub_PreSolveContact3d;
 typedef struct VmLub_WorldCallbacks3d VmLub_WorldCallbacks3d;
@@ -1475,16 +1474,6 @@ struct VmLub_InitialState3d {
   VmLubOptF32 f_wz;
   VmLubOptBool f_awake;
 };
-struct VmLub_MotionLocks3d {
-  uint32_t type_id;
-  uint64_t host_value;
-  VmLubOptBool f_linear_x;
-  VmLubOptBool f_linear_y;
-  VmLubOptBool f_linear_z;
-  VmLubOptBool f_angular_x;
-  VmLubOptBool f_angular_y;
-  VmLubOptBool f_angular_z;
-};
 struct VmLub_ShapeView3d {
   uint32_t type_id;
   uint64_t host_value;
@@ -1542,7 +1531,7 @@ struct VmLub_BodyDesc3d {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOptI32 f_type;
-  VmLub_MotionLocks3d *f_motion_locks;
+  VmLubOptBool f_fixed_rotation;
   VmLubOptBool f_bullet;
   VmLubOptBool f_enabled;
   VmLubOptBool f_awake;
@@ -1931,6 +1920,10 @@ struct VmLub_JointDesc3d {
   VmLubOptBool f_enable_twist_limit;
   VmLubOptF32 f_lower_twist_angle;
   VmLubOptF32 f_upper_twist_angle;
+  VmLubOptBool f_lock_linear_x;
+  VmLubOptBool f_lock_linear_y;
+  VmLubOptBool f_lock_linear_z;
+  VmLubOptBool f_lock_angular_x_y;
   VmLub_JointSpringDesc3d *f_spring;
   VmLub_JointLimitDesc3d *f_limit;
   VmLub_JointMotorDesc3d *f_motor;
@@ -2323,7 +2316,7 @@ struct VmLub_Profile3d {
   float f_solve_impulses;
   float f_integrate_positions;
   float f_relax_impulses;
-  float f_apply_restitution;
+  float f_restitution;
   float f_store_impulses;
   float f_split_islands;
   float f_transforms;
@@ -3272,18 +3265,6 @@ static const struct {
     {"Lub_InitialState3d", "wy", offsetof(VmLub_InitialState3d, f_wy)},
     {"Lub_InitialState3d", "wz", offsetof(VmLub_InitialState3d, f_wz)},
     {"Lub_InitialState3d", "awake", offsetof(VmLub_InitialState3d, f_awake)},
-    {"Lub_MotionLocks3d", "linear_x",
-     offsetof(VmLub_MotionLocks3d, f_linear_x)},
-    {"Lub_MotionLocks3d", "linear_y",
-     offsetof(VmLub_MotionLocks3d, f_linear_y)},
-    {"Lub_MotionLocks3d", "linear_z",
-     offsetof(VmLub_MotionLocks3d, f_linear_z)},
-    {"Lub_MotionLocks3d", "angular_x",
-     offsetof(VmLub_MotionLocks3d, f_angular_x)},
-    {"Lub_MotionLocks3d", "angular_y",
-     offsetof(VmLub_MotionLocks3d, f_angular_y)},
-    {"Lub_MotionLocks3d", "angular_z",
-     offsetof(VmLub_MotionLocks3d, f_angular_z)},
     {"Lub_ShapeView3d", "body", offsetof(VmLub_ShapeView3d, f_body)},
     {"Lub_ShapeView3d", "shape", offsetof(VmLub_ShapeView3d, f_shape)},
     {"Lub_ShapeView3d", "tag", offsetof(VmLub_ShapeView3d, f_tag)},
@@ -3327,8 +3308,8 @@ static const struct {
     {"Lub_BeginOpts3d", "prune", offsetof(VmLub_BeginOpts3d, f_prune)},
     {"Lub_BodyDesc3d", "version", offsetof(VmLub_BodyDesc3d, f_version)},
     {"Lub_BodyDesc3d", "type", offsetof(VmLub_BodyDesc3d, f_type)},
-    {"Lub_BodyDesc3d", "motion_locks",
-     offsetof(VmLub_BodyDesc3d, f_motion_locks)},
+    {"Lub_BodyDesc3d", "fixed_rotation",
+     offsetof(VmLub_BodyDesc3d, f_fixed_rotation)},
     {"Lub_BodyDesc3d", "bullet", offsetof(VmLub_BodyDesc3d, f_bullet)},
     {"Lub_BodyDesc3d", "enabled", offsetof(VmLub_BodyDesc3d, f_enabled)},
     {"Lub_BodyDesc3d", "awake", offsetof(VmLub_BodyDesc3d, f_awake)},
@@ -3767,6 +3748,14 @@ static const struct {
      offsetof(VmLub_JointDesc3d, f_lower_twist_angle)},
     {"Lub_JointDesc3d", "upper_twist_angle",
      offsetof(VmLub_JointDesc3d, f_upper_twist_angle)},
+    {"Lub_JointDesc3d", "lock_linear_x",
+     offsetof(VmLub_JointDesc3d, f_lock_linear_x)},
+    {"Lub_JointDesc3d", "lock_linear_y",
+     offsetof(VmLub_JointDesc3d, f_lock_linear_y)},
+    {"Lub_JointDesc3d", "lock_linear_z",
+     offsetof(VmLub_JointDesc3d, f_lock_linear_z)},
+    {"Lub_JointDesc3d", "lock_angular_x_y",
+     offsetof(VmLub_JointDesc3d, f_lock_angular_x_y)},
     {"Lub_JointDesc3d", "spring", offsetof(VmLub_JointDesc3d, f_spring)},
     {"Lub_JointDesc3d", "limit", offsetof(VmLub_JointDesc3d, f_limit)},
     {"Lub_JointDesc3d", "motor", offsetof(VmLub_JointDesc3d, f_motor)},
@@ -4106,8 +4095,7 @@ static const struct {
      offsetof(VmLub_Profile3d, f_integrate_positions)},
     {"Lub_Profile3d", "relax_impulses",
      offsetof(VmLub_Profile3d, f_relax_impulses)},
-    {"Lub_Profile3d", "apply_restitution",
-     offsetof(VmLub_Profile3d, f_apply_restitution)},
+    {"Lub_Profile3d", "restitution", offsetof(VmLub_Profile3d, f_restitution)},
     {"Lub_Profile3d", "store_impulses",
      offsetof(VmLub_Profile3d, f_store_impulses)},
     {"Lub_Profile3d", "split_islands",
@@ -4606,8 +4594,6 @@ vm_lub_to_WorldCallbacks3d(VmLub *s, VmLub_WorldCallbacks3d *source);
 static LubBeginOpts3d vm_lub_to_BeginOpts3d(VmLub *s,
                                             VmLub_BeginOpts3d *source);
 static LubBodyDesc3d vm_lub_to_BodyDesc3d(VmLub *s, VmLub_BodyDesc3d *source);
-static LubMotionLocks3d vm_lub_to_MotionLocks3d(VmLub *s,
-                                                VmLub_MotionLocks3d *source);
 static LubInitialState3d vm_lub_to_InitialState3d(VmLub *s,
                                                   VmLub_InitialState3d *source);
 static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
@@ -6688,9 +6674,9 @@ static LubBodyDesc3d vm_lub_to_BodyDesc3d(VmLub *s, VmLub_BodyDesc3d *source) {
     result.has_type = true;
     result.type = source->f_type.v;
   }
-  if (source->f_motion_locks) {
-    result.has_motion_locks = true;
-    result.motion_locks = vm_lub_to_MotionLocks3d(s, source->f_motion_locks);
+  if (source->f_fixed_rotation.has) {
+    result.has_fixed_rotation = true;
+    result.fixed_rotation = source->f_fixed_rotation.v;
   }
   if (source->f_bullet.has) {
     result.has_bullet = true;
@@ -6727,38 +6713,6 @@ static LubBodyDesc3d vm_lub_to_BodyDesc3d(VmLub *s, VmLub_BodyDesc3d *source) {
   if (source->f_initial) {
     result.has_initial = true;
     result.initial = vm_lub_to_InitialState3d(s, source->f_initial);
-  }
-  return result;
-}
-static LubMotionLocks3d vm_lub_to_MotionLocks3d(VmLub *s,
-                                                VmLub_MotionLocks3d *source) {
-  (void)s;
-  LubMotionLocks3d result = {0};
-  if (!source)
-    return result;
-  if (source->f_linear_x.has) {
-    result.has_linear_x = true;
-    result.linear_x = source->f_linear_x.v;
-  }
-  if (source->f_linear_y.has) {
-    result.has_linear_y = true;
-    result.linear_y = source->f_linear_y.v;
-  }
-  if (source->f_linear_z.has) {
-    result.has_linear_z = true;
-    result.linear_z = source->f_linear_z.v;
-  }
-  if (source->f_angular_x.has) {
-    result.has_angular_x = true;
-    result.angular_x = source->f_angular_x.v;
-  }
-  if (source->f_angular_y.has) {
-    result.has_angular_y = true;
-    result.angular_y = source->f_angular_y.v;
-  }
-  if (source->f_angular_z.has) {
-    result.has_angular_z = true;
-    result.angular_z = source->f_angular_z.v;
   }
   return result;
 }
@@ -7732,6 +7686,22 @@ static LubJointDesc3d vm_lub_to_JointDesc3d(VmLub *s,
   if (source->f_upper_twist_angle.has) {
     result.has_upper_twist_angle = true;
     result.upper_twist_angle = source->f_upper_twist_angle.v;
+  }
+  if (source->f_lock_linear_x.has) {
+    result.has_lock_linear_x = true;
+    result.lock_linear_x = source->f_lock_linear_x.v;
+  }
+  if (source->f_lock_linear_y.has) {
+    result.has_lock_linear_y = true;
+    result.lock_linear_y = source->f_lock_linear_y.v;
+  }
+  if (source->f_lock_linear_z.has) {
+    result.has_lock_linear_z = true;
+    result.lock_linear_z = source->f_lock_linear_z.v;
+  }
+  if (source->f_lock_angular_x_y.has) {
+    result.has_lock_angular_x_y = true;
+    result.lock_angular_x_y = source->f_lock_angular_x_y.v;
   }
   if (source->f_spring) {
     result.has_spring = true;
@@ -9312,7 +9282,7 @@ static VmLub_Profile3d *vm_lub_from_Profile3d(VmLub *s,
   result->f_solve_impulses = source->solve_impulses;
   result->f_integrate_positions = source->integrate_positions;
   result->f_relax_impulses = source->relax_impulses;
-  result->f_apply_restitution = source->apply_restitution;
+  result->f_restitution = source->restitution;
   result->f_store_impulses = source->store_impulses;
   result->f_split_islands = source->split_islands;
   result->f_transforms = source->transforms;

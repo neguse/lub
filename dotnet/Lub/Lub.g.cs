@@ -1273,16 +1273,6 @@ public class InitialState3d
     public bool? Awake;
 }
 
-public class MotionLocks3d
-{
-    public bool? LinearX;
-    public bool? LinearY;
-    public bool? LinearZ;
-    public bool? AngularX;
-    public bool? AngularY;
-    public bool? AngularZ;
-}
-
 /// <summary>event / query / callback が返す shape の識別 (3D)。壊した shape の end の event でも Body と Shape には宣言の key が入り、Valid が false になる。</summary>
 public class ShapeView3d
 {
@@ -1339,12 +1329,12 @@ public class BeginOpts3d
     public bool? Prune;
 }
 
-/// <summary>body の宣言。 `Type` は `Phys3d.BodyType.Static` / `Kinematic` / `Dynamic` (既定 Static)。 `Version` を上げると `Initial` の状態で作り直される (リスポーンの定型)。</summary>
+/// <summary>body の宣言。 `Type` は `Phys3d.BodyType.Static` / `Kinematic` / `Dynamic` (既定 Static)。 `Version` を上げると `Initial` の状態で作り直される (リスポーンの定型)。 `FixedRotation` は body を回らなくする。動く向きを止める、1 つの軸のまわりだけ回す、には joint の `MotionLock` を使う。</summary>
 public class BodyDesc3d
 {
     public int? Version;
     public Lub.Phys3d.BodyType? Type;
-    public MotionLocks3d? MotionLocks;
+    public bool? FixedRotation;
     public bool? Bullet;
     public bool? Enabled;
     public bool? Awake;
@@ -1791,7 +1781,7 @@ public class JointTargetDesc3d
     public Vec3d? AngularVelocity;
 }
 
-/// <summary>joint の宣言。有効フィールドは type ごとに異なる。 anchor はワールド座標。 body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。</summary>
+/// <summary>joint の宣言。有効フィールドは type ごとに異なる。 anchor はワールド座標。 body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。 MotionLock は、B の動きを A の frame の軸に沿って止める。 `LockLinearX` / `LockLinearY` / `LockLinearZ` は、B の frame の原点がその軸の向きに動くのを止める (1 つで面の上、2 つで線の上、3 つで点)。 `LockAngularXY` は、B の frame の z 軸を A の frame の z 軸と平行に保つ (z 軸まわりには回れる)。 `LockLinearZ` と `LockAngularXY` で、xy 平面の上の 2D の動きになる。 world に対して止めるには、A を static の body にする。</summary>
 public class JointDesc3d
 {
     public int? Version;
@@ -1840,6 +1830,10 @@ public class JointDesc3d
     public bool? EnableTwistLimit;
     public float? LowerTwistAngle;
     public float? UpperTwistAngle;
+    public bool? LockLinearX;
+    public bool? LockLinearY;
+    public bool? LockLinearZ;
+    public bool? LockAngularXY;
     public JointSpringDesc3d? Spring;
     public JointLimitDesc3d? Limit;
     public JointMotorDesc3d? Motor;
@@ -2238,7 +2232,7 @@ public class Profile3d
     public float SolveImpulses;
     public float IntegratePositions;
     public float RelaxImpulses;
-    public float ApplyRestitution;
+    public float Restitution;
     public float StoreImpulses;
     public float SplitIslands;
     public float Transforms;
@@ -6497,6 +6491,7 @@ public static unsafe partial class Phys3d
         Spherical = 7,
         Weld = 8,
         Wheel = 9,
+        MotionLock = 10,
     }
 
     /// <summary>contact / sensor event の種類。</summary>
@@ -9598,23 +9593,6 @@ internal static unsafe partial class LubNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    internal struct LubMotionLocks3d
-    {
-        public bool @has_linear_x;
-        public bool @linear_x;
-        public bool @has_linear_y;
-        public bool @linear_y;
-        public bool @has_linear_z;
-        public bool @linear_z;
-        public bool @has_angular_x;
-        public bool @angular_x;
-        public bool @has_angular_y;
-        public bool @angular_y;
-        public bool @has_angular_z;
-        public bool @angular_z;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     internal struct LubShapeView3d
     {
         public LubStr @body;
@@ -9695,8 +9673,8 @@ internal static unsafe partial class LubNative
         public int @version;
         public bool @has_type;
         public int @type;
-        public bool @has_motion_locks;
-        public LubMotionLocks3d @motion_locks;
+        public bool @has_fixed_rotation;
+        public bool @fixed_rotation;
         public bool @has_bullet;
         public bool @bullet;
         public bool @has_enabled;
@@ -10358,6 +10336,14 @@ internal static unsafe partial class LubNative
         public float @lower_twist_angle;
         public bool @has_upper_twist_angle;
         public float @upper_twist_angle;
+        public bool @has_lock_linear_x;
+        public bool @lock_linear_x;
+        public bool @has_lock_linear_y;
+        public bool @lock_linear_y;
+        public bool @has_lock_linear_z;
+        public bool @lock_linear_z;
+        public bool @has_lock_angular_x_y;
+        public bool @lock_angular_x_y;
         public bool @has_spring;
         public LubJointSpringDesc3d @spring;
         public bool @has_limit;
@@ -10847,7 +10833,7 @@ internal static unsafe partial class LubNative
         public float @solve_impulses;
         public float @integrate_positions;
         public float @relax_impulses;
-        public float @apply_restitution;
+        public float @restitution;
         public float @store_impulses;
         public float @split_islands;
         public float @transforms;
@@ -14567,39 +14553,6 @@ internal static unsafe partial class LubNative
         return o;
     }
 
-    internal static void To_LubMotionLocks3d(MotionLocks3d o, LubRuntime.Arena a, LubMotionLocks3d* s)
-    {
-        s->@has_linear_x = o.LinearX.HasValue;
-        s->@linear_x = (o.LinearX ?? default);
-        s->@has_linear_y = o.LinearY.HasValue;
-        s->@linear_y = (o.LinearY ?? default);
-        s->@has_linear_z = o.LinearZ.HasValue;
-        s->@linear_z = (o.LinearZ ?? default);
-        s->@has_angular_x = o.AngularX.HasValue;
-        s->@angular_x = (o.AngularX ?? default);
-        s->@has_angular_y = o.AngularY.HasValue;
-        s->@angular_y = (o.AngularY ?? default);
-        s->@has_angular_z = o.AngularZ.HasValue;
-        s->@angular_z = (o.AngularZ ?? default);
-    }
-
-    internal static void Fill_LubMotionLocks3d(MotionLocks3d o, LubMotionLocks3d* s)
-    {
-        o.LinearX = s->@has_linear_x ? s->@linear_x : null;
-        o.LinearY = s->@has_linear_y ? s->@linear_y : null;
-        o.LinearZ = s->@has_linear_z ? s->@linear_z : null;
-        o.AngularX = s->@has_angular_x ? s->@angular_x : null;
-        o.AngularY = s->@has_angular_y ? s->@angular_y : null;
-        o.AngularZ = s->@has_angular_z ? s->@angular_z : null;
-    }
-
-    internal static MotionLocks3d From_LubMotionLocks3d(LubMotionLocks3d* s)
-    {
-        var o = new MotionLocks3d();
-        Fill_LubMotionLocks3d(o, s);
-        return o;
-    }
-
     internal static void To_LubShapeView3d(ShapeView3d o, LubRuntime.Arena a, LubShapeView3d* s)
     {
         s->@body = a.Str(o.Body);
@@ -14759,8 +14712,8 @@ internal static unsafe partial class LubNative
         s->@version = (o.Version ?? default);
         s->@has_type = o.Type.HasValue;
         s->@type = (int)(o.Type ?? default);
-        s->@has_motion_locks = o.MotionLocks != null;
-        if (o.MotionLocks != null) To_LubMotionLocks3d(o.MotionLocks, a, &s->@motion_locks);
+        s->@has_fixed_rotation = o.FixedRotation.HasValue;
+        s->@fixed_rotation = (o.FixedRotation ?? default);
         s->@has_bullet = o.Bullet.HasValue;
         s->@bullet = (o.Bullet ?? default);
         s->@has_enabled = o.Enabled.HasValue;
@@ -14785,7 +14738,7 @@ internal static unsafe partial class LubNative
     {
         o.Version = s->@has_version ? s->@version : null;
         o.Type = s->@has_type ? (Lub.Phys3d.BodyType)s->@type : null;
-        o.MotionLocks = s->@has_motion_locks ? From_LubMotionLocks3d(&s->@motion_locks) : null;
+        o.FixedRotation = s->@has_fixed_rotation ? s->@fixed_rotation : null;
         o.Bullet = s->@has_bullet ? s->@bullet : null;
         o.Enabled = s->@has_enabled ? s->@enabled : null;
         o.Awake = s->@has_awake ? s->@awake : null;
@@ -15910,6 +15863,14 @@ internal static unsafe partial class LubNative
         s->@lower_twist_angle = (float)(o.LowerTwistAngle ?? default);
         s->@has_upper_twist_angle = o.UpperTwistAngle.HasValue;
         s->@upper_twist_angle = (float)(o.UpperTwistAngle ?? default);
+        s->@has_lock_linear_x = o.LockLinearX.HasValue;
+        s->@lock_linear_x = (o.LockLinearX ?? default);
+        s->@has_lock_linear_y = o.LockLinearY.HasValue;
+        s->@lock_linear_y = (o.LockLinearY ?? default);
+        s->@has_lock_linear_z = o.LockLinearZ.HasValue;
+        s->@lock_linear_z = (o.LockLinearZ ?? default);
+        s->@has_lock_angular_x_y = o.LockAngularXY.HasValue;
+        s->@lock_angular_x_y = (o.LockAngularXY ?? default);
         s->@has_spring = o.Spring != null;
         if (o.Spring != null) To_LubJointSpringDesc3d(o.Spring, a, &s->@spring);
         s->@has_limit = o.Limit != null;
@@ -15966,6 +15927,10 @@ internal static unsafe partial class LubNative
         o.EnableTwistLimit = s->@has_enable_twist_limit ? s->@enable_twist_limit : null;
         o.LowerTwistAngle = s->@has_lower_twist_angle ? s->@lower_twist_angle : null;
         o.UpperTwistAngle = s->@has_upper_twist_angle ? s->@upper_twist_angle : null;
+        o.LockLinearX = s->@has_lock_linear_x ? s->@lock_linear_x : null;
+        o.LockLinearY = s->@has_lock_linear_y ? s->@lock_linear_y : null;
+        o.LockLinearZ = s->@has_lock_linear_z ? s->@lock_linear_z : null;
+        o.LockAngularXY = s->@has_lock_angular_x_y ? s->@lock_angular_x_y : null;
         o.Spring = s->@has_spring ? From_LubJointSpringDesc3d(&s->@spring) : null;
         o.Limit = s->@has_limit ? From_LubJointLimitDesc3d(&s->@limit) : null;
         o.Motor = s->@has_motor ? From_LubJointMotorDesc3d(&s->@motor) : null;
@@ -17005,7 +16970,7 @@ internal static unsafe partial class LubNative
         s->@solve_impulses = (float)o.SolveImpulses;
         s->@integrate_positions = (float)o.IntegratePositions;
         s->@relax_impulses = (float)o.RelaxImpulses;
-        s->@apply_restitution = (float)o.ApplyRestitution;
+        s->@restitution = (float)o.Restitution;
         s->@store_impulses = (float)o.StoreImpulses;
         s->@split_islands = (float)o.SplitIslands;
         s->@transforms = (float)o.Transforms;
@@ -17032,7 +16997,7 @@ internal static unsafe partial class LubNative
         o.SolveImpulses = s->@solve_impulses;
         o.IntegratePositions = s->@integrate_positions;
         o.RelaxImpulses = s->@relax_impulses;
-        o.ApplyRestitution = s->@apply_restitution;
+        o.Restitution = s->@restitution;
         o.StoreImpulses = s->@store_impulses;
         o.SplitIslands = s->@split_islands;
         o.Transforms = s->@transforms;

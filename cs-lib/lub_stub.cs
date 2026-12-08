@@ -2199,7 +2199,7 @@ namespace Lub
         public enum JointType
         {
             Distance = 1, Filter = 2, Motor = 3, Parallel = 4, Prismatic = 5,
-            Revolute = 6, Spherical = 7, Weld = 8, Wheel = 9,
+            Revolute = 6, Spherical = 7, Weld = 8, Wheel = 9, MotionLock = 10,
         }
 
         /// <summary>contact / sensor event の種類。
@@ -3827,16 +3827,6 @@ namespace Lub
         public bool? Awake;
     }
 
-    public class MotionLocks3d
-    {
-        public bool? LinearX;
-        public bool? LinearY;
-        public bool? LinearZ;
-        public bool? AngularX;
-        public bool? AngularY;
-        public bool? AngularZ;
-    }
-
     /// <summary>event / query / callback が返す shape の識別 (3D)。
     /// 壊した shape の end の event でも Body と Shape には宣言の key が入り、Valid が false になる。
     /// </summary>
@@ -3909,12 +3899,13 @@ namespace Lub
     /// body の宣言。
     /// `Type` は `Phys3d.BodyType.Static` / `Kinematic` / `Dynamic` (既定 Static)。
     /// `Version` を上げると `Initial` の状態で作り直される (リスポーンの定型)。
+    /// `FixedRotation` は body を回らなくする。動く向きを止める、1 つの軸のまわりだけ回す、には joint の `MotionLock` を使う。
     /// </summary>
     public class BodyDesc3d
     {
         public int? Version;
         public Lub.Phys3d.BodyType? Type;
-        public MotionLocks3d? MotionLocks;
+        public bool? FixedRotation;
         public bool? Bullet;
         public bool? Enabled;
         public bool? Awake;
@@ -4383,6 +4374,11 @@ namespace Lub
     /// 有効フィールドは type ごとに異なる。
     /// anchor はワールド座標。
     /// body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。
+    /// MotionLock は、B の動きを A の frame の軸に沿って止める。
+    /// `LockLinearX` / `LockLinearY` / `LockLinearZ` は、B の frame の原点がその軸の向きに動くのを止める (1 つで面の上、2 つで線の上、3 つで点)。
+    /// `LockAngularXY` は、B の frame の z 軸を A の frame の z 軸と平行に保つ (z 軸まわりには回れる)。
+    /// `LockLinearZ` と `LockAngularXY` で、xy 平面の上の 2D の動きになる。
+    /// world に対して止めるには、A を static の body にする。
     /// </summary>
     public class JointDesc3d
     {
@@ -4432,6 +4428,10 @@ namespace Lub
         public bool? EnableTwistLimit;
         public float? LowerTwistAngle;
         public float? UpperTwistAngle;
+        public bool? LockLinearX;
+        public bool? LockLinearY;
+        public bool? LockLinearZ;
+        public bool? LockAngularXY;
         public JointSpringDesc3d? Spring;
         public JointLimitDesc3d? Limit;
         public JointMotorDesc3d? Motor;
@@ -4843,7 +4843,7 @@ namespace Lub
         public float SolveImpulses;
         public float IntegratePositions;
         public float RelaxImpulses;
-        public float ApplyRestitution;
+        public float Restitution;
         public float StoreImpulses;
         public float SplitIslands;
         public float Transforms;
