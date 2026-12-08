@@ -156,6 +156,7 @@ public static class IlTree
             case IlVar:
             case IlClosure:
             case IlMethodGroup:
+            case IlStaticField:
                 return true;
             case IlField f:
                 return IsCallFree(f.Recv);

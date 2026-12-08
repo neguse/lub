@@ -123,4 +123,47 @@ public class IlStaticRefTests
         Assert.Equal(owner, call.Owner);
         Assert.Equal(method, call.Method);
     }
+
+    private const string Fields = """
+        namespace Game
+        {
+            public class Counter
+            {
+                public static int Count;
+                public static int Auto { get; set; }
+                public static System.Func<int, int> Step = x => x + 1;
+                public static int Own() { Count = Count + 1; return Count; }
+            }
+            public struct Origin { public static float X = 2; }
+        }
+        """;
+
+    [Theory]
+    [InlineData("int", "Game.Counter.Count", "Game_Counter", "Count", "int")]
+    [InlineData("int", "Game.Counter.Auto", "Game_Counter", "Auto", "int")]
+    [InlineData("float", "Game.Origin.X", "Game_Origin", "X", "float")]
+    public void StaticFieldNamesItsOwnerAndHasItsType(string type, string expr, string owner, string name, string ty)
+    {
+        var field = Assert.IsType<IlStaticField>(Returned(Program(type, expr, Fields)));
+        Assert.Equal(owner, field.Owner);
+        Assert.Equal(name, field.Name);
+        Assert.Equal(ty, field.Ty!.Text);
+    }
+
+    [Fact]
+    public void StaticFieldWithoutTheTypeNameIsTheSameNodeAsReadAndAsTarget()
+    {
+        var program = Program("int", "0", Fields);
+        var body = program.Classes.Single(c => c.Name == "Game_Counter").Methods.Single(m => m.Name == "Own").Body!;
+        var assign = body.Stats.OfType<IlAssign>().Single();
+        Assert.Equal("Count", Assert.IsType<IlStaticField>(assign.Target).Name);
+        Assert.Equal("Game_Counter", Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Owner);
+    }
+
+    [Fact]
+    public void CallOfAStaticDelegateFieldCallsTheValueOfTheField()
+    {
+        var call = Assert.IsType<IlDynCall>(Returned(Program("int", "Game.Counter.Step(1)", Fields)));
+        Assert.Equal("Step", Assert.IsType<IlStaticField>(call.Callee).Name);
+    }
 }

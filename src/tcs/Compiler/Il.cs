@@ -108,6 +108,10 @@ public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlType? Ty, IlPos? Orig
 // callee is "Math.Min" / "List.Add" / "__tcs_idiv" / "__tcs_writeline" etc. (docs/tcs/il-reference.md)
 public record IlCall(string Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
+// Static field of a type the program declares: Owner.Name. Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
+// and Name the name of its static field (ExField.Name). A place: it is read, and written as the target of an assignment
+public record IlStaticField(string Owner, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+
 // Call of a function the program declares: Owner.Method(args). Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
 // and Method the name of its method (ExMethod.Name) or constructor (ExCtor.Name). A static method takes its arguments; a member of a struct takes the receiver first.
 // The callee is never a built-in: a user type named like a built-in owner (Char, Random) calls the user's function

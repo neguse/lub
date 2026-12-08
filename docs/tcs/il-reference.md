@@ -35,7 +35,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   struct 値は reload 時に struct の計画で移す — object-model §6)
 //   / Methods (method + custom property accessor + operator、呼び出しは
 //   IlStaticCall("S", "M", [receiver, args])、IsStatic なら receiver なし) / StaticFields
-//   (static field と static auto property。読み書きは IlField(IlVar("S"), name))
+//   (static field と static auto property。読み書きは IlStaticField("S", name))
 //   / Ctors (explicit または positional、IlStaticCall("S", "ctor", args)、複数なら `ctor__float` の形)
 //   / IsRecord (==/!= は IlStaticCall("S", "op_Equality"))
 // result.Enums: enum 名 (hot reload の added field default 判定)
@@ -66,7 +66,7 @@ tcs VM と C は種類を自分の型に写し、型の文字列の形を読ま�
 
 式はどれも `Ty` (`IlType?`) を持つ。C# の式 1 つから作った IL の式には、その式の検査済みの型が入る。
 builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算、一直線で最後にだけ return がある iife のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
-`Ty` が null なのは、operand に型が無い演算、型の名前を指す `IlVar` (static な member の receiver)、関数を指す `IlField` (`IlDynCall` の対象)、型引数を含む型の member、分岐のある iife、型の決まらない method や組み込みの呼び出しなどである。
+`Ty` が null なのは、operand に型が無い演算、--ref の型の path を指す `IlVar` (host の値や関数の receiver)、関数を指す `IlField` (host の関数、collection に渡す struct の関数)、型引数を含む型の member、分岐のある iife、型の決まらない method や組み込みの呼び出しなどである。
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
 下の表は `Ty` と `Origin` を省いて書く。
@@ -75,7 +75,8 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 |---|---|
 | IlLit(Kind, I, F, S) | literal の値。Kind (`IlLitKind`: Null / Bool / Int / Float / String) が読む member を決める: Bool と Int は I (bool は 0 / 1、char は code unit、uint は同じ 32 bit の int、int.MinValue もそのまま。enum の member は値で、Ty が enum の型)、Float は F (f32 の値。NaN と ±∞ も値のまま)、String は S (escape の無い値)。作り方と診断の表示は `IlLiterals` |
 | IlVar(Name) | local / parameter / 型名参照 |
-| IlField(Recv, Name) | field place 読み (il-spec §10)。static は `IlField(IlVar(型名), name)` |
+| IlField(Recv, Name) | field place 読み (il-spec §10)。--ref の型の static な値は `IlField(IlVar(型の path), name)` |
+| IlStaticField(Owner, Name) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
 | IlIndex(Recv, Idx, PlusOne, Unchecked) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key。Unchecked (要素が null になりうる配列) は tcs VM と C が読まない |
 | IlLen(E) | List.Count / 配列の Length |
 | IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr。整数の除算と剰余は IlCall("__tcs_idiv" / "__tcs_irem")、float→int cast は IlCall("__tcs_trunc") (0 方向 truncation)、`(char)x` は IlCall("__tcs_char") (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡で、参照型の operand の Or は null の合体 (左が null でなければ左、null なら右を評価する。文字列の連結の operand の null を `""` にする `x Or ""` など)。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |

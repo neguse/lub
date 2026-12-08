@@ -16,6 +16,7 @@ public static class IlTyped
         if (e is IlParen nIlParen) return nIlParen with { Ty = ty };
         if (e is IlTernary nIlTernary) return nIlTernary with { Ty = ty };
         if (e is IlCall nIlCall) return nIlCall with { Ty = ty };
+        if (e is IlStaticField nIlStaticField) return nIlStaticField with { Ty = ty };
         if (e is IlStaticCall nIlStaticCall) return nIlStaticCall with { Ty = ty };
         if (e is IlDynCall nIlDynCall) return nIlDynCall with { Ty = ty };
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Ty = ty };

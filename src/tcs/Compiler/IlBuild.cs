@@ -1629,16 +1629,19 @@ public sealed class IlBuild
             // Direct call of a delegate field / property
             if (callee.Kind == NodeKind.Member && callee.Sym != null && (callee.Sym.Kind == SymKind.Field || callee.Sym.Kind == SymKind.Property))
             {
+                bool customProperty = callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym);
+                if (callee.Sym.IsStatic && !customProperty) return new IlDynCall(StaticField(callee.Sym), args0, null, null);
                 var recv0 = callee.Sym.IsStatic ? Ex(new IlVar(TypeRef(callee.Sym.Owner!), null, null)) : BuildExpr(callee.A!);
                 if (recv0 == null) return null;
-                if (callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym))
+                if (customProperty)
                     return new IlDynCall(new IlInvoke(recv0, "get_" + N(callee.Sym), new List<IlExpr>(), null, null), args0, null, null);
                 return new IlDynCall(new IlField(recv0, N(callee.Sym), null, null), args0, null, null);
             }
             if (callee.Kind == NodeKind.Name && callee.Sym != null && (callee.Sym.Kind == SymKind.Field || callee.Sym.Kind == SymKind.Property))
             {
                 if (callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym)) return null;
-                IlExpr owner = callee.Sym.IsStatic ? new IlVar(TypeRef(callee.Sym.Owner!), null, null) : new IlVar("self", IlTypes.Type(callee.Sym.Owner!.SelfType()), null);
+                if (callee.Sym.IsStatic) return new IlDynCall(StaticField(callee.Sym), args0, null, null);
+                IlExpr owner = new IlVar("self", IlTypes.Type(callee.Sym.Owner!.SelfType()), null);
                 return new IlDynCall(new IlField(owner, N(callee.Sym), null, null), args0, null, null);
             }
             var fn = BuildExpr(callee);
@@ -1701,6 +1704,14 @@ public sealed class IlBuild
             return new IlInvoke(new IlVar("self", IlTypes.Type(m.Owner.SelfType()), null), N(m), args, null, null);
         }
         return Unported("callee", call);
+    }
+
+    // A static field of a type the program declares. A static field of a --ref type is not the program's: it is read by its path
+    private IlExpr StaticField(Symbol field)
+    {
+        var owner = field.Owner!;
+        if (owner.IsRef) return new IlField(new IlVar(TypeRef(owner), null, null), N(field), null, null);
+        return new IlStaticField(TypeRef(owner), N(field), ValueTypeOf(field.Type), null);
     }
 
     // A call of a function of a type the program declares. A function of a --ref type is not the program's: it is called by its path
@@ -2803,7 +2814,7 @@ public sealed class IlBuild
             var value = BuildExpr(assign.B!);
             if (target == null || value == null) return false;
             value = WrapStructCopy(assign.B!, value);
-            if (target is IlField || target is IlIndex) value = TypeArgStoreCopy(NaturalType(left), value);
+            if (target is IlField || target is IlStaticField || target is IlIndex) value = TypeArgStoreCopy(NaturalType(left), value);
             // If target is a plain local, turn a conditional right side into an if statement
             if (value is IlTernary at && target is IlVar)
             {
@@ -4696,7 +4707,7 @@ public sealed class IlBuild
                         return new IlInvoke(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), "get_" + N(s), new List<IlExpr>(), null, null);
                     }
                     if (!s.IsStatic) return new IlField(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), N(s), null, null);
-                    return new IlField(new IlVar(TypeRef(s.Owner!), null, null), N(s), null, null);
+                    return StaticField(s);
                 }
             case RefKind.EnumMember:
                 return EnumMemberIl(sym!);
@@ -4734,11 +4745,15 @@ public sealed class IlBuild
         }
         if (sym.Kind == SymKind.Property)
         {
-            var obj = sym.IsStatic ? Ex(new IlVar(TypeRef(sym.Owner!), null, null)) : BuildExpr(ma.A!);
+            if (sym.IsStatic)
+            {
+                if (IsCustomProperty(sym)) return StaticCall(sym.Owner!, "get_" + N(sym), StaticAccessorArgs(sym, ma.A), null, null);
+                return StaticField(sym);
+            }
+            var obj = BuildExpr(ma.A!);
             if (obj == null) return null;
             if (IsCustomProperty(sym))
             {
-                if (sym.IsStatic) return StaticCall(sym.Owner!, "get_" + N(sym), StaticAccessorArgs(sym, ma.A), null, null);
                 if (IlTypes.IsUserStruct(ma.A!.Type)) return StaticCall(sym.Owner!, "get_" + N(sym), One(StructReceiverArg(ma.A, obj)), null, null);
                 return new IlInvoke(obj, "get_" + N(sym), new List<IlExpr>(), null, null);
             }
@@ -4746,7 +4761,8 @@ public sealed class IlBuild
         }
         if (sym.Kind == SymKind.Field)
         {
-            var obj = sym.IsStatic ? Ex(new IlVar(TypeRef(sym.Owner!), null, null)) : BuildExpr(ma.A!);
+            if (sym.IsStatic) return StaticField(sym);
+            var obj = BuildExpr(ma.A!);
             return obj == null ? null : new IlField(obj, N(sym), null, null);
         }
         return Unported("member", ma);
@@ -5541,6 +5557,7 @@ public sealed class IlBuild
             case IlTernary x10: return x10 with { Origin = origin };
             case IlCall x11: return x11 with { Origin = origin };
             case IlStaticCall x11s: return x11s with { Origin = origin };
+            case IlStaticField x11f: return x11f with { Origin = origin };
             case IlDynCall x12: return x12 with { Origin = origin };
             case IlInvoke x13: return x13 with { Origin = origin };
             case IlNewObj x14: return x14 with { Origin = origin };

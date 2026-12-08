@@ -104,6 +104,33 @@ public class UserTypeNamesDifferentialTests
         Assert.Equal("called\n93 7", output);
     }
 
+    // A static field read through the type is the static field, also where a local has the name of the type
+    [CFact]
+    public void StaticFieldOfATypeALocalIsNamedAfter_IsTheStaticField()
+    {
+        var output = Backends.AssertParity("""
+            public class Color
+            {
+                public static int Count = 5;
+                public int Own = 1;
+                public static System.Func<int, int> Twice = x => x * 2;
+            }
+            public struct Size { public static int Unit = 3; public int W; }
+            public static class P
+            {
+                public static void Main()
+                {
+                    Color Color = new Color();
+                    Size Size = new Size();
+                    Color.Count = Color.Count + Color.Own;
+                    Size.Unit += Size.W + 1;
+                    System.Console.WriteLine(Color.Count + " " + Size.Unit + " " + Color.Twice(4));
+                }
+            }
+            """, "P");
+        Assert.Equal("6 4 8", output);
+    }
+
     // The same goes for TinySystem.Text.Utf8Bytes (hidden by the user class Utf8Bytes)
     [CFact]
     public void UserClassNamedUtf8Bytes_ShadowsTinySystemText()

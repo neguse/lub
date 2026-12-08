@@ -693,6 +693,7 @@ public sealed class FunctionCompiler
             if (v.Name.StartsWith("__tcs") || v.Name == "self") return "";
             return v.Name;
         }
+        if (e is IlStaticField own) return own.Owner == _className ? own.Name : own.Owner + "." + own.Name;
         if (e is IlField f)
         {
             if (f.Recv is IlVar owner && (owner.Name == "self" || owner.Name == _className)) return f.Name;
@@ -1174,6 +1175,12 @@ public sealed class FunctionCompiler
                 return Place.Make(vr.Type, "field", 0, new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
             }
         }
+        else if (e is IlStaticField own)
+        {
+            EnsureStaticInit(own.Owner);
+            int slot = _m.Static(own.Owner, own.Name, out VType stype);
+            return Place.Make(stype, "static", slot, null, null, null, 0, null);
+        }
         else if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
         {
             EnsureStaticInit(cls.Name);
@@ -1376,6 +1383,11 @@ public sealed class FunctionCompiler
                 var fv = _m.ForeignValue(hv);
                 if (fv != null) return _m.Map(fv.Type);
             }
+        }
+        if (e is IlStaticField own)
+        {
+            _m.Static(own.Owner, own.Name, out VType ownType);
+            return ownType;
         }
         if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
         {
@@ -1873,7 +1885,7 @@ public sealed class FunctionCompiler
             Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(t));
             return d;
         }
-        if (e is IlField || e is IlIndex)
+        if (e is IlField || e is IlStaticField || e is IlIndex)
             return LoadPlace(PlaceOf(e), dest);
         if (e is IlLen len)
         {
@@ -4924,6 +4936,7 @@ public sealed class FunctionCompiler
         var e = e0;
         while (e is IlParen p) e = p.E;
         if (e is IlVar v) return Lookup(v.Name) != null;
+        if (e is IlStaticField) return true;
         if (e is IlField fc && fc.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name)) return true;
         if (e is IlField f) return TypeOf(f.Recv).Tag == VT.Class || (TypeOf(f.Recv).IsAggregate && IsVariable(f.Recv));
         if (e is IlIndex i) return TypeOf(i.Recv).Tag == VT.Array;

@@ -795,6 +795,9 @@ public sealed class CEmitter
                     if (target.Boxed && NeedsBarrier(targetType)) Line("tcs_wb(" + target.CName + ");");
                     return;
                 }
+            case IlStaticField own:
+                Line(StaticFieldOf(own, out CType ownType) + " = " + value + ";");
+                return;
             case IlField field:
                 {
                     if (TryStaticField(field, out string staticName, out CType? staticType))
@@ -1423,6 +1426,7 @@ public sealed class CEmitter
             case IlLit: return "IlLit";
             case IlVar: return "IlVar";
             case IlField: return "IlField";
+            case IlStaticField: return "IlStaticField";
             case IlIndex: return "IlIndex";
             case IlLen: return "IlLen";
             case IlBin: return "IlBin";
@@ -1492,6 +1496,7 @@ public sealed class CEmitter
                     return cell.CName;
                 }
             case IlField field: return RenderField(field);
+            case IlStaticField own: return StaticFieldOf(own, out CType ownRendered);
             case IlIndex index: return RenderIndex(index);
             case IlLen length: return RenderLength(length);
             case IlBin binary: return RenderBinary(binary);
@@ -1540,6 +1545,11 @@ public sealed class CEmitter
             case IlLit literal: return TypeOfLiteral(literal);
             case IlVar variable: return Resolve(variable.Name).Type;
             case IlField field: return TypeOfField(field);
+            case IlStaticField own:
+                {
+                    StaticFieldOf(own, out CType ownType);
+                    return ownType;
+                }
             case IlIndex index:
                 if (index.PlusOne || TypeOf(index.Recv).Kind != CTypeKind.Dict)
                     return RequireSequence(index).Element!;
@@ -1590,7 +1600,7 @@ public sealed class CEmitter
 
     private CType TypeOfPlace(IlExpr expr)
     {
-        if (expr is IlVar || expr is IlField || expr is IlIndex) return TypeOf(expr);
+        if (expr is IlVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
         CFail.Report("expression is not a place: " + NodeName(expr));
         return CType.Void;
     }
@@ -1660,26 +1670,34 @@ public sealed class CEmitter
     {
         cName = "";
         type = CType.Void;
-        if (field.Recv is IlVar receiver)
+        if (!(field.Recv is IlVar receiver) || !TryStaticField(receiver.Name, field.Name, out string name, out CType found)) return false;
+        cName = name;
+        type = found;
+        return true;
+    }
+
+    // The C place of a static field of the program and its type
+    private string StaticFieldOf(IlStaticField field, out CType type)
+    {
+        bool known = TryStaticField(field.Owner, field.Name, out string cName, out CType found);
+        if (!known) CFail.Report("unknown static field: " + field.Owner + "." + field.Name);
+        type = found;
+        return cName;
+    }
+
+    private bool TryStaticField(string owner, string name, out string cName, out CType type)
+    {
+        ExClass? cls;
+        bool found = _classes.TryGetValue(owner, out cls);
+        if (!found) found = StructStaticOwners.TryGetValue(owner, out cls);
+        if (found && cls != null)
         {
-            ExClass? cls;
-            bool found = _classes.TryGetValue(receiver.Name, out cls);
-            if (!found) found = StructStaticOwners.TryGetValue(receiver.Name, out cls);
-            if (found && cls != null)
+            foreach (var f in cls.Fields)
             {
-                ExField? metadata = null;
-                foreach (var f in cls.Fields)
+                if (f.Name == name && f.IsStatic)
                 {
-                    if (f.Name == field.Name && f.IsStatic)
-                    {
-                        metadata = f;
-                        break;
-                    }
-                }
-                if (metadata != null)
-                {
-                    cName = StaticFieldPlace(cls, field.Name);
-                    type = _facts.Field(cls.Name, field.Name).Type;
+                    cName = StaticFieldPlace(cls, name);
+                    type = _facts.Field(cls.Name, name).Type;
                     return true;
                 }
             }
@@ -5744,6 +5762,11 @@ public sealed class CEmitter
             owner = cell.Boxed ? cell.CName : null;
             return varPlace;
         }
+        if (expr is IlStaticField ownField)
+        {
+            owner = null;
+            return StaticFieldOf(ownField, out CType ownType);
+        }
         if (expr is IlField field)
         {
             if (TryStaticField(field, out string staticName, out CType staticType))
@@ -5809,6 +5832,7 @@ public sealed class CEmitter
             return "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
                 RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
         }
+        if (expr is IlStaticField ownField) return StaticFieldOf(ownField, out CType ownType);
         if (expr is IlField field)
         {
             if (TryStaticField(field, out string staticName, out CType staticType))
@@ -6249,6 +6273,7 @@ public sealed class CEmitter
     private bool IsStructPlace(IlExpr expr)
     {
         if (expr is IlVar v) return TryResolve(v.Name) != null;
+        if (expr is IlStaticField) return true;
         if (expr is IlField f)
         {
             if (TryStaticField(f, out string staticName, out CType staticType)) return true;
