@@ -55,6 +55,9 @@ public sealed class ExClass
     public string Name = "";
     public string? BaseName;
     public List<ExField> Fields = new List<ExField>();
+    // The statics are initialized on the first read or write of one of them (C# §15.5.6.2), not at the start:
+    // true when a static initializer is not a constant, so that it can read the statics of other types whatever the order
+    public bool LazyStatics;
     public string LayoutHash = "";
     public List<ExMethod> Methods = new List<ExMethod>();
     public List<ExCtor> Ctors = new List<ExCtor>();
@@ -77,6 +80,8 @@ public sealed class ExStruct
     public bool IsRecord;
     public string? DisplayName;
     public List<ExField> StaticFields = new List<ExField>();
+    // Same as ExClass.LazyStatics
+    public bool LazyStatics;
 }
 
 public sealed class ExEnum
@@ -295,9 +300,30 @@ public sealed class IlExporter
             result.Classes.Add(top);
             result.TopLevelClass = top.Name;
         }
+        foreach (var c in result.Classes) c.LazyStatics = HasComputedStaticInit(c.Fields);
+        foreach (var s in result.Structs) s.LazyStatics = HasComputedStaticInit(s.StaticFields);
         ExportForeign(result);
         foreach (var ie in Ctx.InternalErrors) result.InternalErrors.Add(ie);
         return result;
+    }
+
+    private static bool HasComputedStaticInit(List<ExField> fields)
+    {
+        foreach (var f in fields)
+        {
+            if (f.IsStatic && f.Init != null && !IsConstant(f.Init)) return true;
+        }
+        return false;
+    }
+
+    // A combination of literals
+    private static bool IsConstant(IlExpr e)
+    {
+        if (e is IlLit) return true;
+        if (e is IlParen p) return IsConstant(p.E);
+        if (e is IlUn u) return IsConstant(u.E);
+        if (e is IlBin b) return IsConstant(b.L) && IsConstant(b.R);
+        return false;
     }
 
     // ---- --ref (host) declarations ----
