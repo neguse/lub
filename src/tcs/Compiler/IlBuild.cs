@@ -1936,7 +1936,7 @@ public sealed class IlBuild
                 return new IlCall("List.RemoveAt", Two(recv, args[0]), null, null);
             case "List.Clear":
             case "Dict.Clear":
-                return BuildClear(recv);
+                return new IlCall(id, One(recv), IlType.Void, null);
             case "List.Sort":
                 return SortCall("List.Sort", recvType, Prepend(recv, args));
             case "List.Contains":
@@ -2178,16 +2178,6 @@ public sealed class IlBuild
     private static IlCall ListAdd(TypeSym listType, IlExpr recv, List<IlExpr> args)
     {
         return new IlCall("List.Add", Prepend(recv, args), IlType.Void, null);
-    }
-
-    // List.Clear / Dictionary.Clear: set every key to nil (the C and VM backends turn this shape into the runtime's clear)
-    private static IlExpr BuildClear(IlExpr recv)
-    {
-        var stats = new List<IlStat>();
-        stats.Add(new IlLocal("__tcs_obj", recv, null, null));
-        var body = new IlBlock(One(new IlAssign(IlTyping.Index(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("k", recv.Ty != null && recv.Ty.Kind == IlTypeKind.Dict ? recv.Ty.Args[0] : IlType.Int, null), false, false, null), IlLiterals.Null(), null)));
-        stats.Add(new IlForPairs("k", null, new IlVar("__tcs_obj", recv.Ty, null), body, null));
-        return IlTyping.Iife(stats, null);
     }
 
     private static List<IlExpr> Prepend(IlExpr first, List<IlExpr> rest)

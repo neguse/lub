@@ -692,7 +692,6 @@ public sealed class CEmitter
         {
             case IlLocal local: EmitLocal(local); break;
             case IlAssign assign: EmitAssign(assign); break;
-            case IlCallStat call when call.Call is IlIife && TryEmitClearIife((IlIife)call.Call): break;
             case IlCallStat call: Line(RenderExpr(call.Call) + ";"); break;
             case IlIf conditional: EmitIf(conditional); break;
             case IlWhile loop: EmitWhile(loop); break;
@@ -1470,7 +1469,6 @@ public sealed class CEmitter
             case IlDo: return "IlDo";
             case IlBreakScope: return "IlBreakScope";
             case IlMultiAssign: return "IlMultiAssign";
-            case IlForPairs: return "IlForPairs";
         }
         return "?";
     }
@@ -1967,6 +1965,8 @@ public sealed class CEmitter
         if (callee == "__tcs_str") return RenderToString(call.Args[0]);
         if (callee == "Dict.ContainsKey") return RenderDictSimple(call, "tcs_dict_contains");
         if (callee == "Dict.Remove") return RenderDictSimple(call, "tcs_dict_remove");
+        if (callee == "List.Clear") return "tcs_list_clear(" + RenderExpr(call.Args[0]) + ")";
+        if (callee == "Dict.Clear") return "tcs_dict_clear(" + RenderExpr(call.Args[0]) + ")";
         if (callee == "Dict.Count")
             return "tcs_dict_count(" + RenderExpr(call.Args[0]) + ")";
         // Stringification of f32 and bool (__tcs_fstr / __tcs_bstr) maps to the C to-string
@@ -2045,6 +2045,20 @@ public sealed class CEmitter
             if (dictType0.KeyType == null) return;
             RequireAssignable(dictType0.KeyType, TypeOf(call.Args[1]),
                 "Dict.ContainsKey key");
+            return;
+        }
+        if (call.Callee == "List.Clear")
+        {
+            RequireArity(call.Callee, call.Args.Count, 1);
+            if (CFail.Failed) return;
+            RequireList(call.Args[0]);
+            return;
+        }
+        if (call.Callee == "Dict.Clear")
+        {
+            RequireArity(call.Callee, call.Args.Count, 1);
+            if (CFail.Failed) return;
+            RequireDict(call.Args[0], out CType clearedType);
             return;
         }
         if (call.Callee == "Dict.Remove")
@@ -2534,36 +2548,6 @@ public sealed class CEmitter
         _gcHidden.RemoveAt(_gcHidden.Count - 1);
         _indent--;
         Line("}");
-    }
-
-    // Recognize the IL shape of List.Clear / Dictionary.Clear (IIFE: local t = recv; IlForPairs
-    // sets every key to null) and turn it into a runtime call
-    private bool TryEmitClearIife(IlIife iife)
-    {
-        if (iife.Stats.Count != 2) return false;
-        if (!(iife.Stats[0] is IlLocal local) || local.Init == null) return false;
-        var tmp = local.Name;
-        var recv = local.Init;
-        if (!(iife.Stats[1] is IlForPairs pairs) || pairs.VVar != null) return false;
-        if (!(pairs.Coll is IlVar coll)) return false;
-        if (pairs.Body.Stats.Count != 1) return false;
-        if (!(pairs.Body.Stats[0] is IlAssign assign)) return false;
-        if (!(assign.Target is IlIndex targetIndex) || targetIndex.PlusOne) return false;
-        if (!(targetIndex.Recv is IlVar target)) return false;
-        if (!IsNilLiteral(assign.Value)) return false;
-        if (coll.Name != tmp || target.Name != tmp)
-            return false;
-        var type = TypeOf(recv);
-        string helper;
-        if (type.Kind == CTypeKind.List) helper = "tcs_list_clear";
-        else if (type.Kind == CTypeKind.Dict) helper = "tcs_dict_clear";
-        else
-        {
-            CFail.Report("Clear receiver is not a List/Dictionary: " + type.Display());
-            return true;
-        }
-        Line(helper + "(" + RenderExpr(recv) + ");");
-        return true;
     }
 
     private void EmitWhile(IlWhile loop)

@@ -786,19 +786,6 @@ public sealed class FunctionCompiler
         {
             ForeachRunes(fr);
         }
-        else if (s is IlForPairs fp && P1IsClear(fp))
-        {
-            // Lowering of List.Clear / Dictionary.Clear (stores null for every key)
-            var ct = TypeOf(fp.Coll);
-            var coll = Expr(fp.Coll);
-            if (ct.Tag == VT.List) Emit(Op.LIST_CLEAR, coll.Reg);
-            else if (ct.Tag == VT.Dict) Emit(Op.CALLR, coll.Reg, 0, _m.Intrinsic("dict.clear"));
-            else
-            {
-                CFail.Report($"{_f.Name}: clear of {ct.Display()}");
-                return;
-            }
-        }
         else if (s is IlDo d)
         {
             Block(d.Body);
@@ -817,18 +804,6 @@ public sealed class FunctionCompiler
             return;
         }
         EndStatement();
-    }
-
-    // The C# version's `IlForPairs { VVar: null, Body.Stats: [IlAssign { Target: IlIndex { Recv: IlVar cv, Idx: IlVar ck },
-    // Value: IlLit { Kind: IlLitKind.Null } }] } fp when fp.Coll is IlVar cv2 && cv2.Name == cv.Name && ck.Name == fp.KVar`
-    private static bool P1IsClear(IlForPairs fp)
-    {
-        if (fp.VVar != null) return false;
-        if (fp.Body.Stats.Count != 1) return false;
-        if (fp.Body.Stats[0] is IlAssign a && a.Target is IlIndex ti && ti.Recv is IlVar cv && ti.Idx is IlVar ck
-            && IlLiterals.IsNull(a.Value))
-            return fp.Coll is IlVar cv2 && cv2.Name == cv.Name && ck.Name == fp.KVar;
-        return false;
     }
 
     /// <summary>return: returns the leaves of the return value followed by the current values of the struct's self and the out parameters.</summary>
@@ -3491,7 +3466,7 @@ public sealed class FunctionCompiler
             Emit(Op.GC_COLLECT);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsQueue.Clear")
+        if (callee == "TcsQueue.Clear" || callee == "List.Clear")
         {
             Emit(Op.LIST_CLEAR, Expr(c.Args[0]).Reg);
             return new Val(VType.Void, new List<int>());
@@ -3508,7 +3483,7 @@ public sealed class FunctionCompiler
             StorePlace(Place.Make(at0.Value!, "dict", 0, null, addDict, addAt, 0, null), addValue);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsHashSet.Clear")
+        if (callee == "TcsHashSet.Clear" || callee == "Dict.Clear")
         {
             var hr = Expr(c.Args[0]).Reg;
             Emit(Op.CALLR, hr, 0, _m.Intrinsic("dict.clear"));

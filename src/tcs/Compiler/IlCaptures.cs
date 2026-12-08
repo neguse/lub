@@ -109,10 +109,6 @@ public static class IlCaptures
                 Visit(each.Str, scopes, free);
                 VisitBlock(each.Body, each.Var, null, scopes, free);
                 return;
-            case IlForPairs pairs:
-                Visit(pairs.Coll, scopes, free);
-                VisitBlock(pairs.Body, pairs.KVar, pairs.VVar, scopes, free);
-                return;
             case IlIife iife:
                 scopes.Add(new List<string>());
                 foreach (var stat in iife.Stats) Visit(stat, scopes, free);

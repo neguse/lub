@@ -171,7 +171,7 @@ public enum IlPrimType
 // Primitive type test of the value inside an object
 public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if / for-pairs
+// Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if
 public record IlIife(List<IlStat> Stats, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals.
@@ -291,7 +291,3 @@ public record IlBreakScope(IlBlock Body, IlPos? Origin) : IlStat;
 
 // Multiple assignment: t1, t2 = v1, v2 (deconstruction, and the return value and out values of a call with out arguments). If Declare, the targets are declared as locals
 public record IlMultiAssign(List<IlExpr> Targets, List<IlExpr> Values, bool Declare, IlPos? Origin) : IlStat;
-
-// Key loop: iterates with the keys (and values) of Coll in KVar (and VVar).
-// The builder only creates it in the List.Clear / Dictionary.Clear shape (setting every key to null), and the VM and C backends turn it into a runtime clear
-public record IlForPairs(string KVar, string? VVar, IlExpr Coll, IlBlock Body, IlPos? Origin) : IlStat;
