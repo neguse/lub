@@ -18,6 +18,8 @@ public static class IlTyped
         if (e is IlCall nIlCall) return nIlCall with { Ty = ty };
         if (e is IlStaticField nIlStaticField) return nIlStaticField with { Ty = ty };
         if (e is IlStaticCall nIlStaticCall) return nIlStaticCall with { Ty = ty };
+        if (e is IlHostCall nIlHostCall) return nIlHostCall with { Ty = ty };
+        if (e is IlHostValue nIlHostValue) return nIlHostValue with { Ty = ty };
         if (e is IlDynCall nIlDynCall) return nIlDynCall with { Ty = ty };
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Ty = ty };
         if (e is IlNewObj nIlNewObj) return nIlNewObj with { Ty = ty };

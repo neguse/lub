@@ -117,6 +117,13 @@ public record IlStaticField(string Owner, string Name, IlType? Ty, IlPos? Origin
 // The callee is never a built-in: a user type named like a built-in owner (Char, Random) calls the user's function
 public record IlStaticCall(string Owner, string Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
+// Call of a function of the host (a method of a --ref type): Name(args). Name is the name of the entry of the function (ExForeignMethod.Name).
+// A static method takes its arguments; a method with a receiver takes the receiver first and goes to the host's own function
+public record IlHostCall(string Name, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// Value of the host (a static field of a --ref type), read from the host each time. Name is the name of its entry (ExForeignValue.Name)
+public record IlHostValue(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+
 // Call of an expression callee: callee(args)
 public record IlDynCall(IlExpr Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 

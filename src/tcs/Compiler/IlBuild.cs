@@ -1674,10 +1674,7 @@ public sealed class IlBuild
             {
                 // Calling an extension method in static form (`Agg.Total(xs, f)`): a static call of the type's function
                 if (m.IsExtension && m.Owner != null) return StaticCall(m.Owner, N(m), args, null, null);
-                if (m.Owner != null && !m.Owner.IsRef) return StaticCall(m.Owner, N(m), args, null, null);
-                var recv = BuildExpr(recvNode);
-                if (recv == null) return null;
-                return new IlDynCall(new IlField(recv, N(m), null, null), args, null, null);
+                return StaticCall(m.Owner!, N(m), args, null, null);
             }
             var r = BuildExpr(recvNode);
             if (r == null) return null;
@@ -1706,18 +1703,18 @@ public sealed class IlBuild
         return Unported("callee", call);
     }
 
-    // A static field of a type the program declares. A static field of a --ref type is not the program's: it is read by its path
+    // A static field of a type the program declares. A static field of a --ref type is a value of the host
     private IlExpr StaticField(Symbol field)
     {
         var owner = field.Owner!;
-        if (owner.IsRef) return new IlField(new IlVar(TypeRef(owner), null, null), N(field), null, null);
+        if (owner.IsRef) return new IlHostValue(TypeRef(owner) + "." + N(field), ValueTypeOf(field.Type), null);
         return new IlStaticField(TypeRef(owner), N(field), ValueTypeOf(field.Type), null);
     }
 
-    // A call of a function of a type the program declares. A function of a --ref type is not the program's: it is called by its path
+    // A call of a function of a type the program declares. A function of a --ref type is a function of the host
     private IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
     {
-        if (owner.IsRef) return new IlCall(TypeRef(owner) + "." + method, args, ty, origin);
+        if (owner.IsRef) return new IlHostCall(TypeRef(owner) + "." + method, args, ty, origin);
         return new IlStaticCall(TypeRef(owner), method, args, ty, origin);
     }
 
@@ -5558,6 +5555,8 @@ public sealed class IlBuild
             case IlCall x11: return x11 with { Origin = origin };
             case IlStaticCall x11s: return x11s with { Origin = origin };
             case IlStaticField x11f: return x11f with { Origin = origin };
+            case IlHostCall x11h: return x11h with { Origin = origin };
+            case IlHostValue x11v: return x11v with { Origin = origin };
             case IlDynCall x12: return x12 with { Origin = origin };
             case IlInvoke x13: return x13 with { Origin = origin };
             case IlNewObj x14: return x14 with { Origin = origin };

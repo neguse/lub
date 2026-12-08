@@ -250,7 +250,6 @@ public sealed class ModuleBuilder
     public bool IsClass(string name) => Classes.ContainsKey(Canon(name));
 
     /// <summary>Name of a type that can have static fields (class or struct).</summary>
-    public bool IsTypeName(string name) => Classes.ContainsKey(Canon(name)) || Structs.ContainsKey(Canon(name));
 
 
     /// <summary>Type name of IlNewObj / IlIsType / IlCast. IL writes user type names here rather than display names

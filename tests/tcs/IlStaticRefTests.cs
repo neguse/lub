@@ -166,4 +166,53 @@ public class IlStaticRefTests
         var call = Assert.IsType<IlDynCall>(Returned(Program("int", "Game.Counter.Step(1)", Fields)));
         Assert.Equal("Step", Assert.IsType<IlStaticField>(call.Callee).Name);
     }
+
+    private const string Host = """
+        namespace Eng
+        {
+            public static class Gfx
+            {
+                public static void Begin(int pass) { }
+                public static bool Poll(out int x) { x = 0; return false; }
+                public static int Width;
+            }
+        }
+        """;
+
+    [Fact]
+    public void CallOfAFunctionOfTheHostNamesItsEntry()
+    {
+        var program = IlExport.Export(["public class Holder { public static void F() { Eng.Gfx.Begin(1); } }"], referenceSources: [Host]);
+        Assert.Empty(program.Diagnostics);
+        var stat = Assert.IsType<IlCallStat>(program.Classes.Single().Methods.Single().Body!.Stats.Single());
+        var call = Assert.IsType<IlHostCall>(stat.Call);
+        Assert.Contains(program.ForeignMethods, m => m.Name == call.Name);
+        Assert.Single(call.Args);
+    }
+
+    [Fact]
+    public void CallOfAFunctionOfTheHostWithOutIsTheSameNode()
+    {
+        var program = IlExport.Export(["public class Holder { public static bool F() { return Eng.Gfx.Poll(out int x) && x > 0; } }"], referenceSources: [Host]);
+        Assert.Empty(program.Diagnostics);
+        var calls = new List<IlHostCall>();
+        Collect(program.Classes.Single().Methods.Single().Body!, calls);
+        var call = Assert.Single(calls);
+        Assert.Contains(program.ForeignMethods, m => m.Name == call.Name);
+    }
+
+    [Fact]
+    public void StaticFieldOfTheHostIsAValueOfTheHost()
+    {
+        var program = Program("int", "Eng.Gfx.Width", "", [Host]);
+        var value = Assert.IsType<IlHostValue>(Returned(program));
+        Assert.Contains(program.ForeignValues, v => v.Name == value.Name);
+        Assert.Equal("int", value.Ty!.Text);
+    }
+
+    private static void Collect(object node, List<IlHostCall> into)
+    {
+        if (node is IlHostCall call) into.Add(call);
+        foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
+    }
 }

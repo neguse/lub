@@ -696,7 +696,7 @@ public sealed class FunctionCompiler
         if (e is IlStaticField own) return own.Owner == _className ? own.Name : own.Owner + "." + own.Name;
         if (e is IlField f)
         {
-            if (f.Recv is IlVar owner && (owner.Name == "self" || owner.Name == _className)) return f.Name;
+            if (f.Recv is IlVar owner && owner.Name == "self") return f.Name;
             string recv = TraceLabel(f.Recv);
             return recv == "" ? "" : recv + "." + f.Name;
         }
@@ -1181,12 +1181,6 @@ public sealed class FunctionCompiler
             int slot = _m.Static(own.Owner, own.Name, out VType stype);
             return Place.Make(stype, "static", slot, null, null, null, 0, null);
         }
-        else if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
-        {
-            EnsureStaticInit(cls.Name);
-            int slot = _m.Static(cls.Name, sf.Name, out VType stype);
-            return Place.Make(stype, "static", slot, null, null, null, 0, null);
-        }
         else if (e is IlField f)
         {
             var recvType = TypeOf(f.Recv);
@@ -1375,24 +1369,10 @@ public sealed class FunctionCompiler
             return vr.Type;
         }
         if (e is IlParen p) return TypeOf(p.E);
-        if (e is IlField hf)
-        {
-            var hv = HostName(hf);
-            if (hv != null)
-            {
-                var fv = _m.ForeignValue(hv);
-                if (fv != null) return _m.Map(fv.Type);
-            }
-        }
         if (e is IlStaticField own)
         {
             _m.Static(own.Owner, own.Name, out VType ownType);
             return ownType;
-        }
-        if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
-        {
-            _m.Static(cls.Name, sf.Name, out VType stype);
-            return stype;
         }
         if (e is IlField f) return _m.FieldType(TypeOf(f.Recv), f.Name);
         if (e is IlIndex i)
@@ -1414,6 +1394,8 @@ public sealed class FunctionCompiler
         }
         if (e is IlCall c) return CallType(c);
         if (e is IlStaticCall stc) return UserCallType(Named(stc));
+        if (e is IlHostCall hostCall) return _m.Map(HostMethod(hostCall.Name).ReturnType);
+        if (e is IlHostValue hostValue) return _m.Map(HostValue(hostValue.Name).Type);
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
@@ -1443,14 +1425,6 @@ public sealed class FunctionCompiler
         }
         if (e is IlDynCall d)
         {
-            var sr = StaticRef(d.Callee, out ExMethod? srMethod);
-            if (sr != null) return _m.Map(srMethod!.ReturnType);
-            var hn = HostName(d.Callee);
-            if (hn != null)
-            {
-                var hm = _m.ForeignMethod(hn);
-                if (hm != null) return _m.Map(hm.ReturnType);
-            }
             var ft = TypeOf(d.Callee);
             if (ft.Tag == VT.Func) return ft.Ret!;
             CFail.Report($"{_f.Name}: call of non-delegate");
@@ -1566,7 +1540,8 @@ public sealed class FunctionCompiler
         if (callee == "Dict.ContainsKey") return VType.Bool;
         var lt = LibraryType(c);
         if (lt != null) return lt;
-        return UserCallType(c);
+        CFail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
+        return VType.Void;
     }
 
     // The same call written by name, which is the form the functions for the program's functions take
@@ -1855,22 +1830,6 @@ public sealed class FunctionCompiler
             }
             return LoadPlace(PlaceOf(e), dest);
         }
-        if (e is IlField hf)
-        {
-            var hv = HostName(hf);
-            if (hv != null)
-            {
-                var fv = _m.ForeignValue(hv);
-                if (fv != null)
-                {
-                    // A host value is read through a host function with no arguments (getter)
-                    var getter = new ExForeignMethod();
-                    getter.Name = hv;
-                    getter.ReturnType = fv.Type;
-                    return HostCall(hv, getter, new List<IlExpr>(), dest);
-                }
-            }
-        }
         if (e is IlNewQueue nq)
         {
             var t = _m.Map(nq.Type);
@@ -1910,6 +1869,15 @@ public sealed class FunctionCompiler
             return Un(u, dest);
         if (e is IlCall cl)
             return Call(cl, dest, discard);
+        if (e is IlHostCall hostCall) return HostCall(hostCall.Name, HostMethod(hostCall.Name), hostCall.Args, dest);
+        if (e is IlHostValue hostValue)
+        {
+            // A host value is read through a host function with no arguments (getter)
+            var getter = new ExForeignMethod();
+            getter.Name = hostValue.Name;
+            getter.ReturnType = HostValue(hostValue.Name).Type;
+            return HostCall(hostValue.Name, getter, new List<IlExpr>(), dest);
+        }
         if (e is IlStaticCall scl)
             return UserCall(Named(scl), dest);
         if (e is IlInvoke inv)
@@ -2692,7 +2660,8 @@ public sealed class FunctionCompiler
         }
         Val? lib = Library(c, dest);
         if (lib != null) return lib;
-        return UserCall(c, dest);
+        CFail.Report($"{_f.Name}: call '{c.Callee}' is not in the VM yet");
+        return BadVal();
     }
 
     /// <summary>A call of a function of the program (never a built-in): a member or a constructor of a struct, or a method of a class.</summary>
@@ -3014,70 +2983,20 @@ public sealed class FunctionCompiler
         return EmitCall(Op.CALL, index, inv.Recv, method, inv.Args, dest);
     }
 
-    /// <summary>The static method when `C.M(...)` arrives in the form IlDynCall(IlField(IlVar(C), M)) (a call to a class in another file).</summary>
-    private string? StaticRef(IlExpr callee, out ExMethod? method)
+    private ExForeignMethod HostMethod(string name)
     {
-        method = null;
-        IlExpr e = callee;
-        while (e is IlParen p) e = p.E;
-        if (!(e is IlField f) || !(f.Recv is IlVar cls) || Lookup(cls.Name) != null)
-            return null;
-        if (_m.IsStruct(cls.Name))
-        {
-            var st = _m.Structs[_m.CanonName(cls.Name)];
-            ExMethod? sm = null;
-            int found = 0;
-            foreach (var mi in st.Methods)
-            {
-                if (mi.Name == f.Name && mi.IsStatic)
-                {
-                    if (found == 0) sm = mi;
-                    found++;
-                }
-            }
-            if (found > 1)
-            {
-                CFail.Report("Sequence contains more than one matching element");
-                return null;
-            }
-            if (sm == null) return null;
-            method = sm;
-            return _m.CanonName(cls.Name);
-        }
-        if (!_m.IsClass(cls.Name)) return null;
-        var info = _m.Classes[cls.Name];
-        foreach (var x in info.Fields)
-        {
-            if (x.IsStatic && x.Name == f.Name) return null; // A static field of a delegate type
-        }
-        ExMethod? cm = null;
-        int count = 0;
-        foreach (var mi in info.Methods)
-        {
-            if (mi.Name == f.Name && mi.IsStatic)
-            {
-                if (count == 0) cm = mi;
-                count++;
-            }
-        }
-        if (count > 1)
-        {
-            CFail.Report("Sequence contains more than one matching element");
-            return null;
-        }
-        if (cm == null) return null;
-        method = cm;
-        return cls.Name;
+        var m = _m.ForeignMethod(name);
+        if (m != null) return m;
+        CFail.Report(_f.Name + ": no host function " + name);
+        return new ExForeignMethod();
     }
 
-    /// <summary>Name of a host (a --ref stub): `IlField(IlVar("eng.gfx"), "begin")` → "eng.gfx.begin". null for a local or type name.</summary>
-    private string? HostName(IlExpr e)
+    private ExForeignValue HostValue(string name)
     {
-        IlExpr x = e;
-        while (x is IlParen p) x = p.E;
-        if (!(x is IlField f) || !(f.Recv is IlVar mod) || Lookup(mod.Name) != null || _m.IsTypeName(mod.Name)) return null;
-        var name = mod.Name + "." + f.Name;
-        return _m.ForeignMethod(name) != null || _m.ForeignValue(name) != null ? name : null;
+        var v = _m.ForeignValue(name);
+        if (v != null) return v;
+        CFail.Report(_f.Name + ": no host value " + name);
+        return new ExForeignValue(name, IlType.Void);
     }
 
     /// <summary>Host function (docs/tcs/vm-design.md §8.5): the same CALLR as runtime functions, with the name the host registered with tvm_host.
@@ -3168,19 +3087,6 @@ public sealed class FunctionCompiler
 
     private Val DynCall(IlDynCall dc, Val? dest)
     {
-        string? hn = HostName(dc.Callee);
-        if (hn != null)
-        {
-            var hm = _m.ForeignMethod(hn);
-            if (hm != null) return HostCall(hn, hm, dc.Args, dest);
-        }
-        string? srClass = StaticRef(dc.Callee, out ExMethod? srMethod);
-        if (srClass != null)
-        {
-            if (_m.IsStruct(srClass))
-                return StructCall(new IlCall(srClass + "." + srMethod!.Name, dc.Args, null, null), srClass, srMethod!, null, dest);
-            return EmitCall(Op.CALL, RequestMethod(srClass, srMethod!), null, srMethod!, dc.Args, dest);
-        }
         var ft = TypeOf(dc.Callee);
         if (ft.Tag != VT.Func)
         {
@@ -4543,8 +4449,8 @@ public sealed class FunctionCompiler
                 return r2;
             }
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall hc0 && _m.ForeignMethod(hc0.Callee) != null)
-            return HostOutTypes(_m.ForeignMethod(hc0.Callee)!);
+        if (ma.Values.Count == 1 && ma.Values[0] is IlHostCall hc0)
+            return HostOutTypes(HostMethod(hc0.Name));
         if (ma.Values.Count == 1)
         {
             var info = OutCallOf(ma.Values[0]);
@@ -4561,20 +4467,9 @@ public sealed class FunctionCompiler
         return types;
     }
 
-    // The builder turns a call to a static method of another class by class name (Foo.Two(...)) into IlDynCall(IlField(IlVar("Foo"), "Two")).
-    // If Foo is a class and not a variable, turn it into an IlCall by name (to receive the multiple values of out arguments through the same path)
-    private IlExpr StaticCallForm(IlExpr e)
-    {
-        if (e is IlDynCall dc && dc.Callee is IlField f && f.Recv is IlVar owner && Lookup(owner.Name) == null
-            && _m.ClassInfo(owner.Name) != null)
-            return new IlCall(owner.Name + "." + f.Name, dc.Args, null, dc.Origin);
-        return e;
-    }
-
     private OutInfo? OutCallOf(IlExpr e0)
     {
-        var e = StaticCallForm(e0);
-        if (e is IlCall c) return OutCall(c);
+        var e = e0;
         if (e is IlStaticCall sc) return OutCall(Named(sc));
         if (e is IlInvoke inv)
         {
@@ -4587,16 +4482,6 @@ public sealed class FunctionCompiler
     private void MultiAssign(IlMultiAssign ma0)
     {
         var ma = ma0;
-        if (ma.Values.Count == 1)
-        {
-            var normalized = StaticCallForm(ma.Values[0]);
-            if (normalized != ma.Values[0])
-            {
-                var nv0 = new List<IlExpr>();
-                nv0.Add(normalized);
-                ma = new IlMultiAssign(ma.Targets, nv0, ma.Declare, ma.Origin);
-            }
-        }
         if (ma.Values.Count == 1 && ma.Values[0] is IlInvoke inv)
         {
             var ict = TypeOf(inv.Recv);
@@ -4607,7 +4492,7 @@ public sealed class FunctionCompiler
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
                     var nv = new List<IlExpr>();
-                    nv.Add(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
+                    nv.Add(new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
                     ma = new IlMultiAssign(ma.Targets, nv, ma.Declare, ma.Origin);
                 }
             }
@@ -4638,12 +4523,12 @@ public sealed class FunctionCompiler
             AssignTarget(ma.Targets[1], value, ma.Declare);
             return;
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall hcall && _m.ForeignMethod(hcall.Callee) != null)
+        if (ma.Values.Count == 1 && ma.Values[0] is IlHostCall hcall)
         {
             // out of a host function: [ret?, out...] = host(in...)
-            var hm = _m.ForeignMethod(hcall.Callee)!;
+            var hm = HostMethod(hcall.Name);
             var htypes = HostOutTypes(hm);
-            var hres = HostCallOuts(hcall.Callee, hm, hcall.Args);
+            var hres = HostCallOuts(hcall.Name, hm, hcall.Args);
             var hat = 0;
             for (var i = 0; i < ma.Targets.Count && i < htypes.Count; i++)
             {
@@ -4653,9 +4538,9 @@ public sealed class FunctionCompiler
             }
             return;
         }
-        if (ma.Values.Count == 1 && (ma.Values[0] is IlCall || ma.Values[0] is IlStaticCall))
+        if (ma.Values.Count == 1 && ma.Values[0] is IlStaticCall userCall)
         {
-            var call = ma.Values[0] is IlStaticCall userCall ? Named(userCall) : (IlCall)ma.Values[0];
+            var call = Named(userCall);
             var info = OutCall(call);
             if (info != null)
             {
@@ -4937,7 +4822,6 @@ public sealed class FunctionCompiler
         while (e is IlParen p) e = p.E;
         if (e is IlVar v) return Lookup(v.Name) != null;
         if (e is IlStaticField) return true;
-        if (e is IlField fc && fc.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name)) return true;
         if (e is IlField f) return TypeOf(f.Recv).Tag == VT.Class || (TypeOf(f.Recv).IsAggregate && IsVariable(f.Recv));
         if (e is IlIndex i) return TypeOf(i.Recv).Tag == VT.Array;
         return false;

@@ -800,11 +800,6 @@ public sealed class CEmitter
                 return;
             case IlField field:
                 {
-                    if (TryStaticField(field, out string staticName, out CType? staticType))
-                    {
-                        Line(staticName + " = " + value + ";");
-                        return;
-                    }
                     // Field write to a struct place (via array element, local, or class field). A C lvalue chain writes it directly
                     if (TypeOf(field.Recv).Kind == CTypeKind.StructVal)
                     {
@@ -1435,6 +1430,8 @@ public sealed class CEmitter
             case IlTernary: return "IlTernary";
             case IlCall: return "IlCall";
             case IlStaticCall: return "IlStaticCall";
+            case IlHostCall: return "IlHostCall";
+            case IlHostValue: return "IlHostValue";
             case IlDynCall: return "IlDynCall";
             case IlInvoke: return "IlInvoke";
             case IlNewObj: return "IlNewObj";
@@ -1505,6 +1502,8 @@ public sealed class CEmitter
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
             case IlStaticCall call: return RenderUserCall(Named(call));
+            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Name), call.Args);
+            case IlHostValue value: return RenderForeignValue(HostValue(value.Name), out CType hostRendered);
             case IlDynCall dynCall: return RenderDynCall(dynCall);
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
@@ -1563,6 +1562,8 @@ public sealed class CEmitter
             case IlTernary ternary: return TypeOfTernary(ternary);
             case IlCall call: return TypeOfCall(call);
             case IlStaticCall call: return TypeOfUserCall(Named(call));
+            case IlHostCall call: return TypeOfForeignIlCall(HostMethod(call.Name), call.Args);
+            case IlHostValue value: return _facts.Map(HostValue(value.Name).Type);
             case IlDynCall dynCall: return TypeOfDynCall(dynCall);
             case IlInvoke invoke: return TypeOfInvoke(invoke);
             case IlNewObj creation:
@@ -1607,12 +1608,6 @@ public sealed class CEmitter
 
     private string RenderField(IlField field)
     {
-        var foreignValue = ForeignValue(field);
-        if (foreignValue != null)
-        {
-            return RenderForeignValue(foreignValue, out CType foreignType);
-        }
-        if (TryStaticField(field, out string staticName, out CType staticType)) return staticName;
         var receiver = TypeOf(field.Recv);
         if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
         {
@@ -1641,13 +1636,6 @@ public sealed class CEmitter
 
     private CType TypeOfField(IlField field)
     {
-        var foreignValue = ForeignValue(field);
-        if (foreignValue != null)
-        {
-            RenderForeignValue(foreignValue, out CType foreignType);
-            return foreignType;
-        }
-        if (TryStaticField(field, out string staticName, out CType staticType)) return staticType;
         var receiver = TypeOf(field.Recv);
         if (receiver.Kind == CTypeKind.Kvp)
         {
@@ -1664,16 +1652,6 @@ public sealed class CEmitter
             return CType.Void;
         }
         return FieldInChain(receiver.Name!, field.Name).Type;
-    }
-
-    private bool TryStaticField(IlField field, out string cName, out CType type)
-    {
-        cName = "";
-        type = CType.Void;
-        if (!(field.Recv is IlVar receiver) || !TryStaticField(receiver.Name, field.Name, out string name, out CType found)) return false;
-        cName = name;
-        type = found;
-        return true;
     }
 
     // The C place of a static field of the program and its type
@@ -2026,8 +2004,6 @@ public sealed class CEmitter
 
     private string RenderCall(IlCall call)
     {
-        var foreign = ForeignMethod(call.Callee);
-        if (foreign != null) return RenderForeignIlCall(foreign, call.Args);
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
             return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
@@ -2076,13 +2052,12 @@ public sealed class CEmitter
         if (callee == "__tcs_nstr") return RenderNullableToString(call.Args[0]);
         if (callee == "List.Add") return RenderListAdd(call);
         if (IsIntrinsicCallee(call.Callee)) return RenderIntrinsic(call);
-        return RenderUserCall(call);
+        CFail.Report("unsupported intrinsic or callee: " + call.Callee);
+        return "";
     }
 
     private CType TypeOfCall(IlCall call)
     {
-        var foreign = ForeignMethod(call.Callee);
-        if (foreign != null) return TypeOfForeignIlCall(foreign, call.Args);
         if (call.Callee == "__tcs_refeq")
         {
             RequireArity(call.Callee, call.Args.Count, 2);
@@ -2193,7 +2168,8 @@ public sealed class CEmitter
             return CType.Void;
         }
         if (IsIntrinsicCallee(call.Callee)) return TypeOfIntrinsic(call);
-        return TypeOfUserCall(call);
+        CFail.Report("unsupported intrinsic or callee: " + call.Callee);
+        return CType.Void;
     }
 
     // The same call written by name, which is the form the functions for the program's functions take
@@ -2343,22 +2319,8 @@ public sealed class CEmitter
         return RenderMethodCall(fact, null, call.Args);
     }
 
-    // MathF.X(...) (host BCL path) is treated the same as the Math.X intrinsic
-    private IlCall? AsMathCall(IlDynCall call)
-    {
-        if (call.Callee is IlField field && field.Recv is IlVar recv
-            && (recv.Name == "MathF" || recv.Name == "Math")
-            && !_classes.ContainsKey(recv.Name) && TryResolve(recv.Name) == null)
-            return new IlCall("Math." + (field.Name == "Ceiling" ? "Ceil" : field.Name), call.Args, null, null);
-        return null;
-    }
-
     private CType TypeOfDynCall(IlDynCall call)
     {
-        var foreign = ForeignCallee(call.Callee);
-        if (foreign != null) return TypeOfForeignCall(foreign, call.Args);
-        var mathCall = AsMathCall(call);
-        if (mathCall != null) return TypeOfIntrinsic(mathCall);
         var closureType = TryTypeOfClosureCallee(call);
         if (closureType != null)
         {
@@ -2369,33 +2331,19 @@ public sealed class CEmitter
                     call.Args[i], "closure argument " + i);
             return closureType.Element!;
         }
-        var fact = ParseDynCallee(call.Callee);
-        return ValidateMethodCall(fact, null, call.Args);
+        CFail.Report("call of a value that is not a delegate");
+        return CType.Void;
     }
 
     // Returns the closure type if the callee is a closure value (variable/field etc.)
     private CType? TryTypeOfClosureCallee(IlDynCall call)
     {
-        if (call.Callee is IlField member && member.Recv is IlVar receiver
-            && IsStaticMemberOwner(receiver.Name) && TryResolve(receiver.Name) == null)
-        {
-            // Type-qualified: a closure call if it is a static field of closure type, otherwise
-            // a static method call
-            if (TryStaticField(member, out string staticName, out CType staticType)
-                && staticType.Kind == CTypeKind.Closure)
-                return staticType;
-            return null;
-        }
         var type = TypeOf(call.Callee);
         return type.Kind == CTypeKind.Closure ? type : (CType?)null;
     }
 
     private string RenderDynCall(IlDynCall call)
     {
-        var foreign = ForeignCallee(call.Callee);
-        if (foreign != null) return RenderForeignCall(foreign, call.Args, null, true);
-        var mathCall = AsMathCall(call);
-        if (mathCall != null) return RenderIntrinsic(mathCall);
         var closureType = TryTypeOfClosureCallee(call);
         if (closureType != null)
         {
@@ -2424,24 +2372,8 @@ public sealed class CEmitter
             return "({ " + string.Join("", declarations) + "tcs_nonnull(" + closTemp + "); " +
                 "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + callArgs + "); })";
         }
-        var fact = ParseDynCallee(call.Callee);
-        ValidateMethodCall(fact, null, call.Args);
-        return RenderMethodCall(fact, null, call.Args);
-    }
-
-    private MethodFact ParseDynCallee(IlExpr callee)
-    {
-        if (callee is IlField field && field.Recv is IlVar receiver
-            && IsStaticMemberOwner(receiver.Name))
-        {
-            var fact = _facts.Method(receiver.Name, field.Name);
-            if (!fact.IsStatic)
-                CFail.Report("dynamic call target is not static: " +
-                    receiver.Name + "." + field.Name);
-            return fact;
-        }
-        CFail.Report("only type-qualified static IlDynCall is supported");
-        return new MethodFact("", "", true, CType.Void, new List<ParameterFact>(), new ExMethod());
+        CFail.Report("call of a value that is not a delegate");
+        return "";
     }
 
     private CType ValidateMethodCall(MethodFact fact, CType? receiver,
@@ -3756,36 +3688,18 @@ public sealed class CEmitter
     private MethodFact? UserOutCallee(IlExpr call)
     {
         MethodFact? fact = null;
-        if (call is IlStaticCall userCall) call = Named(userCall);
-        if (call is IlCall structCall && TryStructCallee(structCall.Callee, out var st, out var member)
-            && member != "ctor" && member != "op_Equality")
-            fact = _facts.Method(st.Name, member);
-        else if (call is IlCall classCall && ForeignMethod(classCall.Callee) == null
-            && CountDots(classCall.Callee) == 1
-            && _classes.ContainsKey(ContractFacts.Sub(classCall.Callee, 0, ContractFacts.IndexOfByte(classCall.Callee, '.'))))
+        if (call is IlStaticCall userCall)
         {
-            var dot = ContractFacts.IndexOfByte(classCall.Callee, '.');
-            fact = _facts.Method(ContractFacts.Sub(classCall.Callee, 0, dot), Strings.From(classCall.Callee, dot + 1));
+            if (TryStructCallee(userCall.Owner + "." + userCall.Method, out var st, out var member))
+            {
+                if (member != "ctor" && member != "op_Equality") fact = _facts.Method(st.Name, member);
+            }
+            else if (_classes.ContainsKey(userCall.Owner)) fact = _facts.Method(userCall.Owner, userCall.Method);
         }
-        else if (call is IlDynCall dyn && dyn.Callee is IlField field && field.Recv is IlVar owner
-            && _classes.ContainsKey(owner.Name))
-            fact = _facts.Method(owner.Name, field.Name);
         else if (call is IlInvoke invoke && TypeOf(invoke.Recv).Kind == CTypeKind.Ref)
             fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method);
         if (fact != null && fact.OutParameters.Count > 0) return fact;
         return null;
-    }
-
-    // `Callee.Count(ch => ch == '.')` in UserOutCallee
-    private static int CountDots(string text)
-    {
-        var u = new Utf8Bytes(text);
-        var count = 0;
-        for (var i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') count++;
-        }
-        return count;
     }
 
     // Call to a user-defined method with out: IlMultiAssign([return value?, out...], [call]).
@@ -4994,6 +4908,7 @@ public sealed class CEmitter
                 break;
             case IlCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
             case IlStaticCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
+            case IlHostCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
             case IlDynCall d:
                 WalkExpr(d.Callee, w, bound); foreach (var a in d.Args) WalkExpr(a, w, bound); break;
             case IlInvoke i:
@@ -5769,11 +5684,6 @@ public sealed class CEmitter
         }
         if (expr is IlField field)
         {
-            if (TryStaticField(field, out string staticName, out CType staticType))
-            {
-                owner = null;
-                return staticName;
-            }
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
             {
@@ -5835,8 +5745,6 @@ public sealed class CEmitter
         if (expr is IlStaticField ownField) return StaticFieldOf(ownField, out CType ownType);
         if (expr is IlField field)
         {
-            if (TryStaticField(field, out string staticName, out CType staticType))
-                return staticName;
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
                 return RenderStructPlace(field.Recv) + "." +
@@ -5854,7 +5762,7 @@ public sealed class CEmitter
         }
         if (expr is IlParen paren)
             return "(" + RenderStructPlace(paren.E) + ")";
-        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlStaticCall || expr is IlInvoke || expr is IlDynCall
+        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
@@ -5929,9 +5837,6 @@ public sealed class CEmitter
         _structStaticOwners = owners;
         _structStaticOwnerList = list;
     }
-
-    private bool IsStaticMemberOwner(string name) =>
-        _classes.ContainsKey(name) || _facts.Structs.ContainsKey(name);
 
     private bool TryStructCallee(string callee, out ExStruct st,
         out string member)
@@ -6276,7 +6181,6 @@ public sealed class CEmitter
         if (expr is IlStaticField) return true;
         if (expr is IlField f)
         {
-            if (TryStaticField(f, out string staticName, out CType staticType)) return true;
             var kind = TypeOf(f.Recv).Kind;
             // A field of an rvalue (property / call result) is part of a copy and not a place
             if (kind == CTypeKind.StructVal) return IsStructPlace(f.Recv);
@@ -7205,24 +7109,22 @@ public sealed class CEmitter
         return isVoid ? call + "; return;" : "return " + call + ";";
     }
 
-    private ExForeignValue? ForeignValue(IlField field)
+    private ExForeignMethod HostMethod(string name)
     {
-        if (field.Recv is IlVar receiver && TryResolve(receiver.Name) == null)
-        {
-            string key = receiver.Name + "." + field.Name;
-            foreach (var v in _program.ForeignValues)
-            {
-                if (v.Name == key) return v;
-            }
-        }
-        return null;
+        var method = ForeignMethod(name);
+        if (method != null) return method;
+        CFail.Report("unknown host function: " + name);
+        return new ExForeignMethod();
     }
 
-    private ExForeignMethod? ForeignCallee(IlExpr callee)
+    private ExForeignValue HostValue(string name)
     {
-        if (callee is IlField field && field.Recv is IlVar receiver && TryResolve(receiver.Name) == null)
-            return ForeignMethod(receiver.Name + "." + field.Name);
-        return null;
+        foreach (var v in _program.ForeignValues)
+        {
+            if (v.Name == name) return v;
+        }
+        CFail.Report("unknown host value: " + name);
+        return new ExForeignValue(name, IlType.Void);
     }
 
     private List<ParameterFact> ForeignParameters(ExForeignMethod method)
@@ -7387,15 +7289,10 @@ public sealed class CEmitter
         List<IlExpr>? callArgs = null;
         if (multi.Values.Count == 1)
         {
-            if (multi.Values[0] is IlCall call)
+            if (multi.Values[0] is IlHostCall outCall)
             {
-                method = ForeignMethod(call.Callee);
-                callArgs = call.Args;
-            }
-            else if (multi.Values[0] is IlDynCall dyn)
-            {
-                method = ForeignCallee(dyn.Callee);
-                callArgs = dyn.Args;
+                method = HostMethod(outCall.Name);
+                callArgs = outCall.Args;
             }
         }
         if (method == null || callArgs == null) return false;

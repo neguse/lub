@@ -66,7 +66,7 @@ tcs VM と C は種類を自分の型に写し、型の文字列の形を読ま�
 
 式はどれも `Ty` (`IlType?`) を持つ。C# の式 1 つから作った IL の式には、その式の検査済みの型が入る。
 builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算、一直線で最後にだけ return がある iife のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
-`Ty` が null なのは、operand に型が無い演算、--ref の型の path を指す `IlVar` (host の値や関数の receiver)、関数を指す `IlField` (host の関数、collection に渡す struct の関数)、型引数を含む型の member、分岐のある iife、型の決まらない method や組み込みの呼び出しなどである。
+`Ty` が null なのは、operand に型が無い演算、collection に渡す struct の関数を指す `IlField` とその receiver の `IlVar`、型引数を含む型の member、分岐のある iife、型の決まらない method や組み込みの呼び出しなどである。
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
 下の表は `Ty` と `Origin` を省いて書く。
@@ -75,7 +75,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 |---|---|
 | IlLit(Kind, I, F, S) | literal の値。Kind (`IlLitKind`: Null / Bool / Int / Float / String) が読む member を決める: Bool と Int は I (bool は 0 / 1、char は code unit、uint は同じ 32 bit の int、int.MinValue もそのまま。enum の member は値で、Ty が enum の型)、Float は F (f32 の値。NaN と ±∞ も値のまま)、String は S (escape の無い値)。作り方と診断の表示は `IlLiterals` |
 | IlVar(Name) | local / parameter / 型名参照 |
-| IlField(Recv, Name) | field place 読み (il-spec §10)。--ref の型の static な値は `IlField(IlVar(型の path), name)` |
+| IlField(Recv, Name) | field place 読み (il-spec §10) |
 | IlStaticField(Owner, Name) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
 | IlIndex(Recv, Idx, PlusOne, Unchecked) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key。Unchecked (要素が null になりうる配列) は tcs VM と C が読まない |
 | IlLen(E) | List.Count / 配列の Length |
@@ -85,7 +85,9 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
 | IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
 | IlStaticCall(Owner, Method, Args) | program が宣言した関数の呼び出し。Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Method はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
-| IlDynCall(Callee, Args) | 式 callee の呼び出し (delegate 変数等)。--ref の型の static な関数の呼び出しは `IlDynCall(IlField(IlVar(型の path), name), args)` |
+| IlHostCall(Name, Args) | host の関数 (--ref の型の method) の呼び出し。Name は関数の項の名前 (`ExForeignMethod.Name`)。static method は引数だけ、receiver を持つ method は receiver を先頭に取り、host の実装を直接呼ぶ。out を持つ関数は `IlMultiAssign` の値に置く |
+| IlHostValue(Name) | host の値 (--ref の型の static field)。読むたびに host に聞く。Name は値の項の名前 (`ExForeignValue.Name`) |
+| IlDynCall(Callee, Args) | 値の式 callee (delegate の変数、field、式) の呼び出し |
 | IlInvoke(Recv, Method, Args) | インスタンスメソッド (interface の呼び出しは実行時型で解決 §9) |
 | IlNewObj(TypeName, Args, Ctor) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor の名前 (既定は `new`)。struct は引数の無い zero 値 |
 | IlTable(Entries, ElementType, KeyType, IsArray, ObjectType) | List / 配列 / Dictionary の literal と object initializer の項の並び。entry = 配列項 / Key つきの項 / NameKey つきの項 (`name = v`)。ElementType は配列 / List の要素型、KeyType は Dictionary の key の型、IsArray は配列、ObjectType は NameKey の項で作る型 (`--ref` の data class か struct) |
