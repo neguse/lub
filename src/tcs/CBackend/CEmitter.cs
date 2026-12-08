@@ -1006,11 +1006,6 @@ public sealed class CEmitter
         return string.Join("", parts);
     }
 
-    private void Fail(string message)
-    {
-        CFail.Report(message);
-    }
-
     // ---- Runtime C (runtime/, placed as is in the generated C) ----
 
     private string RuntimeFile(string path)
@@ -1537,65 +1532,16 @@ public sealed class CEmitter
         return _facts.Map(expr.Ty);
     }
 
+    // An expression without a node type is null (its place gives the type) or a variable this backend declared itself
     private CType TypeOfInferred(IlExpr expr)
     {
         switch (expr)
         {
             case IlLit literal: return TypeOfLiteral(literal);
             case IlVar variable: return Resolve(variable.Name).Type;
-            case IlField field: return TypeOfField(field);
-            case IlStaticField own:
-                {
-                    StaticFieldOf(own, out CType ownType);
-                    return ownType;
-                }
-            case IlIndex index:
-                if (index.PlusOne || TypeOf(index.Recv).Kind != CTypeKind.Dict)
-                    return RequireSequence(index).Element!;
-                return TypeOf(index.Recv).Element!;
-            case IlLen length: return TypeOfLength(length);
-            case IlBin binary: return TypeOfBinary(binary);
-            case IlUn unary:
-                if (unary.Op == IlUnOp.Not) return CType.Bool;
-                return TypeOfUnary(unary);
             case IlParen paren: return TypeOf(paren.E);
-            case IlTernary ternary: return TypeOfTernary(ternary);
-            case IlCall call: return TypeOfCall(call);
-            case IlStaticCall call: return TypeOfUserCall(Named(call));
-            case IlHostCall call: return TypeOfForeignIlCall(HostMethod(call.Name), call.Args);
-            case IlHostValue value: return _facts.Map(HostValue(value.Name).Type);
-            case IlDynCall dynCall: return TypeOfDynCall(dynCall);
-            case IlInvoke invoke: return TypeOfInvoke(invoke);
-            case IlNewObj creation:
-                if (_facts.Structs.ContainsKey(creation.TypeName)) return CType.Struct(creation.TypeName);
-                if (IsRandomTypeName(creation.TypeName)) return TypeOfRandomNew(creation);
-                return CType.Ref(creation.TypeName);
-            case IlTable table: return TypeOfTable(table);
-            case IlNewArray array: return TypeOfNewArray(array);
-            case IlNewQueue queue: return TypeOfNewQueue(queue);
-            case IlNewHashSet set: return TypeOfNewHashSet(set);
-            case IlIsType typeTest: return TypeOfIsType(typeTest);
-            case IlStructCopy copy: return TypeOf(copy.E);
-            case IlCast cast: return TypeOfCast(cast);
-            case IlNumericConvert convert: return TypeOfNumericConvert(convert);
-            case IlRefCast refCast: return TypeOfRefCast(refCast);
-            case IlNullableWrap wrap: return TypeOfNullableWrap(wrap);
-            case IlNullableHasValue has:
-                RequireNullable(has.E, "HasValue");
-                return CType.Bool;
-            case IlNullableValue val:
-                {
-                    var nullable = RequireNullable(val.E, "Value");
-                    if (nullable.Element == null) return CType.Void;
-                    return nullable.Element;
-                }
-            case IlNullableGetOrDefault gd: return TypeOfNullableGetOrDefault(gd);
-            case IlLiftedBin lifted: return TypeOfLiftedBin(lifted);
-            case IlLiftedUn liftedUn: return TypeOfLiftedUn(liftedUn);
-            case IlIife iife: return TypeOfIife(iife);
-            case IlWith with: return TypeOfWith(with);
         }
-        Unsupported(expr);
+        CFail.Report("expression without a type: " + NodeName(expr));
         return CType.Void;
     }
 
@@ -1632,26 +1578,6 @@ public sealed class CEmitter
         FieldInChain(receiver.Name!, field.Name);
         return "((" + receiver.CName + ")tcs_nonnull(" + RenderExpr(field.Recv) + "))->" +
             Names.Field(field.Name);
-    }
-
-    private CType TypeOfField(IlField field)
-    {
-        var receiver = TypeOf(field.Recv);
-        if (receiver.Kind == CTypeKind.Kvp)
-        {
-            if (field.Name == "Key") return receiver.KeyType!;
-            if (field.Name == "Value") return receiver.Element!;
-            CFail.Report("unknown KeyValuePair member: " + field.Name);
-            return CType.Void;
-        }
-        if (receiver.Kind == CTypeKind.StructVal)
-            return _facts.StructField(receiver.Name!, field.Name);
-        if (receiver.Kind != CTypeKind.Ref)
-        {
-            CFail.Report("field receiver is not a class reference");
-            return CType.Void;
-        }
-        return FieldInChain(receiver.Name!, field.Name).Type;
     }
 
     // The C place of a static field of the program and its type
@@ -1726,14 +1652,6 @@ public sealed class CEmitter
             return CType.Array(CType.Void);
         }
         return sequence;
-    }
-
-    private CType TypeOfLength(IlLen length)
-    {
-        var type = TypeOf(length.E);
-        if (type.Kind == CTypeKind.Array || type.Kind == CTypeKind.List) return CType.I32;
-        CFail.Report("length receiver is not an array/List");
-        return CType.Void;
     }
 
     private string RenderLength(IlLen length)
@@ -1971,10 +1889,6 @@ public sealed class CEmitter
         return CType.Void;
     }
 
-    // User-defined operators (including unary -) are IlCalls to the operator's static function
-    // in IL, so operands that reach here are primitives only
-    private CType TypeOfUnary(IlUn unary) => TypeOf(unary.E);
-
     private string RenderUnary(IlUn unary)
     {
         var value = RenderExpr(unary.E);
@@ -2006,7 +1920,7 @@ public sealed class CEmitter
     {
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
-            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
+            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         var type = TypeOfCall(call);
         string callee = call.Callee;
         if (callee == "__tcs_idiv")
@@ -2062,7 +1976,7 @@ public sealed class CEmitter
         {
             RequireArity(call.Callee, call.Args.Count, 2);
             if (CFail.Failed) return CType.Bool;
-            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
+            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         }
         if (call.Callee == "__tcs_cneg")
         {
@@ -2176,31 +2090,6 @@ public sealed class CEmitter
     private static IlCall Named(IlStaticCall call)
     {
         return new IlCall(call.Owner + "." + call.Method, call.Args, call.Ty, call.Origin);
-    }
-
-    // The type of a call of a function of the program (never a built-in)
-    private CType TypeOfUserCall(IlCall call)
-    {
-        if (TryStructCallee(call.Callee, out var st, out var member))
-            return TypeOfStructCall(st, member, call.Args);
-        var cls = ParseUserCallee(call.Callee, out string method);
-        if (CFail.Failed) return CType.Void;
-        var fact = _facts.Method(cls, method);
-        // A base call (IlCall "Base.M" with self first) is a non-virtual direct call
-        if (!fact.IsStatic && call.Args.Count >= 1)
-        {
-            var selfVar = TypeOf(call.Args[0]);
-            if (selfVar.Kind != CTypeKind.Ref
-                || !IsAncestorOrSame(fact.ClassName, selfVar.Name!))
-            {
-                CFail.Report("invalid receiver for " + cls + "." + method);
-                return CType.Void;
-            }
-            var rest = new List<IlExpr>();
-            for (int i = 1; i < call.Args.Count; i++) rest.Add(call.Args[i]);
-            return ValidateMethodCall(fact, selfVar, rest);
-        }
-        return ValidateMethodCall(fact, null, call.Args);
     }
 
     // digest consumes f32 bits directly, so strip IL's f32 stringification (__tcs_fstr) and
@@ -3504,7 +3393,6 @@ public sealed class CEmitter
         return dict.Element!;
     }
 
-
     private CType TypeOfDictTable(IlTable table)
     {
         foreach (var e in table.Entries)
@@ -3572,7 +3460,6 @@ public sealed class CEmitter
         }
         return $"({{ {JoinParts(sb)}{dictTemp}; }})";
     }
-
 
     private string RenderDictSimple(IlCall call, string function)
     {
@@ -3846,7 +3733,7 @@ public sealed class CEmitter
 
     private CType TypeOfIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Ty, rawCall.Origin);
         var args = call.Args;
         if (call.Callee.StartsWith("Random."))
             return TypeOfRandomOp(call);
@@ -3948,7 +3835,7 @@ public sealed class CEmitter
 
     private string RenderIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Ty, rawCall.Origin);
         var type = TypeOfIntrinsic(call);
         // If typing recorded an error, do not look at the arguments (the C# version exited with an exception)
         if (CFail.Failed) return "";
@@ -5311,10 +5198,6 @@ public sealed class CEmitter
         return $"({{ {string.Join("", sb)}{negate}{NullableEqualExpr(nullable, l, r)}; }})";
     }
 
-    private static bool IsComparison(IlLiftedOp op) =>
-        op == IlLiftedOp.Eq || op == IlLiftedOp.Ne || op == IlLiftedOp.Lt || op == IlLiftedOp.Le
-            || op == IlLiftedOp.Gt || op == IlLiftedOp.Ge;
-
     private CType TypeOfLiftedBin(IlLiftedBin lifted)
     {
         var left = RequireNullable(lifted.L, $"lifted {lifted.Op}");
@@ -6032,56 +5915,6 @@ public sealed class CEmitter
         FlushPendingClosures();
     }
 
-    private CType TypeOfStructCall(ExStruct st, string member,
-        List<IlExpr> args)
-    {
-        var type = CType.Struct(st.Name);
-        ExCtor? ctor = null;
-        foreach (var c in StructCtors(st))
-        {
-            if (c.Name == member)
-            {
-                ctor = c;
-                break;
-            }
-        }
-        if (ctor != null)
-        {
-            var parameters = StructCtorParamFacts(st, ctor);
-            RequireArity($"{st.Name}.{member}", args.Count, parameters.Count);
-            if (args.Count != parameters.Count) return type;
-            for (int i = 0; i < args.Count; i++)
-                CheckAssignable(parameters[i].Type, args[i],
-                    $"argument {i} of {st.Name}.{member}");
-            return type;
-        }
-        if (member == "ctor")
-        {
-            CFail.Report($"struct has no constructor: {st.Name}");
-            return CType.Void;
-        }
-        if (member == "op_Equality")
-        {
-            RequireArity($"{st.Name}.op_Equality", args.Count, 2);
-            if (args.Count != 2) return CType.Bool;
-            CheckAssignable(type, args[0], $"{st.Name}.op_Equality left");
-            CheckAssignable(type, args[1], $"{st.Name}.op_Equality right");
-            return CType.Bool;
-        }
-        var fact = _facts.Method(st.Name, member);
-        if (fact.IsStatic) return ValidateMethodCall(fact, null, args);
-        if (args.Count != fact.Parameters.Count + 1)
-        {
-            CFail.Report(
-                $"struct method call is missing its receiver: {st.Name}.{member}");
-            return CType.Void;
-        }
-        CheckAssignable(type, args[0], $"receiver of {st.Name}.{member}");
-        var rest = new List<IlExpr>();
-        for (int i = 1; i < args.Count; i++) rest.Add(args[i]);
-        return ValidateMethodCall(fact, type, rest);
-    }
-
     private string RenderStructCall(ExStruct st, string member,
         List<IlExpr> args)
     {
@@ -6590,7 +6423,6 @@ public sealed class CEmitter
         }
         return result;
     }
-
 
     private MethodFact ResolveInvokeFact(CType receiver, string method)
     {
@@ -7175,12 +7007,6 @@ public sealed class CEmitter
         for (int i = 1; i < args.Count; i++) tail.Add(args[i]);
         rest = tail;
         return args[0];
-    }
-
-    private CType TypeOfForeignIlCall(ExForeignMethod method, List<IlExpr> args)
-    {
-        SplitForeignCall(method, args, out var rest);
-        return TypeOfForeignCall(method, rest);
     }
 
     private string RenderForeignIlCall(ExForeignMethod method, List<IlExpr> args)

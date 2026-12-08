@@ -130,7 +130,7 @@ public sealed class FunctionCompiler
         EndStatement();
         foreach (var field in initializers)
         {
-            Assign(new IlField(new IlVar("self", null, null), field.Name, null, null), field.Init!);
+            Assign(new IlField(new IlVar("self", null, null), field.Name, field.Type, null), field.Init!);
             EndStatement();
         }
         Block(body, false);
@@ -152,7 +152,7 @@ public sealed class FunctionCompiler
         Prologue(body, VType.OfClass(_className), names, types, null, false);
         foreach (var field in initializers)
         {
-            Assign(new IlField(new IlVar("self", null, null), field.Name, null, null), field.Init!);
+            Assign(new IlField(new IlVar("self", null, null), field.Name, field.Type, null), field.Init!);
             EndStatement();
         }
         if (ctor != null && ctor.BaseArgs.Count > 0)
@@ -604,7 +604,7 @@ public sealed class FunctionCompiler
     // The VM's == compares references, so read it as an Eq binary operation (null if there is none)
     private static IlExpr? RefEq(IlExpr e)
     {
-        if (e is IlCall c && c.Callee == "__tcs_refeq" && c.Args.Count == 2) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], null, null);
+        if (e is IlCall c && c.Callee == "__tcs_refeq" && c.Args.Count == 2) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], IlType.Bool, null);
         return null;
     }
 
@@ -927,21 +927,6 @@ public sealed class FunctionCompiler
         var cregs = new List<int>();
         cregs.Add(CellReg(v));
         return LoadPlace(Place.Make(v.Type, "field", 0, new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
-    }
-
-    private int Contiguous(Val v)
-    {
-        var ok = true;
-        for (var i = 1; i < v.Regs.Count; i++)
-        {
-            if (v.Regs[i] != v.Regs[0] + i) ok = false;
-        }
-        if (ok) return v.Regs[0];
-        var types = new List<VType>();
-        types.Add(v.Type);
-        var b = Block(LeafTypes(types));
-        for (var i = 0; i < v.Regs.Count; i++) Emit(Op.MOV, b + i, v.Regs[i]);
-        return b;
     }
 
     /// <summary>Numeric for (IlNumericFor: sets v to start and, while v is less than limit (at most limit when Inclusive), repeats, incrementing v by 1 after the body).
@@ -1353,10 +1338,9 @@ public sealed class FunctionCompiler
         return TypeOfInferred(e);
     }
 
+    // An expression without a node type is null (its place gives the type) or a variable this backend declared itself
     private VType TypeOfInferred(IlExpr e)
     {
-        var refEq = RefEq(e);
-        if (refEq != null) return TypeOf(refEq);
         if (e is IlLit lit) return LitType(lit);
         if (e is IlVar v)
         {
@@ -1369,114 +1353,8 @@ public sealed class FunctionCompiler
             return vr.Type;
         }
         if (e is IlParen p) return TypeOf(p.E);
-        if (e is IlStaticField own)
-        {
-            _m.Static(own.Owner, own.Name, out VType ownType);
-            return ownType;
-        }
-        if (e is IlField f) return _m.FieldType(TypeOf(f.Recv), f.Name);
-        if (e is IlIndex i)
-        {
-            var it = TypeOf(i.Recv);
-            if (it.Tag == VT.Array) return it.Elem!;
-            if (it.Tag == VT.List) return it.Elem!;
-            if (it.Tag == VT.Dict) return it.Value!;
-            CFail.Report($"{_f.Name}: index of {it.Display()}");
-            return VType.Int;
-        }
-        if (e is IlLen) return VType.Int;
-        if (e is IlBin b) return BinType(b);
-        if (e is IlUn u)
-        {
-            if (u.Op == IlUnOp.Not) return VType.Bool;
-            if (u.Op == IlUnOp.ToFloat) return VType.Float;
-            return TypeOf(u.E);
-        }
-        if (e is IlCall c) return CallType(c);
-        if (e is IlStaticCall stc) return UserCallType(Named(stc));
-        if (e is IlHostCall hostCall) return _m.Map(HostMethod(hostCall.Name).ReturnType);
-        if (e is IlHostValue hostValue) return _m.Map(HostValue(hostValue.Name).Type);
-        if (e is IlInvoke inv)
-        {
-            var rt = TypeOf(inv.Recv);
-            if (inv.Method == "NextFloat" && rt.Tag == VT.Random) return VType.Float;
-            if (rt.Tag == VT.Random) return VType.Int;
-            if (rt.Tag == VT.HostIface)
-            {
-                var fm = _m.ForeignInterfaceMethod(rt.Name, inv.Method);
-                if (fm == null)
-                {
-                    CFail.Report($"{_f.Name}: no host interface method {rt.Name}.{inv.Method}");
-                    return VType.Int;
-                }
-                return _m.Map(fm.ReturnType);
-            }
-            if (rt.Tag == VT.Class && _m.Classes.TryGetValue(rt.Name, out ExClass? hostClass) && hostClass.IsExternal)
-            {
-                var hm = _m.ForeignInterfaceMethod(rt.Name, inv.Method);
-                if (hm == null)
-                {
-                    CFail.Report($"{_f.Name}: no host method {rt.Name}.{inv.Method}");
-                    return VType.Int;
-                }
-                return _m.Map(hm.ReturnType);
-            }
-            return _m.Map(InstanceMethod(rt, inv.Method).ReturnType);
-        }
-        if (e is IlDynCall d)
-        {
-            var ft = TypeOf(d.Callee);
-            if (ft.Tag == VT.Func) return ft.Ret!;
-            CFail.Report($"{_f.Name}: call of non-delegate");
-            return VType.Int;
-        }
-        if (e is IlNewObj n) return _m.ParseTypeRef(n.TypeName);
-        if (e is IlNewQueue q) return _m.Map(q.Type);
-        if (e is IlNewHashSet h) return _m.Map(h.Type);
-        if (e is IlNewArray a) return VType.OfArray(_m.Map(a.ElementType));
-        if (e is IlTable t) return TableType(t);
-        if (e is IlNumericConvert nc) return _m.Map(nc.TargetType);
-        if (e is IlStructCopy sc) return TypeOf(sc.E);
-        if (e is IlTernary tern) return TernaryType(TypeOf(tern.T), TypeOf(tern.F));
-        if (e is IlIife iife) return IifeType(iife);
-        if (e is IlIsType || e is IlIsPrimType || e is IlNullableHasValue) return VType.Bool;
-        if (e is IlCast cast) return _m.ParseTypeRef(cast.TypeRef);
-        if (e is IlRefCast rc) return _m.Map(rc.TargetType);
-        if (e is IlNullableWrap w) return VType.OfNullable(_m.Map(w.Type));
-        if (e is IlNullableValue nv)
-        {
-            var nt = TypeOf(nv.E);
-            return nt.Tag == VT.Nullable ? nt.Inner! : nt;
-        }
-        if (e is IlNullableGetOrDefault g)
-        {
-            var gd = TypeOf(g.Default);
-            if (gd.Tag == VT.Nullable || gd.Tag == VT.Null)
-            {
-                var ge = TypeOf(g.E);
-                if (ge.Tag == VT.Nullable && gd.Tag == VT.Null) return ge;
-                return gd.Tag == VT.Null ? ge : gd;
-            }
-            return gd;
-        }
-        if (e is IlLiftedBin lb) return LiftedType(lb);
-        if (e is IlLiftedUn lu)
-        {
-            if (lu.Op == IlUnOp.ToFloat) return VType.OfNullable(VType.Float);
-            return TypeOf(lu.E);
-        }
-        if (e is IlWith wi) return TypeOf(wi.Src);
-        CFail.Report($"{_f.Name}: expression {IlNodes.Name(e)} is not in the VM yet");
+        CFail.Report($"{_f.Name}: expression {IlNodes.Name(e)} has no type");
         return VType.Int;
-    }
-
-    /// <summary>Type of `c ? a : b`. If one side is null, the other side; if two reference types differ, object (a C# target-typed conditional expression,
-    /// which passes only when the target is object / interface).</summary>
-    private static VType TernaryType(VType t, VType f)
-    {
-        if (t.Tag == VT.Null) return f;
-        if (f.Tag == VT.Null || VType.Same(t, f) || !t.IsRef || !f.IsRef) return t;
-        return VType.Object;
     }
 
     private VType TableType(IlTable t)
@@ -1528,7 +1406,7 @@ public sealed class FunctionCompiler
     {
         var callee = c.Callee;
         if (callee.StartsWith("TinySystem.Dict.") || callee.StartsWith("TinySystem.Math."))
-            return CallType(new IlCall(Strings.From(callee, ContractFacts.Len("TinySystem.")), c.Args, null, c.Origin));
+            return CallType(new IlCall(Strings.From(callee, ContractFacts.Len("TinySystem.")), c.Args, c.Ty, c.Origin));
         if (callee == "List.Remove") return VType.Bool;
         if (callee == "__tcs_irem" || callee == "__tcs_idiv" || callee == "__tcs_trunc" || callee == "__tcs_cadd"
             || callee == "__tcs_csub" || callee == "__tcs_cmul" || callee == "__tcs_cneg" || callee == "Math.CompareTo"
@@ -1548,17 +1426,6 @@ public sealed class FunctionCompiler
     private static IlCall Named(IlStaticCall c)
     {
         return new IlCall(c.Owner + "." + c.Method, c.Args, c.Ty, c.Origin);
-    }
-
-    /// <summary>The type of a call of a function of the program (never a built-in).</summary>
-    private VType UserCallType(IlCall c)
-    {
-        var callee = c.Callee;
-        if (callee.EndsWith(".op_Equality")) return VType.Bool;
-        var sm = StructMember(callee, out ExMethod? smMethod, out ExCtor? smCtor);
-        if (sm != null) return smCtor != null ? VType.OfStruct(sm) : _m.Map(smMethod!.ReturnType);
-        StaticMethod(callee, out ExMethod method);
-        return _m.Map(method.ReturnType);
     }
 
     private string StaticMethod(string callee, out ExMethod method)
@@ -1783,7 +1650,7 @@ public sealed class FunctionCompiler
     private Val Expr(IlExpr e, Val? dest = null, bool discard = false)
     {
         // The runtime returns a List where the checked type is an array (String.Split): the value is made an array here, so that every reader sees the checked type
-        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && VType.Same(TypeOfInferred(e), VType.OfList(_m.Map(e.Ty.Elem))))
+        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && VType.Same(CallType(listCall), VType.OfList(_m.Map(e.Ty.Elem))))
         {
             var array = Convert(ExprBuilt(e, null, false), _m.Map(e.Ty));
             if (dest == null) return array;
@@ -2156,7 +2023,7 @@ public sealed class FunctionCompiler
                 else Emit(Op.MOV, d0.Reg, v.Regs[0]);
                 return d0;
             }
-            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, null, null), dest);
+            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, IlType.Bool, null), dest);
         }
         if (b.Op == IlBinOp.Concat)
         {
@@ -2532,7 +2399,7 @@ public sealed class FunctionCompiler
     {
         // TinySystem.Dict.X / TinySystem.Math.X are the same as Dict.X / Math.X
         if (c.Callee.StartsWith("TinySystem.Dict.") || c.Callee.StartsWith("TinySystem.Math."))
-            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, null, c.Origin), dest, discard);
+            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, c.Ty, c.Origin), dest, discard);
         if (c.Callee == "__tcs_irem" || c.Callee == "__tcs_idiv" || c.Callee == "__tcs_cadd" || c.Callee == "__tcs_csub"
             || c.Callee == "__tcs_cmul")
         {
@@ -2803,13 +2670,13 @@ public sealed class FunctionCompiler
         for (int i = 0; i < names.Count; i++)
         {
             if (!VType.Same(implTypes[i], ft.Params[i]))
-                args.Add(new IlRefCast(new IlVar(names[i], null, null), impl.ParameterTypes[i], null, null));
+                args.Add(new IlRefCast(new IlVar(names[i], null, null), impl.ParameterTypes[i], impl.ParameterTypes[i], null));
             else
                 args.Add(new IlVar(names[i], null, null));
         }
         var invokeArgs = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) invokeArgs.Add(args[i]);
-        IlExpr call = new IlInvoke(new IlVar("self", null, null), impl.Name, invokeArgs, null, null);
+        IlExpr call = new IlInvoke(new IlVar("self", null, null), impl.Name, invokeArgs, impl.ReturnType, null);
         IlStat body;
         if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, null);
         else body = new IlReturn(call, null);
@@ -3642,10 +3509,10 @@ public sealed class FunctionCompiler
         {
             var format = ((IlLit)c.Args[2]).S;
             var withType = P4Lists.ReplaceArg(c.Args, 1, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[1]).S)));
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), null, c.Origin);
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty, c.Origin);
         }
         if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), null, c.Origin);
+            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
         if (lname == "String.JoinOther")
         {
             CFail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
@@ -3659,7 +3526,7 @@ public sealed class FunctionCompiler
             withKind.Add(c.Args[0]);
             withKind.Add(c.Args[1]);
             withKind.Add(IlLiterals.Int(kind));
-            c = new IlCall("String.JoinValues", withKind, null, c.Origin);
+            c = new IlCall("String.JoinValues", withKind, c.Ty, c.Origin);
             lname = "String.JoinValues";
         }
         if (lname == "String.FormatFloat" || lname == "String.FormatInt" || lname == "String.FormatEnum")
@@ -3674,7 +3541,7 @@ public sealed class FunctionCompiler
                 var end = new Label();
                 Jump(Op.JF, none, nv.Regs[0]);
                 var inner = CopyToTemp(new Val(fnt.Inner!, P4Lists.RegsFrom(nv.Regs, 1)));
-                Scoped(inner, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), null, null), d));
+                Scoped(inner, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty, null), d));
                 Jump(Op.JMP, end);
                 Mark(none);
                 EmitImm(Op.LDSTR, d.Reg, _m.Const(new List<int>()));
@@ -3707,7 +3574,7 @@ public sealed class FunctionCompiler
                 Jump(Op.JMP, top);
                 Mark(exit);
                 if (lname == "List.Copy") return dest == null ? list : Store2(dest, list);
-                return Scoped(list, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, ai, x), null, null), dest));
+                return Scoped(list, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, ai, x), c.Ty, null), dest));
             }
         }
         if (lname == "List.Contains" || lname == "List.IndexOf" || lname == "TcsQueue.Contains")
@@ -3722,7 +3589,7 @@ public sealed class FunctionCompiler
             {
                 // Remove of a struct element: finds the index by value equality and, if found, does RemoveAt
                 var list = CopyToTemp(Expr(c.Args[0]));
-                var at = Scoped(list, x => StructFind(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), null, c.Origin), rlt, true, null));
+                var at = Scoped(list, x => StructFind(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
                 var d = dest ?? Temp(VType.Bool);
                 var none = new Label();
                 var end = new Label();
@@ -3772,7 +3639,7 @@ public sealed class FunctionCompiler
                 EmitImm(Op.LDK, zero.Reg, 0);
                 var filled = new Label();
                 Jump(Op.JT_LT_I32, filled, zero.Reg, count.Reg);
-                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), null, null), null);
+                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), IlType.Void, null), null);
                 Mark(filled);
                 var d = dest ?? Temp(qt.Elem!);
                 LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, zero, 0, qt), d);
@@ -3816,11 +3683,11 @@ public sealed class FunctionCompiler
             return new Val(VType.Void, new List<int>());
         }
         if (callee == "TcsQueue.ToList" && TypeOf(c.Args[0]).Tag == VT.List)
-            return Library(new IlCall("List.Copy", P4Lists.Exprs1(c.Args[0]), null, null), dest);
+            return Library(new IlCall("List.Copy", P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
         if (callee == "TcsQueue.Contains")
-            return Library(new IlCall("List.Contains", P4Lists.Exprs2(c.Args[0], c.Args[1]), null, null), dest);
+            return Library(new IlCall("List.Contains", P4Lists.Exprs2(c.Args[0], c.Args[1]), c.Ty, null), dest);
         if (callee == "TcsHashSet.ToList")
-            return Library(new IlCall("Dict.Keys", P4Lists.Exprs1(c.Args[0]), null, null), dest);
+            return Library(new IlCall("Dict.Keys", P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
         if (callee == "TcsHashSet.Add" || callee == "TcsHashSet.Remove" || callee == "TcsHashSet.Contains")
         {
             var st = TypeOf(c.Args[0]);
@@ -4219,15 +4086,6 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private VType LiftedType(IlLiftedBin b)
-    {
-        if (b.Op == IlLiftedOp.Eq || b.Op == IlLiftedOp.Ne || b.Op == IlLiftedOp.Lt || b.Op == IlLiftedOp.Le
-            || b.Op == IlLiftedOp.Gt || b.Op == IlLiftedOp.Ge)
-            return VType.Bool;
-        if (b.Op == IlLiftedOp.And || b.Op == IlLiftedOp.Or) return VType.OfNullable(VType.Bool);
-        return VType.OfNullable(LiftedInner(b));
-    }
-
     private VType LiftedInner(IlLiftedBin b)
     {
         var lt0 = TypeOf(b.L);
@@ -4473,7 +4331,7 @@ public sealed class FunctionCompiler
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
-            if (rt.Tag == VT.Class) return OutCall(new IlCall(rt.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
+            if (rt.Tag == VT.Class) return OutCall(new IlCall(rt.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
         }
         return null;
     }
@@ -4486,12 +4344,12 @@ public sealed class FunctionCompiler
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
             {
-                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
+                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
                     var nv = new List<IlExpr>();
-                    nv.Add(new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), null, null));
+                    nv.Add(new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
                     ma = new IlMultiAssign(ma.Targets, nv, ma.Declare, ma.Origin);
                 }
             }
