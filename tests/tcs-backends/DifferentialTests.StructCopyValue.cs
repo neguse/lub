@@ -2,7 +2,7 @@ namespace TinyCs.Backends.Tests;
 
 // Among the struct copy points (il-spec §10): ctor arguments, arguments of calls
 // through ?., copy constructor elements, values of assignments in expression position, and the right side of ??=. The copies the IL
-// adds (__copy of copy constructors etc.) are accepted by the C backend with the same value semantics,
+// adds (lambda entry, foreach variable etc.) are accepted by the C backend with the same value semantics,
 // which is also checked
 public class StructCopyValueDifferentialTests
 {

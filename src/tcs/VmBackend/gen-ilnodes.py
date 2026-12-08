@@ -1,6 +1,7 @@
 """Generates VmBackend/IlNodes.cs from the records in Compiler/Il.cs.
 Writes the children of IL nodes (Children) and the text for diagnostics (Dump) in the order of the record members (excluding Origin).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
+Also generates Compiler/IlTyped.cs: the copy of an expression with its type (Ty) set.
 Usage: python3 -I VmBackend/gen-ilnodes.py (run it after changing the records in Il.cs)"""
 import os
 import re
@@ -9,12 +10,16 @@ here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, '..', 'Compiler', 'Il.cs'), encoding='utf-8').read()
 
 records = []
+exprs = []
 for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     name, params = m.group(1), m.group(2)
+    if m.group(3) == 'IlExpr':
+        exprs.append(name)
     fields = []
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
-        if fname == 'Origin':
+        # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child
+        if fname == 'Origin' or fname == 'Ty':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
@@ -53,6 +58,8 @@ def dump_expr(typ, f):
         return f'Dump({v})'
     if b == 'string':
         return f'Str({v})'
+    if b == 'IlType':
+        return f'TypeStr({v})'
     if b == 'bool':
         return f'({v} ? "True" : "False")'
     if b == 'int':
@@ -137,6 +144,9 @@ lines.append('    }')
 lines.append('')
 lines.append('    private static string Str(string? s) => s == null ? "null" : "\\"" + s + "\\"";')
 lines.append('')
+lines.append('    // A type is written as its display name')
+lines.append('    private static string TypeStr(IlType? t) => t == null ? "null" : Str(t.Text);')
+lines.append('')
 for name, elem in (('Strs', 'string'), ('NullableStrs', 'string?')):
     lines.append(f'    private static string {name}(List<{elem}> items)')
     lines.append('    {')
@@ -179,3 +189,20 @@ for ename, members in enums.items():
 lines.append('}')
 open(os.path.join(here, 'IlNodes.cs'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
 print(f'{len(records)} records, {len(enums)} enums')
+
+typed = []
+typed.append('// Generated from Compiler/Il.cs by VmBackend/gen-ilnodes.py. Do not edit by hand.')
+typed.append('namespace Tcs;')
+typed.append('')
+typed.append('// The copy of an expression with its type set (the records are immutable)')
+typed.append('public static class IlTyped')
+typed.append('{')
+typed.append('    public static IlExpr With(IlExpr e, IlType ty)')
+typed.append('    {')
+for name in exprs:
+    typed.append(f'        if (e is {name} n{name}) return n{name} with {{ Ty = ty }};')
+typed.append('        return e;')
+typed.append('    }')
+typed.append('}')
+with open(os.path.join(here, '..', 'Compiler', 'IlTyped.cs'), 'w', encoding='utf-8', newline='\n') as f:
+    f.write('\n'.join(typed) + '\n')

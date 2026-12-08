@@ -13,7 +13,7 @@ public class IlGenericTests
         Assert.Empty(program.Diagnostics);
         Assert.Equal(2, program.Classes.Count);
         var node = program.Classes.Single(c => c.Name != "Use");
-        Assert.Equal(node.Name, node.Fields[1].Type);
+        Assert.Equal(node.Name, node.Fields[1].Type.Text);
     }
 
     [Fact]
@@ -34,8 +34,8 @@ public class IlGenericTests
         Assert.DoesNotContain(program.Classes, c => c.Name == "Box");
         var boxes = program.Classes.Where(c => c.Fields.Count == 1).ToArray();
         Assert.Equal(2, boxes.Length);
-        Assert.Contains(boxes, c => c.Fields[0].Type == "int");
-        Assert.Contains(boxes, c => c.Fields[0].Type == "float");
-        Assert.All(boxes, c => Assert.Equal(c.Fields[0].Type, c.Methods.Single().ReturnType));
+        Assert.Contains(boxes, c => c.Fields[0].Type.Text == "int");
+        Assert.Contains(boxes, c => c.Fields[0].Type.Text == "float");
+        Assert.All(boxes, c => Assert.Equal(c.Fields[0].Type.Text, c.Methods.Single().ReturnType.Text));
     }
 }

@@ -51,6 +51,12 @@ public static class IlTree
             case IlCall c:
                 foreach (var x in c.Args) r.Add(x);
                 break;
+            case IlStaticCall sc:
+                foreach (var x in sc.Args) r.Add(x);
+                break;
+            case IlHostCall hc:
+                foreach (var x in hc.Args) r.Add(x);
+                break;
             case IlDynCall d:
                 r.Add(d.Callee);
                 foreach (var x in d.Args) r.Add(x);
@@ -103,6 +109,8 @@ public static class IlTree
             case IlUn u: return u with { E = k[0] };
             case IlParen p: return p with { E = k[0] };
             case IlCall c: return c with { Args = From(k, 0) };
+            case IlStaticCall sc: return sc with { Args = From(k, 0) };
+            case IlHostCall hc: return hc with { Args = From(k, 0) };
             case IlDynCall d: return d with { Callee = k[0], Args = From(k, 1) };
             case IlInvoke iv: return iv with { Recv = k[0], Args = From(k, 1) };
             case IlNewObj o: return o with { Args = From(k, 0) };
@@ -152,6 +160,8 @@ public static class IlTree
             case IlVar:
             case IlClosure:
             case IlMethodGroup:
+            case IlStaticField:
+            case IlHostValue:
                 return true;
             case IlField f:
                 return IsCallFree(f.Recv);
@@ -238,7 +248,9 @@ public static class IlTree
         if (callee == "__tcs_write" || callee == "__tcs_writeline" || callee == "__tcs_getenv") return false;
         return callee.StartsWith("__tcs_")
             || callee.StartsWith("Math.")
-            || callee.StartsWith("String.");
+            || callee.StartsWith("String.")
+            // Reads the shared generator (made on the first read) and draws nothing from it
+            || callee == "TinySystem.Random.Shared";
     }
 
     private static List<IlExpr> From(List<IlExpr> items, int start)

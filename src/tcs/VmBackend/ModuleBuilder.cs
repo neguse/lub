@@ -250,9 +250,7 @@ public sealed class ModuleBuilder
     public bool IsClass(string name) => Classes.ContainsKey(Canon(name));
 
     /// <summary>Name of a type that can have static fields (class or struct).</summary>
-    public bool IsTypeName(string name) => Classes.ContainsKey(Canon(name)) || Structs.ContainsKey(Canon(name));
 
-    public bool IsEnum(string name) => _enums.ContainsKey(Canon(name));
 
     /// <summary>Type name of IlNewObj / IlIsType / IlCast. IL writes user type names here rather than display names
     /// (the `@float` class is `float`), so user classes and structs are looked up before built-in types with the same spelling.</summary>
@@ -262,29 +260,43 @@ public sealed class ModuleBuilder
         ExClass? cls;
         if (Classes.TryGetValue(n, out cls)) return cls.IsInterface ? VType.OfIface(n) : VType.OfClass(n);
         if (Structs.ContainsKey(n)) return VType.OfStruct(n);
-        return Parse(name);
-    }
-
-    public int EnumValue(string enumName, string member)
-    {
-        var e = _enums[Canon(enumName)];
-        for (int i = 0; i < e.MemberNames.Count; i++)
-        {
-            if (e.MemberNames[i] == member) return e.MemberValues[i];
-        }
-        CFail.Report("no member " + member + " in enum " + enumName);
-        return 0;
+        return MapNamed(name);
     }
 
     // ---- Types ----
-
-    public VType Parse(string type) => Map(IlType.Read(type));
 
     public VType Map(IlType t)
     {
         switch (t.Kind)
         {
             case IlTypeKind.Named: return MapNamed(t.Text);
+            case IlTypeKind.Void: return VType.Void;
+            case IlTypeKind.Int:
+            case IlTypeKind.Char:
+            case IlTypeKind.Byte:
+            case IlTypeKind.UInt:
+            case IlTypeKind.Short:
+                return VType.Int;
+            case IlTypeKind.Float: return VType.Float;
+            case IlTypeKind.Bool: return VType.Bool;
+            case IlTypeKind.String: return VType.String;
+            case IlTypeKind.Object: return VType.Object;
+            case IlTypeKind.Utf8Bytes: return VType.Utf8();
+            case IlTypeKind.Random: return VType.Random();
+            case IlTypeKind.Class:
+            case IlTypeKind.Interface:
+                {
+                    ExClass? cls;
+                    if (Classes.TryGetValue(t.Name, out cls)) return cls.IsInterface ? VType.OfIface(t.Name) : VType.OfClass(t.Name);
+                    return MapNamed(t.Text);
+                }
+            case IlTypeKind.Struct:
+                if (Structs.ContainsKey(t.Name)) return VType.OfStruct(t.Name);
+                return MapNamed(t.Text);
+            // An enum is i32 (il-spec §2)
+            case IlTypeKind.Enum:
+                if (_enums.ContainsKey(t.Name)) return VType.Int;
+                return MapNamed(t.Text);
             case IlTypeKind.Array: return VType.OfArray(Map(t.Elem));
             // A nullable annotation on a reference type does not change the type
             case IlTypeKind.Nullable:
@@ -311,11 +323,6 @@ public sealed class ModuleBuilder
             case IlTypeKind.List: return VType.OfList(args[0]);
             case IlTypeKind.Dict: return VType.OfDict(args[0], args[1]);
             case IlTypeKind.Func: return VType.OfFunc(args, ret);
-            // Predicate<T> / Comparison<T> are the same function types as Func<T, bool> / Func<T, T, int> (same as tcs2c)
-            case IlTypeKind.Predicate: return VType.OfFunc(args, VType.Bool);
-            case IlTypeKind.Comparison:
-                args.Add(args[0]);
-                return VType.OfFunc(args, VType.Int);
             case IlTypeKind.KeyValuePair: return VType.OfKvp(args[0], args[1]);
             // Queue<T> is a List in the VM (Dequeue removes the first element), and HashSet<T> is Dictionary<T, bool> (enumeration is in the same order as .NET)
             case IlTypeKind.Queue: return VType.OfList(args[0]);
@@ -325,18 +332,12 @@ public sealed class ModuleBuilder
         return VType.Void;
     }
 
-    // A type that is looked up by its name: built-in types, enums, user types, and the interfaces of a --ref module
+    // A type that is looked up by its name: a type name of IL (IlNewObj, IlCast), a --ref type, and the interfaces of a --ref module. What is outside the subset stops here
     private VType MapNamed(string type)
     {
-        if (type == "int" || type == "uint" || type == "char" || type == "byte" || type == "sbyte" || type == "short" || type == "ushort") return VType.Int;
-        if (type == "object") return VType.Object;
-        // TinySystem facade. An unqualified name applies only when there is no user type with the same name (the user type shadows it, same as the C backend)
-        if (type == "TinySystem.Text.Utf8Bytes" || (type == "Utf8Bytes" && !IsTypeName("Utf8Bytes"))) return VType.Utf8();
-        if (type == "TinySystem.Random" || (type == "Random" && !IsTypeName("Random"))) return VType.Random();
-        if (type == "float") return VType.Float;
-        if (type == "bool") return VType.Bool;
-        if (type == "void") return VType.Void;
-        if (type == "string") return VType.String;
+        // A type name of IL that names a built-in type of TinySystem
+        if (type == "TinySystem.Text.Utf8Bytes") return VType.Utf8();
+        if (type == "TinySystem.Random") return VType.Random();
         string name = Canon(type);
         ExClass? cls;
         if (Classes.TryGetValue(name, out cls)) return cls.IsInterface ? VType.OfIface(name) : VType.OfClass(name);
@@ -405,7 +406,7 @@ public sealed class ModuleBuilder
             case VT.Struct:
                 foreach (var f in Structs[t.Name].Fields)
                 {
-                    if (!f.IsStatic) Flatten(Parse(f.Type), SubPath(path, f.Name), list, depth + 1);
+                    if (!f.IsStatic) Flatten(Map(f.Type), SubPath(path, f.Name), list, depth + 1);
                 }
                 return;
             case VT.Nullable:
@@ -446,7 +447,7 @@ public sealed class ModuleBuilder
         var list = new List<Leaf>();
         foreach (var f in Classes[t.Name].Fields)
         {
-            if (!f.IsStatic) Flatten(Parse(f.Type), f.Name, list, 0);
+            if (!f.IsStatic) Flatten(Map(f.Type), f.Name, list, 0);
         }
         if (!CFail.Failed) _objectLeaves[key] = list;
         return list;
@@ -469,7 +470,7 @@ public sealed class ModuleBuilder
         }
         foreach (var f in fields)
         {
-            if (f.Name == field && !f.IsStatic) return Parse(f.Type);
+            if (f.Name == field && !f.IsStatic) return Map(f.Type);
         }
         CFail.Report("no field '" + field + "' in " + owner.Display());
         return VType.Void;
@@ -584,7 +585,7 @@ public sealed class ModuleBuilder
         foreach (var n in Classes[cls].Interfaces)
         {
             if (Classes.ContainsKey(Canon(n)) || n.Contains("<") || n.StartsWith("System.")) continue;
-            var t = Parse(n);
+            var t = MapNamed(n);
             if (t.Tag == VT.HostIface) r.Add(t);
         }
         return r;
@@ -595,8 +596,8 @@ public sealed class ModuleBuilder
     public VType SelectorType(ExMethod method)
     {
         var types = new List<VType>();
-        foreach (var p in method.ParameterTypes) types.Add(Parse(p));
-        var ret = Parse(method.ReturnType);
+        foreach (var p in method.ParameterTypes) types.Add(Map(p));
+        var ret = Map(method.ReturnType);
         if (method.OutParameters.Count == 0) return VType.OfFunc(types, ret);
         var ins = new List<VType>();
         var outTypes = new List<VType>();
@@ -738,7 +739,7 @@ public sealed class ModuleBuilder
             type = VType.Int;
             return 0;
         }
-        type = Parse(info.Type);
+        type = Map(info.Type);
         int slot = _statics.Count;
         foreach (var l in Leaves(type)) _statics.Add(Info(l.Type));
         var sf = new StaticField(cls + "." + field, slot, type);
@@ -1094,7 +1095,7 @@ public sealed class ModuleBuilder
         {
             foreach (var f in Structs[t.Name].Fields)
             {
-                if (!f.IsStatic) r.Add(new NamedType(f.Name, Parse(f.Type)));
+                if (!f.IsStatic) r.Add(new NamedType(f.Name, Map(f.Type)));
             }
         }
         else if (t.Tag == VT.Nullable)
@@ -1144,7 +1145,7 @@ public sealed class ModuleBuilder
                     var fields = new List<NamedType>();
                     foreach (var f in info.Fields)
                     {
-                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Parse(f.Type)));
+                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Map(f.Type)));
                     }
                     e.Fields = Fields(fields);
                     foreach (var i in Interfaces(t.Name)) e.Interfaces.Add(TypeIndex(VType.OfIface(i)));

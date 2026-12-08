@@ -25,6 +25,8 @@ public sealed class IlPos
 
 public interface IlExpr
 {
+    // The checked type of the value. null on an expression the builder put together itself
+    IlType? Ty { get; }
     IlPos? Origin { get; }
 }
 
@@ -47,20 +49,20 @@ public enum IlLitKind
 
 // Literal value. Kind determines which member to read: I for Bool and Int (bool is 0 / 1, char is the code unit, uint is the int with the same 32 bits),
 // F for Float (NaN and ±∞ are kept as values), S for String (the raw value without escapes). Construction and display are in IlLiterals
-public record IlLit(IlLitKind Kind, int I, float F, string S, IlPos? Origin) : IlExpr;
+public record IlLit(IlLitKind Kind, int I, float F, string S, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Reference to a local / parameter / type name
-public record IlVar(string Name, IlPos? Origin) : IlExpr;
+public record IlVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Place for reading and writing a field: recv.Name
-public record IlField(IlExpr Recv, string Name, IlPos? Origin) : IlExpr;
+public record IlField(IlExpr Recv, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Element place: recv[idx]. PlusOne means a List / array index (idx stays 0-based as in C#; out of range faults), false means a Dictionary key.
 // Unchecked (an array whose elements may be null) is not read by the VM and C backends (the builder uses it to decide whether the expression may be re-read)
-public record IlIndex(IlExpr Recv, IlExpr Idx, bool PlusOne, bool Unchecked, IlPos? Origin) : IlExpr;
+public record IlIndex(IlExpr Recv, IlExpr Idx, bool PlusOne, bool Unchecked, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Length (List.Count / string.Length / array.Length)
-public record IlLen(IlExpr E, IlPos? Origin) : IlExpr;
+public record IlLen(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 public enum IlBinOp
 {
@@ -85,7 +87,7 @@ public enum IlBinOp
     Shr,
 }
 
-public record IlBin(IlBinOp Op, IlExpr L, IlExpr R, IlPos? Origin) : IlExpr;
+public record IlBin(IlBinOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? Origin) : IlExpr;
 
 public enum IlUnOp
 {
@@ -95,50 +97,66 @@ public enum IlUnOp
     ToFloat,
 }
 
-public record IlUn(IlUnOp Op, IlExpr E, IlPos? Origin) : IlExpr;
+public record IlUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
-public record IlParen(IlExpr E, IlPos? Origin) : IlExpr;
+public record IlParen(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Conditional expression (cond ? t : f)
-public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlPos? Origin) : IlExpr;
+public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call by resolved callee name: Callee(args).
 // callee is "Math.Min" / "List.Add" / "__tcs_idiv" / "__tcs_writeline" etc. (docs/tcs/il-reference.md)
-public record IlCall(string Callee, List<IlExpr> Args, IlPos? Origin) : IlExpr;
+public record IlCall(string Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// Static field of a type the program declares: Owner.Name. Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
+// and Name the name of its static field (ExField.Name). A place: it is read, and written as the target of an assignment
+public record IlStaticField(string Owner, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// Call of a function the program declares: Owner.Method(args). Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
+// and Method the name of its method (ExMethod.Name) or constructor (ExCtor.Name). A static method takes its arguments; a member of a struct takes the receiver first.
+// The callee is never a built-in: a user type named like a built-in owner (Char, Random) calls the user's function
+public record IlStaticCall(string Owner, string Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// Call of a function of the host (a method of a --ref type): Name(args). Name is the name of the entry of the function (ExForeignMethod.Name).
+// A static method takes its arguments; a method with a receiver takes the receiver first and goes to the host's own function
+public record IlHostCall(string Name, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// Value of the host (a static field of a --ref type), read from the host each time. Name is the name of its entry (ExForeignValue.Name)
+public record IlHostValue(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call of an expression callee: callee(args)
-public record IlDynCall(IlExpr Callee, List<IlExpr> Args, IlPos? Origin) : IlExpr;
+public record IlDynCall(IlExpr Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Instance method call: recv.Method(args)
-public record IlInvoke(IlExpr Recv, string Method, List<IlExpr> Args, IlPos? Origin) : IlExpr;
+public record IlInvoke(IlExpr Recv, string Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Class creation: TypeName.Ctor(args)
-public record IlNewObj(string TypeName, List<IlExpr> Args, string Ctor, IlPos? Origin) : IlExpr;
+public record IlNewObj(string TypeName, List<IlExpr> Args, string Ctor, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Entry of a table construction. [k]=v if there is a Key, name=v if there is a NameKey, an array entry if neither
 public record IlTableEntry(IlExpr? Key, IlExpr Value, string? NameKey);
 
 // Table construction (List / Dictionary literals, option tables of reference types).
 // ElementType is the element type of an array / List literal (for the C backend)
-public record IlTable(List<IlTableEntry> Entries, string? ElementType, string? KeyType, bool IsArray, string? ObjectType, IlPos? Origin) : IlExpr;
+public record IlTable(List<IlTableEntry> Entries, IlType? ElementType, IlType? KeyType, bool IsArray, IlType? ObjectType, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Fixed-length array `new T[n]`. Elements are T's default value (Default: its IL for value types, the IlNewObj zero value for structs, null for reference types)
-public record IlNewArray(string ElementType, IlExpr Length, IlExpr? Default, IlPos? Origin) : IlExpr;
+public record IlNewArray(IlType ElementType, IlExpr Length, IlExpr? Default, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Creation of an empty Queue / HashSet. Type is the type's display name (element type for the C backend)
-public record IlNewQueue(string Type, IlPos? Origin) : IlExpr;
+public record IlNewQueue(IlType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-public record IlNewHashSet(string Type, IlPos? Origin) : IlExpr;
+public record IlNewHashSet(IlType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Numeric conversion (TargetType is int / float). From an object / type argument value it is an unbox, and it faults if the runtime type differs.
 // Unbox marks a conversion from an object / type argument value (it can fault in the runtime type check). The VM and C backends do not read it and decide from Value's type
-public record IlNumericConvert(IlExpr Value, string TargetType, bool Unbox, IlPos? Origin) : IlExpr;
+public record IlNumericConvert(IlExpr Value, IlType TargetType, bool Unbox, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Cast of a reference value. The VM and C backends build the runtime type check from TargetType
-public record IlRefCast(IlExpr Value, string TargetType, IlPos? Origin) : IlExpr;
+public record IlRefCast(IlExpr Value, IlType TargetType, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Class type test: T or a class derived from it (il-spec §9)
-public record IlIsType(IlExpr E, string TypeRef, bool IsInterface, IlPos? Origin) : IlExpr;
+public record IlIsType(IlExpr E, string TypeRef, bool IsInterface, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Type for primitive type tests. Number is either int or float (or enum)
 public enum IlPrimType
@@ -151,34 +169,34 @@ public enum IlPrimType
 }
 
 // Primitive type test of the value inside an object
-public record IlIsPrimType(IlExpr E, IlPrimType Type, IlPos? Origin) : IlExpr;
+public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if / for-pairs
-public record IlIife(List<IlStat> Stats, IlPos? Origin) : IlExpr;
+public record IlIife(List<IlStat> Stats, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Closure. Either ExprBody or Body. PatternLocals declares the is-pattern designations inside an expression body at the start of the function
-public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> PatternLocals, IlPos? Origin) : IlExpr;
+public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> PatternLocals, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
-public record IlMethodGroup(string TypeRef, string Method, IlPos? Origin) : IlExpr;
+public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Copy point of a struct value (il-spec §10).
 // Nullable means E is a struct T?, and the inner struct is copied only when it has a value
-public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlPos? Origin) : IlExpr;
+public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----
 
 // Implicit conversion T → T?. Type is T's display name
-public record IlNullableWrap(IlExpr E, string Type, IlPos? Origin) : IlExpr;
+public record IlNullableWrap(IlExpr E, IlType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // HasValue / `!= null` / `is not null` (bool)
-public record IlNullableHasValue(IlExpr E, IlPos? Origin) : IlExpr;
+public record IlNullableHasValue(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // .Value. Faults if there is no value
-public record IlNullableValue(IlExpr E, IlPos? Origin) : IlExpr;
+public record IlNullableValue(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // `e ?? d` / GetValueOrDefault(d). d is evaluated only when e has no value
-public record IlNullableGetOrDefault(IlExpr E, IlExpr Default, IlPos? Origin) : IlExpr;
+public record IlNullableGetOrDefault(IlExpr E, IlExpr Default, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Lifted operators (C# §12.4.8). Both operands are T?
 public enum IlLiftedOp
@@ -205,30 +223,30 @@ public enum IlLiftedOp
     Or,
 }
 
-public record IlLiftedBin(IlLiftedOp Op, IlExpr L, IlExpr R, IlPos? Origin) : IlExpr;
+public record IlLiftedBin(IlLiftedOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Lifted unary (Neg / Not / BitNot / ToFloat). No value if the operand has no value
-public record IlLiftedUn(IlUnOp Op, IlExpr E, IlPos? Origin) : IlExpr;
+public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
-public record IlCast(IlExpr E, string TypeRef, IlPos? Origin) : IlExpr;
+public record IlCast(IlExpr E, string TypeRef, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // How to build the zero value passed as the default value of a type argument instantiated with a struct. HasToString means the ToString override is used for stringification.
 // The hidden argument for type argument defaults appears only in non-monomorphized IL, and the VM and C backends do not read it (C treats IlStructDescriptor as an error)
-public record IlStructDescriptor(string TypeName, List<IlExpr> NewArgs, bool HasToString, IlPos? Origin) : IlExpr;
+public record IlStructDescriptor(string TypeName, List<IlExpr> NewArgs, bool HasToString, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Override entry of a with expression
 public record IlOverride(string Name, IlExpr Value);
 
 // Record with expression (shallow copy and overrides). If Src is an IlStructCopy, it is already copied (with on a struct)
-public record IlWith(IlExpr Src, List<IlOverride> Overrides, IlPos? Origin) : IlExpr;
+public record IlWith(IlExpr Src, List<IlOverride> Overrides, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Statements ----
 
 public record IlBlock(List<IlStat> Stats);
 
-// Variable introduction. Type is the declared type (a display string; set even when there is an Init)
-public record IlLocal(string Name, IlExpr? Init, string? Type, IlPos? Origin) : IlStat;
+// Variable introduction. Type is the declared type (set even when there is an Init)
+public record IlLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
 
 public record IlAssign(IlExpr Target, IlExpr Value, IlPos? Origin) : IlStat;
 

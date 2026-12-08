@@ -19,7 +19,7 @@ module / class / record class / enum / interface / method / field。
 
 - property・indexer・event・ループ構文・パターン・式位置の制御フロー・
   文字列補間は IL に存在しない（構築時 lowering 済み。examples 決定 1-2）
-- enum は i32 定数の集合。実行時表現は i32。
+- enum は i32 定数の集合。実行時表現は i32。member の参照は IL を作るときに値の literal にする (--ref の enum も同じで、host には聞かない)。
   基底型に依る意味は IL を作るときに i32 の演算にする。
   8 / 16 bit の基底型への変換と演算の結果は基底型の範囲へ wrap する (符号なしは `v & 0xFF` / `v & 0xFFFF`、符号付きは `(v << 24) >> 24` / `(v << 16) >> 16`)。
   uint の enum の大小比較は両方の operand の符号の bit を反転してから比べ (`(a ^ int.MinValue) < (b ^ int.MinValue)`)、比較なしの `List.Sort` は同じ比べ方の比較関数を渡す `List.Sort(list, comparison)` にする
@@ -143,8 +143,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   copy constructor の要素の `T?` は copy しない
 - lambda の struct parameter は入口で copy する（runtime の関数は要素を
   copy せずに渡すため、呼び出し側では copy できない）。copy constructor
-  (`new List<T>(source)`) は新しい List に要素の copy を入れる（IL は末尾引数に
-  `S.__copy` 参照を付け、要素を値で写す backend は読まなくてよい）
+  (`new List<T>(source)`) は新しい List に要素の copy を入れる
 - static method の method group (IlMethodGroup) の struct parameter も、lambda と同じく受ける側で copy する。readonly struct と `T?` の parameter は copy しない。tcs VM の method group は関数を直接指す closure で struct を葉の register の値で渡し、C は値渡しの thunk なので、どちらも copy を足さない
 - out parameter は呼び出しごとの新しい変数で、呼び出しの正常な完了で値が渡る。自作メソッドの受け手は `out var` / `out _` と、呼び出しの中から見えない局所変数 (lambda に capture されない物) だけなので (TCS1001)、out を別名で観測する手段は無い。IL は method の out parameter を `ExMethod.OutParameters` に並べ (本文は parameter に代入する)、呼び出しを `IlMultiAssign` (受け手は [戻り値, out...]、値は out を除いた引数の呼び出し) で表す。tcs VM は戻り値の後ろの register で、C はポインタで写す
 - struct 配列の要素は互いに独立した place。連続メモリ配置は backend 表現の
@@ -153,23 +152,22 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   格納先の null の object と範囲外の添字は引数より先に fault する。
   IL は受け手の値を引数とする `IlCall` なので、引数が格納先を書き換えうるときだけ、参照型の prefix と添字を temp に固定して格納先を一度読み、引数を temp に評価してから格納先を読み直す IIFE にする
 - struct の instance member は静的ディスパッチの自由関数
-  `IlCall("S.M", [receiver, args...])`。receiver が C# の「変数」(local /
+  `IlStaticCall("S", "M", [receiver, args...])`。receiver が C# の「変数」(local /
   parameter / field / 配列要素 / this) なら place をそのまま渡し、変異は
   その場に残る。rvalue (property / List indexer / 呼び出し結果) は copy を
   渡し、変異は捨てられる (C# と同じ)。rvalue の struct の field (auto-property を含む
   property の結果の `.Inner`) と、宣言した型の constructor の外の readonly field も値で、copy を渡す。backend は place のアドレス渡し
   (C: `Tcs_S *self`) で copy を省いてよい
-- explicit ctor は `IlCall("S.ctor", args)` (複数あれば `S.ctor__float` の形): zero 値 → field initializer →
+- explicit ctor は `IlStaticCall("S", "ctor", args)` (複数あれば `ctor__float` の形): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
   タプルの型は単相化した struct (`TcsClosed0_ValueTuple` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
-  は `IlCall("S.op_Equality", [a, b])`、plain struct も List.Contains /
+  は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
-  (IL は末尾引数に `S.op_Equality` 参照を付け、要素型から判る backend は
-  読まなくてよい)。record struct の `with` は IlWith (値 copy + 上書き)
+  (backend が要素の型から決める)。record struct の `with` は IlWith (値 copy + 上書き)
 - `new S[n]` / `new int[n]` の要素は default 値 (IlNewArray.Default。struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string
@@ -271,7 +269,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlCall("TinySystem.Random.Shared", [])`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
   seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata

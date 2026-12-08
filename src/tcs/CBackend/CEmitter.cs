@@ -190,9 +190,9 @@ public sealed class CEmitter
     {
         var st = new ExStruct();
         st.Name = CType.Utf8BytesStruct;
-        st.Fields.Add(new ExField("Text", "string", false, null, null));
-        st.Fields.Add(new ExField("Start", "int", false, null, null));
-        st.Fields.Add(new ExField("Length", "int", false, null, null));
+        st.Fields.Add(new ExField("Text", IlType.String, false, null, null));
+        st.Fields.Add(new ExField("Start", IlType.Int, false, null, null));
+        st.Fields.Add(new ExField("Length", IlType.Int, false, null, null));
         st.LayoutHash = "0";
         return st;
     }
@@ -207,7 +207,7 @@ public sealed class CEmitter
             main.Name = "Main";
             main.IsStatic = true;
             main.Body = program.TopLevel;
-            main.ReturnType = "void";
+            main.ReturnType = IlType.Void;
             var top = new ExClass();
             top.Name = "TopLevel";
             top.LayoutHash = "0";
@@ -733,7 +733,7 @@ public sealed class CEmitter
                 CFail.Report("local has no initializer/type: " + _currentMethodFact.ClassName + "." + _currentMethod.Name + "." + local.Name);
                 return;
             }
-            var declared = _facts.MapType(local.Type);
+            var declared = _facts.Map(local.Type);
             var zero = ZeroInit(declared);
             DeclareLocal(local.Name, declared, zero);
             return;
@@ -742,14 +742,14 @@ public sealed class CEmitter
         CType? declaredClosure = null;
         if (local.Type != null)
         {
-            var mapped = _facts.TryMapType(local.Type);
+            var mapped = _facts.TryMap(local.Type);
             if (mapped != null && mapped.Kind == CTypeKind.Closure) declaredClosure = mapped;
         }
         var type = declaredClosure != null ? declaredClosure : TypeOf(local.Init);
         // If the declared type (contract) accepts the initializer's type, use it as the local's type (`float f = 2` / `string s = null` / `Shape s = new Rect()`)
         if (local.Type != null)
         {
-            var declaredType = _facts.TryMapType(local.Type);
+            var declaredType = _facts.TryMap(local.Type);
             if (declaredType != null && !CType.Same(declaredType, type)
                 && (declaredType.CanAssignFrom(type) || IsPatternBindable(declaredType, type)))
                 type = declaredType;
@@ -795,13 +795,11 @@ public sealed class CEmitter
                     if (target.Boxed && NeedsBarrier(targetType)) Line("tcs_wb(" + target.CName + ");");
                     return;
                 }
+            case IlStaticField own:
+                Line(StaticFieldOf(own, out CType ownType) + " = " + value + ";");
+                return;
             case IlField field:
                 {
-                    if (TryStaticField(field, out string staticName, out CType? staticType))
-                    {
-                        Line(staticName + " = " + value + ";");
-                        return;
-                    }
                     // Field write to a struct place (via array element, local, or class field). A C lvalue chain writes it directly
                     if (TypeOf(field.Recv).Kind == CTypeKind.StructVal)
                     {
@@ -1118,7 +1116,7 @@ public sealed class CEmitter
     // Numeric cast (int / float target). IL makes float → int explicit with __tcs_trunc, so what reaches here is int ↔ float widening, identity (char / enum), and unboxing from T? / object
     private CType TypeOfNumericConvert(IlNumericConvert convert)
     {
-        var target = convert.TargetType == "int" ? CType.I32 : CType.F32;
+        var target = convert.TargetType.Text == "int" ? CType.I32 : CType.F32;
         var source = TypeOf(convert.Value);
         if (CType.Same(source, CType.Object)) return target;
         if (source.Kind == CTypeKind.Nullable) source = source.Element!;
@@ -1147,7 +1145,7 @@ public sealed class CEmitter
     // Cast to a reference type / bool / T? / object. IL makes user class downcasts explicit with IlCast. Casts from object are checked by the runtime tag (the equivalent of C#'s InvalidCastException is a fault)
     private CType TypeOfRefCast(IlRefCast cast)
     {
-        var target = _facts.MapType(cast.TargetType);
+        var target = _facts.Map(cast.TargetType);
         var source = TypeOf(cast.Value);
         if (CType.Same(source, target) || target.CanAssignFrom(source)) return target;
         if (CType.Same(source, CType.Object) && (target.IsNullable || target.Kind == CTypeKind.Nullable || CType.Same(target, CType.Bool)))
@@ -1423,6 +1421,7 @@ public sealed class CEmitter
             case IlLit: return "IlLit";
             case IlVar: return "IlVar";
             case IlField: return "IlField";
+            case IlStaticField: return "IlStaticField";
             case IlIndex: return "IlIndex";
             case IlLen: return "IlLen";
             case IlBin: return "IlBin";
@@ -1430,6 +1429,9 @@ public sealed class CEmitter
             case IlParen: return "IlParen";
             case IlTernary: return "IlTernary";
             case IlCall: return "IlCall";
+            case IlStaticCall: return "IlStaticCall";
+            case IlHostCall: return "IlHostCall";
+            case IlHostValue: return "IlHostValue";
             case IlDynCall: return "IlDynCall";
             case IlInvoke: return "IlInvoke";
             case IlNewObj: return "IlNewObj";
@@ -1491,6 +1493,7 @@ public sealed class CEmitter
                     return cell.CName;
                 }
             case IlField field: return RenderField(field);
+            case IlStaticField own: return StaticFieldOf(own, out CType ownRendered);
             case IlIndex index: return RenderIndex(index);
             case IlLen length: return RenderLength(length);
             case IlBin binary: return RenderBinary(binary);
@@ -1498,6 +1501,9 @@ public sealed class CEmitter
             case IlParen paren: return "(" + RenderExpr(paren.E) + ")";
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
+            case IlStaticCall call: return RenderUserCall(Named(call));
+            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Name), call.Args);
+            case IlHostValue value: return RenderForeignValue(HostValue(value.Name), out CType hostRendered);
             case IlDynCall dynCall: return RenderDynCall(dynCall);
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
@@ -1525,11 +1531,24 @@ public sealed class CEmitter
 
     private CType TypeOf(IlExpr expr)
     {
+        if (expr.Ty == null) return TypeOfInferred(expr);
+        // A value of uint, short, ushort or sbyte is an i32. As the type of a field or a parameter these are not mapped (the C backend does not store them)
+        if (expr.Ty.Kind == IlTypeKind.UInt || expr.Ty.Kind == IlTypeKind.Short) return CType.I32;
+        return _facts.Map(expr.Ty);
+    }
+
+    private CType TypeOfInferred(IlExpr expr)
+    {
         switch (expr)
         {
             case IlLit literal: return TypeOfLiteral(literal);
             case IlVar variable: return Resolve(variable.Name).Type;
             case IlField field: return TypeOfField(field);
+            case IlStaticField own:
+                {
+                    StaticFieldOf(own, out CType ownType);
+                    return ownType;
+                }
             case IlIndex index:
                 if (index.PlusOne || TypeOf(index.Recv).Kind != CTypeKind.Dict)
                     return RequireSequence(index).Element!;
@@ -1542,6 +1561,9 @@ public sealed class CEmitter
             case IlParen paren: return TypeOf(paren.E);
             case IlTernary ternary: return TypeOfTernary(ternary);
             case IlCall call: return TypeOfCall(call);
+            case IlStaticCall call: return TypeOfUserCall(Named(call));
+            case IlHostCall call: return TypeOfForeignIlCall(HostMethod(call.Name), call.Args);
+            case IlHostValue value: return _facts.Map(HostValue(value.Name).Type);
             case IlDynCall dynCall: return TypeOfDynCall(dynCall);
             case IlInvoke invoke: return TypeOfInvoke(invoke);
             case IlNewObj creation:
@@ -1579,19 +1601,13 @@ public sealed class CEmitter
 
     private CType TypeOfPlace(IlExpr expr)
     {
-        if (expr is IlVar || expr is IlField || expr is IlIndex) return TypeOf(expr);
+        if (expr is IlVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
         CFail.Report("expression is not a place: " + NodeName(expr));
         return CType.Void;
     }
 
     private string RenderField(IlField field)
     {
-        var foreignValue = ForeignValue(field);
-        if (foreignValue != null)
-        {
-            return RenderForeignValue(foreignValue, out CType foreignType);
-        }
-        if (TryStaticField(field, out string staticName, out CType staticType)) return staticName;
         var receiver = TypeOf(field.Recv);
         if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
         {
@@ -1620,13 +1636,6 @@ public sealed class CEmitter
 
     private CType TypeOfField(IlField field)
     {
-        var foreignValue = ForeignValue(field);
-        if (foreignValue != null)
-        {
-            RenderForeignValue(foreignValue, out CType foreignType);
-            return foreignType;
-        }
-        if (TryStaticField(field, out string staticName, out CType staticType)) return staticType;
         var receiver = TypeOf(field.Recv);
         if (receiver.Kind == CTypeKind.Kvp)
         {
@@ -1645,54 +1654,28 @@ public sealed class CEmitter
         return FieldInChain(receiver.Name!, field.Name).Type;
     }
 
-    private bool TryStaticField(IlField field, out string cName, out CType type)
+    // The C place of a static field of the program and its type
+    private string StaticFieldOf(IlStaticField field, out CType type)
     {
-        cName = "";
-        type = CType.Void;
-        if (field.Recv is IlVar enumRecv && TryResolve(enumRecv.Name) == null)
+        bool known = TryStaticField(field.Owner, field.Name, out string cName, out CType found);
+        if (!known) CFail.Report("unknown static field: " + field.Owner + "." + field.Name);
+        type = found;
+        return cName;
+    }
+
+    private bool TryStaticField(string owner, string name, out string cName, out CType type)
+    {
+        ExClass? cls;
+        bool found = _classes.TryGetValue(owner, out cls);
+        if (!found) found = StructStaticOwners.TryGetValue(owner, out cls);
+        if (found && cls != null)
         {
-            if (_facts.TryEnumConstant(enumRecv.Name, field.Name, out int constant))
+            foreach (var f in cls.Fields)
             {
-                cName = Constants.I32(constant);
-                type = CType.I32;
-                return true;
-            }
-        }
-        if (field.Recv is IlVar randomRecv && field.Name == "Shared"
-            && IsRandomTypeName(randomRecv.Name) && TryResolve(randomRecv.Name) == null)
-        {
-            cName = "tcs_random_shared()";
-            type = CType.Random;
-            return true;
-        }
-        if (field.Recv is IlVar mathRecv && (mathRecv.Name == "Math" || mathRecv.Name == "MathF") && field.Name == "PI"
-            && TryResolve(mathRecv.Name) == null && !_classes.ContainsKey(mathRecv.Name))
-        {
-            // Result of Constants.F32((float)Math.PI) (the bits of float π are 0x40490fdb)
-            cName = "tcs_f32(UINT32_C(0x40490fdb))";
-            type = CType.F32;
-            return true;
-        }
-        if (field.Recv is IlVar receiver)
-        {
-            ExClass? cls;
-            bool found = _classes.TryGetValue(receiver.Name, out cls);
-            if (!found) found = StructStaticOwners.TryGetValue(receiver.Name, out cls);
-            if (found && cls != null)
-            {
-                ExField? metadata = null;
-                foreach (var f in cls.Fields)
+                if (f.Name == name && f.IsStatic)
                 {
-                    if (f.Name == field.Name && f.IsStatic)
-                    {
-                        metadata = f;
-                        break;
-                    }
-                }
-                if (metadata != null)
-                {
-                    cName = StaticFieldPlace(cls, field.Name);
-                    type = _facts.Field(cls.Name, field.Name).Type;
+                    cName = StaticFieldPlace(cls, name);
+                    type = _facts.Field(cls.Name, name).Type;
                     return true;
                 }
             }
@@ -2021,11 +2004,9 @@ public sealed class CEmitter
 
     private string RenderCall(IlCall call)
     {
-        var foreign = ForeignMethod(call.Callee);
-        if (foreign != null) return RenderForeignIlCall(foreign, call.Args);
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
-            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null));
+            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
         var type = TypeOfCall(call);
         string callee = call.Callee;
         if (callee == "__tcs_idiv")
@@ -2071,18 +2052,17 @@ public sealed class CEmitter
         if (callee == "__tcs_nstr") return RenderNullableToString(call.Args[0]);
         if (callee == "List.Add") return RenderListAdd(call);
         if (IsIntrinsicCallee(call.Callee)) return RenderIntrinsic(call);
-        return RenderUserCall(call);
+        CFail.Report("unsupported intrinsic or callee: " + call.Callee);
+        return "";
     }
 
     private CType TypeOfCall(IlCall call)
     {
-        var foreign = ForeignMethod(call.Callee);
-        if (foreign != null) return TypeOfForeignIlCall(foreign, call.Args);
         if (call.Callee == "__tcs_refeq")
         {
             RequireArity(call.Callee, call.Args.Count, 2);
             if (CFail.Failed) return CType.Bool;
-            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null));
+            return TypeOf(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], null, null));
         }
         if (call.Callee == "__tcs_cneg")
         {
@@ -2188,6 +2168,19 @@ public sealed class CEmitter
             return CType.Void;
         }
         if (IsIntrinsicCallee(call.Callee)) return TypeOfIntrinsic(call);
+        CFail.Report("unsupported intrinsic or callee: " + call.Callee);
+        return CType.Void;
+    }
+
+    // The same call written by name, which is the form the functions for the program's functions take
+    private static IlCall Named(IlStaticCall call)
+    {
+        return new IlCall(call.Owner + "." + call.Method, call.Args, call.Ty, call.Origin);
+    }
+
+    // The type of a call of a function of the program (never a built-in)
+    private CType TypeOfUserCall(IlCall call)
+    {
         if (TryStructCallee(call.Callee, out var st, out var member))
             return TypeOfStructCall(st, member, call.Args);
         var cls = ParseUserCallee(call.Callee, out string method);
@@ -2326,22 +2319,8 @@ public sealed class CEmitter
         return RenderMethodCall(fact, null, call.Args);
     }
 
-    // MathF.X(...) (host BCL path) is treated the same as the Math.X intrinsic
-    private IlCall? AsMathCall(IlDynCall call)
-    {
-        if (call.Callee is IlField field && field.Recv is IlVar recv
-            && (recv.Name == "MathF" || recv.Name == "Math")
-            && !_classes.ContainsKey(recv.Name) && TryResolve(recv.Name) == null)
-            return new IlCall("Math." + (field.Name == "Ceiling" ? "Ceil" : field.Name), call.Args, null);
-        return null;
-    }
-
     private CType TypeOfDynCall(IlDynCall call)
     {
-        var foreign = ForeignCallee(call.Callee);
-        if (foreign != null) return TypeOfForeignCall(foreign, call.Args);
-        var mathCall = AsMathCall(call);
-        if (mathCall != null) return TypeOfIntrinsic(mathCall);
         var closureType = TryTypeOfClosureCallee(call);
         if (closureType != null)
         {
@@ -2352,33 +2331,19 @@ public sealed class CEmitter
                     call.Args[i], "closure argument " + i);
             return closureType.Element!;
         }
-        var fact = ParseDynCallee(call.Callee);
-        return ValidateMethodCall(fact, null, call.Args);
+        CFail.Report("call of a value that is not a delegate");
+        return CType.Void;
     }
 
     // Returns the closure type if the callee is a closure value (variable/field etc.)
     private CType? TryTypeOfClosureCallee(IlDynCall call)
     {
-        if (call.Callee is IlField member && member.Recv is IlVar receiver
-            && IsStaticMemberOwner(receiver.Name) && TryResolve(receiver.Name) == null)
-        {
-            // Type-qualified: a closure call if it is a static field of closure type, otherwise
-            // a static method call
-            if (TryStaticField(member, out string staticName, out CType staticType)
-                && staticType.Kind == CTypeKind.Closure)
-                return staticType;
-            return null;
-        }
         var type = TypeOf(call.Callee);
         return type.Kind == CTypeKind.Closure ? type : (CType?)null;
     }
 
     private string RenderDynCall(IlDynCall call)
     {
-        var foreign = ForeignCallee(call.Callee);
-        if (foreign != null) return RenderForeignCall(foreign, call.Args, null, true);
-        var mathCall = AsMathCall(call);
-        if (mathCall != null) return RenderIntrinsic(mathCall);
         var closureType = TryTypeOfClosureCallee(call);
         if (closureType != null)
         {
@@ -2407,24 +2372,8 @@ public sealed class CEmitter
             return "({ " + string.Join("", declarations) + "tcs_nonnull(" + closTemp + "); " +
                 "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + callArgs + "); })";
         }
-        var fact = ParseDynCallee(call.Callee);
-        ValidateMethodCall(fact, null, call.Args);
-        return RenderMethodCall(fact, null, call.Args);
-    }
-
-    private MethodFact ParseDynCallee(IlExpr callee)
-    {
-        if (callee is IlField field && field.Recv is IlVar receiver
-            && IsStaticMemberOwner(receiver.Name))
-        {
-            var fact = _facts.Method(receiver.Name, field.Name);
-            if (!fact.IsStatic)
-                CFail.Report("dynamic call target is not static: " +
-                    receiver.Name + "." + field.Name);
-            return fact;
-        }
-        CFail.Report("only type-qualified static IlDynCall is supported");
-        return new MethodFact("", "", true, CType.Void, new List<ParameterFact>(), new ExMethod());
+        CFail.Report("call of a value that is not a delegate");
+        return "";
     }
 
     private CType ValidateMethodCall(MethodFact fact, CType? receiver,
@@ -2930,7 +2879,7 @@ public sealed class CEmitter
                 case IlLocal local:
                     {
                         CType? type = null;
-                        if (local.Type != null) type = _facts.TryMapType(local.Type);
+                        if (local.Type != null) type = _facts.TryMap(local.Type);
                         if (type == null)
                         {
                             if (local.Init == null)
@@ -3209,9 +3158,8 @@ public sealed class CEmitter
             case "Count":
                 RequireArity(call.Callee, call.Args.Count, 1);
                 return CType.I32;
-            // For struct elements, IL attaches a reference to op_Equality as the third argument
             case "Contains":
-                RequireArity(call.Callee, call.Args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, call.Args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, call.Args[1], call.Callee);
                 return CType.Bool;
@@ -3280,24 +3228,16 @@ public sealed class CEmitter
         var elem = seq.Element!;
         switch (name)
         {
-            // For mutable struct elements, IL attaches a reference to `S.__copy` as the second argument
-            // (C copies elements by value, so it is not read)
             case "Copy":
-                if (args.Count != 1 && args.Count != 2)
-                {
-                    CFail.Report("List.Copy: expected 1 argument");
-                    return CType.Void;
-                }
+                RequireArity(call.Callee, args.Count, 1);
                 return CType.List(elem);
-            // For struct elements, IL attaches a reference to op_Equality as the third argument
-            // (C generates a memberwise comparison from the element type, so it is not read)
             case "Contains":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, args[1], call.Callee);
                 return CType.Bool;
             case "IndexOf":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 CheckAssignable(elem, args[1], call.Callee);
                 return CType.I32;
@@ -3312,13 +3252,9 @@ public sealed class CEmitter
                 RequireType(CType.I32, TypeOf(args[1]), "Insert index");
                 if (!IsClosureValue(args[2])) CheckAssignable(elem, args[2], call.Callee);
                 return CType.Void;
-            // For mutable struct elements, IL attaches a reference to `S.__copy` at the end
             case "GetRange":
-                if (args.Count != 3 && args.Count != 4)
-                {
-                    CFail.Report("List.GetRange: expected 2 arguments");
-                    return CType.Void;
-                }
+                RequireArity(call.Callee, args.Count, 3);
+                if (CFail.Failed) return CType.Void;
                 if (seq.Kind != CTypeKind.List)
                 {
                     CFail.Report("GetRange: receiver is not a List");
@@ -3343,7 +3279,7 @@ public sealed class CEmitter
                 }
                 return CType.I32;
             case "Remove":
-                RequireArity(call.Callee, args.Count, elem.Kind == CTypeKind.StructVal ? 3 : 2);
+                RequireArity(call.Callee, args.Count, 2);
                 if (CFail.Failed) return CType.Void;
                 if (seq.Kind != CTypeKind.List)
                 {
@@ -3580,9 +3516,9 @@ public sealed class CEmitter
             }
         }
         CType? key = null;
-        if (table.KeyType != null) key = _facts.MapType(table.KeyType);
+        if (table.KeyType != null) key = _facts.Map(table.KeyType);
         CType? value = null;
-        if (table.ElementType != null) value = _facts.MapType(table.ElementType);
+        if (table.ElementType != null) value = _facts.Map(table.ElementType);
         foreach (var entry in table.Entries)
         {
             if (entry.Key == null)
@@ -3739,35 +3675,18 @@ public sealed class CEmitter
     private MethodFact? UserOutCallee(IlExpr call)
     {
         MethodFact? fact = null;
-        if (call is IlCall structCall && TryStructCallee(structCall.Callee, out var st, out var member)
-            && member != "ctor" && member != "op_Equality")
-            fact = _facts.Method(st.Name, member);
-        else if (call is IlCall classCall && ForeignMethod(classCall.Callee) == null
-            && CountDots(classCall.Callee) == 1
-            && _classes.ContainsKey(ContractFacts.Sub(classCall.Callee, 0, ContractFacts.IndexOfByte(classCall.Callee, '.'))))
+        if (call is IlStaticCall userCall)
         {
-            var dot = ContractFacts.IndexOfByte(classCall.Callee, '.');
-            fact = _facts.Method(ContractFacts.Sub(classCall.Callee, 0, dot), Strings.From(classCall.Callee, dot + 1));
+            if (TryStructCallee(userCall.Owner + "." + userCall.Method, out var st, out var member))
+            {
+                if (member != "ctor" && member != "op_Equality") fact = _facts.Method(st.Name, member);
+            }
+            else if (_classes.ContainsKey(userCall.Owner)) fact = _facts.Method(userCall.Owner, userCall.Method);
         }
-        else if (call is IlDynCall dyn && dyn.Callee is IlField field && field.Recv is IlVar owner
-            && _classes.ContainsKey(owner.Name))
-            fact = _facts.Method(owner.Name, field.Name);
         else if (call is IlInvoke invoke && TypeOf(invoke.Recv).Kind == CTypeKind.Ref)
             fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method);
         if (fact != null && fact.OutParameters.Count > 0) return fact;
         return null;
-    }
-
-    // `Callee.Count(ch => ch == '.')` in UserOutCallee
-    private static int CountDots(string text)
-    {
-        var u = new Utf8Bytes(text);
-        var count = 0;
-        for (var i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') count++;
-        }
-        return count;
     }
 
     // Call to a user-defined method with out: IlMultiAssign([return value?, out...], [call]).
@@ -3800,7 +3719,7 @@ public sealed class CEmitter
         for (var i = 0; i < temps.Count; i++)
         {
             if (outTargets[i] is IlVar discard && discard.Name == "_") continue;
-            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null), null));
+            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null, null), null));
         }
         return true;
     }
@@ -3867,7 +3786,7 @@ public sealed class CEmitter
                 else CFail.Report("multi-assign declaration target is not a variable");
                 continue;
             }
-            EmitAssign(new IlAssign(multi.Targets[i], new IlVar(temp, null), null));
+            EmitAssign(new IlAssign(multi.Targets[i], new IlVar(temp, null, null), null));
         }
     }
 
@@ -3912,8 +3831,8 @@ public sealed class CEmitter
 
     private bool IsIntrinsicCallee(string rawCallee)
     {
-        // It arrives as a qualified name, so it does not collide with a user class Utf8
-        if (rawCallee.StartsWith("TinySystem.Utf8.")) return true;
+        // It arrives as a qualified name, so it does not collide with a user class Utf8 or Random
+        if (rawCallee.StartsWith("TinySystem.Utf8.") || rawCallee.StartsWith("TinySystem.Random.")) return true;
         var callee = NormalizeCallee(rawCallee);
         if (IntrinsicNames().Contains(callee)) return true;
         var dot = ContractFacts.IndexOfByte(callee, '.');
@@ -3927,7 +3846,7 @@ public sealed class CEmitter
 
     private CType TypeOfIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
         var args = call.Args;
         if (call.Callee.StartsWith("Random."))
             return TypeOfRandomOp(call);
@@ -4029,7 +3948,7 @@ public sealed class CEmitter
 
     private string RenderIntrinsic(IlCall rawCall)
     {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Origin);
+        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, null, rawCall.Origin);
         var type = TypeOfIntrinsic(call);
         // If typing recorded an error, do not look at the arguments (the C# version exited with an exception)
         if (CFail.Failed) return "";
@@ -4499,10 +4418,15 @@ public sealed class CEmitter
         name == "TinySystem.Random"
         || (name == "Random" && !_classes.ContainsKey("Random"));
 
-    // Static form IlCall("Random.X"): Seed reseeds Shared, the others go through Shared
+    // Static form IlCall("Random.X"): Shared is the shared generator, Seed reseeds it, the others go through it
     private CType TypeOfRandomOp(IlCall call)
     {
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
+        if (name == "Shared")
+        {
+            RequireArity(call.Callee, call.Args.Count, 0);
+            return CType.Random;
+        }
         if (name != "Seed") return TypeOfRandomMethod(name, call.Args);
         RequireArity(call.Callee, call.Args.Count, 1);
         if (CFail.Failed) return CType.Void;
@@ -4513,6 +4437,7 @@ public sealed class CEmitter
     private string RenderRandomOp(IlCall call, CType type)
     {
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
+        if (name == "Shared") return "tcs_random_shared()";
         if (name != "Seed")
             return RenderRandomMethod("tcs_random_shared()", false, name, call.Args);
         return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
@@ -4871,7 +4796,7 @@ public sealed class CEmitter
                 break;
             case IlClosure nested:
                 foreach (var name in FreeNames(nested))
-                    FreeExpr(new IlVar(name, null), w, bound);
+                    FreeExpr(new IlVar(name, null, null), w, bound);
                 break;
             case IlIife iife: FreeBlock(iife.Stats, bound, null, null, w); break;
             default: Walk(e, w, bound); break;
@@ -4969,6 +4894,8 @@ public sealed class CEmitter
                 WalkExpr(t.Cond, w, bound); WalkExpr(t.T, w, bound); WalkExpr(t.F, w, bound);
                 break;
             case IlCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
+            case IlStaticCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
+            case IlHostCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
             case IlDynCall d:
                 WalkExpr(d.Callee, w, bound); foreach (var a in d.Args) WalkExpr(a, w, bound); break;
             case IlInvoke i:
@@ -5278,7 +5205,7 @@ public sealed class CEmitter
 
     private CType TypeOfNullableWrap(IlNullableWrap wrap)
     {
-        var declared = _facts.MapType(wrap.Type);
+        var declared = _facts.Map(wrap.Type);
         if (declared.Kind == CTypeKind.Nullable) return declared;
         var element = IsNullableElementKind(declared.Kind) ? declared : TypeOf(wrap.E);
         if (!IsNullableElementKind(element.Kind))
@@ -5686,7 +5613,7 @@ public sealed class CEmitter
                 bool ready = true;
                 foreach (var f in pending[i].Fields)
                 {
-                    var embedded = _facts.MapType(f.Type);
+                    var embedded = _facts.Map(f.Type);
                     if (embedded.Kind == CTypeKind.StructVal && !emitted.Contains(embedded.Name!))
                     {
                         ready = false;
@@ -5706,7 +5633,7 @@ public sealed class CEmitter
             Line("typedef struct {");
             _indent++;
             foreach (var field in next.Fields)
-                Line(_facts.MapType(field.Type).CName + " " +
+                Line(_facts.Map(field.Type).CName + " " +
                     Names.Field(field.Name) + ";");
             _indent--;
             Line("} Tcs_" + Names.Id(next.Name) + ";");
@@ -5737,13 +5664,13 @@ public sealed class CEmitter
             owner = cell.Boxed ? cell.CName : null;
             return varPlace;
         }
+        if (expr is IlStaticField ownField)
+        {
+            owner = null;
+            return StaticFieldOf(ownField, out CType ownType);
+        }
         if (expr is IlField field)
         {
-            if (TryStaticField(field, out string staticName, out CType staticType))
-            {
-                owner = null;
-                return staticName;
-            }
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
             {
@@ -5802,10 +5729,9 @@ public sealed class CEmitter
             return "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
                 RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
         }
+        if (expr is IlStaticField ownField) return StaticFieldOf(ownField, out CType ownType);
         if (expr is IlField field)
         {
-            if (TryStaticField(field, out string staticName, out CType staticType))
-                return staticName;
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
                 return RenderStructPlace(field.Recv) + "." +
@@ -5823,7 +5749,7 @@ public sealed class CEmitter
         }
         if (expr is IlParen paren)
             return "(" + RenderStructPlace(paren.E) + ")";
-        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlInvoke || expr is IlDynCall
+        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
@@ -5899,9 +5825,6 @@ public sealed class CEmitter
         _structStaticOwnerList = list;
     }
 
-    private bool IsStaticMemberOwner(string name) =>
-        _classes.ContainsKey(name) || _facts.Structs.ContainsKey(name);
-
     private bool TryStructCallee(string callee, out ExStruct st,
         out string member)
     {
@@ -5936,13 +5859,13 @@ public sealed class CEmitter
             foreach (var field in st.Fields)
             {
                 Names.Id(field.Name);
-                EnsureSupportedStorageType(_facts.MapType(field.Type),
+                EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"field {st.Name}.{field.Name}");
             }
             foreach (var field in st.StaticFields)
             {
                 Names.Id(field.Name);
-                EnsureSupportedStorageType(_facts.MapType(field.Type),
+                EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"static field {st.Name}.{field.Name}");
             }
             foreach (var method in st.Methods)
@@ -5988,7 +5911,7 @@ public sealed class CEmitter
         }
         for (int i = 0; i < ctor.Parameters.Count; i++)
             list.Add(new ParameterFact(
-                ctor.Parameters[i], _facts.MapType(ctor.ParameterTypes[i]), null));
+                ctor.Parameters[i], _facts.Map(ctor.ParameterTypes[i]), null));
         return list;
     }
 
@@ -6056,7 +5979,7 @@ public sealed class CEmitter
         metadata.IsStatic = true;
         metadata.Parameters = ctor.Parameters;
         metadata.Body = ctor.Body;
-        metadata.ReturnType = st.Name;
+        metadata.ReturnType = IlType.Named(st.Name);
         metadata.ParameterTypes = ctor.ParameterTypes;
         _currentMethodFact = new MethodFact(st.Name, ctor.Name, true, type,
             factParameters, metadata);
@@ -6091,7 +6014,7 @@ public sealed class CEmitter
         foreach (var field in st.Fields)
         {
             if (field.Init == null) continue;
-            var fieldType = _facts.MapType(field.Type);
+            var fieldType = _facts.Map(field.Type);
             CheckAssignable(fieldType, field.Init,
                 $"initializer of {st.Name}.{field.Name}");
             Line($"(*v_self).{Names.Field(field.Name)} = " +
@@ -6242,9 +6165,9 @@ public sealed class CEmitter
     private bool IsStructPlace(IlExpr expr)
     {
         if (expr is IlVar v) return TryResolve(v.Name) != null;
+        if (expr is IlStaticField) return true;
         if (expr is IlField f)
         {
-            if (TryStaticField(f, out string staticName, out CType staticType)) return true;
             var kind = TypeOf(f.Recv).Kind;
             // A field of an rvalue (property / call result) is part of a copy and not a place
             if (kind == CTypeKind.StructVal) return IsStructPlace(f.Recv);
@@ -6344,7 +6267,7 @@ public sealed class CEmitter
         {
             foreach (var f in st.Fields)
             {
-                if (IsRuntimeEqualityType(_facts.MapType(f.Type))) return true;
+                if (IsRuntimeEqualityType(_facts.Map(f.Type))) return true;
             }
         }
         foreach (var cls in _program.Classes)
@@ -6401,7 +6324,7 @@ public sealed class CEmitter
             _indent++;
             var parts = new List<string>();
             foreach (var f in st.Fields)
-                parts.Add(FieldEqualExpr(_facts.MapType(f.Type),
+                parts.Add(FieldEqualExpr(_facts.Map(f.Type),
                     $"a->{Names.Field(f.Name)}", $"b->{Names.Field(f.Name)}"));
             Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
             _indent--;
@@ -6873,7 +6796,7 @@ public sealed class CEmitter
 
     private CType TypeOfTable(IlTable table)
     {
-        if (table.ObjectType != null) return _facts.MapType(table.ObjectType);
+        if (table.ObjectType != null) return _facts.Map(table.ObjectType);
         bool hasKey = false;
         bool hasNameKey = false;
         foreach (var e in table.Entries)
@@ -6889,7 +6812,7 @@ public sealed class CEmitter
             return CType.Void;
         }
         CType? element = null;
-        if (table.ElementType != null) element = _facts.MapType(table.ElementType);
+        if (table.ElementType != null) element = _facts.Map(table.ElementType);
         foreach (var entry in table.Entries)
         {
             // If the contract has an element type, each item only needs to be assignable to it (including derived → base
@@ -6978,7 +6901,7 @@ public sealed class CEmitter
 
     private CType TypeOfNewQueue(IlNewQueue queue)
     {
-        var type = _facts.MapType(queue.Type);
+        var type = _facts.Map(queue.Type);
         EnsureSupportedStorageType(type, "Queue element type");
         return type;
     }
@@ -6993,7 +6916,7 @@ public sealed class CEmitter
 
     private CType TypeOfNewHashSet(IlNewHashSet set)
     {
-        var type = _facts.MapType(set.Type);
+        var type = _facts.Map(set.Type);
         EnsureSupportedStorageType(type, "HashSet element type");
         return type;
     }
@@ -7009,7 +6932,7 @@ public sealed class CEmitter
     private CType TypeOfNewArray(IlNewArray array)
     {
         RequireType(CType.I32, TypeOf(array.Length), "array length");
-        var element = _facts.MapType(array.ElementType);
+        var element = _facts.Map(array.ElementType);
         var result = CType.Array(element);
         EnsureSupportedStorageType(result, "IlNewArray element type");
         return result;
@@ -7091,7 +7014,7 @@ public sealed class CEmitter
         string owner = receiverName;
         var name = ShortName(method);
         var parameters = ForeignParameters(method);
-        var returnType = _facts.MapType(method.ReturnType);
+        var returnType = _facts.Map(method.ReturnType);
         foreach (var target in _program.Classes)
         {
             if (target.IsInterface || target.Name == owner || !IsAncestorOrSame(owner, target.Name)) continue;
@@ -7125,7 +7048,7 @@ public sealed class CEmitter
 
     private string ForeignDispatcherSignature(ExForeignMethod method)
     {
-        string head = "static " + _facts.MapType(method.ReturnType).CName + " "
+        string head = "static " + _facts.Map(method.ReturnType).CName + " "
             + Names.Dispatch(method.Receiver!, ShortName(method)) + "(";
         var parts = new List<string>();
         parts.Add(CType.Ref(method.Receiver!).CName + " v_self");
@@ -7142,7 +7065,7 @@ public sealed class CEmitter
             if (overriders.Count == 0) continue;
             var args = new List<string>();
             for (int i = 0; i < method.Parameters.Count; i++) args.Add("v_" + i);
-            bool isVoid = CType.Same(_facts.MapType(method.ReturnType), CType.Void);
+            bool isVoid = CType.Same(_facts.Map(method.ReturnType), CType.Void);
             Line(ForeignDispatcherSignature(method));
             Line("{");
             _indent++;
@@ -7173,30 +7096,28 @@ public sealed class CEmitter
         return isVoid ? call + "; return;" : "return " + call + ";";
     }
 
-    private ExForeignValue? ForeignValue(IlField field)
+    private ExForeignMethod HostMethod(string name)
     {
-        if (field.Recv is IlVar receiver && TryResolve(receiver.Name) == null)
-        {
-            string key = receiver.Name + "." + field.Name;
-            foreach (var v in _program.ForeignValues)
-            {
-                if (v.Name == key) return v;
-            }
-        }
-        return null;
+        var method = ForeignMethod(name);
+        if (method != null) return method;
+        CFail.Report("unknown host function: " + name);
+        return new ExForeignMethod();
     }
 
-    private ExForeignMethod? ForeignCallee(IlExpr callee)
+    private ExForeignValue HostValue(string name)
     {
-        if (callee is IlField field && field.Recv is IlVar receiver && TryResolve(receiver.Name) == null)
-            return ForeignMethod(receiver.Name + "." + field.Name);
-        return null;
+        foreach (var v in _program.ForeignValues)
+        {
+            if (v.Name == name) return v;
+        }
+        CFail.Report("unknown host value: " + name);
+        return new ExForeignValue(name, IlType.Void);
     }
 
     private List<ParameterFact> ForeignParameters(ExForeignMethod method)
     {
         var list = new List<ParameterFact>();
-        foreach (var p in method.Parameters) list.Add(new ParameterFact(p.Name, _facts.MapType(p.Type), p.Default));
+        foreach (var p in method.Parameters) list.Add(new ParameterFact(p.Name, _facts.Map(p.Type), p.Default));
         return list;
     }
 
@@ -7204,10 +7125,10 @@ public sealed class CEmitter
     {
         foreach (var method in _program.ForeignMethods)
         {
-            string returnName = _facts.MapType(method.ReturnType).CName;
+            string returnName = _facts.Map(method.ReturnType).CName;
             var parameters = new List<string>();
             if (method.Receiver != null) parameters.Add(CType.Ref(method.Receiver).CName);
-            foreach (var p in method.Parameters) parameters.Add(_facts.MapType(p.Type).CName + (p.IsOut ? " *" : ""));
+            foreach (var p in method.Parameters) parameters.Add(_facts.Map(p.Type).CName + (p.IsOut ? " *" : ""));
             Line("extern " + returnName + " " + HostName(method.Name) + "("
                 + (parameters.Count == 0 ? "void" : string.Join(", ", parameters)) + ");");
             if (ForeignOverriders(method).Count > 0)
@@ -7215,8 +7136,7 @@ public sealed class CEmitter
         }
         foreach (var value in _program.ForeignValues)
         {
-            if (value.HasConstant) continue;
-            Line("extern " + _facts.MapType(value.Type).CName + " " + HostName(value.Name) + "(void);");
+            Line("extern " + _facts.Map(value.Type).CName + " " + HostName(value.Name) + "(void);");
         }
         Line();
     }
@@ -7235,7 +7155,7 @@ public sealed class CEmitter
         args = CompleteArguments(parameters, args, method.Name);
         for (int i = 0; i < args.Count && i < parameters.Count; i++)
             CheckAssignable(parameters[i].Type, args[i], "argument " + i + " of " + method.Name);
-        return _facts.MapType(method.ReturnType);
+        return _facts.Map(method.ReturnType);
     }
 
     // An instance method in IlCall("<class>.<method>", [self, args...]) is an explicit base
@@ -7290,13 +7210,7 @@ public sealed class CEmitter
     // Returns the C expression of the value and puts its type in type
     private string RenderForeignValue(ExForeignValue value, out CType type)
     {
-        var mapped = _facts.MapType(value.Type);
-        if (value.HasConstant)
-        {
-            type = CType.I32;
-            return Constants.I32(value.Constant);
-        }
-        type = mapped;
+        type = _facts.Map(value.Type);
         return HostName(value.Name) + "()";
     }
 
@@ -7362,26 +7276,21 @@ public sealed class CEmitter
         List<IlExpr>? callArgs = null;
         if (multi.Values.Count == 1)
         {
-            if (multi.Values[0] is IlCall call)
+            if (multi.Values[0] is IlHostCall outCall)
             {
-                method = ForeignMethod(call.Callee);
-                callArgs = call.Args;
-            }
-            else if (multi.Values[0] is IlDynCall dyn)
-            {
-                method = ForeignCallee(dyn.Callee);
-                callArgs = dyn.Args;
+                method = HostMethod(outCall.Name);
+                callArgs = outCall.Args;
             }
         }
         if (method == null || callArgs == null) return false;
-        var returnType = _facts.MapType(method.ReturnType);
+        var returnType = _facts.Map(method.ReturnType);
         int results = CType.Same(returnType, CType.Void) ? 0 : 1;
         var inputs = new List<ParameterFact>();
         int outCount = 0;
         foreach (var p in method.Parameters)
         {
             if (p.IsOut) outCount++;
-            else inputs.Add(new ParameterFact(p.Name, _facts.MapType(p.Type), p.Default));
+            else inputs.Add(new ParameterFact(p.Name, _facts.Map(p.Type), p.Default));
         }
         var args = CompleteArguments(inputs, callArgs, method.Name);
         RequireArity(method.Name, multi.Targets.Count, results + outCount);
@@ -7391,7 +7300,7 @@ public sealed class CEmitter
         int output = results;
         foreach (var parameter in method.Parameters)
         {
-            var type = _facts.MapType(parameter.Type);
+            var type = _facts.Map(parameter.Type);
             if (parameter.IsOut)
             {
                 var targetExpr = multi.Targets[output];
@@ -8074,7 +7983,7 @@ public sealed class CEmitter
                     if (!_facts.Structs.TryGetValue(t.Name!, out st)) return false;
                     foreach (var f in st.Fields)
                     {
-                        if (!f.IsStatic && !VmhBlittable(_facts.MapType(f.Type), depth + 1)) return false;
+                        if (!f.IsStatic && !VmhBlittable(_facts.Map(f.Type), depth + 1)) return false;
                     }
                     return true;
                 }
@@ -8147,7 +8056,7 @@ public sealed class CEmitter
         var cName = Names.Class(structName);
         foreach (var field in st.Fields)
         {
-            var type = _facts.MapType(field.Type);
+            var type = _facts.Map(field.Type);
             var at = "offsetof(" + cName + ", " + Names.Field(field.Name) + ")";
             if (IsPointerType(type))
                 result.Add(at);
@@ -8450,7 +8359,7 @@ public sealed class CEmitter
             {
                 if (f.IsStatic) continue;
                 fieldNames.Add(f.Name);
-                fieldTypes.Add(_facts.MapType(f.Type));
+                fieldTypes.Add(_facts.Map(f.Type));
                 fieldMembers.Add(Names.Field(f.Name));
             }
         }

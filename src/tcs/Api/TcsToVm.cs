@@ -96,26 +96,26 @@ public sealed class TcsToVm
         {
             lines.Add("class " + c.Name);
             foreach (var f in c.Fields)
-                lines.Add("  field " + (f.IsStatic ? "static " : "") + f.Name + ": " + f.Type + " = " + IlNodes.Dump(f.Init));
+                lines.Add("  field " + (f.IsStatic ? "static " : "") + f.Name + ": " + f.Type.Text + " = " + IlNodes.Dump(f.Init));
             foreach (var k in c.Ctors)
             {
                 var ps = new List<string>();
-                for (int i = 0; i < k.Parameters.Count && i < k.ParameterTypes.Count; i++) ps.Add(k.Parameters[i] + ": " + k.ParameterTypes[i]);
+                for (int i = 0; i < k.Parameters.Count && i < k.ParameterTypes.Count; i++) ps.Add(k.Parameters[i] + ": " + k.ParameterTypes[i].Text);
                 lines.Add("  ctor " + k.Name + "(" + string.Join(", ", ps) + ")");
                 if (k.Body != null) BlockLines(lines, k.Body, 2);
             }
             foreach (var m in c.Methods)
             {
                 var ps = new List<string>();
-                for (int i = 0; i < m.Parameters.Count; i++) ps.Add(m.Parameters[i] + ": " + (i < m.ParameterTypes.Count ? m.ParameterTypes[i] : "?"));
-                lines.Add("  method " + (m.IsStatic ? "static " : "") + m.Name + "(" + string.Join(", ", ps) + "): " + m.ReturnType);
+                for (int i = 0; i < m.Parameters.Count; i++) ps.Add(m.Parameters[i] + ": " + (i < m.ParameterTypes.Count ? m.ParameterTypes[i].Text : "?"));
+                lines.Add("  method " + (m.IsStatic ? "static " : "") + m.Name + "(" + string.Join(", ", ps) + "): " + m.ReturnType.Text);
                 if (m.Body != null) BlockLines(lines, m.Body, 2);
             }
         }
         foreach (var s in program.Structs)
         {
             lines.Add("struct " + s.Name);
-            foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type);
+            foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type.Text);
         }
         if (program.TopLevel != null)
         {

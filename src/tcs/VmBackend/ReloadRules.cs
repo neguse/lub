@@ -23,7 +23,7 @@ public sealed class ReloadStatic
     public ReloadStatic(ExField f)
     {
         Name = f.Name;
-        Type = f.Type;
+        Type = f.Type.Text;
         InitHash = f.InitHash;
         Reads = f.Reads;
     }
