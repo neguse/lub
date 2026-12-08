@@ -22,7 +22,6 @@ public static class IlTypeCheck
             foreach (var m in s.Methods) WalkMethod(m, s.Name, found);
             foreach (var ctor in s.Ctors) WalkCtor(ctor, s.Name, found);
         }
-        Walk(program.TopLevel, "top level", found);
         return found;
     }
 

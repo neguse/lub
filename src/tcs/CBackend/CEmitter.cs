@@ -201,19 +201,7 @@ public sealed class CEmitter
     {
         var result = new ExportResult();
         foreach (var c in program.Classes) result.Classes.Add(c);
-        if (program.TopLevel != null)
-        {
-            var main = new ExMethod();
-            main.Name = "Main";
-            main.IsStatic = true;
-            main.Body = program.TopLevel;
-            main.ReturnType = IlType.Void;
-            var top = new ExClass();
-            top.Name = "TopLevel";
-            top.LayoutHash = "0";
-            top.Methods.Add(main);
-            result.Classes.Add(top);
-        }
+        result.TopLevelClass = program.TopLevelClass;
         foreach (var d in program.Diagnostics) result.Diagnostics.Add(d);
         // Interface methods from --ref (called by the VM; X-4 of per-module mixing) do not become C host functions
         foreach (var m in program.ForeignMethods)
@@ -422,26 +410,21 @@ public sealed class CEmitter
 
     private EntryPoint? FindEntry(string? requested)
     {
-        var candidates = new List<EntryPoint>();
-        foreach (var c in _program.Classes)
+        var entry = IlEntry.Find(_program, requested != null ? requested : "", out string error);
+        if (entry == "")
         {
-            foreach (var m in c.Methods)
-            {
-                // IL names are already mapped by the user member rule (C# identifiers as is)
-                if (m.Name != "Main" || !m.IsStatic || m.Parameters.Count != 0) continue;
-                if (!CType.Same(_facts.Method(c.Name, m.Name).ReturnType, CType.Void)) continue;
-                if (requested != null && c.Name != requested) continue;
-                candidates.Add(new EntryPoint(c, m));
-            }
-        }
-        if (candidates.Count == 1) return candidates[0];
-        if (candidates.Count == 0 && requested == null && !_digestF32) return null;
-        if (candidates.Count == 0)
-        {
-            CFail.Report(requested == null ? "--digest-f32 requires a static void Main() entry point" : "no static void Main() entry point in " + requested);
+            if (error != "") CFail.Report(error);
+            else if (_digestF32) CFail.Report("--digest-f32 requires a static void Main() entry point");
             return null;
         }
-        CFail.Report("multiple Main entry points; pass --entry CLASS");
+        foreach (var c in _program.Classes)
+        {
+            if (c.Name != entry) continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name == "Main" && m.IsStatic && m.Parameters.Count == 0) return new EntryPoint(c, m);
+            }
+        }
         return null;
     }
 

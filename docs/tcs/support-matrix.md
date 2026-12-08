@@ -979,6 +979,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | collection null 保存の警告 | **Y** | TCS1003 / analyzer と `tcs check` で共有 |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
 | namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` は IL 名 `A_Color`) |
+| entry (`static void Main()`) | **Y** | 引数も戻り値も無い `static void Main()` を持つ class が entry になる (tcs vm と C で同じ規則)。top-level 文があれば、`--entry` の指定が無い限りそれが entry。`Main(string[] args)` や `int Main()` は entry にならず、その class を `--entry` に指定すると `no static void Main() entry point in <class>` で止まる。指定なしで複数あると C は `multiple Main entry points; pass --entry CLASS` で止まり、tcs vm は entry の無い module を作る |
 | CLI | **Y** | `tcs check a.cs b.cs [--ref stub.cs]`, `tcs vm ... -o out.tcsb`, `tcs c ... -o out.c`, `--help`, `--version`。subcommand の無い呼び出しは usage と exit 1 |
 | CI gate | **Y** | GitHub Actions でテストのランナーの label `tcs` (`dotnet test`、sample の `tcs check`、analyzer demo) |
 | 実行 trace | **Y** | `tcs vm --trace <path-prefix>` で対象ファイルの文と代入を記録する (prefix は path の segment 単位。README) |

@@ -159,7 +159,8 @@ public sealed class ExportResult
 {
     public List<ExClass> Classes = new List<ExClass>();
     public List<string> Diagnostics = new List<string>();
-    public IlBlock? TopLevel;
+    // The class the export makes for the top-level statements (they are its static Main). "" when the program has none
+    public string TopLevelClass = "";
     public List<ExStruct> Structs = new List<ExStruct>();
     public List<string> Enums = new List<string>();
     public List<ExEnum> EnumTypes = new List<ExEnum>();
@@ -282,7 +283,17 @@ public sealed class IlExporter
         if (topLevelUnit != null)
         {
             Enter(null, null, topLevelUnit, false);
-            result.TopLevel = TopLevelStats(topLevel);
+            var main = new ExMethod();
+            main.Name = "Main";
+            main.IsStatic = true;
+            main.Body = TopLevelStats(topLevel);
+            main.ReturnType = IlType.Void;
+            var top = new ExClass();
+            top.Name = "TopLevel";
+            top.LayoutHash = "0";
+            top.Methods.Add(main);
+            result.Classes.Add(top);
+            result.TopLevelClass = top.Name;
         }
         ExportForeign(result);
         foreach (var ie in Ctx.InternalErrors) result.InternalErrors.Add(ie);

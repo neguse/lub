@@ -117,11 +117,6 @@ public sealed class TcsToVm
             lines.Add("struct " + s.Name);
             foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type.Text);
         }
-        if (program.TopLevel != null)
-        {
-            lines.Add("toplevel");
-            BlockLines(lines, program.TopLevel, 1);
-        }
         var parts = new List<string>();
         foreach (var l in lines) parts.Add(l + "\n");
         return string.Join("", parts);

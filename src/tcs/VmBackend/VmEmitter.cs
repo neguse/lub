@@ -190,33 +190,8 @@ public static class VmEmitter
         return module;
     }
 
-    private static ModuleBuilder Build(ExportResult program0, string entryClass0, List<string> exports)
+    private static ModuleBuilder Build(ExportResult program, string entryClass, List<string> exports)
     {
-        var program = program0;
-        string entryClass = entryClass0;
-        // Top-level statements become the static Main of class TopLevel (same as tcs2c)
-        if (program0.TopLevel != null)
-        {
-            program = new ExportResult();
-            foreach (var c in program0.Classes) program.Classes.Add(c);
-            foreach (var d in program0.Diagnostics) program.Diagnostics.Add(d);
-            foreach (var s in program0.Structs) program.Structs.Add(s);
-            foreach (var e in program0.Enums) program.Enums.Add(e);
-            foreach (var e in program0.EnumTypes) program.EnumTypes.Add(e);
-            foreach (var f in program0.ForeignMethods) program.ForeignMethods.Add(f);
-            foreach (var v in program0.ForeignValues) program.ForeignValues.Add(v);
-            var top = new ExClass();
-            top.Name = "TopLevel";
-            top.LayoutHash = "0";
-            var main = new ExMethod();
-            main.Name = "Main";
-            main.IsStatic = true;
-            main.Body = program0.TopLevel;
-            main.ReturnType = IlType.Void;
-            top.Methods.Add(main);
-            program.Classes.Add(top);
-            if (entryClass == "") entryClass = "TopLevel";
-        }
         var m = new ModuleBuilder(program);
         var classes = new List<ExClass>();
         foreach (var c in program.Classes)
@@ -258,30 +233,22 @@ public static class VmEmitter
             }
         }
 
-        var mainClasses = new List<ExClass>();
-        var mains = new List<ExMethod>();
+        var entry = IlEntry.Find(program, entryClass, out string entryError);
+        if (entry == "" && entryClass != "")
+        {
+            CFail.Report(entryError);
+            return m;
+        }
         foreach (var c in classes)
         {
-            if (entryClass != "" && c.Name != entryClass) continue;
+            if (c.Name != entry) continue;
             foreach (var x in c.Methods)
             {
-                if (x.Name == "Main" && x.IsStatic)
-                {
-                    mainClasses.Add(c);
-                    mains.Add(x);
-                }
+                if (x.Name != "Main" || !x.IsStatic || x.Parameters.Count != 0) continue;
+                var mc = c;
+                var main = x;
+                m.Entry = m.Request(mc.Name + ".Main", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
             }
-        }
-        if (mains.Count == 1)
-        {
-            var mc = mainClasses[0];
-            var main = mains[0];
-            m.Entry = m.Request(mc.Name + ".Main", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
-        }
-        else if (entryClass != "")
-        {
-            CFail.Report("no Main in " + entryClass);
-            return m;
         }
         foreach (var export in exports)
         {
