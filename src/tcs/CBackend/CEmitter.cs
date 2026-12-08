@@ -866,7 +866,7 @@ public sealed class CEmitter
                     return;
                 }
         }
-        CFail.Report("unsupported assignment place: " + NodeName(assign.Target));
+        CFail.Report("unsupported assignment place: " + IlNodes.Name(assign.Target));
     }
 
     private static string TrimEndText(string text)
@@ -1365,7 +1365,7 @@ public sealed class CEmitter
 
     private static string Unsupported(object node)
     {
-        CFail.Report("unsupported IL node: " + NodeName(node));
+        CFail.Report("unsupported IL node: " + IlNodes.Name(node));
         return "";
     }
 
@@ -1409,69 +1409,6 @@ public sealed class CEmitter
     }
 
     private string Temp(string role) => "__tcs_" + role + "_" + _serial++;
-
-    // Equivalent of `x.GetType().Name` in the C# version (IL node name used in error messages)
-    private static string NodeName(object node)
-    {
-        switch (node)
-        {
-            case IlLit: return "IlLit";
-            case IlVar: return "IlVar";
-            case IlField: return "IlField";
-            case IlStaticField: return "IlStaticField";
-            case IlIndex: return "IlIndex";
-            case IlLen: return "IlLen";
-            case IlBin: return "IlBin";
-            case IlUn: return "IlUn";
-            case IlParen: return "IlParen";
-            case IlTernary: return "IlTernary";
-            case IlCall: return "IlCall";
-            case IlStaticCall: return "IlStaticCall";
-            case IlHostCall: return "IlHostCall";
-            case IlHostValue: return "IlHostValue";
-            case IlDynCall: return "IlDynCall";
-            case IlInvoke: return "IlInvoke";
-            case IlNewObj: return "IlNewObj";
-            case IlTable: return "IlTable";
-            case IlNewArray: return "IlNewArray";
-            case IlNewQueue: return "IlNewQueue";
-            case IlNewHashSet: return "IlNewHashSet";
-            case IlNumericConvert: return "IlNumericConvert";
-            case IlRefCast: return "IlRefCast";
-            case IlIsType: return "IlIsType";
-            case IlIsPrimType: return "IlIsPrimType";
-            case IlIife: return "IlIife";
-            case IlClosure: return "IlClosure";
-            case IlMethodGroup: return "IlMethodGroup";
-            case IlStructCopy: return "IlStructCopy";
-            case IlNullableWrap: return "IlNullableWrap";
-            case IlNullableHasValue: return "IlNullableHasValue";
-            case IlNullableValue: return "IlNullableValue";
-            case IlNullableGetOrDefault: return "IlNullableGetOrDefault";
-            case IlLiftedBin: return "IlLiftedBin";
-            case IlLiftedUn: return "IlLiftedUn";
-            case IlCast: return "IlCast";
-            case IlStructDescriptor: return "IlStructDescriptor";
-            case IlWith: return "IlWith";
-            case IlLocal: return "IlLocal";
-            case IlAssign: return "IlAssign";
-            case IlCallStat: return "IlCallStat";
-            case IlIf: return "IlIf";
-            case IlWhile: return "IlWhile";
-            case IlRepeat: return "IlRepeat";
-            case IlNumericFor: return "IlNumericFor";
-            case IlForeachList: return "IlForeachList";
-            case IlForeachDict: return "IlForeachDict";
-            case IlForeachRunes: return "IlForeachRunes";
-            case IlBreak: return "IlBreak";
-            case IlContinue: return "IlContinue";
-            case IlReturn: return "IlReturn";
-            case IlDo: return "IlDo";
-            case IlBreakScope: return "IlBreakScope";
-            case IlMultiAssign: return "IlMultiAssign";
-        }
-        return "?";
-    }
 
     // ---- Expressions ----
 
@@ -1542,14 +1479,14 @@ public sealed class CEmitter
             case IlVar variable: return Resolve(variable.Name).Type;
             case IlParen paren: return TypeOf(paren.E);
         }
-        CFail.Report("expression without a type: " + NodeName(expr));
+        CFail.Report("expression without a type: " + IlNodes.Name(expr));
         return CType.Void;
     }
 
     private CType TypeOfPlace(IlExpr expr)
     {
         if (expr is IlVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
-        CFail.Report("expression is not a place: " + NodeName(expr));
+        CFail.Report("expression is not a place: " + IlNodes.Name(expr));
         return CType.Void;
     }
 
@@ -2688,8 +2625,6 @@ public sealed class CEmitter
 
     private int _comparatorSerial;
 
-    private static bool IsNilLiteral(IlExpr expr) => IlLiterals.IsNull(expr);
-
     // The return value is the length function (Len), and at receives the element function (At)
     private static string SeqFns(CType seq, out string at)
     {
@@ -2713,29 +2648,11 @@ public sealed class CEmitter
         return type;
     }
 
-    // Return type of a closure value: from the body for an IlClosure, for a static method group
-    // from the contract, and for a variable of closure type from that type
+    // Return type of a closure value: for a static method group from the contract, and otherwise from the type of the value
     private CType InferClosureResult(IlExpr fn, List<CType> paramTypes)
     {
         switch (fn)
         {
-            case IlClosure closure:
-                {
-                    if (closure.Params.Count != paramTypes.Count)
-                    {
-                        CFail.Report("closure arity mismatch");
-                        return CType.Void;
-                    }
-                    PushScope();
-                    for (var i = 0; i < paramTypes.Count; i++)
-                        AddVariable(closure.Params[i], new Variable("__infer", paramTypes[i]));
-                    CType? result;
-                    if (closure.ExprBody != null) result = TypeOf(closure.ExprBody);
-                    else result = ScanReturnType(closure.Body!.Stats);
-                    PopScope();
-                    if (result == null) return CType.Void;
-                    return result;
-                }
             case IlMethodGroup group:
                 return _facts.Method(group.TypeRef, group.Method).ReturnType;
             default:
@@ -2751,130 +2668,12 @@ public sealed class CEmitter
         }
     }
 
-    // Type of the first return in a block body (locals only register their types and are not emitted)
-    private CType? ScanReturnType(List<IlStat> stats)
-    {
-        foreach (var stat in stats)
-        {
-            switch (stat)
-            {
-                case IlLocal local:
-                    {
-                        CType? type = null;
-                        if (local.Type != null) type = _facts.TryMap(local.Type);
-                        if (type == null)
-                        {
-                            if (local.Init == null)
-                            {
-                                CFail.Report($"cannot type local {local.Name}");
-                                return null;
-                            }
-                            type = TypeOf(local.Init);
-                        }
-                        AddVariable(local.Name, new Variable("__infer", type));
-                        break;
-                    }
-                case IlReturn ret:
-                    if (ret.Value != null) return TypeOf(ret.Value);
-                    break;
-                case IlMultiAssign multi:
-                    if (multi.Declare && multi.Values.Count == 1 && multi.Targets.Count == 2
-                        && multi.Values[0] is IlCall tryGet
-                        && multi.Targets[0] is IlVar foundVar && multi.Targets[1] is IlVar valueVar)
-                    {
-                        AddVariable(foundVar.Name, new Variable("__infer", CType.Bool));
-                        CType? parsed = TryParseValueType(tryGet.Callee);
-                        if (parsed == null) parsed = RequireDict(tryGet.Args[0], out _);
-                        AddVariable(valueVar.Name, new Variable("__infer", parsed));
-                    }
-                    break;
-                case IlIf conditional:
-                    {
-                        foreach (var arm in conditional.Arms)
-                        {
-                            var armType = ScopedReturnType(arm.Body.Stats);
-                            if (armType != null) return armType;
-                        }
-                        if (conditional.Else != null)
-                        {
-                            var elseType = ScopedReturnType(conditional.Else.Stats);
-                            if (elseType != null) return elseType;
-                        }
-                        break;
-                    }
-                case IlWhile whileLoop:
-                    {
-                        var w = ScopedReturnType(whileLoop.Body.Stats);
-                        if (w != null) return w;
-                        break;
-                    }
-                case IlRepeat repeat:
-                    {
-                        var r = ScopedReturnType(repeat.Body.Stats);
-                        if (r != null) return r;
-                        break;
-                    }
-                case IlDo block:
-                    {
-                        var d = ScopedReturnType(block.Body.Stats);
-                        if (d != null) return d;
-                        break;
-                    }
-                case IlBreakScope scope:
-                    {
-                        var bs = ScopedReturnType(scope.Body.Stats);
-                        if (bs != null) return bs;
-                        break;
-                    }
-                case IlNumericFor forLoop:
-                    {
-                        PushScope();
-                        AddVariable(forLoop.Var, new Variable("__infer", CType.I32));
-                        var t = ScanReturnType(forLoop.Body.Stats);
-                        PopScope();
-                        if (t != null) return t;
-                        break;
-                    }
-                case IlForeachList foreachLoop:
-                    {
-                        PushScope();
-                        AddVariable(foreachLoop.Var, new Variable("__infer",
-                            RequireSeq(foreachLoop.Coll, "foreach").Element!));
-                        var t = ScanReturnType(foreachLoop.Body.Stats);
-                        PopScope();
-                        if (t != null) return t;
-                        break;
-                    }
-            }
-        }
-        return null;
-    }
-
-    // Local function Scoped of ScanReturnType (scans the body in a new scope)
-    private CType? ScopedReturnType(List<IlStat> body)
-    {
-        PushScope();
-        var t = ScanReturnType(body);
-        PopScope();
-        return t;
-    }
-
     // Sequential execution in expression position (IlIife) is a GNU statement expression. An inner return
     // is an assignment to the result variable + a goto to the trailing label (it does not jump out of the expression)
     // (_iifes is a core List<IifeFrame>; the last element is the top)
 
-    private void CheckIife(IlIife iife)
-    {
-        PushScope();
-        var type = ScanReturnType(iife.Stats);
-        PopScope();
-        if (type == null) return;
-        return;
-    }
-
     private string RenderIife(IlIife iife)
     {
-        CheckIife(iife);
         var type = TypeOf(iife);
         var result = Temp("iife");
         var label = Temp("iife_done");
@@ -5405,7 +5204,7 @@ public sealed class CEmitter
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
         CFail.Report(
-            "unsupported struct place: " + NodeName(expr));
+            "unsupported struct place: " + IlNodes.Name(expr));
         return "";
     }
 
