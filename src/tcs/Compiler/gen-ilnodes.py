@@ -1,20 +1,25 @@
 """Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
 Writes the children of IL nodes (Children) and the text for diagnostics (Dump) in the order of the record members (excluding Origin).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
-Also generates Compiler/IlTyped.cs: the copy of an expression with its type (Ty) set.
-Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)"""
+Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty), its position (Origin) or its child expressions replaced.
+Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)
+       python3 -I Compiler/gen-ilnodes.py --check (writes nothing; fails when the generated files are not what Il.cs gives)"""
 import os
 import re
+import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, 'Il.cs'), encoding='utf-8').read()
 
 records = []
 exprs = []
+stats = []
 for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     name, params = m.group(1), m.group(2)
     if m.group(3) == 'IlExpr':
         exprs.append(name)
+    if m.group(3) == 'IlStat':
+        stats.append(name)
     fields = []
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
@@ -187,22 +192,135 @@ for ename, members in enums.items():
     lines.append('        return "" + (int)v;')
     lines.append('    }')
 lines.append('}')
-open(os.path.join(here, 'IlNodes.cs'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-print(f'{len(records)} records, {len(enums)} enums')
+outputs = {'IlNodes.cs': '\n'.join(lines) + '\n'}
+
+fields_of = dict(records)
+EXPR_HOLDERS = ('IlExpr', 'List<IlExpr>', 'List<IlTableEntry>', 'List<IlOverride>')
+STAT_HOLDERS = ('IlBlock', 'IlStat', 'List<IlStat>', 'List<IlArm>')
+
+
+def holds_statements(name):
+    return any(base(t) in STAT_HOLDERS for t, _ in fields_of[name])
+
 
 typed = []
 typed.append('// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.')
+typed.append('using System.Collections.Generic;')
+typed.append('')
 typed.append('namespace Tcs;')
 typed.append('')
-typed.append('// The copy of an expression with its type set (the records are immutable)')
+typed.append('// Copies of a node with one thing replaced (the records are immutable)')
 typed.append('public static class IlTyped')
 typed.append('{')
+typed.append('    // The expression with its type set')
 typed.append('    public static IlExpr With(IlExpr e, IlType ty)')
 typed.append('    {')
 for name in exprs:
     typed.append(f'        if (e is {name} n{name}) return n{name} with {{ Ty = ty }};')
 typed.append('        return e;')
 typed.append('    }')
+typed.append('')
+typed.append('    // The expression with only its position replaced')
+typed.append('    public static IlExpr WithOrigin(IlExpr e, IlPos? origin)')
+typed.append('    {')
+for name in exprs:
+    typed.append(f'        if (e is {name} n{name}) return n{name} with {{ Origin = origin }};')
+typed.append('        return e;')
+typed.append('    }')
+typed.append('')
+typed.append('    // The statement with only its position replaced')
+typed.append('    public static IlStat WithOrigin(IlStat s, IlPos? origin)')
+typed.append('    {')
+for name in stats:
+    typed.append(f'        if (s is {name} n{name}) return n{name} with {{ Origin = origin }};')
+typed.append('        return s;')
+typed.append('    }')
+typed.append('')
+typed.append('    // The child expressions of an expression, in the order of the record members (a table entry gives its key, if any, and its value).')
+typed.append('    // An expression that holds statements (an IIFE, a closure) gives none: its inside is not a list of expressions')
+typed.append('    public static List<IlExpr> Children(IlExpr e)')
+typed.append('    {')
+typed.append('        var r = new List<IlExpr>();')
+for name in exprs:
+    if holds_statements(name):
+        continue
+    code = []
+    for typ, f in fields_of[name]:
+        b = base(typ)
+        if b == 'IlExpr' and typ.endswith('?'):
+            code.append(f'            if (n.{f} != null) r.Add(n.{f});')
+        elif b == 'IlExpr':
+            code.append(f'            r.Add(n.{f});')
+        elif b == 'List<IlExpr>':
+            code.append(f'            foreach (var x in n.{f}) r.Add(x);')
+        elif b == 'List<IlTableEntry>':
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                if (x.Key != null) r.Add(x.Key);\n                r.Add(x.Value);\n            }}')
+        elif b == 'List<IlOverride>':
+            code.append(f'            foreach (var x in n.{f}) r.Add(x.Value);')
+    if not code:
+        continue
+    typed.append(f'        if (e is {name} n{name})')
+    typed.append('        {')
+    typed.append(f'            var n = n{name};')
+    typed.extend(code)
+    typed.append('            return r;')
+    typed.append('        }')
+typed.append('        return r;')
+typed.append('    }')
+typed.append('')
+typed.append('    // The expression with its child expressions replaced by k (as many and in the same order as Children gives)')
+typed.append('    public static IlExpr WithChildren(IlExpr e, List<IlExpr> k)')
+typed.append('    {')
+for name in exprs:
+    if holds_statements(name):
+        continue
+    code = []
+    sets = []
+    for typ, f in fields_of[name]:
+        b = base(typ)
+        v = 'c' + f
+        if b == 'IlExpr' and typ.endswith('?'):
+            code.append(f'            IlExpr? {v} = null;')
+            code.append(f'            if (n.{f} != null)\n            {{\n                {v} = k[at];\n                at++;\n            }}')
+        elif b == 'IlExpr':
+            code.append(f'            var {v} = k[at];')
+            code.append('            at++;')
+        elif b == 'List<IlExpr>':
+            code.append(f'            var {v} = new List<IlExpr>();')
+            code.append(f'            for (int i = 0; i < n.{f}.Count; i++)\n            {{\n                {v}.Add(k[at]);\n                at++;\n            }}')
+        elif b == 'List<IlTableEntry>':
+            code.append(f'            var {v} = new List<IlTableEntry>();')
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                IlExpr? key = null;\n                if (x.Key != null)\n                {{\n                    key = k[at];\n                    at++;\n                }}\n                {v}.Add(x with {{ Key = key, Value = k[at] }});\n                at++;\n            }}')
+        elif b == 'List<IlOverride>':
+            code.append(f'            var {v} = new List<IlOverride>();')
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                {v}.Add(x with {{ Value = k[at] }});\n                at++;\n            }}')
+        else:
+            continue
+        sets.append(f'{f} = {v}')
+    if not code:
+        continue
+    typed.append(f'        if (e is {name} n{name})')
+    typed.append('        {')
+    typed.append(f'            var n = n{name};')
+    typed.append('            int at = 0;')
+    typed.extend(code)
+    typed.append(f'            return n with {{ {", ".join(sets)} }};')
+    typed.append('        }')
+typed.append('        return e;')
+typed.append('    }')
 typed.append('}')
-with open(os.path.join(here, 'IlTyped.cs'), 'w', encoding='utf-8', newline='\n') as f:
-    f.write('\n'.join(typed) + '\n')
+outputs['IlTyped.cs'] = '\n'.join(typed) + '\n'
+
+if sys.argv[1:] == ['--check']:
+    stale = []
+    for file, text in outputs.items():
+        with open(os.path.join(here, file), encoding='utf-8', newline='') as f:
+            if f.read() != text:
+                stale.append(file)
+    if stale:
+        raise SystemExit('stale generated files (run python3 -I src/tcs/Compiler/gen-ilnodes.py): ' + ', '.join(stale))
+else:
+    for file, text in outputs.items():
+        with open(os.path.join(here, file), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+print(f'{len(records)} records, {len(enums)} enums')

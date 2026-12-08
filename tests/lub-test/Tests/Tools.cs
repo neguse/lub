@@ -28,6 +28,8 @@ public static class Tools
         // ---- tools
         // The description of the API surface (cs-lib/lub_stub.cs) and the files generated from it agree (GenApi.cs). If they differ, regenerate with scripts/gen-api.sh
         yield return new Test("tools.gen-api", ["tools"], run => GenApi.Generate(run, check: true));
+        // The files generated from the IL records (src/tcs/Compiler/Il.cs) are what the generator gives now. If they differ, regenerate with python3 -I src/tcs/Compiler/gen-ilnodes.py
+        yield return new Test("tools.gen-ilnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-ilnodes.py", "--check"]));
         // The facade and the host of .NET execution
         yield return new Test("tools.dotnet-bindings", ["tools"], async run =>
         {

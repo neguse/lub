@@ -129,8 +129,8 @@ public sealed class IlBuild
                             {
                                 var varNode = new IlVar(name, declaredType, null);
                                 acc.Add(new IlLocal(name, null, declaredType, origin));
-                                foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
-                                if (shape.Chain != null) acc.Add(IlTree.WithOrigin(SwitchChainAsAssigns(shape.Chain, varNode), origin));
+                                foreach (var st in shape.Setup) acc.Add(IlTyped.WithOrigin(st, origin));
+                                if (shape.Chain != null) acc.Add(IlTyped.WithOrigin(SwitchChainAsAssigns(shape.Chain, varNode), origin));
                                 else acc.Add(new IlAssign(varNode, shape.Tail!, origin));
                                 continue;
                             }
@@ -155,8 +155,8 @@ public sealed class IlBuild
                             var condVar = new IlVar("__tcs_cond" + _condHoist, IlType.Bool, null);
                             _condHoist++;
                             acc.Add(new IlLocal(condVar.Name, null, IlType.Bool, origin));
-                            foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
-                            if (shape.Chain != null) acc.Add(IlTree.WithOrigin(SwitchChainAsAssigns(shape.Chain, condVar), origin));
+                            foreach (var st in shape.Setup) acc.Add(IlTyped.WithOrigin(st, origin));
+                            if (shape.Chain != null) acc.Add(IlTyped.WithOrigin(SwitchChainAsAssigns(shape.Chain, condVar), origin));
                             else acc.Add(new IlAssign(condVar, shape.Tail!, origin));
                             var arms = new List<IlArm>();
                             arms.Add(new IlArm(condVar, built.Arms[0].Body));
@@ -190,7 +190,7 @@ public sealed class IlBuild
                     var cond = BuildExpr(stmt.A!);
                     if (body == null || cond == null) return false;
                     // The condition is evaluated after the body, at its own position (--trace)
-                    acc.Add(new IlRepeat(body, WithExprOrigin(cond, Origin(stmt.A!)), origin));
+                    acc.Add(new IlRepeat(body, IlTyped.WithOrigin(cond, Origin(stmt.A!)), origin));
                     return true;
                 }
             case NodeKind.Empty:
@@ -218,7 +218,7 @@ public sealed class IlBuild
             var body = BuildBlock(current.B!);
             if (cond == null || body == null) return null;
             // An elseif condition is evaluated at its own position, not at the position of the if statement (--trace)
-            arms.Add(new IlArm(current == ifStmt ? cond : WithExprOrigin(cond, Origin(current.A!)), body));
+            arms.Add(new IlArm(current == ifStmt ? cond : IlTyped.WithOrigin(cond, Origin(current.A!)), body));
             if (current.C == null) break;
             if (current.C.Kind == NodeKind.If)
             {
@@ -254,8 +254,8 @@ public sealed class IlBuild
             var shape = TryGetValueChainShape(iife);
             if (shape != null && shape.Complete)
             {
-                foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
-                if (shape.Chain != null) acc.Add(IlTree.WithOrigin(shape.Chain, origin));
+                foreach (var st in shape.Setup) acc.Add(IlTyped.WithOrigin(st, origin));
+                if (shape.Chain != null) acc.Add(IlTyped.WithOrigin(shape.Chain, origin));
                 else acc.Add(new IlReturn(shape.Tail, origin));
                 return;
             }
@@ -1297,11 +1297,11 @@ public sealed class IlBuild
     private static IlExpr RenameVars(IlExpr e, Dictionary<string, string> renames)
     {
         if (e is IlVar v && renames.TryGetValue(v.Name, out var name)) return new IlVar(name, v.Ty, null);
-        var kids = IlTree.Children(e);
+        var kids = IlTyped.Children(e);
         if (kids.Count == 0) return e;
         var renamed = new List<IlExpr>();
         foreach (var k in kids) renamed.Add(RenameVars(k, renames));
-        return IlTree.WithChildren(e, renamed);
+        return IlTyped.WithChildren(e, renamed);
     }
 
     private bool BindValues(DTarget target, Node rhs, List<IlStat> stats, List<DAssign> assigns)
@@ -2823,8 +2823,8 @@ public sealed class IlBuild
                 var shape = TryGetValueChainShape(ai);
                 if (shape != null && shape.Complete)
                 {
-                    foreach (var st in shape.Setup) acc.Add(IlTree.WithOrigin(st, origin));
-                    if (shape.Chain != null) acc.Add(IlTree.WithOrigin(SwitchChainAsAssigns(shape.Chain, target), origin));
+                    foreach (var st in shape.Setup) acc.Add(IlTyped.WithOrigin(st, origin));
+                    if (shape.Chain != null) acc.Add(IlTyped.WithOrigin(SwitchChainAsAssigns(shape.Chain, target), origin));
                     else acc.Add(new IlAssign(target, shape.Tail!, origin));
                     return true;
                 }
@@ -3210,7 +3210,7 @@ public sealed class IlBuild
         }
         if (!needsWrap)
         {
-            acc.Add(IlTree.WithOrigin(body, origin));
+            acc.Add(IlTyped.WithOrigin(body, origin));
             return true;
         }
         var stats = new List<IlStat>();
@@ -5554,52 +5554,6 @@ public sealed class IlBuild
         return r;
     }
 
-    // Replaces the Origin of an expression (elseif conditions and do-while conditions are evaluated at their own position)
-    public static IlExpr WithExprOrigin(IlExpr e, IlPos? origin)
-    {
-        switch (e)
-        {
-            case IlLit x1: return x1 with { Origin = origin };
-            case IlVar x2: return x2 with { Origin = origin };
-            case IlField x3: return x3 with { Origin = origin };
-            case IlIndex x4: return x4 with { Origin = origin };
-            case IlLen x5: return x5 with { Origin = origin };
-            case IlBin x6: return x6 with { Origin = origin };
-            case IlUn x7: return x7 with { Origin = origin };
-            case IlParen x8: return x8 with { Origin = origin };
-            case IlTernary x10: return x10 with { Origin = origin };
-            case IlCall x11: return x11 with { Origin = origin };
-            case IlStaticCall x11s: return x11s with { Origin = origin };
-            case IlStaticField x11f: return x11f with { Origin = origin };
-            case IlHostCall x11h: return x11h with { Origin = origin };
-            case IlHostValue x11v: return x11v with { Origin = origin };
-            case IlDynCall x12: return x12 with { Origin = origin };
-            case IlInvoke x13: return x13 with { Origin = origin };
-            case IlNewObj x14: return x14 with { Origin = origin };
-            case IlTable x15: return x15 with { Origin = origin };
-            case IlNewArray x16: return x16 with { Origin = origin };
-            case IlNewQueue x17: return x17 with { Origin = origin };
-            case IlNewHashSet x18: return x18 with { Origin = origin };
-            case IlNumericConvert x19: return x19 with { Origin = origin };
-            case IlRefCast x20: return x20 with { Origin = origin };
-            case IlIsType x21: return x21 with { Origin = origin };
-            case IlIsPrimType x22: return x22 with { Origin = origin };
-            case IlIife x23: return x23 with { Origin = origin };
-            case IlClosure x24: return x24 with { Origin = origin };
-            case IlMethodGroup x25: return x25 with { Origin = origin };
-            case IlStructCopy x26: return x26 with { Origin = origin };
-            case IlNullableWrap x27: return x27 with { Origin = origin };
-            case IlNullableHasValue x28: return x28 with { Origin = origin };
-            case IlNullableValue x29: return x29 with { Origin = origin };
-            case IlNullableGetOrDefault x30: return x30 with { Origin = origin };
-            case IlLiftedBin x31: return x31 with { Origin = origin };
-            case IlLiftedUn x32: return x32 with { Origin = origin };
-            case IlCast x33: return x33 with { Origin = origin };
-            case IlStructDescriptor x34: return x34 with { Origin = origin };
-            case IlWith x35: return x35 with { Origin = origin };
-        }
-        return e;
-    }
 }
 
 // Shape of a value-returning IIFE (TryGetValueChainShape)

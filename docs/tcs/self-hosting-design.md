@@ -43,7 +43,7 @@ tcs/
     Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
-    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型を付けた写し (gen-ilnodes.py が Il.cs から作る)
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       IL の値の式と local がすべて型を持つことの検査
     IlCaptures.cs        closure が外から捕捉する変数の名前
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
