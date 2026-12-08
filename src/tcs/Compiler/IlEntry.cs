@@ -1,0 +1,29 @@
+namespace Tcs;
+
+/// <summary>program が始まる所 (entry)。`static void Main()` を持つ class の名前で表す。引数も戻り値も渡さないので、ほかの形の Main は entry にならない。</summary>
+public static class IlEntry
+{
+    /// <summary>entry の class の名前。無ければ ""。requested ("" は指定なし) の class に無いときと、指定なしで複数あるときは、error に理由を入れる。
+    /// top-level の文があれば、指定が無い限りそれが entry になる。</summary>
+    public static string Find(ExportResult program, string requested, out string error)
+    {
+        error = "";
+        if (requested == "" && program.TopLevelClass != "") return program.TopLevelClass;
+        string found = "";
+        int count = 0;
+        foreach (var c in program.Classes)
+        {
+            if (requested != "" && c.Name != requested) continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name != "Main" || !m.IsStatic || m.Parameters.Count != 0 || m.ReturnType.Kind != IlTypeKind.Void) continue;
+                found = c.Name;
+                count++;
+            }
+        }
+        if (count == 1) return found;
+        if (count > 1) error = "multiple Main entry points; pass --entry CLASS";
+        else if (requested != "") error = "no static void Main() entry point in " + requested;
+        return "";
+    }
+}

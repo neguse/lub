@@ -142,5 +142,5 @@ il-spec 付録 A。
 ## 未カバー（backend 側で拒否してよい）
 
 - Body == null の method（診断構文、method group 参照等）
-(2026-07-18 時点で契約は完備: top-level 文は Result.TopLevel、operator は
+(2026-07-18 時点で契約は完備: top-level 文は export が作る class (`Result.TopLevelClass`。`TopLevel`) の static な `Main` の本体、entry は `Compiler/IlEntry.cs` が決める (`static void Main()` を持つ class。top-level 文があればそれ)、operator は
 `IlNames.OperatorName` の名前 (`__add`、overload は `__mul_1` 等) の static ExMethod として Methods に現れ、呼び出し箇所は IlCall)

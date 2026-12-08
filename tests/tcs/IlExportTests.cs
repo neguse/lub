@@ -209,9 +209,9 @@ public class IlExportTests
                     => new Vec(a.X + b.X);
             }
             """]);
-        Assert.NotNull(result.TopLevel);
-        Assert.True(result.TopLevel!.Stats.Count >= 2);
-        var add = result.Classes.Single().Methods
+        var top = result.Classes.Single(c => c.Name == result.TopLevelClass);
+        Assert.True(top.Methods.Single().Body!.Stats.Count >= 2);
+        var add = result.Classes.Single(c => c.Name != result.TopLevelClass).Methods
             .Single(m => m.Name == "__add");
         Assert.True(add.IsStatic);
         Assert.NotNull(add.Body);
