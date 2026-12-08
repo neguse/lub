@@ -1377,7 +1377,6 @@ public sealed class FunctionCompiler
                 if (fv != null) return _m.Map(fv.Type);
             }
         }
-        if (e is IlField rf && rf.Recv is IlVar rv && rv.Name == "TinySystem.Random" && rf.Name == "Shared") return VType.Random();
         if (e is IlField sf && sf.Recv is IlVar cls && Lookup(cls.Name) == null && _m.IsTypeName(cls.Name))
         {
             _m.Static(cls.Name, sf.Name, out VType stype);
@@ -1846,8 +1845,6 @@ public sealed class FunctionCompiler
                 }
             }
         }
-        if (e is IlField rf && rf.Recv is IlVar rv && rv.Name == "TinySystem.Random" && rf.Name == "Shared")
-            return SharedRandom(dest);
         if (e is IlNewQueue nq)
         {
             var t = _m.Map(nq.Type);
@@ -3670,6 +3667,7 @@ public sealed class FunctionCompiler
         if (callee == "__tcs_fmod") return VType.Float;
         if (callee == "List.Insert" || callee == "List.RemoveAt" || callee == "Dict.Remove") return callee == "Dict.Remove" ? VType.Bool : VType.Void;
         if (callee == "TinySystem.Utf8.New" || callee == "TinySystem.Utf8.Default") return VType.Utf8();
+        if (callee == "TinySystem.Random.Shared") return VType.Random();
         if (callee == "Dict.Keys")
         {
             var dk = TypeOf(c.Args[0]);
@@ -3802,6 +3800,7 @@ public sealed class FunctionCompiler
             }
         }
         var callee = c.Callee;
+        if (callee == "TinySystem.Random.Shared") return SharedRandom(dest);
         if (callee == "TinySystem.Random.Seed")
         {
             var r = SharedRandom(null);

@@ -59,4 +59,16 @@ public class IlStaticRefTests
         // The host is not asked for the number
         Assert.Empty(program.ForeignValues);
     }
+
+    [Theory]
+    [InlineData("using TinySystem;", "Random.Shared")]
+    [InlineData("", "TinySystem.Random.Shared")]
+    public void SharedRandomIsACallOfTheBuiltIn(string usings, string expr)
+    {
+        var e = Returned(Program("TinySystem.Random", expr, usings));
+        var call = Assert.IsType<IlCall>(e);
+        Assert.Equal("TinySystem.Random.Shared", call.Callee);
+        Assert.Empty(call.Args);
+        Assert.Equal(IlTypeKind.Random, call.Ty!.Kind);
+    }
 }

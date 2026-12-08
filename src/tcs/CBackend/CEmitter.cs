@@ -1657,13 +1657,6 @@ public sealed class CEmitter
     {
         cName = "";
         type = CType.Void;
-        if (field.Recv is IlVar randomRecv && field.Name == "Shared"
-            && IsRandomTypeName(randomRecv.Name) && TryResolve(randomRecv.Name) == null)
-        {
-            cName = "tcs_random_shared()";
-            type = CType.Random;
-            return true;
-        }
         if (field.Recv is IlVar receiver)
         {
             ExClass? cls;
@@ -3903,8 +3896,8 @@ public sealed class CEmitter
 
     private bool IsIntrinsicCallee(string rawCallee)
     {
-        // It arrives as a qualified name, so it does not collide with a user class Utf8
-        if (rawCallee.StartsWith("TinySystem.Utf8.")) return true;
+        // It arrives as a qualified name, so it does not collide with a user class Utf8 or Random
+        if (rawCallee.StartsWith("TinySystem.Utf8.") || rawCallee.StartsWith("TinySystem.Random.")) return true;
         var callee = NormalizeCallee(rawCallee);
         if (IntrinsicNames().Contains(callee)) return true;
         var dot = ContractFacts.IndexOfByte(callee, '.');
@@ -4490,10 +4483,15 @@ public sealed class CEmitter
         name == "TinySystem.Random"
         || (name == "Random" && !_classes.ContainsKey("Random"));
 
-    // Static form IlCall("Random.X"): Seed reseeds Shared, the others go through Shared
+    // Static form IlCall("Random.X"): Shared is the shared generator, Seed reseeds it, the others go through it
     private CType TypeOfRandomOp(IlCall call)
     {
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
+        if (name == "Shared")
+        {
+            RequireArity(call.Callee, call.Args.Count, 0);
+            return CType.Random;
+        }
         if (name != "Seed") return TypeOfRandomMethod(name, call.Args);
         RequireArity(call.Callee, call.Args.Count, 1);
         if (CFail.Failed) return CType.Void;
@@ -4504,6 +4502,7 @@ public sealed class CEmitter
     private string RenderRandomOp(IlCall call, CType type)
     {
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
+        if (name == "Shared") return "tcs_random_shared()";
         if (name != "Seed")
             return RenderRandomMethod("tcs_random_shared()", false, name, call.Args);
         return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";

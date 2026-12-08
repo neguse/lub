@@ -24,6 +24,7 @@ public class UserTypeNamesDifferentialTests
                     Random held = Make(3);
                     var list = new List<Random> { held };
                     System.Console.WriteLine(r.Next() + "," + held.Next(10) + "," + list[0].Seed + "," + (r is Random));
+                    TinySystem.Random.Seed(7);
                     System.Console.WriteLine(TinySystem.Random.Shared.Next(1) + "," + new TinySystem.Random(3).Next(1));
                 }
             }

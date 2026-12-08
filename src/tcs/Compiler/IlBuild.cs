@@ -4751,7 +4751,7 @@ public sealed class IlBuild
         var recvType = ma.A != null ? ma.A.Type : null;
         switch (id)
         {
-            case "Random.Shared": return new IlField(new IlVar("TinySystem.Random", null, null), "Shared", IlType.Random, null);
+            case "Random.Shared": return new IlCall("TinySystem.Random.Shared", new List<IlExpr>(), IlType.Random, null);
         }
         var obj = BuildExpr(ma.A!);
         if (obj == null) return null;

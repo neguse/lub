@@ -238,7 +238,9 @@ public static class IlTree
         if (callee == "__tcs_write" || callee == "__tcs_writeline" || callee == "__tcs_getenv") return false;
         return callee.StartsWith("__tcs_")
             || callee.StartsWith("Math.")
-            || callee.StartsWith("String.");
+            || callee.StartsWith("String.")
+            // Reads the shared generator (made on the first read) and draws nothing from it
+            || callee == "TinySystem.Random.Shared";
     }
 
     private static List<IlExpr> From(List<IlExpr> items, int start)

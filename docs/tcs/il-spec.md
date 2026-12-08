@@ -271,7 +271,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlCall("TinySystem.Random.Shared", [])`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
   seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata
