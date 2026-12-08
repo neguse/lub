@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 namespace Tcs;
 
 // Expressions the builder puts together itself, with the type that follows from their operands.
@@ -55,6 +56,25 @@ public static class IlTyping
         return new IlNumericConvert(value, target, unbox, target, origin);
     }
 
+    // The value of an IIFE is the value its statements return. When the statements are straight-line and end with the only return,
+    // the type is that of the returned value. With a branch or a loop there can be another return of another type, so the type is not decided here
+    public static IlIife Iife(List<IlStat> stats, IlPos? origin)
+    {
+        return new IlIife(stats, StraightLineReturnType(stats), origin);
+    }
+
+    private static IlType? StraightLineReturnType(List<IlStat> stats)
+    {
+        if (stats.Count == 0) return null;
+        for (int i = 0; i < stats.Count - 1; i++)
+        {
+            var s = stats[i];
+            if (!(s is IlLocal || s is IlAssign || s is IlCallStat || s is IlMultiAssign)) return null;
+        }
+        if (stats[stats.Count - 1] is IlReturn ret && ret.Value != null) return ret.Value.Ty;
+        return null;
+    }
+
     public static IlExpr Ternary(IlExpr cond, IlExpr whenTrue, IlExpr whenFalse, IlPos? origin)
     {
         IlType? type = null;
@@ -76,6 +96,41 @@ public static class IlTyping
         if (recv.Kind == IlTypeKind.Dict) return recv.Args[1];
         return null;
     }
+
+    // A lifted comparison is a bool. The other lifted operators give a `T?`, which is decided here when both operands are the same `T?`
+    public static IlExpr LiftedBin(IlLiftedOp op, IlExpr l, IlExpr r, IlPos? origin)
+    {
+        IlType? type = null;
+        switch (op)
+        {
+            case IlLiftedOp.Eq:
+            case IlLiftedOp.Ne:
+            case IlLiftedOp.Lt:
+            case IlLiftedOp.Le:
+            case IlLiftedOp.Gt:
+            case IlLiftedOp.Ge:
+                type = IlType.Bool;
+                break;
+            case IlLiftedOp.DivFloat:
+            case IlLiftedOp.RemFloat:
+                type = NullableFloat;
+                break;
+            default:
+                if (l.Ty != null && r.Ty != null && l.Ty.Kind == IlTypeKind.Nullable && l.Ty.Text == r.Ty.Text) type = l.Ty;
+                break;
+        }
+        return new IlLiftedBin(op, l, r, type, origin);
+    }
+
+    public static IlExpr LiftedUn(IlUnOp op, IlExpr e, IlPos? origin)
+    {
+        IlType? type = null;
+        if (op == IlUnOp.ToFloat) type = NullableFloat;
+        else if (e.Ty != null && e.Ty.Kind == IlTypeKind.Nullable) type = e.Ty;
+        return new IlLiftedUn(op, e, type, origin);
+    }
+
+    private static readonly IlType NullableFloat = IlType.Of1(IlTypeKind.Nullable, "float?", IlType.Float);
 
     // The T of a `T?`
     private static IlType? Underlying(IlType? nullable)

@@ -107,4 +107,39 @@ public class IlTypingTests
         Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), true, false, null)));
         Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), true, false, null)));
     }
+
+    [Fact]
+    public void StraightLineIifeHasTheTypeOfItsReturn()
+    {
+        var stats = new List<IlStat>
+        {
+            new IlLocal("t", IlLiterals.Int(1), null, null),
+            new IlReturn(Var(IlType.Int), null),
+        };
+        Assert.Equal("int", TypeOf(IlTyping.Iife(stats, null)));
+    }
+
+    [Fact]
+    public void IifeWithABranchHasNoDecidedType()
+    {
+        // The branch can return a value of another type (`int` here, where the last return is `int?`)
+        var early = new IlBlock(new List<IlStat> { new IlReturn(Var(IlType.Int), null) });
+        var stats = new List<IlStat>
+        {
+            new IlIf(new List<IlArm> { new IlArm(Var(IlType.Bool), early) }, null, null),
+            new IlReturn(Var(NullableInt), null),
+        };
+        Assert.Null(TypeOf(IlTyping.Iife(stats, null)));
+    }
+
+    [Fact]
+    public void LiftedOperatorsGiveBoolOrTheNullableType()
+    {
+        Assert.Equal("bool", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Lt, Var(null), Var(null), null)));
+        Assert.Equal("int?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(NullableInt), null)));
+        Assert.Equal("float?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.DivFloat, Var(NullableInt), Var(NullableInt), null)));
+        Assert.Null(TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(null), null)));
+        Assert.Equal("int?", TypeOf(IlTyping.LiftedUn(IlUnOp.Neg, Var(NullableInt), null)));
+        Assert.Equal("float?", TypeOf(IlTyping.LiftedUn(IlUnOp.ToFloat, Var(NullableInt), null)));
+    }
 }

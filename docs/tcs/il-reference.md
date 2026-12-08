@@ -65,8 +65,8 @@ tcs VM と C は種類を自分の型に写し、型の文字列の形を読ま�
 ### 式 (IlExpr)
 
 式はどれも `Ty` (`IlType?`) を持つ。C# の式 1 つから作った IL の式には、その式の検査済みの型が入る。
-builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
-`Ty` が null なのは、operand に型が無い演算、型の名前を指す `IlVar` (static な member の receiver)、関数を指す `IlField` (`IlDynCall` の対象)、型引数を含む型の member、iife、method の呼び出し、組み込みの呼び出しなどである。
+builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算、一直線で最後にだけ return がある iife のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
+`Ty` が null なのは、operand に型が無い演算、型の名前を指す `IlVar` (static な member の receiver)、関数を指す `IlField` (`IlDynCall` の対象)、型引数を含む型の member、分岐のある iife、型の決まらない method や組み込みの呼び出しなどである。
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
 下の表は `Ty` と `Origin` を省いて書く。

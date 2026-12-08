@@ -716,7 +716,7 @@ public sealed class IlBuild
                     if (IlTypes.UnwrapNullable(conv.Type!).Kind != TypeKind.Float) return inner;
                     if (IsFloatConverted(inner) || promoted) return inner;
                     if (!IlTypes.IsNullableValueType(NaturalType(conv.A!))) return ApplyNullableConversion(conv, IlTyping.NumericConvert(inner, IlType.Float, false, null));
-                    return new IlLiftedUn(IlUnOp.ToFloat, inner, null, null);
+                    return IlTyping.LiftedUn(IlUnOp.ToFloat, inner, null);
                 }
             case ConvKind.IntToFloat:
                 {
@@ -874,7 +874,7 @@ public sealed class IlBuild
             stats.Add(new IlLocal("__tcs_v", prefix ? StepValue(operand, BuildPropGet(prop), increment) : BuildPropGet(prop), null, null));
             stats.Add(new IlCallStat(BuildPropSet(prop, prefix ? pv : StepValue(operand, pv, increment)), null));
             stats.Add(new IlReturn(pv, null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         if (NeedsLoweredLvalue(operand))
         {
@@ -893,7 +893,7 @@ public sealed class IlBuild
         stats.Add(new IlLocal("__tcs_v", prefix ? StepValue(operand, read, increment) : read, null, null));
         stats.Add(new IlAssign(read, prefix ? value : StepValue(operand, value, increment), null));
         stats.Add(new IlReturn(value, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // ---- ?. (il-spec §3) ----
@@ -983,7 +983,7 @@ public sealed class IlBuild
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_ca", receiver, null, null));
         stats.Add(new IlIf(Arm(cond, new IlBlock(thenStats)), null, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     private IlExpr? BuildConditionalWhenNotNull(List<Node> path, int bottom, int top, IlExpr obj, TypeSym receiverType)
@@ -1482,7 +1482,7 @@ public sealed class IlBuild
         if (m.Type.Kind == TypeKind.Void)
         {
             stats.Add(new IlMultiAssign(outs, One(built), false, null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         var targets = new List<IlExpr>();
         targets.Add(new IlVar("__tcs_ret", ValueTypeOf(m.Type), null));
@@ -1490,7 +1490,7 @@ public sealed class IlBuild
         stats.Add(new IlLocal("__tcs_ret", null, IlTypes.Type(m.Type), null));
         stats.Add(new IlMultiAssign(targets, One(built), false, null));
         stats.Add(new IlReturn(new IlVar("__tcs_ret", ValueTypeOf(m.Type), null), null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     private bool BuildUserOutStatInto(Node call, Symbol m, IlPos? origin, List<IlStat> acc)
@@ -1551,7 +1551,7 @@ public sealed class IlBuild
         if (value == null || outs.Count == 0) return null;
         // Ones without a value are only in statement position
         if (call.Sym!.Type.Kind == TypeKind.Void) return null;
-        return new IlIife(RetMultiAssign(outs, value, call.Sym!.Type), null, null);
+        return IlTyping.Iife(RetMultiAssign(outs, value, call.Sym!.Type), null);
     }
 
     // The return-value local has a type (C and the VM receive the host function's return value in a variable of this type)
@@ -1577,7 +1577,7 @@ public sealed class IlBuild
             acc.Add(new IlMultiAssign(outs, One(value), false, origin));
             return true;
         }
-        acc.Add(new IlCallStat(new IlIife(RetMultiAssign(outs, value, call.Sym!.Type), null, null), origin));
+        acc.Add(new IlCallStat(IlTyping.Iife(RetMultiAssign(outs, value, call.Sym!.Type), null), origin));
         return true;
     }
 
@@ -1808,7 +1808,7 @@ public sealed class IlBuild
         if (id == "Dict.TryGetValue" && recvNode != null) return BuildDictTryGetValue(call, recvNode, m);
         // CompareTo of int / float (same type): an intrinsic that returns -1 / 0 / 1
         if (id == "Math.CompareTo" && recvNode != null)
-            return BuildValueReceiverCall(call, recvNode, args, (r, a) => new IlCall("Math.CompareTo", Prepend(r, a), null, null));
+            return BuildValueReceiverCall(call, recvNode, args, (r, a) => new IlCall("Math.CompareTo", Prepend(r, a), IlType.Int, null));
         if (id == "Nullable.GetValueOrDefaultValue" && recvNode != null)
             return BuildValueReceiverCall(call, recvNode, args, (r, a) =>
             {
@@ -1817,7 +1817,7 @@ public sealed class IlBuild
                 stats.Add(new IlLocal("__tcs_val", r, null, null));
                 stats.Add(new IlLocal("__tcs_fb", a[0], null, null));
                 stats.Add(new IlReturn(IlTyping.NullableGetOrDefault(new IlVar("__tcs_val", r.Ty, null), new IlVar("__tcs_fb", a[0].Ty, null), null), null));
-                return new IlIife(stats, null, null);
+                return IlTyping.Iife(stats, null);
             });
         switch (id)
         {
@@ -1918,7 +1918,7 @@ public sealed class IlBuild
             case "Queue.Clear":
                 return new IlCall("TcsQueue." + callee.Text, Prepend(recv, args), null, null);
             case "Queue.Peek":
-                return CopyIfMutableStruct(recvType!.Elem, new IlCall("TcsQueue.Peek", One(recv), null, null));
+                return CopyIfMutableStruct(recvType!.Elem, new IlCall("TcsQueue.Peek", One(recv), ValueTypeOf(recvType.Elem), null));
             case "HashSet.Add":
             case "HashSet.Remove":
             case "HashSet.Contains":
@@ -1998,7 +1998,7 @@ public sealed class IlBuild
         var parameters = new List<string>();
         parameters.Add("__tcs_a");
         parameters.Add("__tcs_b");
-        var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), null, null);
+        var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), IlType.Int, null);
         return new IlCall("List.Sort", Two(args[0], new IlClosure(parameters, null, compare, new List<string>(), null, null)), null, null);
     }
 
@@ -2040,7 +2040,7 @@ public sealed class IlBuild
         var result = build(place, temps);
         if (result == null) return null;
         stats.Add(new IlReturn(result, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // A char argument of a string method is passed to the runtime as a one-character string (char is an integer code unit)
@@ -2081,7 +2081,7 @@ public sealed class IlBuild
         stats.Add(new IlMultiAssign(targets, One(new IlCall("Math.TryParse" + kind, Two(text, kind == "Float" ? IlLiterals.Float(0f) : IlLiterals.Int(0)), null, null)), true, null));
         stats.Add(new IlAssign(target, new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Dictionary.TryGetValue(key, out v): a multi-return intrinsic (Dict.TryGet)
@@ -2109,7 +2109,7 @@ public sealed class IlBuild
         // The value written to out is a copy of the stored value
         stats.Add(new IlAssign(target, CopyIfMutableStruct(valueType, new IlVar("__tcs_v", ValueTypeOf(valueType), null)), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Stringification of the Console.WriteLine argument
@@ -2141,7 +2141,7 @@ public sealed class IlBuild
         stats.Add(new IlLocal("__tcs_obj", recv, null, null));
         var body = new IlBlock(One(new IlAssign(IlTyping.Index(new IlVar("__tcs_obj", recv.Ty, null), new IlVar("k", null, null), false, false, null), IlLiterals.Null(), null)));
         stats.Add(new IlForPairs("k", null, new IlVar("__tcs_obj", recv.Ty, null), body, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Contains / IndexOf / Remove on struct elements use value equality. The per-type op_Equality is passed as the last argument
@@ -2225,7 +2225,7 @@ public sealed class IlBuild
                 }
             }
             stats.Add(new IlReturn(new IlVar("__tcs_set", created.Ty, null), null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         if (IlTypes.IsDict(t))
         {
@@ -2350,7 +2350,7 @@ public sealed class IlBuild
         stats.Add(new IlLocal("__tcs_init", ctor, null, null));
         if (!AddInitializerStats(new IlVar("__tcs_init", ctor.Ty, null), init, stats, created)) return null;
         stats.Add(new IlReturn(new IlVar("__tcs_init", ctor.Ty, null), null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // owner is the type of the value being initialized (used to map the type arguments of member types)
@@ -2471,9 +2471,9 @@ public sealed class IlBuild
         }
         if (IlTypes.IsNullableValueType(u.A!.Type))
         {
-            if (op == "-") return new IlLiftedUn(IlUnOp.Neg, operand, null, null);
-            if (op == "!") return new IlLiftedUn(IlUnOp.Not, operand, null, null);
-            if (op == "~") return new IlLiftedUn(IlUnOp.BitNot, operand, null, null);
+            if (op == "-") return IlTyping.LiftedUn(IlUnOp.Neg, operand, null);
+            if (op == "!") return IlTyping.LiftedUn(IlUnOp.Not, operand, null);
+            if (op == "~") return IlTyping.LiftedUn(IlUnOp.BitNot, operand, null);
             return null;
         }
         if (op == "-" && u.HasConst && u.Const != null && u.Const.Kind == ConstKind.Int && u.Const.I == -2147483647 - 1) return IlLiterals.Int(-2147483647 - 1);
@@ -2500,7 +2500,7 @@ public sealed class IlBuild
         {
             var c = BuildExpr(src);
             if (c == null) return null;
-            if (IlTypes.IsFloating(srcType)) c = new IlCall("__tcs_trunc", One(c), null, null);
+            if (IlTypes.IsFloating(srcType)) c = new IlCall("__tcs_trunc", One(c), IlType.Int, null);
             // The check is skipped when the source range is known (byte, a constant in 0..255)
             bool small = srcType.Kind == TypeKind.Byte || (cast.HasConst && cast.Const != null && cast.Const.Kind == ConstKind.Int && cast.Const.I >= 0 && cast.Const.I <= 255)
                 || (src.HasConst && src.Const != null && src.Const.Kind == ConstKind.Float && src.Const.F > -1 && src.Const.F < 256);
@@ -2509,7 +2509,7 @@ public sealed class IlBuild
         if (IlTypes.IsIntegral(target) && IlTypes.IsFloating(srcType))
         {
             var f = BuildExpr(src);
-            return f == null ? null : new IlCall("__tcs_trunc", One(f), null, null);
+            return f == null ? null : new IlCall("__tcs_trunc", One(f), IlType.Int, null);
         }
         var value = BuildExpr(src);
         if (value == null) return null;
@@ -2526,7 +2526,7 @@ public sealed class IlBuild
         }
         // (float?)x where x is int?: converts only when there is a value
         if (target.Kind == TypeKind.Nullable && target.Elem.Kind == TypeKind.Float && srcType.Kind == TypeKind.Nullable && IlTypes.IsIntegralSource(srcType.Elem))
-            return new IlLiftedUn(IlUnOp.ToFloat, value, null, null);
+            return IlTyping.LiftedUn(IlUnOp.ToFloat, value, null);
         // (int?)x / (float?)x: an explicit T → U? conversion converts to U and then wraps (int → float? rounds to f32)
         if (target.Kind == TypeKind.Nullable && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.Null)
         {
@@ -2653,7 +2653,7 @@ public sealed class IlBuild
     {
         var type = NaturalType(operand);
         if (IlTypes.IsNullableValueType(type))
-            return new IlLiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null, null);
+            return IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null);
         return WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null));
     }
 
@@ -2683,7 +2683,7 @@ public sealed class IlBuild
     {
         if (!lifted) return IlTyping.Paren(IlTyping.Bin(op, value, IlLiterals.Int(k), null), null);
         var lop = op == IlBinOp.BitAnd ? IlLiftedOp.BitAnd : op == IlBinOp.Shl ? IlLiftedOp.Shl : IlLiftedOp.Shr;
-        return IlTyping.Paren(new IlLiftedBin(lop, value, IlTyping.NullableWrap(IlLiterals.Int(k), IlType.Int, null), null, null), null);
+        return IlTyping.Paren(IlTyping.LiftedBin(lop, value, IlTyping.NullableWrap(IlLiterals.Int(k), IlType.Int, null), null), null);
     }
 
     // Ordering comparison of a uint enum: flipping the sign bit of both sides and comparing as signed gives the unsigned order
@@ -2739,7 +2739,7 @@ public sealed class IlBuild
         // For a parenthesized expression, wrap the inside (Roslyn reports the same target type for the expression inside the parentheses too)
         var l2 = IsNullableWrapped(left) || leftNullable ? left : WrapInsideParen(left, leftType);
         var r2 = IsNullableWrapped(right) || rightNullable ? right : WrapInsideParen(right, rightType);
-        return new IlLiftedBin(lop.Value, l2, r2, null, null);
+        return IlTyping.LiftedBin(lop.Value, l2, r2, null);
     }
 
     private static bool IsPlainValueType(TypeSym t) =>
@@ -2878,10 +2878,10 @@ public sealed class IlBuild
         if (IlTypes.IsNullableValueType(type))
         {
             var lifted = LiftedOpFor(op == "~" ? "^" : op, IlTypes.UnwrapNullable(type));
-            if (lifted != null) return new IlLiftedBin(lifted.Value, read, right, null, null);
+            if (lifted != null) return IlTyping.LiftedBin(lifted.Value, read, right, null);
         }
-        if (op == "/" && IlTypes.IsIntegral(type)) return new IlCall("__tcs_idiv", Two(read, right), null, null);
-        if (op == "%" && IlTypes.IsIntegral(type)) return new IlCall("__tcs_irem", Two(read, right), null, null);
+        if (op == "/" && IlTypes.IsIntegral(type)) return new IlCall("__tcs_idiv", Two(read, right), ValueTypeOf(type), null);
+        if (op == "%" && IlTypes.IsIntegral(type)) return new IlCall("__tcs_irem", Two(read, right), ValueTypeOf(type), null);
         if (op == "%" && IlTypes.IsFloating(type)) return new IlCall("__tcs_fmod", Two(read, right), null, null);
         if (op == "..")
             return IlTyping.Bin(IlBinOp.Concat, IlTyping.Paren(IlTyping.Bin(IlBinOp.Or, read, IlLiterals.Str(""), null), null), WrapConcatOperand(assign.B!, right), null);
@@ -3187,7 +3187,7 @@ public sealed class IlBuild
         var stats = new List<IlStat>();
         foreach (var st in prop.Setup) stats.Add(st);
         stats.Add(body);
-        acc.Add(new IlCallStat(new IlIife(stats, null, null), origin));
+        acc.Add(new IlCallStat(IlTyping.Iife(stats, null), origin));
         return true;
     }
 
@@ -3227,7 +3227,7 @@ public sealed class IlBuild
             stats.Add(set);
         }
         stats.Add(new IlReturn(value, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Null check: has-value for `T?`, comparison with nil for reference types
@@ -3251,7 +3251,7 @@ public sealed class IlBuild
             var body = new IlBlock(One(new IlAssign(lowered.Access, WrapStructCopy(assign.B!, right), null)));
             stats.Add(new IlIf(Arm(IsNullIl(lowered.Access, NaturalType(assign.A!)), body), null, null));
             stats.Add(new IlReturn(lowered.Access, null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         IlExpr? applied;
         if (assign.Text == "=") applied = WrapStructCopy(assign.B!, right);
@@ -3263,7 +3263,7 @@ public sealed class IlBuild
         if (applied == null) return null;
         stats.Add(new IlAssign(lowered.Access, applied, null));
         stats.Add(new IlReturn(lowered.Access, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     private bool BuildLoweredAssignInto(Node assign, IlPos? origin, List<IlStat> acc)
@@ -3484,7 +3484,7 @@ public sealed class IlBuild
             else
             {
                 stats.Add(new IlReturn(new IlVar("__tcs_v", ValueTypeOf(assign.Type), null), null));
-                iife = new IlIife(stats, null, null);
+                iife = IlTyping.Iife(stats, null);
             }
         }
         else if (IsCustomPropertyTarget(assign.A!)) iife = BuildPropAssignExpr(assign);
@@ -3498,7 +3498,7 @@ public sealed class IlBuild
             else
             {
                 stats.Add(new IlReturn(assigned, null));
-                iife = new IlIife(stats, null, null);
+                iife = IlTyping.Iife(stats, null);
             }
         }
         if (iife == null) return null;
@@ -4025,7 +4025,7 @@ public sealed class IlBuild
         var stats = new List<IlStat>();
         stats.Add(new IlLocal(name, input, null, null));
         stats.Add(new IlReturn(applied, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Type reference: the IL type name for types declared in the source, the written name otherwise. null for types that cannot be expressed by a name alone
@@ -4324,7 +4324,7 @@ public sealed class IlBuild
             var stats = new List<IlStat>();
             stats.Add(new IlAssign(target, DesignationValue(expr, inputType, declType), null));
             stats.Add(new IlReturn(IlLiterals.Bool(true), null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         return BindPatternInput(expr, input =>
         {
@@ -4334,7 +4334,7 @@ public sealed class IlBuild
             var stats = new List<IlStat>();
             stats.Add(new IlIf(Arm(IlTyping.NullableHasValue(input, null), new IlBlock(inner)), null, null));
             stats.Add(new IlReturn(IlLiterals.Bool(false), null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         })!;
     }
 
@@ -4386,7 +4386,7 @@ public sealed class IlBuild
             var stats = new List<IlStat>();
             stats.Add(new IlAssign(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), expr, null));
             stats.Add(new IlReturn(check, null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         var sub = BuildIsSubPattern(expr, pattern, inputType);
         if (sub == null) return null;
@@ -4396,7 +4396,7 @@ public sealed class IlBuild
             var stats = new List<IlStat>();
             stats.Add(new IlLocal("_", expr, null, null));
             stats.Add(new IlReturn(sub, null));
-            return new IlIife(stats, null, null);
+            return IlTyping.Iife(stats, null);
         }
         return IlTyping.Paren(sub, null);
     }
@@ -4447,7 +4447,7 @@ public sealed class IlBuild
         if (elseBlock == null) elseBlock = NoMatchBlock();
         if (arms.Count > 0) stats.Add(new IlIf(arms, elseBlock, null));
         else stats.Add(new IlIf(Arm(IlLiterals.Bool(true), elseBlock!), null, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Switch statement
@@ -4933,7 +4933,7 @@ public sealed class IlBuild
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_l", first, null, null));
         stats.Add(new IlReturn(applied, null));
-        return new IlIife(stats, null, null);
+        return IlTyping.Iife(stats, null);
     }
 
     // Whether evaluating later may modify a local / parameter that earlier reads: a direct write by assignment / ++ / -- / ref or out argument,
@@ -5052,10 +5052,10 @@ public sealed class IlBuild
         }
         var nullableBin = TryBuildNullableBinary(bin, left, right);
         if (nullableBin != null) return nullableBin;
-        if (op == "/" && IlTypes.IsIntegral(resultType)) return new IlCall("__tcs_idiv", Two(left, right), null, null);
+        if (op == "/" && IlTypes.IsIntegral(resultType)) return new IlCall("__tcs_idiv", Two(left, right), ValueTypeOf(resultType), null);
         if (op == "%")
         {
-            if (IlTypes.IsIntegral(resultType)) return new IlCall("__tcs_irem", Two(left, right), null, null);
+            if (IlTypes.IsIntegral(resultType)) return new IlCall("__tcs_irem", Two(left, right), ValueTypeOf(resultType), null);
             if (IlTypes.IsFloating(resultType)) return new IlCall("__tcs_fmod", Two(left, right), null, null);
         }
         bool isConcat = op == "+" && (lt.Kind == TypeKind.String || rt.Kind == TypeKind.String || resultType.Kind == TypeKind.String);
@@ -5181,13 +5181,13 @@ public sealed class IlBuild
         }
         if (method == null) return null;
         if (IlTypes.IsUserStruct(t))
-            return EmptyIfNull(new IlCall(TypeRef(t.Decl) + "." + N(method), One(WrapStructCopy(src, built)), null, null));
+            return EmptyIfNull(new IlCall(TypeRef(t.Decl) + "." + N(method), One(WrapStructCopy(src, built)), ValueTypeOf(method.Type), null));
         var value = new IlVar("__tcs_v", built.Ty, null);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_v", built, null, null));
         stats.Add(new IlReturn(EmptyIfNull(IlTyping.Ternary(IlTyping.Bin(IlBinOp.Ne, value, IlLiterals.Null(), null),
-            new IlInvoke(value, N(method), new List<IlExpr>(), null, null), IlLiterals.Str(""), null)), null));
-        return new IlIife(stats, null, null);
+            new IlInvoke(value, N(method), new List<IlExpr>(), ValueTypeOf(method.Type), null), IlLiterals.Str(""), null)), null));
+        return IlTyping.Iife(stats, null);
     }
 
     private static IlExpr EmptyIfNull(IlExpr text)
@@ -5198,7 +5198,7 @@ public sealed class IlBuild
     // A Rune value is the codepoint integer itself
     private static IlExpr RuneToString(IlExpr rune)
     {
-        return new IlCall("Char.ConvertFromUtf32", One(rune), null, null);
+        return new IlCall("Char.ConvertFromUtf32", One(rune), IlType.String, null);
     }
 
     // Types whose stringification depends on the value (T?, object, type arguments)
