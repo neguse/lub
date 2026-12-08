@@ -43,7 +43,7 @@ public class IlBuiltVarTypeTests
     {
         if (node is IlVar v && v.Ty == null) into.Add(v.Name);
         if (node is IlField f && f.Ty == null) into.Add("." + f.Name);
-        foreach (var child in TcsVm.IlNodes.Children(node)) Untyped(child, into);
+        foreach (var child in IlNodes.Children(node)) Untyped(child, into);
     }
 
     [Fact]
@@ -102,6 +102,6 @@ public class IlBuiltVarTypeTests
     private static void CollectVars(object node, List<IlVar> into)
     {
         if (node is IlVar v) into.Add(v);
-        foreach (var child in TcsVm.IlNodes.Children(node)) CollectVars(child, into);
+        foreach (var child in IlNodes.Children(node)) CollectVars(child, into);
     }
 }

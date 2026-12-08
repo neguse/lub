@@ -213,7 +213,7 @@ public class IlStaticRefTests
     private static void Collect(object node, List<IlHostCall> into)
     {
         if (node is IlHostCall call) into.Add(call);
-        foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
+        foreach (var child in IlNodes.Children(node)) Collect(child, into);
     }
 
     // A collection call on struct elements carries only the values: the equality and the copy of the element follow from its type
@@ -288,6 +288,6 @@ public class IlStaticRefTests
     private static void CollectVars(object node, List<string> into)
     {
         if (node is IlVar v) into.Add(v.Name);
-        foreach (var child in TcsVm.IlNodes.Children(node)) CollectVars(child, into);
+        foreach (var child in IlNodes.Children(node)) CollectVars(child, into);
     }
 }

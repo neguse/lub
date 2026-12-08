@@ -55,15 +55,15 @@ public class IlExprTypeTests
 
     private static void Collect(object node, List<string> into)
     {
-        if (node is IlExpr e && e.Ty != null) into.Add(TcsVm.IlNodes.Name(e) + ":" + e.Ty.Text);
-        foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
+        if (node is IlExpr e && e.Ty != null) into.Add(IlNodes.Name(e) + ":" + e.Ty.Text);
+        foreach (var child in IlNodes.Children(node)) Collect(child, into);
     }
 
     [Fact]
     public void TypeIsNotPartOfTheDumpText()
     {
         var e = Returned("int", "x + 1", "int x");
-        Assert.DoesNotContain("int", TcsVm.IlNodes.Dump(e));
+        Assert.DoesNotContain("int", IlNodes.Dump(e));
     }
 
     [Fact]
@@ -205,13 +205,13 @@ public class IlExprTypeTests
 
     private static void Untyped(object node, List<string> into)
     {
-        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(TcsVm.IlNodes.Dump(e));
-        foreach (var child in TcsVm.IlNodes.Children(node)) Untyped(child, into);
+        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(IlNodes.Dump(e));
+        foreach (var child in IlNodes.Children(node)) Untyped(child, into);
     }
 
     private static void UntypedCalls(object node, List<string> into)
     {
-        if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(TcsVm.IlNodes.Dump(e));
-        foreach (var child in TcsVm.IlNodes.Children(node)) UntypedCalls(child, into);
+        if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(IlNodes.Dump(e));
+        foreach (var child in IlNodes.Children(node)) UntypedCalls(child, into);
     }
 }

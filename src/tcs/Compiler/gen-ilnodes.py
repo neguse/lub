@@ -1,13 +1,13 @@
-"""Generates VmBackend/IlNodes.cs from the records in Compiler/Il.cs.
+"""Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
 Writes the children of IL nodes (Children) and the text for diagnostics (Dump) in the order of the record members (excluding Origin).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
 Also generates Compiler/IlTyped.cs: the copy of an expression with its type (Ty) set.
-Usage: python3 -I VmBackend/gen-ilnodes.py (run it after changing the records in Il.cs)"""
+Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)"""
 import os
 import re
 
 here = os.path.dirname(os.path.abspath(__file__))
-src = open(os.path.join(here, '..', 'Compiler', 'Il.cs'), encoding='utf-8').read()
+src = open(os.path.join(here, 'Il.cs'), encoding='utf-8').read()
 
 records = []
 exprs = []
@@ -82,11 +82,10 @@ def dump_expr(typ, f):
 
 
 lines = []
-lines.append('// Generated from Compiler/Il.cs by VmBackend/gen-ilnodes.py. Do not edit by hand.')
+lines.append('// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.')
 lines.append('using System.Collections.Generic;')
-lines.append('using Tcs;')
 lines.append('')
-lines.append('namespace TcsVm;')
+lines.append('namespace Tcs;')
 lines.append('')
 lines.append('/// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Origin).')
 lines.append('/// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>')
@@ -191,7 +190,7 @@ open(os.path.join(here, 'IlNodes.cs'), 'w', encoding='utf-8').write('\n'.join(li
 print(f'{len(records)} records, {len(enums)} enums')
 
 typed = []
-typed.append('// Generated from Compiler/Il.cs by VmBackend/gen-ilnodes.py. Do not edit by hand.')
+typed.append('// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.')
 typed.append('namespace Tcs;')
 typed.append('')
 typed.append('// The copy of an expression with its type set (the records are immutable)')
@@ -204,5 +203,5 @@ for name in exprs:
 typed.append('        return e;')
 typed.append('    }')
 typed.append('}')
-with open(os.path.join(here, '..', 'Compiler', 'IlTyped.cs'), 'w', encoding='utf-8', newline='\n') as f:
+with open(os.path.join(here, 'IlTyped.cs'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('\n'.join(typed) + '\n')
