@@ -29,6 +29,12 @@ public class IlBuiltVarTypeTests
             public static string Switch(int x) { return x switch { 1 => "one", _ => "many" }; }
             public static int Nested(Item item) { item.Pos.X += 2; return item.Pos.X; }
             public static int Assign(Item item) { int y; return (y = item.Count) + y; }
+            static void Two(out int a, out string b) { a = 1; b = "b"; }
+            public static int Outs(string s) { int.TryParse(s, out _); Two(out var a, out string b); Two(out _, out b); return a + (b == "" ? 0 : 1); }
+            public static float Decon() { var (a, b) = (1, "x"); int c; string d; (c, d) = (2, "y"); (_, var e) = (3, 4f); return a + c + e + (b == d ? 0 : 1); }
+            public static int Each(List<Pt> points, HashSet<int> set) { int n = 0; foreach (var p in points) n += p.X; foreach (var i in set) n += i; return n; }
+            public static void Clear(Dictionary<string, int> d, List<int> l) { d.Clear(); l.Clear(); }
+            public static T Dflt<T>() { return default(T)!; }
         }
         """;
 
@@ -37,7 +43,7 @@ public class IlBuiltVarTypeTests
     {
         if (node is IlVar v && v.Ty == null) into.Add(v.Name);
         if (node is IlField f && f.Ty == null) into.Add("." + f.Name);
-        foreach (var child in TcsVm.IlNodes.Children(node)) Untyped(child, into);
+        foreach (var child in IlNodes.Children(node)) Untyped(child, into);
     }
 
     [Fact]
@@ -72,9 +78,30 @@ public class IlBuiltVarTypeTests
         Assert.Equal("Item", init.Ty.Name);
     }
 
+    [Theory]
+    [InlineData("Outs", "a", "Int")]
+    [InlineData("Outs", "b", "String")]
+    [InlineData("Outs", "_", "Int")]
+    [InlineData("Decon", "a", "Int")]
+    [InlineData("Decon", "d", "String")]
+    [InlineData("Decon", "e", "Float")]
+    [InlineData("Each", "p", "Struct")]
+    [InlineData("Each", "i", "Int")]
+    [InlineData("Clear", "k", "String")]
+    [InlineData("Dflt", "__tcs_dm_T", "Named")]
+    public void VariableHasTheTypeOfItsDeclaration(string method, string name, string kind)
+    {
+        var program = IlExport.Export([Source]);
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == method).Body!;
+        var vars = new List<IlVar>();
+        CollectVars(body, vars);
+        Assert.Empty(program.Diagnostics);
+        Assert.Equal(kind, vars.First(v => v.Name == name).Ty!.Kind.ToString());
+    }
+
     private static void CollectVars(object node, List<IlVar> into)
     {
         if (node is IlVar v) into.Add(v);
-        foreach (var child in TcsVm.IlNodes.Children(node)) CollectVars(child, into);
+        foreach (var child in IlNodes.Children(node)) CollectVars(child, into);
     }
 }

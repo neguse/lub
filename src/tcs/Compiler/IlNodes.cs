@@ -1,8 +1,7 @@
-// Generated from Compiler/Il.cs by VmBackend/gen-ilnodes.py. Do not edit by hand.
+// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.
 using System.Collections.Generic;
-using Tcs;
 
-namespace TcsVm;
+namespace Tcs;
 
 /// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Origin).
 /// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>

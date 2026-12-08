@@ -55,15 +55,15 @@ public class IlExprTypeTests
 
     private static void Collect(object node, List<string> into)
     {
-        if (node is IlExpr e && e.Ty != null) into.Add(TcsVm.IlNodes.Name(e) + ":" + e.Ty.Text);
-        foreach (var child in TcsVm.IlNodes.Children(node)) Collect(child, into);
+        if (node is IlExpr e && e.Ty != null) into.Add(IlNodes.Name(e) + ":" + e.Ty.Text);
+        foreach (var child in IlNodes.Children(node)) Collect(child, into);
     }
 
     [Fact]
     public void TypeIsNotPartOfTheDumpText()
     {
         var e = Returned("int", "x + 1", "int x");
-        Assert.DoesNotContain("int", TcsVm.IlNodes.Dump(e));
+        Assert.DoesNotContain("int", IlNodes.Dump(e));
     }
 
     [Fact]
@@ -103,5 +103,115 @@ public class IlExprTypeTests
         Assert.Contains("IlIsPrimType:bool", typed);
         Assert.Contains("IlCall:void", typed);
         Assert.Contains("IlInvoke:void", typed);
+    }
+
+    // A call carries the type it returns wherever the builder makes it: in a lowering, as the value of several results, as an accessor
+    [Fact]
+    public void CallsCarryTheTypeTheyReturn()
+    {
+        var program = IlExport.Export(["""
+            using System;
+            using System.Collections.Generic;
+            public struct V
+            {
+                public int X;
+                public int P { get { return X; } set { X = value; } }
+                public static V operator +(V a, V b) { var r = new V(); r.X = a.X + b.X; return r; }
+                public V(int x) { X = x; }
+            }
+            public record struct R(int A);
+            public class Item
+            {
+                public V Pos;
+                int count;
+                public int Count { get { return count; } set { count = value; } }
+                public static int Total { get { return 1; } set { } }
+                public bool Try(out int n) { n = count; return true; }
+                public static void Fill(out int a, out int b) { a = 1; b = 2; }
+            }
+            public class Holder
+            {
+                public static int F(Item item, Dictionary<string, int> d, HashSet<int> set, object o, string s)
+                {
+                    item.Count += 2;
+                    item.Count++;
+                    Item.Total += 1;
+                    item.Pos.P += 3;
+                    item.Pos += new V(1);
+                    var m = new Dictionary<string, int> { { "a", 1 } };
+                    int n = 0;
+                    foreach (var i in set) n += i;
+                    Item.Fill(out var a, out var b);
+                    if (item.Try(out var c) && d.TryGetValue("k", out var v) && int.TryParse(s, out var p) && float.TryParse(s, out var f)) n += a + b + c + v + p + (int)f;
+                    if (o is Item { Count: 3 }) n++;
+                    bool same = new R(1) != new R(2) && o == (object)item;
+                    return same ? n : Eng.Gfx.Poll(out int x) ? x : 0;
+                }
+            }
+            """], referenceSources: ["namespace Eng { public static class Gfx { public static bool Poll(out int x) { x = 0; return false; } } }"]);
+        Assert.Empty(program.Diagnostics);
+        var untyped = new List<string>();
+        foreach (var c in program.Classes)
+            foreach (var m in c.Methods)
+                if (m.Body != null) UntypedCalls(m.Body, untyped);
+        foreach (var st in program.Structs)
+            foreach (var m in st.Methods)
+                if (m.Body != null) UntypedCalls(m.Body, untyped);
+        Assert.Empty(untyped);
+    }
+
+    // The expressions a lowering makes carry a type: only null has none
+    [Fact]
+    public void LoweredExpressionsCarryTypes()
+    {
+        var program = IlExport.Export(["""
+            using System;
+            using System.Collections.Generic;
+            public enum Bits : uint { A = 1, B = 0x80000000 }
+            public interface IShape { int Area(); }
+            public struct V { public int X; public int P { get { return X; } set { X = value; } } }
+            public class Node
+            {
+                public Node? Next;
+                public int Count;
+                public V Pos;
+                public Func<int, int>? F;
+                public Func<int, int> G = x => x;
+                public Node Self() { return this; }
+                public int Call(int x) { return G(x); }
+                public static V Make() { return new V(); }
+            }
+            public class Holder
+            {
+                public static int? F(Node? n, object o, List<Bits> bits, int? b, float? h)
+                {
+                    bits.Sort();
+                    var shape = o as IShape;
+                    b++;
+                    h++;
+                    int? viaCall = n?.Self()?.Count;
+                    int? viaDelegate = n?.Next?.F?.Invoke(1);
+                    return n?.Next?.Count + n.G(2) + (shape == null ? 0 : 1) + viaCall + viaDelegate + b + (h == null ? 0 : 1);
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var untyped = new List<string>();
+        foreach (var c in program.Classes)
+            foreach (var m in c.Methods)
+                if (m.Body != null) Untyped(m.Body, untyped);
+        Assert.Empty(untyped);
+    }
+
+    private static void Untyped(object node, List<string> into)
+    {
+        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(IlNodes.Dump(e));
+        foreach (var child in IlNodes.Children(node)) Untyped(child, into);
+    }
+
+    private static void UntypedCalls(object node, List<string> into)
+    {
+        if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(IlNodes.Dump(e));
+        foreach (var child in IlNodes.Children(node)) UntypedCalls(child, into);
     }
 }

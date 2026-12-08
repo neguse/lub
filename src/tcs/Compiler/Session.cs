@@ -501,6 +501,11 @@ public sealed class Session
                             if (d.IsError) result.Export.InternalErrors.Add("specialized: " + d.ToString());
                         }
                     }
+                    // IL made from a program with errors can be partial, so the check is for a program without them
+                    if (c.Diags.ErrorCount == 0 && result.Export.InternalErrors.Count == 0)
+                    {
+                        foreach (var untyped in IlTypeCheck.Untyped(result.Export)) result.Export.InternalErrors.Add(untyped);
+                    }
                 }
             }
             else if (CheckOnly)

@@ -1,4 +1,4 @@
-// Generated from Compiler/Il.cs by VmBackend/gen-ilnodes.py. Do not edit by hand.
+// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.
 namespace Tcs;
 
 // The copy of an expression with its type set (the records are immutable)

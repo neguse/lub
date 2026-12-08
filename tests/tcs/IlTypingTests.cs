@@ -96,7 +96,24 @@ public class IlTypingTests
     {
         Assert.Equal("int", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), IlLiterals.Int(0), null)));
         Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), Var(IlType.Float), null)));
-        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.String), IlLiterals.Null(), null)));
+    }
+
+    [Fact]
+    public void TernaryWithANullArmHasTheTypeOfTheOtherArm()
+    {
+        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.String), IlLiterals.Null(), null)));
+        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), Var(IlType.String), null)));
+        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), IlLiterals.Null(), null)));
+    }
+
+    [Fact]
+    public void StraightLineIifeWithoutAReturnedValueIsVoid()
+    {
+        var call = new IlCallStat(new IlCall("Dict.Add", new List<IlExpr>(), IlType.Void, null), null);
+        Assert.Equal("void", TypeOf(IlTyping.Iife(new List<IlStat> { call }, null)));
+        Assert.Equal("void", TypeOf(IlTyping.Iife(new List<IlStat> { call, new IlReturn(null, null) }, null)));
+        var branch = new IlIf(new List<IlArm> { new IlArm(Var(IlType.Bool), new IlBlock(new List<IlStat> { call })) }, null, null);
+        Assert.Null(TypeOf(IlTyping.Iife(new List<IlStat> { branch }, null)));
     }
 
     [Fact]

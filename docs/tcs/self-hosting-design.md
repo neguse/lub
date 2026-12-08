@@ -43,13 +43,15 @@ tcs/
     Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型を付けた写し (gen-ilnodes.py が Il.cs から作る)
+    IlTypeCheck.cs       IL の値の式がすべて型を持つことの検査
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
     Specialize.cs        generic の単相化
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)
     Session.cs           増分の session と Step の driver
     Compiler.cs          compile の結果 (CompileResult)
   CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CEmitter.cs (本体)
-  VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、IlNodes.cs (gen-ilnodes.py が Il.cs から作る)、IlWalk.cs、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
+  VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、IlWalk.cs、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
   Api/                 tcs を使う側 (CLI、lub-gen、テスト、player) が呼ぶ API。入力を受け取り、結果を返す。結果は書かない
     TcsResult.cs         結果 (種類、診断、理由、注記、生成した C と .tcsb)
     TcsInputs.cs         入力 (source と参照)。配る library を入れる 1 か所
