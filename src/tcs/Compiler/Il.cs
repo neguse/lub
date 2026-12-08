@@ -174,8 +174,9 @@ public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin)
 // Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if / for-pairs
 public record IlIife(List<IlStat> Stats, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals
-public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, IlType? Ty, IlPos? Origin) : IlExpr;
+// Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals.
+// Free is the names of the variables it captures from outside (Compiler/IlCaptures.cs makes the closure with them)
+public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
 public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Origin) : IlExpr;

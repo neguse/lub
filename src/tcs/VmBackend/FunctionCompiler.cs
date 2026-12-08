@@ -30,7 +30,7 @@ public sealed class FunctionCompiler
     /// <summary>Variables appended after the return values at each return (the self of a struct instance method, out arguments).</summary>
     private List<Var> _extraRets = new List<Var>();
     private HashSet<int> _labelTargets = new HashSet<int>();
-    private HashSet<string> _captured = new HashSet<string>();
+    private List<string> _captured = new List<string>();
     private VType _returnType = VType.Void;
     private int _lastLine = -1;
     // --trace: the previous statement (in a statement sequence split from the same syntax, the line is recorded only at the first one)
@@ -114,7 +114,7 @@ public sealed class FunctionCompiler
         foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
         foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(_m.Info(l.Type));
         var body = ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
-        _captured = IlWalk.Captured(body);
+        _captured = IlCaptures.CapturedIn(body);
         _scopes.Add(new Dictionary<string, Var>());
         var parameters = new List<Val>();
         for (int i = 0; i < ctor.Parameters.Count; i++) parameters.Add(NewVal(types[i]));
@@ -237,7 +237,7 @@ public sealed class FunctionCompiler
     /// returned at each return), and selfOut returns the struct's self at each return.</summary>
     private void Prologue(object body, VType? selfType, List<string> names, List<VType> types, List<NamedType>? outs, bool selfOut)
     {
-        _captured = IlWalk.Captured(body);
+        _captured = IlCaptures.CapturedIn(body);
         _scopes.Add(new Dictionary<string, Var>());
         var pnames = new List<string>();
         var pvals = new List<Val>();
@@ -2868,10 +2868,9 @@ public sealed class FunctionCompiler
     /// <summary>lambda: makes the body a separate function and puts the cells of the captured variables into the closure.</summary>
     private Val Closure(IlClosure c, VType ft, Val? dest)
     {
-        var free = IlWalk.Free(c);
         // Sorts by name (ordinal) (stable insertion sort)
         var sorted = new List<string>();
-        foreach (var name in free)
+        foreach (var name in c.Free)
         {
             int at = sorted.Count;
             while (at > 0 && string.CompareOrdinal(sorted[at - 1], name) > 0) at--;

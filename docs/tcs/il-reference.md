@@ -100,7 +100,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlIsType(E, TypeRef, IsInterface) | class 型 test (T またはその派生、null 偽 §9)。IsInterface なら実装の test |
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
 | IlIife(Stats) | 式位置の逐次実行 (switch 式・?. 等の lowering 産物)。tcs VM は結果の register を持つ block に、C は GNU statement expression に展開する |
-| IlClosure(Params, Body / ExprBody) | closure。capture は変数単位 (§7)。ExprBody は変数を宣言しない。式本体の lambda が変数を宣言するとき (`is` の pattern、`out var`) は、その local を持つ Body になる |
+| IlClosure(Params, Body / ExprBody, Free) | closure。capture は変数単位 (§7)。Free は外から捕捉する変数の名前 (初めて現れる順。入れ子の closure が捕捉するものも含む)。builder が closure を作るときに決め (`Compiler/IlCaptures.cs`)、backend は Free に載った名前の変数を cell に置く。ExprBody は変数を宣言しない。式本体の lambda が変数を宣言するとき (`is` の pattern、`out var`) は、その local を持つ Body になる |
 | IlMethodGroup(TypeRef, Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
 | IlWith(Src, Overrides) | record with (shallow copy + 上書き)。record class なら実行時型の layout で copy、record struct なら値 copy |
 | IlStructDescriptor(TypeName, NewArgs, HasToString) | struct を入れた型引数の既定値の作り方。単相化した IL には現れない |
