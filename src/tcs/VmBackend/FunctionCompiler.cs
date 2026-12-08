@@ -202,39 +202,6 @@ public sealed class FunctionCompiler
         Finish();
     }
 
-    private VType? _patternFound;
-
-    private VType PatternLocalType(object body, string name)
-    {
-        _patternFound = null;
-        FindPatternType(body, name);
-        if (_patternFound == null)
-        {
-            CFail.Report(_f.Name + ": type of pattern variable " + name);
-            return VType.Int;
-        }
-        return _patternFound;
-    }
-
-    private void FindPatternType(object n, string name)
-    {
-        if (_patternFound != null) return;
-        if (n is IlIsType t && t.E is IlVar v && v.Name == name)
-        {
-            _patternFound = _m.ParseTypeRef(t.TypeRef);
-            return;
-        }
-        if (n is IlIsPrimType lt && lt.E is IlVar lv && lv.Name == name)
-        {
-            if (lt.Type == IlPrimType.String) _patternFound = VType.String;
-            else if (lt.Type == IlPrimType.Bool) _patternFound = VType.Bool;
-            else if (lt.Type == IlPrimType.Float) _patternFound = VType.Float;
-            else _patternFound = VType.Int;
-            return;
-        }
-        foreach (var ch in IlNodes.Children(n)) FindPatternType(ch, name);
-    }
-
     /// <summary>Lambda: parameter types come from the delegate type ft, and captures from the names in caps and their inner types.</summary>
     public void CompileLambda(IlClosure c, VType ft, List<NamedType> caps, string file, int line)
     {
@@ -251,8 +218,6 @@ public sealed class FunctionCompiler
         var ps = new List<VType>();
         foreach (var p in ft.Params) ps.Add(p);
         Prologue(body, null, c.Params, ps, null, false);
-        // Pattern variables (`o is Circle c`): the type comes from the type test in the body
-        foreach (var name in c.PatternLocals) Declare(name, PatternLocalType(body, name), null);
         for (int i = 0; i < caps.Count; i++)
         {
             _scopes[0][caps[i].Name] = Var.OfCap(i, caps[i].Type);

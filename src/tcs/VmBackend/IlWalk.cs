@@ -16,7 +16,6 @@ public static class IlWalk
         var scopes = new List<HashSet<string>>();
         var first = new HashSet<string>();
         foreach (var p in c.Params) first.Add(p);
-        foreach (var p in c.PatternLocals) first.Add(p);
         scopes.Add(first);
         if (c.Body != null) VisitBlock(c.Body, scopes, free);
         else Visit(c.ExprBody!, scopes, free);
