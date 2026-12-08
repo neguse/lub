@@ -57,7 +57,8 @@ public static class IlTyping
     }
 
     // The value of an IIFE is the value its statements return. When the statements are straight-line and end with the only return,
-    // the type is that of the returned value. With a branch or a loop there can be another return of another type, so the type is not decided here
+    // the type is that of the returned value, and straight-line statements with no return have no value (void).
+    // With a branch or a loop there can be another return of another type, so the type is not decided here
     public static IlIife Iife(List<IlStat> stats, IlPos? origin)
     {
         return new IlIife(stats, StraightLineReturnType(stats), origin);
@@ -71,7 +72,9 @@ public static class IlTyping
             var s = stats[i];
             if (!(s is IlLocal || s is IlAssign || s is IlCallStat || s is IlMultiAssign)) return null;
         }
-        if (stats[stats.Count - 1] is IlReturn ret && ret.Value != null) return ret.Value.Ty;
+        var last = stats[stats.Count - 1];
+        if (last is IlReturn ret) return ret.Value != null ? ret.Value.Ty : IlType.Void;
+        if (last is IlLocal || last is IlAssign || last is IlCallStat || last is IlMultiAssign) return IlType.Void;
         return null;
     }
 
@@ -79,6 +82,9 @@ public static class IlTyping
     {
         IlType? type = null;
         if (whenTrue.Ty != null && whenFalse.Ty != null && whenTrue.Ty.Text == whenFalse.Ty.Text) type = whenTrue.Ty;
+        // null takes the type of the other arm
+        else if (IlLiterals.IsNull(whenFalse)) type = whenTrue.Ty;
+        else if (IlLiterals.IsNull(whenTrue)) type = whenFalse.Ty;
         return new IlTernary(cond, whenTrue, whenFalse, type, origin);
     }
 

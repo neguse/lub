@@ -971,10 +971,18 @@ public sealed class IlBuild
     // For a `T?` receiver, the has-value check and the inner value are explicit nodes. If the result is a value type (not T?), it is wrapped in T?
     private IlExpr? BuildConditionalCore(IlExpr receiver, TypeSym receiverType, List<Node> path, int bottom, int top)
     {
+        var core = BuildConditionalCoreUntyped(receiver, receiverType, path, bottom, top, out IlExpr? whenNotNull);
+        // The value is the one of the not-null branch, or null: a reference or a `T?` of the same type
+        if (core != null && core.Ty == null && whenNotNull != null && whenNotNull.Ty != null) return IlTyped.With(core, whenNotNull.Ty);
+        return core;
+    }
+
+    private IlExpr? BuildConditionalCoreUntyped(IlExpr receiver, TypeSym receiverType, List<Node> path, int bottom, int top, out IlExpr? whenNotNull)
+    {
         bool nullableValue = IlTypes.IsNullableValueType(receiverType);
         var underlying = nullableValue ? receiverType.Elem : receiverType;
         var objName = nullableValue ? "__tcs_cav" : "__tcs_ca";
-        var whenNotNull = BuildConditionalWhenNotNull(path, bottom, top, new IlVar(objName, ValueTypeOf(underlying), null), underlying);
+        whenNotNull = BuildConditionalWhenNotNull(path, bottom, top, new IlVar(objName, ValueTypeOf(underlying), null), underlying);
         if (whenNotNull == null) return null;
         var resultType = path[top].Type;
         // The result of an inner ?. (a nested IIFE) is already T? (the type of Roslyn's nested ConditionalAccess)
@@ -1656,14 +1664,14 @@ public sealed class IlBuild
                 if (recv0 == null) return null;
                 if (customProperty)
                     return new IlDynCall(Typed(new IlInvoke(recv0, "get_" + N(callee.Sym), new List<IlExpr>(), null, null), callee), args0, null, null);
-                return new IlDynCall(new IlField(recv0, N(callee.Sym), null, null), args0, null, null);
+                return new IlDynCall(Typed(new IlField(recv0, N(callee.Sym), null, null), callee), args0, null, null);
             }
             if (callee.Kind == NodeKind.Name && callee.Sym != null && (callee.Sym.Kind == SymKind.Field || callee.Sym.Kind == SymKind.Property))
             {
                 if (callee.Sym.Kind == SymKind.Property && IsCustomProperty(callee.Sym)) return null;
                 if (callee.Sym.IsStatic) return new IlDynCall(StaticField(callee.Sym), args0, null, null);
                 IlExpr owner = new IlVar("self", IlTypes.Type(callee.Sym.Owner!.SelfType()), null);
-                return new IlDynCall(new IlField(owner, N(callee.Sym), null, null), args0, null, null);
+                return new IlDynCall(Typed(new IlField(owner, N(callee.Sym), null, null), callee), args0, null, null);
             }
             var fn = BuildExpr(callee);
             if (fn == null) return null;
@@ -2032,7 +2040,12 @@ public sealed class IlBuild
         parameters.Add("__tcs_a");
         parameters.Add("__tcs_b");
         var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), IlType.Int, null);
-        return new IlCall("List.Sort", Two(args[0], new IlClosure(parameters, null, compare, new List<string>(), null, null)), null, null);
+        var elemType = IlTypes.Type(elem);
+        var comparison = new IlType(IlTypeKind.Func, "System.Func<" + elemType.Text + ", " + elemType.Text + ", int>");
+        comparison.Args.Add(elemType);
+        comparison.Args.Add(elemType);
+        comparison.Ret = IlType.Int;
+        return new IlCall("List.Sort", Two(args[0], new IlClosure(parameters, null, compare, new List<string>(), comparison, null)), null, null);
     }
 
     // A built-in method whose receiver is a value-type variable (a local / field / array element and the fields of that struct).
@@ -2663,7 +2676,7 @@ public sealed class IlBuild
     {
         var type = NaturalType(operand);
         if (IlTypes.IsNullableValueType(type))
-            return IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null);
+            return TypedIfNone(IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null), type);
         return WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null));
     }
 
@@ -2869,7 +2882,22 @@ public sealed class IlBuild
         return null;
     }
 
+    // The value `x op y` of `x op= y`. Where the operands do not decide a type (a `T?` with an operand of another type, or null), it is the type of x
     private IlExpr? BuildCompoundValue(Node assign, string op, IlExpr read, IlExpr right)
+    {
+        var value = BuildCompoundValueUntyped(assign, op, read, right);
+        return value == null ? null : TypedIfNone(value, NaturalType(assign.A!));
+    }
+
+    private static IlExpr TypedIfNone(IlExpr e, TypeSym? type)
+    {
+        var t = ValueTypeOf(type);
+        if (e.Ty != null || t == null) return e;
+        if (e is IlLit lit && lit.Kind == IlLitKind.Null) return e;
+        return IlTyped.With(e, t);
+    }
+
+    private IlExpr? BuildCompoundValueUntyped(Node assign, string op, IlExpr read, IlExpr right)
     {
         // User operator for `x op= y`: it is in argument position, so the parentheses around the right side are dropped
         if (assign.Sym != null && assign.Sym.Builtin == "" && assign.Sym.Kind == SymKind.Method)
@@ -5385,7 +5413,7 @@ public sealed class IlBuild
             if (passed != null) return passed;
         }
         if (NeedsTypeArgDescriptor(t))
-            return new IlStructDescriptor(TypeName(t), StructTypeArgDefaults(t), HasToStringOverride(t), null, null);
+            return new IlStructDescriptor(TypeName(t), StructTypeArgDefaults(t), HasToStringOverride(t), IlTypes.Type(t), null);
         if (t.Kind == TypeKind.Enum)
         {
             var type = EnumTypeRef(t);

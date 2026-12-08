@@ -160,6 +160,55 @@ public class IlExprTypeTests
         Assert.Empty(untyped);
     }
 
+    // The expressions a lowering makes carry a type: only null has none
+    [Fact]
+    public void LoweredExpressionsCarryTypes()
+    {
+        var program = IlExport.Export(["""
+            using System;
+            using System.Collections.Generic;
+            public enum Bits : uint { A = 1, B = 0x80000000 }
+            public interface IShape { int Area(); }
+            public struct V { public int X; public int P { get { return X; } set { X = value; } } }
+            public class Node
+            {
+                public Node? Next;
+                public int Count;
+                public V Pos;
+                public Func<int, int>? F;
+                public Func<int, int> G = x => x;
+                public Node Self() { return this; }
+                public int Call(int x) { return G(x); }
+                public static V Make() { return new V(); }
+            }
+            public class Holder
+            {
+                public static int? F(Node? n, object o, List<Bits> bits, int? b, float? h)
+                {
+                    bits.Sort();
+                    var shape = o as IShape;
+                    b++;
+                    h++;
+                    int? viaCall = n?.Self()?.Count;
+                    int? viaDelegate = n?.Next?.F?.Invoke(1);
+                    return n?.Next?.Count + n.G(2) + (shape == null ? 0 : 1) + viaCall + viaDelegate + b + (h == null ? 0 : 1);
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var untyped = new List<string>();
+        foreach (var c in program.Classes)
+            foreach (var m in c.Methods)
+                if (m.Body != null) Untyped(m.Body, untyped);
+        Assert.Empty(untyped);
+    }
+
+    private static void Untyped(object node, List<string> into)
+    {
+        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(TcsVm.IlNodes.Dump(e));
+        foreach (var child in TcsVm.IlNodes.Children(node)) Untyped(child, into);
+    }
+
     private static void UntypedCalls(object node, List<string> into)
     {
         if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(TcsVm.IlNodes.Dump(e));
