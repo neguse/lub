@@ -524,7 +524,7 @@ public static class IlNodes
         if (node is IlClosure nIlClosure)
         {
             var n = nIlClosure;
-            return "IlClosure(" + Strs(n.Params) + ", " + Dump(n.Body) + ", " + Dump(n.ExprBody) + ", " + Strs(n.PatternLocals) + ")";
+            return "IlClosure(" + Strs(n.Params) + ", " + Dump(n.Body) + ", " + Dump(n.ExprBody) + ")";
         }
         if (node is IlMethodGroup nIlMethodGroup)
         {
