@@ -942,45 +942,24 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private static bool AssignsVar(IlBlock body, string name)
+    // Whether anything inside node assigns to a variable of this name or declares one (a declaration shadows it: conservatively a separate counter)
+    private static bool AssignsVar(object node, string name)
     {
-        foreach (var s in body.Stats)
+        if (node is IlAssign assign && assign.Target is IlVar assigned && assigned.Name == name) return true;
+        if (node is IlMultiAssign multi)
         {
-            if (AssignsVar(s, name)) return true;
-        }
-        return false;
-    }
-
-    private static bool AssignsVar(IlStat s, string name)
-    {
-        if (s is IlAssign asg)
-        {
-            if (asg.Target is IlVar av) return av.Name == name;
-            return false;
-        }
-        if (s is IlMultiAssign m)
-        {
-            foreach (var t in m.Targets)
+            foreach (var t in multi.Targets)
             {
-                if (t is IlVar mv && mv.Name == name) return true;
+                if (t is IlVar target && target.Name == name) return true;
             }
-            return false;
         }
-        if (s is IlLocal l) return l.Name == name; // A local with the same name shadows it: conservatively use a separate counter
-        if (s is IlIf i)
+        if (node is IlLocal local && local.Name == name) return true;
+        if (node is IlNumericFor numeric && numeric.Var == name) return true;
+        if (node is IlForeachList each && each.Var == name) return true;
+        foreach (var child in IlNodes.Children(node))
         {
-            foreach (var a in i.Arms)
-            {
-                if (AssignsVar(a.Body, name)) return true;
-            }
-            return i.Else != null && AssignsVar(i.Else, name);
+            if (AssignsVar(child, name)) return true;
         }
-        if (s is IlWhile w) return AssignsVar(w.Body, name) || (w.Trailer != null && AssignsVar(w.Trailer, name));
-        if (s is IlRepeat r) return AssignsVar(r.Body, name);
-        if (s is IlNumericFor f) return f.Var == name || AssignsVar(f.Body, name);
-        if (s is IlForeachList fe) return fe.Var == name || AssignsVar(fe.Body, name);
-        if (s is IlDo d) return AssignsVar(d.Body, name);
-        if (s is IlBreakScope b) return AssignsVar(b.Body, name);
         return false;
     }
 

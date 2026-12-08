@@ -2,154 +2,9 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Utilities for the IL tree (enumerating and replacing child expressions, replacing positions, detecting call-free expressions)
+// Utilities for the IL tree (detecting call-free expressions)
 public static class IlTree
 {
-    // The statement with only its Origin replaced
-    public static IlStat WithOrigin(IlStat s, IlPos? origin)
-    {
-        switch (s)
-        {
-            case IlLocal x1: return x1 with { Origin = origin };
-            case IlAssign x2: return x2 with { Origin = origin };
-            case IlCallStat x3: return x3 with { Origin = origin };
-            case IlIf x4: return x4 with { Origin = origin };
-            case IlWhile x5: return x5 with { Origin = origin };
-            case IlRepeat x6: return x6 with { Origin = origin };
-            case IlNumericFor x7: return x7 with { Origin = origin };
-            case IlForeachList x8: return x8 with { Origin = origin };
-            case IlForeachDict x9: return x9 with { Origin = origin };
-            case IlForeachRunes x10: return x10 with { Origin = origin };
-            case IlBreak x11: return x11 with { Origin = origin };
-            case IlContinue x12: return x12 with { Origin = origin };
-            case IlReturn x13: return x13 with { Origin = origin };
-            case IlDo x14: return x14 with { Origin = origin };
-            case IlBreakScope x15: return x15 with { Origin = origin };
-            case IlMultiAssign x16: return x16 with { Origin = origin };
-        }
-        return s;
-    }
-
-    public static List<IlExpr> Children(IlExpr e)
-    {
-        var r = new List<IlExpr>();
-        switch (e)
-        {
-            case IlField f: r.Add(f.Recv); break;
-            case IlIndex i:
-                r.Add(i.Recv);
-                r.Add(i.Idx);
-                break;
-            case IlLen l: r.Add(l.E); break;
-            case IlBin b:
-                r.Add(b.L);
-                r.Add(b.R);
-                break;
-            case IlUn u: r.Add(u.E); break;
-            case IlParen p: r.Add(p.E); break;
-            case IlCall c:
-                foreach (var x in c.Args) r.Add(x);
-                break;
-            case IlStaticCall sc:
-                foreach (var x in sc.Args) r.Add(x);
-                break;
-            case IlHostCall hc:
-                foreach (var x in hc.Args) r.Add(x);
-                break;
-            case IlDynCall d:
-                r.Add(d.Callee);
-                foreach (var x in d.Args) r.Add(x);
-                break;
-            case IlInvoke iv:
-                r.Add(iv.Recv);
-                foreach (var x in iv.Args) r.Add(x);
-                break;
-            case IlNewObj o:
-                foreach (var x in o.Args) r.Add(x);
-                break;
-            case IlTable t:
-                foreach (var en in t.Entries)
-                {
-                    if (en.Key != null) r.Add(en.Key);
-                    r.Add(en.Value);
-                }
-                break;
-            case IlNewArray na: r.Add(na.Length); break;
-            case IlNumericConvert n: r.Add(n.Value); break;
-            case IlRefCast rc: r.Add(rc.Value); break;
-            case IlIsType it: r.Add(it.E); break;
-            case IlIsPrimType ipt: r.Add(ipt.E); break;
-            case IlStructCopy s: r.Add(s.E); break;
-            case IlCast ca: r.Add(ca.E); break;
-            case IlNullableWrap w: r.Add(w.E); break;
-            case IlNullableHasValue h: r.Add(h.E); break;
-            case IlNullableValue nv: r.Add(nv.E); break;
-            case IlNullableGetOrDefault g:
-                r.Add(g.E);
-                r.Add(g.Default);
-                break;
-            case IlLiftedBin lb:
-                r.Add(lb.L);
-                r.Add(lb.R);
-                break;
-            case IlLiftedUn lu: r.Add(lu.E); break;
-        }
-        return r;
-    }
-
-    public static IlExpr WithChildren(IlExpr e, List<IlExpr> k)
-    {
-        switch (e)
-        {
-            case IlField f: return f with { Recv = k[0] };
-            case IlIndex i: return i with { Recv = k[0], Idx = k[1] };
-            case IlLen l: return l with { E = k[0] };
-            case IlBin b: return b with { L = k[0], R = k[1] };
-            case IlUn u: return u with { E = k[0] };
-            case IlParen p: return p with { E = k[0] };
-            case IlCall c: return c with { Args = From(k, 0) };
-            case IlStaticCall sc: return sc with { Args = From(k, 0) };
-            case IlHostCall hc: return hc with { Args = From(k, 0) };
-            case IlDynCall d: return d with { Callee = k[0], Args = From(k, 1) };
-            case IlInvoke iv: return iv with { Recv = k[0], Args = From(k, 1) };
-            case IlNewObj o: return o with { Args = From(k, 0) };
-            case IlTable t: return t with { Entries = RebuildEntries(t.Entries, k) };
-            case IlNewArray na: return na with { Length = k[0] };
-            case IlNumericConvert n: return n with { Value = k[0] };
-            case IlRefCast rc: return rc with { Value = k[0] };
-            case IlIsType it: return it with { E = k[0] };
-            case IlIsPrimType ipt: return ipt with { E = k[0] };
-            case IlStructCopy s: return s with { E = k[0] };
-            case IlCast ca: return ca with { E = k[0] };
-            case IlNullableWrap w: return w with { E = k[0] };
-            case IlNullableHasValue h: return h with { E = k[0] };
-            case IlNullableValue nv: return nv with { E = k[0] };
-            case IlNullableGetOrDefault g: return g with { E = k[0], Default = k[1] };
-            case IlLiftedBin lb: return lb with { L = k[0], R = k[1] };
-            case IlLiftedUn lu: return lu with { E = k[0] };
-        }
-        return e;
-    }
-
-    private static List<IlTableEntry> RebuildEntries(List<IlTableEntry> entries, List<IlExpr> k)
-    {
-        int i = 0;
-        var result = new List<IlTableEntry>();
-        foreach (var en in entries)
-        {
-            IlExpr? key = null;
-            if (en.Key != null)
-            {
-                key = k[i];
-                i++;
-            }
-            var value = k[i];
-            i++;
-            result.Add(en with { Key = key, Value = value });
-        }
-        return result;
-    }
-
     // An expression containing no calls (no side effects observable when reordered). Runtime helpers / math / string are pure, so they are allowed
     public static bool IsCallFree(IlExpr e)
     {
@@ -229,7 +84,7 @@ public static class IlTree
         if (e is IlUn nu && nu.Op == IlUnOp.Neg) logical = true;
         if (logical)
         {
-            foreach (var k in Children(e))
+            foreach (var k in IlTyped.Children(e))
             {
                 if (!IsPrimitive(k)) return false;
             }
@@ -252,10 +107,4 @@ public static class IlTree
             || callee == "TinySystem.Random.Shared";
     }
 
-    private static List<IlExpr> From(List<IlExpr> items, int start)
-    {
-        var r = new List<IlExpr>();
-        for (int i = start; i < items.Count; i++) r.Add(items[i]);
-        return r;
-    }
 }
