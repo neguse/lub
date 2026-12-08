@@ -1755,8 +1755,8 @@ namespace Lub
         /// </summary>
         public enum JointType
         {
-            Distance = 1, Filter = 2, Motor = 3, Mouse = 4, Prismatic = 5,
-            Revolute = 6, Weld = 7, Wheel = 8,
+            Distance = 1, Filter = 2, Motor = 3, Prismatic = 4, Revolute = 5,
+            Weld = 6, Wheel = 7,
         }
 
         /// <summary>contact / sensor event の種類。
@@ -3219,7 +3219,8 @@ namespace Lub
 
     /// <summary>joint の spring。
     /// 宣言 (JointDesc.Spring) と JointSetSpring で共用。
-    /// Linear / Angular 系は weld。
+    /// Linear / Angular 系は weld と motor。
+    /// MaxForce / MaxTorque は motor joint の spring が出せる上限 (既定 0 で、spring は効かない)。
     /// </summary>
     public class JointSpringDesc
     {
@@ -3230,6 +3231,8 @@ namespace Lub
         public float? LinearDampingRatio;
         public float? AngularHertz;
         public float? AngularDampingRatio;
+        public float? MaxForce;
+        public float? MaxTorque;
     }
 
     /// <summary>joint の limit。
@@ -3245,7 +3248,7 @@ namespace Lub
     }
 
     /// <summary>joint の motor。
-    /// LinearOffset / AngularOffset / CorrectionFactor は motor joint。
+    /// LinearVelocity / AngularVelocity は motor joint が保つ B の A に対する速度で、MaxForce / MaxTorque がその上限。
     /// </summary>
     public class JointMotorDesc
     {
@@ -3253,27 +3256,24 @@ namespace Lub
         public float? Speed;
         public float? MaxForce;
         public float? MaxTorque;
-        public Vec2d? LinearOffset;
-        public float? AngularOffset;
-        public float? CorrectionFactor;
+        public Vec2d? LinearVelocity;
+        public float? AngularVelocity;
     }
 
     /// <summary>JointSetTarget。
-    /// mouse は Target か X / Y、prismatic は Translation、revolute は Angle、motor は LinearOffset / AngularOffset。
+    /// prismatic は Translation、revolute は Angle。
     /// </summary>
     public class JointTargetDesc
     {
-        public float? X;
-        public float? Y;
         public float? Translation;
         public float? Angle;
-        public Vec2d? LinearOffset;
-        public float? AngularOffset;
     }
 
     /// <summary>joint の宣言。
     /// 有効フィールドは type ごとに異なる。
     /// body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。
+    /// motor は B の anchor を A の anchor へ、B の向きを A の向き + ReferenceAngle へ、Spring と Motor で寄せる。
+    /// 点を掴んで引くには、kinematic の body を引く先へ動かし、その body と motor で繋ぐ。
     /// </summary>
     public class JointDesc
     {
@@ -3295,18 +3295,14 @@ namespace Lub
         public float? Upper;
         public float? TargetAngle;
         public float? TargetTranslation;
-        public Vec2d? LinearOffset;
-        public float? AngularOffset;
         public float? Hertz;
         public float? DampingRatio;
         public float? MaxForce;
         public float? MaxTorque;
         public float? MotorSpeed;
-        public float? CorrectionFactor;
         public JointSpringDesc? Spring;
         public JointLimitDesc? Limit;
         public JointMotorDesc? Motor;
-        public Vec2d? Target;
     }
 
     public class CommandOpts
@@ -3438,9 +3434,9 @@ namespace Lub
         public bool? Contacts;
         public bool? GraphColors;
         public bool? ContactNormals;
-        public bool? ContactImpulses;
+        public bool? ContactForces;
         public bool? ContactFeatures;
-        public bool? FrictionImpulses;
+        public bool? FrictionForces;
         public bool? Islands;
         public AabbDesc? DrawingBounds;
     }
@@ -3729,19 +3725,20 @@ namespace Lub
         public float Pairs;
         public float Collide;
         public float Solve;
-        public float MergeIslands;
-        public float PrepareStages;
-        public float SolveConstraints;
+        public float SolverSetup;
+        public float Constraints;
         public float PrepareConstraints;
         public float IntegrateVelocities;
         public float WarmStart;
         public float SolveImpulses;
         public float IntegratePositions;
         public float RelaxImpulses;
-        public float ApplyRestitution;
+        public float Restitution;
         public float StoreImpulses;
         public float SplitIslands;
         public float Transforms;
+        public float SensorHits;
+        public float JointEvents;
         public float HitEvents;
         public float Refit;
         public float Bullets;
@@ -3761,7 +3758,7 @@ namespace Lub
         public int TreeHeight;
         public int ByteCount;
         public int TaskCount;
-        [LubArray(12)]
+        [LubArray(24)]
         public List<int> ColorCounts = new List<int>();
     }
 

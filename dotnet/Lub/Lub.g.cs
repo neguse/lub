@@ -731,7 +731,7 @@ public class ChainDesc
     public FilterDesc? Filter;
 }
 
-/// <summary>joint の spring。宣言 (JointDesc.Spring) と JointSetSpring で共用。 Linear / Angular 系は weld。</summary>
+/// <summary>joint の spring。宣言 (JointDesc.Spring) と JointSetSpring で共用。 Linear / Angular 系は weld と motor。 MaxForce / MaxTorque は motor joint の spring が出せる上限 (既定 0 で、spring は効かない)。</summary>
 public class JointSpringDesc
 {
     public bool? Enabled;
@@ -741,6 +741,8 @@ public class JointSpringDesc
     public float? LinearDampingRatio;
     public float? AngularHertz;
     public float? AngularDampingRatio;
+    public float? MaxForce;
+    public float? MaxTorque;
 }
 
 /// <summary>joint の limit。 Min / Max は distance。</summary>
@@ -753,30 +755,25 @@ public class JointLimitDesc
     public float? MaxLength;
 }
 
-/// <summary>joint の motor。 LinearOffset / AngularOffset / CorrectionFactor は motor joint。</summary>
+/// <summary>joint の motor。 LinearVelocity / AngularVelocity は motor joint が保つ B の A に対する速度で、MaxForce / MaxTorque がその上限。</summary>
 public class JointMotorDesc
 {
     public bool? Enabled;
     public float? Speed;
     public float? MaxForce;
     public float? MaxTorque;
-    public Vec2d? LinearOffset;
-    public float? AngularOffset;
-    public float? CorrectionFactor;
+    public Vec2d? LinearVelocity;
+    public float? AngularVelocity;
 }
 
-/// <summary>JointSetTarget。 mouse は Target か X / Y、prismatic は Translation、revolute は Angle、motor は LinearOffset / AngularOffset。</summary>
+/// <summary>JointSetTarget。 prismatic は Translation、revolute は Angle。</summary>
 public class JointTargetDesc
 {
-    public float? X;
-    public float? Y;
     public float? Translation;
     public float? Angle;
-    public Vec2d? LinearOffset;
-    public float? AngularOffset;
 }
 
-/// <summary>joint の宣言。有効フィールドは type ごとに異なる。 body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。</summary>
+/// <summary>joint の宣言。有効フィールドは type ごとに異なる。 body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。 motor は B の anchor を A の anchor へ、B の向きを A の向き + ReferenceAngle へ、Spring と Motor で寄せる。点を掴んで引くには、kinematic の body を引く先へ動かし、その body と motor で繋ぐ。</summary>
 public class JointDesc
 {
     public int? Version;
@@ -797,18 +794,14 @@ public class JointDesc
     public float? Upper;
     public float? TargetAngle;
     public float? TargetTranslation;
-    public Vec2d? LinearOffset;
-    public float? AngularOffset;
     public float? Hertz;
     public float? DampingRatio;
     public float? MaxForce;
     public float? MaxTorque;
     public float? MotorSpeed;
-    public float? CorrectionFactor;
     public JointSpringDesc? Spring;
     public JointLimitDesc? Limit;
     public JointMotorDesc? Motor;
-    public Vec2d? Target;
 }
 
 public class CommandOpts
@@ -934,9 +927,9 @@ public class DebugOpts
     public bool? Contacts;
     public bool? GraphColors;
     public bool? ContactNormals;
-    public bool? ContactImpulses;
+    public bool? ContactForces;
     public bool? ContactFeatures;
-    public bool? FrictionImpulses;
+    public bool? FrictionForces;
     public bool? Islands;
     public AabbDesc? DrawingBounds;
 }
@@ -1208,19 +1201,20 @@ public class Profile
     public float Pairs;
     public float Collide;
     public float Solve;
-    public float MergeIslands;
-    public float PrepareStages;
-    public float SolveConstraints;
+    public float SolverSetup;
+    public float Constraints;
     public float PrepareConstraints;
     public float IntegrateVelocities;
     public float WarmStart;
     public float SolveImpulses;
     public float IntegratePositions;
     public float RelaxImpulses;
-    public float ApplyRestitution;
+    public float Restitution;
     public float StoreImpulses;
     public float SplitIslands;
     public float Transforms;
+    public float SensorHits;
+    public float JointEvents;
     public float HitEvents;
     public float Refit;
     public float Bullets;
@@ -4839,11 +4833,10 @@ public static unsafe partial class Phys2d
         Distance = 1,
         Filter = 2,
         Motor = 3,
-        Mouse = 4,
-        Prismatic = 5,
-        Revolute = 6,
-        Weld = 7,
-        Wheel = 8,
+        Prismatic = 4,
+        Revolute = 5,
+        Weld = 6,
+        Wheel = 7,
     }
 
     /// <summary>contact / sensor event の種類。</summary>
@@ -8962,6 +8955,10 @@ internal static unsafe partial class LubNative
         public float @angular_hertz;
         public bool @has_angular_damping_ratio;
         public float @angular_damping_ratio;
+        public bool @has_max_force;
+        public float @max_force;
+        public bool @has_max_torque;
+        public float @max_torque;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -8990,29 +8987,19 @@ internal static unsafe partial class LubNative
         public float @max_force;
         public bool @has_max_torque;
         public float @max_torque;
-        public bool @has_linear_offset;
-        public Vec2d @linear_offset;
-        public bool @has_angular_offset;
-        public float @angular_offset;
-        public bool @has_correction_factor;
-        public float @correction_factor;
+        public bool @has_linear_velocity;
+        public Vec2d @linear_velocity;
+        public bool @has_angular_velocity;
+        public float @angular_velocity;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct LubJointTargetDesc
     {
-        public bool @has_x;
-        public float @x;
-        public bool @has_y;
-        public float @y;
         public bool @has_translation;
         public float @translation;
         public bool @has_angle;
         public float @angle;
-        public bool @has_linear_offset;
-        public Vec2d @linear_offset;
-        public bool @has_angular_offset;
-        public float @angular_offset;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -9052,10 +9039,6 @@ internal static unsafe partial class LubNative
         public float @target_angle;
         public bool @has_target_translation;
         public float @target_translation;
-        public bool @has_linear_offset;
-        public Vec2d @linear_offset;
-        public bool @has_angular_offset;
-        public float @angular_offset;
         public bool @has_hertz;
         public float @hertz;
         public bool @has_damping_ratio;
@@ -9066,16 +9049,12 @@ internal static unsafe partial class LubNative
         public float @max_torque;
         public bool @has_motor_speed;
         public float @motor_speed;
-        public bool @has_correction_factor;
-        public float @correction_factor;
         public bool @has_spring;
         public LubJointSpringDesc @spring;
         public bool @has_limit;
         public LubJointLimitDesc @limit;
         public bool @has_motor;
         public LubJointMotorDesc @motor;
-        public bool @has_target;
-        public Vec2d @target;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -9274,12 +9253,12 @@ internal static unsafe partial class LubNative
         public bool @graph_colors;
         public bool @has_contact_normals;
         public bool @contact_normals;
-        public bool @has_contact_impulses;
-        public bool @contact_impulses;
+        public bool @has_contact_forces;
+        public bool @contact_forces;
         public bool @has_contact_features;
         public bool @contact_features;
-        public bool @has_friction_impulses;
-        public bool @friction_impulses;
+        public bool @has_friction_forces;
+        public bool @friction_forces;
         public bool @has_islands;
         public bool @islands;
         public bool @has_drawing_bounds;
@@ -9609,19 +9588,20 @@ internal static unsafe partial class LubNative
         public float @pairs;
         public float @collide;
         public float @solve;
-        public float @merge_islands;
-        public float @prepare_stages;
-        public float @solve_constraints;
+        public float @solver_setup;
+        public float @constraints;
         public float @prepare_constraints;
         public float @integrate_velocities;
         public float @warm_start;
         public float @solve_impulses;
         public float @integrate_positions;
         public float @relax_impulses;
-        public float @apply_restitution;
+        public float @restitution;
         public float @store_impulses;
         public float @split_islands;
         public float @transforms;
+        public float @sensor_hits;
+        public float @joint_events;
         public float @hit_events;
         public float @refit;
         public float @bullets;
@@ -9642,7 +9622,7 @@ internal static unsafe partial class LubNative
         public int @tree_height;
         public int @byte_count;
         public int @task_count;
-        public fixed int @color_counts[12];
+        public fixed int @color_counts[24];
         public int @color_counts_count;
     }
 
@@ -13220,6 +13200,10 @@ internal static unsafe partial class LubNative
         s->@angular_hertz = (float)(o.AngularHertz ?? default);
         s->@has_angular_damping_ratio = o.AngularDampingRatio.HasValue;
         s->@angular_damping_ratio = (float)(o.AngularDampingRatio ?? default);
+        s->@has_max_force = o.MaxForce.HasValue;
+        s->@max_force = (float)(o.MaxForce ?? default);
+        s->@has_max_torque = o.MaxTorque.HasValue;
+        s->@max_torque = (float)(o.MaxTorque ?? default);
     }
 
     internal static void Fill_LubJointSpringDesc(JointSpringDesc o, LubJointSpringDesc* s)
@@ -13231,6 +13215,8 @@ internal static unsafe partial class LubNative
         o.LinearDampingRatio = s->@has_linear_damping_ratio ? s->@linear_damping_ratio : null;
         o.AngularHertz = s->@has_angular_hertz ? s->@angular_hertz : null;
         o.AngularDampingRatio = s->@has_angular_damping_ratio ? s->@angular_damping_ratio : null;
+        o.MaxForce = s->@has_max_force ? s->@max_force : null;
+        o.MaxTorque = s->@has_max_torque ? s->@max_torque : null;
     }
 
     internal static JointSpringDesc From_LubJointSpringDesc(LubJointSpringDesc* s)
@@ -13280,12 +13266,10 @@ internal static unsafe partial class LubNative
         s->@max_force = (float)(o.MaxForce ?? default);
         s->@has_max_torque = o.MaxTorque.HasValue;
         s->@max_torque = (float)(o.MaxTorque ?? default);
-        s->@has_linear_offset = o.LinearOffset.HasValue;
-        s->@linear_offset = o.LinearOffset ?? default;
-        s->@has_angular_offset = o.AngularOffset.HasValue;
-        s->@angular_offset = (float)(o.AngularOffset ?? default);
-        s->@has_correction_factor = o.CorrectionFactor.HasValue;
-        s->@correction_factor = (float)(o.CorrectionFactor ?? default);
+        s->@has_linear_velocity = o.LinearVelocity.HasValue;
+        s->@linear_velocity = o.LinearVelocity ?? default;
+        s->@has_angular_velocity = o.AngularVelocity.HasValue;
+        s->@angular_velocity = (float)(o.AngularVelocity ?? default);
     }
 
     internal static void Fill_LubJointMotorDesc(JointMotorDesc o, LubJointMotorDesc* s)
@@ -13294,9 +13278,8 @@ internal static unsafe partial class LubNative
         o.Speed = s->@has_speed ? s->@speed : null;
         o.MaxForce = s->@has_max_force ? s->@max_force : null;
         o.MaxTorque = s->@has_max_torque ? s->@max_torque : null;
-        o.LinearOffset = s->@has_linear_offset ? s->@linear_offset : null;
-        o.AngularOffset = s->@has_angular_offset ? s->@angular_offset : null;
-        o.CorrectionFactor = s->@has_correction_factor ? s->@correction_factor : null;
+        o.LinearVelocity = s->@has_linear_velocity ? s->@linear_velocity : null;
+        o.AngularVelocity = s->@has_angular_velocity ? s->@angular_velocity : null;
     }
 
     internal static JointMotorDesc From_LubJointMotorDesc(LubJointMotorDesc* s)
@@ -13308,28 +13291,16 @@ internal static unsafe partial class LubNative
 
     internal static void To_LubJointTargetDesc(JointTargetDesc o, LubRuntime.Arena a, LubJointTargetDesc* s)
     {
-        s->@has_x = o.X.HasValue;
-        s->@x = (float)(o.X ?? default);
-        s->@has_y = o.Y.HasValue;
-        s->@y = (float)(o.Y ?? default);
         s->@has_translation = o.Translation.HasValue;
         s->@translation = (float)(o.Translation ?? default);
         s->@has_angle = o.Angle.HasValue;
         s->@angle = (float)(o.Angle ?? default);
-        s->@has_linear_offset = o.LinearOffset.HasValue;
-        s->@linear_offset = o.LinearOffset ?? default;
-        s->@has_angular_offset = o.AngularOffset.HasValue;
-        s->@angular_offset = (float)(o.AngularOffset ?? default);
     }
 
     internal static void Fill_LubJointTargetDesc(JointTargetDesc o, LubJointTargetDesc* s)
     {
-        o.X = s->@has_x ? s->@x : null;
-        o.Y = s->@has_y ? s->@y : null;
         o.Translation = s->@has_translation ? s->@translation : null;
         o.Angle = s->@has_angle ? s->@angle : null;
-        o.LinearOffset = s->@has_linear_offset ? s->@linear_offset : null;
-        o.AngularOffset = s->@has_angular_offset ? s->@angular_offset : null;
     }
 
     internal static JointTargetDesc From_LubJointTargetDesc(LubJointTargetDesc* s)
@@ -13375,10 +13346,6 @@ internal static unsafe partial class LubNative
         s->@target_angle = (float)(o.TargetAngle ?? default);
         s->@has_target_translation = o.TargetTranslation.HasValue;
         s->@target_translation = (float)(o.TargetTranslation ?? default);
-        s->@has_linear_offset = o.LinearOffset.HasValue;
-        s->@linear_offset = o.LinearOffset ?? default;
-        s->@has_angular_offset = o.AngularOffset.HasValue;
-        s->@angular_offset = (float)(o.AngularOffset ?? default);
         s->@has_hertz = o.Hertz.HasValue;
         s->@hertz = (float)(o.Hertz ?? default);
         s->@has_damping_ratio = o.DampingRatio.HasValue;
@@ -13389,16 +13356,12 @@ internal static unsafe partial class LubNative
         s->@max_torque = (float)(o.MaxTorque ?? default);
         s->@has_motor_speed = o.MotorSpeed.HasValue;
         s->@motor_speed = (float)(o.MotorSpeed ?? default);
-        s->@has_correction_factor = o.CorrectionFactor.HasValue;
-        s->@correction_factor = (float)(o.CorrectionFactor ?? default);
         s->@has_spring = o.Spring != null;
         if (o.Spring != null) To_LubJointSpringDesc(o.Spring, a, &s->@spring);
         s->@has_limit = o.Limit != null;
         if (o.Limit != null) To_LubJointLimitDesc(o.Limit, a, &s->@limit);
         s->@has_motor = o.Motor != null;
         if (o.Motor != null) To_LubJointMotorDesc(o.Motor, a, &s->@motor);
-        s->@has_target = o.Target.HasValue;
-        s->@target = o.Target ?? default;
     }
 
     internal static void Fill_LubJointDesc(JointDesc o, LubJointDesc* s)
@@ -13421,18 +13384,14 @@ internal static unsafe partial class LubNative
         o.Upper = s->@has_upper ? s->@upper : null;
         o.TargetAngle = s->@has_target_angle ? s->@target_angle : null;
         o.TargetTranslation = s->@has_target_translation ? s->@target_translation : null;
-        o.LinearOffset = s->@has_linear_offset ? s->@linear_offset : null;
-        o.AngularOffset = s->@has_angular_offset ? s->@angular_offset : null;
         o.Hertz = s->@has_hertz ? s->@hertz : null;
         o.DampingRatio = s->@has_damping_ratio ? s->@damping_ratio : null;
         o.MaxForce = s->@has_max_force ? s->@max_force : null;
         o.MaxTorque = s->@has_max_torque ? s->@max_torque : null;
         o.MotorSpeed = s->@has_motor_speed ? s->@motor_speed : null;
-        o.CorrectionFactor = s->@has_correction_factor ? s->@correction_factor : null;
         o.Spring = s->@has_spring ? From_LubJointSpringDesc(&s->@spring) : null;
         o.Limit = s->@has_limit ? From_LubJointLimitDesc(&s->@limit) : null;
         o.Motor = s->@has_motor ? From_LubJointMotorDesc(&s->@motor) : null;
-        o.Target = s->@has_target ? s->@target : null;
     }
 
     internal static JointDesc From_LubJointDesc(LubJointDesc* s)
@@ -13811,12 +13770,12 @@ internal static unsafe partial class LubNative
         s->@graph_colors = (o.GraphColors ?? default);
         s->@has_contact_normals = o.ContactNormals.HasValue;
         s->@contact_normals = (o.ContactNormals ?? default);
-        s->@has_contact_impulses = o.ContactImpulses.HasValue;
-        s->@contact_impulses = (o.ContactImpulses ?? default);
+        s->@has_contact_forces = o.ContactForces.HasValue;
+        s->@contact_forces = (o.ContactForces ?? default);
         s->@has_contact_features = o.ContactFeatures.HasValue;
         s->@contact_features = (o.ContactFeatures ?? default);
-        s->@has_friction_impulses = o.FrictionImpulses.HasValue;
-        s->@friction_impulses = (o.FrictionImpulses ?? default);
+        s->@has_friction_forces = o.FrictionForces.HasValue;
+        s->@friction_forces = (o.FrictionForces ?? default);
         s->@has_islands = o.Islands.HasValue;
         s->@islands = (o.Islands ?? default);
         s->@has_drawing_bounds = o.DrawingBounds != null;
@@ -13834,9 +13793,9 @@ internal static unsafe partial class LubNative
         o.Contacts = s->@has_contacts ? s->@contacts : null;
         o.GraphColors = s->@has_graph_colors ? s->@graph_colors : null;
         o.ContactNormals = s->@has_contact_normals ? s->@contact_normals : null;
-        o.ContactImpulses = s->@has_contact_impulses ? s->@contact_impulses : null;
+        o.ContactForces = s->@has_contact_forces ? s->@contact_forces : null;
         o.ContactFeatures = s->@has_contact_features ? s->@contact_features : null;
-        o.FrictionImpulses = s->@has_friction_impulses ? s->@friction_impulses : null;
+        o.FrictionForces = s->@has_friction_forces ? s->@friction_forces : null;
         o.Islands = s->@has_islands ? s->@islands : null;
         o.DrawingBounds = s->@has_drawing_bounds ? From_LubAabbDesc(&s->@drawing_bounds) : null;
     }
@@ -14540,19 +14499,20 @@ internal static unsafe partial class LubNative
         s->@pairs = (float)o.Pairs;
         s->@collide = (float)o.Collide;
         s->@solve = (float)o.Solve;
-        s->@merge_islands = (float)o.MergeIslands;
-        s->@prepare_stages = (float)o.PrepareStages;
-        s->@solve_constraints = (float)o.SolveConstraints;
+        s->@solver_setup = (float)o.SolverSetup;
+        s->@constraints = (float)o.Constraints;
         s->@prepare_constraints = (float)o.PrepareConstraints;
         s->@integrate_velocities = (float)o.IntegrateVelocities;
         s->@warm_start = (float)o.WarmStart;
         s->@solve_impulses = (float)o.SolveImpulses;
         s->@integrate_positions = (float)o.IntegratePositions;
         s->@relax_impulses = (float)o.RelaxImpulses;
-        s->@apply_restitution = (float)o.ApplyRestitution;
+        s->@restitution = (float)o.Restitution;
         s->@store_impulses = (float)o.StoreImpulses;
         s->@split_islands = (float)o.SplitIslands;
         s->@transforms = (float)o.Transforms;
+        s->@sensor_hits = (float)o.SensorHits;
+        s->@joint_events = (float)o.JointEvents;
         s->@hit_events = (float)o.HitEvents;
         s->@refit = (float)o.Refit;
         s->@bullets = (float)o.Bullets;
@@ -14566,19 +14526,20 @@ internal static unsafe partial class LubNative
         o.Pairs = s->@pairs;
         o.Collide = s->@collide;
         o.Solve = s->@solve;
-        o.MergeIslands = s->@merge_islands;
-        o.PrepareStages = s->@prepare_stages;
-        o.SolveConstraints = s->@solve_constraints;
+        o.SolverSetup = s->@solver_setup;
+        o.Constraints = s->@constraints;
         o.PrepareConstraints = s->@prepare_constraints;
         o.IntegrateVelocities = s->@integrate_velocities;
         o.WarmStart = s->@warm_start;
         o.SolveImpulses = s->@solve_impulses;
         o.IntegratePositions = s->@integrate_positions;
         o.RelaxImpulses = s->@relax_impulses;
-        o.ApplyRestitution = s->@apply_restitution;
+        o.Restitution = s->@restitution;
         o.StoreImpulses = s->@store_impulses;
         o.SplitIslands = s->@split_islands;
         o.Transforms = s->@transforms;
+        o.SensorHits = s->@sensor_hits;
+        o.JointEvents = s->@joint_events;
         o.HitEvents = s->@hit_events;
         o.Refit = s->@refit;
         o.Bullets = s->@bullets;
@@ -14605,7 +14566,7 @@ internal static unsafe partial class LubNative
         s->@tree_height = o.TreeHeight;
         s->@byte_count = o.ByteCount;
         s->@task_count = o.TaskCount;
-        s->@color_counts_count = LubRuntime.FixedInts(o.ColorCounts, s->@color_counts, 12);
+        s->@color_counts_count = LubRuntime.FixedInts(o.ColorCounts, s->@color_counts, 24);
     }
 
     internal static void Fill_LubCounters(Counters o, LubCounters* s)

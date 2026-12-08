@@ -216,13 +216,18 @@ static bool chain_is_live(PhysChain *c);
 static bool joint_is_live(PhysJoint *j);
 static bool phys2d_custom_filter_callback(b2ShapeId shape_id_a,
                                           b2ShapeId shape_id_b, void *context);
-static bool phys2d_pre_solve_callback(b2ShapeId shape_id_a,
+static void phys2d_pre_solve_callback(b2ShapeId shape_id_a,
                                       b2ShapeId shape_id_b,
                                       b2Manifold *manifold, void *context);
-static float phys2d_friction_callback(float friction_a, int material_a,
-                                      float friction_b, int material_b);
-static float phys2d_restitution_callback(float restitution_a, int material_a,
-                                         float restitution_b, int material_b);
+static bool phys2d_pre_continuous_callback(b2ShapeId shape_id_a,
+                                           b2ShapeId shape_id_b, b2Pos point,
+                                           b2Vec2 normal, void *context);
+static float phys2d_friction_callback(float friction_a, uint64_t material_a,
+                                      float friction_b, uint64_t material_b);
+static float phys2d_restitution_callback(float restitution_a,
+                                         uint64_t material_a,
+                                         float restitution_b,
+                                         uint64_t material_b);
 static void fill_shape_part(PhysState *state, P2ShapePart *out,
                             b2ShapeId shape_id);
 
@@ -258,6 +263,7 @@ static void callbacks_install(PhysWorld *w) {
       w->callbacks.filter ? w : NULL);
   b2World_SetPreSolveCallback(
       w->id, w->callbacks.pre_solve ? phys2d_pre_solve_callback : NULL,
+      w->callbacks.pre_solve ? phys2d_pre_continuous_callback : NULL,
       w->callbacks.pre_solve ? w : NULL);
   b2World_SetFrictionCallback(
       w->id, w->callbacks.friction ? phys2d_friction_callback : NULL);
@@ -531,7 +537,7 @@ static void shape_tombstone_update_shape(PhysShape *shape) {
     return;
   shape_tombstone_put(shape->body->world, shape->id, shape->body->key,
                       shape->key, shape->tag, shape->material_name,
-                      b2Shape_GetMaterial(shape->id));
+                      (int)b2Shape_GetUserMaterial(shape->id));
 }
 
 static void shape_tombstone_clear(PhysShapeTombstone *t) {
@@ -1071,8 +1077,6 @@ static void p2_joint_desc_init(P2JointDesc *desc) {
   desc->upper = 1.0f;
   desc->max_force = 1.0f;
   desc->max_torque = 1.0f;
-  desc->correction_factor = 0.3f;
-  desc->draw_size = 0.25f;
 }
 
 // ----------------------------------------------------------------- world
@@ -1086,10 +1090,11 @@ static bool world_create_or_recreate(App *app, PhysWorld *w,
   if (needs_create) {
     callbacks_clear(w);
     world_destroy_box2d_and_contents(w);
-    // The world gets no worker (enqueueTask), so Box2D solves only on the
-    // thread that called Step. Callbacks such as Filter / PreSolve call game
-    // functions, so they must not be called from a worker thread.
+    // With one worker and no task functions (enqueueTask), Box2D solves only
+    // on the thread that called Step. Callbacks such as Filter / PreSolve call
+    // game functions, so they must not be called from a worker thread.
     b2WorldDef def = b2DefaultWorldDef();
+    def.workerCount = 1;
     def.gravity = gravity;
     def.enableSleep = desc->sleep;
     w->id = b2CreateWorld(&def);
@@ -1199,7 +1204,7 @@ static LubStatus p2_world_info(LubContext *ctx, LubHandle world,
   out->warm_starting = b2World_IsWarmStartingEnabled(w->id);
   out->restitution_threshold = b2World_GetRestitutionThreshold(w->id);
   out->hit_event_threshold = b2World_GetHitEventThreshold(w->id);
-  out->maximum_linear_speed = b2World_GetMaximumLinearSpeed(w->id);
+  out->maximum_linear_speed = b2World_GetMaxLinearSpeed(w->id);
   out->awake_body_count = b2World_GetAwakeBodyCount(w->id);
   return LUB_OK;
 }
@@ -1281,7 +1286,7 @@ static void body_apply_runtime(PhysBody *b, const P2BodyDesc *desc) {
   if (desc->has_awake)
     b2Body_SetAwake(b->id, desc->awake);
   if (desc->has_sleep)
-    b2Body_EnableSleep(b->id, desc->sleep);
+    b2Body_EnableSleeping(b->id, desc->sleep);
   if (desc->has_sleep_threshold)
     b2Body_SetSleepThreshold(b->id, desc->sleep_threshold);
   if (desc->has_enabled && b2Body_IsEnabled(b->id) != desc->enabled) {
@@ -1363,6 +1368,9 @@ static void shape_apply_density_default(PhysBody *body, P2ShapeDesc *desc) {
 static b2ShapeDef make_shape_def(const P2ShapeDesc *desc, PhysShape *shape) {
   b2ShapeDef def = b2DefaultShapeDef();
   def.userData = shape;
+  // Box2D asks the world's Filter callback only about pairs with a shape that
+  // opted in. The game sets Filter on the world, for every pair.
+  def.enableCustomFiltering = true;
   def.density = desc->density;
   def.material.friction = desc->friction;
   def.material.restitution = desc->restitution;
@@ -1393,7 +1401,7 @@ static void shape_apply_runtime_desc(PhysShape *shape,
   b2Shape_SetDensity(shape->id, desc->density, true);
   b2Shape_SetFriction(shape->id, desc->friction);
   b2Shape_SetRestitution(shape->id, desc->restitution);
-  b2Shape_SetMaterial(shape->id, desc->material_id);
+  b2Shape_SetUserMaterial(shape->id, (uint64_t)desc->material_id);
   b2Shape_EnableSensorEvents(shape->id, desc->sensor_events);
   b2Shape_EnableContactEvents(shape->id, desc->contact);
   b2Shape_EnablePreSolveEvents(shape->id, desc->pre_solve);
@@ -1729,7 +1737,7 @@ static void chain_update_tombstones(PhysChain *chain) {
     if (B2_IS_NON_NULL(ids[i]) && b2Shape_IsValid(ids[i])) {
       shape_tombstone_put(chain->body->world, ids[i], chain->body->key,
                           chain->key, chain->tag, chain->material_name,
-                          b2Shape_GetMaterial(ids[i]));
+                          (int)b2Shape_GetUserMaterial(ids[i]));
     }
   }
   SDL_free(ids);
@@ -1756,7 +1764,7 @@ static uint64_t chain_constructor_hash(const b2Vec2 *points, int point_count,
     for (int i = 0; i < material_count; ++i) {
       h = phys_hash_f32(h, materials[i].friction);
       h = phys_hash_f32(h, materials[i].restitution);
-      h = phys_hash_i64(h, materials[i].userMaterialId);
+      h = phys_hash_i64(h, (int64_t)materials[i].userMaterialId);
     }
   }
   return h;
@@ -1807,11 +1815,11 @@ static LubStatus p2_chain(LubContext *ctx, LubHandle body, LubStr key,
     materials[i] = b2DefaultSurfaceMaterial();
     materials[i].friction = desc->friction;
     materials[i].restitution = desc->restitution;
-    materials[i].userMaterialId = desc->material_id;
+    materials[i].userMaterialId = (uint64_t)desc->material_id;
     if (has_materials) {
       materials[i].friction = desc->materials[i].friction;
       materials[i].restitution = desc->materials[i].restitution;
-      materials[i].userMaterialId = desc->materials[i].material_id;
+      materials[i].userMaterialId = (uint64_t)desc->materials[i].material_id;
     }
   }
   int64_t version = desc->version;
@@ -1831,10 +1839,30 @@ static LubStatus p2_chain(LubContext *ctx, LubHandle body, LubStr key,
     if (B2_IS_NON_NULL(chain->id) && b2Chain_IsValid(chain->id))
       b2DestroyChain(chain->id);
     b2ChainDef def = b2DefaultChainDef();
-    def.points = points;
-    def.count = point_count;
-    def.materials = materials;
-    def.materialCount = material_count;
+    if (desc->loop) {
+      def.points = points;
+      def.pointCount = point_count;
+    } else {
+      // The first and last points of an open chain are ghosts: they only tell
+      // the neighbouring segment where the chain continues, and nothing
+      // collides with them. Box2D takes the two ghosts apart from the points.
+      def.ghost1 = points[0];
+      def.points = points + 1;
+      def.pointCount = point_count - 2;
+      def.ghost2 = points[point_count - 1];
+    }
+    // The game gives one material for each point, and a segment takes the
+    // material of the point it starts at. Box2D takes one material for each
+    // segment, and the first segment of an open chain starts at the second
+    // point.
+    int segment_count = desc->loop ? def.pointCount : def.pointCount - 1;
+    if (material_count == 1) {
+      def.materials = materials;
+      def.materialCount = 1;
+    } else {
+      def.materials = desc->loop ? materials : materials + 1;
+      def.materialCount = segment_count;
+    }
     def.isLoop = desc->loop;
     def.enableSensorEvents = desc->sensor_events;
     def.filter.categoryBits = desc->filter.category_bits;
@@ -1852,11 +1880,8 @@ static LubStatus p2_chain(LubContext *ctx, LubHandle body, LubStr key,
   } else {
     log_chain_constructor_drift(chain, constructor_hash);
     chain->constructor_hash = constructor_hash;
-    if (!has_materials) {
-      b2Chain_SetFriction(chain->id, desc->friction);
-      b2Chain_SetRestitution(chain->id, desc->restitution);
-      b2Chain_SetMaterial(chain->id, desc->material_id);
-    }
+    if (!has_materials)
+      b2Chain_SetAllSurfaceMaterials(chain->id, &materials[0]);
   }
   SDL_free(points);
   SDL_free(materials);
@@ -1921,8 +1946,6 @@ static const char *joint_kind_name(int kind) {
     return "filter";
   case LUB_PHYS2D_JOINT_TYPE_MOTOR:
     return "motor";
-  case LUB_PHYS2D_JOINT_TYPE_MOUSE:
-    return "mouse";
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC:
     return "prismatic";
   case LUB_PHYS2D_JOINT_TYPE_REVOLUTE:
@@ -1981,28 +2004,34 @@ static void joint_mark_declared(PhysJoint *j, const P2JointDesc *desc,
 static void joint_apply_runtime(PhysJoint *j, const P2JointDesc *desc) {
   switch (desc->type) {
   case LUB_PHYS2D_JOINT_TYPE_DISTANCE:
-    b2DistanceJoint_SetLength(j->id, desc->length);
+    b2DistanceJoint_SetRestLength(j->id, desc->length);
     b2DistanceJoint_EnableSpring(j->id, desc->enable_spring);
     b2DistanceJoint_SetSpringHertz(j->id, desc->hertz);
     b2DistanceJoint_SetSpringDampingRatio(j->id, desc->damping_ratio);
     b2DistanceJoint_EnableLimit(j->id, desc->enable_limit);
-    b2DistanceJoint_SetLengthRange(j->id, desc->min_length, desc->max_length);
+    b2DistanceJoint_SetLimits(j->id, desc->min_length, desc->max_length);
     b2DistanceJoint_EnableMotor(j->id, desc->enable_motor);
-    b2DistanceJoint_SetMotorSpeed(j->id, desc->motor_speed);
+    b2DistanceJoint_SetTargetMotorSpeed(j->id, desc->motor_speed);
     b2DistanceJoint_SetMaxMotorForce(j->id, desc->max_force);
     break;
   case LUB_PHYS2D_JOINT_TYPE_MOTOR:
-    b2MotorJoint_SetLinearOffset(j->id, vec2_of(desc->linear_offset));
-    b2MotorJoint_SetAngularOffset(j->id, desc->angular_offset);
-    b2MotorJoint_SetMaxForce(j->id, desc->max_force);
-    b2MotorJoint_SetMaxTorque(j->id, desc->max_torque);
-    b2MotorJoint_SetCorrectionFactor(j->id, desc->correction_factor);
-    break;
-  case LUB_PHYS2D_JOINT_TYPE_MOUSE:
-    b2MouseJoint_SetTarget(j->id, vec2_of(desc->target));
-    b2MouseJoint_SetSpringHertz(j->id, desc->hertz);
-    b2MouseJoint_SetSpringDampingRatio(j->id, desc->damping_ratio);
-    b2MouseJoint_SetMaxForce(j->id, desc->max_force);
+    // Box2D's motor joint has no enable flags: a part without force does
+    // nothing. The Motor and Spring blocks turn their part on, as they do for
+    // the other joints.
+    b2MotorJoint_SetLinearVelocity(j->id, vec2_of(desc->linear_velocity));
+    b2MotorJoint_SetAngularVelocity(j->id, desc->angular_velocity);
+    b2MotorJoint_SetMaxVelocityForce(j->id, desc->enable_motor ? desc->max_force
+                                                               : 0.0f);
+    b2MotorJoint_SetMaxVelocityTorque(
+        j->id, desc->enable_motor ? desc->max_torque : 0.0f);
+    b2MotorJoint_SetLinearHertz(j->id, desc->linear_hertz);
+    b2MotorJoint_SetLinearDampingRatio(j->id, desc->linear_damping_ratio);
+    b2MotorJoint_SetAngularHertz(j->id, desc->angular_hertz);
+    b2MotorJoint_SetAngularDampingRatio(j->id, desc->angular_damping_ratio);
+    b2MotorJoint_SetMaxSpringForce(
+        j->id, desc->enable_spring ? desc->spring_max_force : 0.0f);
+    b2MotorJoint_SetMaxSpringTorque(
+        j->id, desc->enable_spring ? desc->spring_max_torque : 0.0f);
     break;
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC:
     b2PrismaticJoint_EnableSpring(j->id, desc->enable_spring);
@@ -2012,7 +2041,7 @@ static void joint_apply_runtime(PhysJoint *j, const P2JointDesc *desc) {
     b2PrismaticJoint_EnableLimit(j->id, desc->enable_limit);
     b2PrismaticJoint_SetLimits(j->id, desc->lower, desc->upper);
     b2PrismaticJoint_EnableMotor(j->id, desc->enable_motor);
-    b2PrismaticJoint_SetMotorSpeed(j->id, desc->motor_speed);
+    b2PrismaticJoint_SetTargetMotorSpeed(j->id, desc->motor_speed);
     b2PrismaticJoint_SetMaxMotorForce(j->id, desc->max_force);
     break;
   case LUB_PHYS2D_JOINT_TYPE_REVOLUTE:
@@ -2023,7 +2052,7 @@ static void joint_apply_runtime(PhysJoint *j, const P2JointDesc *desc) {
     b2RevoluteJoint_EnableLimit(j->id, desc->enable_limit);
     b2RevoluteJoint_SetLimits(j->id, desc->lower, desc->upper);
     b2RevoluteJoint_EnableMotor(j->id, desc->enable_motor);
-    b2RevoluteJoint_SetMotorSpeed(j->id, desc->motor_speed);
+    b2RevoluteJoint_SetTargetMotorSpeed(j->id, desc->motor_speed);
     b2RevoluteJoint_SetMaxMotorTorque(j->id, desc->max_torque);
     break;
   case LUB_PHYS2D_JOINT_TYPE_WELD:
@@ -2039,7 +2068,7 @@ static void joint_apply_runtime(PhysJoint *j, const P2JointDesc *desc) {
     b2WheelJoint_EnableLimit(j->id, desc->enable_limit);
     b2WheelJoint_SetLimits(j->id, desc->lower, desc->upper);
     b2WheelJoint_EnableMotor(j->id, desc->enable_motor);
-    b2WheelJoint_SetMotorSpeed(j->id, desc->motor_speed);
+    b2WheelJoint_SetTargetMotorSpeed(j->id, desc->motor_speed);
     b2WheelJoint_SetMaxMotorTorque(j->id, desc->max_torque);
     break;
   case LUB_PHYS2D_JOINT_TYPE_FILTER:
@@ -2048,107 +2077,80 @@ static void joint_apply_runtime(PhysJoint *j, const P2JointDesc *desc) {
   }
 }
 
+// Box2D holds a joint as one frame on each body, and the joint works to line
+// the two frames up. The game gives the anchors, the axis on A, and the angle
+// of B from A at rest (the reference angle).
+// The axis is the x axis of frame A, and frame B is turned back by the
+// reference angle so that the frames line up when B is at that angle from A.
+// The turn is the inverse of the rotation a body gets for the same angle
+// (b2MakeRot is approximate), so a body declared at the reference angle is
+// exactly at rest.
+static b2JointDef joint_base(b2JointDef base, PhysJoint *j,
+                             const P2JointDesc *desc, PhysBody *a, PhysBody *b,
+                             b2Vec2 axis, float reference_angle) {
+  b2Rot axis_rot = {axis.x, axis.y};
+  base.bodyIdA = a->id;
+  base.bodyIdB = b->id;
+  base.localFrameA.p = vec2_of(desc->local_anchor_a);
+  base.localFrameA.q = axis_rot;
+  base.localFrameB.p = vec2_of(desc->local_anchor_b);
+  base.localFrameB.q = b2InvMulRot(b2MakeRot(reference_angle), axis_rot);
+  base.collideConnected = desc->collide_connected;
+  base.userData = j;
+  return base;
+}
+
 static bool joint_create(App *app, PhysWorld *w, PhysJoint *j,
                          const P2JointDesc *desc, PhysBody *a, PhysBody *b,
                          b2Vec2 axis, uint64_t constructor_hash,
                          int64_t version) {
-  b2Vec2 anchor_a = vec2_of(desc->local_anchor_a);
-  b2Vec2 anchor_b = vec2_of(desc->local_anchor_b);
+  const b2Vec2 no_axis = {1.0f, 0.0f};
   switch (desc->type) {
   case LUB_PHYS2D_JOINT_TYPE_DISTANCE: {
     b2DistanceJointDef def = b2DefaultDistanceJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.localAnchorA = anchor_a;
-    def.localAnchorB = anchor_b;
+    def.base = joint_base(def.base, j, desc, a, b, no_axis, 0.0f);
     def.length = desc->length;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
     j->id = b2CreateDistanceJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_FILTER: {
     b2FilterJointDef def = b2DefaultFilterJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.userData = j;
+    def.base = joint_base(def.base, j, desc, a, b, no_axis, 0.0f);
+    // A filter joint exists to stop its two bodies from colliding.
+    def.base.collideConnected = false;
     j->id = b2CreateFilterJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_MOTOR: {
     b2MotorJointDef def = b2DefaultMotorJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.linearOffset = vec2_of(desc->linear_offset);
-    def.angularOffset = desc->angular_offset;
-    def.maxForce = desc->max_force;
-    def.maxTorque = desc->max_torque;
-    def.correctionFactor = desc->correction_factor;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
+    def.base =
+        joint_base(def.base, j, desc, a, b, no_axis, desc->reference_angle);
     j->id = b2CreateMotorJoint(w->id, &def);
-    break;
-  }
-  case LUB_PHYS2D_JOINT_TYPE_MOUSE: {
-    b2MouseJointDef def = b2DefaultMouseJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.target = vec2_of(desc->target);
-    def.hertz = desc->hertz;
-    def.dampingRatio = desc->damping_ratio;
-    def.maxForce = desc->max_force;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
-    j->id = b2CreateMouseJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC: {
     b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.localAnchorA = anchor_a;
-    def.localAnchorB = anchor_b;
-    def.localAxisA = axis;
-    def.referenceAngle = desc->reference_angle;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
+    def.base = joint_base(def.base, j, desc, a, b, axis, desc->reference_angle);
     j->id = b2CreatePrismaticJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_REVOLUTE: {
     b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.localAnchorA = anchor_a;
-    def.localAnchorB = anchor_b;
-    def.referenceAngle = desc->reference_angle;
-    def.drawSize = desc->draw_size;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
+    def.base =
+        joint_base(def.base, j, desc, a, b, no_axis, desc->reference_angle);
     j->id = b2CreateRevoluteJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_WELD: {
     b2WeldJointDef def = b2DefaultWeldJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.localAnchorA = anchor_a;
-    def.localAnchorB = anchor_b;
-    def.referenceAngle = desc->reference_angle;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
+    def.base =
+        joint_base(def.base, j, desc, a, b, no_axis, desc->reference_angle);
     j->id = b2CreateWeldJoint(w->id, &def);
     break;
   }
   case LUB_PHYS2D_JOINT_TYPE_WHEEL: {
     b2WheelJointDef def = b2DefaultWheelJointDef();
-    def.bodyIdA = a->id;
-    def.bodyIdB = b->id;
-    def.localAnchorA = anchor_a;
-    def.localAnchorB = anchor_b;
-    def.localAxisA = axis;
-    def.collideConnected = desc->collide_connected;
-    def.userData = j;
+    def.base = joint_base(def.base, j, desc, a, b, axis, 0.0f);
     j->id = b2CreateWheelJoint(w->id, &def);
     break;
   }
@@ -2279,27 +2281,25 @@ static LubStatus p2_joint_info(LubContext *ctx, LubHandle joint,
   out->torque = b2Joint_GetConstraintTorque(j->id);
   out->linear_separation = b2Joint_GetLinearSeparation(j->id);
   out->angular_separation = b2Joint_GetAngularSeparation(j->id);
+  // The reverse of joint_base
+  b2Transform frame_a = b2Joint_GetLocalFrameA(j->id);
+  b2Transform frame_b = b2Joint_GetLocalFrameB(j->id);
   int k = j->kind;
-  if (k == LUB_PHYS2D_JOINT_TYPE_DISTANCE ||
-      k == LUB_PHYS2D_JOINT_TYPE_PRISMATIC ||
-      k == LUB_PHYS2D_JOINT_TYPE_REVOLUTE || k == LUB_PHYS2D_JOINT_TYPE_WELD ||
-      k == LUB_PHYS2D_JOINT_TYPE_WHEEL) {
+  if (k != LUB_PHYS2D_JOINT_TYPE_FILTER) {
     out->has_local_anchors = true;
-    b2Vec2 a = b2Joint_GetLocalAnchorA(j->id);
-    b2Vec2 b = b2Joint_GetLocalAnchorB(j->id);
-    out->local_anchor_a = (LubVec2d){a.x, a.y};
-    out->local_anchor_b = (LubVec2d){b.x, b.y};
+    out->local_anchor_a = (LubVec2d){frame_a.p.x, frame_a.p.y};
+    out->local_anchor_b = (LubVec2d){frame_b.p.x, frame_b.p.y};
   }
   if (k == LUB_PHYS2D_JOINT_TYPE_PRISMATIC ||
       k == LUB_PHYS2D_JOINT_TYPE_WHEEL) {
     out->has_local_axis = true;
-    b2Vec2 ax = b2Joint_GetLocalAxisA(j->id);
-    out->local_axis_a = (LubVec2d){ax.x, ax.y};
+    out->local_axis_a = (LubVec2d){frame_a.q.c, frame_a.q.s};
   }
-  if (k == LUB_PHYS2D_JOINT_TYPE_PRISMATIC ||
+  if (k == LUB_PHYS2D_JOINT_TYPE_MOTOR ||
+      k == LUB_PHYS2D_JOINT_TYPE_PRISMATIC ||
       k == LUB_PHYS2D_JOINT_TYPE_REVOLUTE || k == LUB_PHYS2D_JOINT_TYPE_WELD) {
     out->has_reference_angle = true;
-    out->reference_angle = b2Joint_GetReferenceAngle(j->id);
+    out->reference_angle = b2RelativeAngle(frame_b.q, frame_a.q);
   }
   return LUB_OK;
 }
@@ -2344,10 +2344,12 @@ static LubStatus p2_joint_torque(LubContext *ctx, LubHandle joint, float *out) {
     return LUB_OK;                                                             \
   }
 
-JOINT_MEASURE(angle, LUB_PHYS2D_JOINT_TYPE_REVOLUTE, b2RevoluteJoint_GetAngle)
+JOINT_MEASURE(angle, LUB_PHYS2D_JOINT_TYPE_REVOLUTE,
+              b2RevoluteJoint_GetCurrentAngle)
 JOINT_MEASURE(translation, LUB_PHYS2D_JOINT_TYPE_PRISMATIC,
-              b2PrismaticJoint_GetTranslation)
-JOINT_MEASURE(speed, LUB_PHYS2D_JOINT_TYPE_PRISMATIC, b2PrismaticJoint_GetSpeed)
+              b2PrismaticJoint_GetCurrentTranslation)
+JOINT_MEASURE(speed, LUB_PHYS2D_JOINT_TYPE_PRISMATIC,
+              b2PrismaticJoint_GetCurrentSpeed)
 JOINT_MEASURE(length, LUB_PHYS2D_JOINT_TYPE_DISTANCE,
               b2DistanceJoint_GetCurrentLength)
 
@@ -2360,10 +2362,10 @@ static LubStatus p2_joint_motor_force(LubContext *ctx, LubHandle joint,
   if (!j)
     return LUB_NOT_FOUND;
   if (j->kind == LUB_PHYS2D_JOINT_TYPE_DISTANCE) {
-    *out = b2DistanceJoint_GetMotorForce(j->id);
+    *out = b2DistanceJoint_GetCurrentMotorForce(j->id);
     *has = true;
   } else if (j->kind == LUB_PHYS2D_JOINT_TYPE_PRISMATIC) {
-    *out = b2PrismaticJoint_GetMotorForce(j->id);
+    *out = b2PrismaticJoint_GetCurrentMotorForce(j->id);
     *has = true;
   }
   return LUB_OK;
@@ -2378,10 +2380,10 @@ static LubStatus p2_joint_motor_torque(LubContext *ctx, LubHandle joint,
   if (!j)
     return LUB_NOT_FOUND;
   if (j->kind == LUB_PHYS2D_JOINT_TYPE_REVOLUTE) {
-    *out = b2RevoluteJoint_GetMotorTorque(j->id);
+    *out = b2RevoluteJoint_GetCurrentMotorTorque(j->id);
     *has = true;
   } else if (j->kind == LUB_PHYS2D_JOINT_TYPE_WHEEL) {
-    *out = b2WheelJoint_GetMotorTorque(j->id);
+    *out = b2WheelJoint_GetCurrentMotorTorque(j->id);
     *has = true;
   }
   return LUB_OK;
@@ -2409,32 +2411,37 @@ static LubStatus p2_joint_set_motor(LubContext *ctx, LubHandle joint,
   switch (j->kind) {
   case LUB_PHYS2D_JOINT_TYPE_DISTANCE:
     b2DistanceJoint_EnableMotor(j->id, d->enabled);
-    b2DistanceJoint_SetMotorSpeed(j->id, d->speed);
+    b2DistanceJoint_SetTargetMotorSpeed(j->id, d->speed);
     b2DistanceJoint_SetMaxMotorForce(j->id, d->max_force);
     break;
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC:
     b2PrismaticJoint_EnableMotor(j->id, d->enabled);
-    b2PrismaticJoint_SetMotorSpeed(j->id, d->speed);
+    b2PrismaticJoint_SetTargetMotorSpeed(j->id, d->speed);
     b2PrismaticJoint_SetMaxMotorForce(j->id, d->max_force);
     break;
   case LUB_PHYS2D_JOINT_TYPE_REVOLUTE:
     b2RevoluteJoint_EnableMotor(j->id, d->enabled);
-    b2RevoluteJoint_SetMotorSpeed(j->id, d->speed);
+    b2RevoluteJoint_SetTargetMotorSpeed(j->id, d->speed);
     b2RevoluteJoint_SetMaxMotorTorque(j->id, d->max_torque);
     break;
   case LUB_PHYS2D_JOINT_TYPE_WHEEL:
     b2WheelJoint_EnableMotor(j->id, d->enabled);
-    b2WheelJoint_SetMotorSpeed(j->id, d->speed);
+    b2WheelJoint_SetTargetMotorSpeed(j->id, d->speed);
     b2WheelJoint_SetMaxMotorTorque(j->id, d->max_torque);
     break;
-  case LUB_PHYS2D_JOINT_TYPE_MOTOR:
-    b2MotorJoint_SetMaxForce(j->id, d->max_force);
-    b2MotorJoint_SetMaxTorque(j->id, d->max_torque);
-    b2MotorJoint_SetCorrectionFactor(
-        j->id, d->has_correction_factor
-                   ? d->correction_factor
-                   : b2MotorJoint_GetCorrectionFactor(j->id));
+  case LUB_PHYS2D_JOINT_TYPE_MOTOR: {
+    b2Vec2 linear = b2MotorJoint_GetLinearVelocity(j->id);
+    if (d->has_linear_velocity)
+      linear = (b2Vec2){d->linear_velocity_x, d->linear_velocity_y};
+    b2MotorJoint_SetLinearVelocity(j->id, linear);
+    b2MotorJoint_SetAngularVelocity(
+        j->id, d->has_angular_velocity
+                   ? d->angular_velocity
+                   : b2MotorJoint_GetAngularVelocity(j->id));
+    b2MotorJoint_SetMaxVelocityForce(j->id, d->enabled ? d->max_force : 0.0f);
+    b2MotorJoint_SetMaxVelocityTorque(j->id, d->enabled ? d->max_torque : 0.0f);
     break;
+  }
   default:
     return lub_api_fail(app, "phys2d_joint_set_motor: unsupported joint type");
   }
@@ -2451,7 +2458,7 @@ static LubStatus p2_joint_set_limit(LubContext *ctx, LubHandle joint,
   switch (j->kind) {
   case LUB_PHYS2D_JOINT_TYPE_DISTANCE:
     b2DistanceJoint_EnableLimit(j->id, d->enabled);
-    b2DistanceJoint_SetLengthRange(j->id, d->min_length, d->max_length);
+    b2DistanceJoint_SetLimits(j->id, d->min_length, d->max_length);
     break;
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC:
     b2PrismaticJoint_EnableLimit(j->id, d->enabled);
@@ -2505,6 +2512,14 @@ static LubStatus p2_joint_set_spring(LubContext *ctx, LubHandle joint,
     b2WeldJoint_SetAngularHertz(j->id, d->angular_hertz);
     b2WeldJoint_SetAngularDampingRatio(j->id, d->angular_damping_ratio);
     break;
+  case LUB_PHYS2D_JOINT_TYPE_MOTOR:
+    b2MotorJoint_SetLinearHertz(j->id, d->linear_hertz);
+    b2MotorJoint_SetLinearDampingRatio(j->id, d->linear_damping_ratio);
+    b2MotorJoint_SetAngularHertz(j->id, d->angular_hertz);
+    b2MotorJoint_SetAngularDampingRatio(j->id, d->angular_damping_ratio);
+    b2MotorJoint_SetMaxSpringForce(j->id, d->enabled ? d->max_force : 0.0f);
+    b2MotorJoint_SetMaxSpringTorque(j->id, d->enabled ? d->max_torque : 0.0f);
+    break;
   default:
     return lub_api_fail(app, "phys2d_joint_set_spring: unsupported joint type");
   }
@@ -2519,15 +2534,6 @@ static LubStatus p2_joint_set_target(LubContext *ctx, LubHandle joint,
   if (!j)
     return LUB_ERROR;
   switch (j->kind) {
-  case LUB_PHYS2D_JOINT_TYPE_MOUSE: {
-    b2Vec2 target = b2MouseJoint_GetTarget(j->id);
-    if (d->has_x)
-      target.x = d->x;
-    if (d->has_y)
-      target.y = d->y;
-    b2MouseJoint_SetTarget(j->id, target);
-    break;
-  }
   case LUB_PHYS2D_JOINT_TYPE_PRISMATIC:
     b2PrismaticJoint_SetTargetTranslation(
         j->id, d->has_translation
@@ -2538,16 +2544,6 @@ static LubStatus p2_joint_set_target(LubContext *ctx, LubHandle joint,
     b2RevoluteJoint_SetTargetAngle(
         j->id, d->has_angle ? d->angle : b2RevoluteJoint_GetTargetAngle(j->id));
     break;
-  case LUB_PHYS2D_JOINT_TYPE_MOTOR: {
-    b2Vec2 linear = b2MotorJoint_GetLinearOffset(j->id);
-    if (d->has_linear_offset)
-      linear = (b2Vec2){d->linear_offset_x, d->linear_offset_y};
-    b2MotorJoint_SetLinearOffset(j->id, linear);
-    b2MotorJoint_SetAngularOffset(
-        j->id, d->has_angular_offset ? d->angular_offset
-                                     : b2MotorJoint_GetAngularOffset(j->id));
-    break;
-  }
   default:
     return lub_api_fail(app, "phys2d_joint_set_target: unsupported joint type");
   }
@@ -2745,8 +2741,7 @@ static bool apply_body_command(PhysWorld *w, const PhysCommand *cmd) {
 
   switch (cmd->kind) {
   case PHYS_COMMAND_ADD_FORCE: {
-    b2Vec2 point =
-        cmd->has_point ? cmd->point : b2Body_GetWorldCenterOfMass(b->id);
+    b2Vec2 point = cmd->has_point ? cmd->point : b2Body_GetWorldCenter(b->id);
     b2Body_ApplyForce(b->id, cmd->vector, point, cmd->wake);
     return true;
   }
@@ -2754,8 +2749,7 @@ static bool apply_body_command(PhysWorld *w, const PhysCommand *cmd) {
     b2Body_ApplyForceToCenter(b->id, cmd->vector, cmd->wake);
     return true;
   case PHYS_COMMAND_ADD_IMPULSE: {
-    b2Vec2 point =
-        cmd->has_point ? cmd->point : b2Body_GetWorldCenterOfMass(b->id);
+    b2Vec2 point = cmd->has_point ? cmd->point : b2Body_GetWorldCenter(b->id);
     b2Body_ApplyLinearImpulse(b->id, cmd->vector, point, cmd->wake);
     return true;
   }
@@ -2802,9 +2796,7 @@ static bool apply_body_command(PhysWorld *w, const PhysCommand *cmd) {
       target.p.y = cmd->transform.p.y;
     if (cmd->has_angle)
       target.q = b2MakeRot(cmd->scalar);
-    b2Body_SetTargetTransform(b->id, target, cmd->time_step);
-    if (cmd->wake)
-      b2Body_SetAwake(b->id, true);
+    b2Body_SetTargetTransform(b->id, target, cmd->time_step, cmd->wake);
     return true;
   }
   case PHYS_COMMAND_SET_MASS_DATA:
@@ -2916,7 +2908,7 @@ static void fill_shape_snapshot(PhysWorld *w, PhysContactSnapshot *out,
   const char *shape_key = "";
   const char *tag = NULL;
   const char *material_name = NULL;
-  int material_id = valid ? b2Shape_GetMaterial(shape_id) : 0;
+  int material_id = valid ? (int)b2Shape_GetUserMaterial(shape_id) : 0;
   if (shape && shape->body) {
     body_key = shape->body->key;
     shape_key = shape->key;
@@ -2957,6 +2949,12 @@ static void fill_shape_snapshot(PhysWorld *w, PhysContactSnapshot *out,
   }
 }
 
+// Box2D holds a manifold point as an anchor from the center of mass of each
+// body. This is the world point on body A.
+static b2Pos manifold_world_point(b2ShapeId shape_a, const b2ManifoldPoint *p) {
+  return b2Add(b2Body_GetWorldCenter(b2Shape_GetBody(shape_a)), p->anchorA);
+}
+
 static void capture_contact_events(PhysWorld *w) {
   b2ContactEvents ev = b2World_GetContactEvents(w->id);
   for (int i = 0; i < ev.beginCount; ++i) {
@@ -2967,12 +2965,18 @@ static void capture_contact_events(PhysWorld *w) {
       continue;
     fill_shape_snapshot(w, dst, true, src->shapeIdA);
     fill_shape_snapshot(w, dst, false, src->shapeIdB);
-    dst->nx = src->manifold.normal.x;
-    dst->ny = src->manifold.normal.y;
-    dst->point_count = src->manifold.pointCount;
-    if (src->manifold.pointCount > 0) {
-      dst->x = src->manifold.points[0].point.x;
-      dst->y = src->manifold.points[0].point.y;
+    // The event carries the contact, and the manifold is read from it. The
+    // contact can be gone when one of the shapes was destroyed in the step.
+    if (!b2Contact_IsValid(src->contactId))
+      continue;
+    b2Manifold manifold = b2Contact_GetData(src->contactId).manifold;
+    dst->nx = manifold.normal.x;
+    dst->ny = manifold.normal.y;
+    dst->point_count = manifold.pointCount;
+    if (manifold.pointCount > 0) {
+      b2Pos point = manifold_world_point(src->shapeIdA, &manifold.points[0]);
+      dst->x = point.x;
+      dst->y = point.y;
     }
   }
   for (int i = 0; i < ev.endCount; ++i) {
@@ -3137,7 +3141,7 @@ static LubStatus p2_pose(LubContext *ctx, LubHandle body, P2Pose *out) {
   out->w = b2Body_GetAngularVelocity(b->id);
   out->awake = b2Body_IsAwake(b->id);
   out->enabled = b2Body_IsEnabled(b->id);
-  out->sleep = b2Body_IsSleepEnabled(b->id);
+  out->sleep = b2Body_IsSleepingEnabled(b->id);
   out->sleep_threshold = b2Body_GetSleepThreshold(b->id);
   return LUB_OK;
 }
@@ -3162,7 +3166,7 @@ static LubStatus p2_mass(LubContext *ctx, LubHandle body, P2MassData *out) {
   if (!b)
     return LUB_NOT_FOUND;
   b2MassData md = b2Body_GetMassData(b->id);
-  b2Vec2 center = b2Body_GetWorldCenterOfMass(b->id);
+  b2Vec2 center = b2Body_GetWorldCenter(b->id);
   out->mass = md.mass;
   out->inertia = md.rotationalInertia;
   out->center_x = center.x;
@@ -3179,7 +3183,7 @@ static LubStatus p2_center(LubContext *ctx, LubHandle body, float *x,
   PhysBody *b = query_body(app, body);
   if (!b)
     return LUB_NOT_FOUND;
-  b2Vec2 c = b2Body_GetWorldCenterOfMass(b->id);
+  b2Vec2 c = b2Body_GetWorldCenter(b->id);
   *x = c.x;
   *y = c.y;
   return LUB_OK;
@@ -3270,7 +3274,7 @@ static void fill_shape_part(PhysState *state, P2ShapePart *out,
   out->tag = str_or_empty(tag);
   out->material_name = str_or_empty(material_name);
   if (valid) {
-    out->material_id = b2Shape_GetMaterial(shape_id);
+    out->material_id = (int32_t)b2Shape_GetUserMaterial(shape_id);
     out->has_material = true;
     out->has_filter = true;
     out->filter = filter_of(b2Shape_GetFilter(shape_id));
@@ -3314,14 +3318,20 @@ static bool phys2d_custom_filter_callback(b2ShapeId shape_id_a,
   return collide;
 }
 
-static void fill_manifold_point(P2ManifoldPoint *out,
-                                const b2ManifoldPoint *p) {
-  out->x = p->point.x;
-  out->y = p->point.y;
-  out->anchor_a_x = p->anchorA.x;
-  out->anchor_a_y = p->anchorA.y;
-  out->anchor_b_x = p->anchorB.x;
-  out->anchor_b_y = p->anchorB.y;
+// Box2D holds a manifold point as an anchor from each body's center of mass.
+// The game sees the world point and the anchors from each body's origin.
+static void fill_manifold_point(P2ManifoldPoint *out, const b2ManifoldPoint *p,
+                                b2BodyId body_a, b2BodyId body_b) {
+  b2Pos point_a = b2Add(b2Body_GetWorldCenter(body_a), p->anchorA);
+  b2Pos point_b = b2Add(b2Body_GetWorldCenter(body_b), p->anchorB);
+  b2Vec2 anchor_a = b2Sub(point_a, b2Body_GetPosition(body_a));
+  b2Vec2 anchor_b = b2Sub(point_b, b2Body_GetPosition(body_b));
+  out->x = point_a.x;
+  out->y = point_a.y;
+  out->anchor_a_x = anchor_a.x;
+  out->anchor_a_y = anchor_a.y;
+  out->anchor_b_x = anchor_b.x;
+  out->anchor_b_y = anchor_b.y;
   out->separation = p->separation;
   out->normal_impulse = p->normalImpulse;
   out->tangent_impulse = p->tangentImpulse;
@@ -3331,27 +3341,65 @@ static void fill_manifold_point(P2ManifoldPoint *out,
   out->persisted = p->persisted;
 }
 
-static bool phys2d_pre_solve_callback(b2ShapeId shape_id_a,
+// Box2D reports a contact to the game in two places: the manifold of a
+// touching pair before it is solved, and the hit of a fast body before
+// continuous collision stops it there. Both ask the same PreSolve function, so
+// a contact the game refuses (a one-way platform) is refused in both.
+static void phys2d_pre_solve_callback(b2ShapeId shape_id_a,
                                       b2ShapeId shape_id_b,
                                       b2Manifold *manifold, void *context) {
   PhysWorld *w = (PhysWorld *)context;
-  if (!w || !w->callbacks.pre_solve)
-    return true;
+  if (!w || !w->callbacks.pre_solve || !manifold)
+    return;
   P2PreSolve c;
   memset(&c, 0, sizeof(c));
   fill_shape_part(w->state, &c.a, shape_id_a);
   fill_shape_part(w->state, &c.b, shape_id_b);
-  int point_count = manifold ? manifold->pointCount : 0;
+  int point_count = manifold->pointCount;
   if (point_count < 0)
     point_count = 0;
   if (point_count > 2)
     point_count = 2;
-  c.nx = manifold ? manifold->normal.x : 0.0f;
-  c.ny = manifold ? manifold->normal.y : 0.0f;
-  c.rolling_impulse = manifold ? manifold->rollingImpulse : 0.0f;
+  c.nx = manifold->normal.x;
+  c.ny = manifold->normal.y;
+  c.rolling_impulse = manifold->rollingImpulse;
   c.point_count = point_count;
+  b2BodyId body_a = b2Shape_GetBody(shape_id_a);
+  b2BodyId body_b = b2Shape_GetBody(shape_id_b);
   for (int i = 0; i < point_count; ++i)
-    fill_manifold_point(&c.points[i], &manifold->points[i]);
+    fill_manifold_point(&c.points[i], &manifold->points[i], body_a, body_b);
+  w->state->callback_depth++;
+  bool solve = w->callbacks.pre_solve(w->callbacks.user, &c);
+  w->state->callback_depth--;
+  // Box2D drops a contact whose manifold has no points.
+  if (!solve)
+    manifold->pointCount = 0;
+}
+
+static bool phys2d_pre_continuous_callback(b2ShapeId shape_id_a,
+                                           b2ShapeId shape_id_b, b2Pos point,
+                                           b2Vec2 normal, void *context) {
+  PhysWorld *w = (PhysWorld *)context;
+  if (!w || !w->callbacks.pre_solve)
+    return true;
+  // Box2D has no manifold at this stage, only the point and normal of the hit.
+  P2PreSolve c;
+  memset(&c, 0, sizeof(c));
+  fill_shape_part(w->state, &c.a, shape_id_a);
+  fill_shape_part(w->state, &c.b, shape_id_b);
+  c.nx = normal.x;
+  c.ny = normal.y;
+  c.point_count = 1;
+  c.points[0].x = point.x;
+  c.points[0].y = point.y;
+  b2Vec2 anchor_a =
+      b2Sub(point, b2Body_GetPosition(b2Shape_GetBody(shape_id_a)));
+  b2Vec2 anchor_b =
+      b2Sub(point, b2Body_GetPosition(b2Shape_GetBody(shape_id_b)));
+  c.points[0].anchor_a_x = anchor_a.x;
+  c.points[0].anchor_a_y = anchor_a.y;
+  c.points[0].anchor_b_x = anchor_b.x;
+  c.points[0].anchor_b_y = anchor_b.y;
   w->state->callback_depth++;
   bool solve = w->callbacks.pre_solve(w->callbacks.user, &c);
   w->state->callback_depth--;
@@ -3370,28 +3418,32 @@ static float default_restitution(float restitution_a, float restitution_b) {
   return restitution_a > restitution_b ? restitution_a : restitution_b;
 }
 
-static float phys2d_friction_callback(float friction_a, int material_a,
-                                      float friction_b, int material_b) {
+static float phys2d_friction_callback(float friction_a, uint64_t material_a,
+                                      float friction_b, uint64_t material_b) {
   float fallback = default_friction(friction_a, friction_b);
   PhysWorld *w = g_mixer_world;
   if (!w || !w->callbacks.friction)
     return fallback;
   w->state->callback_depth++;
-  float out = w->callbacks.friction(w->callbacks.user, friction_a, material_a,
-                                    friction_b, material_b);
+  float out =
+      w->callbacks.friction(w->callbacks.user, friction_a, (int32_t)material_a,
+                            friction_b, (int32_t)material_b);
   w->state->callback_depth--;
   return out;
 }
 
-static float phys2d_restitution_callback(float restitution_a, int material_a,
-                                         float restitution_b, int material_b) {
+static float phys2d_restitution_callback(float restitution_a,
+                                         uint64_t material_a,
+                                         float restitution_b,
+                                         uint64_t material_b) {
   float fallback = default_restitution(restitution_a, restitution_b);
   PhysWorld *w = g_mixer_world;
   if (!w || !w->callbacks.restitution)
     return fallback;
   w->state->callback_depth++;
   float out = w->callbacks.restitution(w->callbacks.user, restitution_a,
-                                       material_a, restitution_b, material_b);
+                                       (int32_t)material_a, restitution_b,
+                                       (int32_t)material_b);
   w->state->callback_depth--;
   return out;
 }
@@ -3417,16 +3469,17 @@ static LubStatus p2_shape_raycast(LubContext *ctx, LubHandle shape,
   PhysShape *s = query_shape(app, shape);
   if (!s)
     return LUB_NOT_FOUND;
-  b2RayCastInput input;
-  input.origin = (b2Vec2){ray->x, ray->y};
-  input.translation = (b2Vec2){ray->dx, ray->dy};
-  input.maxFraction = ray->max_fraction < 0.0f ? 0.0f : ray->max_fraction;
-  if (input.translation.x * input.translation.x +
-          input.translation.y * input.translation.y <=
-      1e-12f)
+  b2Vec2 translation = {ray->dx, ray->dy};
+  if (translation.x * translation.x + translation.y * translation.y <= 1e-12f)
     return lub_api_fail(
         app, "phys2d_shape_raycast: ray translation must be non-zero");
-  b2CastOutput r = b2Shape_RayCast(s->id, &input);
+  // Box2D casts over the whole translation, so the part of it to cast over
+  // (max_fraction) is applied here, to the translation and to the fraction.
+  float max_fraction = ray->max_fraction;
+  if (max_fraction <= 0.0f)
+    return LUB_OK;
+  b2WorldCastOutput r = b2Shape_CastRay(s->id, (b2Pos){ray->x, ray->y},
+                                        b2MulSV(max_fraction, translation));
   if (!r.hit)
     return LUB_OK;
   *hit = true;
@@ -3434,7 +3487,7 @@ static LubStatus p2_shape_raycast(LubContext *ctx, LubHandle shape,
   out->y = r.point.y;
   out->nx = r.normal.x;
   out->ny = r.normal.y;
-  out->fraction = r.fraction;
+  out->fraction = r.fraction * max_fraction;
   out->iterations = r.iterations;
   return LUB_OK;
 }
@@ -3464,7 +3517,7 @@ static LubStatus p2_shape_aabb(LubContext *ctx, LubHandle shape, P2Aabb *out) {
   PhysShape *s = query_shape(app, shape);
   if (!s)
     return LUB_NOT_FOUND;
-  *out = aabb_of(b2Shape_GetAABB(s->id));
+  *out = aabb_of(b2Shape_GetBounds(s->id));
   return LUB_OK;
 }
 
@@ -3485,7 +3538,7 @@ static LubStatus p2_shape_info(LubContext *ctx, LubHandle shape,
   out->contact = b2Shape_AreContactEventsEnabled(s->id);
   out->pre_solve = b2Shape_ArePreSolveEventsEnabled(s->id);
   out->hit = b2Shape_AreHitEventsEnabled(s->id);
-  out->aabb = aabb_of(b2Shape_GetAABB(s->id));
+  out->aabb = aabb_of(b2Shape_GetBounds(s->id));
   return LUB_OK;
 }
 
@@ -3515,7 +3568,7 @@ static LubStatus p2_shape_set_material(LubContext *ctx, LubHandle shape,
   if (d->has_restitution)
     b2Shape_SetRestitution(s->id, d->restitution);
   if (d->has_material_id) {
-    b2Shape_SetMaterial(s->id, d->material_id);
+    b2Shape_SetUserMaterial(s->id, (uint64_t)d->material_id);
     s->material_id = d->material_id;
   }
   if (d->has_material_name &&
@@ -3650,8 +3703,10 @@ static LubStatus p2_body_contacts(LubContext *ctx, LubHandle body,
     out[i].ny = data[i].manifold.normal.y;
     out[i].point_count = data[i].manifold.pointCount;
     if (data[i].manifold.pointCount > 0) {
-      out[i].x = data[i].manifold.points[0].point.x;
-      out[i].y = data[i].manifold.points[0].point.y;
+      b2Pos point =
+          manifold_world_point(data[i].shapeIdA, &data[i].manifold.points[0]);
+      out[i].x = point.x;
+      out[i].y = point.y;
       out[i].separation = data[i].manifold.points[0].separation;
     }
   }
@@ -3884,8 +3939,8 @@ static LubStatus p2_overlap_aabb(LubContext *ctx, LubHandle world,
     return lub_api_fail(app, "phys2d_overlap_aabb: visitor required");
   b2AABB box = {{aabb->min_x, aabb->min_y}, {aabb->max_x, aabb->max_y}};
   QueryCtx q = {phys_state(app), fn, NULL, NULL, user};
-  b2TreeStats s = b2World_OverlapAABB(w->id, box, query_filter_of(filter),
-                                      overlap_trampoline, &q);
+  b2TreeStats s = b2World_OverlapAABB(
+      w->id, b2Pos_zero, box, query_filter_of(filter), overlap_trampoline, &q);
   *stats = stats_of(s);
   return LUB_OK;
 }
@@ -3977,8 +4032,9 @@ static LubStatus p2_shape_cast(LubContext *ctx, LubHandle world,
   if (!fn)
     return lub_api_fail(app, "phys2d_shape_cast: visitor required");
   QueryCtx q = {phys_state(app), NULL, fn, NULL, user};
-  b2TreeStats s = b2World_CastShape(
-      w->id, &p, (b2Vec2){dx, dy}, query_filter_of(filter), ray_trampoline, &q);
+  b2TreeStats s =
+      b2World_CastShape(w->id, b2Pos_zero, &p, (b2Vec2){dx, dy},
+                        query_filter_of(filter), ray_trampoline, &q);
   *stats = stats_of(s);
   return LUB_OK;
 }
@@ -4014,7 +4070,7 @@ static LubStatus p2_cast_mover(LubContext *ctx, LubHandle world,
     return LUB_ERROR;
   if (dx * dx + dy * dy <= 1e-12f)
     return lub_api_fail(app, "phys2d_cast_mover: translation must be non-zero");
-  *fraction = b2World_CastMover(w->id, &capsule, (b2Vec2){dx, dy},
+  *fraction = b2World_CastMover(w->id, b2Pos_zero, &capsule, (b2Vec2){dx, dy},
                                 query_filter_of(filter));
   return LUB_OK;
 }
@@ -4051,7 +4107,7 @@ static LubStatus p2_collide_mover(LubContext *ctx, LubHandle world,
   if (!fn)
     return lub_api_fail(app, "phys2d_collide_mover: visitor required");
   QueryCtx q = {phys_state(app), NULL, NULL, fn, user};
-  b2World_CollideMover(w->id, &capsule, query_filter_of(filter),
+  b2World_CollideMover(w->id, b2Pos_zero, &capsule, query_filter_of(filter),
                        plane_trampoline, &q);
   return LUB_OK;
 }
@@ -4178,9 +4234,10 @@ static bool debug_push_point(PhysDebugBuffer *buffer, b2Vec2 p, float size,
          debug_array_push_color(buffer, out, color, 1.0f);
 }
 
-static void debug_draw_polygon(const b2Vec2 *vertices, int vertex_count,
-                               b2HexColor color, void *context) {
-  debug_push_polygon((PhysDebugBuffer *)context, b2Transform_identity, vertices,
+static void debug_draw_polygon(b2Transform transform, const b2Vec2 *vertices,
+                               int vertex_count, b2HexColor color,
+                               void *context) {
+  debug_push_polygon((PhysDebugBuffer *)context, transform, vertices,
                      vertex_count, false, color);
 }
 
@@ -4198,10 +4255,11 @@ static void debug_draw_circle(b2Vec2 center, float radius, b2HexColor color,
   debug_push_circle((PhysDebugBuffer *)context, center, radius, color, 1.0f);
 }
 
-static void debug_draw_solid_circle(b2Transform transform, float radius,
-                                    b2HexColor color, void *context) {
-  debug_push_circle((PhysDebugBuffer *)context, transform.p, radius, color,
-                    0.55f);
+static void debug_draw_solid_circle(b2Transform transform, b2Vec2 center,
+                                    float radius, b2HexColor color,
+                                    void *context) {
+  debug_push_circle((PhysDebugBuffer *)context,
+                    b2TransformPoint(transform, center), radius, color, 0.55f);
 }
 
 static void debug_draw_solid_capsule(b2Vec2 p1, b2Vec2 p2, float radius,
@@ -4255,7 +4313,7 @@ static LubStatus p2_debug(LubContext *ctx, LubHandle world,
   draw.DrawCircleFcn = debug_draw_circle;
   draw.DrawSolidCircleFcn = debug_draw_solid_circle;
   draw.DrawSolidCapsuleFcn = debug_draw_solid_capsule;
-  draw.DrawSegmentFcn = debug_draw_segment;
+  draw.DrawLineFcn = debug_draw_segment;
   draw.DrawTransformFcn = debug_draw_transform;
   draw.DrawPointFcn = debug_draw_point;
   draw.drawShapes = true;
@@ -4269,16 +4327,15 @@ static LubStatus p2_debug(LubContext *ctx, LubHandle world,
     draw.drawContacts = desc->contacts;
     draw.drawGraphColors = desc->graph_colors;
     draw.drawContactNormals = desc->contact_normals;
-    draw.drawContactImpulses = desc->contact_impulses;
+    draw.drawContactForces = desc->contact_forces;
     draw.drawContactFeatures = desc->contact_features;
-    draw.drawFrictionImpulses = desc->friction_impulses;
+    draw.drawFrictionForces = desc->friction_forces;
     draw.drawIslands = desc->islands;
     if (desc->has_drawing_bounds) {
       draw.drawingBounds.lowerBound =
           (b2Vec2){desc->drawing_bounds.min_x, desc->drawing_bounds.min_y};
       draw.drawingBounds.upperBound =
           (b2Vec2){desc->drawing_bounds.max_x, desc->drawing_bounds.max_y};
-      draw.useDrawingBounds = true;
     }
   }
   PhysDebugBuffer *buffer = &phys_state(app)->debug;
@@ -4311,19 +4368,20 @@ static LubStatus p2_profile(LubContext *ctx, LubHandle world, P2Profile *out) {
   out->pairs = p.pairs;
   out->collide = p.collide;
   out->solve = p.solve;
-  out->merge_islands = p.mergeIslands;
-  out->prepare_stages = p.prepareStages;
-  out->solve_constraints = p.solveConstraints;
+  out->solver_setup = p.solverSetup;
+  out->constraints = p.constraints;
   out->prepare_constraints = p.prepareConstraints;
   out->integrate_velocities = p.integrateVelocities;
   out->warm_start = p.warmStart;
   out->solve_impulses = p.solveImpulses;
   out->integrate_positions = p.integratePositions;
   out->relax_impulses = p.relaxImpulses;
-  out->apply_restitution = p.applyRestitution;
+  out->restitution = p.restitution;
   out->store_impulses = p.storeImpulses;
   out->split_islands = p.splitIslands;
   out->transforms = p.transforms;
+  out->sensor_hits = p.sensorHits;
+  out->joint_events = p.jointEvents;
   out->hit_events = p.hitEvents;
   out->refit = p.refit;
   out->bullets = p.bullets;
@@ -4348,9 +4406,9 @@ static LubStatus p2_counters(LubContext *ctx, LubHandle world,
   out->stack_used = c.stackUsed;
   out->static_tree_height = c.staticTreeHeight;
   out->tree_height = c.treeHeight;
-  out->byte_count = c.byteCount;
+  out->byte_count = (int32_t)c.byteCount;
   out->task_count = c.taskCount;
-  for (int i = 0; i < 12; ++i)
+  for (int i = 0; i < B2_GRAPH_COLOR_COUNT; ++i)
     out->color_counts[i] = c.colorCounts[i];
   return LUB_OK;
 }

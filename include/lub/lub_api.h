@@ -354,11 +354,10 @@ typedef enum LubPhys2dJointType {
   LUB_PHYS2D_JOINT_TYPE_DISTANCE = 1,
   LUB_PHYS2D_JOINT_TYPE_FILTER = 2,
   LUB_PHYS2D_JOINT_TYPE_MOTOR = 3,
-  LUB_PHYS2D_JOINT_TYPE_MOUSE = 4,
-  LUB_PHYS2D_JOINT_TYPE_PRISMATIC = 5,
-  LUB_PHYS2D_JOINT_TYPE_REVOLUTE = 6,
-  LUB_PHYS2D_JOINT_TYPE_WELD = 7,
-  LUB_PHYS2D_JOINT_TYPE_WHEEL = 8,
+  LUB_PHYS2D_JOINT_TYPE_PRISMATIC = 4,
+  LUB_PHYS2D_JOINT_TYPE_REVOLUTE = 5,
+  LUB_PHYS2D_JOINT_TYPE_WELD = 6,
+  LUB_PHYS2D_JOINT_TYPE_WHEEL = 7,
 } LubPhys2dJointType;
 
 // contact / sensor event の種類。
@@ -1160,7 +1159,8 @@ typedef struct LubChainDesc {
 } LubChainDesc;
 
 // joint の spring。宣言 (JointDesc.Spring) と JointSetSpring で共用。 Linear
-// / Angular 系は weld。
+// / Angular 系は weld と motor。 MaxForce / MaxTorque は motor joint の
+// spring が出せる上限 (既定 0 で、spring は効かない)。
 typedef struct LubJointSpringDesc {
   bool has_enabled;
   bool enabled;
@@ -1176,6 +1176,10 @@ typedef struct LubJointSpringDesc {
   float angular_hertz;
   bool has_angular_damping_ratio;
   float angular_damping_ratio;
+  bool has_max_force;
+  float max_force;
+  bool has_max_torque;
+  float max_torque;
 } LubJointSpringDesc;
 
 // joint の limit。 Min / Max は distance。
@@ -1192,8 +1196,8 @@ typedef struct LubJointLimitDesc {
   float max_length;
 } LubJointLimitDesc;
 
-// joint の motor。 LinearOffset / AngularOffset / CorrectionFactor は motor
-// joint。
+// joint の motor。 LinearVelocity / AngularVelocity は motor joint が保つ B
+// の A に対する速度で、MaxForce / MaxTorque がその上限。
 typedef struct LubJointMotorDesc {
   bool has_enabled;
   bool enabled;
@@ -1203,34 +1207,25 @@ typedef struct LubJointMotorDesc {
   float max_force;
   bool has_max_torque;
   float max_torque;
-  bool has_linear_offset;
-  LubVec2d linear_offset;
-  bool has_angular_offset;
-  float angular_offset;
-  bool has_correction_factor;
-  float correction_factor;
+  bool has_linear_velocity;
+  LubVec2d linear_velocity;
+  bool has_angular_velocity;
+  float angular_velocity;
 } LubJointMotorDesc;
 
-// JointSetTarget。 mouse は Target か X / Y、prismatic は
-// Translation、revolute は Angle、motor は LinearOffset / AngularOffset。
+// JointSetTarget。 prismatic は Translation、revolute は Angle。
 typedef struct LubJointTargetDesc {
-  bool has_x;
-  float x;
-  bool has_y;
-  float y;
   bool has_translation;
   float translation;
   bool has_angle;
   float angle;
-  bool has_linear_offset;
-  LubVec2d linear_offset;
-  bool has_angular_offset;
-  float angular_offset;
 } LubJointTargetDesc;
 
 // joint の宣言。有効フィールドは type ごとに異なる。 body を作り直すとその
 // body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣
-// 言する。
+// 言する。 motor は B の anchor を A の anchor へ、B の向きを A の向き +
+// ReferenceAngle へ、Spring と Motor で寄せる。点を掴んで引くには、kinematic
+// の body を引く先へ動かし、その body と motor で繋ぐ。
 typedef struct LubJointDesc {
   bool has_version;
   int32_t version;
@@ -1266,10 +1261,6 @@ typedef struct LubJointDesc {
   float target_angle;
   bool has_target_translation;
   float target_translation;
-  bool has_linear_offset;
-  LubVec2d linear_offset;
-  bool has_angular_offset;
-  float angular_offset;
   bool has_hertz;
   float hertz;
   bool has_damping_ratio;
@@ -1280,16 +1271,12 @@ typedef struct LubJointDesc {
   float max_torque;
   bool has_motor_speed;
   float motor_speed;
-  bool has_correction_factor;
-  float correction_factor;
   bool has_spring;
   LubJointSpringDesc spring;
   bool has_limit;
   LubJointLimitDesc limit;
   bool has_motor;
   LubJointMotorDesc motor;
-  bool has_target;
-  LubVec2d target;
 } LubJointDesc;
 
 typedef struct LubCommandOpts {
@@ -1468,12 +1455,12 @@ typedef struct LubDebugOpts {
   bool graph_colors;
   bool has_contact_normals;
   bool contact_normals;
-  bool has_contact_impulses;
-  bool contact_impulses;
+  bool has_contact_forces;
+  bool contact_forces;
   bool has_contact_features;
   bool contact_features;
-  bool has_friction_impulses;
-  bool friction_impulses;
+  bool has_friction_forces;
+  bool friction_forces;
   bool has_islands;
   bool islands;
   bool has_drawing_bounds;
@@ -1769,19 +1756,20 @@ typedef struct LubProfile {
   float pairs;
   float collide;
   float solve;
-  float merge_islands;
-  float prepare_stages;
-  float solve_constraints;
+  float solver_setup;
+  float constraints;
   float prepare_constraints;
   float integrate_velocities;
   float warm_start;
   float solve_impulses;
   float integrate_positions;
   float relax_impulses;
-  float apply_restitution;
+  float restitution;
   float store_impulses;
   float split_islands;
   float transforms;
+  float sensor_hits;
+  float joint_events;
   float hit_events;
   float refit;
   float bullets;
@@ -1800,7 +1788,7 @@ typedef struct LubCounters {
   int32_t tree_height;
   int32_t byte_count;
   int32_t task_count;
-  int32_t color_counts[12];
+  int32_t color_counts[24];
   int32_t color_counts_count;
 } LubCounters;
 

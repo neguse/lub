@@ -195,24 +195,25 @@ typedef struct P2JointDesc {
   int32_t type; // LubPhys2dJointType
   LubHandle body_a, body_b;
   LubVec2d local_anchor_a, local_anchor_b;
-  LubVec2d local_axis_a; // Default (1, 0)
-  LubVec2d linear_offset;
-  LubVec2d target;
+  LubVec2d local_axis_a;    // Default (1, 0)
+  LubVec2d linear_velocity; // motor joint
+  float angular_velocity;   // motor joint
   float reference_angle;
   float length;     // Default 1
   float min_length; // Default 0
   float max_length; // Default 1
   float lower;      // Default 0
   float upper;      // Default 1
-  float target_angle, target_translation, angular_offset;
+  float target_angle, target_translation;
   float hertz, damping_ratio;
   float linear_hertz, angular_hertz;
   float linear_damping_ratio, angular_damping_ratio;
   float max_force;  // Default 1
   float max_torque; // Default 1
+  // Upper bounds of the motor joint's spring. 0 leaves the spring without
+  // force.
+  float spring_max_force, spring_max_torque;
   float motor_speed;
-  float correction_factor; // Default 0.3
-  float draw_size;         // Default 0.25
   bool collide_connected, enable_spring, enable_limit, enable_motor;
 } P2JointDesc;
 
@@ -371,7 +372,7 @@ typedef struct P2ExplosionDesc {
 typedef struct P2DebugDesc {
   bool shapes; // Default true
   bool joints, joint_extras, bounds, mass, body_names, contacts, graph_colors,
-      contact_normals, contact_impulses, contact_features, friction_impulses,
+      contact_normals, contact_forces, contact_features, friction_forces,
       islands;
   bool has_drawing_bounds;
   P2Aabb drawing_bounds;
@@ -394,17 +395,17 @@ typedef struct P2DebugData {
 } P2DebugData;
 
 typedef struct P2Profile {
-  float step, pairs, collide, solve, merge_islands, prepare_stages,
-      solve_constraints, prepare_constraints, integrate_velocities, warm_start,
-      solve_impulses, integrate_positions, relax_impulses, apply_restitution,
-      store_impulses, split_islands, transforms, hit_events, refit, bullets,
-      sleep_islands, sensors;
+  float step, pairs, collide, solve, solver_setup, constraints,
+      prepare_constraints, integrate_velocities, warm_start, solve_impulses,
+      integrate_positions, relax_impulses, restitution, store_impulses,
+      split_islands, transforms, sensor_hits, joint_events, hit_events, refit,
+      bullets, sleep_islands, sensors;
 } P2Profile;
 
 typedef struct P2Counters {
   int32_t body_count, shape_count, contact_count, joint_count, island_count,
       stack_used, static_tree_height, tree_height, byte_count, task_count;
-  int32_t color_counts[12];
+  int32_t color_counts[24];
 } P2Counters;
 
 typedef struct P2SetVelocity {
@@ -434,8 +435,9 @@ typedef struct P2MassDataDesc {
 typedef struct P2JointMotor {
   bool enabled;
   float speed, max_force, max_torque;
-  bool has_correction_factor; // motor joint
-  float correction_factor;
+  // motor joint. Missing components keep the current value
+  bool has_linear_velocity, has_angular_velocity;
+  float linear_velocity_x, linear_velocity_y, angular_velocity;
 } P2JointMotor;
 
 typedef struct P2JointLimit {
@@ -447,21 +449,17 @@ typedef struct P2JointLimit {
 typedef struct P2JointSpring {
   bool enabled;
   float hertz, damping_ratio;
-  float linear_hertz, linear_damping_ratio; // weld
+  float linear_hertz, linear_damping_ratio; // weld / motor
   float angular_hertz, angular_damping_ratio;
+  float max_force, max_torque; // motor
 } P2JointSpring;
 
 typedef struct P2JointTarget {
-  bool has_x, has_y; // mouse. Missing components keep the current value
-  float x, y;
+  // Missing components keep the current value
   bool has_translation; // prismatic
   float translation;
   bool has_angle; // revolute
   float angle;
-  bool has_linear_offset; // motor
-  float linear_offset_x, linear_offset_y;
-  bool has_angular_offset;
-  float angular_offset;
 } P2JointTarget;
 
 typedef struct P2MaterialDesc {

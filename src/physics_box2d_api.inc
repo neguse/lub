@@ -1,8 +1,11 @@
-// Conversion between the public phys2d API (include/lub/lub_api.h, generated code) and the internal forms of core (phys2d_internal.h).
-// Included from the end of physics_box2d.c (to use the static functions of core).
+// Conversion between the public phys2d API (include/lub/lub_api.h, generated
+// code) and the internal forms of core (phys2d_internal.h). Included from the
+// end of physics_box2d.c (to use the static functions of core).
 //
-// Query result arrays (raycast_all etc.) are owned by the runtime and stay valid until the next call of a function that uses the same buffer.
-// Callbacks (the world filter etc.) are wrapped in a holder, and user_release is called when core releases them.
+// Query result arrays (raycast_all etc.) are owned by the runtime and stay
+// valid until the next call of a function that uses the same buffer. Callbacks
+// (the world filter etc.) are wrapped in a holder, and user_release is called
+// when core releases them.
 
 // ---------------------------------------------------------- growable
 
@@ -26,8 +29,10 @@ static void *grow_push(GrowBuf *g, size_t size) {
   return slot;
 }
 
-// Queries that run a visitor (user code) borrow the shared buffer only for the duration of the call to accumulate their own results.
-// Calling a function that uses the same buffer inside the visitor does not corrupt the outer results (the inner results are discarded when the outer call returns the buffer).
+// Queries that run a visitor (user code) borrow the shared buffer only for the
+// duration of the call to accumulate their own results. Calling a function that
+// uses the same buffer inside the visitor does not corrupt the outer results
+// (the inner results are discarded when the outer call returns the buffer).
 static GrowBuf grow_take(GrowBuf *shared) {
   GrowBuf own = *shared;
   own.n = 0;
@@ -64,7 +69,8 @@ static P2QueryFilter qfilter_from(const LubFilterDesc *f, bool has) {
   return q;
 }
 
-// Fills records that have the ShapeView fields (ShapeView, ShapeInfo, RayHit, MoverPlane)
+// Fills records that have the ShapeView fields (ShapeView, ShapeInfo, RayHit,
+// MoverPlane)
 #define SHAPE_VIEW_OF(v, p)                                                    \
   do {                                                                         \
     memset(v, 0, sizeof(*v));                                                  \
@@ -345,7 +351,8 @@ LubStatus lub_phys2d_body(LubContext *ctx, LubHandle world, LubStr key,
 
 // ---------------------------------------------------------------- shapes
 
-// Shape Descs (BoxDesc etc.) have the common fields under the same names (the stubs have no inheritance). The same body reads them for any Desc
+// Shape Descs (BoxDesc etc.) have the common fields under the same names (the
+// stubs have no inheritance). The same body reads them for any Desc
 #define SHAPE_DESC_FROM(s, d)                                                  \
   do {                                                                         \
     p2_shape_desc_init(d);                                                     \
@@ -553,9 +560,6 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubHandle world, LubStr key,
     d.upper = s->upper;
   d.target_angle = OPT(s, target_angle, 0.0f);
   d.target_translation = OPT(s, target_translation, 0.0f);
-  if (s->has_linear_offset)
-    d.linear_offset = s->linear_offset;
-  d.angular_offset = OPT(s, angular_offset, 0.0f);
   d.hertz = OPT(s, hertz, 0.0f);
   d.damping_ratio = OPT(s, damping_ratio, 0.0f);
   if (s->has_max_force)
@@ -563,10 +567,6 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubHandle world, LubStr key,
   if (s->has_max_torque)
     d.max_torque = s->max_torque;
   d.motor_speed = OPT(s, motor_speed, 0.0f);
-  if (s->has_correction_factor)
-    d.correction_factor = s->correction_factor;
-  if (s->has_target)
-    d.target = s->target;
   if (s->has_spring) {
     const LubJointSpringDesc *p = &s->spring;
     d.enable_spring = p->has_enabled ? p->enabled : true;
@@ -582,6 +582,8 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubHandle world, LubStr key,
       d.angular_hertz = p->angular_hertz;
     if (p->has_angular_damping_ratio)
       d.angular_damping_ratio = p->angular_damping_ratio;
+    d.spring_max_force = OPT(p, max_force, 0.0f);
+    d.spring_max_torque = OPT(p, max_torque, 0.0f);
   }
   if (s->has_limit) {
     const LubJointLimitDesc *p = &s->limit;
@@ -604,12 +606,9 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubHandle world, LubStr key,
       d.max_force = p->max_force;
     if (p->has_max_torque)
       d.max_torque = p->max_torque;
-    if (p->has_linear_offset)
-      d.linear_offset = p->linear_offset;
-    if (p->has_angular_offset)
-      d.angular_offset = p->angular_offset;
-    if (p->has_correction_factor)
-      d.correction_factor = p->correction_factor;
+    if (p->has_linear_velocity)
+      d.linear_velocity = p->linear_velocity;
+    d.angular_velocity = OPT(p, angular_velocity, 0.0f);
   }
   return p2_joint(ctx, world, key, &d, out);
 }
@@ -703,8 +702,11 @@ LubStatus lub_phys2d_joint_set_motor(LubContext *ctx, LubHandle joint,
   d.speed = OPT(s, speed, 0.0f);
   d.max_force = OPT(s, max_force, 0.0f);
   d.max_torque = OPT(s, max_torque, 0.0f);
-  d.has_correction_factor = s->has_correction_factor;
-  d.correction_factor = s->correction_factor;
+  d.has_linear_velocity = s->has_linear_velocity;
+  d.linear_velocity_x = s->linear_velocity.x;
+  d.linear_velocity_y = s->linear_velocity.y;
+  d.has_angular_velocity = s->has_angular_velocity;
+  d.angular_velocity = s->angular_velocity;
   return p2_joint_set_motor(ctx, joint, &d);
 }
 
@@ -737,6 +739,8 @@ LubStatus lub_phys2d_joint_set_spring(LubContext *ctx, LubHandle joint,
   d.linear_damping_ratio = OPT(s, linear_damping_ratio, 0.0f);
   d.angular_hertz = OPT(s, angular_hertz, 0.0f);
   d.angular_damping_ratio = OPT(s, angular_damping_ratio, 0.0f);
+  d.max_force = OPT(s, max_force, 0.0f);
+  d.max_torque = OPT(s, max_torque, 0.0f);
   return p2_joint_set_spring(ctx, joint, &d);
 }
 
@@ -747,19 +751,10 @@ LubStatus lub_phys2d_joint_set_target(LubContext *ctx, LubHandle joint,
                         "phys2d_joint_set_target: desc required");
   P2JointTarget d;
   memset(&d, 0, sizeof(d));
-  d.has_x = s->has_x;
-  d.x = s->x;
-  d.has_y = s->has_y;
-  d.y = s->y;
   d.has_translation = s->has_translation;
   d.translation = s->translation;
   d.has_angle = s->has_angle;
   d.angle = s->angle;
-  d.has_linear_offset = s->has_linear_offset;
-  d.linear_offset_x = s->linear_offset.x;
-  d.linear_offset_y = s->linear_offset.y;
-  d.has_angular_offset = s->has_angular_offset;
-  d.angular_offset = s->angular_offset;
   return p2_joint_set_target(ctx, joint, &d);
 }
 
@@ -1497,9 +1492,9 @@ LubStatus lub_phys2d_debug(LubContext *ctx, LubHandle world,
     d.contacts = o->has_contacts && o->contacts;
     d.graph_colors = o->has_graph_colors && o->graph_colors;
     d.contact_normals = o->has_contact_normals && o->contact_normals;
-    d.contact_impulses = o->has_contact_impulses && o->contact_impulses;
+    d.contact_forces = o->has_contact_forces && o->contact_forces;
     d.contact_features = o->has_contact_features && o->contact_features;
-    d.friction_impulses = o->has_friction_impulses && o->friction_impulses;
+    d.friction_forces = o->has_friction_forces && o->friction_forces;
     d.islands = o->has_islands && o->islands;
     if (o->has_drawing_bounds) {
       d.has_drawing_bounds = true;
@@ -1538,19 +1533,20 @@ LubStatus lub_phys2d_profile(LubContext *ctx, LubHandle world,
   out->pairs = p.pairs;
   out->collide = p.collide;
   out->solve = p.solve;
-  out->merge_islands = p.merge_islands;
-  out->prepare_stages = p.prepare_stages;
-  out->solve_constraints = p.solve_constraints;
+  out->solver_setup = p.solver_setup;
+  out->constraints = p.constraints;
   out->prepare_constraints = p.prepare_constraints;
   out->integrate_velocities = p.integrate_velocities;
   out->warm_start = p.warm_start;
   out->solve_impulses = p.solve_impulses;
   out->integrate_positions = p.integrate_positions;
   out->relax_impulses = p.relax_impulses;
-  out->apply_restitution = p.apply_restitution;
+  out->restitution = p.restitution;
   out->store_impulses = p.store_impulses;
   out->split_islands = p.split_islands;
   out->transforms = p.transforms;
+  out->sensor_hits = p.sensor_hits;
+  out->joint_events = p.joint_events;
   out->hit_events = p.hit_events;
   out->refit = p.refit;
   out->bullets = p.bullets;
@@ -1577,7 +1573,7 @@ LubStatus lub_phys2d_counters(LubContext *ctx, LubHandle world,
   out->byte_count = c.byte_count;
   out->task_count = c.task_count;
   memcpy(out->color_counts, c.color_counts, sizeof(out->color_counts));
-  out->color_counts_count = 12;
+  out->color_counts_count = 24;
   return LUB_OK;
 }
 

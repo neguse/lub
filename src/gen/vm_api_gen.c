@@ -955,6 +955,8 @@ struct VmLub_JointSpringDesc {
   VmLubOptF32 f_linear_damping_ratio;
   VmLubOptF32 f_angular_hertz;
   VmLubOptF32 f_angular_damping_ratio;
+  VmLubOptF32 f_max_force;
+  VmLubOptF32 f_max_torque;
 };
 struct VmLub_JointLimitDesc {
   uint32_t type_id;
@@ -972,19 +974,14 @@ struct VmLub_JointMotorDesc {
   VmLubOptF32 f_speed;
   VmLubOptF32 f_max_force;
   VmLubOptF32 f_max_torque;
-  VmLubOpt_Vec2d f_linear_offset;
-  VmLubOptF32 f_angular_offset;
-  VmLubOptF32 f_correction_factor;
+  VmLubOpt_Vec2d f_linear_velocity;
+  VmLubOptF32 f_angular_velocity;
 };
 struct VmLub_JointTargetDesc {
   uint32_t type_id;
   uint64_t host_value;
-  VmLubOptF32 f_x;
-  VmLubOptF32 f_y;
   VmLubOptF32 f_translation;
   VmLubOptF32 f_angle;
-  VmLubOpt_Vec2d f_linear_offset;
-  VmLubOptF32 f_angular_offset;
 };
 struct VmLub_JointDesc {
   uint32_t type_id;
@@ -1007,18 +1004,14 @@ struct VmLub_JointDesc {
   VmLubOptF32 f_upper;
   VmLubOptF32 f_target_angle;
   VmLubOptF32 f_target_translation;
-  VmLubOpt_Vec2d f_linear_offset;
-  VmLubOptF32 f_angular_offset;
   VmLubOptF32 f_hertz;
   VmLubOptF32 f_damping_ratio;
   VmLubOptF32 f_max_force;
   VmLubOptF32 f_max_torque;
   VmLubOptF32 f_motor_speed;
-  VmLubOptF32 f_correction_factor;
   VmLub_JointSpringDesc *f_spring;
   VmLub_JointLimitDesc *f_limit;
   VmLub_JointMotorDesc *f_motor;
-  VmLubOpt_Vec2d f_target;
 };
 struct VmLub_CommandOpts {
   uint32_t type_id;
@@ -1141,9 +1134,9 @@ struct VmLub_DebugOpts {
   VmLubOptBool f_contacts;
   VmLubOptBool f_graph_colors;
   VmLubOptBool f_contact_normals;
-  VmLubOptBool f_contact_impulses;
+  VmLubOptBool f_contact_forces;
   VmLubOptBool f_contact_features;
-  VmLubOptBool f_friction_impulses;
+  VmLubOptBool f_friction_forces;
   VmLubOptBool f_islands;
   VmLub_AabbDesc *f_drawing_bounds;
 };
@@ -1409,19 +1402,20 @@ struct VmLub_Profile {
   float f_pairs;
   float f_collide;
   float f_solve;
-  float f_merge_islands;
-  float f_prepare_stages;
-  float f_solve_constraints;
+  float f_solver_setup;
+  float f_constraints;
   float f_prepare_constraints;
   float f_integrate_velocities;
   float f_warm_start;
   float f_solve_impulses;
   float f_integrate_positions;
   float f_relax_impulses;
-  float f_apply_restitution;
+  float f_restitution;
   float f_store_impulses;
   float f_split_islands;
   float f_transforms;
+  float f_sensor_hits;
+  float f_joint_events;
   float f_hit_events;
   float f_refit;
   float f_bullets;
@@ -2859,6 +2853,10 @@ static const struct {
      offsetof(VmLub_JointSpringDesc, f_angular_hertz)},
     {"Lub_JointSpringDesc", "angular_damping_ratio",
      offsetof(VmLub_JointSpringDesc, f_angular_damping_ratio)},
+    {"Lub_JointSpringDesc", "max_force",
+     offsetof(VmLub_JointSpringDesc, f_max_force)},
+    {"Lub_JointSpringDesc", "max_torque",
+     offsetof(VmLub_JointSpringDesc, f_max_torque)},
     {"Lub_JointLimitDesc", "enabled",
      offsetof(VmLub_JointLimitDesc, f_enabled)},
     {"Lub_JointLimitDesc", "lower", offsetof(VmLub_JointLimitDesc, f_lower)},
@@ -2874,21 +2872,13 @@ static const struct {
      offsetof(VmLub_JointMotorDesc, f_max_force)},
     {"Lub_JointMotorDesc", "max_torque",
      offsetof(VmLub_JointMotorDesc, f_max_torque)},
-    {"Lub_JointMotorDesc", "linear_offset",
-     offsetof(VmLub_JointMotorDesc, f_linear_offset)},
-    {"Lub_JointMotorDesc", "angular_offset",
-     offsetof(VmLub_JointMotorDesc, f_angular_offset)},
-    {"Lub_JointMotorDesc", "correction_factor",
-     offsetof(VmLub_JointMotorDesc, f_correction_factor)},
-    {"Lub_JointTargetDesc", "x", offsetof(VmLub_JointTargetDesc, f_x)},
-    {"Lub_JointTargetDesc", "y", offsetof(VmLub_JointTargetDesc, f_y)},
+    {"Lub_JointMotorDesc", "linear_velocity",
+     offsetof(VmLub_JointMotorDesc, f_linear_velocity)},
+    {"Lub_JointMotorDesc", "angular_velocity",
+     offsetof(VmLub_JointMotorDesc, f_angular_velocity)},
     {"Lub_JointTargetDesc", "translation",
      offsetof(VmLub_JointTargetDesc, f_translation)},
     {"Lub_JointTargetDesc", "angle", offsetof(VmLub_JointTargetDesc, f_angle)},
-    {"Lub_JointTargetDesc", "linear_offset",
-     offsetof(VmLub_JointTargetDesc, f_linear_offset)},
-    {"Lub_JointTargetDesc", "angular_offset",
-     offsetof(VmLub_JointTargetDesc, f_angular_offset)},
     {"Lub_JointDesc", "version", offsetof(VmLub_JointDesc, f_version)},
     {"Lub_JointDesc", "type", offsetof(VmLub_JointDesc, f_type)},
     {"Lub_JointDesc", "body_a", offsetof(VmLub_JointDesc, f_body_a)},
@@ -2914,22 +2904,15 @@ static const struct {
      offsetof(VmLub_JointDesc, f_target_angle)},
     {"Lub_JointDesc", "target_translation",
      offsetof(VmLub_JointDesc, f_target_translation)},
-    {"Lub_JointDesc", "linear_offset",
-     offsetof(VmLub_JointDesc, f_linear_offset)},
-    {"Lub_JointDesc", "angular_offset",
-     offsetof(VmLub_JointDesc, f_angular_offset)},
     {"Lub_JointDesc", "hertz", offsetof(VmLub_JointDesc, f_hertz)},
     {"Lub_JointDesc", "damping_ratio",
      offsetof(VmLub_JointDesc, f_damping_ratio)},
     {"Lub_JointDesc", "max_force", offsetof(VmLub_JointDesc, f_max_force)},
     {"Lub_JointDesc", "max_torque", offsetof(VmLub_JointDesc, f_max_torque)},
     {"Lub_JointDesc", "motor_speed", offsetof(VmLub_JointDesc, f_motor_speed)},
-    {"Lub_JointDesc", "correction_factor",
-     offsetof(VmLub_JointDesc, f_correction_factor)},
     {"Lub_JointDesc", "spring", offsetof(VmLub_JointDesc, f_spring)},
     {"Lub_JointDesc", "limit", offsetof(VmLub_JointDesc, f_limit)},
     {"Lub_JointDesc", "motor", offsetof(VmLub_JointDesc, f_motor)},
-    {"Lub_JointDesc", "target", offsetof(VmLub_JointDesc, f_target)},
     {"Lub_CommandOpts", "wake", offsetof(VmLub_CommandOpts, f_wake)},
     {"Lub_CommandOpts", "point", offsetof(VmLub_CommandOpts, f_point)},
     {"Lub_CommandOpts", "time_step", offsetof(VmLub_CommandOpts, f_time_step)},
@@ -3018,12 +3001,12 @@ static const struct {
      offsetof(VmLub_DebugOpts, f_graph_colors)},
     {"Lub_DebugOpts", "contact_normals",
      offsetof(VmLub_DebugOpts, f_contact_normals)},
-    {"Lub_DebugOpts", "contact_impulses",
-     offsetof(VmLub_DebugOpts, f_contact_impulses)},
+    {"Lub_DebugOpts", "contact_forces",
+     offsetof(VmLub_DebugOpts, f_contact_forces)},
     {"Lub_DebugOpts", "contact_features",
      offsetof(VmLub_DebugOpts, f_contact_features)},
-    {"Lub_DebugOpts", "friction_impulses",
-     offsetof(VmLub_DebugOpts, f_friction_impulses)},
+    {"Lub_DebugOpts", "friction_forces",
+     offsetof(VmLub_DebugOpts, f_friction_forces)},
     {"Lub_DebugOpts", "islands", offsetof(VmLub_DebugOpts, f_islands)},
     {"Lub_DebugOpts", "drawing_bounds",
      offsetof(VmLub_DebugOpts, f_drawing_bounds)},
@@ -3237,11 +3220,8 @@ static const struct {
     {"Lub_Profile", "pairs", offsetof(VmLub_Profile, f_pairs)},
     {"Lub_Profile", "collide", offsetof(VmLub_Profile, f_collide)},
     {"Lub_Profile", "solve", offsetof(VmLub_Profile, f_solve)},
-    {"Lub_Profile", "merge_islands", offsetof(VmLub_Profile, f_merge_islands)},
-    {"Lub_Profile", "prepare_stages",
-     offsetof(VmLub_Profile, f_prepare_stages)},
-    {"Lub_Profile", "solve_constraints",
-     offsetof(VmLub_Profile, f_solve_constraints)},
+    {"Lub_Profile", "solver_setup", offsetof(VmLub_Profile, f_solver_setup)},
+    {"Lub_Profile", "constraints", offsetof(VmLub_Profile, f_constraints)},
     {"Lub_Profile", "prepare_constraints",
      offsetof(VmLub_Profile, f_prepare_constraints)},
     {"Lub_Profile", "integrate_velocities",
@@ -3253,12 +3233,13 @@ static const struct {
      offsetof(VmLub_Profile, f_integrate_positions)},
     {"Lub_Profile", "relax_impulses",
      offsetof(VmLub_Profile, f_relax_impulses)},
-    {"Lub_Profile", "apply_restitution",
-     offsetof(VmLub_Profile, f_apply_restitution)},
+    {"Lub_Profile", "restitution", offsetof(VmLub_Profile, f_restitution)},
     {"Lub_Profile", "store_impulses",
      offsetof(VmLub_Profile, f_store_impulses)},
     {"Lub_Profile", "split_islands", offsetof(VmLub_Profile, f_split_islands)},
     {"Lub_Profile", "transforms", offsetof(VmLub_Profile, f_transforms)},
+    {"Lub_Profile", "sensor_hits", offsetof(VmLub_Profile, f_sensor_hits)},
+    {"Lub_Profile", "joint_events", offsetof(VmLub_Profile, f_joint_events)},
     {"Lub_Profile", "hit_events", offsetof(VmLub_Profile, f_hit_events)},
     {"Lub_Profile", "refit", offsetof(VmLub_Profile, f_refit)},
     {"Lub_Profile", "bullets", offsetof(VmLub_Profile, f_bullets)},
@@ -6011,14 +5992,6 @@ static LubJointDesc vm_lub_to_JointDesc(VmLub *s, VmLub_JointDesc *source) {
     result.has_target_translation = true;
     result.target_translation = source->f_target_translation.v;
   }
-  if (source->f_linear_offset.has) {
-    result.has_linear_offset = true;
-    result.linear_offset = source->f_linear_offset.v;
-  }
-  if (source->f_angular_offset.has) {
-    result.has_angular_offset = true;
-    result.angular_offset = source->f_angular_offset.v;
-  }
   if (source->f_hertz.has) {
     result.has_hertz = true;
     result.hertz = source->f_hertz.v;
@@ -6039,10 +6012,6 @@ static LubJointDesc vm_lub_to_JointDesc(VmLub *s, VmLub_JointDesc *source) {
     result.has_motor_speed = true;
     result.motor_speed = source->f_motor_speed.v;
   }
-  if (source->f_correction_factor.has) {
-    result.has_correction_factor = true;
-    result.correction_factor = source->f_correction_factor.v;
-  }
   if (source->f_spring) {
     result.has_spring = true;
     result.spring = vm_lub_to_JointSpringDesc(s, source->f_spring);
@@ -6054,10 +6023,6 @@ static LubJointDesc vm_lub_to_JointDesc(VmLub *s, VmLub_JointDesc *source) {
   if (source->f_motor) {
     result.has_motor = true;
     result.motor = vm_lub_to_JointMotorDesc(s, source->f_motor);
-  }
-  if (source->f_target.has) {
-    result.has_target = true;
-    result.target = source->f_target.v;
   }
   return result;
 }
@@ -6094,6 +6059,14 @@ vm_lub_to_JointSpringDesc(VmLub *s, VmLub_JointSpringDesc *source) {
   if (source->f_angular_damping_ratio.has) {
     result.has_angular_damping_ratio = true;
     result.angular_damping_ratio = source->f_angular_damping_ratio.v;
+  }
+  if (source->f_max_force.has) {
+    result.has_max_force = true;
+    result.max_force = source->f_max_force.v;
+  }
+  if (source->f_max_torque.has) {
+    result.has_max_torque = true;
+    result.max_torque = source->f_max_torque.v;
   }
   return result;
 }
@@ -6147,17 +6120,13 @@ vm_lub_to_JointMotorDesc(VmLub *s, VmLub_JointMotorDesc *source) {
     result.has_max_torque = true;
     result.max_torque = source->f_max_torque.v;
   }
-  if (source->f_linear_offset.has) {
-    result.has_linear_offset = true;
-    result.linear_offset = source->f_linear_offset.v;
+  if (source->f_linear_velocity.has) {
+    result.has_linear_velocity = true;
+    result.linear_velocity = source->f_linear_velocity.v;
   }
-  if (source->f_angular_offset.has) {
-    result.has_angular_offset = true;
-    result.angular_offset = source->f_angular_offset.v;
-  }
-  if (source->f_correction_factor.has) {
-    result.has_correction_factor = true;
-    result.correction_factor = source->f_correction_factor.v;
+  if (source->f_angular_velocity.has) {
+    result.has_angular_velocity = true;
+    result.angular_velocity = source->f_angular_velocity.v;
   }
   return result;
 }
@@ -6167,14 +6136,6 @@ vm_lub_to_JointTargetDesc(VmLub *s, VmLub_JointTargetDesc *source) {
   LubJointTargetDesc result = {0};
   if (!source)
     return result;
-  if (source->f_x.has) {
-    result.has_x = true;
-    result.x = source->f_x.v;
-  }
-  if (source->f_y.has) {
-    result.has_y = true;
-    result.y = source->f_y.v;
-  }
   if (source->f_translation.has) {
     result.has_translation = true;
     result.translation = source->f_translation.v;
@@ -6182,14 +6143,6 @@ vm_lub_to_JointTargetDesc(VmLub *s, VmLub_JointTargetDesc *source) {
   if (source->f_angle.has) {
     result.has_angle = true;
     result.angle = source->f_angle.v;
-  }
-  if (source->f_linear_offset.has) {
-    result.has_linear_offset = true;
-    result.linear_offset = source->f_linear_offset.v;
-  }
-  if (source->f_angular_offset.has) {
-    result.has_angular_offset = true;
-    result.angular_offset = source->f_angular_offset.v;
   }
   return result;
 }
@@ -6470,17 +6423,17 @@ static LubDebugOpts vm_lub_to_DebugOpts(VmLub *s, VmLub_DebugOpts *source) {
     result.has_contact_normals = true;
     result.contact_normals = source->f_contact_normals.v;
   }
-  if (source->f_contact_impulses.has) {
-    result.has_contact_impulses = true;
-    result.contact_impulses = source->f_contact_impulses.v;
+  if (source->f_contact_forces.has) {
+    result.has_contact_forces = true;
+    result.contact_forces = source->f_contact_forces.v;
   }
   if (source->f_contact_features.has) {
     result.has_contact_features = true;
     result.contact_features = source->f_contact_features.v;
   }
-  if (source->f_friction_impulses.has) {
-    result.has_friction_impulses = true;
-    result.friction_impulses = source->f_friction_impulses.v;
+  if (source->f_friction_forces.has) {
+    result.has_friction_forces = true;
+    result.friction_forces = source->f_friction_forces.v;
   }
   if (source->f_islands.has) {
     result.has_islands = true;
@@ -8978,19 +8931,20 @@ static VmLub_Profile *vm_lub_from_Profile(VmLub *s, const LubProfile *source) {
   result->f_pairs = source->pairs;
   result->f_collide = source->collide;
   result->f_solve = source->solve;
-  result->f_merge_islands = source->merge_islands;
-  result->f_prepare_stages = source->prepare_stages;
-  result->f_solve_constraints = source->solve_constraints;
+  result->f_solver_setup = source->solver_setup;
+  result->f_constraints = source->constraints;
   result->f_prepare_constraints = source->prepare_constraints;
   result->f_integrate_velocities = source->integrate_velocities;
   result->f_warm_start = source->warm_start;
   result->f_solve_impulses = source->solve_impulses;
   result->f_integrate_positions = source->integrate_positions;
   result->f_relax_impulses = source->relax_impulses;
-  result->f_apply_restitution = source->apply_restitution;
+  result->f_restitution = source->restitution;
   result->f_store_impulses = source->store_impulses;
   result->f_split_islands = source->split_islands;
   result->f_transforms = source->transforms;
+  result->f_sensor_hits = source->sensor_hits;
+  result->f_joint_events = source->joint_events;
   result->f_hit_events = source->hit_events;
   result->f_refit = source->refit;
   result->f_bullets = source->bullets;
