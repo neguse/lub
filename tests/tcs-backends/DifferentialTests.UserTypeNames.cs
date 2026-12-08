@@ -31,6 +31,29 @@ public class UserTypeNamesDifferentialTests
         Assert.Equal("-1,13,3,True\n0,0", output);
     }
 
+    // A static field or property of a user type named MathF is the user's, not the constant of the built-in
+    [CTheory]
+    [InlineData("class")]
+    [InlineData("struct")]
+    public void StaticFieldOfUserTypeNamedMathF_IsTheUsers(string kind)
+    {
+        var output = Backends.AssertParity("public " + kind + """
+             MathF
+            {
+                public static float PI = 7;
+                public static float E { get; set; } = 8;
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    System.Console.WriteLine(global::MathF.PI + " " + global::MathF.E);
+                }
+            }
+            """, "P");
+        Assert.Equal("7 8", output);
+    }
+
     // The same goes for TinySystem.Text.Utf8Bytes (hidden by the user class Utf8Bytes)
     [CFact]
     public void UserClassNamedUtf8Bytes_ShadowsTinySystemText()
