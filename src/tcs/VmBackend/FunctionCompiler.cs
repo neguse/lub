@@ -1357,24 +1357,6 @@ public sealed class FunctionCompiler
         return VType.Int;
     }
 
-    private VType TableType(IlTable t)
-    {
-        if (t.ElementType == null && t.ObjectType != null)
-        {
-            var host = _m.Map(t.ObjectType);
-            if (host.Tag == VT.Class) return host; // A record of a host data class
-            if (host.Tag == VT.Struct) return host; // A --ref struct
-        }
-        if (t.ElementType == null)
-        {
-            CFail.Report($"{_f.Name}: table without element type");
-            return VType.Int;
-        }
-        var elem = _m.Map(t.ElementType);
-        if (t.KeyType != null) return VType.OfDict(_m.Map(t.KeyType), elem);
-        return t.IsArray ? VType.OfArray(elem) : VType.OfList(elem);
-    }
-
     private static VType LitType(IlLit lit)
     {
         if (lit.Kind == IlLitKind.Float) return VType.Float;
@@ -1382,44 +1364,6 @@ public sealed class FunctionCompiler
         if (lit.Kind == IlLitKind.Bool) return VType.Bool;
         if (lit.Kind == IlLitKind.String) return VType.String;
         return VType.Null;
-    }
-
-    private VType BinType(IlBin b)
-    {
-        var op = b.Op;
-        if (op == IlBinOp.Eq || op == IlBinOp.Ne || op == IlBinOp.Lt || op == IlBinOp.Le || op == IlBinOp.Gt || op == IlBinOp.Ge)
-            return VType.Bool;
-        // IL's `a or b` is null coalescing (`??`) for ref values
-        if (op == IlBinOp.And || op == IlBinOp.Or)
-        {
-            var l = TypeOf(b.L);
-            return l.IsRef ? l : VType.Bool;
-        }
-        if (op == IlBinOp.BitAnd || op == IlBinOp.BitOr || op == IlBinOp.BitXor || op == IlBinOp.Shl || op == IlBinOp.Shr)
-            return TypeOf(b.L);
-        if (op == IlBinOp.DivNum) return VType.Float;
-        if (op == IlBinOp.Concat) return VType.String;
-        return VType.Same(TypeOf(b.L), VType.Float) || VType.Same(TypeOf(b.R), VType.Float) ? VType.Float : VType.Int;
-    }
-
-    private VType CallType(IlCall c)
-    {
-        var callee = c.Callee;
-        if (callee.StartsWith("TinySystem.Dict.") || callee.StartsWith("TinySystem.Math."))
-            return CallType(new IlCall(Strings.From(callee, ContractFacts.Len("TinySystem.")), c.Args, c.Ty, c.Origin));
-        if (callee == "List.Remove") return VType.Bool;
-        if (callee == "__tcs_irem" || callee == "__tcs_idiv" || callee == "__tcs_trunc" || callee == "__tcs_cadd"
-            || callee == "__tcs_csub" || callee == "__tcs_cmul" || callee == "__tcs_cneg" || callee == "Math.CompareTo"
-            || callee == "Dict.Count") return VType.Int;
-        if (callee == "__tcs_str" || callee == "__tcs_fstr" || callee == "__tcs_bstr" || callee == "__tcs_nstr") return VType.String;
-        if (callee == "__tcs_nonnull") return TypeOf(c.Args[0]);
-        if (callee == "__tcs_writeline" || callee == "List.Add") return VType.Void;
-        if (callee == "List.Sort" && c.Args.Count == 2) return VType.Void;
-        if (callee == "Dict.ContainsKey") return VType.Bool;
-        var lt = LibraryType(c);
-        if (lt != null) return lt;
-        CFail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
-        return VType.Void;
     }
 
     // The same call written by name, which is the form the functions for the program's functions take
@@ -1650,7 +1594,7 @@ public sealed class FunctionCompiler
     private Val Expr(IlExpr e, Val? dest = null, bool discard = false)
     {
         // The runtime returns a List where the checked type is an array (String.Split): the value is made an array here, so that every reader sees the checked type
-        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && VType.Same(CallType(listCall), VType.OfList(_m.Map(e.Ty.Elem))))
+        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && listCall.Callee == "String.Split")
         {
             var array = Convert(ExprBuilt(e, null, false), _m.Map(e.Ty));
             if (dest == null) return array;
@@ -1762,7 +1706,7 @@ public sealed class FunctionCompiler
             return d;
         }
         if (e is IlTable tb)
-            return Table(tb, TableType(tb), dest);
+            return Table(tb, TypeOf(tb), dest);
         if (e is IlTernary tn)
         {
             var type = TypeOf(tn);
@@ -1993,7 +1937,7 @@ public sealed class FunctionCompiler
 
     private Val Bin(IlBin b, Val? dest)
     {
-        var resultType = BinType(b);
+        var resultType = TypeOf(b);
         if ((b.Op == IlBinOp.Or || b.Op == IlBinOp.And) && resultType.IsRef)
         {
             if (b.Op == IlBinOp.And)
@@ -3449,58 +3393,6 @@ public sealed class FunctionCompiler
         return null;
     }
 
-    private VType? LibraryType(IlCall c)
-    {
-        var callee = c.Callee;
-        if (callee == "__tcs_cstr") return VType.String;
-        if (callee == "__tcs_iparse") return VType.Int;
-        if (callee == "TinySystem.Random.Seed" || callee == "TcsQueue.Enqueue" || callee == "TcsQueue.Clear" || callee == "TcsHashSet.Clear" || callee == "Dict.Add" || callee == "__tcs_gc_collect")
-            return VType.Void;
-        if (callee == "TcsQueue.Dequeue" || callee == "TcsQueue.Peek")
-        {
-            var qt = TypeOf(c.Args[0]);
-            if (qt.Tag == VT.List) return qt.Elem!;
-        }
-        if (callee == "TcsQueue.Count" || callee == "TcsHashSet.Count") return VType.Int;
-        if (callee == "TcsQueue.ToList") return TypeOf(c.Args[0]);
-        if (callee == "TcsQueue.Contains" || callee == "TcsHashSet.Add" || callee == "TcsHashSet.Remove" || callee == "TcsHashSet.Contains")
-            return VType.Bool;
-        if (callee == "TcsHashSet.ToList")
-        {
-            var hs = TypeOf(c.Args[0]);
-            if (hs.Tag == VT.Dict) return VType.OfList(hs.Key!);
-        }
-        if (callee == "__tcs_fmod") return VType.Float;
-        if (callee == "List.Insert" || callee == "List.RemoveAt" || callee == "Dict.Remove") return callee == "Dict.Remove" ? VType.Bool : VType.Void;
-        if (callee == "TinySystem.Utf8.New" || callee == "TinySystem.Utf8.Default") return VType.Utf8();
-        if (callee == "TinySystem.Random.Shared") return VType.Random();
-        if (callee == "Dict.Keys")
-        {
-            var dk = TypeOf(c.Args[0]);
-            if (dk.Tag == VT.Dict) return VType.OfList(dk.Key!);
-        }
-        if (callee == "Dict.Values")
-        {
-            var dv = TypeOf(c.Args[0]);
-            if (dv.Tag == VT.Dict) return VType.OfList(dv.Value!);
-        }
-        var ln = LibName(callee);
-        if (ln == "List.Copy")
-        {
-            var ca = TypeOf(c.Args[0]);
-            if (ca.Tag == VT.Array) return VType.OfList(ca.Elem!);
-        }
-        if (IsJoin(ln)) return VType.String;
-        if (ln == "List.Contains" || ln == "TcsQueue.Contains") return VType.Bool;
-        if (ln == "List.IndexOf") return VType.Int;
-        if (ln.StartsWith("String.Format")) return VType.String;
-        var plan = LibPlan(c);
-        if (plan == null) return null;
-        var nl = plan.NewList;
-        if (nl != null) return nl;
-        return plan.Rets.Count == 1 ? plan.Rets[0] : VType.Void;
-    }
-
     private Val? Library(IlCall c, Val? dest)
     {
         var lname = LibName(c.Callee);
@@ -3857,11 +3749,6 @@ public sealed class FunctionCompiler
 
     private static bool IsStringLit(IlExpr e) => e is IlLit && ((IlLit)e).Kind == IlLitKind.String;
 
-    // The String.Join* callees of the IL (il-spec §13) and String.JoinValues, which Library makes from the ones for values
-    private static bool IsJoin(string name) =>
-        name == "String.JoinString" || name == "String.JoinInt" || name == "String.JoinFloat" || name == "String.JoinBool" || name == "String.JoinChar"
-        || name == "String.JoinEnum" || name == "String.JoinArgs" || name == "String.JoinOther" || name == "String.JoinValues";
-
     /// <summary>Passes a value to IL under a temporary name (rebuilds the IL expression and emits it through the same path).</summary>
     private Val Scoped(Val v, System.Func<IlExpr, Val?> body)
     {
@@ -3948,7 +3835,7 @@ public sealed class FunctionCompiler
 
     private Val Iife(IlIife iife, Val? dest)
     {
-        var type = IifeType(iife);
+        var type = TypeOf(iife);
         // The value is built in a temp (dest may be a variable read inside: `q += q++` reads q inside the IIFE)
         Val? d = null;
         if (type.Tag != VT.Void) d = Temp(type);
@@ -3982,80 +3869,6 @@ public sealed class FunctionCompiler
         }
         if (d != null) return d;
         return new Val(VType.Void, new List<int>());
-    }
-
-    /// <summary>Value type of an IIFE: puts the inner locals in a temporary scope and looks at the type of the first return with a value.</summary>
-    private VType IifeType(IlIife iife)
-    {
-        _scopes.Add(new Dictionary<string, Var>());
-        var t = ReturnType(iife.Stats);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        if (t == null) return VType.Void;
-        return t;
-    }
-
-    private VType? ReturnType(List<IlStat> stats)
-    {
-        VType? nullFound = null;
-        TypeUntypedLocals(stats);
-        foreach (var st in stats)
-        {
-            VType? t = null;
-            if (st is IlLocal l)
-            {
-                VType lt;
-                VType? inferred;
-                if (l.Type != null) lt = _m.Map(l.Type);
-                else if (l.Init != null) lt = TypeOf(l.Init);
-                else if (_untyped.TryGetValue(l.Name, out inferred)) lt = inferred!;
-                else lt = VType.Void;
-                _scopes[_scopes.Count - 1][l.Name] = Var.OfReg(new Val(lt, new List<int>()));
-            }
-            else if (st is IlMultiAssign ma && ma.Declare)
-            {
-                var types = MultiTypes(ma);
-                for (var k = 0; k < ma.Targets.Count && k < types.Count; k++)
-                {
-                    if (ma.Targets[k] is IlVar tv) _scopes[_scopes.Count - 1][tv.Name] = Var.OfReg(new Val(types[k], new List<int>()));
-                }
-            }
-            else if (st is IlReturn rs && rs.Value != null)
-            {
-                t = TypeOf(rs.Value);
-            }
-            else if (st is IlIf iff)
-            {
-                foreach (var arm in iff.Arms)
-                {
-                    if (t == null) t = ReturnTypeScoped(arm.Body.Stats);
-                }
-                if (iff.Else != null && t == null) t = ReturnTypeScoped(iff.Else.Stats);
-            }
-            else if (st is IlDo dd) t = ReturnTypeScoped(dd.Body.Stats);
-            else if (st is IlBreakScope bsc) t = ReturnTypeScoped(bsc.Body.Stats);
-            else if (st is IlWhile w) t = ReturnTypeScoped(w.Body.Stats);
-            else if (st is IlRepeat rp) t = ReturnTypeScoped(rp.Body.Stats);
-            else if (st is IlNumericFor nf)
-            {
-                var forScope = new Dictionary<string, Var>();
-                forScope[nf.Var] = Var.OfReg(new Val(VType.Int, new List<int>()));
-                _scopes.Add(forScope);
-                t = ReturnType(nf.Body.Stats);
-                _scopes.RemoveAt(_scopes.Count - 1);
-            }
-            if (t != null && t.Tag == VT.Null) nullFound = t;
-            else if (t != null) return t;
-        }
-        return nullFound;
-    }
-
-    // Local function Scoped of ReturnType in the C# version: ReturnType inside a temporary scope
-    private VType? ReturnTypeScoped(List<IlStat> inner)
-    {
-        _scopes.Add(new Dictionary<string, Var>());
-        var t = ReturnType(inner);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        return t;
     }
 
     // ---- Nullable (il-spec §3) ----
