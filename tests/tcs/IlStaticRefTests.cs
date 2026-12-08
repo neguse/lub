@@ -71,4 +71,56 @@ public class IlStaticRefTests
         Assert.Empty(call.Args);
         Assert.Equal(IlTypeKind.Random, call.Ty!.Kind);
     }
+
+    private const string Functions = """
+        namespace Game
+        {
+            public class Tools
+            {
+                public static int Twice(int x) { return x * 2; }
+                public static int Stored { get { return 1; } set { } }
+                public static int Both(int x) { return Twice(x) + Stored; }
+            }
+            public struct Point
+            {
+                public int X;
+                public Point(int x) { X = x; }
+                public int Plus(int d) { return X + d; }
+                public int Size { get { return X; } }
+            }
+        }
+        public class Char { public static bool IsDigit(int c) { return true; } public static bool Own(int c) { return IsDigit(c); } }
+        """;
+
+    [Theory]
+    [InlineData("int", "Game.Tools.Twice(3)", "Game_Tools", "Twice", 1)]
+    [InlineData("int", "Game.Tools.Stored", "Game_Tools", "get_Stored", 0)]
+    [InlineData("int", "new Game.Point(1).Plus(2)", "Game_Point", "Plus", 2)]
+    [InlineData("int", "new Game.Point(1).Size", "Game_Point", "get_Size", 1)]
+    [InlineData("Game.Point", "new Game.Point(1)", "Game_Point", "ctor", 1)]
+    // A user type named like a built-in owner is still the user's
+    [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit", 1)]
+    public void CallOfAFunctionOfTheProgramNamesItsOwnerAndMethod(string type, string expr, string owner, string method, int args)
+    {
+        var e = Returned(Program(type, expr, Functions));
+        while (e is IlStructCopy copy) e = copy.E;
+        var call = Assert.IsType<IlStaticCall>(e);
+        Assert.Equal(owner, call.Owner);
+        Assert.Equal(method, call.Method);
+        Assert.Equal(args, call.Args.Count);
+    }
+
+    [Theory]
+    [InlineData("Game_Tools", "Both", "Game_Tools", "Twice")]
+    [InlineData("Char", "Own", "Char", "IsDigit")]
+    public void CallWithoutTheTypeNameIsTheSameNode(string cls, string from, string owner, string method)
+    {
+        var program = Program("int", "0", Functions);
+        var body = program.Classes.Single(c => c.Name == cls).Methods.Single(m => m.Name == from).Body!;
+        IlExpr e = Assert.IsType<IlReturn>(body.Stats.Last()).Value!;
+        if (e is IlBin sum) e = sum.L;
+        var call = Assert.IsType<IlStaticCall>(e);
+        Assert.Equal(owner, call.Owner);
+        Assert.Equal(method, call.Method);
+    }
 }

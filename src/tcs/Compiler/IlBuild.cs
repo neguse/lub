@@ -1023,7 +1023,7 @@ public sealed class IlBuild
         var recvNode = binding.A!;
         // A custom property of a struct is read on a copy of the receiver (the .Value of `S?` is a copy)
         if (root == binding && binding.Kind == NodeKind.Member && binding.Sym != null && binding.Sym.Kind == SymKind.Property && IsCustomProperty(binding.Sym) && IlTypes.IsUserStruct(receiverType))
-            return new IlCall(TypeRef(binding.Sym.Owner!) + ".get_" + N(binding.Sym), One(ConditionalStructReceiver(obj, receiverType)), null, null);
+            return StaticCall(binding.Sym.Owner!, "get_" + N(binding.Sym), One(ConditionalStructReceiver(obj, receiverType)), null, null);
         var savedType = recvNode.Type;
         recvNode.Type = receiverType;
         var outerSub = _subNode;
@@ -1424,7 +1424,7 @@ public sealed class IlBuild
             else args.Add(WrapStructCopy(operands[i], built[i]));
         }
         foreach (var a in OperatorTypeArgDefaults(op, operands)) args.Add(a);
-        return new IlCall(TypeRef(op.Owner) + "." + name, args, null, null);
+        return StaticCall(op.Owner, name, args, null, null);
     }
 
     // Operators of generic types take the default values of the type arguments at the end, like static methods. The type arguments come from the operand of its own type
@@ -1539,7 +1539,7 @@ public sealed class IlBuild
                 }
             }
         }
-        if (m.IsStatic) return new IlCall(TypeRef(m.Owner!) + "." + N(m), callArgs, null, null);
+        if (m.IsStatic) return StaticCall(m.Owner!, N(m), callArgs, null, null);
         var recv = BuildExpr(call.A!.A!);
         return recv == null ? null : new IlInvoke(recv, N(m), callArgs, null, null);
     }
@@ -1660,9 +1660,9 @@ public sealed class IlBuild
                 var all = new List<IlExpr>();
                 all.Add(WrapStructCopy(callee.A, extRecv));
                 foreach (var a in args) all.Add(a);
-                return new IlCall(TypeRef(m.Owner!) + "." + N(m), all, null, null);
+                return StaticCall(m.Owner!, N(m), all, null, null);
             }
-            return new IlCall(TypeRef(m.Owner!) + "." + N(m), args, null, null);
+            return StaticCall(m.Owner!, N(m), args, null, null);
         }
         if (callee.Kind == NodeKind.Member)
         {
@@ -1670,7 +1670,8 @@ public sealed class IlBuild
             if (m.IsStatic)
             {
                 // Calling an extension method in static form (`Agg.Total(xs, f)`): a static call of the type's function
-                if (m.IsExtension && m.Owner != null) return new IlCall(TypeRef(m.Owner) + "." + N(m), args, null, null);
+                if (m.IsExtension && m.Owner != null) return StaticCall(m.Owner, N(m), args, null, null);
+                if (m.Owner != null && !m.Owner.IsRef) return StaticCall(m.Owner, N(m), args, null, null);
                 var recv = BuildExpr(recvNode);
                 if (recv == null) return null;
                 return new IlDynCall(new IlField(recv, N(m), null, null), args, null, null);
@@ -1683,23 +1684,30 @@ public sealed class IlBuild
                 var all = new List<IlExpr>();
                 all.Add(StructReceiverArg(recvNode, r));
                 foreach (var a in args) all.Add(a);
-                return new IlCall(TypeRef(m.Owner!) + "." + N(m), all, null, null);
+                return StaticCall(m.Owner!, N(m), all, null, null);
             }
             return new IlInvoke(r, N(m), args, null, null);
         }
         if (callee.Kind == NodeKind.Name)
         {
-            if (m.IsStatic) return new IlCall(TypeRef(m.Owner!) + "." + N(m), args, null, null);
+            if (m.IsStatic) return StaticCall(m.Owner!, N(m), args, null, null);
             if (IlTypes.IsUserStruct(m.Owner!.SelfType()))
             {
                 var all = new List<IlExpr>();
                 all.Add(new IlVar("self", IlTypes.Type(m.Owner.SelfType()), null));
                 foreach (var a in args) all.Add(a);
-                return new IlCall(TypeRef(m.Owner) + "." + N(m), all, null, null);
+                return StaticCall(m.Owner, N(m), all, null, null);
             }
             return new IlInvoke(new IlVar("self", IlTypes.Type(m.Owner.SelfType()), null), N(m), args, null, null);
         }
         return Unported("callee", call);
+    }
+
+    // A call of a function of a type the program declares. A function of a --ref type is not the program's: it is called by its path
+    private IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
+    {
+        if (owner.IsRef) return new IlCall(TypeRef(owner) + "." + method, args, ty, origin);
+        return new IlStaticCall(TypeRef(owner), method, args, ty, origin);
     }
 
     // Call arguments (out is a multi-return target and does not become an argument)
@@ -2336,7 +2344,7 @@ public sealed class IlBuild
         }
         var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
         IlExpr made;
-        if (IlTypes.IsUserStruct(t) && hasCtorArgs) made = new IlCall(TypeName(t) + "." + ctorName, args, null, null);
+        if (IlTypes.IsUserStruct(t) && hasCtorArgs) made = new IlStaticCall(TypeName(t), ctorName, args, null, null);
         else made = new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
         if (init != null) return BuildObjectInitializerExpr(made, init, t);
         return made;
@@ -3127,8 +3135,8 @@ public sealed class IlBuild
 
     private static IlExpr PropGet(IlExpr recv, string name, bool isStatic, string? structOwner, List<IlExpr> staticArgs)
     {
-        if (structOwner != null) return new IlCall(structOwner + ".get_" + name, One(recv), null, null);
-        if (isStatic) return new IlDynCall(new IlField(recv, "get_" + name, null, null), staticArgs, null, null);
+        if (structOwner != null) return new IlStaticCall(structOwner, "get_" + name, One(recv), null, null);
+        if (isStatic) return new IlStaticCall(((IlVar)recv).Name, "get_" + name, staticArgs, null, null);
         return new IlInvoke(recv, "get_" + name, new List<IlExpr>(), null, null);
     }
 
@@ -3139,13 +3147,13 @@ public sealed class IlBuild
 
     private static IlExpr PropSet(IlExpr recv, string name, bool isStatic, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
     {
-        if (structOwner != null) return new IlCall(structOwner + ".set_" + name, Two(recv, value), null, null);
+        if (structOwner != null) return new IlStaticCall(structOwner, "set_" + name, Two(recv, value), null, null);
         if (isStatic)
         {
             var args = new List<IlExpr>();
             args.Add(value);
             foreach (var a in staticArgs) args.Add(a);
-            return new IlDynCall(new IlField(recv, "set_" + name, null, null), args, null, null);
+            return new IlStaticCall(((IlVar)recv).Name, "set_" + name, args, null, null);
         }
         return new IlInvoke(recv, "set_" + name, One(value), IlType.Void, null);
     }
@@ -4683,8 +4691,8 @@ public sealed class IlBuild
                     var s = sym!;
                     if (s.Kind == SymKind.Property && IsCustomProperty(s))
                     {
-                        if (s.IsStatic) return new IlDynCall(new IlField(new IlVar(TypeRef(s.Owner!), null, null), "get_" + N(s), null, null), StaticAccessorArgs(s, null), null, null);
-                        if (IlTypes.IsUserStruct(s.Owner!.SelfType())) return new IlCall(TypeRef(s.Owner) + ".get_" + N(s), One(new IlVar("self", IlTypes.Type(s.Owner.SelfType()), null)), null, null);
+                        if (s.IsStatic) return StaticCall(s.Owner!, "get_" + N(s), StaticAccessorArgs(s, null), null, null);
+                        if (IlTypes.IsUserStruct(s.Owner!.SelfType())) return StaticCall(s.Owner, "get_" + N(s), One(new IlVar("self", IlTypes.Type(s.Owner.SelfType()), null)), null, null);
                         return new IlInvoke(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), "get_" + N(s), new List<IlExpr>(), null, null);
                     }
                     if (!s.IsStatic) return new IlField(new IlVar("self", IlTypes.Type(s.Owner!.SelfType()), null), N(s), null, null);
@@ -4730,8 +4738,8 @@ public sealed class IlBuild
             if (obj == null) return null;
             if (IsCustomProperty(sym))
             {
-                if (sym.IsStatic) return new IlDynCall(new IlField(new IlVar(TypeRef(sym.Owner!), null, null), "get_" + N(sym), null, null), StaticAccessorArgs(sym, ma.A), null, null);
-                if (IlTypes.IsUserStruct(ma.A!.Type)) return new IlCall(TypeRef(sym.Owner!) + ".get_" + N(sym), One(StructReceiverArg(ma.A, obj)), null, null);
+                if (sym.IsStatic) return StaticCall(sym.Owner!, "get_" + N(sym), StaticAccessorArgs(sym, ma.A), null, null);
+                if (IlTypes.IsUserStruct(ma.A!.Type)) return StaticCall(sym.Owner!, "get_" + N(sym), One(StructReceiverArg(ma.A, obj)), null, null);
                 return new IlInvoke(obj, "get_" + N(sym), new List<IlExpr>(), null, null);
             }
             return new IlField(obj, N(sym), null, null);
@@ -4890,7 +4898,7 @@ public sealed class IlBuild
             args.Add(!param.IsOut && IlTypes.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, new IlVar(pn, ValueTypeOf(param.Type), null)) : Ex(new IlVar(pn, ValueTypeOf(param.Type), null)));
         }
         foreach (var t in typeArgDefaults) args.Add(t);
-        IlExpr groupCall = new IlCall(TypeRef(method.Owner!) + "." + N(method), args, null, null);
+        IlExpr groupCall = StaticCall(method.Owner!, N(method), args, null, null);
         return new IlClosure(parameters, null, groupCall, new List<string>(), null, null);
     }
 
@@ -5032,7 +5040,7 @@ public sealed class IlBuild
         // ==/!= on a record struct goes to the synthesized value equality
         if ((op == "==" || op == "!=") && lt.Decl != null && lt.Decl.IsRecord && IlTypes.IsUserStruct(lt))
         {
-            var eqCall = new IlCall(TypeName(lt) + ".op_Equality", Two(left, right), null, null);
+            var eqCall = new IlStaticCall(TypeName(lt), "op_Equality", Two(left, right), null, null);
             if (op == "==") return eqCall;
             return IlTyping.Paren(IlTyping.Un(IlUnOp.Not, eqCall, null), null);
         }
@@ -5174,7 +5182,7 @@ public sealed class IlBuild
         }
         if (method == null) return null;
         if (IlTypes.IsUserStruct(t))
-            return EmptyIfNull(new IlCall(TypeRef(t.Decl) + "." + N(method), One(WrapStructCopy(src, built)), ValueTypeOf(method.Type), null));
+            return EmptyIfNull(StaticCall(t.Decl, N(method), One(WrapStructCopy(src, built)), ValueTypeOf(method.Type), null));
         var value = new IlVar("__tcs_v", built.Ty, null);
         var stats = new List<IlStat>();
         stats.Add(new IlLocal("__tcs_v", built, null, null));
@@ -5532,6 +5540,7 @@ public sealed class IlBuild
             case IlParen x8: return x8 with { Origin = origin };
             case IlTernary x10: return x10 with { Origin = origin };
             case IlCall x11: return x11 with { Origin = origin };
+            case IlStaticCall x11s: return x11s with { Origin = origin };
             case IlDynCall x12: return x12 with { Origin = origin };
             case IlInvoke x13: return x13 with { Origin = origin };
             case IlNewObj x14: return x14 with { Origin = origin };

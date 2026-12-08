@@ -24,7 +24,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //     interface は継承した member も自分の Methods に持つ
 //   .Ctors: explicit constructor (Name/Parameters/ParameterTypes/Body)。空なら
 //     default 初期化のみ。Body は field default + initializer 適用後に実行。
-//     Name は呼び出しの IlNewObj.Ctor / IlCall("S.Name") と同じ (`new`、`new__int`)
+//     Name は呼び出しの IlNewObj.Ctor / IlStaticCall("S", Name) と同じ (`new`、`new__int`)
 //   .IsRecord: record class (T243)。positional parameter が Fields の先頭に
 //     並び (base へ渡すだけの parameter は C# 同様に合成しない)、Ctors の 1 つは
 //     それらへの代入 + base 引数。==/!= は構造等価 (backend が field 比較を
@@ -34,10 +34,10 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   Init は explicit ctor 経由でのみ適用) / LayoutHash (migration metadata、
 //   struct 値は reload 時に struct の計画で移す — object-model §6)
 //   / Methods (method + custom property accessor + operator、呼び出しは
-//   IlCall("S.M", [receiver, args])、IsStatic なら receiver なし) / StaticFields
+//   IlStaticCall("S", "M", [receiver, args])、IsStatic なら receiver なし) / StaticFields
 //   (static field と static auto property。読み書きは IlField(IlVar("S"), name))
-//   / Ctors (explicit または positional、IlCall("S.ctor", args)、複数なら `S.ctor__float` の形)
-//   / IsRecord (==/!= は IlCall("S.op_Equality"))
+//   / Ctors (explicit または positional、IlStaticCall("S", "ctor", args)、複数なら `ctor__float` の形)
+//   / IsRecord (==/!= は IlStaticCall("S", "op_Equality"))
 // result.Enums: enum 名 (hot reload の added field default 判定)
 // result.EnumTypes: List<ExEnum> — enum の定数表 (Name / MemberNames (user の enum は C# の名前、--ref の enum は host の名前) /
 //   MemberValues (int 値))。値を文字列にするときに引く。IL 上の enum の member の参照は値の Int の literal
@@ -82,8 +82,9 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlParen(E) | 括弧 (評価順は §4 で規定済み — 表示用) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
-| IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は "Class.Method" / intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
-| IlDynCall(Callee, Args) | 式 callee の呼び出し (delegate 変数等) |
+| IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
+| IlStaticCall(Owner, Method, Args) | program が宣言した関数の呼び出し。Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Method はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
+| IlDynCall(Callee, Args) | 式 callee の呼び出し (delegate 変数等)。--ref の型の static な関数の呼び出しは `IlDynCall(IlField(IlVar(型の path), name), args)` |
 | IlInvoke(Recv, Method, Args) | インスタンスメソッド (interface の呼び出しは実行時型で解決 §9) |
 | IlNewObj(TypeName, Args, Ctor) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor の名前 (既定は `new`)。struct は引数の無い zero 値 |
 | IlTable(Entries, ElementType, KeyType, IsArray, ObjectType) | List / 配列 / Dictionary の literal と object initializer の項の並び。entry = 配列項 / Key つきの項 / NameKey つきの項 (`name = v`)。ElementType は配列 / List の要素型、KeyType は Dictionary の key の型、IsArray は配列、ObjectType は NameKey の項で作る型 (`--ref` の data class か struct) |

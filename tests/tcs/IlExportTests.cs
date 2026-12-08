@@ -239,10 +239,10 @@ public class IlExportTests
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.Name == "Scale");
         var ret = Assert.IsType<IlReturn>(scale.Body!.Stats.Single());
-        var mul = Assert.IsType<IlCall>(ret.Value);
-        Assert.Equal("Vec.__mul_2", mul.Callee);
-        var neg = Assert.IsType<IlCall>(mul.Args[0]);
-        Assert.Equal("Vec.__unm", neg.Callee);
+        var mul = Assert.IsType<IlStaticCall>(ret.Value);
+        Assert.Equal("Vec.__mul_2", mul.Owner + "." + mul.Method);
+        var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
+        Assert.Equal("Vec.__unm", neg.Owner + "." + neg.Method);
     }
 
     [Fact]

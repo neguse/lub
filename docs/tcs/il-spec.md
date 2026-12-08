@@ -153,20 +153,20 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   格納先の null の object と範囲外の添字は引数より先に fault する。
   IL は受け手の値を引数とする `IlCall` なので、引数が格納先を書き換えうるときだけ、参照型の prefix と添字を temp に固定して格納先を一度読み、引数を temp に評価してから格納先を読み直す IIFE にする
 - struct の instance member は静的ディスパッチの自由関数
-  `IlCall("S.M", [receiver, args...])`。receiver が C# の「変数」(local /
+  `IlStaticCall("S", "M", [receiver, args...])`。receiver が C# の「変数」(local /
   parameter / field / 配列要素 / this) なら place をそのまま渡し、変異は
   その場に残る。rvalue (property / List indexer / 呼び出し結果) は copy を
   渡し、変異は捨てられる (C# と同じ)。rvalue の struct の field (auto-property を含む
   property の結果の `.Inner`) と、宣言した型の constructor の外の readonly field も値で、copy を渡す。backend は place のアドレス渡し
   (C: `Tcs_S *self`) で copy を省いてよい
-- explicit ctor は `IlCall("S.ctor", args)` (複数あれば `S.ctor__float` の形): zero 値 → field initializer →
+- explicit ctor は `IlStaticCall("S", "ctor", args)` (複数あれば `ctor__float` の形): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
   タプルの型は単相化した struct (`TcsClosed0_ValueTuple` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
-  は `IlCall("S.op_Equality", [a, b])`、plain struct も List.Contains /
+  は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
   (IL は末尾引数に `S.op_Equality` 参照を付け、要素型から判る backend は
   読まなくてよい)。record struct の `with` は IlWith (値 copy + 上書き)

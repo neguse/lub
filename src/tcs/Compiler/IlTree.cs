@@ -51,6 +51,9 @@ public static class IlTree
             case IlCall c:
                 foreach (var x in c.Args) r.Add(x);
                 break;
+            case IlStaticCall sc:
+                foreach (var x in sc.Args) r.Add(x);
+                break;
             case IlDynCall d:
                 r.Add(d.Callee);
                 foreach (var x in d.Args) r.Add(x);
@@ -103,6 +106,7 @@ public static class IlTree
             case IlUn u: return u with { E = k[0] };
             case IlParen p: return p with { E = k[0] };
             case IlCall c: return c with { Args = From(k, 0) };
+            case IlStaticCall sc: return sc with { Args = From(k, 0) };
             case IlDynCall d: return d with { Callee = k[0], Args = From(k, 1) };
             case IlInvoke iv: return iv with { Recv = k[0], Args = From(k, 1) };
             case IlNewObj o: return o with { Args = From(k, 0) };

@@ -1401,6 +1401,7 @@ public sealed class FunctionCompiler
             return TypeOf(u.E);
         }
         if (e is IlCall c) return CallType(c);
+        if (e is IlStaticCall stc) return UserCallType(Named(stc));
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
@@ -1551,11 +1552,24 @@ public sealed class FunctionCompiler
         if (callee == "__tcs_writeline" || callee == "List.Add") return VType.Void;
         if (callee == "List.Sort" && c.Args.Count == 2) return VType.Void;
         if (callee == "Dict.ContainsKey") return VType.Bool;
+        var lt = LibraryType(c);
+        if (lt != null) return lt;
+        return UserCallType(c);
+    }
+
+    // The same call written by name, which is the form the functions for the program's functions take
+    private static IlCall Named(IlStaticCall c)
+    {
+        return new IlCall(c.Owner + "." + c.Method, c.Args, c.Ty, c.Origin);
+    }
+
+    /// <summary>The type of a call of a function of the program (never a built-in).</summary>
+    private VType UserCallType(IlCall c)
+    {
+        var callee = c.Callee;
         if (callee.EndsWith(".op_Equality")) return VType.Bool;
         var sm = StructMember(callee, out ExMethod? smMethod, out ExCtor? smCtor);
         if (sm != null) return smCtor != null ? VType.OfStruct(sm) : _m.Map(smMethod!.ReturnType);
-        var lt = LibraryType(c);
-        if (lt != null) return lt;
         StaticMethod(callee, out ExMethod method);
         return _m.Map(method.ReturnType);
     }
@@ -1884,6 +1898,8 @@ public sealed class FunctionCompiler
             return Un(u, dest);
         if (e is IlCall cl)
             return Call(cl, dest, discard);
+        if (e is IlStaticCall scl)
+            return UserCall(Named(scl), dest);
         if (e is IlInvoke inv)
             return Invoke(inv, dest);
         if (e is IlDynCall dc)
@@ -2662,6 +2678,14 @@ public sealed class FunctionCompiler
             Emit(Op.DICT_HAS, d.Reg, d0.Reg, key.Reg);
             return d;
         }
+        Val? lib = Library(c, dest);
+        if (lib != null) return lib;
+        return UserCall(c, dest);
+    }
+
+    /// <summary>A call of a function of the program (never a built-in): a member or a constructor of a struct, or a method of a class.</summary>
+    private Val UserCall(IlCall c, Val? dest)
+    {
         if (c.Callee.EndsWith(".op_Equality") && c.Args.Count >= 2)
         {
             var et = TypeOf(c.Args[0]);
@@ -2674,8 +2698,6 @@ public sealed class FunctionCompiler
                 return StructCtorCall(c, sm, smCtor, dest);
             return StructCall(c, sm, smMethod!, null, dest);
         }
-        Val? lib = Library(c, dest);
-        if (lib != null) return lib;
         string cls = StaticMethod(c.Callee, out ExMethod method);
         var index = RequestMethod(cls, method);
         if (!method.IsStatic)
@@ -4541,6 +4563,7 @@ public sealed class FunctionCompiler
     {
         var e = StaticCallForm(e0);
         if (e is IlCall c) return OutCall(c);
+        if (e is IlStaticCall sc) return OutCall(Named(sc));
         if (e is IlInvoke inv)
         {
             var rt = TypeOf(inv.Recv);
@@ -4618,8 +4641,9 @@ public sealed class FunctionCompiler
             }
             return;
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall call)
+        if (ma.Values.Count == 1 && (ma.Values[0] is IlCall || ma.Values[0] is IlStaticCall))
         {
+            var call = ma.Values[0] is IlStaticCall userCall ? Named(userCall) : (IlCall)ma.Values[0];
             var info = OutCall(call);
             if (info != null)
             {

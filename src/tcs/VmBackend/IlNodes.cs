@@ -64,6 +64,11 @@ public static class IlNodes
             var n = nIlCall;
             foreach (var x in n.Args) r.Add(x);
         }
+        else if (node is IlStaticCall nIlStaticCall)
+        {
+            var n = nIlStaticCall;
+            foreach (var x in n.Args) r.Add(x);
+        }
         else if (node is IlDynCall nIlDynCall)
         {
             var n = nIlDynCall;
@@ -314,6 +319,7 @@ public static class IlNodes
         if (node is IlParen) return "IlParen";
         if (node is IlTernary) return "IlTernary";
         if (node is IlCall) return "IlCall";
+        if (node is IlStaticCall) return "IlStaticCall";
         if (node is IlDynCall) return "IlDynCall";
         if (node is IlInvoke) return "IlInvoke";
         if (node is IlNewObj) return "IlNewObj";
@@ -414,6 +420,11 @@ public static class IlNodes
         {
             var n = nIlCall;
             return "IlCall(" + Str(n.Callee) + ", " + Nodes(n.Args) + ")";
+        }
+        if (node is IlStaticCall nIlStaticCall)
+        {
+            var n = nIlStaticCall;
+            return "IlStaticCall(" + Str(n.Owner) + ", " + Str(n.Method) + ", " + Nodes(n.Args) + ")";
         }
         if (node is IlDynCall nIlDynCall)
         {

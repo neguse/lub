@@ -1430,6 +1430,7 @@ public sealed class CEmitter
             case IlParen: return "IlParen";
             case IlTernary: return "IlTernary";
             case IlCall: return "IlCall";
+            case IlStaticCall: return "IlStaticCall";
             case IlDynCall: return "IlDynCall";
             case IlInvoke: return "IlInvoke";
             case IlNewObj: return "IlNewObj";
@@ -1498,6 +1499,7 @@ public sealed class CEmitter
             case IlParen paren: return "(" + RenderExpr(paren.E) + ")";
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
+            case IlStaticCall call: return RenderUserCall(Named(call));
             case IlDynCall dynCall: return RenderDynCall(dynCall);
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
@@ -1550,6 +1552,7 @@ public sealed class CEmitter
             case IlParen paren: return TypeOf(paren.E);
             case IlTernary ternary: return TypeOfTernary(ternary);
             case IlCall call: return TypeOfCall(call);
+            case IlStaticCall call: return TypeOfUserCall(Named(call));
             case IlDynCall dynCall: return TypeOfDynCall(dynCall);
             case IlInvoke invoke: return TypeOfInvoke(invoke);
             case IlNewObj creation:
@@ -2172,6 +2175,18 @@ public sealed class CEmitter
             return CType.Void;
         }
         if (IsIntrinsicCallee(call.Callee)) return TypeOfIntrinsic(call);
+        return TypeOfUserCall(call);
+    }
+
+    // The same call written by name, which is the form the functions for the program's functions take
+    private static IlCall Named(IlStaticCall call)
+    {
+        return new IlCall(call.Owner + "." + call.Method, call.Args, call.Ty, call.Origin);
+    }
+
+    // The type of a call of a function of the program (never a built-in)
+    private CType TypeOfUserCall(IlCall call)
+    {
         if (TryStructCallee(call.Callee, out var st, out var member))
             return TypeOfStructCall(st, member, call.Args);
         var cls = ParseUserCallee(call.Callee, out string method);
@@ -3723,6 +3738,7 @@ public sealed class CEmitter
     private MethodFact? UserOutCallee(IlExpr call)
     {
         MethodFact? fact = null;
+        if (call is IlStaticCall userCall) call = Named(userCall);
         if (call is IlCall structCall && TryStructCallee(structCall.Callee, out var st, out var member)
             && member != "ctor" && member != "op_Equality")
             fact = _facts.Method(st.Name, member);
@@ -4959,6 +4975,7 @@ public sealed class CEmitter
                 WalkExpr(t.Cond, w, bound); WalkExpr(t.T, w, bound); WalkExpr(t.F, w, bound);
                 break;
             case IlCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
+            case IlStaticCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
             case IlDynCall d:
                 WalkExpr(d.Callee, w, bound); foreach (var a in d.Args) WalkExpr(a, w, bound); break;
             case IlInvoke i:
@@ -5813,7 +5830,7 @@ public sealed class CEmitter
         }
         if (expr is IlParen paren)
             return "(" + RenderStructPlace(paren.E) + ")";
-        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlInvoke || expr is IlDynCall
+        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlStaticCall || expr is IlInvoke || expr is IlDynCall
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";

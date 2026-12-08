@@ -55,6 +55,55 @@ public class UserTypeNamesDifferentialTests
         Assert.Equal("7 8", output);
     }
 
+    // Static methods of user classes named like built-in types are the user's, called with and without the type name
+    [CFact]
+    public void StaticMethodsOfUserClassesNamedLikeBuiltIns_AreTheUsers()
+    {
+        var output = Backends.AssertParity("""
+            public class Random
+            {
+                public static int Next(int max) { return max + 1; }
+                public static int Seed(int n) { return n * 2; }
+                public static int Shared() { return 5; }
+                public static int Twice(int n) { return Next(n) * 2 + Seed(n) + Shared(); }
+            }
+            public static class Char
+            {
+                public static bool IsDigit(int c) { return true; }
+                public static bool Both(int c) { return IsDigit(c); }
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    System.Console.WriteLine(Random.Next(3) + " " + Random.Seed(4) + " " + Random.Shared() + " " + Random.Twice(1) + " " + Char.IsDigit(0) + " " + Char.Both(0));
+                }
+            }
+            """, "P");
+        Assert.Equal("4 8 5 11 True True", output);
+    }
+
+    // A static method of a user struct named MathF is the user's (its body runs)
+    [CFact]
+    public void StaticMethodOfUserStructNamedMathF_IsTheUsers()
+    {
+        var output = Backends.AssertParity("""
+            public struct MathF
+            {
+                public static float Abs(float x) { System.Console.WriteLine("called"); return 93; }
+                public static float Sqrt(float x) => 7;
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    System.Console.WriteLine(global::MathF.Abs(-7) + " " + global::MathF.Sqrt(81));
+                }
+            }
+            """, "P");
+        Assert.Equal("called\n93 7", output);
+    }
+
     // The same goes for TinySystem.Text.Utf8Bytes (hidden by the user class Utf8Bytes)
     [CFact]
     public void UserClassNamedUtf8Bytes_ShadowsTinySystemText()
