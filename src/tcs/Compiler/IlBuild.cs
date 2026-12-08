@@ -2045,7 +2045,7 @@ public sealed class IlBuild
         comparison.Args.Add(elemType);
         comparison.Args.Add(elemType);
         comparison.Ret = IlType.Int;
-        return new IlCall("List.Sort", Two(args[0], new IlClosure(parameters, null, compare, comparison, null)), null, null);
+        return new IlCall("List.Sort", Two(args[0], IlCaptures.Closure(parameters, null, compare, comparison, null)), null, null);
     }
 
     // A built-in method whose receiver is a value-type variable (a local / field / array element and the fields of that struct).
@@ -4674,12 +4674,12 @@ public sealed class IlBuild
                 var stats = new List<IlStat>();
                 foreach (var c in copies) stats.Add(c);
                 AddPreDecls(lambda.A, stats);
-                if (stats.Count == 0) result = new IlClosure(paramList, null, body, null, null);
+                if (stats.Count == 0) result = IlCaptures.Closure(paramList, null, body, null, null);
                 else
                 {
                     if (returnsVoid) stats.Add(new IlCallStat(body, null));
                     else stats.Add(new IlReturn(body, null));
-                    result = new IlClosure(paramList, new IlBlock(stats), null, null, null);
+                    result = IlCaptures.Closure(paramList, new IlBlock(stats), null, null, null);
                 }
             }
         }
@@ -4687,7 +4687,7 @@ public sealed class IlBuild
         {
             var acc = new List<IlStat>();
             foreach (var c in copies) acc.Add(c);
-            if (BuildStatsInto(lambda.B.List, acc)) result = new IlClosure(paramList, new IlBlock(acc), null, null, null);
+            if (BuildStatsInto(lambda.B.List, acc)) result = IlCaptures.Closure(paramList, new IlBlock(acc), null, null, null);
         }
         Ctx.CurrentLambdaVoid = outerFn;
         ScopeRoots.RemoveAt(ScopeRoots.Count - 1);
@@ -4938,7 +4938,7 @@ public sealed class IlBuild
         }
         foreach (var t in typeArgDefaults) args.Add(t);
         IlExpr groupCall = StaticCall(method.Owner!, N(method), args, ValueTypeOf(method.Type), null);
-        return new IlClosure(parameters, null, groupCall, null, null);
+        return IlCaptures.Closure(parameters, null, groupCall, null, null);
     }
 
     // ---- Binary operations ----

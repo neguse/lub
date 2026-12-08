@@ -650,7 +650,7 @@ public sealed class CEmitter
         _scopeOrder.Clear();
         _continueTargets.Clear();
         _breakTargets.Clear();
-        if (method.Body != null) CollectCapturedNames(method.Body);
+        if (method.Body != null) CaptureNamesIn(method.Body);
         PushScope();
         if (selfVar != null) AddVariable("self", selfVar);
         for (int i = 0; i < _currentMethodFact.Parameters.Count; i++)
@@ -4643,261 +4643,17 @@ public sealed class CEmitter
     // ==== CEmitter.Closures.cs ====
 
     // ---- closure: capture-by-variable (il-spec §7) ----
-    // Collect the names captured by closures directly in the body of a function (method / closure), and box that
-    // function's locals/params into heap cells (T *). The decision is by name, so
-    // a different variable with the same name may also be boxed, but over-boxing is harmless (semantically equivalent)
-    private void CollectCapturedNames(IlBlock body)
+    // The locals / params of a function (method / closure) that its closures capture are boxed into heap cells (T *).
+    // The names come from the IL (IlCaptures): start anew with the closures inside body
+    private void CaptureNamesIn(object? body)
     {
-        _capturedNames.Clear();
+        _capturedNames = new HashSet<string>();
         AddCapturedNames(body);
     }
 
-    private void AddCapturedNames(IlBlock body)
+    private void AddCapturedNames(object? body)
     {
-        foreach (var name in CapturedByClosuresIn(body.Stats, null))
-            _capturedNames.Add(name);
-    }
-
-    // Names that closures in the body (FreeNames handles the closures nested inside them) reference from
-    // outside
-    private static HashSet<string> CapturedByClosuresIn(List<IlStat> stats,
-        IlExpr? exprBody)
-    {
-        var w = new ClosureWalk(true);
-        var none = new HashSet<string>();
-        if (exprBody != null) CapturedExpr(exprBody, w, none);
-        foreach (var st in stats) WalkStat(st, w, none);
-        return w.CapturedSet;
-    }
-
-    // Expression visitor of CapturedByClosuresIn (local function E in the C# version)
-    private static void CapturedExpr(IlExpr e, ClosureWalk w, HashSet<string> none)
-    {
-        if (e is IlClosure closure)
-        {
-            foreach (var name in FreeNames(closure)) w.CapturedSet.Add(name);
-        }
-        else Walk(e, w, none);
-    }
-
-    // Names a closure references as outer variables (including those referenced by nested
-    // closures). In order of first appearance. Locals / loop variables inside a closure can have the same name
-    // as an outer variable (shadowing), so declarations are bound per block
-    private static List<string> FreeNames(IlClosure closure)
-    {
-        var w = new ClosureWalk(false);
-        var parameters = new HashSet<string>();
-        foreach (var p in closure.Params) parameters.Add(p);
-        if (closure.ExprBody != null) FreeExpr(closure.ExprBody, w, parameters);
-        if (closure.Body != null) FreeBlock(closure.Body.Stats, parameters, null, null, w);
-        return w.Free;
-    }
-
-    // Expression visitor of FreeNames (local function E in the C# version)
-    private static void FreeExpr(IlExpr e, ClosureWalk w, HashSet<string> bound)
-    {
-        switch (e)
-        {
-            case IlVar v:
-                if (!bound.Contains(v.Name) && !w.Free.Contains(v.Name))
-                    w.Free.Add(v.Name);
-                break;
-            case IlClosure nested:
-                foreach (var name in FreeNames(nested))
-                    FreeExpr(new IlVar(name, null, null), w, bound);
-                break;
-            case IlIife iife: FreeBlock(iife.Stats, bound, null, null, w); break;
-            default: Walk(e, w, bound); break;
-        }
-    }
-
-    // Bring in a copy of the outer block's bindings, and do not leak inner declarations outward
-    // (local function Block in the C# version; declared holds 0 to 2 names, and null means no declaration)
-    private static void FreeBlock(List<IlStat> stats, HashSet<string> outer,
-        string? declared1, string? declared2, ClosureWalk w)
-    {
-        var bound = new HashSet<string>();
-        foreach (var name in outer) bound.Add(name);
-        if (declared1 != null) bound.Add(declared1);
-        if (declared2 != null) bound.Add(declared2);
-        foreach (var st in stats) FreeStat(st, w, bound);
-    }
-
-    // Statement visitor of FreeNames (local function S in the C# version)
-    private static void FreeStat(IlStat st, ClosureWalk w, HashSet<string> bound)
-    {
-        switch (st)
-        {
-            case IlLocal l:
-                if (l.Init != null) FreeExpr(l.Init, w, bound);
-                bound.Add(l.Name);
-                break;
-            case IlIf i:
-                foreach (var arm in i.Arms)
-                {
-                    FreeExpr(arm.Cond, w, bound);
-                    FreeBlock(arm.Body.Stats, bound, null, null, w);
-                }
-                if (i.Else != null) FreeBlock(i.Else.Stats, bound, null, null, w);
-                break;
-            case IlWhile wh:
-                FreeExpr(wh.Cond, w, bound);
-                FreeBlock(wh.Body.Stats, bound, null, null, w);
-                if (wh.Trailer != null) FreeBlock(wh.Trailer.Stats, bound, null, null, w);
-                break;
-            case IlRepeat rp:
-                FreeBlock(rp.Body.Stats, bound, null, null, w);
-                FreeExpr(rp.Cond, w, bound);
-                break;
-            case IlNumericFor nf:
-                FreeExpr(nf.Start, w, bound); FreeExpr(nf.Limit, w, bound);
-                FreeBlock(nf.Body.Stats, bound, nf.Var, null, w);
-                break;
-            case IlForeachList fl:
-                FreeExpr(fl.Coll, w, bound);
-                FreeBlock(fl.Body.Stats, bound, fl.Var, null, w);
-                break;
-            case IlForeachDict fd:
-                FreeExpr(fd.Coll, w, bound);
-                FreeBlock(fd.Body.Stats, bound, fd.Var, null, w);
-                break;
-            case IlForeachRunes fr:
-                FreeExpr(fr.Str, w, bound);
-                FreeBlock(fr.Body.Stats, bound, fr.Var, null, w);
-                break;
-            case IlForPairs fp:
-                FreeExpr(fp.Coll, w, bound);
-                FreeBlock(fp.Body.Stats, bound, fp.KVar, fp.VVar, w);
-                break;
-            case IlDo d: FreeBlock(d.Body.Stats, bound, null, null, w); break;
-            case IlBreakScope bs: FreeBlock(bs.Body.Stats, bound, null, null, w); break;
-            default: WalkStat(st, w, bound); break;
-        }
-    }
-
-    // Where Walk / WalkStat pass child expressions and statements (Action<IlExpr> expr / Action<IlStat> stat in the C# version)
-    private static void WalkExpr(IlExpr e, ClosureWalk w, HashSet<string> bound)
-    {
-        if (w.Captured) CapturedExpr(e, w, bound);
-        else FreeExpr(e, w, bound);
-    }
-
-    private static void WalkChildStat(IlStat st, ClosureWalk w, HashSet<string> bound)
-    {
-        if (w.Captured) WalkStat(st, w, bound);
-        else FreeStat(st, w, bound);
-    }
-
-    private static void Walk(IlExpr e, ClosureWalk w, HashSet<string> bound)
-    {
-        switch (e)
-        {
-            case IlField f: WalkExpr(f.Recv, w, bound); break;
-            case IlIndex ix: WalkExpr(ix.Recv, w, bound); WalkExpr(ix.Idx, w, bound); break;
-            case IlLen l: WalkExpr(l.E, w, bound); break;
-            case IlBin b: WalkExpr(b.L, w, bound); WalkExpr(b.R, w, bound); break;
-            case IlUn u: WalkExpr(u.E, w, bound); break;
-            case IlParen p: WalkExpr(p.E, w, bound); break;
-            case IlTernary t:
-                WalkExpr(t.Cond, w, bound); WalkExpr(t.T, w, bound); WalkExpr(t.F, w, bound);
-                break;
-            case IlCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
-            case IlStaticCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
-            case IlHostCall c: foreach (var a in c.Args) WalkExpr(a, w, bound); break;
-            case IlDynCall d:
-                WalkExpr(d.Callee, w, bound); foreach (var a in d.Args) WalkExpr(a, w, bound); break;
-            case IlInvoke i:
-                WalkExpr(i.Recv, w, bound); foreach (var a in i.Args) WalkExpr(a, w, bound); break;
-            case IlNewObj n: foreach (var a in n.Args) WalkExpr(a, w, bound); break;
-            case IlNewArray na: WalkExpr(na.Length, w, bound); break;
-            case IlTable tb:
-                foreach (var en in tb.Entries)
-                {
-                    if (en.Key != null) WalkExpr(en.Key, w, bound);
-                    WalkExpr(en.Value, w, bound);
-                }
-                break;
-            case IlIsType it: WalkExpr(it.E, w, bound); break;
-            case IlStructCopy sc: WalkExpr(sc.E, w, bound); break;
-            case IlCast cast: WalkExpr(cast.E, w, bound); break;
-            case IlNumericConvert convert: WalkExpr(convert.Value, w, bound); break;
-            case IlRefCast refCast: WalkExpr(refCast.Value, w, bound); break;
-            case IlNullableWrap nw: WalkExpr(nw.E, w, bound); break;
-            case IlNullableHasValue h: WalkExpr(h.E, w, bound); break;
-            case IlNullableValue v: WalkExpr(v.E, w, bound); break;
-            case IlNullableGetOrDefault g: WalkExpr(g.E, w, bound); WalkExpr(g.Default, w, bound); break;
-            case IlLiftedBin lb: WalkExpr(lb.L, w, bound); WalkExpr(lb.R, w, bound); break;
-            case IlLiftedUn lu: WalkExpr(lu.E, w, bound); break;
-            case IlWith wi:
-                WalkExpr(wi.Src, w, bound);
-                foreach (var o in wi.Overrides) WalkExpr(o.Value, w, bound);
-                break;
-            case IlIife iife: foreach (var st in iife.Stats) WalkChildStat(st, w, bound); break;
-        }
-    }
-
-    private static void WalkStat(IlStat st, ClosureWalk w, HashSet<string> bound)
-    {
-        switch (st)
-        {
-            case IlLocal l:
-                if (l.Init != null) WalkExpr(l.Init, w, bound);
-                break;
-            case IlAssign a: WalkExpr(a.Target, w, bound); WalkExpr(a.Value, w, bound); break;
-            case IlMultiAssign m:
-                foreach (var t in m.Targets) WalkExpr(t, w, bound);
-                foreach (var v in m.Values) WalkExpr(v, w, bound);
-                break;
-            case IlCallStat c: WalkExpr(c.Call, w, bound); break;
-            case IlReturn r:
-                if (r.Value != null) WalkExpr(r.Value, w, bound);
-                break;
-            case IlIf i:
-                foreach (var arm in i.Arms)
-                {
-                    WalkExpr(arm.Cond, w, bound);
-                    foreach (var b in arm.Body.Stats) WalkChildStat(b, w, bound);
-                }
-                if (i.Else != null)
-                    foreach (var b in i.Else.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlWhile wh:
-                WalkExpr(wh.Cond, w, bound);
-                foreach (var b in wh.Body.Stats) WalkChildStat(b, w, bound);
-                if (wh.Trailer != null)
-                    foreach (var b in wh.Trailer.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlRepeat rp:
-                foreach (var b in rp.Body.Stats) WalkChildStat(b, w, bound);
-                WalkExpr(rp.Cond, w, bound);
-                break;
-            case IlNumericFor nf:
-                WalkExpr(nf.Start, w, bound); WalkExpr(nf.Limit, w, bound);
-                foreach (var b in nf.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlForeachList fl:
-                WalkExpr(fl.Coll, w, bound);
-                foreach (var b in fl.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlForeachDict fd:
-                WalkExpr(fd.Coll, w, bound);
-                foreach (var b in fd.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlForeachRunes fr:
-                WalkExpr(fr.Str, w, bound);
-                foreach (var b in fr.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlForPairs fp:
-                WalkExpr(fp.Coll, w, bound);
-                foreach (var b in fp.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlDo d:
-                foreach (var b in d.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-            case IlBreakScope bs:
-                foreach (var b in bs.Body.Stats) WalkChildStat(b, w, bound);
-                break;
-        }
+        foreach (var name in IlCaptures.CapturedIn(body)) _capturedNames.Add(name);
     }
 
     private void BoxCapturedParameters()
@@ -4948,7 +4704,7 @@ public sealed class CEmitter
         // cells
         var capturedNames = new List<string>();
         var capturedCells = new List<Variable>();
-        foreach (var name in FreeNames(closure))
+        foreach (var name in closure.Free)
         {
             var cell = TryResolve(name);
             if (cell != null && (cell.Boxed || cell.Snapshot))
@@ -4999,9 +4755,8 @@ public sealed class CEmitter
         // Turn parameters / locals captured by closures inside this closure into cells, the same as
         // for methods
         var outerCaptured = _capturedNames;
-        _capturedNames = CapturedByClosuresIn(
-            closure.Body != null ? closure.Body.Stats : new List<IlStat>(),
-            closure.ExprBody);
+        CaptureNamesIn(closure.Body);
+        AddCapturedNames(closure.ExprBody);
         BoxCapturedParameters();
         if (closure.ExprBody != null)
         {
@@ -5900,7 +5655,7 @@ public sealed class CEmitter
         _scopeOrder.Clear();
         _continueTargets.Clear();
         _breakTargets.Clear();
-        CollectCapturedNames(ctorBody);
+        CaptureNamesIn(ctorBody);
         PushScope();
         for (int i = 0; i < parameters.Count; i++)
             AddVariable(parameters[i].Name,
@@ -6310,20 +6065,16 @@ public sealed class CEmitter
                 _indent++;
                 // this and the arguments captured by closures in the ctor (base arguments / field initializers / body)
                 // are boxed into cells, the same as for methods
-                _capturedNames.Clear();
+                _capturedNames = new HashSet<string>();
                 if (ctor != null)
                 {
-                    var baseArgStats = new List<IlStat>();
-                    foreach (var a in ctor.BaseArgs) baseArgStats.Add(new IlCallStat(a, null));
-                    AddCapturedNames(new IlBlock(baseArgStats));
+                    foreach (var a in ctor.BaseArgs) AddCapturedNames(a);
                 }
-                var initStats = new List<IlStat>();
                 foreach (var f in cls.Fields)
                 {
-                    if (!f.IsStatic && f.Init != null) initStats.Add(new IlCallStat(f.Init, null));
+                    if (!f.IsStatic) AddCapturedNames(f.Init);
                 }
-                AddCapturedNames(new IlBlock(initStats));
-                if (ctor != null && ctor.Body != null) AddCapturedNames(ctor.Body);
+                if (ctor != null) AddCapturedNames(ctor.Body);
                 AddVariable("self", new Variable("object", CType.Ref(cls.Name)));
                 BoxCapturedParameters();
                 string? baseName = cls.BaseName;
@@ -8367,22 +8118,6 @@ public sealed class EnumTableInfo
         Descriptor = descriptor;
         Names = names;
         Unsigned = isUnsigned;
-    }
-}
-
-// ---- Closures ----
-
-// State of CEmitter's closure tree walk (Walk / WalkStat). Replaces the local functions and Actions of the C# version.
-// Captured means CapturedByClosuresIn (collects names captured by closures into CapturedSet); otherwise FreeNames (into Free in order of first appearance)
-public sealed class ClosureWalk
-{
-    public bool Captured;
-    public HashSet<string> CapturedSet = new HashSet<string>();
-    public List<string> Free = new List<string>();
-
-    public ClosureWalk(bool captured)
-    {
-        Captured = captured;
     }
 }
 

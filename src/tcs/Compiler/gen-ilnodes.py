@@ -18,8 +18,9 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     fields = []
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
-        # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child
-        if fname == 'Origin' or fname == 'Ty':
+        # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child.
+        # Free follows from the body, so it is not part of the text either
+        if fname == 'Origin' or fname == 'Ty' or fname == 'Free':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
