@@ -1833,13 +1833,8 @@ public sealed class FunctionCompiler
     private Val Bin(IlBin b, Val? dest)
     {
         var resultType = TypeOf(b);
-        if ((b.Op == IlBinOp.Or || b.Op == IlBinOp.And) && resultType.IsRef)
+        if (b.Op == IlBinOp.Or && resultType.IsRef)
         {
-            if (b.Op == IlBinOp.And)
-            {
-                CFail.Report(_f.Name + ": `and` on references");
-                return BadVal();
-            }
             // Null coalescing: the left if it is not null, otherwise the right (the right is evaluated only when needed)
             var d = dest != null ? dest : Temp(resultType);
             var end = new Label();
