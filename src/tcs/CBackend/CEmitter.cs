@@ -1640,10 +1640,9 @@ public sealed class CEmitter
             }
         }
 
-        if (binary.Op == IlBinOp.And
-            || binary.Op == IlBinOp.Or && CType.Same(leftType, CType.Bool))
+        if (binary.Op == IlBinOp.And || binary.Op == IlBinOp.Or)
             return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
-        if (binary.Op == IlBinOp.Or && resultType.IsNullable)
+        if (binary.Op == IlBinOp.Coalesce)
         {
             if (leftType.Kind == CTypeKind.Null) return right;
             if (!Effectful(binary.L)) return "(" + left + " != NULL ? " + left + " : " + right + ")";
@@ -1740,6 +1739,7 @@ public sealed class CEmitter
             case IlBinOp.Ge: return "Ge";
             case IlBinOp.And: return "And";
             case IlBinOp.Or: return "Or";
+            case IlBinOp.Coalesce: return "Coalesce";
             case IlBinOp.BitAnd: return "BitAnd";
             case IlBinOp.BitOr: return "BitOr";
             case IlBinOp.BitXor: return "BitXor";
@@ -1784,12 +1784,7 @@ public sealed class CEmitter
             case IlBinOp.Ne:
                 RequireComparable(left, right, "equality");
                 return;
-            case IlBinOp.Or:
-                if (CType.Same(left, CType.Bool))
-                {
-                    RequireType(CType.Bool, right, "logical operand");
-                    return;
-                }
+            case IlBinOp.Coalesce:
                 CommonType(left, right, "coalesce");
                 return;
         }

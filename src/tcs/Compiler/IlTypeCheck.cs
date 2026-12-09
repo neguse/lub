@@ -218,7 +218,17 @@ public static class IlTypeCheck
                 // Both are integers or both are floats: an int that meets a float is converted in the IL
                 return IsInteger(l) && IsInteger(r) || IsFloat(l) && IsFloat(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not two integers or two floats (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.And:
-                return IsBool(l) && IsBool(r) ? null : "operands of And are not bool (" + Show(l) + ", " + Show(r) + ")";
+            case IlBinOp.Or:
+                return IsBool(l) && IsBool(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not bool (" + Show(l) + ", " + Show(r) + ")";
+            case IlBinOp.Concat:
+                return IsKind(l, IlTypeKind.String) && IsKind(r, IlTypeKind.String) ? null : "operands of Concat are not strings (" + Show(l) + ", " + Show(r) + ")";
+            case IlBinOp.Eq:
+            case IlBinOp.Ne:
+            case IlBinOp.Coalesce:
+                // null takes the type of the other side. The integer types are one integer
+                if (l == null || r == null) return TakesItsTypeFromItsPlace(l == null ? b.L : b.R) ? null : "operand of " + IlNodes.IlBinOpName(b.Op) + " has no type";
+                if (b.Op == IlBinOp.Coalesce && (l.IsNullableValue || IsNumber(l) || IsBool(l))) return "left of Coalesce is " + Show(l);
+                return Same(l, r) || b.Op != IlBinOp.Coalesce && IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.BitAnd:
             case IlBinOp.BitOr:
             case IlBinOp.BitXor:
@@ -226,7 +236,6 @@ public static class IlTypeCheck
             case IlBinOp.Shr:
                 return IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not integers (" + Show(l) + ", " + Show(r) + ")";
         }
-        // Concat, Eq, Ne and Or (also the null-coalescing operator) take more kinds of operands
         return null;
     }
 

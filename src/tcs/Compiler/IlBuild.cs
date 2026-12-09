@@ -2632,6 +2632,22 @@ public sealed class IlBuild
         return new IlUpcast(built, target, null);
     }
 
+    // An operand of `==` / `!=` on two references of different types (an interface and a class, object and a string): the references are compared as objects
+    private static IlExpr EqualityOperand(IlExpr operand, IlExpr other)
+    {
+        if (operand.Ty == null || other.Ty == null) return operand;
+        var mine = WithoutAnnotation(operand.Ty);
+        var theirs = WithoutAnnotation(other.Ty);
+        if (!IsReferenceIl(mine) || !IsReferenceIl(theirs) || mine.Kind == theirs.Kind && mine.Text == theirs.Text) return operand;
+        if (mine.Kind == IlTypeKind.Object) return operand;
+        return new IlUpcast(operand, new IlType(IlTypeKind.Object, "object"), null);
+    }
+
+    private static bool IsReferenceIl(IlType t)
+    {
+        return t.Kind == IlTypeKind.Object || t.Kind == IlTypeKind.Interface || t.Kind == IlTypeKind.Class || t.Kind == IlTypeKind.String;
+    }
+
     // The value before its conversion to a wider type: text is made from the value of the natural type (the type before the conversion)
     private static IlExpr Natural(IlExpr value)
     {
@@ -2970,7 +2986,7 @@ public sealed class IlBuild
         if (op == "%" && IlTypes.IsIntegral(type)) return new IlCall("__tcs_irem", Two(read, right), ValueTypeOf(type), null);
         if (op == "%" && IlTypes.IsFloating(type)) return new IlCall("__tcs_fmod", Two(read, right), null, null);
         if (op == "..")
-            return IlTyping.Bin(IlBinOp.Concat, IlTyping.Paren(IlTyping.Bin(IlBinOp.Or, read, IlLiterals.Str(""), null), null), WrapConcatOperand(assign.B!, right), null);
+            return IlTyping.Bin(IlBinOp.Concat, IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, read, IlLiterals.Str(""), null), null), WrapConcatOperand(assign.B!, right), null);
         switch (op)
         {
             // += / -= on an enum wraps into the range of the underlying type
@@ -4254,6 +4270,9 @@ public sealed class IlBuild
         // A `T?` input against a `T` constant is the lifted comparison of two `T?`: no value does not match
         if (IlTypes.IsNullableValueType(inputType) && IsNullableValueIl(input) && !IsNullableValueIl(v))
             return IlTyping.LiftedBin(IlLiftedOp.Eq, input, WrapInsideParen(v, inputType!.Elem), null);
+        // A string constant against an input of a wider type (object) matches a string of the same text: the input is read as a string
+        if (v.Ty != null && v.Ty.Kind == IlTypeKind.String && input.Ty != null && WithoutAnnotation(input.Ty).Kind != IlTypeKind.String)
+            return IlTyping.Bin(IlBinOp.Eq, new IlAs(input, IlType.String, null), v, null);
         return IlTyping.Bin(IlBinOp.Eq, input, v, null);
     }
 
@@ -5189,15 +5208,15 @@ public sealed class IlBuild
             case "*": return IlTyping.Bin(IlBinOp.Mul, left, right, null);
             case "/": return IlTyping.Bin(IlBinOp.DivNum, left, right, null);
             case "%": return IlTyping.Bin(IlBinOp.RemNum, left, right, null);
-            case "==": return IlTyping.Bin(IlBinOp.Eq, left, right, null);
-            case "!=": return IlTyping.Bin(IlBinOp.Ne, left, right, null);
+            case "==": return IlTyping.Bin(IlBinOp.Eq, EqualityOperand(left, right), EqualityOperand(right, left), null);
+            case "!=": return IlTyping.Bin(IlBinOp.Ne, EqualityOperand(left, right), EqualityOperand(right, left), null);
             case "<": return Relation(IlBinOp.Lt, left, right, unsignedRelation);
             case "<=": return Relation(IlBinOp.Le, left, right, unsignedRelation);
             case ">": return Relation(IlBinOp.Gt, left, right, unsignedRelation);
             case ">=": return Relation(IlBinOp.Ge, left, right, unsignedRelation);
             case "&&": return IlTyping.Bin(IlBinOp.And, left, right, null);
             case "||": return IlTyping.Bin(IlBinOp.Or, left, right, null);
-            case "??": return IlTyping.Bin(IlBinOp.Or, left, right, null);
+            case "??": return IlTyping.Bin(IlBinOp.Coalesce, left, right, null);
             case "&":
                 if (!boolOperand) return IlTyping.Bin(IlBinOp.BitAnd, left, right, null);
                 break;
@@ -5269,13 +5288,15 @@ public sealed class IlBuild
             if (IlTypes.IsNullableValueType(type)) return new IlCall("__tcs_nstr", One(rendered), IlType.String, null);
             return new IlCall("__tcs_bstr", One(rendered), IlType.String, null);
         }
+        // An integer is written in decimal: both operands of a concatenation are strings
+        if (rendered.Ty != null && rendered.Ty.IsInteger) return new IlCall("__tcs_str", One(rendered), IlType.String, null);
         if (type.Kind != TypeKind.String) return rendered;
         var unwrapped = expr;
         while (unwrapped.Kind == NodeKind.Paren || (unwrapped.Kind == NodeKind.Conv && unwrapped.Info == ConvKind.Identity)) unwrapped = unwrapped.A!;
         bool literalLike = unwrapped.Kind == NodeKind.StringLit || unwrapped.Kind == NodeKind.InterpString
             || (unwrapped.Kind == NodeKind.Binary && unwrapped.Text == "+") || (unwrapped.HasConst && unwrapped.Kind != NodeKind.Name && unwrapped.Kind != NodeKind.Member);
         if (literalLike) return rendered;
-        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Or, rendered, IlLiterals.Str(""), null), null);
+        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, rendered, IlLiterals.Str(""), null), null);
     }
 
     // Stringification of a value whose type overrides ToString: calls it directly (null, and a null returned by ToString, become an empty string)
@@ -5305,7 +5326,7 @@ public sealed class IlBuild
 
     private static IlExpr EmptyIfNull(IlExpr text)
     {
-        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Or, text, IlLiterals.Str(""), null), null);
+        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, text, IlLiterals.Str(""), null), null);
     }
 
     // A Rune value is the codepoint integer itself
