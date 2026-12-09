@@ -41,6 +41,8 @@ public static class IlTree
                 return IsCallFree(w.E);
             case IlUpcast up:
                 return IsCallFree(up.E);
+            case IlAs narrowed:
+                return IsCallFree(narrowed.E);
             case IlNullableHasValue h:
                 return IsCallFree(h.E);
             case IlIsType it:

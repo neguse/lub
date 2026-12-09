@@ -1285,6 +1285,22 @@ public sealed class CEmitter
         return rendered;
     }
 
+    // The reference when its runtime type is the target, and NULL otherwise
+    private string RenderAs(IlAs narrowed)
+    {
+        var target = TypeOf(narrowed);
+        if (target.Kind != CTypeKind.Ref)
+        {
+            CFail.Report("IlAs to " + target.Display());
+            return "";
+        }
+        var temp = Temp("as_object");
+        string test = IsInterface(target.Name!)
+            ? Names.InterfaceCheck(target.Name!) + "(" + temp + ")"
+            : "(" + temp + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + temp + ")->type_id, " + Names.TypeId(target.Name!) + ", " + Names.TypeIdMax(target.Name!) + "))";
+        return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + test + " ? (" + target.CName + ")" + temp + " : NULL; })";
+    }
+
     private string RenderCoerced(IlExpr expr, CType target)
     {
         if (CType.Same(target, CType.Object))
@@ -1302,10 +1318,9 @@ public sealed class CEmitter
         var source = TypeOf(expr);
         // null in a T? place is the value with no value. A T value comes wrapped (IlNullableWrap)
         if (target.Kind == CTypeKind.Nullable && source.Kind == CTypeKind.Null) return "((" + target.CName + "){0})";
-        var rendered = RenderExpr(expr);
         if (target.Kind == CTypeKind.Ref && source.Kind == CTypeKind.Ref && target.Name != source.Name)
-            return "((" + target.CName + ")" + rendered + ")";
-        return rendered;
+            CFail.Report("value of " + source.Display() + " goes to " + target.Display() + " without a conversion: " + IlNodes.Dump(expr));
+        return RenderExpr(expr);
     }
 
     private static bool Effectful(IlExpr expr)
@@ -1324,6 +1339,7 @@ public sealed class CEmitter
             case IlCast cast: return Effectful(cast.E);
             case IlNullableWrap w: return Effectful(w.E);
             case IlUpcast up: return Effectful(up.E);
+            case IlAs narrowed: return Effectful(narrowed.E);
             case IlNullableHasValue h: return Effectful(h.E);
             case IlNullableValue: return true;
             case IlNullableGetOrDefault g: return Effectful(g.E) || Effectful(g.Default);
@@ -1427,6 +1443,7 @@ public sealed class CEmitter
             case IlRefCast refCast: return RenderRefCast(refCast);
             case IlNullableWrap wrap: return RenderNullableWrap(wrap);
             case IlUpcast up: return RenderUpcast(up);
+            case IlAs narrowed: return RenderAs(narrowed);
             case IlNullableHasValue has: return "((" + RenderExpr(has.E) + ").has)";
             case IlNullableValue val: return RenderNullableValue(val);
             case IlNullableGetOrDefault gd: return RenderNullableGetOrDefault(gd);

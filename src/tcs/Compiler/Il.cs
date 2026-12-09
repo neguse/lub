@@ -187,6 +187,10 @@ public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Or
 // a reference to object, and a value to object (a box). A place of the wider type takes the narrower value through this node
 public record IlUpcast(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
+// A reference as the class, the interface or the string type Ty (the C# `as`): the reference when its runtime type is Ty, derives from it or implements it, and null otherwise.
+// A pattern variable of a narrower type takes its input through this node, and the pattern is then matched on the variable
+public record IlAs(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
+
 public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----

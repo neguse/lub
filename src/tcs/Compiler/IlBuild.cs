@@ -2636,7 +2636,7 @@ public sealed class IlBuild
         if (built.Ty == null || !HasValueType(conv.Type) || conv.Type!.ContainsTypeParam()) return built;
         if (built is IlClosure || built is IlMethodGroup) return built;
         var target = WithoutAnnotation(IlTypes.ValueType(conv.Type));
-        if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.Class) return built;
+        if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.Class && !IsHostClass(conv.Type)) return built;
         var source = WithoutAnnotation(built.Ty);
         if (source.Kind == target.Kind && source.Text == target.Text) return built;
         return new IlUpcast(built, target, null);
@@ -2649,6 +2649,14 @@ public sealed class IlBuild
         // A struct argument is copied where it is passed: the copy is of the struct, not of the converted value
         if (value is IlStructCopy copy && copy.E is IlUpcast inner) return new IlStructCopy(Natural(inner.E), copy.TypeName, copy.Nullable, Natural(inner.E).Ty, copy.Origin);
         return value;
+    }
+
+    // A class or an interface of the host (a --ref type): its IL type is looked up by name
+    private static bool IsHostClass(TypeSym? t)
+    {
+        if (t == null) return false;
+        t = t.WithoutAnnotation();
+        return (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IlTypes.ValueType(t).Kind == IlTypeKind.Named;
     }
 
     // `T?` of a reference type is the same type as `T`
@@ -4459,7 +4467,20 @@ public sealed class IlBuild
     {
         var name = dp.Local!.IlName;
         if (IsStructDesignation(dp, inputType)) return new IlLocal(name, null, IlTypes.Type(dp.Local.Type), null);
-        return new IlLocal(name, sw, IlTypes.Type(dp.Local.Type), null);
+        return new IlLocal(name, AsDesignated(sw, dp.Local.Type), IlTypes.Type(dp.Local.Type), null);
+    }
+
+    // The input as the value a pattern variable of this type takes: the variable is bound first and the pattern is matched on it,
+    // so an input of another class or interface type goes through IlAs (null when it is not of the variable's type)
+    private static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
+    {
+        var to = ValueTypeOf(variableType);
+        if (to == null || input.Ty == null) return input;
+        to = WithoutAnnotation(to);
+        var from = WithoutAnnotation(input.Ty);
+        if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.String && !IsHostClass(variableType)) return input;
+        if (from.Kind == to.Kind && from.Text == to.Text) return input;
+        return new IlAs(input, to, null);
     }
 
     // The root pattern of a switch arm and case. A property pattern with a variable matches, for a reference type, against the variable the predeclaration initialized with the input, and
@@ -4500,7 +4521,7 @@ public sealed class IlBuild
                 : BuildPropertyMatch(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), pattern, inputType);
             if (check == null) return null;
             var stats = new List<IlStat>();
-            stats.Add(new IlAssign(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), expr, null));
+            stats.Add(new IlAssign(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), AsDesignated(expr, pattern.Local.Type), null));
             stats.Add(new IlReturn(check, null));
             return IlTyping.Iife(stats, null);
         }

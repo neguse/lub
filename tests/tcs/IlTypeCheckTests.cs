@@ -255,4 +255,41 @@ public class IlTypeCheckTests
         // Console.WriteLine(7) prints the int: its text is not made from a box
         Assert.Contains("IlCall(\"__tcs_writeline\", [IlLit(Int, 7", body);
     }
+
+    // A place of a class or of an interface takes a value of that type. A pattern variable is bound before the pattern is matched on it,
+    // so an input of another type goes through IlAs
+    [Fact]
+    public void ReferenceThatGoesToAPlaceOfAnotherClassWithoutAConversionIsReported()
+    {
+        var shape = new IlType(IlTypeKind.Interface, "IShape") { Name = "IShape" };
+        var sq = new IlType(IlTypeKind.Class, "Sq") { Name = "Sq" };
+        var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("q", new IlVar("s", shape, null), sq, null)));
+        Assert.StartsWith("Holder.F: IShape goes to a place of Sq without a conversion: ", Assert.Single(found));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("q", new IlAs(new IlVar("s", shape, null), sq, null), sq, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("s", new IlUpcast(new IlVar("q", sq, null), shape, null), shape, null))));
+    }
+
+    [Fact]
+    public void PatternVariableOfANarrowerTypeTakesItsInputThroughIlAs()
+    {
+        var program = IlExport.Export(["""
+            public interface IShape { }
+            public class Sq : IShape { public int W; }
+            public class Holder
+            {
+                public static int F(object o, IShape s)
+                {
+                    if (o is Sq a) return a.W;
+                    if (s is Sq { W: 2 } b) return b.W;
+                    if (o is IShape c) return 1;
+                    return s switch { Sq d => d.W, _ => 0 };
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
+        Assert.Contains("IlAs(IlVar(\"s\"))", body);
+    }
 }
