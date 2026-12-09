@@ -199,7 +199,10 @@ int main(int argc, char **argv) {
               entry ? entry : "(module has none)");
       code = 2;
     } else {
-      st = tvm_call(vm, f, NULL, 0, NULL, 0);
+      /* the entry of top-level statements returns an int when a statement
+       * returns a value; the value is not passed on */
+      TvmSlot unused[1];
+      st = tvm_call(vm, f, NULL, 0, unused, 1);
     }
   }
   fflush(stdout);

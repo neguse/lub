@@ -9,6 +9,7 @@ public class IlTypeCheckTests
         var method = new ExMethod();
         method.Name = "F";
         method.Body = new IlBlock(new List<IlStat> { new IlReturn(value, null) });
+        if (value.Ty != null) method.ReturnType = value.Ty;
         var holder = new ExClass();
         holder.Name = "Holder";
         holder.Methods.Add(method);
@@ -34,7 +35,7 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Untyped(ProgramReturning(IlLiterals.Int(1))));
     }
 
-    private static ExportResult ProgramDeclaring(IlLocal local)
+    private static ExportResult ProgramDeclaring(IlStat local)
     {
         var program = ProgramReturning(IlLiterals.Int(1));
         program.Classes[0].Methods[0].Body!.Stats.Insert(0, local);
@@ -291,5 +292,197 @@ public class IlTypeCheckTests
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
         Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
         Assert.Contains("IlAs(IlVar(\"s\"))", body);
+    }
+
+    // ---- Every place a value goes to: a return, a field, an argument, a default, an arm of a conditional, an element ----
+
+    private static readonly IlType ObjectType = new IlType(IlTypeKind.Object, "object");
+
+    private static ExMethod MethodTaking(string name, IlType parameter, bool isStatic)
+    {
+        var m = new ExMethod();
+        m.Name = name;
+        m.IsStatic = isStatic;
+        m.Parameters.Add("p");
+        m.ParameterTypes.Add(parameter);
+        m.ParameterDefaults.Add(null);
+        m.Body = new IlBlock(new List<IlStat>());
+        return m;
+    }
+
+    private static void AssertOnePlace(ExportResult program, string expected)
+    {
+        var line = Assert.Single(IlTypeCheck.Violations(program));
+        Assert.Contains(expected, line);
+    }
+
+    [Fact]
+    public void ReturnedValueHasTheReturnTypeOfItsFunction()
+    {
+        var program = ProgramReturning(IlLiterals.Int(1));
+        program.Classes[0].Methods[0].ReturnType = ObjectType;
+        AssertOnePlace(program, "Holder.F: int goes to a place of object without a conversion");
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        Assert.Empty(IlTypeCheck.Violations(program));
+    }
+
+    // A return inside a closure or an IlIife gives its value to that one
+    [Fact]
+    public void ReturnInsideAClosureOrAnIifeIsCheckedAgainstThatOne()
+    {
+        var func = new IlType(IlTypeKind.Func, "Func<object>");
+        func.Ret = ObjectType;
+        var body = new IlBlock(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) });
+        var closure = new IlClosure(new List<string>(), body, null, new List<string>(), func, null);
+        var program = ProgramDeclaring(new IlLocal("f", closure, func, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var expression = new IlClosure(new List<string>(), null, IlLiterals.Int(1), new List<string>(), func, null);
+        program = ProgramDeclaring(new IlLocal("f", expression, func, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var iife = new IlIife(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) }, ObjectType, null);
+        program = ProgramDeclaring(new IlLocal("o", iife, ObjectType, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+    }
+
+    [Fact]
+    public void FieldInitializerAndParameterDefaultHaveTheTypeOfTheirPlace()
+    {
+        var program = ProgramReturning(IlLiterals.Int(1));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        program.Classes[0].Fields.Add(new ExField("X", ObjectType, true, IlLiterals.Int(1), null));
+        AssertOnePlace(program, "Holder.X: int goes to a place of object");
+
+        program = ProgramReturning(IlLiterals.Int(1));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        var taking = MethodTaking("G", ObjectType, true);
+        taking.ParameterDefaults[0] = IlLiterals.Int(1);
+        program.Classes[0].Methods.Add(taking);
+        AssertOnePlace(program, "Holder.G: int goes to a place of object");
+    }
+
+    [Fact]
+    public void ArgumentHasTheTypeOfItsParameter()
+    {
+        var holder = new IlType(IlTypeKind.Class, "Holder");
+        holder.Name = "Holder";
+        var one = new List<IlExpr> { IlLiterals.Int(1) };
+        var recv = new IlVar("h", holder, null);
+        var func = new IlType(IlTypeKind.Func, "Action<object>");
+        func.Args.Add(ObjectType);
+        var calls = new List<IlExpr>
+        {
+            new IlStaticCall("Holder", "S", one, IlType.Void, null),
+            new IlInvoke(recv, "I", one, IlType.Void, null),
+            new IlNewObj("Holder", one, "new", holder, null),
+            new IlDynCall(new IlVar("f", func, null), one, IlType.Void, null),
+            new IlStaticCall("Pair", "new", one, IlType.Void, null),
+            // A member of a struct takes the receiver first
+            new IlStaticCall("Pair", "M", new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
+        };
+        foreach (var call in calls)
+        {
+            var program = ProgramDeclaring(new IlCallStat(call, null));
+            program.Classes[0].Methods[0].ReturnType = IlType.Int;
+            program.Classes[0].Methods.Add(MethodTaking("S", ObjectType, true));
+            program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));
+            var ctor = new ExCtor();
+            ctor.Parameters.Add("p");
+            ctor.ParameterTypes.Add(ObjectType);
+            program.Classes[0].Ctors.Add(ctor);
+            var pair = new ExStruct();
+            pair.Name = "Pair";
+            pair.Ctors.Add(ctor);
+            pair.Methods.Add(MethodTaking("M", ObjectType, false));
+            program.Structs.Add(pair);
+            AssertOnePlace(program, "int goes to a place of object");
+        }
+    }
+
+    // A method is looked up through the base classes and the interfaces
+    [Fact]
+    public void ArgumentOfAnInheritedMethodHasTheTypeOfItsParameter()
+    {
+        var derived = new IlType(IlTypeKind.Class, "Derived");
+        derived.Name = "Derived";
+        var call = new IlInvoke(new IlVar("d", derived, null), "I", new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
+        var program = ProgramDeclaring(new IlCallStat(call, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));
+        var sub = new ExClass();
+        sub.Name = "Derived";
+        sub.BaseName = "Holder";
+        program.Classes.Add(sub);
+        AssertOnePlace(program, "int goes to a place of object");
+    }
+
+    [Fact]
+    public void BaseConstructorArgumentHasTheTypeOfItsParameter()
+    {
+        var program = ProgramReturning(IlLiterals.Int(1));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        var baseCtor = new ExCtor();
+        baseCtor.Parameters.Add("p");
+        baseCtor.ParameterTypes.Add(ObjectType);
+        program.Classes[0].Ctors.Add(baseCtor);
+        var sub = new ExClass();
+        sub.Name = "Derived";
+        sub.BaseName = "Holder";
+        var ctor = new ExCtor();
+        ctor.BaseArgs.Add(IlLiterals.Int(1));
+        sub.Ctors.Add(ctor);
+        program.Classes.Add(sub);
+        AssertOnePlace(program, "Derived.new: int goes to a place of object");
+    }
+
+    [Fact]
+    public void ArmOfAConditionalAndElementOfALiteralHaveTheTypeOfTheirPlace()
+    {
+        var cond = new IlLit(IlLitKind.Bool, 1, 0, "", IlType.Bool, null);
+        var ternary = new IlTernary(cond, new IlVar("o", ObjectType, null), IlLiterals.Int(1), ObjectType, null);
+        var program = ProgramDeclaring(new IlLocal("x", ternary, ObjectType, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var list = IlType.Of1(IlTypeKind.List, "List<object>", ObjectType);
+        var entries = new List<IlTableEntry> { new IlTableEntry(null, IlLiterals.Int(1), null) };
+        var table = new IlTable(entries, ObjectType, null, true, null, list, null);
+        program = ProgramDeclaring(new IlLocal("x", table, list, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var array = IlType.Of1(IlTypeKind.Array, "object[]", ObjectType);
+        var created = new IlNewArray(ObjectType, IlLiterals.Int(2), IlLiterals.Int(0), array, null);
+        program = ProgramDeclaring(new IlLocal("x", created, array, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+    }
+
+    // An omitted argument is the default value with the conversion to the type of the parameter
+    [Fact]
+    public void OmittedArgumentHasTheTypeOfItsParameter()
+    {
+        var program = IlExport.Export(["""
+            public class Point
+            {
+                public float X;
+                public Point(float x = 2) { X = x; }
+                public float Shift(float amount = 4) { X += amount; return X; }
+            }
+            public class Holder
+            {
+                public static float F() { return new Point().Shift(); }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlLit(Float, 2", body);
+        Assert.Contains("IlLit(Float, 4", body);
+        Assert.DoesNotContain("IlLit(Int", body);
     }
 }

@@ -292,7 +292,7 @@ public sealed class IlExporter
             main.Name = "Main";
             main.IsStatic = true;
             main.Body = TopLevelStats(topLevel);
-            main.ReturnType = IlType.Void;
+            main.ReturnType = topLevelUnit.Type != null ? IlTypes.Type(topLevelUnit.Type) : IlType.Void;
             var top = new ExClass();
             top.Name = "TopLevel";
             top.LayoutHash = "0";

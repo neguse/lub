@@ -576,7 +576,9 @@ public sealed class IlBuild
             // The expression still has its checked type: a place of that type takes it as it is
             if (!IsIntegerIl(built.Ty) || expr.Type!.ContainsTypeParam()) return built;
             var checkedType = IlTypes.ValueType(expr.Type!);
-            return IsIntegerIl(checkedType) && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
+            // An enum of the host (a --ref type) is an integer too: its IL type is looked up by name
+            bool integer = IsIntegerIl(checkedType) || expr.Type!.Kind == TypeKind.Enum;
+            return integer && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
         }
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;

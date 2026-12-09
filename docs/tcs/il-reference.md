@@ -83,7 +83,31 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlUn` の Not | bool |
 | `IlUn` の BitNot、ToFloat | 整数 |
 
-値の型は、行き先の場所の型に builder が合わせる。代入 (`IlAssign`) と初期値つきの local (`IlLocal`) で、場所が値型の `T?` なら、値は `T?` か null の literal である。`T` の値は `IlNullableWrap` で包んで渡す。backend は包まない。 場所が整数の型なら、値はその型である: 整数の型は実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。 場所が object なら、値は object である: 別の型の値は `IlUpcast` で渡す (値型は box になる)。backend は行き先を見て box しない。 場所が class、interface、string なら、値はその型である: 広い型へは `IlUpcast`、狭い型へは `IlAs` で渡す。backend は参照の型を自分で変えない。文字列にする処理 (`Console.WriteLine`、連結、補間) は、変換の前の型の値から文字列を作るので、`IlUpcast` を通さない値を受け取る。
+値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
+
+| 場所 | 場所の型 |
+|---|---|
+| `IlAssign` の値 | 代入先の `Ty` |
+| `IlLocal` の初期値 | local の Type |
+| field の初期値 (`ExField.Init`) | field の Type |
+| `IlReturn` の値 | それを囲む method の ReturnType。closure の中では closure の返す型、`IlIife` の中ではその `Ty` |
+| 式が本体の closure の本体 | closure の返す型 |
+| `IlStaticCall`、`IlInvoke`、`IlNewObj`、`IlHostCall`、`IlDynCall` の引数 | 呼び出し先の仮引数の型 (receiver は除く) |
+| base の constructor の引数 (`ExCtor.BaseArgs`) | base の constructor の仮引数の型 |
+| 仮引数の省略時の値 (`ParameterDefaults`) | 仮引数の型 |
+| `IlTernary` の 2 つの枝 | `IlTernary` の `Ty` |
+| `IlTable` の要素と key | ElementType と KeyType |
+| `IlNewArray` の Default | ElementType |
+
+型を変えるのは次の node である。
+
+- 値型の `T?` の場所へ `T` の値: `IlNullableWrap` で包む。
+- 整数の型: 実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。
+- object、class、interface、string の場所へ別の型の値: 広い型へは `IlUpcast` (値型から object へは box になる)、狭い型へは `IlAs`。
+- int から float へ: `IlUn` の ToFloat。
+
+文字列にする処理 (`Console.WriteLine`、連結、補間) は、変換の前の型の値から文字列を作るので、`IlUpcast` を通さない値を受け取る。
+double の場所は subset の外で、backend が報告する (double の式の値は float なので、この検査は double の場所へ入る float を通す)。
 
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
