@@ -85,6 +85,8 @@ public enum IlBinOp
     BitXor,
     Shl,
     Shr,
+    // The left when it is not null, otherwise the right (`??` on references, and a null string made "" in a concatenation). The right is evaluated only then
+    Coalesce,
 }
 
 public record IlBin(IlBinOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? Origin) : IlExpr;

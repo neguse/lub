@@ -161,10 +161,10 @@ public static class IlTyping
                 return IlType.Bool;
             case IlBinOp.Concat:
                 return IlType.String;
-            // Or on bool is the short-circuit or. On reference operands it is the null coalescing, whose value is one of the operands:
-            // `s Or ""` (a null operand of a concatenation made "") is a string
             case IlBinOp.Or:
-                if (l != null && l.Kind == IlTypeKind.Bool) return IlType.Bool;
+                return IlType.Bool;
+            // The value is one of the operands: `s ?? ""` is a string. The other references take the checked type of the expression
+            case IlBinOp.Coalesce:
                 if (r != null && r.Kind == IlTypeKind.String && (l == null || IsString(l))) return IlType.String;
                 return null;
             case IlBinOp.DivNum:
