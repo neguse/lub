@@ -71,6 +71,18 @@ tcs VM と C は種類を自分の型に写し、型の文字列の形を読ま�
 builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算、一直線で最後にだけ return がある iife のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
 呼び出しは返す値の型を持つ (値を返さなければ `void`。out で返る値の型は、受ける変数が持つ)。
 診断の無い program の IL で `Ty` が null なのは、`null` の literal と、それを包む括弧だけである。`null` は行き先 (代入先、引数、比較の相手) が型を決める。local (`IlLocal`) の型は、宣言の Type か、初期値の `Ty` が持つ (どちらも無いのは捨てる変数 `_` だけ)。この 2 つの条件は export のたびに検査し (`Compiler/IlTypeCheck.cs`)、外れた式と local は内部 error にする。
+
+同じ検査が、演算の operand の型も見る。backend はこれを通った IL だけを受け取り、同じことを検査し直さない。整数の型は int、char、byte、uint、short、ushort、sbyte、enum で、数値はそれに float を加えたもの。
+
+| 演算 | operand |
+|---|---|
+| `IlBin` の AddNum、Sub、Mul、DivNum、RemNum、Lt、Le、Gt、Ge | 両方が数値 |
+| `IlBin` の And | 両方が bool |
+| `IlBin` の BitAnd、BitOr、BitXor、Shl、Shr | 両方が整数 |
+| `IlUn` の Neg | 数値 |
+| `IlUn` の Not | bool |
+| `IlUn` の BitNot、ToFloat | 整数 |
+
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
 下の表は `Ty` と `Origin` を省いて書く。

@@ -504,7 +504,7 @@ public sealed class Session
                     // IL made from a program with errors can be partial, so the check is for a program without them
                     if (c.Diags.ErrorCount == 0 && result.Export.InternalErrors.Count == 0)
                     {
-                        foreach (var untyped in IlTypeCheck.Untyped(result.Export)) result.Export.InternalErrors.Add(untyped);
+                        foreach (var broken in IlTypeCheck.Violations(result.Export)) result.Export.InternalErrors.Add(broken);
                     }
                 }
             }

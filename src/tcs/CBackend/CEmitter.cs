@@ -1730,17 +1730,13 @@ public sealed class CEmitter
         return "";
     }
 
+    // The operands of the arithmetic, relational, logical and bitwise operators are what IlTypeCheck lets through
     private void CheckBinary(IlBin binary)
     {
         var left = TypeOf(binary.L);
         var right = TypeOf(binary.R);
         switch (binary.Op)
         {
-            case IlBinOp.AddNum:
-            case IlBinOp.Sub:
-            case IlBinOp.Mul:
-                NumericJoin(left, right, IlBinOpText(binary.Op));
-                return;
             case IlBinOp.Concat:
                 if (left.Kind != CTypeKind.I32 && left.Kind != CTypeKind.F32
                     && left.Kind != CTypeKind.Bool && left.Kind != CTypeKind.String
@@ -1752,23 +1748,9 @@ public sealed class CEmitter
                     return;
                 }
                 return;
-            case IlBinOp.DivNum:
-                // IL DivNum is float division (integer division is __tcs_idiv)
-                NumericJoin(left, right, "division");
-                return;
             case IlBinOp.Eq:
             case IlBinOp.Ne:
                 RequireComparable(left, right, "equality");
-                return;
-            case IlBinOp.Lt:
-            case IlBinOp.Le:
-            case IlBinOp.Gt:
-            case IlBinOp.Ge:
-                NumericJoin(left, right, "comparison");
-                return;
-            case IlBinOp.And:
-                RequireType(CType.Bool, left, "logical operand");
-                RequireType(CType.Bool, right, "logical operand");
                 return;
             case IlBinOp.Or:
                 if (CType.Same(left, CType.Bool))
@@ -1778,17 +1760,7 @@ public sealed class CEmitter
                 }
                 CommonType(left, right, "coalesce");
                 return;
-            case IlBinOp.BitAnd:
-            case IlBinOp.BitOr:
-            case IlBinOp.BitXor:
-            case IlBinOp.Shl:
-            case IlBinOp.Shr:
-                RequireType(CType.I32, left, "bitwise operand");
-                RequireType(CType.I32, right, "bitwise operand");
-                return;
         }
-        CFail.Report("unsupported binary operator: " + IlBinOpText(binary.Op));
-        return;
     }
 
     private string RenderUnary(IlUn unary)
