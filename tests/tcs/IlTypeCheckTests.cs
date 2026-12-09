@@ -80,7 +80,10 @@ public class IlTypeCheckTests
     public void OperandOfATypeTheOperationDoesNotTakeIsReported()
     {
         var found = IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.AddNum, IlLiterals.Int(1), IlLiterals.Str("a"), IlType.Int)));
-        Assert.StartsWith("Holder.F: operands of AddNum are not numbers (int, string): IlBin(AddNum, ", Assert.Single(found));
+        Assert.StartsWith("Holder.F: operands of AddNum are not two integers or two floats (int, string): IlBin(AddNum, ", Assert.Single(found));
+        // An int that meets a float is converted in the IL: the operation does not promote it
+        Assert.Single(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, IlLiterals.Int(1), IlLiterals.Float(2f), IlType.Float))));
+        Assert.Single(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Lt, IlLiterals.Float(1f), IlLiterals.Int(2), IlType.Bool))));
         Assert.Single(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.And, IlLiterals.Bool(true), IlLiterals.Int(1), IlType.Bool))));
         Assert.Single(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.BitOr, IlLiterals.Int(1), IlLiterals.Float(1f), IlType.Int))));
         Assert.Single(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Lt, IlLiterals.Int(1), IlLiterals.Null(), IlType.Bool))));
@@ -94,7 +97,8 @@ public class IlTypeCheckTests
     public void OperandsTheOperationTakesAreNotReported()
     {
         var e = new IlType(IlTypeKind.Enum, "E");
-        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, IlLiterals.Int(1), IlLiterals.Float(2f), IlType.Float))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, IlLiterals.Float(1f), IlLiterals.Float(2f), IlType.Float))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlLiterals.Int(2), IlType.Int))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.BitOr, new IlParen(IlLiterals.Int(1), e, null), IlLiterals.Int(2), e))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.And, IlLiterals.Bool(true), IlLiterals.Bool(false), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(new IlUn(IlUnOp.ToFloat, IlLiterals.Int(1), IlType.Float, null))));
@@ -599,5 +603,23 @@ public class IlTypeCheckTests
         program = ProgramDeclaring(new IlLocal("x", table, holder, null));
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");
+    }
+
+    // An int operand of float arithmetic is converted in the IL, and the step of ++ on a float is a float
+    [Fact]
+    public void IntThatMeetsAFloatIsConvertedInTheIl()
+    {
+        var program = IlExport.Export(["""
+            public class Holder
+            {
+                public static float F(float f, int n) { f++; return f * 2 + n % 3f; }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlBin(AddNum, IlVar(\"f\"), IlLit(Float, 1", body);
+        Assert.Contains("IlBin(Mul, IlVar(\"f\"), IlLit(Float, 2", body);
+        Assert.Contains("IlCall(\"__tcs_fmod\", [IlNumericConvert(IlVar(\"n\")", body);
     }
 }

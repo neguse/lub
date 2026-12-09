@@ -700,10 +700,8 @@ public sealed class IlBuild
     // Implicit and explicit conversions (the Binder's Conv). Numeric conversions and nullable conversions
     private IlExpr? BuildConversion(Node conv)
     {
-        bool promoted = conv == _promotedOperand;
-        _promotedOperand = null;
         // A numeric conversion applies to the expression inside the parentheses (Roslyn also attaches the target type to the expression inside the parentheses)
-        if ((conv.Info == ConvKind.IntToFloat || conv.Info == ConvKind.NullableIntToFloat) && conv.A!.Kind == NodeKind.Paren && !promoted)
+        if ((conv.Info == ConvKind.IntToFloat || conv.Info == ConvKind.NullableIntToFloat) && conv.A!.Kind == NodeKind.Paren)
         {
             var innerConv = new Node(NodeKind.Conv, conv.File, conv.Pos);
             innerConv.End = conv.End;
@@ -720,8 +718,8 @@ public sealed class IlBuild
         switch (conv.Info)
         {
             case ConvKind.Identity:
-                // Conversion to float of an integer constant folded by the binder (becomes a float literal; arithmetic operands are excluded)
-                if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && !promoted
+                // Conversion to float of an integer constant folded by the binder (becomes a float literal)
+                if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float
                     && IlTypes.UnwrapNullable(conv.Type!).Kind == TypeKind.Float && IlTypes.IsIntegralSource(IlTypes.UnwrapNullable(NaturalType(conv.A!)))
                     && !IsFloatConverted(inner))
                     inner = FloatLit(conv.Const.F);
@@ -732,15 +730,16 @@ public sealed class IlBuild
                 {
                     // int? → float? converts only when there is a value
                     if (IlTypes.UnwrapNullable(conv.Type!).Kind != TypeKind.Float) return inner;
-                    if (IsFloatConverted(inner) || promoted) return inner;
+                    if (IsFloatConverted(inner)) return inner;
                     if (!IlTypes.IsNullableValueType(NaturalType(conv.A!))) return ApplyNullableConversion(conv, IlTyping.NumericConvert(inner, IlType.Float, false, null));
                     return IlTyping.LiftedUn(IlUnOp.ToFloat, inner, null);
                 }
             case ConvKind.IntToFloat:
                 {
-                    // Make it an explicit conversion only when the target is float (not double)
-                    if (IlTypes.UnwrapNullable(conv.Type!).Kind != TypeKind.Float) return ApplyNullableConversion(conv, inner);
-                    if (IsFloatConverted(inner) || promoted) return ApplyNullableConversion(conv, inner);
+                    // A double is computed as a float, so the conversion to double is the conversion to float
+                    var floating = IlTypes.UnwrapNullable(conv.Type!).Kind;
+                    if (floating != TypeKind.Float && floating != TypeKind.Double) return ApplyNullableConversion(conv, inner);
+                    if (IsFloatConverted(inner)) return ApplyNullableConversion(conv, inner);
                     if (conv.A!.HasConst && conv.A.Const != null)
                     {
                         var c = conv.A.Const;
@@ -754,13 +753,6 @@ public sealed class IlBuild
         return Unported("conversion " + conv.Info, conv);
     }
 
-    // Operands of built-in float arithmetic (+ - * / %) skip the explicit conversion because the VM and C operations promote int to float (BuildBinary marks them)
-    private bool IsPromotedArithmeticOperand(Node conv)
-    {
-        return conv == _promotedOperand;
-    }
-
-    private Node? _promotedOperand;
     // Whether inside a checked context (i32 + - * and unary - become helpers that fault on overflow)
     private bool _checked;
 
@@ -2719,9 +2711,12 @@ public sealed class IlBuild
     private static IlExpr StepValue(Node operand, IlExpr read, bool increment)
     {
         var type = NaturalType(operand);
+        // The step is a 1 of the type of the operand
+        bool floating = type != null && IlTypes.IsFloating(IlTypes.UnwrapNullable(type));
+        IlExpr one = floating ? FloatLit(1f) : IlLiterals.Int(1);
         if (IlTypes.IsNullableValueType(type))
-            return TypedIfNone(IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null), type);
-        return TypedForPlace(WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null)), type);
+            return TypedIfNone(IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(one, floating ? IlType.Float : IlType.Int, null), null), type);
+        return TypedForPlace(WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, one, null)), type);
     }
 
     // Wraps the value of an enum (and T? of an enum) into the range of its underlying type (same as C#'s unchecked conversion; only 8 / 16 bit underlying types change). A non-enum type is unchanged
@@ -5035,17 +5030,8 @@ public sealed class IlBuild
         if (op == "is" || op == "as") return Unported("is / as", bin);
         // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the run-time remainder faults on it (il-spec §5)
         if (op == "%" && bin.HasConst && bin.Const != null && bin.Const.Kind == ConstKind.Int) return IlLiterals.Int(bin.Const.I);
-        // Skip the int → float conversion of float arithmetic operands (the VM and C operations promote int to float)
-        bool arithmetic = op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
-        bool builtinOp = bin.Sym == null || bin.Sym.Builtin != "";
-        if (arithmetic && builtinOp)
-        {
-            if (bin.A!.Kind == NodeKind.Conv) _promotedOperand = bin.A;
-        }
         var left = BuildExpr(bin.A!);
-        if (arithmetic && builtinOp && bin.B!.Kind == NodeKind.Conv) _promotedOperand = bin.B;
         var right = BuildExpr(bin.B!);
-        _promotedOperand = null;
         if (left == null || right == null) return null;
         if (WritesLocalReadBy(bin.A!, bin.B!)) return SnapshotOperand(left, l => BuildBinaryOperands(bin, l, right));
         return BuildBinaryOperands(bin, left, right);
