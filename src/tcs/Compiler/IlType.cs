@@ -61,17 +61,15 @@ public sealed class IlType
 
     public IlType Elem => Args[0];
 
-    // `T?` of a value type: a value with a has-value flag. `T?` of a reference type is only an annotation
-    public bool IsNullableValue
-    {
-        get
-        {
-            if (Kind != IlTypeKind.Nullable) return false;
-            var k = Elem.Kind;
-            return k == IlTypeKind.Int || k == IlTypeKind.Float || k == IlTypeKind.Bool || k == IlTypeKind.Char || k == IlTypeKind.Byte
-                || k == IlTypeKind.UInt || k == IlTypeKind.Short || k == IlTypeKind.Enum || k == IlTypeKind.Struct;
-        }
-    }
+    // Kind Nullable is two things. `T?` of a reference type is only an annotation: the same type as `T`.
+    // `T?` of a value type is a value with a has-value flag
+    public bool IsAnnotation;
+
+    public bool IsNullableValue => Kind == IlTypeKind.Nullable && !IsAnnotation;
+
+    // The integer types: they all run as one integer in both backends (an enum is its value)
+    public bool IsInteger => Kind == IlTypeKind.Int || Kind == IlTypeKind.Char || Kind == IlTypeKind.Byte || Kind == IlTypeKind.UInt
+        || Kind == IlTypeKind.Short || Kind == IlTypeKind.Enum;
 
     public static readonly IlType Void = new IlType(IlTypeKind.Void, "void");
     public static readonly IlType Int = new IlType(IlTypeKind.Int, "int");
@@ -86,6 +84,14 @@ public sealed class IlType
     public static IlType Named(string name)
     {
         return new IlType(IlTypeKind.Named, name);
+    }
+
+    /// <summary>参照型 plain に `?` を付けた型。</summary>
+    public static IlType Annotated(IlType plain)
+    {
+        var t = Of1(IlTypeKind.Nullable, plain.Text + "?", plain);
+        t.IsAnnotation = true;
+        return t;
     }
 
     public static IlType Of1(IlTypeKind kind, string text, IlType arg)

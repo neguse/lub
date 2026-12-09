@@ -23,6 +23,8 @@ public static class IlTyping
     // `type` is the type that is wrapped: the value is a `type?`
     public static IlExpr NullableWrap(IlExpr e, IlType type, IlPos? origin)
     {
+        // The integer types run as one integer: the wrapped value is the same value with the wrapped type
+        if (e.Ty != null && e.Ty.IsInteger && type.IsInteger && e.Ty.Text != type.Text) e = IlTyped.With(e, type);
         return new IlNullableWrap(e, type, IlType.Of1(IlTypeKind.Nullable, type.Text + "?", type), origin);
     }
 
@@ -173,14 +175,14 @@ public static class IlTyping
             case IlBinOp.Mul:
                 if (l == null || r == null) return null;
                 if (l.Kind == IlTypeKind.Float || r.Kind == IlTypeKind.Float) return IlType.Float;
-                if (IsInteger(l) && IsInteger(r)) return IlType.Int;
+                if (l.IsInteger && r.IsInteger) return IlType.Int;
                 return null;
             case IlBinOp.BitAnd:
             case IlBinOp.BitOr:
             case IlBinOp.BitXor:
                 if (l == null || r == null) return null;
                 if (l.Kind == IlTypeKind.Bool && r.Kind == IlTypeKind.Bool) return IlType.Bool;
-                if (IsInteger(l) && IsInteger(r)) return IlType.Int;
+                if (l.IsInteger && r.IsInteger) return IlType.Int;
                 return null;
             case IlBinOp.Shl:
             case IlBinOp.Shr:
@@ -198,9 +200,9 @@ public static class IlTyping
             case IlUnOp.Neg:
                 if (e == null) return null;
                 if (e.Kind == IlTypeKind.Float) return IlType.Float;
-                return IsInteger(e) ? IlType.Int : null;
+                return e.IsInteger ? IlType.Int : null;
             case IlUnOp.BitNot:
-                return e != null && IsInteger(e) ? IlType.Int : null;
+                return e != null && e.IsInteger ? IlType.Int : null;
         }
         return null;
     }
@@ -209,21 +211,5 @@ public static class IlTyping
     {
         if (t.Kind == IlTypeKind.Nullable) return t.Elem.Kind == IlTypeKind.String;
         return t.Kind == IlTypeKind.String;
-    }
-
-    // A type whose value is an i32
-    private static bool IsInteger(IlType t)
-    {
-        switch (t.Kind)
-        {
-            case IlTypeKind.Int:
-            case IlTypeKind.Char:
-            case IlTypeKind.Byte:
-            case IlTypeKind.UInt:
-            case IlTypeKind.Short:
-            case IlTypeKind.Enum:
-                return true;
-        }
-        return false;
     }
 }

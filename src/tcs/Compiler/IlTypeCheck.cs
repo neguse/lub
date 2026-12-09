@@ -79,13 +79,7 @@ public static class IlTypeCheck
 
     // ---- Operands. A rule returns what is wrong, or null ----
 
-    // The integer types: they all run as one integer in both backends (an enum is its value)
-    private static bool IsInteger(IlType? t)
-    {
-        if (t == null) return false;
-        return t.Kind == IlTypeKind.Int || t.Kind == IlTypeKind.Char || t.Kind == IlTypeKind.Byte || t.Kind == IlTypeKind.UInt
-            || t.Kind == IlTypeKind.Short || t.Kind == IlTypeKind.Enum;
-    }
+    private static bool IsInteger(IlType? t) => t != null && t.IsInteger;
 
     private static bool IsNumber(IlType? t) => IsInteger(t) || t != null && t.Kind == IlTypeKind.Float;
 
@@ -113,6 +107,62 @@ public static class IlTypeCheck
             return Show(value.Ty) + " goes to a place of " + Show(place) + " without a conversion";
         return Show(value.Ty) + " goes to a place of " + Show(place);
     }
+
+    // The operands the other nodes take
+    internal static string? NodeRule(object node)
+    {
+        switch (node)
+        {
+            case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? null : "operands of a lifted operation are not T?";
+            case IlLiftedUn lifted: return NullableOperand(lifted.E) ? null : "operand of a lifted operation is not T?";
+            case IlNullableHasValue has: return NullableOperand(has.E) ? null : "operand of IlNullableHasValue is not T?";
+            case IlNullableValue value: return NullableOperand(value.E) ? null : "operand of IlNullableValue is not T?";
+            case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
+            case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty);
+            case IlWhile loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
+            case IlRepeat loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
+            case IlIf branch:
+                foreach (var arm in branch.Arms)
+                {
+                    if (!IsBool(arm.Cond.Ty)) return "condition is " + Show(arm.Cond.Ty);
+                }
+                return null;
+            case IlNumericFor counted: return IsInteger(counted.Start.Ty) && IsInteger(counted.Limit.Ty) ? null : "bounds of IlNumericFor are not integers (" + Show(counted.Start.Ty) + ", " + Show(counted.Limit.Ty) + ")";
+            case IlIndex index: return IndexRule(index);
+            case IlLen len: return IsSequence(len.E.Ty) || IsKind(len.E.Ty, IlTypeKind.String) ? null : "length of " + Show(len.E.Ty);
+            case IlForeachList each: return IsSequence(each.Coll.Ty) || IsKind(each.Coll.Ty, IlTypeKind.HashSet) || IsKind(each.Coll.Ty, IlTypeKind.Queue) ? null : "IlForeachList over " + Show(each.Coll.Ty);
+            case IlForeachDict each: return IsKind(each.Coll.Ty, IlTypeKind.Dict) ? null : "IlForeachDict over " + Show(each.Coll.Ty);
+            case IlForeachRunes each: return IsKind(each.Str.Ty, IlTypeKind.String) ? null : "IlForeachRunes over " + Show(each.Str.Ty);
+            case IlStructCopy copy:
+                if (copy.E.Ty == null) return "copy of null";
+                var copied = copy.Nullable && copy.E.Ty.IsNullableValue ? copy.E.Ty.Elem : copy.E.Ty;
+                // A struct of the host (a --ref type) is looked up by name, and TypeName is its name in the host
+                if (copied.Kind == IlTypeKind.Named) return null;
+                return copied.Kind == IlTypeKind.Struct && copied.Name == copy.TypeName ? null : "copy of " + Show(copy.E.Ty) + " as " + copy.TypeName;
+        }
+        return null;
+    }
+
+    private static bool IsKind(IlType? t, IlTypeKind kind) => t != null && WithoutAnnotation(t).Kind == kind;
+
+    // What an element is read from by position
+    private static bool IsSequence(IlType? t)
+    {
+        return IsKind(t, IlTypeKind.List) || IsKind(t, IlTypeKind.Array) || IsKind(t, IlTypeKind.DictKeys) || IsKind(t, IlTypeKind.DictValues);
+    }
+
+    private static string? IndexRule(IlIndex index)
+    {
+        var recv = index.Recv.Ty;
+        if (recv == null) return "index of null";
+        recv = WithoutAnnotation(recv);
+        if (recv.Kind == IlTypeKind.Dict) return PlaceRule(recv.Args[0], index.Idx);
+        if (IsSequence(recv) || recv.Kind == IlTypeKind.String || recv.Kind == IlTypeKind.Utf8Bytes) return IsInteger(index.Idx.Ty) ? null : "index is " + Show(index.Idx.Ty);
+        return "index of " + Show(recv);
+    }
+
+    // An operand of a nullable operation is a `T?` of a value type, or the null literal
+    internal static bool NullableOperand(IlExpr e) => e.Ty == null ? TakesItsTypeFromItsPlace(e) : e.Ty.IsNullableValue;
 
     // `T?` of a reference type is the same type as `T`
     private static IlType WithoutAnnotation(IlType t) => t.Kind == IlTypeKind.Nullable && !t.IsNullableValue ? t.Elem : t;
@@ -221,6 +271,7 @@ internal sealed class IlPlaceWalk
             string? broken = null;
             if (node is IlUn u) broken = IlTypeCheck.UnaryRule(u);
             if (node is IlBin b) broken = IlTypeCheck.BinaryRule(b);
+            if (broken == null) broken = IlTypeCheck.NodeRule(node);
             if (broken != null) _found.Add(Where + ": " + broken + ": " + IlNodes.Dump(node));
             Places(node);
         }
@@ -262,6 +313,19 @@ internal sealed class IlPlaceWalk
             }
         }
         if (node is IlNewArray array) Place(array.ElementType, array.Default, node);
+        if (node is IlNullableWrap wrap) Place(wrap.Type, wrap.E, node);
+        if (node is IlNullableGetOrDefault orDefault) Place(orDefault.Ty, orDefault.Default, node);
+        if (node is IlWith with && with.Src.Ty != null)
+        {
+            foreach (var o in with.Overrides) Place(FieldType(Unannotated(with.Src.Ty).Name, o.Name), o.Value, node);
+        }
+        if (node is IlTable made && made.ObjectType != null)
+        {
+            foreach (var entry in made.Entries)
+            {
+                if (entry.NameKey != null) Place(FieldType(Unannotated(made.ObjectType).Name, entry.NameKey), entry.Value, node);
+            }
+        }
         if (node is IlDynCall dyn && dyn.Callee.Ty != null && dyn.Callee.Ty.Kind == IlTypeKind.Func) Arguments(dyn.Callee.Ty.Args, dyn.Args, 0, node);
         if (node is IlNewObj creation && _classes.ContainsKey(creation.TypeName))
         {
@@ -321,6 +385,20 @@ internal sealed class IlPlaceWalk
             var types = _classes[baseName].Ctors[0].ParameterTypes;
             if (i < types.Count) Place(types[i], args[i], args[i]);
         }
+    }
+
+    // The type of an instance field of a struct or of a class (looked up through the base classes). null when the program does not declare it
+    private IlType? FieldType(string owner, string name)
+    {
+        if (_structs.ContainsKey(owner))
+        {
+            foreach (var f in _structs[owner].Fields) if (f.Name == name) return f.Type;
+            return null;
+        }
+        if (!_classes.ContainsKey(owner)) return null;
+        var c = _classes[owner];
+        foreach (var f in c.Fields) if (f.Name == name && !f.IsStatic) return f.Type;
+        return c.BaseName != null ? FieldType(c.BaseName, name) : null;
     }
 
     private static ExCtor? CtorOf(List<ExCtor> ctors, string name)
