@@ -569,10 +569,24 @@ public sealed class IlBuild
     // The IL built for a C# expression, with the checked type of that expression on it when it has none yet
     private static IlExpr Typed(IlExpr built, Node expr)
     {
-        if (built.Ty != null || !HasValueType(expr.Type)) return built;
+        if (!HasValueType(expr.Type)) return built;
+        if (built.Ty != null)
+        {
+            // The integer types run as one integer, so the builder makes an int for any of them (a char literal, an enum member, arithmetic on bytes).
+            // The expression still has its checked type: a place of that type takes it as it is
+            if (!IsIntegerIl(built.Ty) || expr.Type!.ContainsTypeParam()) return built;
+            var checkedType = IlTypes.ValueType(expr.Type!);
+            return IsIntegerIl(checkedType) && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
+        }
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
         return IlTyped.With(built, IlTypes.ValueType(expr.Type!));
+    }
+
+    private static bool IsIntegerIl(IlType t)
+    {
+        return t.Kind == IlTypeKind.Int || t.Kind == IlTypeKind.Char || t.Kind == IlTypeKind.Byte || t.Kind == IlTypeKind.UInt
+            || t.Kind == IlTypeKind.Short || t.Kind == IlTypeKind.Enum;
     }
 
     // The type of a value of this type, for an expression the builder makes itself. Null when a value of this type has no IL type.
@@ -2669,7 +2683,7 @@ public sealed class IlBuild
         var type = NaturalType(operand);
         if (IlTypes.IsNullableValueType(type))
             return TypedIfNone(IlTyping.LiftedBin(increment ? IlLiftedOp.Add : IlLiftedOp.Sub, read, IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null), null), type);
-        return WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null));
+        return TypedForPlace(WrapToEnum(type, IlTyping.Bin(increment ? IlBinOp.AddNum : IlBinOp.Sub, read, IlLiterals.Int(1), null)), type);
     }
 
     // Wraps the value of an enum (and T? of an enum) into the range of its underlying type (same as C#'s unchecked conversion; only 8 / 16 bit underlying types change). A non-enum type is unchanged
@@ -2878,7 +2892,16 @@ public sealed class IlBuild
     private IlExpr? BuildCompoundValue(Node assign, string op, IlExpr read, IlExpr right)
     {
         var value = BuildCompoundValueUntyped(assign, op, read, right);
-        return value == null ? null : TypedIfNone(value, NaturalType(assign.A!));
+        return value == null ? null : TypedForPlace(value, NaturalType(assign.A!));
+    }
+
+    // A value the builder computes for a place (the new value of a compound assignment, ++ and --) has the type of the place.
+    // The integer types run as one integer, so the computation is typed int: the place gives its own integer type
+    private static IlExpr TypedForPlace(IlExpr e, TypeSym? type)
+    {
+        var t = ValueTypeOf(type);
+        if (t != null && e.Ty != null && IsIntegerIl(e.Ty) && IsIntegerIl(t) && t.Text != e.Ty.Text) return IlTyped.With(e, t);
+        return TypedIfNone(e, type);
     }
 
     private static IlExpr TypedIfNone(IlExpr e, TypeSym? type)
