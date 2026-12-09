@@ -211,4 +211,48 @@ public class IlTypeCheckTests
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
     }
+
+    // A value goes to an object place as an object: IlUpcast boxes a value and converts a reference. The backends do not box by themselves
+    [Fact]
+    public void ValueThatGoesToAnObjectPlaceWithoutAConversionIsReported()
+    {
+        var objectType = new IlType(IlTypeKind.Object, "object");
+        var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("o", IlLiterals.Int(1), objectType, null)));
+        Assert.StartsWith("Holder.F: int goes to a place of object without a conversion: ", Assert.Single(found));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("o", new IlUpcast(IlLiterals.Int(1), objectType, null), objectType, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("o", IlLiterals.Null(), objectType, null))));
+    }
+
+    [Fact]
+    public void ConversionToAWiderTypeIsANodeAndTextIsMadeFromTheNaturalValue()
+    {
+        var program = IlExport.Export(["""
+            public interface IShape { }
+            public class Sq : IShape { }
+            public struct S { public int X; }
+            public class Holder
+            {
+                static object Keep(object o) => o;
+                public static void F(Sq q, S s, int? n)
+                {
+                    object a = 5;
+                    object b = q;
+                    object d = n;
+                    IShape e = q;
+                    object f = Keep("t");
+                    a = 1.5f;
+                    System.Console.WriteLine(7);
+                    System.Console.WriteLine("x" + 7 + (a == b) + (d == f) + (e == q));
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlLocal(\"a\", IlUpcast(IlLit(Int, 5", body);
+        Assert.Contains("IlLocal(\"e\", IlUpcast(IlVar(\"q\")", body);
+        Assert.Contains("IlUpcast(IlLit(String", body);
+        // Console.WriteLine(7) prints the int: its text is not made from a box
+        Assert.Contains("IlCall(\"__tcs_writeline\", [IlLit(Int, 7", body);
+    }
 }

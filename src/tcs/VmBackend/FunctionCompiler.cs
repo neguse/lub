@@ -1405,6 +1405,9 @@ public sealed class FunctionCompiler
         return dest;
     }
 
+    // True while an IlUpcast is converted: the conversions to a wider type are for that node only
+    private bool _widening;
+
     private Val Convert(Val v, VType to)
     {
         if (VType.Same(v.Type, to) || to.Tag == VT.Void) return v;
@@ -1435,6 +1438,7 @@ public sealed class FunctionCompiler
         if (to.Tag == VT.Object && v.Type.Tag == VT.Prim)
         {
             // Puts a value type into object (box)
+            if (!_widening) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
             var box = VType.OfBox(v.Type.PKind);
             var t = Temp(to);
             Emit(Pick(Op.BOX_I32, v.Type.PKind), t.Reg, v.Reg, _m.TypeIndex(box));
@@ -1464,6 +1468,7 @@ public sealed class FunctionCompiler
         }
         if (to.IsRef && v.Type.IsRef)
         {
+            if (!_widening && to.Tag == VT.Object && v.Type.Tag != VT.Object && v.Type.Tag != VT.Null) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
             var t = Temp(to);
             if (to.Tag == VT.Object || (to.Tag == VT.Iface && v.Type.Tag == VT.Class) || to.Tag == VT.HostIface
                 || v.Type.Tag == VT.HostIface && to.Tag == VT.Object)
@@ -1753,6 +1758,16 @@ public sealed class FunctionCompiler
             Emit(Op.CAST, d.Reg, v.Reg, _m.TypeIndex(to));
             return d;
         }
+        if (e is IlUpcast up)
+        {
+            var narrow = Expr(up.E, null, false);
+            _widening = true;
+            var wide = Convert(narrow, TypeOf(up));
+            _widening = false;
+            if (dest == null) return wide;
+            Store(dest, wide);
+            return dest;
+        }
         if (e is IlNullableWrap w)
         {
             var inner = _m.Map(w.Type);
@@ -1990,9 +2005,22 @@ public sealed class FunctionCompiler
             return BadVal();
         }
         var l = ExprAs(b.L, tt, null);
-        r = ExprAs(b.R, b.Op == IlBinOp.Shl || b.Op == IlBinOp.Shr ? VType.Int : tt, null);
+        if (b.Op == IlBinOp.Eq || b.Op == IlBinOp.Ne) r = EqualityOperand(b.R, tt);
+        else r = ExprAs(b.R, b.Op == IlBinOp.Shl || b.Op == IlBinOp.Shr ? VType.Int : tt, null);
         t = tt;
         return l;
+    }
+
+    // The right operand of == and != as a value of the left operand's type: two references of different types are compared as objects
+    private Val EqualityOperand(IlExpr e, VType to)
+    {
+        var from = TypeOf(e);
+        if (VType.Same(from, to) || !from.IsRef || !to.IsRef || from.Tag == VT.Null) return ExprAs(e, to, null);
+        var v = Expr(e, null, false);
+        _widening = true;
+        var wide = Convert(v, to);
+        _widening = false;
+        return wide;
     }
 
     private Op Compare(IlBinOp op, VType t, out bool swap, out bool negate)

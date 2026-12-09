@@ -727,7 +727,7 @@ public sealed class IlBuild
                     && IlTypes.UnwrapNullable(conv.Type!).Kind == TypeKind.Float && IlTypes.IsIntegralSource(IlTypes.UnwrapNullable(NaturalType(conv.A!)))
                     && !IsFloatConverted(inner))
                     inner = FloatLit(conv.Const.F);
-                return ApplyNullableConversion(conv, inner);
+                return Upcast(conv, ApplyNullableConversion(conv, inner));
             case ConvKind.MethodGroup:
                 return inner;
             case ConvKind.NullableIntToFloat:
@@ -2175,6 +2175,7 @@ public sealed class IlBuild
     // Stringification of the Console.WriteLine argument
     private IlExpr StringifyForPrint(Node src, IlExpr value)
     {
+        value = Natural(value);
         var t = NaturalType(src);
         var user = UserToString(src, value);
         if (user != null) return user;
@@ -2571,6 +2572,9 @@ public sealed class IlBuild
         if (target.Kind == TypeKind.Class && target.Decl != null && namedSource && !TypeSym.Same(target, srcType) && !(srcType.Decl != null && IsDerivedFrom(srcType.Decl, target.Decl)))
             return new IlCast(value, CheckTypeName(target), null, null);
         if (!IsReferenceType(target) && target.Kind != TypeKind.Bool && target.Kind != TypeKind.Nullable) return value;
+        // (object)x of a value is the same box as the implicit conversion: nothing to check at run time
+        if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
+            return new IlUpcast(value, IlTypes.Type(target.WithoutAnnotation()), null);
         // The `?` annotation on a cast type remains only in a #nullable enable context
         return IlTyping.RefCast(value, IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation()), null);
     }
@@ -2624,6 +2628,34 @@ public sealed class IlBuild
     }
 
     // ---- Nullable<T> (il-spec §3 / §13) ----
+
+    // A conversion to object, to an interface or to a base class of a value of another type is an IlUpcast.
+    // null has no type of its own, and a lambda or a method group takes its type from the place
+    private static IlExpr Upcast(Node conv, IlExpr built)
+    {
+        if (built.Ty == null || !HasValueType(conv.Type) || conv.Type!.ContainsTypeParam()) return built;
+        if (built is IlClosure || built is IlMethodGroup) return built;
+        var target = WithoutAnnotation(IlTypes.ValueType(conv.Type));
+        if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.Class) return built;
+        var source = WithoutAnnotation(built.Ty);
+        if (source.Kind == target.Kind && source.Text == target.Text) return built;
+        return new IlUpcast(built, target, null);
+    }
+
+    // The value before its conversion to a wider type: text is made from the value of the natural type (the type before the conversion)
+    private static IlExpr Natural(IlExpr value)
+    {
+        if (value is IlUpcast up) return Natural(up.E);
+        // A struct argument is copied where it is passed: the copy is of the struct, not of the converted value
+        if (value is IlStructCopy copy && copy.E is IlUpcast inner) return new IlStructCopy(Natural(inner.E), copy.TypeName, copy.Nullable, Natural(inner.E).Ty, copy.Origin);
+        return value;
+    }
+
+    // `T?` of a reference type is the same type as `T`
+    private static IlType WithoutAnnotation(IlType t)
+    {
+        return t.Kind == IlTypeKind.Nullable && !t.IsNullableValue ? t.Elem : t;
+    }
 
     private static bool IsNullableWrapped(IlExpr built)
     {
@@ -5217,6 +5249,7 @@ public sealed class IlBuild
     // and a string that may be null becomes an empty string (int is converted to decimal by the concatenation (IlBinOp.Concat))
     private IlExpr WrapConcatOperand(Node expr, IlExpr rendered)
     {
+        rendered = Natural(rendered);
         var type = NaturalType(expr);
         var user = UserToString(expr, rendered);
         if (user != null) return user;
@@ -5284,6 +5317,7 @@ public sealed class IlBuild
 
     private IlExpr StringifyByValue(TypeSym t, IlExpr value)
     {
+        value = Natural(value);
         if (t.Kind == TypeKind.TypeParam)
         {
             var passed = TypeArgDefaultIl(t);

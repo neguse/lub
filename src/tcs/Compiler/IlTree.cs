@@ -39,6 +39,8 @@ public static class IlTree
                 return !n.Unbox && IsCallFree(n.Value);
             case IlNullableWrap w:
                 return IsCallFree(w.E);
+            case IlUpcast up:
+                return IsCallFree(up.E);
             case IlNullableHasValue h:
                 return IsCallFree(h.E);
             case IlIsType it:

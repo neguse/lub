@@ -106,8 +106,16 @@ public static class IlTypeCheck
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
         // The integer types run as one integer, but a place takes the value of its own type
         if (IsInteger(place) && IsInteger(value.Ty) && place.Text != value.Ty.Text) return Show(value.Ty) + " goes to a place of " + Show(place);
+        // A value goes to a place of object as an object (IlUpcast boxes a value and converts a reference)
+        var to = WithoutAnnotation(place);
+        var from = WithoutAnnotation(value.Ty);
+        if (to.Kind == IlTypeKind.Object && !(value is IlClosure) && !(value is IlMethodGroup) && from.Kind != IlTypeKind.Object)
+            return Show(value.Ty) + " goes to a place of " + Show(place) + " without a conversion";
         return null;
     }
+
+    // `T?` of a reference type is the same type as `T`
+    private static IlType WithoutAnnotation(IlType t) => t.Kind == IlTypeKind.Nullable && !t.IsNullableValue ? t.Elem : t;
 
     private static string? UnaryRule(IlUn u)
     {

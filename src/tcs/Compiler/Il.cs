@@ -183,6 +183,10 @@ public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Or
 
 // Copy point of a struct value (il-spec §10).
 // Nullable means E is a struct T?, and the inner struct is copied only when it has a value
+// Implicit conversion to a wider type (Ty): a class to a base class or to an interface it implements, an interface to one it inherits,
+// a reference to object, and a value to object (a box). A place of the wider type takes the narrower value through this node
+public record IlUpcast(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
+
 public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----
