@@ -1432,15 +1432,6 @@ public sealed class FunctionCompiler
             Emit(Op.I2F, t.Regs[1], v.Regs[1]);
             return t;
         }
-        if (to.Tag == VT.Nullable && !v.Type.IsRef && v.Type.Tag != VT.Nullable)
-        {
-            // T → T? (same as IlNullableWrap in il-spec §3)
-            var inner = Convert(v, to.Inner!);
-            var t = Temp(to);
-            EmitImm(Op.LDK, t.Regs[0], 1);
-            for (var k = 0; k < inner.Regs.Count; k++) Emit(Op.MOV, t.Regs[k + 1], inner.Regs[k]);
-            return t;
-        }
         if (to.Tag == VT.Object && v.Type.Tag == VT.Prim)
         {
             // Puts a value type into object (box)

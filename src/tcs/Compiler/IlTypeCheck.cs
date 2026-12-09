@@ -64,6 +64,8 @@ public static class IlTypeCheck
             string? broken = null;
             if (node is IlUn u) broken = UnaryRule(u);
             if (node is IlBin b) broken = BinaryRule(b);
+            if (node is IlAssign a) broken = PlaceRule(a.Target.Ty, a.Value);
+            if (node is IlLocal declared) broken = PlaceRule(declared.Type, declared.Init);
             if (broken != null) found.Add(where + ": " + broken + ": " + IlNodes.Dump(node));
         }
         else
@@ -92,6 +94,18 @@ public static class IlTypeCheck
     private static bool IsBool(IlType? t) => t != null && t.Kind == IlTypeKind.Bool;
 
     private static string Show(IlType? t) => t == null ? "null" : t.Text;
+
+    // ---- Places. The value that goes to a place has the type of the place: the builder puts the conversion in the IL ----
+
+    private static bool IsNullableValue(IlType? t) => t != null && t.IsNullableValue;
+
+    private static string? PlaceRule(IlType? place, IlExpr? value)
+    {
+        if (place == null || value == null || value.Ty == null) return null;
+        // `T` goes to a `T?` place through IlNullableWrap
+        if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
+        return null;
+    }
 
     private static string? UnaryRule(IlUn u)
     {

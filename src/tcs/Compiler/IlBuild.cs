@@ -2617,7 +2617,7 @@ public sealed class IlBuild
         return built is IlNullableWrap;
     }
 
-    // If the target is T? and the expression itself is not T?, an IlNullableWrap (T is the inner type of the target). A null / default literal stays nil
+    // If the target is T? and the expression itself is not T?, an IlNullableWrap (T is the inner type of the target). A null literal stays nil
     private IlExpr ApplyNullableConversion(Node conv, IlExpr built)
     {
         if (IsNullableWrapped(built)) return built;
@@ -2626,7 +2626,6 @@ public sealed class IlBuild
         if (target == null || !IlTypes.IsNullableValueType(target) || src == null || IlTypes.IsNullableValueType(src)
             || src.Kind == TypeKind.Null || src.Kind == TypeKind.Object || src.IsError)
             return built;
-        if (StripConv(conv.A).Kind == NodeKind.DefaultLit && StripConv(conv.A).A == null) return built;
         // For a parenthesized expression, wrap the inside (Roslyn reports the same target type for the expression inside the parentheses too)
         return WrapInsideParen(built, target.Elem);
     }
@@ -2634,7 +2633,10 @@ public sealed class IlBuild
     private static bool IsNullLiteral(Node e)
     {
         var x = StripConv(e);
-        return x.Kind == NodeKind.NullLit || (x.Kind == NodeKind.DefaultLit && x.A == null);
+        if (x.Kind == NodeKind.NullLit) return true;
+        // `default` is null only where its type has null: for an int it is 0
+        if (x.Kind != NodeKind.DefaultLit || x.A != null) return false;
+        return x.Type == null || IlTypes.IsNullableValueType(x.Type) || !x.Type.IsValueType;
     }
 
     private static IlLiftedOp? LiftedOpFor(string op, TypeSym? underlying)
@@ -3195,7 +3197,7 @@ public sealed class IlBuild
         }
         else if (assign.Text == "??=")
         {
-            var setBody = new IlBlock(One(new IlCallStat(BuildPropSet(prop, WrapStructCopy(assign.B!, right)), null)));
+            var setBody = new IlBlock(One(new IlCallStat(BuildPropSet(prop, CoalesceRight(assign, right)), null)));
             body = new IlIf(Arm(IsNullIl(BuildPropGet(prop), NaturalType(assign.A!)), setBody), null, null);
             // An if shape is always wrapped in an IIFE
             needsWrap = true;
@@ -3242,7 +3244,7 @@ public sealed class IlBuild
         {
             stats.Add(new IlLocal("__tcs_v", get, null, null));
             var body = new List<IlStat>();
-            body.Add(new IlAssign(value, WrapStructCopy(assign.B!, right), null));
+            body.Add(new IlAssign(value, CoalesceRight(assign, right), null));
             body.Add(set);
             stats.Add(new IlIf(Arm(IsNullIl(value, NaturalType(assign.A!)), new IlBlock(body)), null, null));
         }
@@ -3277,7 +3279,7 @@ public sealed class IlBuild
         foreach (var st in lowered.Setup) stats.Add(st);
         if (assign.Text == "??=")
         {
-            var body = new IlBlock(One(new IlAssign(lowered.Access, WrapStructCopy(assign.B!, right), null)));
+            var body = new IlBlock(One(new IlAssign(lowered.Access, CoalesceRight(assign, right), null)));
             stats.Add(new IlIf(Arm(IsNullIl(lowered.Access, NaturalType(assign.A!)), body), null, null));
             stats.Add(new IlReturn(lowered.Access, null));
             return IlTyping.Iife(stats, null);
@@ -3334,7 +3336,7 @@ public sealed class IlBuild
     {
         var built = BuildExpr(assign.B!);
         if (built == null) return false;
-        var right = WrapStructCopy(assign.B!, built);
+        var right = CoalesceRight(assign, built);
         var leftType = NaturalType(assign.A!);
         var lowered = BuildLoweredTarget(assign.A!, CoalesceRightWritesTarget(assign));
         if (lowered != null)
@@ -3349,6 +3351,17 @@ public sealed class IlBuild
         if (left == null) return false;
         acc.Add(new IlIf(Arm(IsNullIl(left, leftType), new IlBlock(One(new IlAssign(left, right, null)))), null, origin));
         return true;
+    }
+
+    // The right side of ??= as the value the place takes: a copy of a struct, wrapped when the place is `T?` and the right side is `T`
+    private IlExpr CoalesceRight(Node assign, IlExpr right)
+    {
+        var value = WrapStructCopy(assign.B!, right);
+        var place = NaturalType(assign.A!);
+        var source = assign.B!.Type;
+        if (IlTypes.IsNullableValueType(place) && source != null && !IlTypes.IsNullableValueType(source) && !IsNullableWrapped(value))
+            return IlTyping.NullableWrap(value, IlTypes.Type(place.Elem), null);
+        return value;
     }
 
     // The value of ??= in expression position. If the left side is `T?`, the expression type is `T`, so it is the inner value of the place after the assignment
@@ -3443,7 +3456,7 @@ public sealed class IlBuild
         {
             stats.Add(new IlLocal("__tcs_v", read, null, null));
             var body = new List<IlStat>();
-            body.Add(new IlAssign(v, WrapStructCopy(assign.B!, right), null));
+            body.Add(new IlAssign(v, CoalesceRight(assign, right), null));
             body.Add(write);
             stats.Add(new IlIf(Arm(IsNullIl(v, NaturalType(ma)), new IlBlock(body)), null, null));
             return stats;
@@ -4181,7 +4194,16 @@ public sealed class IlBuild
         // A null constant matches as null whatever type it was cast to: built as written, (int?)null is a nullable value, and comparing an object with it is not a null test
         if (constant.HasConst && constant.Const != null && constant.Const.Kind == ConstKind.Null) return IlTyping.Bin(IlBinOp.Eq, input, IlLiterals.Null(), null);
         var v = BuildExpr(constant);
-        return v == null ? null : IlTyping.Bin(IlBinOp.Eq, input, v, null);
+        if (v == null) return null;
+        // A `T?` input against a `T` constant is the lifted comparison of two `T?`: no value does not match
+        if (IlTypes.IsNullableValueType(inputType) && IsNullableValueIl(input) && !IsNullableValueIl(v))
+            return IlTyping.LiftedBin(IlLiftedOp.Eq, input, WrapInsideParen(v, inputType!.Elem), null);
+        return IlTyping.Bin(IlBinOp.Eq, input, v, null);
+    }
+
+    private static bool IsNullableValueIl(IlExpr e)
+    {
+        return e.Ty != null && e.Ty.IsNullableValue;
     }
 
     // A type reference inside a constant pattern (Foo in `case Foo:` is a type)

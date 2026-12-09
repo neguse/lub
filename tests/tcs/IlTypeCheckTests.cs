@@ -98,4 +98,81 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.And, IlLiterals.Bool(true), IlLiterals.Bool(false), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(new IlUn(IlUnOp.ToFloat, IlLiterals.Int(1), IlType.Float, null))));
     }
+
+    // A `T` value goes to a `T?` place through IlNullableWrap: the backends do not wrap it themselves
+    [Fact]
+    public void ValueThatGoesToANullablePlaceWithoutAWrapIsReported()
+    {
+        var nullableInt = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+        var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Int(1), nullableInt, null)));
+        Assert.StartsWith("Holder.F: int goes to a place of int? without a wrap: ", Assert.Single(found));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNullableWrap(IlLiterals.Int(1), IlType.Int, nullableInt, null), nullableInt, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Null(), nullableInt, null))));
+        var nullableString = IlType.Of1(IlTypeKind.Nullable, "string?", IlType.String);
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Str("a"), nullableString, null))));
+    }
+
+    [Fact]
+    public void CoalescingAssignmentWrapsItsRightSide()
+    {
+        var program = IlExport.Export(["""
+            public struct S { public int X; }
+            public class H { public int? Opt; public int? P { get; set; } public S? Q; }
+            public class Holder
+            {
+                public static int F(H h, S s, int?[] arr)
+                {
+                    int? a = null;
+                    a ??= 4;
+                    h.Opt ??= 3;
+                    h.P ??= 2;
+                    h.Q ??= s;
+                    arr[0] ??= 1;
+                    int b = h.Opt ??= 5;
+                    return a.Value + b + (h.P ??= 6);
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+    }
+
+    // `new()` and `new int()` are constants the binder folds, and a typed `default` is 0, not null: each is still a T that goes to a T? place
+    [Fact]
+    public void ConstantCreationThatGoesToANullablePlaceIsWrapped()
+    {
+        var program = IlExport.Export(["""
+            public class Holder
+            {
+                static int? G;
+                public static bool F(int x, bool c)
+                {
+                    int? a = new();
+                    int? b = new int();
+                    G = new();
+                    int? d = c ? 1 : default;
+                    return a == b && G == d && x == default;
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlLocal(\"a\", IlNullableWrap(IlLit(Int, 0", body);
+        // An int compared with `default` is a comparison of two ints
+        Assert.Contains("IlBin(Eq, IlVar(\"x\"), IlLit(Int, 0", body);
+    }
+
+    // A T? input against a T constant is the lifted comparison, with the constant wrapped
+    [Fact]
+    public void ConstantPatternOnANullableInputComparesTwoNullables()
+    {
+        var program = IlExport.Export(["""
+            public class Holder { public static bool F(int? n) { return n is (int?)5 || n is 6; } }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.DoesNotContain("IlBin(Eq, IlVar(\"n\")", body);
+    }
 }
