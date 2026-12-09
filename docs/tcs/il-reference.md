@@ -89,6 +89,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
 | `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
 | `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
+| `IlCall` の引数 | callee は組み込みの一覧 (`Compiler/IlBuiltins.cs`) にある名前で、引数はその一覧が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所) |
 | `IlStructCopy` の E | TypeName の struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
 値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型。`IlType` の Kind はどちらも Nullable で、IsAnnotation が参照型の `?` を、IsNullableValue が値型の `T?` を表す)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
@@ -136,7 +137,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlParen(E) | 括弧 (評価順は §4 で規定済み — 表示用) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
-| IlCall(Callee, Args) | 解決済み callee 名の呼び出し。callee は intrinsic 名 (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字。List.Clear と Dict.Clear は receiver だけを引数に取り、runtime の clear になる), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
+| IlCall(Callee, Args) | 組み込みの呼び出し。callee の名前と受ける引数は `Compiler/IlBuiltins.cs` の一覧にあるものだけである (検査が見る)。主なもの (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字。List.Clear と Dict.Clear は receiver だけを引数に取り、runtime の clear になる), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
 | IlStaticCall(Owner, Method, Args) | program が宣言した関数の呼び出し。Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Method はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
 | IlHostCall(Name, Args) | host の関数 (--ref の型の method) の呼び出し。Name は関数の項の名前 (`ExForeignMethod.Name`)。static method は引数だけ、receiver を持つ method は receiver を先頭に取り、host の実装を直接呼ぶ。out を持つ関数は `IlMultiAssign` の値に置く |
 | IlHostValue(Name) | host の値 (--ref の型の static field)。読むたびに host に聞く。Name は値の項の名前 (`ExForeignValue.Name`) |

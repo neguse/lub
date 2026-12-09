@@ -115,6 +115,7 @@ public static class IlTypeCheck
     {
         switch (node)
         {
+            case IlCall call: return IlBuiltins.Rule(call);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? null : "operands of a lifted operation are not T?";
             case IlLiftedUn lifted: return NullableOperand(lifted.E) ? null : "operand of a lifted operation is not T?";
             case IlNullableHasValue has: return NullableOperand(has.E) ? null : "operand of IlNullableHasValue is not T?";
