@@ -106,10 +106,13 @@ public static class IlTypeCheck
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
         // The integer types run as one integer, but a place takes the value of its own type
         if (IsInteger(place) && IsInteger(value.Ty) && place.Text != value.Ty.Text) return Show(value.Ty) + " goes to a place of " + Show(place);
-        // A value goes to a place of object as an object (IlUpcast boxes a value and converts a reference)
+        // A value goes to a place of object, of an interface or of a class as a value of that type: IlUpcast converts to a wider type (a box for a value), IlAs to a narrower one
         var to = WithoutAnnotation(place);
         var from = WithoutAnnotation(value.Ty);
-        if (to.Kind == IlTypeKind.Object && !(value is IlClosure) && !(value is IlMethodGroup) && from.Kind != IlTypeKind.Object)
+        if (value is IlClosure || value is IlMethodGroup) return null;
+        if (to.Kind == IlTypeKind.Object && from.Kind != IlTypeKind.Object
+            || (to.Kind == IlTypeKind.Interface || to.Kind == IlTypeKind.Class) && (from.Kind != to.Kind || from.Text != to.Text)
+            || to.Kind == IlTypeKind.String && from.Kind != IlTypeKind.String)
             return Show(value.Ty) + " goes to a place of " + Show(place) + " without a conversion";
         return null;
     }

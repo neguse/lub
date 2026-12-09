@@ -1405,8 +1405,8 @@ public sealed class FunctionCompiler
         return dest;
     }
 
-    // True while an IlUpcast is converted: the conversions to a wider type are for that node only
-    private bool _widening;
+    // True while a conversion node (IlUpcast, IlAs) is compiled: the conversions between reference types and the box are for those nodes only
+    private bool _converting;
 
     private Val Convert(Val v, VType to)
     {
@@ -1438,7 +1438,7 @@ public sealed class FunctionCompiler
         if (to.Tag == VT.Object && v.Type.Tag == VT.Prim)
         {
             // Puts a value type into object (box)
-            if (!_widening) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
+            if (!_converting) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
             var box = VType.OfBox(v.Type.PKind);
             var t = Temp(to);
             Emit(Pick(Op.BOX_I32, v.Type.PKind), t.Reg, v.Reg, _m.TypeIndex(box));
@@ -1468,7 +1468,7 @@ public sealed class FunctionCompiler
         }
         if (to.IsRef && v.Type.IsRef)
         {
-            if (!_widening && to.Tag == VT.Object && v.Type.Tag != VT.Object && v.Type.Tag != VT.Null) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
+            if (!_converting && v.Type.Tag != VT.Null) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to " + to.Display() + " without a conversion");
             var t = Temp(to);
             if (to.Tag == VT.Object || (to.Tag == VT.Iface && v.Type.Tag == VT.Class) || to.Tag == VT.HostIface
                 || v.Type.Tag == VT.HostIface && to.Tag == VT.Object)
@@ -1758,12 +1758,12 @@ public sealed class FunctionCompiler
             Emit(Op.CAST, d.Reg, v.Reg, _m.TypeIndex(to));
             return d;
         }
-        if (e is IlUpcast up)
+        if (e is IlUpcast || e is IlAs)
         {
-            var narrow = Expr(up.E, null, false);
-            _widening = true;
-            var wide = Convert(narrow, TypeOf(up));
-            _widening = false;
+            var narrow = Expr(e is IlUpcast up ? up.E : ((IlAs)e).E, null, false);
+            _converting = true;
+            var wide = Convert(narrow, TypeOf(e));
+            _converting = false;
             if (dest == null) return wide;
             Store(dest, wide);
             return dest;
@@ -2017,9 +2017,9 @@ public sealed class FunctionCompiler
         var from = TypeOf(e);
         if (VType.Same(from, to) || !from.IsRef || !to.IsRef || from.Tag == VT.Null) return ExprAs(e, to, null);
         var v = Expr(e, null, false);
-        _widening = true;
+        _converting = true;
         var wide = Convert(v, to);
-        _widening = false;
+        _converting = false;
         return wide;
     }
 

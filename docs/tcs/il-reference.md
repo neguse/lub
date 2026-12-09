@@ -83,7 +83,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlUn` の Not | bool |
 | `IlUn` の BitNot、ToFloat | 整数 |
 
-値の型は、行き先の場所の型に builder が合わせる。代入 (`IlAssign`) と初期値つきの local (`IlLocal`) で、場所が値型の `T?` なら、値は `T?` か null の literal である。`T` の値は `IlNullableWrap` で包んで渡す。backend は包まない。 場所が整数の型なら、値はその型である: 整数の型は実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。 場所が object なら、値は object である: 別の型の値は `IlUpcast` で渡す (値型は box になる)。backend は行き先を見て box しない。文字列にする処理 (`Console.WriteLine`、連結、補間) は、変換の前の型の値から文字列を作るので、`IlUpcast` を通さない値を受け取る。
+値の型は、行き先の場所の型に builder が合わせる。代入 (`IlAssign`) と初期値つきの local (`IlLocal`) で、場所が値型の `T?` なら、値は `T?` か null の literal である。`T` の値は `IlNullableWrap` で包んで渡す。backend は包まない。 場所が整数の型なら、値はその型である: 整数の型は実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。 場所が object なら、値は object である: 別の型の値は `IlUpcast` で渡す (値型は box になる)。backend は行き先を見て box しない。 場所が class、interface、string なら、値はその型である: 広い型へは `IlUpcast`、狭い型へは `IlAs` で渡す。backend は参照の型を自分で変えない。文字列にする処理 (`Console.WriteLine`、連結、補間) は、変換の前の型の値から文字列を作るので、`IlUpcast` を通さない値を受け取る。
 
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
@@ -123,6 +123,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlStructDescriptor(TypeName, NewArgs, HasToString) | struct を入れた型引数の既定値の作り方。単相化した IL には現れない |
 | IlNullableWrap(E, Type) | T → T? (Type = T) |
 | IlUpcast(E) | 広い型への暗黙の変換。`Ty` が行き先の型: class → 基底 class、class → 実装する interface、interface → 継承元の interface、参照 → object、値 → object (box) |
+| IlAs(E) | 狭い型への変換 (C# の `as`)。`Ty` が行き先の class、interface、string: 実行時の型がそれに合えばその参照、合わなければ null。pattern の変数は入力をこれで受け取り、その後で変数に対して pattern を照合する |
 | IlNullableHasValue(E) | HasValue / `!= null` / `is not null` |
 | IlNullableValue(E) | .Value (値なしは fault) |
 | IlNullableGetOrDefault(E, Default) | `??` / GetValueOrDefault。Default は T か T?、値なしのときだけ評価 |
