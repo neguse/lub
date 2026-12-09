@@ -175,4 +175,40 @@ public class IlTypeCheckTests
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
         Assert.DoesNotContain("IlBin(Eq, IlVar(\"n\")", body);
     }
+
+    // The integer types run as one integer, but a place takes the value of its own type
+    [Fact]
+    public void IntegerThatGoesToAPlaceOfAnotherIntegerTypeIsReported()
+    {
+        var charType = new IlType(IlTypeKind.Char, "char");
+        var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("c", IlLiterals.Int(97), charType, null)));
+        Assert.StartsWith("Holder.F: int goes to a place of char: ", Assert.Single(found));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("c", new IlLit(IlLitKind.Int, 97, 0f, "", charType, null), charType, null))));
+    }
+
+    [Fact]
+    public void IntegerLiteralsAndStepsHaveTheTypeOfTheirPlace()
+    {
+        var program = IlExport.Export(["""
+            public enum E : byte { A, B }
+            public class Holder
+            {
+                static char Sep = ',';
+                public static int F(E e, char c, byte b, uint u, short s)
+                {
+                    char x = 'a';
+                    byte y = 7;
+                    uint z = 3;
+                    short w = -2;
+                    E first = E.A;
+                    e++; e += 1; e = (E)1;
+                    c++; c = (char)(c + 1);
+                    s++;
+                    return x + y + (int)z + w + (int)first + (int)e + c + b + (int)u + s + Sep;
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+    }
 }

@@ -83,7 +83,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlUn` の Not | bool |
 | `IlUn` の BitNot、ToFloat | 整数 |
 
-値の型は、行き先の場所の型に builder が合わせる。代入 (`IlAssign`) と初期値つきの local (`IlLocal`) で、場所が値型の `T?` なら、値は `T?` か null の literal である。`T` の値は `IlNullableWrap` で包んで渡す。backend は包まない。
+値の型は、行き先の場所の型に builder が合わせる。代入 (`IlAssign`) と初期値つきの local (`IlLocal`) で、場所が値型の `T?` なら、値は `T?` か null の literal である。`T` の値は `IlNullableWrap` で包んで渡す。backend は包まない。 場所が整数の型なら、値はその型である: 整数の型は実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。
 
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。

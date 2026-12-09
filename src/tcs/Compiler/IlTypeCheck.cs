@@ -104,6 +104,8 @@ public static class IlTypeCheck
         if (place == null || value == null || value.Ty == null) return null;
         // `T` goes to a `T?` place through IlNullableWrap
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
+        // The integer types run as one integer, but a place takes the value of its own type
+        if (IsInteger(place) && IsInteger(value.Ty) && place.Text != value.Ty.Text) return Show(value.Ty) + " goes to a place of " + Show(place);
         return null;
     }
 
