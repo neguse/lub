@@ -1273,9 +1273,26 @@ public sealed class CEmitter
     }
 
     // Render with an explicit C cast if an upcast is needed. Closures can only be generated in a typed context (IlClosure has no parameter types)
+    // A value as a value of a wider type: a box or a typed reference for object, a C cast for a class or an interface
+    private string RenderUpcast(IlUpcast up)
+    {
+        var target = TypeOf(up);
+        if (CType.Same(target, CType.Object)) return RenderBox(up.E);
+        var source = TypeOf(up.E);
+        var rendered = RenderExpr(up.E);
+        if (target.Kind == CTypeKind.Ref && source.Kind == CTypeKind.Ref && target.Name != source.Name)
+            return "((" + target.CName + ")" + rendered + ")";
+        return rendered;
+    }
+
     private string RenderCoerced(IlExpr expr, CType target)
     {
-        if (CType.Same(target, CType.Object)) return RenderBox(expr);
+        if (CType.Same(target, CType.Object))
+        {
+            var given = TypeOf(expr);
+            if (!CType.Same(given, CType.Object) && !CType.Same(given, CType.Null)) CFail.Report("value of " + given.Display() + " goes to object without IlUpcast: " + IlNodes.Dump(expr));
+            return RenderBox(expr);
+        }
         if (target.Kind == CTypeKind.Closure)
         {
             if (expr is IlClosure closure) return RenderClosure(closure, target);
@@ -1306,6 +1323,7 @@ public sealed class CEmitter
             case IlIsType typeTest: return Effectful(typeTest.E);
             case IlCast cast: return Effectful(cast.E);
             case IlNullableWrap w: return Effectful(w.E);
+            case IlUpcast up: return Effectful(up.E);
             case IlNullableHasValue h: return Effectful(h.E);
             case IlNullableValue: return true;
             case IlNullableGetOrDefault g: return Effectful(g.E) || Effectful(g.Default);
@@ -1408,6 +1426,7 @@ public sealed class CEmitter
             case IlNumericConvert convert: return RenderNumericConvert(convert);
             case IlRefCast refCast: return RenderRefCast(refCast);
             case IlNullableWrap wrap: return RenderNullableWrap(wrap);
+            case IlUpcast up: return RenderUpcast(up);
             case IlNullableHasValue has: return "((" + RenderExpr(has.E) + ").has)";
             case IlNullableValue val: return RenderNullableValue(val);
             case IlNullableGetOrDefault gd: return RenderNullableGetOrDefault(gd);

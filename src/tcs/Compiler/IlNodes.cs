@@ -158,6 +158,11 @@ public static class IlNodes
         {
             var n = nIlMethodGroup;
         }
+        else if (node is IlUpcast nIlUpcast)
+        {
+            var n = nIlUpcast;
+            if (n.E != null) r.Add(n.E);
+        }
         else if (node is IlStructCopy nIlStructCopy)
         {
             var n = nIlStructCopy;
@@ -344,6 +349,7 @@ public static class IlNodes
         if (node is IlIife) return "IlIife";
         if (node is IlClosure) return "IlClosure";
         if (node is IlMethodGroup) return "IlMethodGroup";
+        if (node is IlUpcast) return "IlUpcast";
         if (node is IlStructCopy) return "IlStructCopy";
         if (node is IlNullableWrap) return "IlNullableWrap";
         if (node is IlNullableHasValue) return "IlNullableHasValue";
@@ -523,6 +529,11 @@ public static class IlNodes
         {
             var n = nIlMethodGroup;
             return "IlMethodGroup(" + Str(n.TypeRef) + ", " + Str(n.Method) + ")";
+        }
+        if (node is IlUpcast nIlUpcast)
+        {
+            var n = nIlUpcast;
+            return "IlUpcast(" + Dump(n.E) + ")";
         }
         if (node is IlStructCopy nIlStructCopy)
         {
