@@ -2566,7 +2566,10 @@ public sealed class IlBuild
         if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
             return new IlUpcast(value, IlTypes.Type(target.WithoutAnnotation()), null);
         // The `?` annotation on a cast type remains only in a #nullable enable context
-        return IlTyping.RefCast(value, IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation()), null);
+        var castType = IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation());
+        // A cast of a value to its own type is the value. Between two integer types it is the same integer with the type of the cast
+        if (value.Ty != null && IlTypeCheck.IsValue(value.Ty)) return IlTypeCheck.Same(value.Ty, castType) ? value : IlTyped.With(value, castType);
+        return IlTyping.RefCast(value, castType, null);
     }
 
     // An explicit conversion from an integer or another enum to an enum wraps the value into the range of the underlying type (unchanged from the same enum)

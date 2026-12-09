@@ -676,4 +676,67 @@ public class IlTypeCheckTests
         Assert.Contains("IlBin(Eq, IlAs(IlVar(\"o\")), IlLit(String, \"k\"))", body);
         Assert.DoesNotContain("IlBin(Or", body);
     }
+
+    // ---- conversions, type tests, lifted operations, with and the call of a value ----
+
+    // The node is reported; a value of the wrong kind can also miss the type of its place
+    private static void AssertNode(IlStat stat, string expected)
+    {
+        Assert.Contains(IlTypeCheck.Violations(ProgramDeclaring(stat)), line => line.Contains(expected));
+    }
+
+    [Fact]
+    public void ConversionAndTypeTestTakeAnOperandOfTheirKind()
+    {
+        var number = new IlVar("n", IlType.Int, null);
+        var text = new IlVar("s", IlType.String, null);
+        var holder = new IlType(IlTypeKind.Class, "Holder");
+        holder.Name = "Holder";
+        AssertNode(new IlLocal("x", new IlIsType(number, "Holder", false, IlType.Bool, null), IlType.Bool, null), "IlIsType of int");
+        AssertNode(new IlLocal("x", new IlCast(number, "Holder", holder, null), holder, null), "IlCast of int");
+        AssertNode(new IlLocal("x", new IlAs(number, holder, null), holder, null), "IlAs of int");
+        AssertNode(new IlLocal("x", new IlRefCast(number, holder, holder, null), holder, null), "IlRefCast of int");
+        AssertNode(new IlLocal("x", new IlNumericConvert(text, IlType.Int, false, IlType.Int, null), IlType.Int, null), "IlNumericConvert of string");
+        AssertNode(new IlLocal("x", new IlNullableWrap(text, IlType.String, IlType.Of1(IlTypeKind.Nullable, "string?", IlType.String), null), IlType.String, null), "IlNullableWrap of string");
+        AssertNode(new IlLocal("x", new IlWith(number, new List<IlOverride>(), IlType.Int, null), IlType.Int, null), "with of int");
+        AssertNode(new IlLocal("x", new IlDynCall(number, new List<IlExpr>(), IlType.Int, null), IlType.Int, null), "call of int");
+
+        var boxed = new IlVar("o", ObjectType, null);
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlIsType(boxed, "Holder", false, IlType.Bool, null), IlType.Bool, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNumericConvert(boxed, IlType.Int, true, IlType.Int, null), IlType.Int, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNumericConvert(new IlVar("m", NullableInt, null), IlType.Int, false, IlType.Int, null), IlType.Int, null))));
+    }
+
+    [Fact]
+    public void LiftedOperationTakesTheOperandsOfItsOperator()
+    {
+        var number = new IlVar("m", NullableInt, null);
+        var nullableBool = IlType.Of1(IlTypeKind.Nullable, "bool?", IlType.Bool);
+        var flag = new IlVar("b", nullableBool, null);
+        AssertOneNode(new IlLocal("x", new IlLiftedBin(IlLiftedOp.And, number, flag, nullableBool, null), nullableBool, null), "operands of lifted And are not bool? (int?, bool?)");
+        AssertOneNode(new IlLocal("x", new IlLiftedUn(IlUnOp.Not, number, nullableBool, null), nullableBool, null), "lifted Not of int?");
+        AssertOneNode(new IlLocal("x", new IlLiftedUn(IlUnOp.Neg, flag, NullableInt, null), NullableInt, null), "lifted Neg of bool?");
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlLiftedBin(IlLiftedOp.Or, flag, IlLiterals.Null(), nullableBool, null), nullableBool, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlLiftedUn(IlUnOp.Neg, number, NullableInt, null), NullableInt, null))));
+    }
+
+    // A cast of a value to its own type has no node: IlRefCast is a cast of a reference
+    [Fact]
+    public void CastOfAValueToItsOwnTypeIsTheValue()
+    {
+        var program = IlExport.Export(["""
+            public class Holder
+            {
+                public static bool F(bool b, int? n)
+                {
+                    int? m = (int?)n;
+                    return (bool)b && m == null;
+                }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.DoesNotContain("IlRefCast", body);
+    }
 }

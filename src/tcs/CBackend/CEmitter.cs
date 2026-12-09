@@ -698,22 +698,9 @@ public sealed class CEmitter
             DeclareLocal(local.Name, declared, zero);
             return;
         }
-        // If the declared type is a closure, use the contract type (IlClosure / method groups cannot be typed on their own)
-        CType? declaredClosure = null;
-        if (local.Type != null)
-        {
-            var mapped = _facts.TryMap(local.Type);
-            if (mapped != null && mapped.Kind == CTypeKind.Closure) declaredClosure = mapped;
-        }
-        var type = declaredClosure != null ? declaredClosure : TypeOf(local.Init);
-        // If the declared type (contract) accepts the initializer's type, use it as the local's type (`float f = 2` / `string s = null` / `Shape s = new Rect()`)
-        if (local.Type != null)
-        {
-            var declaredType = _facts.TryMap(local.Type);
-            if (declaredType != null && !CType.Same(declaredType, type)
-                && (declaredType.CanAssignFrom(type) || IsPatternBindable(declaredType, type)))
-                type = declaredType;
-        }
+        // The local has its declared type. Without one, it has the type of its initial value
+        var declaredType = local.Type != null ? _facts.TryMap(local.Type) : null;
+        var type = declaredType != null ? declaredType : TypeOf(local.Init);
         if (type.Kind == CTypeKind.Void || type.Kind == CTypeKind.Null)
         {
             CFail.Report("cannot infer storage type of local " + local.Name + ": " + type.Display());
@@ -742,7 +729,6 @@ public sealed class CEmitter
     private void EmitAssign(IlAssign assign)
     {
         var targetType = TypeOfPlace(assign.Target);
-        CheckAssignable(targetType, assign.Value, "assignment");
         var value = RenderCoerced(assign.Value, targetType);
 
         switch (assign.Target)
@@ -798,7 +784,6 @@ public sealed class CEmitter
                     if (!index.PlusOne && TypeOf(index.Recv).Kind == CTypeKind.Dict)
                     {
                         var slotType = RequireDict(index.Recv, out CType dictType);
-                        CheckAssignable(slotType, assign.Value, "dict store");
                         // Evaluate the receiver, the key and the value before taking the storage location (C# order; C's `=` does not define the evaluation order of its sides).
                         // tcs_dict_put checks for a null receiver
                         var dictTemp = Temp("dict");
@@ -849,7 +834,6 @@ public sealed class CEmitter
                 Line("goto " + frame.Label + ";");
                 return;
             }
-            CheckAssignable(frame.Type, ret.Value, "iife return");
             Line("{ " + frame.Result + " = " + RenderCoerced(ret.Value, frame.Type) + "; goto " + frame.Label + "; }");
             return;
         }
@@ -860,21 +844,18 @@ public sealed class CEmitter
                 Line("return " + _ctorReturnValue + ";");
                 return;
             }
-            RequireType(CType.Void, _currentMethodFact.ReturnType, "return");
             EmitOutWrites();
             Line("return;");
             return;
         }
         if (_currentMethodFact.OutParameters.Count > 0)
         {
-            CheckAssignable(_currentMethodFact.ReturnType, ret.Value, "return");
             var result = Temp("ret");
             Line(_currentMethodFact.ReturnType.CName + " " + result + " = " + RenderCoerced(ret.Value, _currentMethodFact.ReturnType) + ";");
             EmitOutWrites();
             Line("return " + result + ";");
             return;
         }
-        CheckAssignable(_currentMethodFact.ReturnType, ret.Value, "return");
         Line("return " + RenderCoerced(ret.Value, _currentMethodFact.ReturnType) + ";");
     }
 
@@ -943,7 +924,6 @@ public sealed class CEmitter
             if (!field.IsStatic) continue;
             var fact = _facts.Field(cls.Name, field.Name);
             if (fact.Init == null) continue;
-            CheckAssignable(fact.Type, fact.Init, "initializer of " + cls.Name + "." + field.Name);
             Line(Names.StaticField(cls.Name, field.Name) + " = " + RenderCoerced(fact.Init, fact.Type) + ";");
         }
         PopScope();
@@ -1035,55 +1015,14 @@ public sealed class CEmitter
 
     // ---- Helpers ----
 
-    private void CheckIsType(IlIsType typeTest)
-    {
-        if (!_classes.ContainsKey(typeTest.TypeRef))
-        {
-            CFail.Report("IlIsType target is not a class: " + typeTest.TypeRef);
-            return;
-        }
-        var operand = TypeOf(typeTest.E);
-        if (operand.Kind != CTypeKind.Ref && operand.Kind != CTypeKind.Null && operand.Kind != CTypeKind.Object)
-            CFail.Report("IlIsType operand is not a class reference: " + operand.Display());
-        return;
-    }
-
-    // Explicit downcast: null passes through; faults if the runtime type is out of range (equivalent to C#'s InvalidCastException)
-    private void CheckCast(IlCast cast)
-    {
-        if (!_classes.ContainsKey(cast.TypeRef))
-        {
-            CFail.Report("IlCast target is not a class: " + cast.TypeRef);
-            return;
-        }
-        var source = TypeOf(cast.E);
-        if (source.Kind != CTypeKind.Ref && source.Kind != CTypeKind.Null && source.Kind != CTypeKind.Object)
-            CFail.Report("IlCast operand is not a class reference: " + source.Display());
-        return;
-    }
-
     private string RenderCast(IlCast cast)
     {
-        CheckCast(cast);
         var type = TypeOf(cast);
         return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.TypeRef) + ", " + Names.TypeIdMax(cast.TypeRef) + "))";
     }
 
-    // Numeric cast (int / float target). IL makes float → int explicit with __tcs_trunc, so what reaches here is int ↔ float widening, identity (char / enum), and unboxing from T? / object
-    private void CheckNumericConvert(IlNumericConvert convert)
-    {
-        var target = convert.TargetType.Text == "int" ? CType.I32 : CType.F32;
-        var source = TypeOf(convert.Value);
-        if (CType.Same(source, CType.Object)) return;
-        if (source.Kind == CTypeKind.Nullable) source = source.Element!;
-        if (source.Kind != CTypeKind.I32 && source.Kind != CTypeKind.F32)
-            CFail.Report("numeric cast of non-numeric operand: " + source.Display());
-        return;
-    }
-
     private string RenderNumericConvert(IlNumericConvert convert)
     {
-        CheckNumericConvert(convert);
         var target = TypeOf(convert);
         var source = TypeOf(convert.Value);
         if (CType.Same(source, CType.Object)) return RenderUnbox(convert.Value, target);
@@ -1099,25 +1038,8 @@ public sealed class CEmitter
         return "((float)(" + RenderExpr(convert.Value) + "))";
     }
 
-    // Cast to a reference type / bool / T? / object. IL makes user class downcasts explicit with IlCast. Casts from object are checked by the runtime tag (the equivalent of C#'s InvalidCastException is a fault)
-    private void CheckRefCast(IlRefCast cast)
-    {
-        var target = _facts.Map(cast.TargetType);
-        var source = TypeOf(cast.Value);
-        if (CType.Same(source, target) || target.CanAssignFrom(source)) return;
-        if (CType.Same(source, CType.Object) && (target.IsNullable || target.Kind == CTypeKind.Nullable || CType.Same(target, CType.Bool)))
-            return;
-        // A cast involving an interface can succeed even without a static inheritance relation (tcs_interface_cast / tcs_cast check it at runtime)
-        if (source.Kind == CTypeKind.Ref && target.Kind == CTypeKind.Ref
-            && (IsAncestorOrSame(source.Name!, target.Name!) || IsInterface(source.Name!) || IsInterface(target.Name!)))
-            return;
-        CFail.Report("unsupported cast: " + source.Display() + " to " + target.Display());
-        return;
-    }
-
     private string RenderRefCast(IlRefCast cast)
     {
-        CheckRefCast(cast);
         var target = TypeOf(cast);
         var source = TypeOf(cast.Value);
         if (CType.Same(target, CType.Object)) return RenderBox(cast.Value);
@@ -1142,7 +1064,6 @@ public sealed class CEmitter
 
     private string RenderIsType(IlIsType typeTest)
     {
-        CheckIsType(typeTest);
         var value = RenderExpr(typeTest.E);
         if (IsInterface(typeTest.TypeRef)) return Names.InterfaceCheck(typeTest.TypeRef) + "(" + value + ")";
         if (!Effectful(typeTest.E))
@@ -1190,30 +1111,7 @@ public sealed class CEmitter
         return left.Kind == CTypeKind.F32 || right.Kind == CTypeKind.F32 ? CType.F32 : CType.I32;
     }
 
-    private static bool IsScalar(CType t) => t.Kind == CTypeKind.I32 || t.Kind == CTypeKind.F32 || t.Kind == CTypeKind.Bool;
-
     private static bool IsNumeric(CType t) => t.Kind == CTypeKind.I32 || t.Kind == CTypeKind.F32;
-
-    private static CType CommonType(CType left, CType right, string where)
-    {
-        if (CType.Same(left, right)) return left;
-        if (CType.Same(left, CType.Null) && IsScalar(right)) return CType.Nullable(right);
-        if (CType.Same(right, CType.Null) && IsScalar(left)) return CType.Nullable(left);
-        if (left.Kind == CTypeKind.Nullable && left.CanAssignFrom(right)) return left;
-        if (right.Kind == CTypeKind.Nullable && right.CanAssignFrom(left)) return right;
-        if (IsNumeric(left) && IsNumeric(right)) return NumericJoin(left, right, where);
-        if (left.Kind == CTypeKind.Null && right.IsNullable) return right;
-        if (right.Kind == CTypeKind.Null && left.IsNullable) return left;
-        if (left.Kind == CTypeKind.List && right.Kind == CTypeKind.List)
-        {
-            if (left.Element == null) return right;
-            if (right.Element == null) return left;
-        }
-        // Objects of different classes (`object v = c ? new C1() : new C0()`, a C# target-typed conditional expression) are object
-        if (left.Kind == CTypeKind.Ref && right.Kind == CTypeKind.Ref) return CType.Object;
-        CFail.Report("incompatible " + where + ": " + left.Display() + ", " + right.Display());
-        return left;
-    }
 
     private void RequireComparable(CType left, CType right, string where)
     {
@@ -1240,37 +1138,9 @@ public sealed class CEmitter
         CFail.Report("incompatible " + where + " operands: " + left.Display() + ", " + right.Display());
     }
 
-    private static void RequireType(CType expected, CType actual, string where)
-    {
-        if (!CType.Same(expected, actual)) CFail.Report(where + ": expected " + expected.Display() + ", got " + actual.Display());
-    }
 
     // Closures / static method groups cannot be typed on their own (the target decides)
     private static bool IsClosureValue(IlExpr expr) => expr is IlClosure || expr is IlMethodGroup;
-
-    private void CheckAssignable(CType target, IlExpr value, string where)
-    {
-        if (target.Kind == CTypeKind.Closure && IsClosureValue(value)) return;
-        RequireAssignable(target, TypeOf(value), where);
-    }
-
-    private void RequireAssignable(CType target, CType source, string where)
-    {
-        if (target.CanAssignFrom(source)) return;
-        // Inheritance upcast: Derived → Base (il-spec §9). Downcasts (assignment to a pattern local / explicit cast) also go through a C cast — casts are transparent through type erasure (support-matrix), and the following IlIsType guards is-patterns
-        if (IsPatternBindable(target, source)) return;
-        CFail.Report(where + ": cannot assign " + source.Display() + " to " + target.Display());
-    }
-
-    // Pairs that can bind to a pattern designation. object and interface inputs can match the declared type by their runtime type (for two interfaces, the same class can implement both even without an inheritance relation)
-    private bool IsPatternBindable(CType target, CType source)
-    {
-        if (target.Kind != CTypeKind.Ref) return false;
-        if (CType.Same(source, CType.Object)) return true;
-        return source.Kind == CTypeKind.Ref
-            && (IsAncestorOrSame(target.Name!, source.Name!) || IsAncestorOrSame(source.Name!, target.Name!)
-                || IsInterface(target.Name!) || IsInterface(source.Name!));
-    }
 
     // Render with an explicit C cast if an upcast is needed. Closures can only be generated in a typed context (IlClosure has no parameter types)
     // A value as a value of a wider type: a box or a typed reference for object, a C cast for a class or an interface
@@ -1349,10 +1219,6 @@ public sealed class CEmitter
         return true;
     }
 
-    private static void RequireArity(string callee, int actual, int expected)
-    {
-        if (actual != expected) CFail.Report(callee + ": expected " + expected + " arguments, got " + actual);
-    }
 
     private static string Unsupported(object node)
     {
@@ -1570,7 +1436,6 @@ public sealed class CEmitter
             CFail.Report("only 0-based array/List indexing is supported");
             return CType.Array(CType.Void);
         }
-        RequireType(CType.I32, TypeOf(index.Idx), "sequence index");
         var sequence = TypeOf(index.Recv);
         if (sequence.Kind != CTypeKind.Array && sequence.Kind != CTypeKind.List)
         {
@@ -1603,7 +1468,6 @@ public sealed class CEmitter
     {
         var leftType = TypeOf(binary.L);
         var rightType = TypeOf(binary.R);
-        CheckBinary(binary);
         var resultType = TypeOf(binary);
         if (binary.Op == IlBinOp.Concat)
         {
@@ -1762,34 +1626,6 @@ public sealed class CEmitter
         return "";
     }
 
-    // The operands of the arithmetic, relational, logical and bitwise operators are what IlTypeCheck lets through
-    private void CheckBinary(IlBin binary)
-    {
-        var left = TypeOf(binary.L);
-        var right = TypeOf(binary.R);
-        switch (binary.Op)
-        {
-            case IlBinOp.Concat:
-                if (left.Kind != CTypeKind.I32 && left.Kind != CTypeKind.F32
-                    && left.Kind != CTypeKind.Bool && left.Kind != CTypeKind.String
-                    || right.Kind != CTypeKind.I32 && right.Kind != CTypeKind.F32
-                    && right.Kind != CTypeKind.Bool && right.Kind != CTypeKind.String)
-                {
-                    CFail.Report("concat operands are not stringifiable: " +
-                        left.Display() + ", " + right.Display());
-                    return;
-                }
-                return;
-            case IlBinOp.Eq:
-            case IlBinOp.Ne:
-                RequireComparable(left, right, "equality");
-                return;
-            case IlBinOp.Coalesce:
-                CommonType(left, right, "coalesce");
-                return;
-        }
-    }
-
     private string RenderUnary(IlUn unary)
     {
         var value = RenderExpr(unary.E);
@@ -1803,17 +1639,9 @@ public sealed class CEmitter
         return "";
     }
 
-    private void CheckTernary(IlTernary ternary)
-    {
-        RequireType(CType.Bool, TypeOf(ternary.Cond), "ternary condition");
-        CommonType(TypeOf(ternary.T), TypeOf(ternary.F), "ternary arms");
-        return;
-    }
-
     private string RenderTernary(IlTernary ternary)
     {
         // Coerce both arms to the result type (T? for `cond ? x : null` / upcast / int → float)
-        CheckTernary(ternary);
         var type = TypeOf(ternary);
         return "(" + RenderExpr(ternary.Cond) + " ? " + RenderCoerced(ternary.T, type) + " : " +
             RenderCoerced(ternary.F, type) + ")";
@@ -1824,7 +1652,6 @@ public sealed class CEmitter
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
             return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
-        CheckCall(call);
         var type = TypeOf(call);
         string callee = call.Callee;
         if (callee == "__tcs_idiv")
@@ -1876,136 +1703,6 @@ public sealed class CEmitter
         return "";
     }
 
-    private void CheckCall(IlCall call)
-    {
-        if (call.Callee == "__tcs_refeq")
-        {
-            RequireArity(call.Callee, call.Args.Count, 2);
-            if (CFail.Failed) return;
-            return;
-        }
-        if (call.Callee == "__tcs_cneg")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RequireType(CType.I32, TypeOf(call.Args[0]), call.Callee);
-            return;
-        }
-        // Returns the reference value as is, and faults when it is null
-        if (call.Callee == "__tcs_nonnull")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            return;
-        }
-        // The fault when no arm of a switch expression matches
-        if (call.Callee == "__tcs_nomatch")
-        {
-            RequireArity(call.Callee, call.Args.Count, 0);
-            return;
-        }
-        if (call.Callee == "__tcs_idiv" || call.Callee == "__tcs_irem"
-            || call.Callee == "__tcs_cadd" || call.Callee == "__tcs_csub" || call.Callee == "__tcs_cmul")
-        {
-            RequireArity(call.Callee, call.Args.Count, 2);
-            if (CFail.Failed) return;
-            RequireType(CType.I32, TypeOf(call.Args[0]), call.Callee);
-            RequireType(CType.I32, TypeOf(call.Args[1]), call.Callee);
-            return;
-        }
-        // Console.Write (no newline)
-        if (call.Callee == "__tcs_write")
-        {
-            RequireArity("Console.Write", call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RenderToStringType(UnwrapFstr(call.Args[0]));
-            return;
-        }
-        if (call.Callee == "__tcs_writeline")
-        {
-            if (call.Args.Count == 0) return;
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            var argument = TypeOf(UnwrapFstr(call.Args[0]));
-            if (_digestF32)
-                RequireType(CType.F32, argument, "print/digest");
-            else if (argument.Kind != CTypeKind.I32 && argument.Kind != CTypeKind.F32
-                && argument.Kind != CTypeKind.Bool && argument.Kind != CTypeKind.String)
-                CFail.Report("print does not support " + argument.Display());
-            return;
-        }
-        if (call.Callee == "Dict.ContainsKey")
-        {
-            RequireArity(call.Callee, call.Args.Count, 2);
-            if (CFail.Failed) return;
-            RequireDict(call.Args[0], out CType dictType0);
-            if (dictType0.KeyType == null) return;
-            RequireAssignable(dictType0.KeyType, TypeOf(call.Args[1]),
-                "Dict.ContainsKey key");
-            return;
-        }
-        if (call.Callee == "List.Clear")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RequireList(call.Args[0]);
-            return;
-        }
-        if (call.Callee == "Dict.Clear")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RequireDict(call.Args[0], out CType clearedType);
-            return;
-        }
-        if (call.Callee == "Dict.Remove")
-        {
-            RequireArity(call.Callee, call.Args.Count, 2);
-            if (CFail.Failed) return;
-            RequireDict(call.Args[0], out CType dictTypeR);
-            if (dictTypeR.KeyType == null) return;
-            RequireAssignable(dictTypeR.KeyType, TypeOf(call.Args[1]),
-                "Dict.Remove key");
-            return;
-        }
-        if (call.Callee == "Dict.Count")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RequireDict(call.Args[0], out CType dictTypeC);
-            return;
-        }
-        if (call.Callee == "__tcs_nstr")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            RequireNullable(call.Args[0], "__tcs_nstr");
-            return;
-        }
-        if (call.Callee == "__tcs_str" || call.Callee == "__tcs_fstr" || call.Callee == "__tcs_bstr")
-        {
-            RequireArity(call.Callee, call.Args.Count, 1);
-            if (CFail.Failed) return;
-            var argument = TypeOf(call.Args[0]);
-            if (argument.Kind != CTypeKind.I32 && argument.Kind != CTypeKind.F32
-                && argument.Kind != CTypeKind.Bool && argument.Kind != CTypeKind.String)
-                CFail.Report("tostring does not support " + argument.Display());
-            return;
-        }
-        if (call.Callee == "List.Add")
-        {
-            RequireArity(call.Callee, call.Args.Count, 2);
-            if (CFail.Failed) return;
-            CType? valueType = null;
-            if (!IsClosureValue(call.Args[1])) valueType = TypeOf(call.Args[1]);
-            RequireListForAdd(call.Args[0], valueType);
-            return;
-        }
-        if (IsIntrinsicCallee(call.Callee)) { CheckIntrinsic(call); return; }
-        CFail.Report("unsupported intrinsic or callee: " + call.Callee);
-        return;
-    }
-
     // The same call written by name, which is the form the functions for the program's functions take
     private static IlCall Named(IlStaticCall call)
     {
@@ -2040,18 +1737,6 @@ public sealed class CEmitter
         var values = new List<TypedValue>();
         values.Add(new TypedValue(argument, RenderExpr(printed)));
         return RenderOrderedCall(helper, CType.Void, values);
-    }
-
-    private CType RenderToStringType(IlExpr argument)
-    {
-        var type = TypeOf(argument);
-        if (type.Kind != CTypeKind.I32 && type.Kind != CTypeKind.F32
-            && type.Kind != CTypeKind.Bool && type.Kind != CTypeKind.String)
-        {
-            CFail.Report("tostring does not support " + type.Display());
-            return CType.Void;
-        }
-        return CType.String;
     }
 
     private string RenderToString(IlExpr argument)
@@ -2090,8 +1775,6 @@ public sealed class CEmitter
             listType = CType.List(valueType);
             if (receiver is IlVar variable) Resolve(variable.Name).Type = listType;
         }
-        if (valueType != null)
-            RequireAssignable(listType.Element!, valueType, "List.Add argument");
         return listType;
     }
 
@@ -2128,22 +1811,6 @@ public sealed class CEmitter
         return RenderMethodCall(fact, null, call.Args);
     }
 
-    private void CheckDynCall(IlDynCall call)
-    {
-        var closureType = TryTypeOfClosureCallee(call);
-        if (closureType != null)
-        {
-            RequireArity("closure call", call.Args.Count,
-                closureType.Parameters!.Count);
-            for (var i = 0; i < call.Args.Count && i < closureType.Parameters.Count; i++)
-                CheckAssignable(closureType.Parameters[i],
-                    call.Args[i], "closure argument " + i);
-            return;
-        }
-        CFail.Report("call of a value that is not a delegate");
-        return;
-    }
-
     // Returns the closure type if the callee is a closure value (variable/field etc.)
     private CType? TryTypeOfClosureCallee(IlDynCall call)
     {
@@ -2156,7 +1823,6 @@ public sealed class CEmitter
         var closureType = TryTypeOfClosureCallee(call);
         if (closureType != null)
         {
-            CheckDynCall(call);
             if (CFail.Failed) return "";
             var values = new List<TypedValue>();
             values.Add(new TypedValue(closureType, "(TcsClosure *)" + RenderExpr(call.Callee)));
@@ -2199,9 +1865,6 @@ public sealed class CEmitter
             return CType.Void;
         }
         var complete = CompleteArguments(fact.Parameters, args, fact.ClassName + "." + fact.Name);
-        for (var i = 0; i < complete.Count && i < fact.Parameters.Count; i++)
-            CheckAssignable(fact.Parameters[i].Type, complete[i],
-                "argument " + i + " of " + fact.ClassName + "." + fact.Name);
         return fact.ReturnType;
     }
 
@@ -2295,7 +1958,6 @@ public sealed class CEmitter
         {
             var condition = conditional.Arms[i].Cond;
             var body = conditional.Arms[i].Body;
-            RequireType(CType.Bool, TypeOf(condition), "if condition");
             Line((i == 0 ? "if" : "else if") + " (" + RenderExpr(condition) + ") {");
             _indent++;
             PushScope();
@@ -2318,8 +1980,6 @@ public sealed class CEmitter
 
     private void EmitNumericFor(IlNumericFor loop)
     {
-        RequireType(CType.I32, TypeOf(loop.Start), "numeric for start");
-        RequireType(CType.I32, TypeOf(loop.Limit), "numeric for limit");
         var start = Temp("for_start");
         var limit = Temp("for_limit");
         var variableName = "v_" + Names.Id(loop.Var) + "_" + _serial;
@@ -2422,7 +2082,6 @@ public sealed class CEmitter
     // string.EnumerateRunes(): binds each codepoint in order
     private void EmitForeachRunes(IlForeachRunes loop)
     {
-        RequireType(CType.String, TypeOf(loop.Str), "EnumerateRunes receiver");
         var text = Temp("runes");
         var position = Temp("rune_pos");
         Line("{");
@@ -2449,7 +2108,6 @@ public sealed class CEmitter
 
     private void EmitWhile(IlWhile loop)
     {
-        RequireType(CType.Bool, TypeOf(loop.Cond), "while condition");
         string? label = null;
         if (loop.Trailer != null) label = Temp("continue");
         Line("while (" + RenderExpr(loop.Cond) + ") {");
@@ -2479,7 +2137,6 @@ public sealed class CEmitter
 
     private void EmitRepeat(IlRepeat repeat)
     {
-        RequireType(CType.Bool, TypeOf(repeat.Cond), "repeat condition");
         Line("do {");
         _indent++;
         _continueTargets.Add(null);
@@ -2608,26 +2265,6 @@ public sealed class CEmitter
         return type;
     }
 
-    // Return type of a closure value: for a static method group from the contract, and otherwise from the type of the value
-    private CType InferClosureResult(IlExpr fn, List<CType> paramTypes)
-    {
-        switch (fn)
-        {
-            case IlMethodGroup group:
-                return _facts.Method(group.TypeRef, group.Method).ReturnType;
-            default:
-                {
-                    var type = TypeOf(fn);
-                    if (type.Kind != CTypeKind.Closure)
-                    {
-                        CFail.Report($"expected a closure, got {type.Display()}");
-                        return CType.Void;
-                    }
-                    return type.Element!;
-                }
-        }
-    }
-
     // Sequential execution in expression position (IlIife) is a GNU statement expression. An inner return
     // is an assignment to the result variable + a goto to the trailing label (it does not jump out of the expression)
     // (_iifes is a core List<IifeFrame>; the last element is the top)
@@ -2714,39 +2351,9 @@ public sealed class CEmitter
         return "NULL";
     }
 
-    private void CheckHashSetOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, ContractFacts.Len("TcsHashSet."));
-        var set = TypeOf(call.Args[0]);
-        if (set.Kind != CTypeKind.HashSet)
-        {
-            CFail.Report($"{call.Callee}: receiver is not a HashSet ({set.Display()})");
-            return;
-        }
-        RequireArity(call.Callee, call.Args.Count, name == "Add" || name == "Remove" || name == "Contains" ? 2 : 1);
-        if (CFail.Failed) return;
-        if (call.Args.Count == 2) CheckAssignable(set.Element!, call.Args[1], call.Callee);
-        switch (name)
-        {
-            case "Add":
-            case "Remove":
-            case "Contains":
-                return;
-            case "Clear":
-                return;
-            case "Count":
-                return;
-            case "ToList":
-                return;
-        }
-        CFail.Report($"unsupported HashSet member: {name}");
-        return;
-    }
-
     private string RenderHashSetOp(IlCall call)
     {
         var name = Strings.From(call.Callee, ContractFacts.Len("TcsHashSet."));
-        CheckHashSetOp(call);
         if (CFail.Failed) return "";
         var elem = TypeOf(call.Args[0]).Element!;
         var recv = RenderExpr(call.Args[0]);
@@ -2773,51 +2380,9 @@ public sealed class CEmitter
         return "";
     }
 
-    private void CheckQueueOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, ContractFacts.Len("TcsQueue."));
-        var queue = TypeOf(call.Args[0]);
-        if (queue.Kind != CTypeKind.Queue)
-        {
-            CFail.Report($"{call.Callee}: receiver is not a Queue ({queue.Display()})");
-            return;
-        }
-        var elem = queue.Element!;
-        switch (name)
-        {
-            case "Enqueue":
-                RequireArity(call.Callee, call.Args.Count, 2);
-                if (CFail.Failed) return;
-                if (!IsClosureValue(call.Args[1])) CheckAssignable(elem, call.Args[1], call.Callee);
-                return;
-            case "Dequeue":
-            case "Peek":
-                RequireArity(call.Callee, call.Args.Count, 1);
-                return;
-            case "Clear":
-                RequireArity(call.Callee, call.Args.Count, 1);
-                return;
-            case "Count":
-                RequireArity(call.Callee, call.Args.Count, 1);
-                return;
-            case "Contains":
-                RequireArity(call.Callee, call.Args.Count, 2);
-                if (CFail.Failed) return;
-                CheckAssignable(elem, call.Args[1], call.Callee);
-                return;
-            case "ToList":
-                RequireArity(call.Callee, call.Args.Count, 1);
-                return;
-            default:
-                CFail.Report($"unsupported Queue member: {name}");
-                return;
-        }
-    }
-
     private string RenderQueueOp(IlCall call)
     {
         var name = Strings.From(call.Callee, ContractFacts.Len("TcsQueue."));
-        CheckQueueOp(call);
         var type = TypeOf(call);
         if (CFail.Failed) return "";
         var elem = TypeOf(call.Args[0]).Element!;
@@ -2863,96 +2428,10 @@ public sealed class CEmitter
         }
     }
 
-    private void CheckListOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, ContractFacts.Len("List."));
-        var args = call.Args;
-        var seq = RequireSeq(args[0], call.Callee);
-        var elem = seq.Element!;
-        switch (name)
-        {
-            case "Copy":
-                RequireArity(call.Callee, args.Count, 1);
-                return;
-            case "Contains":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                CheckAssignable(elem, args[1], call.Callee);
-                return;
-            case "IndexOf":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                CheckAssignable(elem, args[1], call.Callee);
-                return;
-            case "Insert":
-                RequireArity(call.Callee, args.Count, 3);
-                if (CFail.Failed) return;
-                if (seq.Kind != CTypeKind.List)
-                {
-                    CFail.Report("Insert: receiver is not a List");
-                    return;
-                }
-                RequireType(CType.I32, TypeOf(args[1]), "Insert index");
-                if (!IsClosureValue(args[2])) CheckAssignable(elem, args[2], call.Callee);
-                return;
-            case "GetRange":
-                RequireArity(call.Callee, args.Count, 3);
-                if (CFail.Failed) return;
-                if (seq.Kind != CTypeKind.List)
-                {
-                    CFail.Report("GetRange: receiver is not a List");
-                    return;
-                }
-                RequireType(CType.I32, TypeOf(args[1]), "GetRange index");
-                RequireType(CType.I32, TypeOf(args[2]), "GetRange count");
-                return;
-            case "FindIndex":
-            case "RemoveAll":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                if (name == "RemoveAll" && seq.Kind != CTypeKind.List)
-                {
-                    CFail.Report("RemoveAll: receiver is not a List");
-                    return;
-                }
-                if (!CType.Same(InferClosureResult(args[1], new List<CType> { elem }), CType.Bool))
-                {
-                    CFail.Report($"{call.Callee}: predicate must return bool");
-                    return;
-                }
-                return;
-            case "Remove":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                if (seq.Kind != CTypeKind.List)
-                {
-                    CFail.Report("Remove: receiver is not a List");
-                    return;
-                }
-                CheckAssignable(elem, args[1], call.Callee);
-                return;
-            case "Sort":
-                if (seq.Kind != CTypeKind.List)
-                {
-                    CFail.Report("Sort: receiver is not a List");
-                    return;
-                }
-                if (args.Count == 2)
-                    RequireType(CType.I32, InferClosureResult(args[1], new List<CType> { elem, elem }), "Sort comparison");
-                else
-                    LessExpr(elem, "a", "b");
-                return;
-            default:
-                CFail.Report($"unsupported List member: {name}");
-                return;
-        }
-    }
-
     private string RenderListOp(IlCall call)
     {
         var name = Strings.From(call.Callee, ContractFacts.Len("List."));
         var args = call.Args;
-        CheckListOp(call);
         var resultType = TypeOf(call);
         if (CFail.Failed) return "";
         var seq = RequireSeq(args[0], call.Callee);
@@ -3148,55 +2627,23 @@ public sealed class CEmitter
         return dict.Element!;
     }
 
-    private void CheckDictTable(IlTable table)
+    private string RenderDictTable(IlTable table)
     {
         foreach (var e in table.Entries)
         {
-            if (e.NameKey != null || (e.Key == null && table.Entries.Count > 0 && table.KeyType == null))
+            if (e.NameKey != null || e.Key == null)
             {
                 CFail.Report("mixed IlTable entries are not supported");
-                return;
+                return "";
             }
         }
-        CType? key = null;
-        if (table.KeyType != null) key = _facts.Map(table.KeyType);
-        CType? value = null;
-        if (table.ElementType != null) value = _facts.Map(table.ElementType);
-        foreach (var entry in table.Entries)
-        {
-            if (entry.Key == null)
-            {
-                CFail.Report("dict IlTable entry without key");
-                return;
-            }
-            // If the contract has key / value types, each entry only needs to be assignable to them
-            // (boxing object values, derived → base upcasts). If there are none, infer a common type
-            if (table.KeyType != null) CheckAssignable(key!, entry.Key, "dict key");
-            else key = key == null ? TypeOf(entry.Key)
-                : CommonType(key, TypeOf(entry.Key), "dict keys");
-            if (table.ElementType != null) CheckAssignable(value!, entry.Value, "dict value");
-            else value = value == null ? TypeOf(entry.Value)
-                : CommonType(value, TypeOf(entry.Value), "dict values");
-        }
-        if (key == null || value == null)
-        {
-            CFail.Report(
-                "cannot infer Dictionary key/value types (no metadata)");
-            return;
-        }
-        if (!_facts.IsDictKey(key))
-        {
-            CFail.Report($"Dictionary key type not supported: {key.Display()}");
-            return;
-        }
-        return;
-    }
-
-    private string RenderDictTable(IlTable table)
-    {
-        CheckDictTable(table);
         var type = TypeOf(table);
         if (CFail.Failed) return "";
+        if (!_facts.IsDictKey(type.KeyType!))
+        {
+            CFail.Report($"Dictionary key type not supported: {type.KeyType!.Display()}");
+            return "";
+        }
         var dictTemp = Temp("dict");
         var sb = new List<string>();
         sb.Add($"TcsDict *{dictTemp} = tcs_typed(tcs_dict_new(" +
@@ -3219,7 +2666,6 @@ public sealed class CEmitter
 
     private string RenderDictSimple(IlCall call, string function)
     {
-        CheckCall(call);
         RequireDict(call.Args[0], out var dictType);
         if (CFail.Failed) return "";
         var dictTemp = Temp("dict");
@@ -3272,13 +2718,8 @@ public sealed class CEmitter
             EmitTryParse(multi, tryGet, parsedType, foundVar, valueVar);
             return;
         }
-        RequireArity("Dict.TryGet", tryGet.Args.Count, 3);
         if (CFail.Failed) return;
         var valueType = RequireDict(tryGet.Args[0], out var dictType);
-        RequireAssignable(dictType.KeyType!, TypeOf(tryGet.Args[1]),
-            "Dict.TryGet key");
-        RequireAssignable(valueType, TypeOf(tryGet.Args[2]),
-            "Dict.TryGet fallback");
 
         var found = multi.Declare
             ? DeclareLocal(foundVar.Name, CType.Bool) : Resolve(foundVar.Name);
@@ -3343,7 +2784,6 @@ public sealed class CEmitter
         var hasReturn = !CType.Same(fact.ReturnType, CType.Void);
         var outTargets = new List<IlExpr>();
         for (var k = hasReturn ? 1 : 0; k < multi.Targets.Count; k++) outTargets.Add(multi.Targets[k]);
-        RequireArity(fact.Name, outTargets.Count, fact.OutParameters.Count);
         if (outTargets.Count != fact.OutParameters.Count) return true;
         var temps = new List<string>();
         foreach (var parameter in fact.OutParameters)
@@ -3380,10 +2820,7 @@ public sealed class CEmitter
     private void EmitTryParse(IlMultiAssign multi, IlCall call, CType parsedType,
         IlVar foundVar, IlVar valueVar)
     {
-        RequireArity(call.Callee, call.Args.Count, 2);
         if (CFail.Failed) return;
-        RequireType(CType.String, TypeOf(call.Args[0]), call.Callee);
-        RequireAssignable(parsedType, TypeOf(call.Args[1]), $"{call.Callee} fallback");
         var found = multi.Declare
             ? DeclareLocal(foundVar.Name, CType.Bool) : Resolve(foundVar.Name);
         var value = multi.Declare
@@ -3487,114 +2924,9 @@ public sealed class CEmitter
         return IntrinsicPrefixes().Contains(Strings.Prefix(callee, dot + 1));
     }
 
-    private void CheckIntrinsic(IlCall rawCall)
-    {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Ty, rawCall.Origin);
-        var args = call.Args;
-        if (call.Callee.StartsWith("Random."))
-        { CheckRandomOp(call); return; }
-        if (call.Callee.StartsWith("Utf8."))
-        { TypeOfUtf8Op(call); return; }
-        if (call.Callee.StartsWith("Char."))
-        {
-            RequireArity(call.Callee, args.Count, 1);
-            if (CFail.Failed) return;
-            RequireType(CType.I32, TypeOf(args[0]), call.Callee);
-            if (call.Callee == "Char.ToUpper" || call.Callee == "Char.ToLower") return;
-            if (call.Callee == "Char.ConvertFromUtf32") return;
-            return;
-        }
-        // List.RemoveAt is in the switch below (its value is the removed element)
-        if (call.Callee.StartsWith("List.") && call.Callee != "List.RemoveAt")
-        { CheckListOp(call); return; }
-        if (call.Callee.StartsWith("TcsQueue."))
-        { CheckQueueOp(call); return; }
-        if (call.Callee.StartsWith("TcsHashSet."))
-        { CheckHashSetOp(call); return; }
-        switch (call.Callee)
-        {
-            case "__tcs_trunc":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                NumericJoin(TypeOf(args[0]), CType.I32, "trunc");
-                return;
-            case "__tcs_char":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.I32, TypeOf(args[0]), "(char) cast");
-                return;
-            case "__tcs_fparse":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), "float.Parse");
-                return;
-            case "__tcs_iparse":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), "int.Parse");
-                return;
-            case "__tcs_fmod":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                NumericJoin(TypeOf(args[0]), TypeOf(args[1]), "fmod");
-                return;
-            case "__tcs_gc_collect":
-                RequireArity(call.Callee, args.Count, 0);
-                return;
-            case "__tcs_getenv":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), "Environment.GetEnvironmentVariable");
-                return;
-            case "__tcs_cstr":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.I32, TypeOf(args[0]), "char to string");
-                return;
-            case "__tcs_upper":
-            case "__tcs_lower":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), call.Callee);
-                return;
-            case "List.RemoveAt":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                RequireType(CType.I32, TypeOf(args[1]), "RemoveAt index");
-                RequireList(args[0]);
-                return;
-            case "Dict.Keys":
-                {
-                    RequireArity(call.Callee, args.Count, 1);
-                    if (CFail.Failed) return;
-                    RequireDict(args[0], out var keyDict);
-                    return;
-                }
-            case "Dict.Values":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireDict(args[0], out var valueDict);
-                return;
-            case "Dict.Add":
-                {
-                    RequireArity(call.Callee, args.Count, 3);
-                    if (CFail.Failed) return;
-                    CheckAssignable(RequireDict(args[0], out _), args[2], "Dict.Add");
-                    return;
-                }
-        }
-        if (call.Callee.StartsWith("String."))
-        { CheckStringOp(call); return; }
-        if (call.Callee.StartsWith("Math."))
-        { CheckMathOp(call); return; }
-        CFail.Report($"unsupported intrinsic: {call.Callee}");
-        return;
-    }
-
     private string RenderIntrinsic(IlCall rawCall)
     {
         var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Ty, rawCall.Origin);
-        CheckIntrinsic(call);
         var type = TypeOf(call);
         // If typing recorded an error, do not look at the arguments (the C# version exited with an exception)
         if (CFail.Failed) return "";
@@ -3755,136 +3087,6 @@ public sealed class CEmitter
             $"{temp}.has ? {formatted} : {empty}; }})";
     }
 
-    // ---- String.* (TinySystem.String) ----
-    private void CheckStringOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, Strings.ByteLength("String."));
-        var args = call.Args;
-        switch (name)
-        {
-            case "FormatEnum":
-                CheckFormatEnum(call);
-                return;
-            case "FormatFloat":
-            case "FormatInt":
-                {
-                    RequireArity(call.Callee, args.Count, 2);
-                    if (CFail.Failed) return;
-                    var isFloat = name == "FormatFloat";
-                    var element = isFloat ? CType.F32 : CType.I32;
-                    var value = TypeOf(args[0]);
-                    if (!CType.Same(value, element) && !CType.Same(value, CType.Nullable(element)))
-                    {
-                        CFail.Report($"String.{name}: value is not {element.Display()} ({value.Display()})");
-                        return;
-                    }
-                    NumberFormatSpec(args[1], isFloat ? FloatFormatLetters : IntFormatLetters, out int precision);
-                    return;
-                }
-            case "Contains":
-            case "StartsWith":
-            case "EndsWith":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), name); RequireType(CType.String, TypeOf(args[1]), name);
-                return;
-            case "Replace":
-                RequireArity(call.Callee, args.Count, 3);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), name); RequireType(CType.String, TypeOf(args[1]), name);
-                // A null replacement string means removal (the runtime accepts NULL)
-                if (TypeOf(args[2]).Kind != CTypeKind.Null) RequireType(CType.String, TypeOf(args[2]), name);
-                return;
-            case "Trim":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), name);
-                return;
-            case "IsNullOrEmpty":
-                {
-                    RequireArity(call.Callee, args.Count, 1);
-                    if (CFail.Failed) return;
-                    var kind = TypeOf(args[0]).Kind;
-                    if (kind != CTypeKind.String && kind != CTypeKind.Null)
-                    {
-                        CFail.Report("IsNullOrEmpty argument is not a string");
-                        return;
-                    }
-                    return;
-                }
-            case "CompareOrdinal":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                for (var i = 0; i < 2; i++)
-                {
-                    var kind = TypeOf(args[i]).Kind;
-                    if (kind != CTypeKind.String && kind != CTypeKind.Null)
-                    {
-                        CFail.Report("CompareOrdinal argument is not a string");
-                        return;
-                    }
-                }
-                return;
-            case "Split":
-                if (args.Count != 1 && args.Count != 2)
-                {
-                    CFail.Report("String.Split: expected 1 or 2 arguments");
-                    return;
-                }
-                RequireType(CType.String, TypeOf(args[0]), name);
-                if (args.Count == 2) RequireType(CType.String, TypeOf(args[1]), "Split separator");
-                return;
-            case "Align":
-                RequireArity(name, args.Count, 2);
-                if (CFail.Failed) return;
-                RequireType(CType.String, TypeOf(args[0]), name);
-                if (!(args[1] is IlLit))
-                {
-                    CFail.Report("String.Align: width is not a literal");
-                    return;
-                }
-                return;
-            case "JoinString":
-            case "JoinInt":
-            case "JoinFloat":
-            case "JoinBool":
-            case "JoinChar":
-            case "JoinEnum":
-                {
-                    RequireArity(name, args.Count, name == "JoinEnum" ? 3 : 2);
-                    if (CFail.Failed) return;
-                    // A null separator is an empty string
-                    RequireAssignable(CType.String, TypeOf(args[0]), name);
-                    var values = TypeOf(args[1]);
-                    var element = JoinElementType(name);
-                    if ((values.Kind != CTypeKind.List && values.Kind != CTypeKind.Array) || !CType.Same(values.Element, element)
-                        || (name == "JoinEnum" && !(args[2] is IlLit)))
-                    {
-                        CFail.Report($"String.{name}: values must be a List or an array of {element.Display()} ({values.Display()})");
-                        return;
-                    }
-                    return;
-                }
-            case "JoinArgs":
-                {
-                    if (args.Count < 2)
-                    {
-                        CFail.Report("String.JoinArgs: expected 2+ arguments");
-                        return;
-                    }
-                    // A null separator or value is an empty string
-                    for (var i = 0; i < args.Count; i++) RequireAssignable(CType.String, TypeOf(args[i]), i == 0 ? name : "Join value");
-                    return;
-                }
-            case "JoinOther":
-                CFail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
-                return;
-            default:
-                CFail.Report($"unsupported String member: {name}");
-                return;
-        }
-    }
-
     // Render count arguments starting at args[0] as string arguments in order (local function Strings in the C# version)
     private List<TypedValue> StringArgs(List<IlExpr> args, int count)
     {
@@ -3960,49 +3162,13 @@ public sealed class CEmitter
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
                     return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
+            case "JoinOther":
+                CFail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
+                return "";
             default:
                 CFail.Report($"unsupported String member: {name}");
                 return "";
         }
-    }
-
-    // The element type each String.Join* callee takes (il-spec §13). A char and an enum value are held as i32
-    private static CType JoinElementType(string name)
-    {
-        if (name == "JoinString") return CType.String;
-        if (name == "JoinFloat") return CType.F32;
-        if (name == "JoinBool") return CType.Bool;
-        return CType.I32;
-    }
-
-    // ---- TinySystem.Text (calls to TinySystem.Utf8.X; calls the runtime tcs_utf8_*) ----
-    private CType TypeOfUtf8Op(IlCall call)
-    {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Utf8."));
-        if (name == "Default")
-        {
-            RequireArity(call.Callee, call.Args.Count, 0);
-            return CType.Utf8Bytes;
-        }
-        CType receiver = CType.Void;
-        CType result = CType.Void;
-        int ints = 0;
-        if (name == "RuneCount") { receiver = CType.String; result = CType.I32; ints = 0; }
-        else if (name == "RuneSubstring") { receiver = CType.String; result = CType.String; ints = 2; }
-        else if (name == "New") { receiver = CType.String; result = CType.Utf8Bytes; ints = 0; }
-        else if (name == "At") { receiver = CType.Utf8Bytes; result = CType.I32; ints = 1; }
-        else if (name == "Slice") { receiver = CType.Utf8Bytes; result = CType.Utf8Bytes; ints = 2; }
-        else if (name == "ToString") { receiver = CType.Utf8Bytes; result = CType.String; ints = 0; }
-        else
-        {
-            CFail.Report($"unsupported TinySystem.Text member: {name}");
-            return CType.Void;
-        }
-        RequireArity(call.Callee, call.Args.Count, ints + 1);
-        if (CFail.Failed) return CType.Void;
-        RequireType(receiver, TypeOf(call.Args[0]), call.Callee);
-        for (var i = 1; i < call.Args.Count; i++) RequireType(CType.I32, TypeOf(call.Args[i]), call.Callee);
-        return result;
     }
 
     private string RenderUtf8Op(IlCall call, CType type)
@@ -4066,22 +3232,6 @@ public sealed class CEmitter
         name == "TinySystem.Random"
         || (name == "Random" && !_classes.ContainsKey("Random"));
 
-    // Static form IlCall("Random.X"): Shared is the shared generator, Seed reseeds it, the others go through it
-    private void CheckRandomOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
-        if (name == "Shared")
-        {
-            RequireArity(call.Callee, call.Args.Count, 0);
-            return;
-        }
-        if (name != "Seed") { CheckRandomMethod(name, call.Args); return; }
-        RequireArity(call.Callee, call.Args.Count, 1);
-        if (CFail.Failed) return;
-        RequireType(CType.I32, TypeOf(call.Args[0]), "Random.Seed");
-        return;
-    }
-
     private string RenderRandomOp(IlCall call, CType type)
     {
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
@@ -4091,44 +3241,11 @@ public sealed class CEmitter
         return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
     }
 
-    private void CheckRandomNew(IlNewObj creation)
-    {
-        if (creation.Args.Count > 1)
-        {
-            CFail.Report("Random: expected 0 or 1 constructor argument");
-            return;
-        }
-        if (creation.Args.Count == 1)
-            RequireType(CType.I32, TypeOf(creation.Args[0]), "Random(seed)");
-        return;
-    }
-
     private string RenderRandomNew(IlNewObj creation)
     {
-        CheckRandomNew(creation);
         if (CFail.Failed) return "";
         if (creation.Args.Count == 0) return "tcs_random_new_auto()";
         return $"tcs_random_new((uint32_t)({RenderExpr(creation.Args[0])}))";
-    }
-
-    private void CheckRandomMethod(string name, List<IlExpr> args)
-    {
-        switch (name)
-        {
-            case "NextFloat":
-                RequireArity($"Random.{name}", args.Count, 0);
-                return;
-            case "Next":
-            case "Range":
-                RequireArity($"Random.{name}", args.Count, 2);
-                if (CFail.Failed) return;
-                RequireType(CType.I32, TypeOf(args[0]), $"Random.{name}");
-                RequireType(CType.I32, TypeOf(args[1]), $"Random.{name}");
-                return;
-            default:
-                CFail.Report($"unsupported Random member: {name}");
-                return;
-        }
     }
 
     // Bind the receiver to a temp first to preserve evaluation order.
@@ -4136,7 +3253,6 @@ public sealed class CEmitter
     private string RenderRandomMethod(string receiver, bool nullable, string name,
         List<IlExpr> args)
     {
-        CheckRandomMethod(name, args);
         if (CFail.Failed) return "";
         var r = Temp("rng");
         var head = $"TcsRandom *{r} = {receiver}; ";
@@ -4157,90 +3273,6 @@ public sealed class CEmitter
             default:
                 CFail.Report($"unsupported Random member: {name}");
                 return "";
-        }
-    }
-
-    // ---- Math.* (TinySystem.Math) ----
-    // Type of a numeric (i32 / f32) argument (local function Num in the C# version)
-    private CType MathNumericArg(string name, List<IlExpr> args, int i)
-    {
-        var type = TypeOf(args[i]);
-        if (type.Kind == CTypeKind.I32 || type.Kind == CTypeKind.F32) return type;
-        CFail.Report($"Math.{name}: argument {i} is not numeric");
-        return CType.Void;
-    }
-
-    private void CheckMathOp(IlCall call)
-    {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Math."));
-        var args = call.Args;
-        switch (name)
-        {
-            case "Min":
-            case "Max":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                NumericJoin(MathNumericArg(name, args, 0), MathNumericArg(name, args, 1), name);
-                return;
-            case "Clamp":
-                RequireArity(call.Callee, args.Count, 3);
-                if (CFail.Failed) return;
-                NumericJoin(NumericJoin(MathNumericArg(name, args, 0), MathNumericArg(name, args, 1), name),
-                    MathNumericArg(name, args, 2), name);
-                return;
-            case "Abs":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                MathNumericArg(name, args, 0);
-                return;
-            case "Sign":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                MathNumericArg(name, args, 0);
-                return;
-            case "CompareTo":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                NumericJoin(MathNumericArg(name, args, 0), MathNumericArg(name, args, 1), name);
-                return;
-            case "Floor":
-            case "Ceil":
-            case "Ceiling":
-            case "Sqrt":
-            case "Sin":
-            case "Cos":
-            case "Tan":
-            case "Exp":
-                RequireArity(call.Callee, args.Count, 1);
-                if (CFail.Failed) return;
-                MathNumericArg(name, args, 0);
-                return;
-            case "Atan2":
-            case "Pow":
-                RequireArity(call.Callee, args.Count, 2);
-                if (CFail.Failed) return;
-                MathNumericArg(name, args, 0); MathNumericArg(name, args, 1);
-                return;
-            case "Log":
-                if (args.Count != 1 && args.Count != 2)
-                {
-                    CFail.Report("Math.Log: expected 1 or 2 arguments");
-                    return;
-                }
-                for (var i = 0; i < args.Count; i++) MathNumericArg(name, args, i);
-                return;
-            case "Round":
-                if (args.Count != 1 && args.Count != 2)
-                {
-                    CFail.Report("Math.Round: expected 1 or 2 arguments");
-                    return;
-                }
-                MathNumericArg(name, args, 0);
-                if (args.Count == 2) RequireType(CType.I32, TypeOf(args[1]), "Round digits");
-                return;
-            default:
-                CFail.Report($"unsupported Math member: {name}");
-                return;
         }
     }
 
@@ -4321,24 +3353,6 @@ public sealed class CEmitter
 
     // ==== CEmitter.EnumNames ====
     // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the entry of the type in the type descriptors
-
-    private void CheckFormatEnum(IlCall call)
-    {
-        RequireArity(call.Callee, call.Args.Count, 3);
-        if (CFail.Failed) return;
-        var value = TypeOf(call.Args[0]);
-        if (!CType.Same(value, CType.I32) && !CType.Same(value, CType.Nullable(CType.I32)))
-        {
-            CFail.Report($"String.FormatEnum: value is not an enum ({value.Display()})");
-            return;
-        }
-        if (!(call.Args[1] is IlLit) || !(call.Args[2] is IlLit))
-        {
-            CFail.Report("String.FormatEnum: type and format are not literals");
-            return;
-        }
-        return;
-    }
 
     private string RenderFormatEnum(IlCall call)
     {
@@ -4605,27 +3619,8 @@ public sealed class CEmitter
         return type;
     }
 
-    private static bool IsNullableElementKind(CTypeKind kind) =>
-        kind == CTypeKind.I32 || kind == CTypeKind.F32 || kind == CTypeKind.Bool
-            || kind == CTypeKind.StructVal;
-
-    private void CheckNullableWrap(IlNullableWrap wrap)
-    {
-        var declared = _facts.Map(wrap.Type);
-        if (declared.Kind == CTypeKind.Nullable) return;
-        var element = IsNullableElementKind(declared.Kind) ? declared : TypeOf(wrap.E);
-        if (!IsNullableElementKind(element.Kind))
-        {
-            CFail.Report($"IlNullableWrap of non-value type: {element.Display()}");
-            return;
-        }
-        CheckAssignable(element, wrap.E, "nullable wrap");
-        return;
-    }
-
     private string RenderNullableWrap(IlNullableWrap wrap)
     {
-        CheckNullableWrap(wrap);
         var type = TypeOf(wrap);
         return $"(({type.CName}){{ true, {RenderCoerced(wrap.E, type.Element!)} }})";
     }
@@ -4638,38 +3633,9 @@ public sealed class CEmitter
             $"if (!{temp}.has) tcs_fault(TCS_FAULT_NULLABLE_VALUE); {temp}.v; }})";
     }
 
-    private void CheckNullableGetOrDefault(IlNullableGetOrDefault gd)
-    {
-        var type = RequireNullable(gd.E, "??");
-        var fallback = TypeOf(gd.Default);
-        if (fallback.Kind == CTypeKind.Nullable)
-        {
-            if (!CType.Same(fallback, type))
-            {
-                CFail.Report($"?? operand mismatch: {type.Display()}, {fallback.Display()}");
-                return;
-            }
-            return;
-        }
-        if (fallback.Kind == CTypeKind.Null) return;
-        if ((type.Element!.Kind == CTypeKind.I32 || type.Element.Kind == CTypeKind.F32)
-            && (fallback.Kind == CTypeKind.I32 || fallback.Kind == CTypeKind.F32))
-        {
-            NumericJoin(type.Element, fallback, "??");
-            return;
-        }
-        if (!type.Element.CanAssignFrom(fallback) && !CType.Same(type.Element, fallback))
-        {
-            CFail.Report($"?? fallback {fallback.Display()} is not assignable to {type.Element.Display()}");
-            return;
-        }
-        return;
-    }
-
     private string RenderNullableGetOrDefault(IlNullableGetOrDefault gd)
     {
         var type = RequireNullable(gd.E, "??");
-        CheckNullableGetOrDefault(gd);
         var result = TypeOf(gd);
         var temp = Temp("opt");
         if (result.Kind == CTypeKind.Nullable)
@@ -4722,51 +3688,8 @@ public sealed class CEmitter
         return $"({{ {string.Join("", sb)}{negate}{NullableEqualExpr(nullable, l, r)}; }})";
     }
 
-    private void CheckLiftedBin(IlLiftedBin lifted)
-    {
-        var left = RequireNullable(lifted.L, $"lifted {lifted.Op}");
-        var right = RequireNullable(lifted.R, $"lifted {lifted.Op}");
-        var le = left.Element!;
-        var re = right.Element!;
-        var op = lifted.Op;
-        if (op == IlLiftedOp.And || op == IlLiftedOp.Or)
-        {
-            if (!CType.Same(le, CType.Bool) || !CType.Same(re, CType.Bool))
-                CFail.Report("lifted And/Or operands must be bool?");
-            return;
-        }
-        if (op == IlLiftedOp.Eq || op == IlLiftedOp.Ne)
-        {
-            // NumericJoin records an error if it is not a number (the operand mismatch throw of the C# version is never reached)
-            if (!CType.Same(le, re)) NumericJoin(le, re, "lifted equality");
-            return;
-        }
-        if (op == IlLiftedOp.Lt || op == IlLiftedOp.Le || op == IlLiftedOp.Gt || op == IlLiftedOp.Ge)
-        {
-            NumericJoin(le, re, $"lifted {lifted.Op}");
-            return;
-        }
-        if (op == IlLiftedOp.BitXor && CType.Same(le, CType.Bool) && CType.Same(re, CType.Bool))
-            return;
-        if (op == IlLiftedOp.BitAnd || op == IlLiftedOp.BitOr || op == IlLiftedOp.BitXor
-            || op == IlLiftedOp.Shl || op == IlLiftedOp.Shr || op == IlLiftedOp.DivInt || op == IlLiftedOp.RemInt)
-        {
-            RequireType(CType.I32, le, $"lifted {lifted.Op}");
-            RequireType(CType.I32, re, $"lifted {lifted.Op}");
-            return;
-        }
-        if (op == IlLiftedOp.DivFloat || op == IlLiftedOp.RemFloat)
-        {
-            NumericJoin(le, re, $"lifted {lifted.Op}");
-            return;
-        }
-        NumericJoin(le, re, $"lifted {lifted.Op}");
-        return;
-    }
-
     private string RenderLiftedBin(IlLiftedBin lifted)
     {
-        CheckLiftedBin(lifted);
         var result = TypeOf(lifted);
         var left = RequireNullable(lifted.L, "lifted");
         var right = RequireNullable(lifted.R, "lifted");
@@ -4837,22 +3760,8 @@ public sealed class CEmitter
             $"if ({x}.has && {y}.has) {{ r.has = true; r.v = ({elem.CName})({value}); }} r; }})";
     }
 
-    private void CheckLiftedUn(IlLiftedUn lifted)
-    {
-        var type = RequireNullable(lifted.E, "lifted unary");
-        var kind = type.Element!.Kind;
-        if (lifted.Op == IlUnOp.Neg && (kind == CTypeKind.I32 || kind == CTypeKind.F32)) return;
-        if (lifted.Op == IlUnOp.Not && CType.Same(type.Element, CType.Bool)) return;
-        if (lifted.Op == IlUnOp.BitNot && CType.Same(type.Element, CType.I32)) return;
-        if (lifted.Op == IlUnOp.ToFloat && (kind == CTypeKind.I32 || kind == CTypeKind.F32))
-            return;
-        CFail.Report($"invalid lifted unary {lifted.Op} for {type.Display()}");
-        return;
-    }
-
     private string RenderLiftedUn(IlLiftedUn lifted)
     {
-        CheckLiftedUn(lifted);
         var type = TypeOf(lifted);
         var x = Temp("lx");
         if (lifted.Op == IlUnOp.ToFloat)
@@ -5426,8 +4335,6 @@ public sealed class CEmitter
         {
             if (field.Init == null) continue;
             var fieldType = _facts.Map(field.Type);
-            CheckAssignable(fieldType, field.Init,
-                $"initializer of {st.Name}.{field.Name}");
             Line($"(*v_self).{Names.Field(field.Name)} = " +
                 RenderCoerced(field.Init, fieldType) + ";");
         }
@@ -5461,7 +4368,6 @@ public sealed class CEmitter
             var parameters = StructCtorParamFacts(st, ctor);
             if (args.Count > parameters.Count)
             {
-                RequireArity($"{st.Name}.{member}", args.Count, parameters.Count);
                 return "";
             }
             var values = new List<TypedValue>();
@@ -5474,7 +4380,6 @@ public sealed class CEmitter
         {
             if (args.Count != 2)
             {
-                RequireArity($"{st.Name}.op_Equality", args.Count, 2);
                 return "";
             }
             var left = Temp("eq_l");
@@ -5537,14 +4442,6 @@ public sealed class CEmitter
         }
         if (expr is IlIndex index) return index.PlusOne;
         return false;
-    }
-
-    private void CheckStructWith(IlWith with, CType source)
-    {
-        foreach (var o in with.Overrides)
-            CheckAssignable(_facts.StructField(source.Name!, o.Name), o.Value,
-                $"with {o.Name}");
-        return;
     }
 
     // Write overrides on top of a value copy (with on a record struct)
@@ -5733,24 +4630,9 @@ public sealed class CEmitter
         }
     }
 
-    private void CheckWith(IlWith with)
-    {
-        var source = TypeOf(with.Src);
-        if (source.Kind == CTypeKind.StructVal) { CheckStructWith(with, source); return; }
-        if (source.Kind != CTypeKind.Ref)
-        {
-            CFail.Report("with source is not a class reference: " + source.Display());
-            return;
-        }
-        foreach (var o in with.Overrides)
-            CheckAssignable(FieldInChain(source.Name!, o.Name).Type, o.Value, $"with {o.Name}");
-        return;
-    }
-
     // The shallow copy uses the runtime type's layout (with on a derived record also keeps the type)
     private string RenderWith(IlWith with)
     {
-        CheckWith(with);
         var type = TypeOf(with);
         if (type.Kind == CTypeKind.StructVal) return RenderStructWith(with, type);
         if (type.Kind != CTypeKind.Ref) return "";
@@ -5833,8 +4715,6 @@ public sealed class CEmitter
                     rendered.Add($"({Names.Class(baseName)} *)object");
                     for (int i = 0; i < baseArgs.Count; i++)
                     {
-                        CheckAssignable(baseParams[i].Type, baseArgs[i],
-                            $"base ctor argument {i} of {cls.Name}");
                         var temp = Temp("base_arg");
                         Line($"{baseParams[i].Type.CName} {temp} = " +
                             RenderCoerced(baseArgs[i], baseParams[i].Type) + ";");
@@ -5850,8 +4730,6 @@ public sealed class CEmitter
                     var fact = _facts.Field(cls.Name, field.Name);
                     if (fact.Init != null)
                     {
-                        CheckAssignable(fact.Type, fact.Init,
-                            $"initializer of {cls.Name}.{field.Name}");
                         Line($"object->{Names.Field(field.Name)} = " +
                             RenderCoerced(fact.Init, fact.Type) + ";");
                     }
@@ -5966,22 +4844,8 @@ public sealed class CEmitter
         return _facts.Method(declaring, method);
     }
 
-    private void CheckInvoke(IlInvoke invoke)
-    {
-        var receiver = TypeOf(invoke.Recv);
-        if (receiver.Kind == CTypeKind.Random)
-        { CheckRandomMethod(invoke.Method, invoke.Args); return; }
-        var foreign = ForeignInstanceMethod(receiver, invoke.Method);
-        if (foreign != null)
-        { CheckForeignCall(foreign, invoke.Args); return; }
-        var fact = ResolveInvokeFact(receiver, invoke.Method);
-        ValidateMethodCall(fact, receiver, invoke.Args);
-        return;
-    }
-
     private string RenderInvoke(IlInvoke invoke)
     {
-        CheckInvoke(invoke);
         var receiver = TypeOf(invoke.Recv);
         if (receiver.Kind == CTypeKind.Random)
             return RenderRandomMethod(RenderExpr(invoke.Recv), true,
@@ -6145,59 +5009,9 @@ public sealed class CEmitter
         var values = new List<TypedValue>();
         for (int i = 0; i < args.Count; i++)
         {
-            CheckAssignable(paramFacts[i].Type, args[i],
-                $"constructor argument {i} of {cls.Name}");
             values.Add(new TypedValue(paramFacts[i].Type, RenderCoerced(args[i], paramFacts[i].Type)));
         }
         return RenderOrderedCall(function, CType.Ref(cls.Name), values);
-    }
-
-    private void CheckTable(IlTable table)
-    {
-        if (table.ObjectType != null) return;
-        bool hasKey = false;
-        bool hasNameKey = false;
-        foreach (var e in table.Entries)
-        {
-            if (e.Key != null) hasKey = true;
-            if (e.NameKey != null) hasNameKey = true;
-        }
-        if (table.KeyType != null || hasKey)
-        { CheckDictTable(table); return; }
-        if (hasNameKey)
-        {
-            CFail.Report("option-table IlTable is not supported");
-            return;
-        }
-        CType? element = null;
-        if (table.ElementType != null) element = _facts.Map(table.ElementType);
-        foreach (var entry in table.Entries)
-        {
-            // If the contract has an element type, each item only needs to be assignable to it (including derived → base
-            // upcasts). If there is none, infer the common type of the items
-            if (element != null && table.ElementType != null)
-            {
-                CheckAssignable(element, entry.Value, "IlTable item");
-                continue;
-            }
-            var itemType = TypeOf(entry.Value);
-            element = element == null ? itemType : CommonType(element, itemType, "IlTable items");
-        }
-        if (element != null && !IsStorageType(element))
-        {
-            CFail.Report("unsupported List element type: " + element.Display());
-            return;
-        }
-        if (table.IsArray)
-        {
-            if (element == null)
-            {
-                CFail.Report("array literal needs an element type");
-                return;
-            }
-            return;
-        }
-        return;
     }
 
     // Fixed-length array literal (new T[] { ... }): allocate by element count and store in order
@@ -6218,18 +5032,29 @@ public sealed class CEmitter
     {
         if (table.ObjectType != null)
         {
-            CheckTable(table);
             return RenderObjectInitializer(table, TypeOf(table));
         }
         bool hasKey = false;
+        bool hasNameKey = false;
         foreach (var e in table.Entries)
         {
             if (e.Key != null) hasKey = true;
+            if (e.NameKey != null) hasNameKey = true;
         }
         if (table.KeyType != null || hasKey)
             return RenderDictTable(table);
-        CheckTable(table);
+        if (hasNameKey)
+        {
+            CFail.Report("option-table IlTable is not supported");
+            return "";
+        }
         var type = TypeOf(table);
+        if (CFail.Failed) return "";
+        if (type.Element != null && !IsStorageType(type.Element))
+        {
+            CFail.Report("unsupported List element type: " + type.Element.Display());
+            return "";
+        }
         if (type.Kind == CTypeKind.Array) return RenderArrayLiteral(table, type);
         if (type.Kind != CTypeKind.List) return "";
         var list = Temp("list");
@@ -6261,50 +5086,24 @@ public sealed class CEmitter
         return "({ " + string.Join("", statements) + list + "; })";
     }
 
-    private void CheckNewQueue(IlNewQueue queue)
-    {
-        var type = _facts.Map(queue.Type);
-        EnsureSupportedStorageType(type, "Queue element type");
-        return;
-    }
-
     private string RenderNewQueue(IlNewQueue queue)
     {
-        CheckNewQueue(queue);
         var type = TypeOf(queue);
         if (type.Element == null) return "";
         return $"tcs_typed(tcs_queue_new(sizeof({type.Element!.CName}), " +
             $"{LayoutRef(type.Element!)}), {RuntimeTypeId(type)})";
     }
 
-    private void CheckNewHashSet(IlNewHashSet set)
-    {
-        var type = _facts.Map(set.Type);
-        EnsureSupportedStorageType(type, "HashSet element type");
-        return;
-    }
-
     private string RenderNewHashSet(IlNewHashSet set)
     {
-        CheckNewHashSet(set);
         var type = TypeOf(set);
         if (type.Element == null) return "";
         return $"tcs_typed(tcs_hashset_new({_facts.KeyKind(type.Element!)}, sizeof({type.Element!.CName}), " +
             $"{LayoutRef(type.Element!)}), {RuntimeTypeId(type)})";
     }
 
-    private void CheckNewArray(IlNewArray array)
-    {
-        RequireType(CType.I32, TypeOf(array.Length), "array length");
-        var element = _facts.Map(array.ElementType);
-        var result = CType.Array(element);
-        EnsureSupportedStorageType(result, "IlNewArray element type");
-        return;
-    }
-
     private string RenderNewArray(IlNewArray array)
     {
-        CheckNewArray(array);
         var type = TypeOf(array);
         return $"tcs_typed(tcs_array_new(" + RenderExpr(array.Length) + ", " +
             $"sizeof({type.ElementCName}), {LayoutRef(type.Element!)}), {RuntimeTypeId(type)})";
@@ -6506,23 +5305,6 @@ public sealed class CEmitter
         Line();
     }
 
-    private void CheckForeignCall(ExForeignMethod method, List<IlExpr> args)
-    {
-        foreach (var p in method.Parameters)
-        {
-            if (p.IsOut)
-            {
-                CFail.Report("foreign out call requires assignment: " + method.Name);
-                return;
-            }
-        }
-        var parameters = ForeignParameters(method);
-        args = CompleteArguments(parameters, args, method.Name);
-        for (int i = 0; i < args.Count && i < parameters.Count; i++)
-            CheckAssignable(parameters[i].Type, args[i], "argument " + i + " of " + method.Name);
-        return;
-    }
-
     // An instance method in IlCall("<class>.<method>", [self, args...]) is an explicit base
     // call: the first argument is the receiver, and it goes to the host implementation without the dispatcher
     private IlExpr? SplitForeignCall(ExForeignMethod method, List<IlExpr> args, out List<IlExpr> rest)
@@ -6535,7 +5317,6 @@ public sealed class CEmitter
             CFail.Report(method.Name + ": missing receiver");
             return null;
         }
-        CheckAssignable(CType.Ref(owner), args[0], "receiver of " + method.Name);
         var tail = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) tail.Add(args[i]);
         rest = tail;
@@ -6550,7 +5331,14 @@ public sealed class CEmitter
 
     private string RenderForeignCall(ExForeignMethod method, List<IlExpr> args, IlExpr? receiver = null, bool dispatch = true)
     {
-        CheckForeignCall(method, args);
+        foreach (var p in method.Parameters)
+        {
+            if (p.IsOut)
+            {
+                CFail.Report("foreign out call requires assignment: " + method.Name);
+                return "";
+            }
+        }
         var result = _facts.Map(method.ReturnType);
         var parameters = ForeignParameters(method);
         args = CompleteArguments(parameters, args, method.Name);
@@ -6601,7 +5389,6 @@ public sealed class CEmitter
                 return "";
             }
             var field = FieldInChain(cls.Name, key);
-            CheckAssignable(field.Type, entry.Value, "initializer of " + cls.Name + "." + key);
             text.Add(name + "->" + Names.Field(key) + " = " + RenderCoerced(entry.Value, field.Type) + "; ");
         }
         return "({ " + string.Join("", text) + name + "; })";
@@ -6622,7 +5409,6 @@ public sealed class CEmitter
                 return "";
             }
             var fieldType = _facts.StructField(type.Name!, key);
-            CheckAssignable(fieldType, entry.Value, "initializer of " + type.Name + "." + key);
             text.Add(name + "." + Names.Field(key) + " = " + RenderCoerced(entry.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", text) + name + "; })";
@@ -6653,7 +5439,6 @@ public sealed class CEmitter
             else inputs.Add(new ParameterFact(p.Name, _facts.Map(p.Type), p.Default));
         }
         var args = CompleteArguments(inputs, callArgs, method.Name);
-        RequireArity(method.Name, multi.Targets.Count, results + outCount);
         if (multi.Targets.Count != results + outCount) return true;
         var values = new List<string>();
         int input = 0;
@@ -6676,7 +5461,6 @@ public sealed class CEmitter
                     }
                     Variable variable = multi.Declare && TryResolve(target.Name) == null
                         ? DeclareLocal(target.Name, type) : Resolve(target.Name);
-                    RequireType(type, variable.Type, method.Name);
                     values.Add(variable.Boxed ? variable.CName : "&" + variable.CName);
                     if (variable.Boxed && NeedsBarrier(type)) Line("tcs_wb(" + variable.CName + ");");
                 }
@@ -6690,7 +5474,6 @@ public sealed class CEmitter
             {
                 if (input >= args.Count) return true;
                 var value = Temp("host_arg");
-                CheckAssignable(type, args[input], "argument " + input + " of " + method.Name);
                 Line(type.CName + " " + value + " = " + RenderCoerced(args[input], type) + ";");
                 input++;
                 values.Add(value);
@@ -6714,7 +5497,6 @@ public sealed class CEmitter
         }
         Variable ret = multi.Declare && TryResolve(retTarget.Name) == null
             ? DeclareLocal(retTarget.Name, returnType) : Resolve(retTarget.Name);
-        RequireType(returnType, ret.Type, method.Name);
         Line(ret.Boxed ? "(*" + ret.CName + ") = " + hostCall + ";" : ret.CName + " = " + hostCall + ";");
         if (ret.Boxed && NeedsBarrier(returnType)) Line("tcs_wb(" + ret.CName + ");");
         return true;

@@ -65,6 +65,18 @@ public class IlBuiltinsTests
     }
 
     // A call through the facade is the same built-in
+    // The backend reads the argument when it compiles, so a value that is computed does not fit
+    [Fact]
+    public void LiteralArgumentIsChecked()
+    {
+        var text = Var("s", IlType.String);
+        Assert.Null(IlBuiltins.Rule(Call("String.Align", text, IlLiterals.Int(4))));
+        Assert.Equal("argument 1 of String.Align is int, not intlit", IlBuiltins.Rule(Call("String.Align", text, Var("w", IlType.Int))));
+        var color = new IlType(IlTypeKind.Enum, "Color");
+        Assert.Null(IlBuiltins.Rule(Call("String.FormatEnum", Var("c", color), IlLiterals.Str("Color"), IlLiterals.Str("G"))));
+        Assert.Equal("argument 2 of String.FormatEnum is string, not stringlit", IlBuiltins.Rule(Call("String.FormatEnum", Var("c", color), IlLiterals.Str("Color"), text)));
+    }
+
     [Fact]
     public void FacadeNameIsTheSameBuiltIn()
     {
