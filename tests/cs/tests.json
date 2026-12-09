@@ -36,6 +36,7 @@
     "TestFont",
     "TestViewLifetime",
     "TestRotationConvention",
+    "TestPhys3dVecValue",
     "TestRenderer3dOrientation",
     "TestRenderer3dViewport",
     "TestMathValues",

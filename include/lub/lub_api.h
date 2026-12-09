@@ -1804,14 +1804,14 @@ typedef struct LubCounters {
   int32_t color_counts_count;
 } LubCounters;
 
-// 3D 物理の座標 wire format。
+// 3D 物理の座標 wire format。値の struct で、引数でも戻り値でも写しになる。
 typedef struct LubVec3d {
   float x;
   float y;
   float z;
 } LubVec3d;
 
-// 回転の wire format。
+// 回転の wire format。値の struct で、引数でも戻り値でも写しになる。
 typedef struct LubQuat3d {
   float x;
   float y;
@@ -4313,40 +4313,37 @@ LUB_API LubStatus lub_phys3d_center(LubContext *ctx, LubHandle body,
                                     LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_world_point(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *local_point,
-                                         LubVec3d *out);
+                                         LubVec3d local_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_local_point(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *world_point,
-                                         LubVec3d *out);
+                                         LubVec3d world_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_velocity_at(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *world_point,
-                                         LubVec3d *out);
+                                         LubVec3d world_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_add_force(LubContext *ctx, LubHandle body,
-                                       const LubVec3d *force,
+                                       LubVec3d force,
                                        const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_force_center(LubContext *ctx, LubHandle body,
-                                              const LubVec3d *force,
+                                              LubVec3d force,
                                               const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_impulse(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *impulse,
+                                         LubVec3d impulse,
                                          const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_impulse_center(LubContext *ctx, LubHandle body,
-                                                const LubVec3d *impulse,
+                                                LubVec3d impulse,
                                                 const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_torque(LubContext *ctx, LubHandle body,
-                                        const LubVec3d *torque,
+                                        LubVec3d torque,
                                         const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_angular_impulse(LubContext *ctx,
                                                  LubHandle body,
-                                                 const LubVec3d *impulse,
+                                                 LubVec3d impulse,
                                                  const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_set_velocity(LubContext *ctx, LubHandle body,
@@ -4434,8 +4431,7 @@ LUB_API LubStatus lub_phys3d_shape_raycast(LubContext *ctx, LubHandle shape,
 
 LUB_API LubStatus lub_phys3d_shape_closest_point(LubContext *ctx,
                                                  LubHandle shape,
-                                                 const LubVec3d *point,
-                                                 LubVec3d *out);
+                                                 LubVec3d point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_shape_aabb(LubContext *ctx, LubHandle shape,
                                         LubAabb3d *out);

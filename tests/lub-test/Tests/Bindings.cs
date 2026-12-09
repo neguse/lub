@@ -6,9 +6,9 @@ public static class Bindings
 {
     // What tests/c/tcs_binding.cs prints: main target, handles, Bindings, array and list uniforms, voice options, nullable XR views, byte views, record results,
     // record lists, list results, maybe results, view methods, nullable scalar results, nullable record outs, scalar and string results
-    private const string Main = "0\n7\n123\n1\nTrue\nTrue\n9\n4\nTrue\n48000\n6\nb\nTrue\n2\n8\nTrue\n10\n3\n3 8 1.5 -2\n1.25 -0.5 4\n2.5\nTrue\nTrue\n11\nTrue\n2\n1\n0000000000000abc\n7\n12.5 -3\nTrue image 7\nFalse True\n0.5 1 1.5";
-    // What tests/c/struct_test.cs prints: struct records pass by value, as outs and as results, and as record fields
-    private const string Struct = "13 0.5 True 7 9\n0 False\nTrue 8 True -4 True 2\nFalse 0 False\nFalse 4";
+    private const string Main = "0\n7\n123\n1\nTrue\nTrue\n9\n4\nTrue\n48000\n6\nb\nTrue\n2\n8\nTrue\n10\n3\n3 8 1.5 -2\n1.25 -0.5 4\n3 8 -4 1.5 -2 4\n3 100\n6 7\n3.5\nTrue\n2.5\nTrue\nTrue\n11\nTrue\n2\n1\n0000000000000abc\n7\n12.5 -3\nTrue image 7\nFalse True\n0.5 1 1.5";
+    // What tests/c/struct_test.cs prints: struct records pass by value, as outs and as results (also nullable results), and as record fields
+    private const string Struct = "13 0.5 True 7 9\n0 False\nTrue 8 True -4 True 2\nFalse 0 False\nFalse 4\nTrue 5.25\nTrue True";
 
     private static readonly string[] CFlags = ["-std=gnu11", "-O2", "-fwrapv", "-ffp-contract=off", "-fexcess-precision=standard", "-Iinclude", "-Ithird_party/SDL/include"];
 

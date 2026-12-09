@@ -52,6 +52,24 @@ class BindingTest
         Console.WriteLine(point.X + " " + point.Y + " " + back.X + " " + back.Y);
         var mass = Phys2d.Mass(body)!;
         Console.WriteLine(mass.Center.X + " " + mass.Center.Y + " " + mass.LocalCenter.Y);
+        // Vec3d and Quat3d are struct records: arguments and results pass by value, a record field holds the value inline,
+        // and a nullable field or result is has + value
+        var world3 = Phys3d.World("world3", new WorldOpts3d { Gravity = new Vec3d { X = 0.5f, Y = -9.5f, Z = 2 } })!;
+        var body3 = Phys3d.FindBody(world3, "b")!;
+        var point3 = Phys3d.WorldPoint(body3, new Vec3d { X = 1.5f, Y = -2, Z = 4 });
+        var back3 = Phys3d.LocalPoint(body3, point3);
+        Console.WriteLine(point3.X + " " + point3.Y + " " + point3.Z + " " + back3.X + " " + back3.Y + " " + back3.Z);
+        var copy3 = point3;
+        copy3.X = 100;
+        Console.WriteLine(point3.X + " " + copy3.X);
+        var mass3 = Phys3d.Mass(body3)!;
+        Console.WriteLine(mass3.Center.Z + " " + mass3.LocalCenter.X);
+        Phys3d.Teleport(body3, new PoseDesc3d { Quat = new Quat3d { X = 0.5f, Y = -0.5f, Z = 0.25f, W = 1 } });
+        Phys3d.Teleport(body3, new PoseDesc3d { Euler = new Vec3d { X = 1, Y = 2, Z = 3 } });
+        Phys3d.Capsule(body3, "c", new CapsuleDesc3d { A = new Vec3d { Y = 0.5f }, B = new Vec3d { Y = 1.5f, Z = -1 }, R = 0.25f });
+        var torque3 = Phys3d.JointMotorTorqueVector(Phys3d.FindJoint(world3, "j")!);
+        Console.WriteLine(torque3 != null ? torque3.Value.Y : -1f);
+        Console.WriteLine(Phys3d.JointMotorTorqueVector(Phys3d.FindJoint(world3, "none")!) == null);
         var angle = Phys2d.JointAngle(Phys2d.FindJoint(world, "j")!);
         Console.WriteLine(angle != null ? angle.Value : -1f);
         Console.WriteLine(Phys2d.JointAngle(Phys2d.FindJoint(world, "none")!) == null);
