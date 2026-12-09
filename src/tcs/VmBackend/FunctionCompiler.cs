@@ -1405,18 +1405,10 @@ public sealed class FunctionCompiler
         return dest;
     }
 
-    // True while a conversion node (IlUpcast, IlAs) is compiled: the conversions between reference types and the box are for those nodes only
-    private bool _converting;
-
+    // A value at its place. IL gives the value the type of the place, so there is nothing to convert: null alone takes the type of the place
     private Val Convert(Val v, VType to)
     {
         if (VType.Same(v.Type, to) || to.Tag == VT.Void) return v;
-        if (VType.Same(v.Type, VType.Int) && VType.Same(to, VType.Float))
-        {
-            var t = Temp(VType.Float);
-            Emit(Op.I2F, t.Reg, v.Reg);
-            return t;
-        }
         if (v.Type.Tag == VT.Null && to.IsRef)
         {
             var t = Temp(to);
@@ -1425,56 +1417,30 @@ public sealed class FunctionCompiler
         }
         if (v.Type.Tag == VT.Null && to.Tag == VT.Nullable)
             return ZeroTemp(to);
-        if (v.Type.Tag == VT.Nullable && VType.Same(v.Type.Inner, to))
-            return new Val(to, P2Regs.From(v.Regs, 1)); // Into a pattern variable (`some is int x` sets x = some after checking that it has a value)
-        if (v.Type.Tag == VT.Nullable && to.Tag == VT.Nullable && VType.Same(v.Type.Inner, VType.Int)
-            && VType.Same(to.Inner, VType.Float))
-        {
-            var t = Temp(to);
-            Emit(Op.MOV, t.Regs[0], v.Regs[0]);
-            Emit(Op.I2F, t.Regs[1], v.Regs[1]);
-            return t;
-        }
+        CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to " + to.Display() + " without a conversion");
+        return BadVal();
+    }
+
+    // The value of a conversion node (IlUpcast, IlAs) as the type of the node
+    private Val Widen(Val v, VType to)
+    {
+        if (VType.Same(v.Type, to)) return v;
         if (to.Tag == VT.Object && v.Type.Tag == VT.Prim)
         {
             // Puts a value type into object (box)
-            if (!_converting) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to object without IlUpcast");
             var box = VType.OfBox(v.Type.PKind);
-            var t = Temp(to);
-            Emit(Pick(Op.BOX_I32, v.Type.PKind), t.Reg, v.Reg, _m.TypeIndex(box));
-            return t;
-        }
-        if (to.Tag == VT.Array && v.Type.Tag == VT.List && VType.Same(v.Type.Elem, to.Elem))
-        {
-            // List → array (puts String.Split and other results the runtime returns as List into string[]). Copies the elements
-            var lt = v.Type;
-            var at = to;
-            var arr = Temp(to);
-            var n = Temp(VType.Int);
-            var i = Temp(VType.Int);
-            Emit(Op.LIST_LEN, n.Reg, v.Reg);
-            Emit(Op.NEWARR, arr.Reg, n.Reg, _m.TypeIndex(to));
-            EmitImm(Op.LDK, i.Reg, 0);
-            var top = new Label();
-            var exit = new Label();
-            Mark(top);
-            Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-            var item = LoadPlace(Place.Make(lt.Elem!, "list", 0, null, v, i, 0, lt), null);
-            StorePlace(Place.Make(at.Elem!, "elem", 0, null, arr, i, 0, at), item);
-            Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-            Jump(Op.JMP, top);
-            Mark(exit);
-            return arr;
+            var boxed = Temp(to);
+            Emit(Pick(Op.BOX_I32, v.Type.PKind), boxed.Reg, v.Reg, _m.TypeIndex(box));
+            return boxed;
         }
         if (to.IsRef && v.Type.IsRef)
         {
-            if (!_converting && v.Type.Tag != VT.Null) CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to " + to.Display() + " without a conversion");
             var t = Temp(to);
             if (to.Tag == VT.Object || (to.Tag == VT.Iface && v.Type.Tag == VT.Class) || to.Tag == VT.HostIface
                 || v.Type.Tag == VT.HostIface && to.Tag == VT.Object)
                 Emit(Op.MOV, t.Reg, v.Reg); // Widening conversions pass the check
             else
-                // An implicit narrowing conversion is an assignment to a pattern local (`q = s; q is Sq`). If it does not match, it becomes null so the type is kept
+                // IlAs: when the runtime type does not match, the value is null
                 Emit(Op.ASCAST, t.Reg, v.Reg, _m.TypeIndex(to));
             return t;
         }
@@ -1482,12 +1448,34 @@ public sealed class FunctionCompiler
         return BadVal();
     }
 
+    // The List the runtime returns as an array of the same elements (String.Split). Copies the elements
+    private Val ListToArray(Val v, VType to)
+    {
+        var lt = v.Type;
+        var arr = Temp(to);
+        var n = Temp(VType.Int);
+        var i = Temp(VType.Int);
+        Emit(Op.LIST_LEN, n.Reg, v.Reg);
+        Emit(Op.NEWARR, arr.Reg, n.Reg, _m.TypeIndex(to));
+        EmitImm(Op.LDK, i.Reg, 0);
+        var top = new Label();
+        var exit = new Label();
+        Mark(top);
+        Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
+        var item = LoadPlace(Place.Make(lt.Elem!, "list", 0, null, v, i, 0, lt), null);
+        StorePlace(Place.Make(to.Elem!, "elem", 0, null, arr, i, 0, to), item);
+        Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
+        Jump(Op.JMP, top);
+        Mark(exit);
+        return arr;
+    }
+
     private Val Expr(IlExpr e, Val? dest = null, bool discard = false)
     {
         // The runtime returns a List where the checked type is an array (String.Split): the value is made an array here, so that every reader sees the checked type
         if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && listCall.Callee == "String.Split")
         {
-            var array = Convert(ExprBuilt(e, null, false), _m.Map(e.Ty));
+            var array = ListToArray(ExprBuilt(e, null, false), _m.Map(e.Ty));
             if (dest == null) return array;
             Store(dest, array);
             return dest;
@@ -1761,9 +1749,7 @@ public sealed class FunctionCompiler
         if (e is IlUpcast || e is IlAs)
         {
             var narrow = Expr(e is IlUpcast up ? up.E : ((IlAs)e).E, null, false);
-            _converting = true;
-            var wide = Convert(narrow, TypeOf(e));
-            _converting = false;
+            var wide = Widen(narrow, TypeOf(e));
             if (dest == null) return wide;
             Store(dest, wide);
             return dest;
@@ -1890,13 +1876,13 @@ public sealed class FunctionCompiler
                 Mark(end);
                 return d;
             }
-            var l = Operands(b, null, out Val r, out VType t);
+            var l = Operands(b, out Val r, out VType t);
             var op = Compare(b.Op, t, out bool swap, out bool negate);
             Emit(op, d.Reg, swap ? r.Reg : l.Reg, swap ? l.Reg : r.Reg);
             if (negate) Emit(Op.NOT_B, d.Reg, d.Reg);
             return d;
         }
-        var al = Operands(b, resultType, out Val ar, out VType at);
+        var al = Operands(b, out Val ar, out VType at);
         var ad = dest != null ? dest : Temp(resultType);
         var fl = VType.Same(at, VType.Float);
         Op aop;
@@ -1987,16 +1973,11 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    /// <summary>Evaluates the binary operands and, if int and float are mixed, converts the int to float (C# implicit conversion).</summary>
-    private Val Operands(IlBin b, VType? want, out Val r, out VType t)
+    /// <summary>Evaluates the binary operands. IL gives both the same type; a null literal takes the type of the other.</summary>
+    private Val Operands(IlBin b, out Val r, out VType t)
     {
         var lt = TypeOf(b.L);
-        var rt = TypeOf(b.R);
-        VType tt;
-        if (VType.Same(want, VType.Float) || VType.Same(lt, VType.Float) || VType.Same(rt, VType.Float)) tt = VType.Float;
-        else if (lt.Tag == VT.Null) tt = rt;
-        else tt = lt;
-        if (b.Op == IlBinOp.Shl || b.Op == IlBinOp.Shr) tt = VType.Int;
+        var tt = lt.Tag == VT.Null ? TypeOf(b.R) : lt;
         if (tt.Tag == VT.Null)
         {
             CFail.Report(_f.Name + ": null compared with null");
@@ -2005,22 +1986,9 @@ public sealed class FunctionCompiler
             return BadVal();
         }
         var l = ExprAs(b.L, tt, null);
-        if (b.Op == IlBinOp.Eq || b.Op == IlBinOp.Ne) r = EqualityOperand(b.R, tt);
-        else r = ExprAs(b.R, b.Op == IlBinOp.Shl || b.Op == IlBinOp.Shr ? VType.Int : tt, null);
+        r = ExprAs(b.R, tt, null);
         t = tt;
         return l;
-    }
-
-    // The right operand of == and != as a value of the left operand's type: two references of different types are compared as objects
-    private Val EqualityOperand(IlExpr e, VType to)
-    {
-        var from = TypeOf(e);
-        if (VType.Same(from, to) || !from.IsRef || !to.IsRef || from.Tag == VT.Null) return ExprAs(e, to, null);
-        var v = Expr(e, null, false);
-        _converting = true;
-        var wide = Convert(v, to);
-        _converting = false;
-        return wide;
     }
 
     private Op Compare(IlBinOp op, VType t, out bool swap, out bool negate)
@@ -2159,7 +2127,7 @@ public sealed class FunctionCompiler
             var rt = TypeOf(b.R);
             if (P2Regs.IsNumber(lt) && P2Regs.IsNumber(rt))
             {
-                var l = Operands(b, null, out Val r, out VType t);
+                var l = Operands(b, out Val r, out VType t);
                 var f = VType.Same(t, VType.Float);
                 // a > b is b < a, a >= b is b <= a (also with NaN). a != b is !(a == b)
                 Op op;
