@@ -1283,12 +1283,8 @@ public sealed class CEmitter
             if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.TypeRef, group.Method, target);
         }
         var source = TypeOf(expr);
-        // Implicit conversion to T? (a safety net where IL has no IlNullableWrap)
-        if (target.Kind == CTypeKind.Nullable && !CType.Same(source, target))
-        {
-            if (source.Kind == CTypeKind.Null) return "((" + target.CName + "){0})";
-            return "((" + target.CName + "){ true, " + RenderCoerced(expr, target.Element!) + " })";
-        }
+        // null in a T? place is the value with no value. A T value comes wrapped (IlNullableWrap)
+        if (target.Kind == CTypeKind.Nullable && source.Kind == CTypeKind.Null) return "((" + target.CName + "){0})";
         var rendered = RenderExpr(expr);
         if (target.Kind == CTypeKind.Ref && source.Kind == CTypeKind.Ref && target.Name != source.Name)
             return "((" + target.CName + ")" + rendered + ")";

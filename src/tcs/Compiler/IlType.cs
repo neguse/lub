@@ -61,6 +61,18 @@ public sealed class IlType
 
     public IlType Elem => Args[0];
 
+    // `T?` of a value type: a value with a has-value flag. `T?` of a reference type is only an annotation
+    public bool IsNullableValue
+    {
+        get
+        {
+            if (Kind != IlTypeKind.Nullable) return false;
+            var k = Elem.Kind;
+            return k == IlTypeKind.Int || k == IlTypeKind.Float || k == IlTypeKind.Bool || k == IlTypeKind.Char || k == IlTypeKind.Byte
+                || k == IlTypeKind.UInt || k == IlTypeKind.Short || k == IlTypeKind.Enum || k == IlTypeKind.Struct;
+        }
+    }
+
     public static readonly IlType Void = new IlType(IlTypeKind.Void, "void");
     public static readonly IlType Int = new IlType(IlTypeKind.Int, "int");
     public static readonly IlType Float = new IlType(IlTypeKind.Float, "float");
