@@ -83,6 +83,8 @@ public static class IlTypeCheck
 
     private static bool IsNumber(IlType? t) => IsInteger(t) || t != null && t.Kind == IlTypeKind.Float;
 
+    private static bool IsFloat(IlType? t) => t != null && t.Kind == IlTypeKind.Float;
+
     private static bool IsBool(IlType? t) => t != null && t.Kind == IlTypeKind.Bool;
 
     private static string Show(IlType? t) => t == null ? "null" : t.Text;
@@ -212,7 +214,8 @@ public static class IlTypeCheck
             case IlBinOp.Le:
             case IlBinOp.Gt:
             case IlBinOp.Ge:
-                return IsNumber(l) && IsNumber(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not numbers (" + Show(l) + ", " + Show(r) + ")";
+                // Both are integers or both are floats: an int that meets a float is converted in the IL
+                return IsInteger(l) && IsInteger(r) || IsFloat(l) && IsFloat(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not two integers or two floats (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.And:
                 return IsBool(l) && IsBool(r) ? null : "operands of And are not bool (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.BitAnd:

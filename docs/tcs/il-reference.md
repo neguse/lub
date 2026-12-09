@@ -76,7 +76,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 
 | 演算 | operand |
 |---|---|
-| `IlBin` の AddNum、Sub、Mul、DivNum、RemNum、Lt、Le、Gt、Ge | 両方が数値 |
+| `IlBin` の AddNum、Sub、Mul、DivNum、RemNum、Lt、Le、Gt、Ge | 両方が整数か、両方が float (int と float が出会う所は、builder が int を float に変換する。演算は int を float に上げない) |
 | `IlBin` の And | 両方が bool |
 | `IlBin` の BitAnd、BitOr、BitXor、Shl、Shr | 両方が整数 |
 | `IlUn` の Neg | 数値 |
@@ -115,7 +115,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 - 値型の `T?` の場所へ `T` の値: `IlNullableWrap` で包む。
 - 整数の型: 実行時には 1 つの整数なので、builder は literal や演算を int で組むが、式には C# で検査した型 (char、byte、enum など) を付け、複合代入と `++`・`--` の新しい値には場所の型を付ける。
 - object、class、interface、string の場所へ別の型の値: 広い型へは `IlUpcast` (値型から object へは box になる)、狭い型へは `IlAs`。
-- int から float へ: `IlUn` の ToFloat。
+- int から float へ: `IlUn` の ToFloat か `IlNumericConvert` (定数は float の literal になる)。double は float として計算するので、double への変換も同じである。
 
 文字列にする処理 (`Console.WriteLine`、連結、補間) は、変換の前の型の値から文字列を作るので、`IlUpcast` を通さない値を受け取る。
 double の場所は subset の外で、backend が報告する (double の式の値は float なので、この検査は double の場所へ入る float を通す)。
