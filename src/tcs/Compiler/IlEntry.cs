@@ -1,6 +1,6 @@
 namespace Tcs;
 
-/// <summary>program が始まる所 (entry)。`static void Main()` を持つ class の名前で表す。引数も戻り値も渡さないので、ほかの形の Main は entry にならない。</summary>
+/// <summary>program が始まる所 (entry)。`static void Main()` を持つ class の名前で表す。引数も戻り値も渡さないので、ほかの形の Main は entry にならない (top-level の文が値を返すときの Main は int を返すが、その値は渡さない)。</summary>
 public static class IlEntry
 {
     /// <summary>entry の class の名前。無ければ ""。requested ("" は指定なし) の class に無いときと、指定なしで複数あるときは、error に理由を入れる。
@@ -8,7 +8,8 @@ public static class IlEntry
     public static string Find(ExportResult program, string requested, out string error)
     {
         error = "";
-        if (requested == "" && program.TopLevelClass != "") return program.TopLevelClass;
+        // The Main of the top-level statements returns int when a statement returns a value. The value is not passed on
+        if (program.TopLevelClass != "" && (requested == "" || requested == program.TopLevelClass)) return program.TopLevelClass;
         string found = "";
         int count = 0;
         foreach (var c in program.Classes)
