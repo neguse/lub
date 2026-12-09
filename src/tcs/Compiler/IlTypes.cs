@@ -203,7 +203,7 @@ public static class IlTypes
         if (t.Il != null) return t.Il;
         var plain = PlainType(t);
         // `string?`: the annotation of a reference type
-        t.Il = t.Annotated ? IlType.Of1(IlTypeKind.Nullable, plain.Text + "?", plain) : plain;
+        t.Il = t.Annotated ? IlType.Annotated(plain) : plain;
         return t.Il;
     }
 

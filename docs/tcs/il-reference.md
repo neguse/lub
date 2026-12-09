@@ -82,8 +82,16 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlUn` の Neg | 数値 |
 | `IlUn` の Not | bool |
 | `IlUn` の BitNot、ToFloat | 整数 |
+| `IlLiftedBin`、`IlLiftedUn`、`IlNullableHasValue`、`IlNullableValue`、`IlNullableGetOrDefault` の E | 値型の `T?` (null の literal も可) |
+| `IlTernary`、`IlIf` の枝、`IlWhile`、`IlRepeat` の条件 | bool |
+| `IlNumericFor` の Start と Limit | 整数 |
+| `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
+| `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
+| `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
+| `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
+| `IlStructCopy` の E | TypeName の struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
-値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
+値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型。`IlType` の Kind はどちらも Nullable で、IsAnnotation が参照型の `?` を、IsNullableValue が値型の `T?` を表す)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
 
 | 場所 | 場所の型 |
 |---|---|
@@ -98,6 +106,9 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlTernary` の 2 つの枝 | `IlTernary` の `Ty` |
 | `IlTable` の要素と key | ElementType と KeyType |
 | `IlNewArray` の Default | ElementType |
+| `IlNullableWrap` の E | Type |
+| `IlNullableGetOrDefault` の Default | `IlNullableGetOrDefault` の `Ty` |
+| `IlWith` の上書きの値、object 初期化子の `IlTable` の名前つきの値 | その名前の field の型 |
 
 型を変えるのは次の node である。
 

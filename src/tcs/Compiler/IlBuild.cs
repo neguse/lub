@@ -585,11 +585,7 @@ public sealed class IlBuild
         return IlTyped.With(built, IlTypes.ValueType(expr.Type!));
     }
 
-    private static bool IsIntegerIl(IlType t)
-    {
-        return t.Kind == IlTypeKind.Int || t.Kind == IlTypeKind.Char || t.Kind == IlTypeKind.Byte || t.Kind == IlTypeKind.UInt
-            || t.Kind == IlTypeKind.Short || t.Kind == IlTypeKind.Enum;
-    }
+    private static bool IsIntegerIl(IlType t) => t.IsInteger;
 
     // The type of a value of this type, for an expression the builder makes itself. Null when a value of this type has no IL type.
     // A type taken from a symbol can still name a type parameter where the use site has its argument, so such a type is not used
@@ -5542,8 +5538,10 @@ public sealed class IlBuild
     // Copy of a value without an original expression (deconstruction component / foreach variable / lambda parameter)
     private IlExpr CopyIfMutableStruct(TypeSym? t, IlExpr value)
     {
-        if (IlTypes.IsMutableStruct(t)) return new IlStructCopy(value, TypeName(t!), false, value.Ty, null);
-        return value;
+        if (!IlTypes.IsMutableStruct(t)) return value;
+        // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
+        if (value is IlNullableWrap wrap) return wrap with { E = CopyIfMutableStruct(t, wrap.E) };
+        return new IlStructCopy(value, TypeName(t!), false, value.Ty, null);
     }
 
     // A value known to be new from its IL shape

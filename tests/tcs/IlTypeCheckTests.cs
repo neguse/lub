@@ -109,7 +109,7 @@ public class IlTypeCheckTests
         Assert.StartsWith("Holder.F: int goes to a place of int? without a wrap: ", Assert.Single(found));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNullableWrap(IlLiterals.Int(1), IlType.Int, nullableInt, null), nullableInt, null))));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Null(), nullableInt, null))));
-        var nullableString = IlType.Of1(IlTypeKind.Nullable, "string?", IlType.String);
+        var nullableString = IlType.Annotated(IlType.String);
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Str("a"), nullableString, null))));
     }
 
@@ -484,5 +484,120 @@ public class IlTypeCheckTests
         Assert.Contains("IlLit(Float, 2", body);
         Assert.Contains("IlLit(Float, 4", body);
         Assert.DoesNotContain("IlLit(Int", body);
+    }
+
+    // ---- The operands of the other nodes ----
+
+    private static readonly IlType NullableInt = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+    private static IlExpr True => new IlLit(IlLitKind.Bool, 1, 0, "", IlType.Bool, null);
+
+    private static void AssertOneNode(IlStat stat, string expected)
+    {
+        var line = Assert.Single(IlTypeCheck.Violations(ProgramDeclaring(stat)));
+        Assert.Contains(expected, line);
+    }
+
+    [Fact]
+    public void NullableOperationTakesANullableOperand()
+    {
+        var plain = new IlVar("n", IlType.Int, null);
+        var nullable = new IlVar("m", NullableInt, null);
+        AssertOneNode(new IlLocal("x", new IlNullableHasValue(plain, IlType.Bool, null), IlType.Bool, null), "operand of IlNullableHasValue is not T?");
+        AssertOneNode(new IlLocal("x", new IlNullableValue(plain, IlType.Int, null), IlType.Int, null), "operand of IlNullableValue is not T?");
+        AssertOneNode(new IlLocal("x", new IlNullableGetOrDefault(plain, IlLiterals.Int(0), IlType.Int, null), IlType.Int, null), "operand of IlNullableGetOrDefault is not T?");
+        AssertOneNode(new IlLocal("x", new IlLiftedBin(IlLiftedOp.Add, nullable, plain, NullableInt, null), NullableInt, null), "operands of a lifted operation are not T?");
+        AssertOneNode(new IlLocal("x", new IlLiftedUn(IlUnOp.Neg, plain, NullableInt, null), NullableInt, null), "operand of a lifted operation is not T?");
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlLiftedBin(IlLiftedOp.Add, nullable, IlLiterals.Null(), NullableInt, null), NullableInt, null))));
+    }
+
+    // `string?` is an annotation, not a value with a has-value flag
+    [Fact]
+    public void AnnotatedReferenceIsNotANullableValue()
+    {
+        var annotated = IlType.Annotated(IlType.String);
+        Assert.False(annotated.IsNullableValue);
+        Assert.True(NullableInt.IsNullableValue);
+        Assert.True(IlTypeCheck.Same(annotated, IlType.String));
+        AssertOneNode(new IlLocal("x", new IlNullableHasValue(new IlVar("s", annotated, null), IlType.Bool, null), IlType.Bool, null), "operand of IlNullableHasValue is not T?");
+    }
+
+    [Fact]
+    public void ValueInsideANullableNodeHasTheTypeOfItsPlace()
+    {
+        var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
+        AssertOneNode(new IlLocal("x", new IlNullableWrap(floating, IlType.Int, NullableInt, null), NullableInt, null), "float goes to a place of int");
+        AssertOneNode(new IlLocal("x", new IlNullableGetOrDefault(new IlVar("m", NullableInt, null), floating, IlType.Int, null), IlType.Int, null), "float goes to a place of int");
+    }
+
+    [Fact]
+    public void ConditionIsBoolAndBoundsAndIndexesAreIntegers()
+    {
+        var one = IlLiterals.Int(1);
+        var empty = new IlBlock(new List<IlStat>());
+        var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
+        var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
+        AssertOneNode(new IlWhile(one, empty, null, null), "condition is int");
+        AssertOneNode(new IlRepeat(empty, one, null), "condition is int");
+        AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
+        AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
+        AssertOneNode(new IlNumericFor("i", one, floating, false, empty, null), "bounds of IlNumericFor are not integers (int, float)");
+        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, false, IlType.Int, null), IlType.Int, null), "index is float");
+        AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, false, IlType.Int, null), IlType.Int, null), "index of int");
+        AssertOneNode(new IlLocal("x", new IlLen(one, IlType.Int, null), IlType.Int, null), "length of int");
+        AssertOneNode(new IlForeachList("v", one, empty, null), "IlForeachList over int");
+        AssertOneNode(new IlForeachDict("v", one, empty, null), "IlForeachDict over int");
+        AssertOneNode(new IlForeachRunes("v", one, empty, null), "IlForeachRunes over int");
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlWhile(True, empty, null, null))));
+    }
+
+    // A key of a dictionary is a place of the key type
+    [Fact]
+    public void DictionaryIndexHasTheKeyType()
+    {
+        var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, int>");
+        dict.Args.Add(IlType.String);
+        dict.Args.Add(IlType.Int);
+        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("d", dict, null), IlLiterals.Int(1), false, false, IlType.Int, null), IlType.Int, null), "int goes to a place of string");
+    }
+
+    // A struct is copied as the struct: a value that goes to a `T?` is copied before it is wrapped
+    [Fact]
+    public void StructIsCopiedBeforeItIsWrapped()
+    {
+        var program = IlExport.Export(["""
+            public struct S { public int X; }
+            public class Holder
+            {
+                public S G;
+                public static S? F(Holder h) { S? r = h.G; return r; }
+            }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.Empty(program.InternalErrors);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        Assert.Contains("IlNullableWrap(IlStructCopy(", body);
+        Assert.DoesNotContain("IlStructCopy(IlNullableWrap(", body);
+
+        var s = new IlType(IlTypeKind.Struct, "S");
+        s.Name = "S";
+        var wrapped = new IlNullableWrap(new IlVar("v", s, null), s, IlType.Of1(IlTypeKind.Nullable, "S?", s), null);
+        AssertOneNode(new IlLocal("x", new IlStructCopy(wrapped, "S", false, wrapped.Ty, null), wrapped.Ty, null), "copy of S? as S");
+    }
+
+    [Fact]
+    public void OverrideOfAWithAndFieldOfAnInitializerHaveTheTypeOfTheField()
+    {
+        var holder = new IlType(IlTypeKind.Class, "Holder");
+        holder.Name = "Holder";
+        var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
+        var with = new IlWith(new IlVar("h", holder, null), new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
+        var program = ProgramDeclaring(new IlLocal("x", with, holder, null));
+        program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
+        AssertOnePlace(program, "float goes to a place of int");
+
+        var table = new IlTable(new List<IlTableEntry> { new IlTableEntry(null, floating, "N") }, null, null, false, holder, holder, null);
+        program = ProgramDeclaring(new IlLocal("x", table, holder, null));
+        program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
+        AssertOnePlace(program, "float goes to a place of int");
     }
 }
