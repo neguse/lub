@@ -20,8 +20,8 @@ namespace LubGen;
 // (lub_gfx_begin_pass, LUB_GFX_PIXEL_FORMAT_RGBA8). C-backed lubx helpers live in
 // trailing `namespace Lubx` (static classes only, using Lub types -> lubx.* / lubx_*).
 // Stub classes have no inheritance; struct records hold only int/float/bool/enum
-// and nested struct records (no positional params, non-nullable in params/out/return).
-// LUB_NOT_FOUND maps to null (zero value for struct records) across VM, tcs2c, and .NET.
+// and nested struct records (no positional params, non-nullable in params/out; a result can be nullable).
+// LUB_NOT_FOUND maps to null (zero value for non-nullable struct records) across VM, tcs2c, and .NET.
 // Written in TinyC# and run together with the tcs compiler (Compiler) as C (tcs c) or on .NET. OS access goes through tcs's TcsFiles and CliProcess.
 public static class Tool
 {
@@ -274,7 +274,7 @@ public static class Checks
     }
 
     // Struct records are passed as values in C layout, so their fields are limited to int / float / bool / enum and struct records made only of those.
-    // They can be used for function arguments, out, and return values (not nullable), record fields (nullable), and struct record fields.
+    // They can be used for function arguments and out (not nullable), return values (nullable unless the function is NoFail), record fields (nullable), and struct record fields.
     private static void StructRecords(ApiModel model, List<string> problems)
     {
         foreach (var t in model.Types)
@@ -303,7 +303,7 @@ public static class Checks
             {
                 string where = ns.Name + "." + f.Name;
                 foreach (var p in f.Params) StructUse(model, p.Type, where + " " + p.Name, false, problems);
-                StructUse(model, f.Return, where + " return", false, problems);
+                StructUse(model, f.Return, where + " return", !f.NoFail, problems);
             }
             foreach (var f in ns.StaticFields)
             {
@@ -318,7 +318,7 @@ public static class Checks
         {
             var st = model.FindType(t.Name);
             if (st == null || st.Kind != "struct") problems.Add(where + ": " + t.Name + " is not a top-level struct record of the stub");
-            if (t.Nullable && !nullableOk) problems.Add(where + ": a nullable struct record (" + t.ToString() + ") can only be a field of a class record");
+            if (t.Nullable && !nullableOk) problems.Add(where + ": a nullable struct record (" + t.ToString() + ") can only be a field of a class record or the result of a function that can fail");
             return;
         }
         if ((t.Elem != null && HasStruct(t.Elem)) || (t.FuncParams != null && HasStruct(t)))

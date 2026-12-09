@@ -3768,8 +3768,9 @@ namespace Lub
     // ----------------------------------------------------------------- Phys3d
 
     /// <summary>3D 物理の座標 wire format。
+    /// 値の struct で、引数でも戻り値でも写しになる。
     /// </summary>
-    public class Vec3d
+    public struct Vec3d
     {
         public float X;
         public float Y;
@@ -3777,8 +3778,9 @@ namespace Lub
     }
 
     /// <summary>回転の wire format。
+    /// 値の struct で、引数でも戻り値でも写しになる。
     /// </summary>
-    public class Quat3d
+    public struct Quat3d
     {
         public float X;
         public float Y;
@@ -4025,8 +4027,8 @@ namespace Lub
         /// <summary>world の callback の PreSolve の対象にする。</summary>
         public bool? PreSolve;
         public FilterDesc3d? Filter;
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4233,8 +4235,8 @@ namespace Lub
 
     public class CompoundCapsule3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4457,8 +4459,8 @@ namespace Lub
 
     public class MoverDesc3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
         public float? Dx;
         public float? Dy;
@@ -4508,8 +4510,8 @@ namespace Lub
 
     public class CapsuleProxy3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4576,8 +4578,8 @@ namespace Lub
     public class MassData3d
     {
         public float Mass;
-        public Vec3d Center = new Vec3d();
-        public Vec3d LocalCenter = new Vec3d();
+        public Vec3d Center;
+        public Vec3d LocalCenter;
         public Inertia3d Inertia = new Inertia3d();
     }
 
@@ -4686,8 +4688,8 @@ namespace Lub
         public string B = "";
         public bool Valid;
         public bool CollideConnected;
-        public Vec3d Force = new Vec3d();
-        public Vec3d Torque = new Vec3d();
+        public Vec3d Force;
+        public Vec3d Torque;
         public float LinearSeparation;
         public float AngularSeparation;
         public Frame3d LocalFrameA = new Frame3d();

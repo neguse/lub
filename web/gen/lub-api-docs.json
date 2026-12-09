@@ -602,7 +602,7 @@
               "path": "EventData",
               "name": "EventData",
               "module": "Lub.App",
-              "file": "cs-lib/lub_stub.cs#L4984",
+              "file": "cs-lib/lub_stub.cs#L4986",
               "doc": "OnEvent に 1 件ずつ届く入力 event。 Kind ごとに使う field が決まる: KeyDown / KeyUp は Key (scancode)、MouseButtonDown / MouseButtonUp は Button と X / Y、MouseMotion は X / Y と Dx / Dy、MouseWheel は Dx / Dy、WindowResize は X / Y (pixel size)。",
               "members": [
                 {
@@ -1575,7 +1575,7 @@
               "path": "PickHit",
               "name": "PickHit",
               "module": "Lub.Gfx",
-              "file": "cs-lib/lub_stub.cs#L4895",
+              "file": "cs-lib/lub_stub.cs#L4897",
               "doc": "Gfx.PickResult の結果。 Draw はその frame の中の draw の番号 (0 始まり、何も描いていなければ -1)。 Site は Draw を呼んだ所の並び (内側から 1 行に 1 つ、\"file:line\")。並びを作るのは player で、作れない player では空。 Self は Site と同じ並びの、段ごとの this の個体の Id (InspectNode.Id と同じ書き方)。 this の無い段は空の行で、tcs VM の player の --trace で変換したソースの class の instance のメソッドの段だけが Id を持つ (ほかの player では空)。",
               "members": [
                 {
@@ -3195,7 +3195,7 @@
               "path": "TraceValue",
               "name": "TraceValue",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4903",
+              "file": "cs-lib/lub_stub.cs#L4905",
               "doc": "Sys.TakeValues の 1 件。",
               "members": [
                 {
@@ -3217,7 +3217,7 @@
               "path": "InspectNode",
               "name": "InspectNode",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4915",
+              "file": "cs-lib/lub_stub.cs#L4917",
               "doc": "Sys.Inspect の 1 件。 Path は子の C# の書き方で、そのまま Sys.Inspect に渡せる。Name は親から見た名前 (Count、[2]、[\"key\"])。 Type は class の instance ならその class の名前、それ以外は空。 Count は子の数 (0 なら開けない)。Cycle は祖先と同じ object で、開けない。 Id は object に振った通し番号の文字列で、object が生きている間は変わらず、別の object とは違う (string と値型は空)。App.Save で控えた状態を App.Load で読み込んでも、同じ個体は同じ Id のままになる。",
               "members": [
                 {
@@ -3269,7 +3269,7 @@
               "path": "InspectInstance",
               "name": "InspectInstance",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4928",
+              "file": "cs-lib/lub_stub.cs#L4930",
               "doc": "Sys.InspectInstances の 1 件。Type は class の名前、Path と Id は InspectNode と同じ。",
               "members": [
                 {
@@ -3297,7 +3297,7 @@
               "path": "ProfileLine",
               "name": "ProfileLine",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4939",
+              "file": "cs-lib/lub_stub.cs#L4941",
               "doc": "Sys.TakeProfile の 1 件 (前に取り出してからの和)。 Site は \"file:line\"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとの知らせを足したもの) で、--trace で変換していない関数と API の中の時間を含み、--trace で変換した関数を呼んだ先の時間は含まない。 Bytes と Allocs はその行の確保の byte (object の header を含む) と回数で、時間と同じく呼んだ先を含む。",
               "members": [
                 {
@@ -3331,7 +3331,7 @@
               "path": "GcPause",
               "name": "GcPause",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4949",
+              "file": "cs-lib/lub_stub.cs#L4951",
               "doc": "Sys.TakeGcPauses の 1 件。Ms は GC が止めた時間 (行の時間には入らない)、LiveKb は回収の後に生きている KB。",
               "members": [
                 {
@@ -3353,7 +3353,7 @@
               "path": "KeptObject",
               "name": "KeptObject",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4959",
+              "file": "cs-lib/lub_stub.cs#L4961",
               "doc": "Sys.TakeKept の 1 件。Site は作った行 (\"file:line\")、Holder はそれを持つ field (\"型.field\"。static は \"class.field\")。 Holder は、ゲームの状態の根から一番近い、前からある物の field で、新しく作った物の中の物はその新しい物を持つ field、List と配列と Dictionary の中の物はその入れ物を持つ field になる。 Count は物の数 (List の中身の配列なども 1 つと数える)、Bytes はその byte (object の header を含む)。",
               "members": [
                 {
@@ -3387,7 +3387,7 @@
               "path": "GpuPass",
               "name": "GpuPass",
               "module": "Lub.Sys",
-              "file": "cs-lib/lub_stub.cs#L4971",
+              "file": "cs-lib/lub_stub.cs#L4973",
               "doc": "Sys.TakeGpuPasses の 1 件 (1 frame の 1 つの pass)。 Site は pass を始めた行 (\"file:line\"。tcs VM の player で、--trace で変換したソースの行から始めたときだけ。ほかは空)、Target は描き先 (texture の key、MainTex は \"main\"、XR の眼は \"xr0\" / \"xr1\"、depth だけの pass は depth の key)。 Ms は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。",
               "members": [
                 {
@@ -8517,12 +8517,12 @@
               "isEnum": true
             },
             {
-              "kind": "class",
+              "kind": "struct",
               "path": "Vec3d",
               "name": "Vec3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3772",
-              "doc": "3D 物理の座標 wire format。",
+              "file": "cs-lib/lub_stub.cs#L3773",
+              "doc": "3D 物理の座標 wire format。値の struct で、引数でも戻り値でも写しになる。",
               "members": [
                 {
                   "name": "X",
@@ -8545,12 +8545,12 @@
               ]
             },
             {
-              "kind": "class",
+              "kind": "struct",
               "path": "Quat3d",
               "name": "Quat3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3781",
-              "doc": "回転の wire format。",
+              "file": "cs-lib/lub_stub.cs#L3783",
+              "doc": "回転の wire format。値の struct で、引数でも戻り値でも写しになる。",
               "members": [
                 {
                   "name": "X",
@@ -8583,7 +8583,7 @@
               "path": "WorldRef3d",
               "name": "WorldRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3790",
+              "file": "cs-lib/lub_stub.cs#L3792",
               "doc": "",
               "members": []
             },
@@ -8592,7 +8592,7 @@
               "path": "BodyRef3d",
               "name": "BodyRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3795",
+              "file": "cs-lib/lub_stub.cs#L3797",
               "doc": "",
               "members": []
             },
@@ -8601,7 +8601,7 @@
               "path": "ShapeRef3d",
               "name": "ShapeRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3800",
+              "file": "cs-lib/lub_stub.cs#L3802",
               "doc": "",
               "members": []
             },
@@ -8610,7 +8610,7 @@
               "path": "JointRef3d",
               "name": "JointRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3805",
+              "file": "cs-lib/lub_stub.cs#L3807",
               "doc": "",
               "members": []
             },
@@ -8619,7 +8619,7 @@
               "path": "InitialState3d",
               "name": "InitialState3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3815",
+              "file": "cs-lib/lub_stub.cs#L3817",
               "doc": "body 生成時の初期状態。 `BodyDesc3d.Version` を上げて作り直したときにもこの値が適用される。回転は `Quat` か `Euler` (ラジアン) のどちらか。 `Wx/Wy/Wz` は角速度 (rad/s)。",
               "members": [
                 {
@@ -8701,7 +8701,7 @@
               "path": "MotionLocks3d",
               "name": "MotionLocks3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3831",
+              "file": "cs-lib/lub_stub.cs#L3833",
               "doc": "",
               "members": [
                 {
@@ -8747,7 +8747,7 @@
               "path": "ShapeView3d",
               "name": "ShapeView3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3844",
+              "file": "cs-lib/lub_stub.cs#L3846",
               "doc": "event / query / callback が返す shape の識別 (3D)。壊した shape の end の event でも Body と Shape には宣言の key が入り、Valid が false になる。",
               "members": [
                 {
@@ -8817,7 +8817,7 @@
               "path": "PreSolveContact3d",
               "name": "PreSolveContact3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3862",
+              "file": "cs-lib/lub_stub.cs#L3864",
               "doc": "PreSolve callback が受ける接触 (3D は点と法線が 1 つ)。",
               "members": [
                 {
@@ -8875,7 +8875,7 @@
               "path": "WorldCallbacks3d",
               "name": "WorldCallbacks3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3874",
+              "file": "cs-lib/lub_stub.cs#L3876",
               "doc": "",
               "members": [
                 {
@@ -8909,7 +8909,7 @@
               "path": "WorldOpts3d",
               "name": "WorldOpts3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3887",
+              "file": "cs-lib/lub_stub.cs#L3889",
               "doc": "world のパラメータ。 `FixedDt` (既定 1/60) と `Substeps` (既定 4) がシミュレーション刻み。 `Step(world, dt)` は内部の accumulator が `FixedDt` を超えるたびに substep し、1 回の Step での消化は `MaxSteps` 回まで。",
               "members": [
                 {
@@ -8973,7 +8973,7 @@
               "path": "BeginOpts3d",
               "name": "BeginOpts3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3904",
+              "file": "cs-lib/lub_stub.cs#L3906",
               "doc": "`Begin` のオプション。 `Prune` (既定 true) を false にすると、このフレームで宣言されなかった body/shape/joint の自動削除を止める。",
               "members": [
                 {
@@ -8989,7 +8989,7 @@
               "path": "BodyDesc3d",
               "name": "BodyDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3914",
+              "file": "cs-lib/lub_stub.cs#L3916",
               "doc": "body の宣言。 `Type` は `Phys3d.BodyType.Static` / `Kinematic` / `Dynamic` (既定 Static)。 `Version` を上げると `Initial` の状態で作り直される (リスポーンの定型)。",
               "members": [
                 {
@@ -9071,7 +9071,7 @@
               "path": "FilterDesc3d",
               "name": "FilterDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3930",
+              "file": "cs-lib/lub_stub.cs#L3932",
               "doc": "",
               "members": [
                 {
@@ -9099,7 +9099,7 @@
               "path": "SphereDesc3d",
               "name": "SphereDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3939",
+              "file": "cs-lib/lub_stub.cs#L3941",
               "doc": "",
               "members": [
                 {
@@ -9199,7 +9199,7 @@
               "path": "BoxDesc3d",
               "name": "BoxDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L3969",
+              "file": "cs-lib/lub_stub.cs#L3971",
               "doc": "",
               "members": [
                 {
@@ -9317,7 +9317,7 @@
               "path": "CapsuleDesc3d",
               "name": "CapsuleDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4002",
+              "file": "cs-lib/lub_stub.cs#L4004",
               "doc": "",
               "members": [
                 {
@@ -9423,7 +9423,7 @@
               "path": "CylinderDesc3d",
               "name": "CylinderDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4033",
+              "file": "cs-lib/lub_stub.cs#L4035",
               "doc": "",
               "members": [
                 {
@@ -9535,7 +9535,7 @@
               "path": "ConeDesc3d",
               "name": "ConeDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4065",
+              "file": "cs-lib/lub_stub.cs#L4067",
               "doc": "",
               "members": [
                 {
@@ -9647,7 +9647,7 @@
               "path": "HullDesc3d",
               "name": "HullDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4101",
+              "file": "cs-lib/lub_stub.cs#L4103",
               "doc": "凸包。 Points は x, y, z の組 (4 点以上)。 Version 必須。",
               "members": [
                 {
@@ -9747,7 +9747,7 @@
               "path": "SurfaceMaterial3d",
               "name": "SurfaceMaterial3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4133",
+              "file": "cs-lib/lub_stub.cs#L4135",
               "doc": "mesh / compound の区間ごとの材質。",
               "members": [
                 {
@@ -9775,7 +9775,7 @@
               "path": "MeshDesc3d",
               "name": "MeshDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4144",
+              "file": "cs-lib/lub_stub.cs#L4146",
               "doc": "三角形メッシュ。 Positions は x, y, z の組、Indices は 0 始まりの 3 の倍数。 Version 必須。",
               "members": [
                 {
@@ -9917,7 +9917,7 @@
               "path": "HeightFieldDesc3d",
               "name": "HeightFieldDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4185",
+              "file": "cs-lib/lub_stub.cs#L4187",
               "doc": "height field。 Heights は XCount * ZCount 個。 Version 必須。",
               "members": [
                 {
@@ -10053,7 +10053,7 @@
               "path": "CompoundSphere3d",
               "name": "CompoundSphere3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4221",
+              "file": "cs-lib/lub_stub.cs#L4223",
               "doc": "",
               "members": [
                 {
@@ -10075,7 +10075,7 @@
               "path": "CompoundBox3d",
               "name": "CompoundBox3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4227",
+              "file": "cs-lib/lub_stub.cs#L4229",
               "doc": "",
               "members": [
                 {
@@ -10103,7 +10103,7 @@
               "path": "CompoundCapsule3d",
               "name": "CompoundCapsule3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4234",
+              "file": "cs-lib/lub_stub.cs#L4236",
               "doc": "",
               "members": [
                 {
@@ -10131,7 +10131,7 @@
               "path": "CompoundChild3d",
               "name": "CompoundChild3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4244",
+              "file": "cs-lib/lub_stub.cs#L4246",
               "doc": "compound の子。 Sphere / Box / Capsule のどれか 1 つ。",
               "members": [
                 {
@@ -10183,7 +10183,7 @@
               "path": "CompoundDesc3d",
               "name": "CompoundDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4258",
+              "file": "cs-lib/lub_stub.cs#L4260",
               "doc": "static body 限定の compound。 Version 必須。",
               "members": [
                 {
@@ -10277,7 +10277,7 @@
               "path": "CommandOpts3d",
               "name": "CommandOpts3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4287",
+              "file": "cs-lib/lub_stub.cs#L4289",
               "doc": "",
               "members": [
                 {
@@ -10299,7 +10299,7 @@
               "path": "VelocityDesc3d",
               "name": "VelocityDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4293",
+              "file": "cs-lib/lub_stub.cs#L4295",
               "doc": "",
               "members": [
                 {
@@ -10345,7 +10345,7 @@
               "path": "PoseDesc3d",
               "name": "PoseDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4303",
+              "file": "cs-lib/lub_stub.cs#L4305",
               "doc": "",
               "members": [
                 {
@@ -10385,7 +10385,7 @@
               "path": "TargetDesc3d",
               "name": "TargetDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4312",
+              "file": "cs-lib/lub_stub.cs#L4314",
               "doc": "",
               "members": [
                 {
@@ -10437,7 +10437,7 @@
               "path": "FrameDesc3d",
               "name": "FrameDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4323",
+              "file": "cs-lib/lub_stub.cs#L4325",
               "doc": "",
               "members": [
                 {
@@ -10477,7 +10477,7 @@
               "path": "JointSpringDesc3d",
               "name": "JointSpringDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4332",
+              "file": "cs-lib/lub_stub.cs#L4334",
               "doc": "",
               "members": [
                 {
@@ -10535,7 +10535,7 @@
               "path": "JointLimitDesc3d",
               "name": "JointLimitDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4344",
+              "file": "cs-lib/lub_stub.cs#L4346",
               "doc": "",
               "members": [
                 {
@@ -10593,7 +10593,7 @@
               "path": "JointMotorDesc3d",
               "name": "JointMotorDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4356",
+              "file": "cs-lib/lub_stub.cs#L4358",
               "doc": "",
               "members": [
                 {
@@ -10657,7 +10657,7 @@
               "path": "JointTargetDesc3d",
               "name": "JointTargetDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4372",
+              "file": "cs-lib/lub_stub.cs#L4374",
               "doc": "JointSetTarget (3D)。 prismatic は Translation、revolute と wheel は Angle、spherical は Rotation / Quat / Euler、motor は速度。",
               "members": [
                 {
@@ -10709,7 +10709,7 @@
               "path": "JointDesc3d",
               "name": "JointDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4388",
+              "file": "cs-lib/lub_stub.cs#L4390",
               "doc": "joint の宣言。有効フィールドは type ごとに異なる。 anchor はワールド座標。 body を作り直すとその body の joint は消えるので、joint は毎フレーム両方の body を宣言した後に宣言する。",
               "members": [
                 {
@@ -11013,7 +11013,7 @@
               "path": "MaterialDesc3d",
               "name": "MaterialDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4441",
+              "file": "cs-lib/lub_stub.cs#L4443",
               "doc": "",
               "members": [
                 {
@@ -11053,7 +11053,7 @@
               "path": "ShapeEventsDesc3d",
               "name": "ShapeEventsDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4450",
+              "file": "cs-lib/lub_stub.cs#L4452",
               "doc": "",
               "members": [
                 {
@@ -11087,7 +11087,7 @@
               "path": "MoverDesc3d",
               "name": "MoverDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4458",
+              "file": "cs-lib/lub_stub.cs#L4460",
               "doc": "",
               "members": [
                 {
@@ -11145,7 +11145,7 @@
               "path": "RaycastDesc3d",
               "name": "RaycastDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4470",
+              "file": "cs-lib/lub_stub.cs#L4472",
               "doc": "",
               "members": [
                 {
@@ -11203,7 +11203,7 @@
               "path": "AabbDesc3d",
               "name": "AabbDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4482",
+              "file": "cs-lib/lub_stub.cs#L4484",
               "doc": "",
               "members": [
                 {
@@ -11255,7 +11255,7 @@
               "path": "SphereProxy3d",
               "name": "SphereProxy3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4493",
+              "file": "cs-lib/lub_stub.cs#L4495",
               "doc": "",
               "members": [
                 {
@@ -11277,7 +11277,7 @@
               "path": "BoxProxy3d",
               "name": "BoxProxy3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4499",
+              "file": "cs-lib/lub_stub.cs#L4501",
               "doc": "",
               "members": [
                 {
@@ -11323,7 +11323,7 @@
               "path": "CapsuleProxy3d",
               "name": "CapsuleProxy3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4509",
+              "file": "cs-lib/lub_stub.cs#L4511",
               "doc": "",
               "members": [
                 {
@@ -11351,7 +11351,7 @@
               "path": "ShapeProxyDesc3d",
               "name": "ShapeProxyDesc3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4519",
+              "file": "cs-lib/lub_stub.cs#L4521",
               "doc": "OverlapShape / ShapeCast の形。 Sphere / Box / Capsule のどれか。",
               "members": [
                 {
@@ -11409,7 +11409,7 @@
               "path": "Pose3d",
               "name": "Pose3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4533",
+              "file": "cs-lib/lub_stub.cs#L4535",
               "doc": "Phys3d.Pose の戻り値。",
               "members": [
                 {
@@ -11521,7 +11521,7 @@
               "path": "Velocity3d",
               "name": "Velocity3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4556",
+              "file": "cs-lib/lub_stub.cs#L4558",
               "doc": "Phys3d.Velocity の戻り値。",
               "members": [
                 {
@@ -11567,7 +11567,7 @@
               "path": "Inertia3d",
               "name": "Inertia3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4566",
+              "file": "cs-lib/lub_stub.cs#L4568",
               "doc": "",
               "members": [
                 {
@@ -11613,7 +11613,7 @@
               "path": "MassData3d",
               "name": "MassData3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4576",
+              "file": "cs-lib/lub_stub.cs#L4578",
               "doc": "",
               "members": [
                 {
@@ -11647,7 +11647,7 @@
               "path": "Aabb3d",
               "name": "Aabb3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4584",
+              "file": "cs-lib/lub_stub.cs#L4586",
               "doc": "",
               "members": [
                 {
@@ -11693,7 +11693,7 @@
               "path": "ShapeInfo3d",
               "name": "ShapeInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4594",
+              "file": "cs-lib/lub_stub.cs#L4596",
               "doc": "",
               "members": [
                 {
@@ -11823,7 +11823,7 @@
               "path": "WorldInfo3d",
               "name": "WorldInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4620",
+              "file": "cs-lib/lub_stub.cs#L4622",
               "doc": "",
               "members": [
                 {
@@ -11947,7 +11947,7 @@
               "path": "StepInfo3d",
               "name": "StepInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4643",
+              "file": "cs-lib/lub_stub.cs#L4645",
               "doc": "",
               "members": [
                 {
@@ -12029,7 +12029,7 @@
               "path": "Frame3d",
               "name": "Frame3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4659",
+              "file": "cs-lib/lub_stub.cs#L4661",
               "doc": "",
               "members": [
                 {
@@ -12081,7 +12081,7 @@
               "path": "JointView3d",
               "name": "JointView3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4672",
+              "file": "cs-lib/lub_stub.cs#L4674",
               "doc": "3D joint の識別 (BodyJoints / JointEvents)。",
               "members": [
                 {
@@ -12121,7 +12121,7 @@
               "path": "JointInfo3d",
               "name": "JointInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4681",
+              "file": "cs-lib/lub_stub.cs#L4683",
               "doc": "",
               "members": [
                 {
@@ -12203,7 +12203,7 @@
               "path": "ContactData3d",
               "name": "ContactData3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4697",
+              "file": "cs-lib/lub_stub.cs#L4699",
               "doc": "",
               "members": [
                 {
@@ -12279,7 +12279,7 @@
               "path": "ContactEvent3d",
               "name": "ContactEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4714",
+              "file": "cs-lib/lub_stub.cs#L4716",
               "doc": "3D の contact event (Contacts)。",
               "members": [
                 {
@@ -12349,7 +12349,7 @@
               "path": "SensorEvent3d",
               "name": "SensorEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4730",
+              "file": "cs-lib/lub_stub.cs#L4732",
               "doc": "3D の sensor event (Sensors)。",
               "members": [
                 {
@@ -12371,7 +12371,7 @@
               "path": "BodyEvent3d",
               "name": "BodyEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4736",
+              "file": "cs-lib/lub_stub.cs#L4738",
               "doc": "",
               "members": [
                 {
@@ -12441,7 +12441,7 @@
               "path": "JointEvent3d",
               "name": "JointEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4750",
+              "file": "cs-lib/lub_stub.cs#L4752",
               "doc": "",
               "members": [
                 {
@@ -12481,7 +12481,7 @@
               "path": "RayHit3d",
               "name": "RayHit3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4759",
+              "file": "cs-lib/lub_stub.cs#L4761",
               "doc": "",
               "members": [
                 {
@@ -12623,7 +12623,7 @@
               "path": "ShapeRayHit3d",
               "name": "ShapeRayHit3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4787",
+              "file": "cs-lib/lub_stub.cs#L4789",
               "doc": "",
               "members": [
                 {
@@ -12693,7 +12693,7 @@
               "path": "MoverCast3d",
               "name": "MoverCast3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4801",
+              "file": "cs-lib/lub_stub.cs#L4803",
               "doc": "",
               "members": [
                 {
@@ -12727,7 +12727,7 @@
               "path": "MoverPlane3d",
               "name": "MoverPlane3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4809",
+              "file": "cs-lib/lub_stub.cs#L4811",
               "doc": "",
               "members": [
                 {
@@ -12845,7 +12845,7 @@
               "path": "Profile3d",
               "name": "Profile3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4833",
+              "file": "cs-lib/lub_stub.cs#L4835",
               "doc": "",
               "members": [
                 {
@@ -12993,7 +12993,7 @@
               "path": "Counters3d",
               "name": "Counters3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/lub_stub.cs#L4860",
+              "file": "cs-lib/lub_stub.cs#L4862",
               "doc": "",
               "members": [
                 {
@@ -13154,14 +13154,14 @@
           "module": "Lubx.Vorbis",
           "package": "lub",
           "name": "Vorbis",
-          "file": "cs-lib/lub_stub.cs#L5012",
+          "file": "cs-lib/lub_stub.cs#L5014",
           "types": [
             {
               "kind": "class",
               "path": "Lubx.Vorbis",
               "name": "Vorbis",
               "module": "Lubx.Vorbis",
-              "file": "cs-lib/lub_stub.cs#L5012",
+              "file": "cs-lib/lub_stub.cs#L5014",
               "doc": "Ogg Vorbis の bytes を PCM に戻す (stb_vorbis)。",
               "members": [
                 {

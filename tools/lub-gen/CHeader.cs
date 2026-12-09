@@ -672,7 +672,7 @@ internal sealed class CHeaderGen
             if (r.Kind != LubTypeKind.Void)
             {
                 OutParam(r, "out", args);
-                if (r.Nullable && (r.IsScalar || (r.Kind == LubTypeKind.Record && f.Maybe))) args.Add("bool *has");
+                if (r.Nullable && (r.IsScalar || r.Kind == LubTypeKind.Struct || (r.Kind == LubTypeKind.Record && f.Maybe))) args.Add("bool *has");
             }
         }
         return CHeader.Wrap("LUB_API " + ret + " " + CHeader.FunctionName(ns, f.HostName) + "(", string.Join(", ", args) + ");");

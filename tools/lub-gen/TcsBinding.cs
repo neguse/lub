@@ -785,8 +785,10 @@ internal sealed class TcsBindingGen
         }
         if (byValue) Line("  " + NativeType(ret) + " result = {0};");
         else if (returned) Output(new TypeRef(ret.Kind, ret.Name, false, ret.Elem, ret.FuncParams, ret.FuncReturn), "result", st);
-        // Nullable scalars and [LubMaybe] records receive value presence via has (same condition as CHeader)
-        bool has = !function.NoFail && ret.Nullable && (ret.IsScalar || (ret.Kind == LubTypeKind.Record && function.Maybe));
+        // Nullable scalars, nullable struct records and [LubMaybe] records receive value presence via has (same condition as CHeader)
+        bool has = !function.NoFail && ret.Nullable && (ret.IsScalar || ret.Kind == LubTypeKind.Struct || (ret.Kind == LubTypeKind.Record && function.Maybe));
+        // A nullable scalar or struct record is returned as { has, value }
+        bool opt = has && (ret.IsScalar || ret.Kind == LubTypeKind.Struct);
         if (has)
         {
             Line("  bool has = false;");
@@ -802,7 +804,7 @@ internal sealed class TcsBindingGen
             Line("  tcs_lub_check(status);");
             if (returned && ret.Kind == LubTypeKind.Struct) Line("  if (status == LUB_NOT_FOUND) return (" + TcsType(ret) + "){0};");
             else if (returned && !ret.IsScalar) Line("  if (status == LUB_NOT_FOUND) return NULL;");
-            if (has && !ret.IsScalar) Line("  if (!has) return NULL;");
+            if (has && !opt) Line("  if (!has) return NULL;");
         }
         foreach (var param in function.Params)
         {
@@ -812,7 +814,8 @@ internal sealed class TcsBindingGen
             if (param.Type.Kind == LubTypeKind.Record && param.Type.Nullable) value = n + "_has ? " + value + " : NULL";
             Line("  *p_" + param.HostName + " = " + value + ";");
         }
-        if (has && ret.IsScalar) Line("  return (" + Opt(ret) + "){has, result};");
+        var plain = new TypeRef(ret.Kind, ret.Name, false, ret.Elem, ret.FuncParams, ret.FuncReturn);
+        if (opt) Line("  return (" + Opt(ret) + "){has, " + From(plain, "result") + "};");
         else if (returned) Line("  return " + From(ret, "result") + ";");
         Line("}");
     }

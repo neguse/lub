@@ -1243,16 +1243,18 @@ public class Counters
     public List<int> ColorCounts = new List<int>();
 }
 
-/// <summary>3D 物理の座標 wire format。</summary>
-public class Vec3d
+/// <summary>3D 物理の座標 wire format。値の struct で、引数でも戻り値でも写しになる。</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct Vec3d
 {
     public float X;
     public float Y;
     public float Z;
 }
 
-/// <summary>回転の wire format。</summary>
-public class Quat3d
+/// <summary>回転の wire format。値の struct で、引数でも戻り値でも写しになる。</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct Quat3d
 {
     public float X;
     public float Y;
@@ -1456,8 +1458,8 @@ public class CapsuleDesc3d
     /// <summary>world の callback の PreSolve の対象にする。</summary>
     public bool? PreSolve;
     public FilterDesc3d? Filter;
-    public Vec3d A = new Vec3d();
-    public Vec3d B = new Vec3d();
+    public Vec3d A;
+    public Vec3d B;
     public float R;
 }
 
@@ -1654,8 +1656,8 @@ public class CompoundBox3d
 
 public class CompoundCapsule3d
 {
-    public Vec3d A = new Vec3d();
-    public Vec3d B = new Vec3d();
+    public Vec3d A;
+    public Vec3d B;
     public float R;
 }
 
@@ -1868,8 +1870,8 @@ public class ShapeEventsDesc3d
 
 public class MoverDesc3d
 {
-    public Vec3d A = new Vec3d();
-    public Vec3d B = new Vec3d();
+    public Vec3d A;
+    public Vec3d B;
     public float R;
     public float? Dx;
     public float? Dy;
@@ -1919,8 +1921,8 @@ public class BoxProxy3d
 
 public class CapsuleProxy3d
 {
-    public Vec3d A = new Vec3d();
-    public Vec3d B = new Vec3d();
+    public Vec3d A;
+    public Vec3d B;
     public float R;
 }
 
@@ -1983,8 +1985,8 @@ public class Inertia3d
 public class MassData3d
 {
     public float Mass;
-    public Vec3d Center = new Vec3d();
-    public Vec3d LocalCenter = new Vec3d();
+    public Vec3d Center;
+    public Vec3d LocalCenter;
     public Inertia3d Inertia = new Inertia3d();
 }
 
@@ -2090,8 +2092,8 @@ public class JointInfo3d
     public string B = "";
     public bool Valid;
     public bool CollideConnected;
-    public Vec3d Force = new Vec3d();
-    public Vec3d Torque = new Vec3d();
+    public Vec3d Force;
+    public Vec3d Torque;
     public float LinearSeparation;
     public float AngularSeparation;
     public Frame3d LocalFrameA = new Frame3d();
@@ -6946,14 +6948,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_joint_force(LubRuntime.Ctx, joint.H, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_joint_force(LubRuntime.Ctx, joint.H, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -6966,14 +6968,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_joint_torque(LubRuntime.Ctx, joint.H, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_joint_torque(LubRuntime.Ctx, joint.H, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -7090,15 +7092,15 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d o_out = default;
+            Vec3d o_out = default;
             bool has = false;
-            var st = LubNative.lub_phys3d_joint_motor_torque_vector(LubRuntime.Ctx, joint.H, &o_out, &has);
+            var st = LubNative.lub_phys3d_joint_motor_torque_vector(LubRuntime.Ctx, joint.H, out o_out, &has);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return null;
             }
             LubRuntime.Check(st);
-            return (!has ? null : LubNative.From_LubVec3d(&o_out));
+            return (!has ? null : (Vec3d?)o_out);
         }
         finally
         {
@@ -7372,14 +7374,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_center(LubRuntime.Ctx, body.H, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_center(LubRuntime.Ctx, body.H, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -7392,20 +7394,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _local_point = null;
-            if (localPoint != null)
-            {
-                _local_point = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(localPoint, a, _local_point);
-            }
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_world_point(LubRuntime.Ctx, body.H, _local_point, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_world_point(LubRuntime.Ctx, body.H, localPoint, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -7418,20 +7414,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _world_point = null;
-            if (worldPoint != null)
-            {
-                _world_point = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(worldPoint, a, _world_point);
-            }
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_local_point(LubRuntime.Ctx, body.H, _world_point, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_local_point(LubRuntime.Ctx, body.H, worldPoint, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -7444,20 +7434,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _world_point = null;
-            if (worldPoint != null)
-            {
-                _world_point = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(worldPoint, a, _world_point);
-            }
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_velocity_at(LubRuntime.Ctx, body.H, _world_point, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_velocity_at(LubRuntime.Ctx, body.H, worldPoint, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -7470,19 +7454,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _force = null;
-            if (force != null)
-            {
-                _force = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(force, a, _force);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_force(LubRuntime.Ctx, body.H, _force, _opts);
+            var st = LubNative.lub_phys3d_add_force(LubRuntime.Ctx, body.H, force, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -7496,19 +7474,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _force = null;
-            if (force != null)
-            {
-                _force = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(force, a, _force);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_force_center(LubRuntime.Ctx, body.H, _force, _opts);
+            var st = LubNative.lub_phys3d_add_force_center(LubRuntime.Ctx, body.H, force, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -7522,19 +7494,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _impulse = null;
-            if (impulse != null)
-            {
-                _impulse = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(impulse, a, _impulse);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_impulse(LubRuntime.Ctx, body.H, _impulse, _opts);
+            var st = LubNative.lub_phys3d_add_impulse(LubRuntime.Ctx, body.H, impulse, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -7548,19 +7514,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _impulse = null;
-            if (impulse != null)
-            {
-                _impulse = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(impulse, a, _impulse);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_impulse_center(LubRuntime.Ctx, body.H, _impulse, _opts);
+            var st = LubNative.lub_phys3d_add_impulse_center(LubRuntime.Ctx, body.H, impulse, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -7574,19 +7534,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _torque = null;
-            if (torque != null)
-            {
-                _torque = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(torque, a, _torque);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_torque(LubRuntime.Ctx, body.H, _torque, _opts);
+            var st = LubNative.lub_phys3d_add_torque(LubRuntime.Ctx, body.H, torque, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -7600,19 +7554,13 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _impulse = null;
-            if (impulse != null)
-            {
-                _impulse = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(impulse, a, _impulse);
-            }
             LubNative.LubCommandOpts3d* _opts = null;
             if (opts != null)
             {
                 _opts = a.Alloc<LubNative.LubCommandOpts3d>(1);
                 LubNative.To_LubCommandOpts3d(opts, a, _opts);
             }
-            var st = LubNative.lub_phys3d_add_angular_impulse(LubRuntime.Ctx, body.H, _impulse, _opts);
+            var st = LubNative.lub_phys3d_add_angular_impulse(LubRuntime.Ctx, body.H, impulse, _opts);
             if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
         }
         finally
@@ -8027,20 +7975,14 @@ public static unsafe partial class Phys3d
         var a = LubRuntime.Arena.Begin();
         try
         {
-            LubNative.LubVec3d* _point = null;
-            if (point != null)
-            {
-                _point = a.Alloc<LubNative.LubVec3d>(1);
-                LubNative.To_LubVec3d(point, a, _point);
-            }
-            LubNative.LubVec3d o_out = default;
-            var st = LubNative.lub_phys3d_shape_closest_point(LubRuntime.Ctx, shape.H, _point, &o_out);
+            Vec3d o_out = default;
+            var st = LubNative.lub_phys3d_shape_closest_point(LubRuntime.Ctx, shape.H, point, out o_out);
             if (st == LubNative.LUB_NOT_FOUND)
             {
                 return default!;
             }
             LubRuntime.Check(st);
-            return LubNative.From_LubVec3d(&o_out);
+            return o_out;
         }
         finally
         {
@@ -9647,23 +9589,6 @@ internal static unsafe partial class LubNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    internal struct LubVec3d
-    {
-        public float @x;
-        public float @y;
-        public float @z;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct LubQuat3d
-    {
-        public float @x;
-        public float @y;
-        public float @z;
-        public float @w;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     internal struct LubInitialState3d
     {
         public bool @has_x;
@@ -9673,9 +9598,9 @@ internal static unsafe partial class LubNative
         public bool @has_z;
         public float @z;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
         public bool @has_euler;
-        public LubVec3d @euler;
+        public Vec3d @euler;
         public bool @has_vx;
         public float @vx;
         public bool @has_vy;
@@ -9759,7 +9684,7 @@ internal static unsafe partial class LubNative
         public bool @has_version;
         public int @version;
         public bool @has_gravity;
-        public LubVec3d @gravity;
+        public Vec3d @gravity;
         public bool @has_fixed_dt;
         public float @fixed_dt;
         public bool @has_substeps;
@@ -9852,7 +9777,7 @@ internal static unsafe partial class LubNative
         public LubFilterDesc3d @filter;
         public float @r;
         public bool @has_offset;
-        public LubVec3d @offset;
+        public Vec3d @offset;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -9886,9 +9811,9 @@ internal static unsafe partial class LubNative
         public float @hy;
         public float @hz;
         public bool @has_offset;
-        public LubVec3d @offset;
+        public Vec3d @offset;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -9918,8 +9843,8 @@ internal static unsafe partial class LubNative
         public bool @pre_solve;
         public bool @has_filter;
         public LubFilterDesc3d @filter;
-        public LubVec3d @a;
-        public LubVec3d @b;
+        public Vec3d @a;
+        public Vec3d @b;
         public float @r;
     }
 
@@ -10069,7 +9994,7 @@ internal static unsafe partial class LubNative
         public int* @indices;
         public int @indices_count;
         public bool @has_scale;
-        public LubVec3d @scale;
+        public Vec3d @scale;
         public bool @has_weld_vertices;
         public bool @weld_vertices;
         public bool @has_weld_tolerance;
@@ -10118,7 +10043,7 @@ internal static unsafe partial class LubNative
         public bool @has_cell_width;
         public float @cell_width;
         public bool @has_scale;
-        public LubVec3d @scale;
+        public Vec3d @scale;
         public bool @has_min_height;
         public float @min_height;
         public bool @has_max_height;
@@ -10132,7 +10057,7 @@ internal static unsafe partial class LubNative
     {
         public float @r;
         public bool @has_center;
-        public LubVec3d @center;
+        public Vec3d @center;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10146,8 +10071,8 @@ internal static unsafe partial class LubNative
     [StructLayout(LayoutKind.Sequential)]
     internal struct LubCompoundCapsule3d
     {
-        public LubVec3d @a;
-        public LubVec3d @b;
+        public Vec3d @a;
+        public Vec3d @b;
         public float @r;
     }
 
@@ -10161,9 +10086,9 @@ internal static unsafe partial class LubNative
         public bool @has_z;
         public float @z;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
         public bool @has_euler;
-        public LubVec3d @euler;
+        public Vec3d @euler;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10222,7 +10147,7 @@ internal static unsafe partial class LubNative
         public bool @has_wake;
         public bool @wake;
         public bool @has_point;
-        public LubVec3d @point;
+        public Vec3d @point;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10252,9 +10177,9 @@ internal static unsafe partial class LubNative
         public bool @has_z;
         public float @z;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
         public bool @has_euler;
-        public LubVec3d @euler;
+        public Vec3d @euler;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10267,9 +10192,9 @@ internal static unsafe partial class LubNative
         public bool @has_z;
         public float @z;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
         public bool @has_euler;
-        public LubVec3d @euler;
+        public Vec3d @euler;
         public bool @has_time_step;
         public float @time_step;
         public bool @has_wake;
@@ -10330,11 +10255,11 @@ internal static unsafe partial class LubNative
         public bool @has_max_torque;
         public float @max_torque;
         public bool @has_velocity;
-        public LubVec3d @velocity;
+        public Vec3d @velocity;
         public bool @has_linear_velocity;
-        public LubVec3d @linear_velocity;
+        public Vec3d @linear_velocity;
         public bool @has_angular_velocity;
-        public LubVec3d @angular_velocity;
+        public Vec3d @angular_velocity;
         public bool @has_max_velocity_force;
         public float @max_velocity_force;
         public bool @has_max_velocity_torque;
@@ -10351,13 +10276,13 @@ internal static unsafe partial class LubNative
         public bool @has_steering_angle;
         public float @steering_angle;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
         public bool @has_euler;
-        public LubVec3d @euler;
+        public Vec3d @euler;
         public bool @has_linear_velocity;
-        public LubVec3d @linear_velocity;
+        public Vec3d @linear_velocity;
         public bool @has_angular_velocity;
-        public LubVec3d @angular_velocity;
+        public Vec3d @angular_velocity;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10370,11 +10295,11 @@ internal static unsafe partial class LubNative
         public int @body_a;
         public int @body_b;
         public bool @has_anchor_a;
-        public LubVec3d @anchor_a;
+        public Vec3d @anchor_a;
         public bool @has_anchor_b;
-        public LubVec3d @anchor_b;
+        public Vec3d @anchor_b;
         public bool @has_axis;
-        public LubVec3d @axis;
+        public Vec3d @axis;
         public bool @has_frame_a;
         public LubFrameDesc3d @frame_a;
         public bool @has_frame_b;
@@ -10430,13 +10355,13 @@ internal static unsafe partial class LubNative
         public bool @has_target_translation;
         public float @target_translation;
         public bool @has_target_rotation;
-        public LubQuat3d @target_rotation;
+        public Quat3d @target_rotation;
         public bool @has_linear_velocity;
-        public LubVec3d @linear_velocity;
+        public Vec3d @linear_velocity;
         public bool @has_angular_velocity;
-        public LubVec3d @angular_velocity;
+        public Vec3d @angular_velocity;
         public bool @has_motor_velocity;
-        public LubVec3d @motor_velocity;
+        public Vec3d @motor_velocity;
         public bool @has_enable_spring;
         public bool @enable_spring;
         public bool @has_enable_limit;
@@ -10491,8 +10416,8 @@ internal static unsafe partial class LubNative
     [StructLayout(LayoutKind.Sequential)]
     internal struct LubMoverDesc3d
     {
-        public LubVec3d @a;
-        public LubVec3d @b;
+        public Vec3d @a;
+        public Vec3d @b;
         public float @r;
         public bool @has_dx;
         public float @dx;
@@ -10545,7 +10470,7 @@ internal static unsafe partial class LubNative
     {
         public float @r;
         public bool @has_center;
-        public LubVec3d @center;
+        public Vec3d @center;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -10557,16 +10482,16 @@ internal static unsafe partial class LubNative
         public bool @has_radius;
         public float @radius;
         public bool @has_center;
-        public LubVec3d @center;
+        public Vec3d @center;
         public bool @has_quat;
-        public LubQuat3d @quat;
+        public Quat3d @quat;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct LubCapsuleProxy3d
     {
-        public LubVec3d @a;
-        public LubVec3d @b;
+        public Vec3d @a;
+        public Vec3d @b;
         public float @r;
     }
 
@@ -10639,8 +10564,8 @@ internal static unsafe partial class LubNative
     internal struct LubMassData3d
     {
         public float @mass;
-        public LubVec3d @center;
-        public LubVec3d @local_center;
+        public Vec3d @center;
+        public Vec3d @local_center;
         public LubInertia3d @inertia;
     }
 
@@ -10700,7 +10625,7 @@ internal static unsafe partial class LubNative
         public float @accumulator;
         public int @pending_commands;
         public bool @has_gravity;
-        public LubVec3d @gravity;
+        public Vec3d @gravity;
         public bool @has_sleep;
         public bool @sleep;
         public bool @has_continuous;
@@ -10765,8 +10690,8 @@ internal static unsafe partial class LubNative
         public LubStr @b;
         public bool @valid;
         public bool @collide_connected;
-        public LubVec3d @force;
-        public LubVec3d @torque;
+        public Vec3d @force;
+        public Vec3d @torque;
         public float @linear_separation;
         public float @angular_separation;
         public LubFrame3d @local_frame_a;
@@ -11691,10 +11616,10 @@ internal static unsafe partial class LubNative
     internal static extern int lub_phys3d_joint_info(void* ctx, int @joint, LubJointInfo3d* @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_joint_force(void* ctx, int @joint, LubVec3d* @out);
+    internal static extern int lub_phys3d_joint_force(void* ctx, int @joint, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_joint_torque(void* ctx, int @joint, LubVec3d* @out);
+    internal static extern int lub_phys3d_joint_torque(void* ctx, int @joint, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_phys3d_joint_angle(void* ctx, int @joint, float* @out, bool* has);
@@ -11715,7 +11640,7 @@ internal static unsafe partial class LubNative
     internal static extern int lub_phys3d_joint_motor_torque(void* ctx, int @joint, float* @out, bool* has);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_joint_motor_torque_vector(void* ctx, int @joint, LubVec3d* @out, bool* has);
+    internal static extern int lub_phys3d_joint_motor_torque_vector(void* ctx, int @joint, out Vec3d @out, bool* has);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_phys3d_joint_set_motor(void* ctx, int @joint, LubJointMotorDesc3d* @desc);
@@ -11754,34 +11679,34 @@ internal static unsafe partial class LubNative
     internal static extern int lub_phys3d_mass(void* ctx, int @body, LubMassData3d* @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_center(void* ctx, int @body, LubVec3d* @out);
+    internal static extern int lub_phys3d_center(void* ctx, int @body, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_world_point(void* ctx, int @body, LubVec3d* @local_point, LubVec3d* @out);
+    internal static extern int lub_phys3d_world_point(void* ctx, int @body, Vec3d @local_point, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_local_point(void* ctx, int @body, LubVec3d* @world_point, LubVec3d* @out);
+    internal static extern int lub_phys3d_local_point(void* ctx, int @body, Vec3d @world_point, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_velocity_at(void* ctx, int @body, LubVec3d* @world_point, LubVec3d* @out);
+    internal static extern int lub_phys3d_velocity_at(void* ctx, int @body, Vec3d @world_point, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_force(void* ctx, int @body, LubVec3d* @force, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_force(void* ctx, int @body, Vec3d @force, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_force_center(void* ctx, int @body, LubVec3d* @force, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_force_center(void* ctx, int @body, Vec3d @force, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_impulse(void* ctx, int @body, LubVec3d* @impulse, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_impulse(void* ctx, int @body, Vec3d @impulse, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_impulse_center(void* ctx, int @body, LubVec3d* @impulse, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_impulse_center(void* ctx, int @body, Vec3d @impulse, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_torque(void* ctx, int @body, LubVec3d* @torque, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_torque(void* ctx, int @body, Vec3d @torque, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_add_angular_impulse(void* ctx, int @body, LubVec3d* @impulse, LubCommandOpts3d* @opts);
+    internal static extern int lub_phys3d_add_angular_impulse(void* ctx, int @body, Vec3d @impulse, LubCommandOpts3d* @opts);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_phys3d_set_velocity(void* ctx, int @body, LubVelocityDesc3d* @desc);
@@ -11832,7 +11757,7 @@ internal static unsafe partial class LubNative
     internal static extern int lub_phys3d_shape_raycast(void* ctx, int @shape, LubRaycastDesc3d* @query, LubShapeRayHit3d* @out, bool* has);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int lub_phys3d_shape_closest_point(void* ctx, int @shape, LubVec3d* @point, LubVec3d* @out);
+    internal static extern int lub_phys3d_shape_closest_point(void* ctx, int @shape, Vec3d @point, out Vec3d @out);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_phys3d_shape_aabb(void* ctx, int @shape, LubAabb3d* @out);
@@ -14630,50 +14555,6 @@ internal static unsafe partial class LubNative
         return o;
     }
 
-    internal static void To_LubVec3d(Vec3d o, LubRuntime.Arena a, LubVec3d* s)
-    {
-        s->@x = (float)o.X;
-        s->@y = (float)o.Y;
-        s->@z = (float)o.Z;
-    }
-
-    internal static void Fill_LubVec3d(Vec3d o, LubVec3d* s)
-    {
-        o.X = s->@x;
-        o.Y = s->@y;
-        o.Z = s->@z;
-    }
-
-    internal static Vec3d From_LubVec3d(LubVec3d* s)
-    {
-        var o = new Vec3d();
-        Fill_LubVec3d(o, s);
-        return o;
-    }
-
-    internal static void To_LubQuat3d(Quat3d o, LubRuntime.Arena a, LubQuat3d* s)
-    {
-        s->@x = (float)o.X;
-        s->@y = (float)o.Y;
-        s->@z = (float)o.Z;
-        s->@w = (float)o.W;
-    }
-
-    internal static void Fill_LubQuat3d(Quat3d o, LubQuat3d* s)
-    {
-        o.X = s->@x;
-        o.Y = s->@y;
-        o.Z = s->@z;
-        o.W = s->@w;
-    }
-
-    internal static Quat3d From_LubQuat3d(LubQuat3d* s)
-    {
-        var o = new Quat3d();
-        Fill_LubQuat3d(o, s);
-        return o;
-    }
-
     internal static void To_LubInitialState3d(InitialState3d o, LubRuntime.Arena a, LubInitialState3d* s)
     {
         s->@has_x = o.X.HasValue;
@@ -14682,10 +14563,10 @@ internal static unsafe partial class LubNative
         s->@y = (float)(o.Y ?? default);
         s->@has_z = o.Z.HasValue;
         s->@z = (float)(o.Z ?? default);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
-        s->@has_euler = o.Euler != null;
-        if (o.Euler != null) To_LubVec3d(o.Euler, a, &s->@euler);
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
+        s->@has_euler = o.Euler.HasValue;
+        s->@euler = o.Euler ?? default;
         s->@has_vx = o.Vx.HasValue;
         s->@vx = (float)(o.Vx ?? default);
         s->@has_vy = o.Vy.HasValue;
@@ -14707,8 +14588,8 @@ internal static unsafe partial class LubNative
         o.X = s->@has_x ? s->@x : null;
         o.Y = s->@has_y ? s->@y : null;
         o.Z = s->@has_z ? s->@z : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
-        o.Euler = s->@has_euler ? From_LubVec3d(&s->@euler) : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
+        o.Euler = s->@has_euler ? s->@euler : null;
         o.Vx = s->@has_vx ? s->@vx : null;
         o.Vy = s->@has_vy ? s->@vy : null;
         o.Vz = s->@has_vz ? s->@vz : null;
@@ -14855,8 +14736,8 @@ internal static unsafe partial class LubNative
     {
         s->@has_version = o.Version.HasValue;
         s->@version = (o.Version ?? default);
-        s->@has_gravity = o.Gravity != null;
-        if (o.Gravity != null) To_LubVec3d(o.Gravity, a, &s->@gravity);
+        s->@has_gravity = o.Gravity.HasValue;
+        s->@gravity = o.Gravity ?? default;
         s->@has_fixed_dt = o.FixedDt.HasValue;
         s->@fixed_dt = (float)(o.FixedDt ?? default);
         s->@has_substeps = o.Substeps.HasValue;
@@ -14876,7 +14757,7 @@ internal static unsafe partial class LubNative
     internal static void Fill_LubWorldOpts3d(WorldOpts3d o, LubWorldOpts3d* s)
     {
         o.Version = s->@has_version ? s->@version : null;
-        o.Gravity = s->@has_gravity ? From_LubVec3d(&s->@gravity) : null;
+        o.Gravity = s->@has_gravity ? s->@gravity : null;
         o.FixedDt = s->@has_fixed_dt ? s->@fixed_dt : null;
         o.Substeps = s->@has_substeps ? s->@substeps : null;
         o.MaxSteps = s->@has_max_steps ? s->@max_steps : null;
@@ -15013,8 +14894,8 @@ internal static unsafe partial class LubNative
         s->@has_filter = o.Filter != null;
         if (o.Filter != null) To_LubFilterDesc3d(o.Filter, a, &s->@filter);
         s->@r = (float)o.R;
-        s->@has_offset = o.Offset != null;
-        if (o.Offset != null) To_LubVec3d(o.Offset, a, &s->@offset);
+        s->@has_offset = o.Offset.HasValue;
+        s->@offset = o.Offset ?? default;
     }
 
     internal static void Fill_LubSphereDesc3d(SphereDesc3d o, LubSphereDesc3d* s)
@@ -15033,7 +14914,7 @@ internal static unsafe partial class LubNative
         o.PreSolve = s->@has_pre_solve ? s->@pre_solve : null;
         o.Filter = s->@has_filter ? From_LubFilterDesc3d(&s->@filter) : null;
         o.R = s->@r;
-        o.Offset = s->@has_offset ? From_LubVec3d(&s->@offset) : null;
+        o.Offset = s->@has_offset ? s->@offset : null;
     }
 
     internal static SphereDesc3d From_LubSphereDesc3d(LubSphereDesc3d* s)
@@ -15072,10 +14953,10 @@ internal static unsafe partial class LubNative
         s->@hx = (float)o.Hx;
         s->@hy = (float)o.Hy;
         s->@hz = (float)o.Hz;
-        s->@has_offset = o.Offset != null;
-        if (o.Offset != null) To_LubVec3d(o.Offset, a, &s->@offset);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
+        s->@has_offset = o.Offset.HasValue;
+        s->@offset = o.Offset ?? default;
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
     }
 
     internal static void Fill_LubBoxDesc3d(BoxDesc3d o, LubBoxDesc3d* s)
@@ -15096,8 +14977,8 @@ internal static unsafe partial class LubNative
         o.Hx = s->@hx;
         o.Hy = s->@hy;
         o.Hz = s->@hz;
-        o.Offset = s->@has_offset ? From_LubVec3d(&s->@offset) : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
+        o.Offset = s->@has_offset ? s->@offset : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
     }
 
     internal static BoxDesc3d From_LubBoxDesc3d(LubBoxDesc3d* s)
@@ -15133,8 +15014,8 @@ internal static unsafe partial class LubNative
         s->@pre_solve = (o.PreSolve ?? default);
         s->@has_filter = o.Filter != null;
         if (o.Filter != null) To_LubFilterDesc3d(o.Filter, a, &s->@filter);
-        if (o.A != null) To_LubVec3d(o.A, a, &s->@a);
-        if (o.B != null) To_LubVec3d(o.B, a, &s->@b);
+        s->@a = o.A;
+        s->@b = o.B;
         s->@r = (float)o.R;
     }
 
@@ -15153,8 +15034,8 @@ internal static unsafe partial class LubNative
         o.SensorEvents = s->@has_sensor_events ? s->@sensor_events : null;
         o.PreSolve = s->@has_pre_solve ? s->@pre_solve : null;
         o.Filter = s->@has_filter ? From_LubFilterDesc3d(&s->@filter) : null;
-        o.A = From_LubVec3d(&s->@a);
-        o.B = From_LubVec3d(&s->@b);
+        o.A = s->@a;
+        o.B = s->@b;
         o.R = s->@r;
     }
 
@@ -15398,8 +15279,8 @@ internal static unsafe partial class LubNative
         if (o.Filter != null) To_LubFilterDesc3d(o.Filter, a, &s->@filter);
         s->@positions = a.Floats(o.Positions, out s->@positions_count);
         s->@indices = a.Ints(o.Indices, out s->@indices_count);
-        s->@has_scale = o.Scale != null;
-        if (o.Scale != null) To_LubVec3d(o.Scale, a, &s->@scale);
+        s->@has_scale = o.Scale.HasValue;
+        s->@scale = o.Scale ?? default;
         s->@has_weld_vertices = o.WeldVertices.HasValue;
         s->@weld_vertices = (o.WeldVertices ?? default);
         s->@has_weld_tolerance = o.WeldTolerance.HasValue;
@@ -15429,7 +15310,7 @@ internal static unsafe partial class LubNative
         o.Filter = s->@has_filter ? From_LubFilterDesc3d(&s->@filter) : null;
         o.Positions = s->@positions == null ? null! : LubRuntime.FloatList(s->@positions, s->@positions_count);
         o.Indices = s->@indices == null ? null! : LubRuntime.IntList(s->@indices, s->@indices_count);
-        o.Scale = s->@has_scale ? From_LubVec3d(&s->@scale) : null;
+        o.Scale = s->@has_scale ? s->@scale : null;
         o.WeldVertices = s->@has_weld_vertices ? s->@weld_vertices : null;
         o.WeldTolerance = s->@has_weld_tolerance ? s->@weld_tolerance : null;
         o.UseMedianSplit = s->@has_use_median_split ? s->@use_median_split : null;
@@ -15476,8 +15357,8 @@ internal static unsafe partial class LubNative
         s->@z_count = o.ZCount;
         s->@has_cell_width = o.CellWidth.HasValue;
         s->@cell_width = (float)(o.CellWidth ?? default);
-        s->@has_scale = o.Scale != null;
-        if (o.Scale != null) To_LubVec3d(o.Scale, a, &s->@scale);
+        s->@has_scale = o.Scale.HasValue;
+        s->@scale = o.Scale ?? default;
         s->@has_min_height = o.MinHeight.HasValue;
         s->@min_height = (float)(o.MinHeight ?? default);
         s->@has_max_height = o.MaxHeight.HasValue;
@@ -15505,7 +15386,7 @@ internal static unsafe partial class LubNative
         o.XCount = s->@x_count;
         o.ZCount = s->@z_count;
         o.CellWidth = s->@has_cell_width ? s->@cell_width : null;
-        o.Scale = s->@has_scale ? From_LubVec3d(&s->@scale) : null;
+        o.Scale = s->@has_scale ? s->@scale : null;
         o.MinHeight = s->@has_min_height ? s->@min_height : null;
         o.MaxHeight = s->@has_max_height ? s->@max_height : null;
         o.ClockwiseWinding = s->@has_clockwise_winding ? s->@clockwise_winding : null;
@@ -15521,14 +15402,14 @@ internal static unsafe partial class LubNative
     internal static void To_LubCompoundSphere3d(CompoundSphere3d o, LubRuntime.Arena a, LubCompoundSphere3d* s)
     {
         s->@r = (float)o.R;
-        s->@has_center = o.Center != null;
-        if (o.Center != null) To_LubVec3d(o.Center, a, &s->@center);
+        s->@has_center = o.Center.HasValue;
+        s->@center = o.Center ?? default;
     }
 
     internal static void Fill_LubCompoundSphere3d(CompoundSphere3d o, LubCompoundSphere3d* s)
     {
         o.R = s->@r;
-        o.Center = s->@has_center ? From_LubVec3d(&s->@center) : null;
+        o.Center = s->@has_center ? s->@center : null;
     }
 
     internal static CompoundSphere3d From_LubCompoundSphere3d(LubCompoundSphere3d* s)
@@ -15561,15 +15442,15 @@ internal static unsafe partial class LubNative
 
     internal static void To_LubCompoundCapsule3d(CompoundCapsule3d o, LubRuntime.Arena a, LubCompoundCapsule3d* s)
     {
-        if (o.A != null) To_LubVec3d(o.A, a, &s->@a);
-        if (o.B != null) To_LubVec3d(o.B, a, &s->@b);
+        s->@a = o.A;
+        s->@b = o.B;
         s->@r = (float)o.R;
     }
 
     internal static void Fill_LubCompoundCapsule3d(CompoundCapsule3d o, LubCompoundCapsule3d* s)
     {
-        o.A = From_LubVec3d(&s->@a);
-        o.B = From_LubVec3d(&s->@b);
+        o.A = s->@a;
+        o.B = s->@b;
         o.R = s->@r;
     }
 
@@ -15588,10 +15469,10 @@ internal static unsafe partial class LubNative
         s->@y = (float)(o.Y ?? default);
         s->@has_z = o.Z.HasValue;
         s->@z = (float)(o.Z ?? default);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
-        s->@has_euler = o.Euler != null;
-        if (o.Euler != null) To_LubVec3d(o.Euler, a, &s->@euler);
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
+        s->@has_euler = o.Euler.HasValue;
+        s->@euler = o.Euler ?? default;
     }
 
     internal static void Fill_LubFrameDesc3d(FrameDesc3d o, LubFrameDesc3d* s)
@@ -15599,8 +15480,8 @@ internal static unsafe partial class LubNative
         o.X = s->@has_x ? s->@x : null;
         o.Y = s->@has_y ? s->@y : null;
         o.Z = s->@has_z ? s->@z : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
-        o.Euler = s->@has_euler ? From_LubVec3d(&s->@euler) : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
+        o.Euler = s->@has_euler ? s->@euler : null;
     }
 
     internal static FrameDesc3d From_LubFrameDesc3d(LubFrameDesc3d* s)
@@ -15704,14 +15585,14 @@ internal static unsafe partial class LubNative
     {
         s->@has_wake = o.Wake.HasValue;
         s->@wake = (o.Wake ?? default);
-        s->@has_point = o.Point != null;
-        if (o.Point != null) To_LubVec3d(o.Point, a, &s->@point);
+        s->@has_point = o.Point.HasValue;
+        s->@point = o.Point ?? default;
     }
 
     internal static void Fill_LubCommandOpts3d(CommandOpts3d o, LubCommandOpts3d* s)
     {
         o.Wake = s->@has_wake ? s->@wake : null;
-        o.Point = s->@has_point ? From_LubVec3d(&s->@point) : null;
+        o.Point = s->@has_point ? s->@point : null;
     }
 
     internal static CommandOpts3d From_LubCommandOpts3d(LubCommandOpts3d* s)
@@ -15762,10 +15643,10 @@ internal static unsafe partial class LubNative
         s->@y = (float)(o.Y ?? default);
         s->@has_z = o.Z.HasValue;
         s->@z = (float)(o.Z ?? default);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
-        s->@has_euler = o.Euler != null;
-        if (o.Euler != null) To_LubVec3d(o.Euler, a, &s->@euler);
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
+        s->@has_euler = o.Euler.HasValue;
+        s->@euler = o.Euler ?? default;
     }
 
     internal static void Fill_LubPoseDesc3d(PoseDesc3d o, LubPoseDesc3d* s)
@@ -15773,8 +15654,8 @@ internal static unsafe partial class LubNative
         o.X = s->@has_x ? s->@x : null;
         o.Y = s->@has_y ? s->@y : null;
         o.Z = s->@has_z ? s->@z : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
-        o.Euler = s->@has_euler ? From_LubVec3d(&s->@euler) : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
+        o.Euler = s->@has_euler ? s->@euler : null;
     }
 
     internal static PoseDesc3d From_LubPoseDesc3d(LubPoseDesc3d* s)
@@ -15792,10 +15673,10 @@ internal static unsafe partial class LubNative
         s->@y = (float)(o.Y ?? default);
         s->@has_z = o.Z.HasValue;
         s->@z = (float)(o.Z ?? default);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
-        s->@has_euler = o.Euler != null;
-        if (o.Euler != null) To_LubVec3d(o.Euler, a, &s->@euler);
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
+        s->@has_euler = o.Euler.HasValue;
+        s->@euler = o.Euler ?? default;
         s->@has_time_step = o.TimeStep.HasValue;
         s->@time_step = (float)(o.TimeStep ?? default);
         s->@has_wake = o.Wake.HasValue;
@@ -15807,8 +15688,8 @@ internal static unsafe partial class LubNative
         o.X = s->@has_x ? s->@x : null;
         o.Y = s->@has_y ? s->@y : null;
         o.Z = s->@has_z ? s->@z : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
-        o.Euler = s->@has_euler ? From_LubVec3d(&s->@euler) : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
+        o.Euler = s->@has_euler ? s->@euler : null;
         o.TimeStep = s->@has_time_step ? s->@time_step : null;
         o.Wake = s->@has_wake ? s->@wake : null;
     }
@@ -15908,12 +15789,12 @@ internal static unsafe partial class LubNative
         s->@max_force = (float)(o.MaxForce ?? default);
         s->@has_max_torque = o.MaxTorque.HasValue;
         s->@max_torque = (float)(o.MaxTorque ?? default);
-        s->@has_velocity = o.Velocity != null;
-        if (o.Velocity != null) To_LubVec3d(o.Velocity, a, &s->@velocity);
-        s->@has_linear_velocity = o.LinearVelocity != null;
-        if (o.LinearVelocity != null) To_LubVec3d(o.LinearVelocity, a, &s->@linear_velocity);
-        s->@has_angular_velocity = o.AngularVelocity != null;
-        if (o.AngularVelocity != null) To_LubVec3d(o.AngularVelocity, a, &s->@angular_velocity);
+        s->@has_velocity = o.Velocity.HasValue;
+        s->@velocity = o.Velocity ?? default;
+        s->@has_linear_velocity = o.LinearVelocity.HasValue;
+        s->@linear_velocity = o.LinearVelocity ?? default;
+        s->@has_angular_velocity = o.AngularVelocity.HasValue;
+        s->@angular_velocity = o.AngularVelocity ?? default;
         s->@has_max_velocity_force = o.MaxVelocityForce.HasValue;
         s->@max_velocity_force = (float)(o.MaxVelocityForce ?? default);
         s->@has_max_velocity_torque = o.MaxVelocityTorque.HasValue;
@@ -15926,9 +15807,9 @@ internal static unsafe partial class LubNative
         o.Speed = s->@has_speed ? s->@speed : null;
         o.MaxForce = s->@has_max_force ? s->@max_force : null;
         o.MaxTorque = s->@has_max_torque ? s->@max_torque : null;
-        o.Velocity = s->@has_velocity ? From_LubVec3d(&s->@velocity) : null;
-        o.LinearVelocity = s->@has_linear_velocity ? From_LubVec3d(&s->@linear_velocity) : null;
-        o.AngularVelocity = s->@has_angular_velocity ? From_LubVec3d(&s->@angular_velocity) : null;
+        o.Velocity = s->@has_velocity ? s->@velocity : null;
+        o.LinearVelocity = s->@has_linear_velocity ? s->@linear_velocity : null;
+        o.AngularVelocity = s->@has_angular_velocity ? s->@angular_velocity : null;
         o.MaxVelocityForce = s->@has_max_velocity_force ? s->@max_velocity_force : null;
         o.MaxVelocityTorque = s->@has_max_velocity_torque ? s->@max_velocity_torque : null;
     }
@@ -15948,14 +15829,14 @@ internal static unsafe partial class LubNative
         s->@angle = (float)(o.Angle ?? default);
         s->@has_steering_angle = o.SteeringAngle.HasValue;
         s->@steering_angle = (float)(o.SteeringAngle ?? default);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
-        s->@has_euler = o.Euler != null;
-        if (o.Euler != null) To_LubVec3d(o.Euler, a, &s->@euler);
-        s->@has_linear_velocity = o.LinearVelocity != null;
-        if (o.LinearVelocity != null) To_LubVec3d(o.LinearVelocity, a, &s->@linear_velocity);
-        s->@has_angular_velocity = o.AngularVelocity != null;
-        if (o.AngularVelocity != null) To_LubVec3d(o.AngularVelocity, a, &s->@angular_velocity);
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
+        s->@has_euler = o.Euler.HasValue;
+        s->@euler = o.Euler ?? default;
+        s->@has_linear_velocity = o.LinearVelocity.HasValue;
+        s->@linear_velocity = o.LinearVelocity ?? default;
+        s->@has_angular_velocity = o.AngularVelocity.HasValue;
+        s->@angular_velocity = o.AngularVelocity ?? default;
     }
 
     internal static void Fill_LubJointTargetDesc3d(JointTargetDesc3d o, LubJointTargetDesc3d* s)
@@ -15963,10 +15844,10 @@ internal static unsafe partial class LubNative
         o.Translation = s->@has_translation ? s->@translation : null;
         o.Angle = s->@has_angle ? s->@angle : null;
         o.SteeringAngle = s->@has_steering_angle ? s->@steering_angle : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
-        o.Euler = s->@has_euler ? From_LubVec3d(&s->@euler) : null;
-        o.LinearVelocity = s->@has_linear_velocity ? From_LubVec3d(&s->@linear_velocity) : null;
-        o.AngularVelocity = s->@has_angular_velocity ? From_LubVec3d(&s->@angular_velocity) : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
+        o.Euler = s->@has_euler ? s->@euler : null;
+        o.LinearVelocity = s->@has_linear_velocity ? s->@linear_velocity : null;
+        o.AngularVelocity = s->@has_angular_velocity ? s->@angular_velocity : null;
     }
 
     internal static JointTargetDesc3d From_LubJointTargetDesc3d(LubJointTargetDesc3d* s)
@@ -15984,12 +15865,12 @@ internal static unsafe partial class LubNative
         s->@type = (int)(o.Type ?? default);
         s->@body_a = o.BodyA?.H ?? 0;
         s->@body_b = o.BodyB?.H ?? 0;
-        s->@has_anchor_a = o.AnchorA != null;
-        if (o.AnchorA != null) To_LubVec3d(o.AnchorA, a, &s->@anchor_a);
-        s->@has_anchor_b = o.AnchorB != null;
-        if (o.AnchorB != null) To_LubVec3d(o.AnchorB, a, &s->@anchor_b);
-        s->@has_axis = o.Axis != null;
-        if (o.Axis != null) To_LubVec3d(o.Axis, a, &s->@axis);
+        s->@has_anchor_a = o.AnchorA.HasValue;
+        s->@anchor_a = o.AnchorA ?? default;
+        s->@has_anchor_b = o.AnchorB.HasValue;
+        s->@anchor_b = o.AnchorB ?? default;
+        s->@has_axis = o.Axis.HasValue;
+        s->@axis = o.Axis ?? default;
         s->@has_frame_a = o.FrameA != null;
         if (o.FrameA != null) To_LubFrameDesc3d(o.FrameA, a, &s->@frame_a);
         s->@has_frame_b = o.FrameB != null;
@@ -16044,14 +15925,14 @@ internal static unsafe partial class LubNative
         s->@target_angle = (float)(o.TargetAngle ?? default);
         s->@has_target_translation = o.TargetTranslation.HasValue;
         s->@target_translation = (float)(o.TargetTranslation ?? default);
-        s->@has_target_rotation = o.TargetRotation != null;
-        if (o.TargetRotation != null) To_LubQuat3d(o.TargetRotation, a, &s->@target_rotation);
-        s->@has_linear_velocity = o.LinearVelocity != null;
-        if (o.LinearVelocity != null) To_LubVec3d(o.LinearVelocity, a, &s->@linear_velocity);
-        s->@has_angular_velocity = o.AngularVelocity != null;
-        if (o.AngularVelocity != null) To_LubVec3d(o.AngularVelocity, a, &s->@angular_velocity);
-        s->@has_motor_velocity = o.MotorVelocity != null;
-        if (o.MotorVelocity != null) To_LubVec3d(o.MotorVelocity, a, &s->@motor_velocity);
+        s->@has_target_rotation = o.TargetRotation.HasValue;
+        s->@target_rotation = o.TargetRotation ?? default;
+        s->@has_linear_velocity = o.LinearVelocity.HasValue;
+        s->@linear_velocity = o.LinearVelocity ?? default;
+        s->@has_angular_velocity = o.AngularVelocity.HasValue;
+        s->@angular_velocity = o.AngularVelocity ?? default;
+        s->@has_motor_velocity = o.MotorVelocity.HasValue;
+        s->@motor_velocity = o.MotorVelocity ?? default;
         s->@has_enable_spring = o.EnableSpring.HasValue;
         s->@enable_spring = (o.EnableSpring ?? default);
         s->@has_enable_limit = o.EnableLimit.HasValue;
@@ -16082,9 +15963,9 @@ internal static unsafe partial class LubNative
         o.Type = s->@has_type ? (Lub.Phys3d.JointType)s->@type : null;
         o.BodyA = H_BodyRef3d(s->@body_a);
         o.BodyB = H_BodyRef3d(s->@body_b);
-        o.AnchorA = s->@has_anchor_a ? From_LubVec3d(&s->@anchor_a) : null;
-        o.AnchorB = s->@has_anchor_b ? From_LubVec3d(&s->@anchor_b) : null;
-        o.Axis = s->@has_axis ? From_LubVec3d(&s->@axis) : null;
+        o.AnchorA = s->@has_anchor_a ? s->@anchor_a : null;
+        o.AnchorB = s->@has_anchor_b ? s->@anchor_b : null;
+        o.Axis = s->@has_axis ? s->@axis : null;
         o.FrameA = s->@has_frame_a ? From_LubFrameDesc3d(&s->@frame_a) : null;
         o.FrameB = s->@has_frame_b ? From_LubFrameDesc3d(&s->@frame_b) : null;
         o.CollideConnected = s->@has_collide_connected ? s->@collide_connected : null;
@@ -16112,10 +15993,10 @@ internal static unsafe partial class LubNative
         o.MotorSpeed = s->@has_motor_speed ? s->@motor_speed : null;
         o.TargetAngle = s->@has_target_angle ? s->@target_angle : null;
         o.TargetTranslation = s->@has_target_translation ? s->@target_translation : null;
-        o.TargetRotation = s->@has_target_rotation ? From_LubQuat3d(&s->@target_rotation) : null;
-        o.LinearVelocity = s->@has_linear_velocity ? From_LubVec3d(&s->@linear_velocity) : null;
-        o.AngularVelocity = s->@has_angular_velocity ? From_LubVec3d(&s->@angular_velocity) : null;
-        o.MotorVelocity = s->@has_motor_velocity ? From_LubVec3d(&s->@motor_velocity) : null;
+        o.TargetRotation = s->@has_target_rotation ? s->@target_rotation : null;
+        o.LinearVelocity = s->@has_linear_velocity ? s->@linear_velocity : null;
+        o.AngularVelocity = s->@has_angular_velocity ? s->@angular_velocity : null;
+        o.MotorVelocity = s->@has_motor_velocity ? s->@motor_velocity : null;
         o.EnableSpring = s->@has_enable_spring ? s->@enable_spring : null;
         o.EnableLimit = s->@has_enable_limit ? s->@enable_limit : null;
         o.EnableMotor = s->@has_enable_motor ? s->@enable_motor : null;
@@ -16194,8 +16075,8 @@ internal static unsafe partial class LubNative
 
     internal static void To_LubMoverDesc3d(MoverDesc3d o, LubRuntime.Arena a, LubMoverDesc3d* s)
     {
-        if (o.A != null) To_LubVec3d(o.A, a, &s->@a);
-        if (o.B != null) To_LubVec3d(o.B, a, &s->@b);
+        s->@a = o.A;
+        s->@b = o.B;
         s->@r = (float)o.R;
         s->@has_dx = o.Dx.HasValue;
         s->@dx = (float)(o.Dx ?? default);
@@ -16211,8 +16092,8 @@ internal static unsafe partial class LubNative
 
     internal static void Fill_LubMoverDesc3d(MoverDesc3d o, LubMoverDesc3d* s)
     {
-        o.A = From_LubVec3d(&s->@a);
-        o.B = From_LubVec3d(&s->@b);
+        o.A = s->@a;
+        o.B = s->@b;
         o.R = s->@r;
         o.Dx = s->@has_dx ? s->@dx : null;
         o.Dy = s->@has_dy ? s->@dy : null;
@@ -16300,14 +16181,14 @@ internal static unsafe partial class LubNative
     internal static void To_LubSphereProxy3d(SphereProxy3d o, LubRuntime.Arena a, LubSphereProxy3d* s)
     {
         s->@r = (float)o.R;
-        s->@has_center = o.Center != null;
-        if (o.Center != null) To_LubVec3d(o.Center, a, &s->@center);
+        s->@has_center = o.Center.HasValue;
+        s->@center = o.Center ?? default;
     }
 
     internal static void Fill_LubSphereProxy3d(SphereProxy3d o, LubSphereProxy3d* s)
     {
         o.R = s->@r;
-        o.Center = s->@has_center ? From_LubVec3d(&s->@center) : null;
+        o.Center = s->@has_center ? s->@center : null;
     }
 
     internal static SphereProxy3d From_LubSphereProxy3d(LubSphereProxy3d* s)
@@ -16324,10 +16205,10 @@ internal static unsafe partial class LubNative
         s->@hz = (float)o.Hz;
         s->@has_radius = o.Radius.HasValue;
         s->@radius = (float)(o.Radius ?? default);
-        s->@has_center = o.Center != null;
-        if (o.Center != null) To_LubVec3d(o.Center, a, &s->@center);
-        s->@has_quat = o.Quat != null;
-        if (o.Quat != null) To_LubQuat3d(o.Quat, a, &s->@quat);
+        s->@has_center = o.Center.HasValue;
+        s->@center = o.Center ?? default;
+        s->@has_quat = o.Quat.HasValue;
+        s->@quat = o.Quat ?? default;
     }
 
     internal static void Fill_LubBoxProxy3d(BoxProxy3d o, LubBoxProxy3d* s)
@@ -16336,8 +16217,8 @@ internal static unsafe partial class LubNative
         o.Hy = s->@hy;
         o.Hz = s->@hz;
         o.Radius = s->@has_radius ? s->@radius : null;
-        o.Center = s->@has_center ? From_LubVec3d(&s->@center) : null;
-        o.Quat = s->@has_quat ? From_LubQuat3d(&s->@quat) : null;
+        o.Center = s->@has_center ? s->@center : null;
+        o.Quat = s->@has_quat ? s->@quat : null;
     }
 
     internal static BoxProxy3d From_LubBoxProxy3d(LubBoxProxy3d* s)
@@ -16349,15 +16230,15 @@ internal static unsafe partial class LubNative
 
     internal static void To_LubCapsuleProxy3d(CapsuleProxy3d o, LubRuntime.Arena a, LubCapsuleProxy3d* s)
     {
-        if (o.A != null) To_LubVec3d(o.A, a, &s->@a);
-        if (o.B != null) To_LubVec3d(o.B, a, &s->@b);
+        s->@a = o.A;
+        s->@b = o.B;
         s->@r = (float)o.R;
     }
 
     internal static void Fill_LubCapsuleProxy3d(CapsuleProxy3d o, LubCapsuleProxy3d* s)
     {
-        o.A = From_LubVec3d(&s->@a);
-        o.B = From_LubVec3d(&s->@b);
+        o.A = s->@a;
+        o.B = s->@b;
         o.R = s->@r;
     }
 
@@ -16513,16 +16394,16 @@ internal static unsafe partial class LubNative
     internal static void To_LubMassData3d(MassData3d o, LubRuntime.Arena a, LubMassData3d* s)
     {
         s->@mass = (float)o.Mass;
-        if (o.Center != null) To_LubVec3d(o.Center, a, &s->@center);
-        if (o.LocalCenter != null) To_LubVec3d(o.LocalCenter, a, &s->@local_center);
+        s->@center = o.Center;
+        s->@local_center = o.LocalCenter;
         if (o.Inertia != null) To_LubInertia3d(o.Inertia, a, &s->@inertia);
     }
 
     internal static void Fill_LubMassData3d(MassData3d o, LubMassData3d* s)
     {
         o.Mass = s->@mass;
-        o.Center = From_LubVec3d(&s->@center);
-        o.LocalCenter = From_LubVec3d(&s->@local_center);
+        o.Center = s->@center;
+        o.LocalCenter = s->@local_center;
         o.Inertia = From_LubInertia3d(&s->@inertia);
     }
 
@@ -16633,8 +16514,8 @@ internal static unsafe partial class LubNative
         s->@max_steps = o.MaxSteps;
         s->@accumulator = (float)o.Accumulator;
         s->@pending_commands = o.PendingCommands;
-        s->@has_gravity = o.Gravity != null;
-        if (o.Gravity != null) To_LubVec3d(o.Gravity, a, &s->@gravity);
+        s->@has_gravity = o.Gravity.HasValue;
+        s->@gravity = o.Gravity ?? default;
         s->@has_sleep = o.Sleep.HasValue;
         s->@sleep = (o.Sleep ?? default);
         s->@has_continuous = o.Continuous.HasValue;
@@ -16664,7 +16545,7 @@ internal static unsafe partial class LubNative
         o.MaxSteps = s->@max_steps;
         o.Accumulator = s->@accumulator;
         o.PendingCommands = s->@pending_commands;
-        o.Gravity = s->@has_gravity ? From_LubVec3d(&s->@gravity) : null;
+        o.Gravity = s->@has_gravity ? s->@gravity : null;
         o.Sleep = s->@has_sleep ? s->@sleep : null;
         o.Continuous = s->@has_continuous ? s->@continuous : null;
         o.WarmStarting = s->@has_warm_starting ? s->@warm_starting : null;
@@ -16782,8 +16663,8 @@ internal static unsafe partial class LubNative
         s->@b = a.Str(o.B);
         s->@valid = o.Valid;
         s->@collide_connected = o.CollideConnected;
-        if (o.Force != null) To_LubVec3d(o.Force, a, &s->@force);
-        if (o.Torque != null) To_LubVec3d(o.Torque, a, &s->@torque);
+        s->@force = o.Force;
+        s->@torque = o.Torque;
         s->@linear_separation = (float)o.LinearSeparation;
         s->@angular_separation = (float)o.AngularSeparation;
         if (o.LocalFrameA != null) To_LubFrame3d(o.LocalFrameA, a, &s->@local_frame_a);
@@ -16798,8 +16679,8 @@ internal static unsafe partial class LubNative
         o.B = LubRuntime.Str(s->@b);
         o.Valid = s->@valid;
         o.CollideConnected = s->@collide_connected;
-        o.Force = From_LubVec3d(&s->@force);
-        o.Torque = From_LubVec3d(&s->@torque);
+        o.Force = s->@force;
+        o.Torque = s->@torque;
         o.LinearSeparation = s->@linear_separation;
         o.AngularSeparation = s->@angular_separation;
         o.LocalFrameA = From_LubFrame3d(&s->@local_frame_a);
