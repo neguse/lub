@@ -56,7 +56,7 @@ public class ApiSignatureComplianceTests
     [Theory]
     [InlineData("list.Sort(); list.Sort((a, b) => b - a);")]
     [InlineData("dict.TryGetValue(\"a\", out var value);")]
-    [InlineData("var r = Math.Round(1.234f, 2) + Math.Log(8.0f, 2.0f);")]
+    [InlineData("float r = (float)(Math.Round(1.234f, 2) + Math.Log(8.0f, 2.0f));")]
     [InlineData("var parts = s.Split(\",\"); var all = s.Split();")]
     [InlineData("var p = s.Split(','); var b = s.Contains('a') && char.IsDigit('0');")]
     [InlineData("var j = string.Join(\",\", names) + string.Join(\",\", \"x\", \"y\");")]

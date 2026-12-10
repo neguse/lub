@@ -725,7 +725,7 @@ public sealed class IlBuild
                     inner = FloatLit(conv.Const.F);
                 return Upcast(conv, ApplyNullableConversion(conv, inner));
             case ConvKind.MethodGroup:
-                return inner;
+                return MethodGroupAs(conv, inner);
             case ConvKind.NullableIntToFloat:
                 {
                     // int? → float? converts only when there is a value
@@ -5042,6 +5042,28 @@ public sealed class IlBuild
         foreach (var t in typeArgDefaults) args.Add(t);
         IlExpr groupCall = StaticCall(method.Owner!, N(method), args, ValueTypeOf(method.Type), null);
         return IlCaptures.Closure(parameters, null, groupCall, null, null);
+    }
+
+    // A method group at a delegate type that returns a wider type than the method is a closure that calls the method:
+    // the closure has the signature of the delegate, and the conversion of the result is a node in its body
+    private IlExpr MethodGroupAs(Node conv, IlExpr group)
+    {
+        var method = conv.A!.Sym;
+        var target = conv.Type;
+        if (!(group is IlMethodGroup) || method == null || target == null || target.Kind != TypeKind.Delegate) return group;
+        if (target.Ret == null || method.Type == null || target.Ret.Kind == TypeKind.Void || TypeSym.Same(target.Ret, method.Type)) return group;
+        var parameters = new List<string>();
+        var args = new List<IlExpr>();
+        for (int i = 0; i < method.ParamCount; i++)
+        {
+            var pn = "__tcs_a" + i;
+            parameters.Add(pn);
+            var param = method.Params![i];
+            IlExpr arg = new IlVar(pn, ValueTypeOf(param.Type), null);
+            args.Add(!param.IsOut && IlTypes.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, arg) : arg);
+        }
+        IlExpr call = StaticCall(method.Owner!, N(method), args, ValueTypeOf(method.Type), null);
+        return IlCaptures.Closure(parameters, null, new IlUpcast(call, WithoutAnnotation(IlTypes.ValueType(target.Ret)), null), null, null);
     }
 
     // ---- Binary operations ----

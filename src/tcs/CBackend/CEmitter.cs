@@ -1128,16 +1128,39 @@ public sealed class CEmitter
         return rendered;
     }
 
+    // Whether the value is of a primitive type: a `T?` has a value, a value of the type always is, and an object holds a box or a string of that type
+    private string RenderIsPrimType(IlIsPrimType test)
+    {
+        var operand = TypeOf(test.E);
+        var rendered = RenderExpr(test.E);
+        if (operand.Kind == CTypeKind.Nullable) return "(" + rendered + ").has";
+        if (operand.Kind == CTypeKind.I32 || operand.Kind == CTypeKind.F32 || operand.Kind == CTypeKind.Bool) return "((void)(" + rendered + "), true)";
+        var temp = Temp("is_object");
+        string id = "TCS_GC_HEADER(" + temp + ")->type_id";
+        string match;
+        switch (test.Type)
+        {
+            case IlPrimType.Number: match = "(" + id + " == TCS_TYPE_BOX_I32 || " + id + " == TCS_TYPE_BOX_F32)"; break;
+            case IlPrimType.Int: match = id + " == TCS_TYPE_BOX_I32"; break;
+            case IlPrimType.Float: match = id + " == TCS_TYPE_BOX_F32"; break;
+            case IlPrimType.Bool: match = id + " == TCS_TYPE_BOX_BOOL"; break;
+            default: match = id + " == TCS_TYPE_STRING"; break;
+        }
+        return "({ void *" + temp + " = " + rendered + "; " + temp + " != NULL && " + match + "; })";
+    }
+
     // The reference when its runtime type is the target, and NULL otherwise
     private string RenderAs(IlAs narrowed)
     {
         var target = TypeOf(narrowed);
+        var temp = Temp("as_object");
+        if (target.Kind == CTypeKind.String)
+            return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + temp + " != NULL && TCS_GC_HEADER(" + temp + ")->type_id == TCS_TYPE_STRING ? (" + target.CName + ")" + temp + " : NULL; })";
         if (target.Kind != CTypeKind.Ref)
         {
             CFail.Report("IlAs to " + target.Display());
             return "";
         }
-        var temp = Temp("as_object");
         string test = IsInterface(target.Name!)
             ? Names.InterfaceCheck(target.Name!) + "(" + temp + ")"
             : "(" + temp + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + temp + ")->type_id, " + Names.TypeId(target.Name!) + ", " + Names.TypeIdMax(target.Name!) + "))";
@@ -1275,6 +1298,7 @@ public sealed class CEmitter
             case IlNullableWrap wrap: return RenderNullableWrap(wrap);
             case IlUpcast up: return RenderUpcast(up);
             case IlAs narrowed: return RenderAs(narrowed);
+            case IlIsPrimType test: return RenderIsPrimType(test);
             case IlNullableHasValue has: return "((" + RenderExpr(has.E) + ").has)";
             case IlNullableValue val: return RenderNullableValue(val);
             case IlNullableGetOrDefault gd: return RenderNullableGetOrDefault(gd);
@@ -2430,6 +2454,9 @@ public sealed class CEmitter
                         var comparator = LiftComparator(elem, type, "comparison");
                         return $"({{ {JoinParts(sb)}tcs_list_sort({s}, 0, {comparator}, {f}); }})";
                     }
+                    // Only int, float and string have an order: on another element type the sort faults when it runs, as on the tcs VM
+                    if (elem.Kind != CTypeKind.I32 && elem.Kind != CTypeKind.F32 && elem.Kind != CTypeKind.String)
+                        return $"({{ {JoinParts(sb)}tcs_nonnull({s}); tcs_fault(TCS_FAULT_SORT_ELEMENT_TYPE); }})";
                     var natural = LiftComparator(elem, null, "natural");
                     // For float, as in .NET, NaNs are moved to the front before the rest are sorted
                     var start = elem.Kind == CTypeKind.F32 ? $"tcs_list_move_nans_to_front({s})" : "0";
@@ -3541,7 +3568,9 @@ public sealed class CEmitter
 
     private string RenderNullableToString(IlExpr expr)
     {
-        var type = RequireNullable(expr, "__tcs_nstr");
+        // An object is written by the runtime, which reads the type of the value inside
+        if (CType.Same(TypeOf(expr), CType.Object)) return $"tcs_string_object({RenderExpr(expr)})";
+        var type = TypeOf(expr);
         var temp = Temp("opt");
         string helper;
         switch (type.Element!.Kind)

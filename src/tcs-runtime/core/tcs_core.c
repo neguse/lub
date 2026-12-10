@@ -360,6 +360,27 @@ static TcsString *tcs_string_bool(bool value) {
   return tcs_string_new((const unsigned char *)buffer, length);
 }
 
+/* Object to string: a box gives the value inside (float by the f32 rules), a
+ * string is itself, and null is the empty string (il-spec §13). An object of
+ * any other type faults */
+static TcsString *tcs_string_object(void *object) {
+  if (object == NULL)
+    return tcs_string_new((const unsigned char *)"", 0);
+  switch (TCS_GC_HEADER(object)->type_id) {
+  case TCS_TYPE_STRING:
+    return object;
+  case TCS_TYPE_BOX_I32:
+    return tcs_string_i32(((TcsBox *)object)->value.i);
+  case TCS_TYPE_BOX_F32:
+    return tcs_string_f32(((TcsBox *)object)->value.f);
+  case TCS_TYPE_BOX_BOOL:
+    return tcs_string_bool(((TcsBox *)object)->value.b);
+  default:
+    tcs_fault(TCS_FAULT_TO_STRING);
+    return NULL;
+  }
+}
+
 static TcsString *tcs_string_tostring(TcsString *value) {
   /* A null string is an empty string (same as .NET interpolation and Console)
    */

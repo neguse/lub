@@ -9,26 +9,38 @@ public class VmErrorPositionTests
 {
     public const string Name = "VM backend error";
 
+    // A program that passes the check does not stop the VM backend, so the error is made by giving the backend IL with a type it does not have
     [Fact]
     public void FunctionError_CarriesTheStatementPosition()
     {
-        var source = """
+        var program = IlExport.Export(["""
             using System;
             public static class P
             {
                 public static void Main()
                 {
                     float y = 1f;
-                    var a = Math.Atan2(y, 2f);
-                    Console.WriteLine((float)a);
+                    float a = y + 2f;
+                    Console.WriteLine(a);
                 }
             }
-            """;
+            """], sourcePaths: ["Pos.cs"]);
+        Assert.Empty(program.Diagnostics);
+        var body = program.Classes.Single(c => c.Name == "P").Methods.Single(m => m.Name == "Main").Body!;
+        var local = (Tcs.IlLocal)body.Stats[1];
+        body.Stats[1] = local with { Type = Tcs.IlType.Named("quad") };
 
-        var ex = Assert.Throws<VmException>(() => SelfHostVm.Emit([source], "P", paths: ["Dbl.cs"]));
+        string error;
+        lock (SelfHostVm.Gate)
+        {
+            TcsC.CFail.Error = "";
+            TcsVm.VmEmitter.Emit(program, "P", []);
+            error = TcsC.CFail.Error;
+            TcsC.CFail.Error = "";
+        }
 
-        Assert.StartsWith("Dbl.cs(7,9): error TCS1001: ", ex.Message);
-        Assert.Contains("type 'double' is not in the VM yet", ex.Message);
+        Assert.StartsWith("Pos.cs(7,9): error TCS1001: ", error);
+        Assert.Contains("type 'quad' is not in the VM yet", error);
     }
 }
 

@@ -296,7 +296,7 @@ public sealed class ContractFacts
     // Types usable as Dictionary keys and HashSet elements: int / string / class
     public bool IsDictKey(CType key)
     {
-        return key.Kind == CTypeKind.I32 || key.Kind == CTypeKind.String || key.Kind == CTypeKind.Ref;
+        return key.Kind == CTypeKind.I32 || key.Kind == CTypeKind.Bool || key.Kind == CTypeKind.String || key.Kind == CTypeKind.Ref;
     }
 
     // Key kind for tcs_dict_new and tcs_hashset_new: 0 = i32, 1 = string (content), 2 = an external data class holding a host handle (host_value), 3 = a user class (reference identity)
