@@ -34,6 +34,8 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //     生成、型が違えば false)、with は IlWith (実行時型の shallow copy)
 //   .Interfaces: 実装する program の interface (継承したものも含む)。export の項の名前
 //   .HostInterfaces: 実装する --ref の module の interface。host での名前
+//   .HostValue: object が field の前に host の値を持つ (その class か base が --ref の data class。object-model §3)。
+//     型の表の HOST_VALUE の flag になる
 // result.Structs: List<ExStruct> — struct / record struct (il-spec §10)。
 //   Fields (auto property / record struct の positional parameter 込み、
 //   Init は explicit ctor 経由でのみ適用) / LayoutHash (migration metadata、

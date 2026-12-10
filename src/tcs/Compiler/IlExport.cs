@@ -68,6 +68,8 @@ public sealed class ExClass
     public List<string> HostInterfaces = new List<string>();
     public bool IsInterface;
     public bool IsExternal;
+    // An object of the class has the value of the host in front of its fields: the class or a base of it is a data class of a --ref stub (docs/tcs/object-model.md §3)
+    public bool HostValue;
     public string? DisplayName;
     // The declaring file (--trace decides by it which classes to record)
     public string File = "";
@@ -396,6 +398,7 @@ public sealed class IlExporter
             cls.Fields = CollectFields(t, true);
             cls.LayoutHash = LayoutHash(cls.Fields);
             cls.IsExternal = true;
+            cls.HostValue = true;
             AddInterfaces(cls, t);
             cls.DisplayName = IlTypes.Display(t.SelfType());
             result.Classes.Add(cls);
@@ -948,6 +951,10 @@ public sealed class IlExporter
         info.Methods = CollectMethods(t);
         info.Ctors = BuildCtors(t);
         info.IsRecord = t.DeclKind == DeclKinds.RecordClass;
+        for (var b = t.BaseClass; b != null; b = b.BaseClass)
+        {
+            if (b.IsRef) info.HostValue = true;
+        }
         AddInterfaces(info, t);
         info.DisplayName = IlTypes.Display(t.SelfType());
         return info;

@@ -1062,15 +1062,7 @@ public sealed class ModuleBuilder
             case VT.Class:
                 {
                     var info = Classes[t.Name];
-                    var e = new TypeTableEntry(TypeTable.Class, name);
-                    e.LayoutHash = TypeTable.ParseLayoutHash(info.LayoutHash, Fail);
-                    bool hasOnReload = false;
-                    foreach (var m in info.Methods)
-                    {
-                        if (m.Name == "OnReload" && !m.IsStatic) hasOnReload = true;
-                    }
-                    e.Flags = (info.IsRecord ? TypeTable.FlagRecord : 0) | (hasOnReload ? TypeTable.FlagHasOnReload : 0)
-                        | (info.IsExternal ? TypeTable.FlagHostValue : 0); // A data class shared with the host has host_value (docs/tcs/object-model.md §3)
+                    var e = TypeTable.ClassEntry(info, Fail);
                     var fields = new List<NamedType>();
                     foreach (var f in info.Fields)
                     {
@@ -1168,8 +1160,8 @@ public sealed class ModuleBuilder
         }
         if (t.IsAggregate)
         {
-            var e = new TypeTableEntry(TypeTable.Struct, name);
-            e.LayoutHash = t.Tag == VT.Struct ? TypeTable.ParseLayoutHash(Structs[t.Name].LayoutHash, Fail) : 0;
+            // A struct of the program has its entry from the export. The other values of several parts (a tuple, T?, KeyValuePair) have only a name and fields
+            var e = t.Tag == VT.Struct ? TypeTable.StructEntry(Structs[t.Name], Fail) : new TypeTableEntry(TypeTable.Struct, name);
             e.Fields = Fields(AggregateFields(t));
             return e;
         }
