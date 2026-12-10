@@ -32,6 +32,8 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //     並び (base へ渡すだけの parameter は C# 同様に合成しない)、Ctors の 1 つは
 //     それらへの代入 + base 引数。==/!= は構造等価 (backend が field 比較を
 //     生成、型が違えば false)、with は IlWith (実行時型の shallow copy)
+//   .Interfaces: 実装する program の interface (継承したものも含む)。export の項の名前
+//   .HostInterfaces: 実装する --ref の module の interface。host での名前
 // result.Structs: List<ExStruct> — struct / record struct (il-spec §10)。
 //   Fields (auto property / record struct の positional parameter 込み、
 //   Init は explicit ctor 経由でのみ適用) / LayoutHash (migration metadata、
@@ -57,13 +59,15 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 `IlTypes.Type` が検査済みの型 (`TypeSym`) から作り、種類 (`IlTypeKind`) で次を見分ける。
 
 - 組み込みの型: Void、Int、Float、Bool、String、Object、Char、Byte、UInt、Short、Utf8Bytes、Random。
-- program が宣言した型: Class、Struct、Interface、Enum。`Name` は export の項 (`ExClass.Name` など) の名前。
+- 宣言した型: Class、Struct、Interface、Enum。program の型も `--ref` の型も tuple も同じで、`Name` は export の項 (`ExClass.Name` など) の名前 (`IlTypes.EntryName` が決める)。
+- HostInterface: `--ref` の module の interface。host が宣言し、export に項は無い。`Name` は host での名前。
 - 形のある型: Array、Nullable、List、Dict、HashSet、Queue、KeyValuePair、DictKeys、DictValues、Func。要素や引数は `Args`、戻り値は `Ret`。
-- Named と Generic: `--ref` の型、tuple、閉じていない generic の型、subset の外の型 (double など)。backend が `Text` を自分の表で引き、無ければそこで止める。
+- Generic: 閉じていない generic の型 (単相化していない IL)。
+- Named: どの backend にも無い型 (subset の外の double、型引数)。backend はそこで止める。
 
-tcs VM と C は種類を自分の型に写し、型の文字列の形を読まない。
+tcs VM と C は種類と `Name` を自分の型に写し、表示名から型を引かない。
 `IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
-宣言した型を名前で指す field (IlNewObj の TypeName、IlCast と IlIsType の TypeRef など) は文字列である。
+宣言した型を名前で指す field (IlNewObj の TypeName、IlCast の TypeRef など) は export の項の名前の文字列である。
 
 ### 式 (IlExpr)
 
@@ -100,7 +104,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
 | `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
 | `IlCall` の引数 | callee は組み込みの一覧 (`Compiler/IlBuiltins.cs`) にある名前で、引数はその一覧が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal) |
-| `IlStructCopy` の E | TypeName の struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
+| `IlStructCopy` の E | struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
 値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型。`IlType` の Kind はどちらも Nullable で、IsAnnotation が参照型の `?` を、IsNullableValue が値型の `T?` を表す)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
 
@@ -159,8 +163,8 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlNewQueue(Type) / IlNewHashSet(Type) | 空の Queue / HashSet の生成。Type は作る型 |
 | IlNumericConvert(Value, TargetType, Unbox) | 数の変換 (TargetType は int / float)。object の値からなら unbox で、実行時の型が違えば fault。Unbox はその印で、tcs VM と C は読まない (Value の型と TargetType から検査を作る) |
 | IlRefCast(Value, TargetType) | 参照の値の cast。tcs VM と C は TargetType から実行時の型の検査を作る |
-| IlStructCopy(E, TypeName, Nullable) | 値型の copy 地点 (§10)。Nullable は E が struct の T? (値があるときだけ中を copy)。tcs VM は register の move か heap との間の葉の load / store、C は素の値代入 |
-| IlIsType(E, TypeRef, IsInterface) | class 型 test (T またはその派生、null 偽 §9)。IsInterface なら実装の test |
+| IlStructCopy(E, Nullable) | 値型の copy 地点 (§10)。Nullable は E が struct の T? (値があるときだけ中を copy)。tcs VM は register の move か heap との間の葉の load / store、C は素の値代入 |
+| IlIsType(E, Target) | 型 test (null 偽 §9)。Target は Class (T またはその派生)、Interface か HostInterface (実装の test) |
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
 | IlIife(Stats) | 式位置の逐次実行 (switch 式・?. 等の lowering 産物)。tcs VM は結果の register を持つ block に、C は GNU statement expression に展開する |
 | IlClosure(Params, Body / ExprBody, Free) | closure。capture は変数単位 (§7)。Free は外から捕捉する変数の名前 (初めて現れる順。入れ子の closure が捕捉するものも含む)。builder が closure を作るときに決め (`Compiler/IlCaptures.cs`)、backend は Free に載った名前の変数を cell に置く。ExprBody は変数を宣言しない。式本体の lambda が変数を宣言するとき (`is` の pattern、`out var`) は、その local を持つ Body になる |

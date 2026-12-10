@@ -249,7 +249,7 @@ public static class IlBuiltins
             case "utf8": return t.Kind == IlTypeKind.Utf8Bytes;
             case "nullable": return t.IsNullableValue;
             // An enum of the host (a --ref type) is looked up by name
-            case "enum": return t.Kind == IlTypeKind.Enum || t.Kind == IlTypeKind.Named;
+            case "enum": return t.Kind == IlTypeKind.Enum;
             case "same": return args[0].Ty != null && IlTypeCheck.Same(args[0].Ty!, arg.Ty);
         }
         return false;

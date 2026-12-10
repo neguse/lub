@@ -134,7 +134,7 @@ public sealed class CEmitter
             if (cur == ancestor) return true;
             foreach (var i in _classes[cur].Interfaces)
             {
-                if (_facts.IlTypeName(i) == ancestor) return true;
+                if (i == ancestor) return true;
             }
             cur = _classes[cur].BaseName;
         }
@@ -1080,14 +1080,15 @@ public sealed class CEmitter
     private string RenderIsType(IlIsType typeTest)
     {
         var value = RenderExpr(typeTest.E);
-        if (IsInterface(typeTest.TypeRef)) return Names.InterfaceCheck(typeTest.TypeRef) + "(" + value + ")";
+        string target = typeTest.Target.Name;
+        if (IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
         if (!Effectful(typeTest.E))
             return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
-                + Names.TypeId(typeTest.TypeRef) + ", " + Names.TypeIdMax(typeTest.TypeRef) + "))";
+                + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
         var temp = Temp("is_object");
         return "({ void *" + temp + " = " + value + "; " + temp + " != NULL && "
             + "tcs_type_in_range(((TcsObjectHeader *)" + temp + ")->type_id, "
-            + Names.TypeId(typeTest.TypeRef) + ", " + Names.TypeIdMax(typeTest.TypeRef) + "); })";
+            + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "); })";
     }
 
     private static CType TypeOfLiteral(IlLit literal)
@@ -4237,7 +4238,7 @@ public sealed class CEmitter
         metadata.IsStatic = true;
         metadata.Parameters = ctor.Parameters;
         metadata.Body = ctor.Body;
-        metadata.ReturnType = IlType.Named(st.Name);
+        metadata.ReturnType = IlType.Declared(IlTypeKind.Struct, st.Name);
         metadata.ParameterTypes = ctor.ParameterTypes;
         _currentMethodFact = new MethodFact(st.Name, ctor.Name, true, type,
             factParameters, metadata);

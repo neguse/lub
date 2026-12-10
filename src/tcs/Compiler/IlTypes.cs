@@ -197,6 +197,15 @@ public static class IlTypes
         return string.Join(".", parts);
     }
 
+    // The name of the entry of a declared type in the export, which is the name an IL type of it carries.
+    // A --ref class or struct is under its full name (namespace and outer types joined with _), and a --ref enum under its display name
+    public static string EntryName(TypeDeclSym d)
+    {
+        if (!d.IsRef) return d.IlName;
+        if (d.IsEnum) return Display(d.SelfType());
+        return d.FullName.Replace(".", "_");
+    }
+
     // The type as IL holds it
     public static IlType Type(TypeSym t)
     {
@@ -266,8 +275,13 @@ public static class IlTypes
             case TypeKind.Enum:
                 {
                     var d = t.Decl;
-                    // A --ref type and a tuple are looked up by the display name
-                    if (d == null || d.IsRef || (d.Decl.File.IsLibrary && d.FullName.StartsWith("System.ValueTuple"))) break;
+                    if (d == null) break;
+                    if (d.IsRef && t.Kind == TypeKind.Interface)
+                    {
+                        var host = new IlType(IlTypeKind.HostInterface, text);
+                        host.Name = text;
+                        return host;
+                    }
                     // A generic type that is not closed (IL that is not specialized)
                     if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0)
                     {
@@ -280,7 +294,7 @@ public static class IlTypes
                     }
                     var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
                     var r = new IlType(kind, text);
-                    r.Name = d.IlName;
+                    r.Name = EntryName(d);
                     return r;
                 }
         }

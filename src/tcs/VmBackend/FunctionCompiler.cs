@@ -1117,7 +1117,7 @@ public sealed class FunctionCompiler
     /// <summary>Before touching a static of a lazily initialized type, runs that type's initializer (if it has not run yet).</summary>
     private void EnsureStaticInit(string owner)
     {
-        var owner0 = _m.CanonName(owner);
+        var owner0 = owner;
         if (!_m.IsLazyStatic(owner0) || _f.Name == owner0 + ".<static>") return;
         var index = _m.FindFunction(owner0 + ".<static>");
         if (index < 0)
@@ -1681,7 +1681,7 @@ public sealed class FunctionCompiler
                 EmitImm(Op.LDK, d.Reg, 0); // A value type is not a class / interface (what remains of the forms TCS1001 rejects)
                 return d;
             }
-            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(_m.ParseTypeRef(it.TypeRef)));
+            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(_m.Map(it.Target)));
             return d;
         }
         if (e is IlIsPrimType vlt && (TypeOf(vlt.E).Tag == VT.Nullable || TypeOf(vlt.E).Tag == VT.Prim))
@@ -1718,7 +1718,7 @@ public sealed class FunctionCompiler
         }
         if (e is IlCast ct)
         {
-            var to = _m.ParseTypeRef(ct.TypeRef);
+            var to = _m.Map(ct.Ty!);
             var v = Expr(ct.E, null, false);
             var d = dest != null ? dest : Temp(to);
             Emit(Op.CAST, d.Reg, v.Reg, _m.TypeIndex(to));
@@ -2588,7 +2588,7 @@ public sealed class FunctionCompiler
         withSelf.Receiver = fm.Receiver;
         withSelf.MethodName = fm.MethodName;
         withSelf.Parameters = new List<ExForeignParameter>();
-        withSelf.Parameters.Add(new ExForeignParameter("self", IlType.Named(recvType.Name), false, null));
+        withSelf.Parameters.Add(new ExForeignParameter("self", inv.Recv.Ty!, false, null));
         foreach (var fp in fm.Parameters) withSelf.Parameters.Add(fp);
         var hostArgs = new List<IlExpr>();
         hostArgs.Add(inv.Recv);
@@ -2909,7 +2909,7 @@ public sealed class FunctionCompiler
 
     private Val NewObj(IlNewObj n, Val? dest)
     {
-        var type = _m.ParseTypeRef(n.TypeName);
+        var type = _m.Map(n.Ty!);
         if (type.Tag == VT.Random)
         {
             var rd = dest != null ? dest : Temp(type);

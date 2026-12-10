@@ -290,13 +290,7 @@ public static class VmEmitter
         // (tvm_invoke_method), so they are built even if they are unreachable inside the VM
         foreach (var c in classes)
         {
-            bool hostImpl = false;
-            foreach (var i in c.Interfaces)
-            {
-                ExClass? ic;
-                if (!m.Classes.TryGetValue(m.CanonName(i), out ic) || !ic.IsInterface) hostImpl = true;
-            }
-            if (!hostImpl) continue;
+            if (c.HostInterfaces.Count == 0) continue;
             foreach (var x in c.Methods)
             {
                 if (x.IsStatic || x.Body == null) continue;
