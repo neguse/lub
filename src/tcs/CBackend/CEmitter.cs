@@ -46,12 +46,14 @@ public sealed class CEmitter
     // The first error of this conversion
     public readonly CFail Fail = new CFail();
 
+    private readonly CSequence _sequence;
+
     public CEmitter(ExportResult program, bool digestF32, Dictionary<string, string> runtimeFiles)
     {
         // Inject ctors and top-level statements as synthesized methods so they go through the existing facts / prototype / EmitMethod mechanism as is
         _runtime = runtimeFiles;
         _program = Normalize(program);
-        CSequence.Apply(_program);
+        _sequence = new CSequence(_program);
         _digestF32 = digestF32;
         _facts = new ContractFacts(_program, Fail);
         _classes = new Dictionary<string, ExClass>();
@@ -1083,8 +1085,7 @@ public sealed class CEmitter
         var value = RenderExpr(typeTest.E);
         string target = typeTest.Target.Name;
         if (IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
-        // The operand is written twice: CSequence has put one that does something in a variable
-        if (!IlTree.IsInert(typeTest.E)) Fail.Report("type test of an operand that is not held in a variable");
+        // The operand is written twice: one that does something is in a variable by now (CSequence)
         return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
             + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
     }
@@ -1248,6 +1249,8 @@ public sealed class CEmitter
 
     private string RenderExpr(IlExpr expr)
     {
+        // C does not order operands: every expression enters here, and the ones whose order can be seen get it fixed in variables
+        expr = _sequence.Enter(expr);
         switch (expr)
         {
             case IlLit literal: return RenderLiteral(literal);
@@ -1440,11 +1443,7 @@ public sealed class CEmitter
                 ? RenderExpr(binary.L) : RenderToString(binary.L);
             var rightString = CType.Same(rightType, CType.String)
                 ? RenderExpr(binary.R) : RenderToString(binary.R);
-            var concatLeft = Temp("concat_lhs");
-            var concatRight = Temp("concat_rhs");
-            return "({ TcsString *" + concatLeft + " = " + leftString + "; " +
-                "TcsString *" + concatRight + " = " + rightString + "; " +
-                "tcs_string_concat(" + concatLeft + ", " + concatRight + "); })";
+            return "tcs_string_concat(" + leftString + ", " + rightString + ")";
         }
         var left = RenderExpr(binary.L);
         var right = RenderExpr(binary.R);
@@ -1461,11 +1460,8 @@ public sealed class CEmitter
             if (recordType != null)
             {
                 var recordC = CType.Ref(recordType).CName;
-                var eqLeft = Temp("eq_lhs");
-                var eqRight = Temp("eq_rhs");
                 var negate = binary.Op == IlBinOp.Ne ? "!" : "";
-                return "({ " + leftType.CName + " " + eqLeft + " = " + left + "; " + rightType.CName + " " + eqRight + " = " + right + "; " +
-                    negate + Names.RecordEq(recordType) + "((" + recordC + ")" + eqLeft + ", (" + recordC + ")" + eqRight + "); })";
+                return "(" + negate + Names.RecordEq(recordType) + "((" + recordC + ")" + left + ", (" + recordC + ")" + right + "))";
             }
         }
 
@@ -1474,12 +1470,9 @@ public sealed class CEmitter
         if (binary.Op == IlBinOp.Coalesce)
         {
             if (leftType.Kind == CTypeKind.Null) return right;
-            // The left side is written twice: CSequence has put one that does something in a variable
-            if (!IlTree.IsInert(binary.L)) Fail.Report("?? of a left side that is not held in a variable");
+            // The left side is written twice: one that does something is in a variable by now (CSequence)
             return "(" + left + " != NULL ? " + left + " : " + right + ")";
         }
-        // C does not order the two sides: CSequence has put the left one in a variable when the order can be seen
-        if (!CSequence.IsSequenced(binary)) Fail.Report("operands of " + IlNodes.IlBinOpName(binary.Op) + " are not in order");
         return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
     }
 
@@ -1609,7 +1602,7 @@ public sealed class CEmitter
     {
         // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
         if (call.Callee == "__tcs_refeq")
-            return RenderExpr(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
+            return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         var type = TypeOf(call);
         string callee = call.Callee;
         if (callee == "__tcs_idiv")
@@ -1762,22 +1755,13 @@ public sealed class CEmitter
             for (var i = 0; i < call.Args.Count; i++)
                 values.Add(new TypedValue(closureType.Parameters![i],
                     RenderAt(call.Args[i], closureType.Parameters[i])));
+            // The closure is written twice (its cells and its function), so it is in a variable. The arguments follow it in order (CSequence)
             var closTemp = Temp("call_closure");
-            var argNames = new List<string>();
-            var declarations = new List<string>();
-            for (var i = 0; i < values.Count; i++)
-            {
-                var temp = i == 0 ? closTemp : Temp("closure_arg");
-                declarations.Add(
-                    values[i].Type.CName + " " + temp + " = " + values[i].Value + "; ");
-                if (i > 0) argNames.Add(temp);
-            }
             var callParts = new List<string>();
             callParts.Add(closTemp + "->cells");
-            foreach (var argName in argNames) callParts.Add(argName);
-            var callArgs = string.Join(", ", callParts);
-            return "({ " + string.Join("", declarations) +
-                "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + callArgs + "); })";
+            for (var i = 1; i < values.Count; i++) callParts.Add(values[i].Value);
+            return "({ " + values[0].Type.CName + " " + closTemp + " = " + values[0].Value + "; " +
+                "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + string.Join(", ", callParts) + "); })";
         }
         Fail.Report("call of a value that is not a delegate");
         return "";
@@ -1826,24 +1810,14 @@ public sealed class CEmitter
         List<string>? outArguments = null)
     {
         if (values.Count == 0 && (outArguments == null || outArguments.Count == 0)) return function + "()";
-        var declarations = new List<string>();
+        // The operands are in order already (CSequence), so they are written as the arguments of the C call
         var arguments = new List<string>();
-        foreach (var item in values)
-        {
-            var temp = Temp("arg");
-            declarations.Add(item.Type.CName);
-            declarations.Add(" ");
-            declarations.Add(temp);
-            declarations.Add(" = ");
-            declarations.Add(item.Value);
-            declarations.Add("; ");
-            arguments.Add(temp);
-        }
+        foreach (var item in values) arguments.Add(item.Value);
         if (outArguments != null)
         {
             foreach (var outArgument in outArguments) arguments.Add(outArgument);
         }
-        return "({ " + string.Join("", declarations) + function + "(" + string.Join(", ", arguments) + "); })";
+        return function + "(" + string.Join(", ", arguments) + ")";
     }
 
     // A (Class, Method) pair: returns Class, with Method as out
@@ -2592,6 +2566,19 @@ public sealed class CEmitter
 
     private void EmitMultiAssign(IlMultiAssign multi)
     {
+        // The call stays the call of this statement, so the variables that fix the order of its operands are statements before it
+        if (multi.Values.Count == 1)
+        {
+            var before = new List<IlStat>();
+            var call = _sequence.OutCall(multi.Values[0], before);
+            if (before.Count > 0)
+            {
+                EmitStats(before);
+                var values = new List<IlExpr>();
+                values.Add(call);
+                multi = multi with { Values = values };
+            }
+        }
         if (EmitForeignMultiAssign(multi)) return;
         if (EmitUserOutCall(multi)) return;
         if (multi.Values.Count == multi.Targets.Count && multi.Values.Count > 0)
