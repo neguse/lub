@@ -150,7 +150,9 @@ public static class IlTypeCheck
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
                 return IlNullChecks.CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
             case IlInvoke invoke: return IlNullChecks.CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
-            case IlWith with: return IsKind(with.Src.Ty, IlTypeKind.Class) || IsKind(with.Src.Ty, IlTypeKind.Struct) ? null : "with of " + Show(with.Src.Ty);
+            case IlWith with:
+                if (!IsKind(with.Src.Ty, IlTypeKind.Class) && !IsKind(with.Src.Ty, IlTypeKind.Struct)) return "with of " + Show(with.Src.Ty);
+                return IlNullChecks.NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
             case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";

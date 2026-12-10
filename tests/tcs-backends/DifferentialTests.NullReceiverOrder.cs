@@ -11,6 +11,7 @@ public class NullReceiverOrderDifferentialTests
         using Random = TinySystem.Random;
         public interface IRun { int Run(int v); }
         public struct Pt { public int X; public int Y; }
+        public record Rec(int A, int B);
         public class Widget : IRun
         {
             public int F;
@@ -54,6 +55,17 @@ public class NullReceiverOrderDifferentialTests
     public void NullReceiver_FaultsAfterArguments(string body, string expected)
     {
         Assert.Equal(expected, Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    // `r with { .. }` copies r before the new values are evaluated, and a null function given to a List method is found even when the list is empty
+    [CTheory]
+    [InlineData("Rec r = null; var c = r with { A = Arg() };")]
+    [InlineData("Predicate<int> p = null; var l = new List<int>(); Console.WriteLine(l.FindIndex(p));")]
+    [InlineData("Predicate<int> p = null; var l = new List<int> { 1 }; Console.WriteLine(l.RemoveAll(p));")]
+    [InlineData("Comparison<int> c = null; var l = new List<int> { 2, 1 }; l.Sort(c); Console.WriteLine(l[0]);")]
+    public void NullRecordOfAWith_AndNullFunctionOfAListMethod_Fault(string body)
+    {
+        Assert.Equal("before", Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
     }
 
     // The receiver and an earlier argument are read once, before a later argument or the value changes them

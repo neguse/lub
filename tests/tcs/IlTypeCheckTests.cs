@@ -594,7 +594,7 @@ public class IlTypeCheckTests
         var holder = new IlType(IlTypeKind.Class, "Holder");
         holder.Name = "Holder";
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
-        var with = new IlWith(new IlVar("h", holder, null), new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
+        var with = new IlWith(new IlNonNull(new IlVar("h", holder, null), holder, null), new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
         var program = ProgramDeclaring(new IlLocal("x", with, holder, null));
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");
