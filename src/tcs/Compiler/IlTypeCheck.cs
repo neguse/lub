@@ -116,8 +116,8 @@ public static class IlTypeCheck
         switch (node)
         {
             case IlCall call: return IlBuiltins.Rule(call);
-            case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? null : "operands of a lifted operation are not T?";
-            case IlLiftedUn lifted: return NullableOperand(lifted.E) ? null : "operand of a lifted operation is not T?";
+            case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
+            case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
             case IlNullableHasValue has: return NullableOperand(has.E) ? null : "operand of IlNullableHasValue is not T?";
             case IlNullableValue value: return NullableOperand(value.E) ? null : "operand of IlNullableValue is not T?";
             case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
@@ -136,6 +136,18 @@ public static class IlTypeCheck
             case IlForeachList each: return IsSequence(each.Coll.Ty) || IsKind(each.Coll.Ty, IlTypeKind.HashSet) || IsKind(each.Coll.Ty, IlTypeKind.Queue) ? null : "IlForeachList over " + Show(each.Coll.Ty);
             case IlForeachDict each: return IsKind(each.Coll.Ty, IlTypeKind.Dict) ? null : "IlForeachDict over " + Show(each.Coll.Ty);
             case IlForeachRunes each: return IsKind(each.Str.Ty, IlTypeKind.String) ? null : "IlForeachRunes over " + Show(each.Str.Ty);
+            case IlIsType test: return IsReference(test.E) ? null : "IlIsType of " + Show(test.E.Ty);
+            case IlCast cast: return IsReference(cast.E) ? null : "IlCast of " + Show(cast.E.Ty);
+            case IlAs narrowed: return IsReference(narrowed.E) ? null : "IlAs of " + Show(narrowed.E.Ty);
+            case IlRefCast cast: return IsReference(cast.Value) ? null : "IlRefCast of " + Show(cast.Value.Ty);
+            case IlNumericConvert convert:
+                var from = convert.Value.Ty;
+                if (from != null && from.IsNullableValue) from = from.Elem;
+                return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Named) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
+            case IlDynCall dyn: return IsKind(dyn.Callee.Ty, IlTypeKind.Func) ? null : "call of " + Show(dyn.Callee.Ty);
+            // A type of the host (a --ref type) is looked up by name: the backend knows whether it is a struct or an enum
+            case IlWith with: return IsKind(with.Src.Ty, IlTypeKind.Class) || IsKind(with.Src.Ty, IlTypeKind.Struct) || IsKind(with.Src.Ty, IlTypeKind.Named) ? null : "with of " + Show(with.Src.Ty);
+            case IlNullableWrap wrap: return IsValue(wrap.Type) || wrap.Type.Kind == IlTypeKind.Named ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
                 var copied = copy.Nullable && copy.E.Ty.IsNullableValue ? copy.E.Ty.Elem : copy.E.Ty;
@@ -146,12 +158,39 @@ public static class IlTypeCheck
         return null;
     }
 
+    // A value type: what a `T?` holds with a flag, and what is not a reference
+    internal static bool IsValue(IlType t)
+    {
+        return IsNumber(t) || t.Kind == IlTypeKind.Bool || t.Kind == IlTypeKind.Struct || t.Kind == IlTypeKind.Utf8Bytes
+            || t.Kind == IlTypeKind.KeyValuePair || t.IsNullableValue;
+    }
+
+    // A reference, or the null literal
+    private static bool IsReference(IlExpr e) => e.Ty == null ? TakesItsTypeFromItsPlace(e) : !IsValue(e.Ty) && e.Ty.Kind != IlTypeKind.Void;
+
     private static bool IsKind(IlType? t, IlTypeKind kind) => t != null && WithoutAnnotation(t).Kind == kind;
 
     // What an element is read from by position
     private static bool IsSequence(IlType? t)
     {
         return IsKind(t, IlTypeKind.List) || IsKind(t, IlTypeKind.Array) || IsKind(t, IlTypeKind.DictKeys) || IsKind(t, IlTypeKind.DictValues);
+    }
+
+    private static IlType? Inner(IlExpr e) => e.Ty != null && e.Ty.IsNullableValue ? e.Ty.Elem : null;
+
+    private static string? LiftedUnaryRule(IlLiftedUn lifted)
+    {
+        var inner = Inner(lifted.E);
+        bool fits = lifted.Op == IlUnOp.Not ? IsBool(inner) : lifted.Op == IlUnOp.BitNot ? IsInteger(inner) : IsNumber(inner);
+        return fits ? null : "lifted " + IlNodes.IlUnOpName(lifted.Op) + " of " + Show(lifted.E.Ty);
+    }
+
+    private static string? LiftedBinaryRule(IlLiftedBin lifted)
+    {
+        if (lifted.Op != IlLiftedOp.And && lifted.Op != IlLiftedOp.Or) return null;
+        bool left = lifted.L.Ty == null || IsBool(Inner(lifted.L));
+        bool right = lifted.R.Ty == null || IsBool(Inner(lifted.R));
+        return left && right ? null : "operands of lifted " + IlNodes.IlLiftedOpName(lifted.Op) + " are not bool? (" + Show(lifted.L.Ty) + ", " + Show(lifted.R.Ty) + ")";
     }
 
     private static string? IndexRule(IlIndex index)
@@ -365,6 +404,8 @@ internal sealed class IlPlaceWalk
     // Arguments after the first `skip` (a receiver) go to the parameters in order. Fewer arguments than parameters leave the rest to the defaults
     private void Arguments(List<IlType> parameters, List<IlExpr> args, int skip, object shown)
     {
+        if (_operands && args.Count - skip > parameters.Count)
+            _found.Add(Where + ": " + (args.Count - skip) + " arguments go to " + parameters.Count + " parameters: " + IlNodes.Dump(shown));
         for (int i = 0; i + skip < args.Count && i < parameters.Count; i++) Place(parameters[i], args[i + skip], shown);
     }
 

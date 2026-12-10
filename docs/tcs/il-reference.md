@@ -86,13 +86,20 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlUn` の Not | bool |
 | `IlUn` の BitNot、ToFloat | 整数 |
 | `IlLiftedBin`、`IlLiftedUn`、`IlNullableHasValue`、`IlNullableValue`、`IlNullableGetOrDefault` の E | 値型の `T?` (null の literal も可) |
+| `IlLiftedBin` の And、Or | 両方が `bool?` |
+| `IlLiftedUn` | Not は `bool?`、BitNot は整数の `T?`、他は数値の `T?` |
+| `IlNullableWrap` の Type | 値型 (`--ref` の型は名前で引くので通す) |
+| `IlIsType`、`IlCast`、`IlAs` の E、`IlRefCast` の Value | 参照 (null の literal も可)。値を自分の型へ cast する所に node は無く、値そのものになる |
+| `IlNumericConvert` の Value | 数値、数値の `T?`、object、型引数の値 |
+| `IlWith` の Src | class か struct (`--ref` の型は名前で引くので通す) |
+| `IlDynCall` の Callee | delegate |
 | `IlTernary`、`IlIf` の枝、`IlWhile`、`IlRepeat` の条件 | bool |
 | `IlNumericFor` の Start と Limit | 整数 |
 | `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
 | `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
 | `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
-| `IlCall` の引数 | callee は組み込みの一覧 (`Compiler/IlBuiltins.cs`) にある名前で、引数はその一覧が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所) |
+| `IlCall` の引数 | callee は組み込みの一覧 (`Compiler/IlBuiltins.cs`) にある名前で、引数はその一覧が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal) |
 | `IlStructCopy` の E | TypeName の struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
 値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型。`IlType` の Kind はどちらも Nullable で、IsAnnotation が参照型の `?` を、IsNullableValue が値型の `T?` を表す)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
@@ -104,7 +111,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | field の初期値 (`ExField.Init`) | field の Type |
 | `IlReturn` の値 | それを囲む method の ReturnType。closure の中では closure の返す型、`IlIife` の中ではその `Ty` |
 | 式が本体の closure の本体 | closure の返す型 |
-| `IlStaticCall`、`IlInvoke`、`IlNewObj`、`IlHostCall`、`IlDynCall` の引数 | 呼び出し先の仮引数の型 (receiver は除く) |
+| `IlStaticCall`、`IlInvoke`、`IlNewObj`、`IlHostCall`、`IlDynCall` の引数 | 呼び出し先の仮引数の型 (receiver は除く)。引数は仮引数より多くない |
 | base の constructor の引数 (`ExCtor.BaseArgs`) | base の constructor の仮引数の型 |
 | 仮引数の省略時の値 (`ParameterDefaults`) | 仮引数の型 |
 | `IlTernary` の 2 つの枝 | `IlTernary` の `Ty` |

@@ -9,7 +9,7 @@ public static class IlBuiltins
     // int: an integer type. num: an integer type or float. text: what is written as text (int, float, bool, string, char).
     // seq: a List, an array, or the Keys or the Values of a Dictionary. fn: a delegate. any: any value.
     // elem: a place of the element type of the first argument. key, value: a place of the key type and of the value type of the first argument (a Dictionary).
-    // same: the type of the first argument
+    // same: the type of the first argument. intlit, stringlit: a literal, which the backend reads when it compiles
     private static Dictionary<string, string>? _table;
 
     private static Dictionary<string, string> Table()
@@ -66,18 +66,18 @@ public static class IlBuiltins
         Add(table, "Math.Tan", "float");
         Add(table, "Math.TryParseFloat", "string float");
         Add(table, "Math.TryParseInt", "string int");
-        Add(table, "String.Align", "string int");
+        Add(table, "String.Align", "string intlit");
         Add(table, "String.CompareOrdinal", "string string");
         Add(table, "String.Contains", "string string");
         Add(table, "String.EndsWith", "string string");
-        Add(table, "String.FormatEnum", "enum|nullable string string");
+        Add(table, "String.FormatEnum", "enum|nullable stringlit stringlit");
         Add(table, "String.FormatFloat", "float|nullable string");
         Add(table, "String.FormatInt", "int|nullable string");
         Add(table, "String.IsNullOrEmpty", "string");
         Add(table, "String.JoinArgs", "string ... string");
         Add(table, "String.JoinBool", "string seq");
         Add(table, "String.JoinChar", "string seq");
-        Add(table, "String.JoinEnum", "string seq string");
+        Add(table, "String.JoinEnum", "string seq stringlit");
         Add(table, "String.JoinFloat", "string seq");
         Add(table, "String.JoinInt", "string seq");
         Add(table, "String.JoinOther", "string seq string");
@@ -218,6 +218,8 @@ public static class IlBuiltins
     {
         var arg = args[at];
         if (kind == "any") return true;
+        if (kind == "intlit") return arg is IlLit number && number.Kind == IlLitKind.Int;
+        if (kind == "stringlit") return arg is IlLit text && text.Kind == IlLitKind.String;
         if (kind == "fn") return arg is IlClosure || arg is IlMethodGroup || arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func;
         if (kind == "elem" || kind == "key" || kind == "value")
         {
