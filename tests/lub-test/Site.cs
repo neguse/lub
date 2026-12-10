@@ -30,6 +30,7 @@ public sealed class Site
 
     private readonly ConcurrentDictionary<string, Lazy<Task>> _prepared = new();
     private readonly SemaphoreSlim _cmake = new(1, 1);
+    private readonly SemaphoreSlim _dotnetBuild = new(1, 1);
     private int _display = 300;
 
     public Site(string root, string? build, int jobs, string? logs)
@@ -68,6 +69,15 @@ public sealed class Site
         await _cmake.WaitAsync();
         try { return await action(); }
         finally { _cmake.Release(); }
+    }
+
+    /// <summary>One dotnet build at a time. The projects share references (src/tcs-system, src/tcs, dotnet/Lub), and each build writes the obj/ of the projects it references:
+    /// two builds that reach the same project at once remove and copy the same files, and one of them fails with MSB3030 (Could not copy the file ... because it was not found).</summary>
+    public async Task<T> WithDotnetBuild<T>(Func<Task<T>> action)
+    {
+        await _dotnetBuild.WaitAsync();
+        try { return await action(); }
+        finally { _dotnetBuild.Release(); }
     }
 
     /// <summary>An X display number for an Xvfb of one run. Never given twice: a server that is still shutting down holds its number, and a new one with the same number fails to start.</summary>
