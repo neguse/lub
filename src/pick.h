@@ -67,8 +67,16 @@ bool pick_take_image(struct App *app, BackendImage image);
 
 // Call at the end of the frame (outside a pass, before the backend end_frame).
 // If the frame was recorded, replays it and requests a readback, and receives
-// any pending readback
+// any pending readback.
+// With readback_fixed_latency the readback is received at the end of the frame
+// after the replay, waiting for the GPU there, so the result is seen exactly 2
+// frames after the recorded one
 void pick_frame_end(struct App *app);
+
+// false while a readback that readback_fixed_latency makes due has not arrived
+// from the GPU (receives it if it has). Checked by app_frame_waits_for_gpu on a
+// backend that cannot wait for the GPU
+bool pick_due_ready(struct App *app);
 
 // true if the result has arrived.
 // draw is the draw index within the frame (0-based, -1 if none), site is the

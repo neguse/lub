@@ -280,8 +280,10 @@ void process_frame_end(Process *proc) {
 bool app_frame_waits_for_gpu(App *app) {
   if (!g_backend || !g_backend->cannot_block_on_gpu)
     return false;
-  // In the guaranteed mode, readback needs the results to deliver in this frame
-  return app->readback_fixed_latency && !api_gfx_readbacks_due_ready(app);
+  // In the guaranteed mode, readback and pick need the results to deliver in
+  // this frame
+  return app->readback_fixed_latency &&
+         !(api_gfx_readbacks_due_ready(app) && pick_due_ready(app));
 }
 
 static void app_on_shader_release(void *ctx, uintptr_t old_shader) {

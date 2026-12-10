@@ -49,9 +49,17 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
 
     private static string Sanitize(string name) => string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
 
-    /// <summary>Starts a process, waits for it, and returns its exit code and its output (stdout and stderr together, also added to the log).</summary>
-    public async Task<Output> Exec(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null,
+    /// <summary>Starts a process, waits for it, and returns its exit code and its output (stdout and stderr together, also added to the log).
+    /// A dotnet command that builds projects (build, run) waits for the other one to finish (Site.WithDotnetBuild); the timeout counts from when it starts.</summary>
+    public Task<Output> Exec(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null,
         TimeSpan? timeout = null)
+    {
+        string[] list = [.. args];
+        var builds = Path.GetFileNameWithoutExtension(exe) == "dotnet" && list.Length > 0 && list[0] is "build" or "run";
+        return builds ? Site.WithDotnetBuild(() => ExecNow(exe, list, env, cwd, timeout)) : ExecNow(exe, list, env, cwd, timeout);
+    }
+
+    private async Task<Output> ExecNow(string exe, string[] args, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout)
     {
         var info = new ProcessStartInfo(exe)
         {
