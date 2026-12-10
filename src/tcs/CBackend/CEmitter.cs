@@ -51,6 +51,7 @@ public sealed class CEmitter
         // Inject ctors and top-level statements as synthesized methods so they go through the existing facts / prototype / EmitMethod mechanism as is
         _runtime = runtimeFiles;
         _program = Normalize(program);
+        CSequence.Apply(_program);
         _digestF32 = digestF32;
         _facts = new ContractFacts(_program, Fail);
         _classes = new Dictionary<string, ExClass>();
@@ -1082,13 +1083,10 @@ public sealed class CEmitter
         var value = RenderExpr(typeTest.E);
         string target = typeTest.Target.Name;
         if (IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
-        if (!Effectful(typeTest.E))
-            return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
-                + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
-        var temp = Temp("is_object");
-        return "({ void *" + temp + " = " + value + "; " + temp + " != NULL && "
-            + "tcs_type_in_range(((TcsObjectHeader *)" + temp + ")->type_id, "
-            + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "); })";
+        // The operand is written twice: CSequence has put one that does something in a variable
+        if (!IlTree.IsInert(typeTest.E)) Fail.Report("type test of an operand that is not held in a variable");
+        return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
+            + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
     }
 
     private static CType TypeOfLiteral(IlLit literal)
@@ -1196,33 +1194,6 @@ public sealed class CEmitter
         if (place.Kind == CTypeKind.Nullable && TypeOf(expr).Kind == CTypeKind.Null) return "((" + place.CName + "){0})";
         return RenderExpr(expr);
     }
-
-    private static bool Effectful(IlExpr expr)
-    {
-        switch (expr)
-        {
-            case IlLit literal: return literal.Kind == IlLitKind.String;
-            case IlVar: return false;
-            case IlParen paren: return Effectful(paren.E);
-            case IlNumericConvert convert: return Effectful(convert.Value);
-            case IlRefCast cast: return Effectful(cast.Value);
-            case IlUn unary: return Effectful(unary.E);
-            case IlBin binary: return Effectful(binary.L) || Effectful(binary.R);
-            case IlTernary ternary: return Effectful(ternary.Cond) || Effectful(ternary.T) || Effectful(ternary.F);
-            case IlIsType typeTest: return Effectful(typeTest.E);
-            case IlCast cast: return Effectful(cast.E);
-            case IlNullableWrap w: return Effectful(w.E);
-            case IlUpcast up: return Effectful(up.E);
-            case IlAs narrowed: return Effectful(narrowed.E);
-            case IlNullableHasValue h: return Effectful(h.E);
-            case IlNullableValue: return true;
-            case IlNullableGetOrDefault g: return Effectful(g.E) || Effectful(g.Default);
-            case IlLiftedBin lb: return Effectful(lb.L) || Effectful(lb.R);
-            case IlLiftedUn lu: return Effectful(lu.E);
-        }
-        return true;
-    }
-
 
     private string Unsupported(object node)
     {
@@ -1503,20 +1474,13 @@ public sealed class CEmitter
         if (binary.Op == IlBinOp.Coalesce)
         {
             if (leftType.Kind == CTypeKind.Null) return right;
-            if (!Effectful(binary.L)) return "(" + left + " != NULL ? " + left + " : " + right + ")";
-            var temp = Temp("coalesce");
-            return "({ " + leftType.CName + " " + temp + " = " + left + "; " +
-                temp + " != NULL ? " + temp + " : " + right + "; })";
+            // The left side is written twice: CSequence has put one that does something in a variable
+            if (!IlTree.IsInert(binary.L)) Fail.Report("?? of a left side that is not held in a variable");
+            return "(" + left + " != NULL ? " + left + " : " + right + ")";
         }
-        if (leftType.Kind == CTypeKind.Null || rightType.Kind == CTypeKind.Null
-            || !Effectful(binary.L) && !Effectful(binary.R))
-            return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
-
-        var leftTemp = Temp("lhs");
-        var rightTemp = Temp("rhs");
-        return "({ " + leftType.CName + " " + leftTemp + " = " + left + "; " +
-            rightType.CName + " " + rightTemp + " = " + right + "; " +
-            RenderBinaryOperation(binary.Op, leftTemp, rightTemp, leftType, rightType) + "; })";
+        // C does not order the two sides: CSequence has put the left one in a variable when the order can be seen
+        if (!CSequence.IsSequenced(binary)) Fail.Report("operands of " + IlNodes.IlBinOpName(binary.Op) + " are not in order");
+        return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
     }
 
     private string RenderBinaryOperation(IlBinOp op, string left, string right,

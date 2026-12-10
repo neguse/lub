@@ -307,6 +307,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
   `-ffinite-math-only` / `-ffast-math` 一括指定は不可（NaN/Inf 意味論を
   壊すため）(§6)
 - bounds / null / 除算 check の生成。省略は観測等価を証明できる場合のみ
+- operand の評価の順 (§4) を C の式になる前に固定する。C は引数や演算子の両辺を評価する順を決めないので、何かをする operand がある式は、それより前の operand を一時の変数に置く。置くのは C backend の入口の 1 つの変換 (`CBackend/CSequence.cs`) で、式を描く所は順序のための一時の変数を自分では作らない。tcs VM は並べた順に評価するので、この変換は C backend だけにある
 - object model（class 表現・struct 配列表現）は IL-native: class は type id 付きの C の struct、struct は C の値型、配列と List の要素は inline の連続配置 (`docs/tcs/object-model.md`)
 - fault の trap 実装（§12 の決定性を満たすこと）
 
