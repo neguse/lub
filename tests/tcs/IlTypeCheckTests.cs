@@ -375,7 +375,7 @@ public class IlTypeCheckTests
         var holder = new IlType(IlTypeKind.Class, "Holder");
         holder.Name = "Holder";
         var one = new List<IlExpr> { IlLiterals.Int(1) };
-        var recv = new IlVar("h", holder, null);
+        var recv = new IlNonNull(new IlVar("h", holder, null), holder, null);
         var func = new IlType(IlTypeKind.Func, "Action<object>");
         func.Args.Add(ObjectType);
         var calls = new List<IlExpr>
@@ -383,7 +383,7 @@ public class IlTypeCheckTests
             new IlStaticCall("Holder", "S", one, IlType.Void, null),
             new IlInvoke(recv, "I", one, IlType.Void, null),
             new IlNewObj("Holder", one, "new", holder, null),
-            new IlDynCall(new IlVar("f", func, null), one, IlType.Void, null),
+            new IlDynCall(new IlNonNull(new IlVar("f", func, null), func, null), one, IlType.Void, null),
             new IlStaticCall("Pair", "new", one, IlType.Void, null),
             // A member of a struct takes the receiver first
             new IlStaticCall("Pair", "M", new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
@@ -413,7 +413,7 @@ public class IlTypeCheckTests
     {
         var derived = new IlType(IlTypeKind.Class, "Derived");
         derived.Name = "Derived";
-        var call = new IlInvoke(new IlVar("d", derived, null), "I", new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
+        var call = new IlInvoke(new IlNonNull(new IlVar("d", derived, null), derived, null), "I", new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
         var program = ProgramDeclaring(new IlCallStat(call, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));

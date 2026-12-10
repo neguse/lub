@@ -111,8 +111,8 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
 - 呼び出しの受け手 (class の instance method、interface、delegate、TinySystem.Random) の null は、受け手と引数を評価した後の呼び出しで fault する。
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
-- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlNonNull`) である。IL の検査がこれを確かめ、backend は field の受け手を自分では確かめない
-  検査を置くのは Compiler の 1 つの pass (`Compiler/IlNullChecks.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後。field への代入 (`o.F = v`) は値の後なので、値が何もしない式 (literal、変数など) でなければ `{ __tcs_recv = o; __tcs_stored = v; IlNonNull(__tcs_recv).F = __tcs_stored }` に展開する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何もしない式でなければ `{ __tcs_recv = IlNonNull(o); IlNonNull(__tcs_recv).S.X = v }` に展開する
+- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手と、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない
+  検査を置くのは Compiler の 1 つの pass (`Compiler/IlNullChecks.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後。field への代入 (`o.F = v`) は値の後なので、値が何もしない式 (literal、変数など) でなければ `{ __tcs_recv = o; __tcs_stored = v; IlNonNull(__tcs_recv).F = __tcs_stored }` に展開する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何もしない式でなければ `{ __tcs_recv = IlNonNull(o); IlNonNull(__tcs_recv).S.X = v }` に展開する。呼び出しは引数の後なので、何かをする引数があれば、受け手と、最後の「何かをする引数」までの引数 (literal と関数の値を除く) を `__tcs_recv`、`__tcs_argN` に置いてから `IlNonNull(__tcs_recv)` で呼ぶ (文の位置では block、式の位置では IIFE)
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）

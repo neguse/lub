@@ -164,7 +164,7 @@ public class IlStaticRefTests
     public void CallOfAStaticDelegateFieldCallsTheValueOfTheField()
     {
         var call = Assert.IsType<IlDynCall>(Returned(Program("int", "Game.Counter.Step(1)", Fields)));
-        Assert.Equal("Step", Assert.IsType<IlStaticField>(call.Callee).Name);
+        Assert.Equal("Step", Assert.IsType<IlStaticField>(Assert.IsType<IlNonNull>(call.Callee).E).Name);
     }
 
     private const string Host = """

@@ -16,6 +16,10 @@ public class IlNullCheckTests
             public Box Next;
             public int Own() { return F; }
             public void Set(int v) { F = v; }
+            public void Add(int a, int b, int c, int d) { F = a + b + c + d; }
+            public int Plus(int v) { return F + v; }
+            public int Twice() { return Plus(Arg2()) + this.Plus(1); }
+            static int Arg2() { return 2; }
         }
         public static class P
         {
@@ -26,6 +30,12 @@ public class IlNullCheckTests
             public static void WriteLiteral(Box b) { b.F = 1; }
             public static void WriteCall(Box b) { b.F = Arg(); }
             public static void WriteInside(Box b) { b.P.X = Arg(); }
+            public static int Call(Box b) { return b.Own(); }
+            public static void CallWithVariable(Box b, int n) { b.Set(n); }
+            public static void CallWithCall(Box b, int n) { b.Add(n, Arg(), n, 2); }
+            public static int CallInExpression(Box b) { return 1 + b.Plus(Arg()); }
+            public static int CallFunction(Func<int, int> f) { return f(Arg()); }
+            public static int CallOwn() { return new Box().Plus(Arg()); }
             public static void Main() { }
         }
         """;
@@ -94,6 +104,61 @@ public class IlNullCheckTests
         int check = inside.IndexOf("IlNonNull(IlVar(\"b\"))");
         int value = inside.IndexOf("Arg");
         Assert.True(check >= 0 && check < value, inside);
+    }
+
+    // A call finds a null receiver after its arguments: when an argument does something, the receiver and the arguments before it go to temps
+    [Fact]
+    public void Call_ChecksAfterTheArguments()
+    {
+        var export = Exported();
+        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Own\"", Body(export, "P", "Call"));
+        var variable = Body(export, "P", "CallWithVariable");
+        Assert.DoesNotContain("__tcs_recv", variable);
+        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Set\"", variable);
+
+        var call = Body(export, "P", "CallWithCall");
+        int recv = call.IndexOf("IlLocal(\"__tcs_recv\"");
+        int first = call.IndexOf("IlLocal(\"__tcs_arg0\"");
+        int second = call.IndexOf("IlLocal(\"__tcs_arg1\"");
+        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_recv\")), \"Add\", [IlVar(\"__tcs_arg0\"), IlVar(\"__tcs_arg1\"), IlVar(\"n\"), IlLit(");
+        Assert.True(recv >= 0 && recv < first && first < second && second < invoke, call);
+        Assert.StartsWith("{ IlDo(", call);
+
+        Assert.Contains("IlIife(", Body(export, "P", "CallInExpression"));
+    }
+
+    [Fact]
+    public void CallOfAFunction_ChecksTheFunction()
+    {
+        var export = Exported();
+        var function = Body(export, "P", "CallFunction");
+        Assert.Contains("IlDynCall(IlNonNull(IlVar(\"__tcs_recv\"))", function);
+    }
+
+    [Fact]
+    public void CallOnAReceiverThatCannotBeNull_HasNoCheck()
+    {
+        var export = Exported();
+        Assert.DoesNotContain("IlNonNull", Body(export, "Box", "Twice"));
+        Assert.DoesNotContain("IlNonNull", Body(export, "P", "CallOwn"));
+    }
+
+    [Fact]
+    public void IlCheck_RefusesACallOnAReceiverThatIsNotChecked()
+    {
+        var export = Exported();
+        foreach (var c in export.Classes)
+        {
+            if (c.Name != "P") continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name != "Call") continue;
+                var ret = (IlReturn)m.Body!.Stats[0];
+                var invoke = (IlInvoke)ret.Value!;
+                m.Body = new IlBlock(new List<IlStat> { ret with { Value = invoke with { Recv = ((IlNonNull)invoke.Recv).E } } });
+            }
+        }
+        Assert.Contains(IlTypeCheck.Violations(export), b => b.Contains("call of Own on a Box that is not checked for null"));
     }
 
     [Fact]

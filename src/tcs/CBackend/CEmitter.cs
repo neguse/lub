@@ -1812,8 +1812,7 @@ public sealed class CEmitter
             callParts.Add(closTemp + "->cells");
             foreach (var argName in argNames) callParts.Add(argName);
             var callArgs = string.Join(", ", callParts);
-            // A null delegate is checked after the arguments are evaluated and before the call (C# order)
-            return "({ " + string.Join("", declarations) + "tcs_nonnull(" + closTemp + "); " +
+            return "({ " + string.Join("", declarations) +
                 "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + callArgs + "); })";
         }
         Fail.Report("call of a value that is not a delegate");
@@ -1854,14 +1853,13 @@ public sealed class CEmitter
         string target;
         if (function != null) target = function;
         else target = Names.Method(fact.ClassName, fact.Name);
-        return RenderOrderedCall(target, fact.ReturnType, values, outArguments, receiver != null);
+        return RenderOrderedCall(target, fact.ReturnType, values, outArguments);
     }
 
     // Evaluates the values into temps in order, then calls.
-    // With checkReceiver, the first value (the receiver) is checked for null at the call, after all arguments are evaluated (C# order)
     private string RenderOrderedCall(string function, CType returnType,
         List<TypedValue> values,
-        List<string>? outArguments = null, bool checkReceiver = false)
+        List<string>? outArguments = null)
     {
         if (values.Count == 0 && (outArguments == null || outArguments.Count == 0)) return function + "()";
         var declarations = new List<string>();
@@ -1875,8 +1873,7 @@ public sealed class CEmitter
             declarations.Add(" = ");
             declarations.Add(item.Value);
             declarations.Add("; ");
-            if (checkReceiver && arguments.Count == 0) arguments.Add("(" + item.Type.CName + ")tcs_nonnull(" + temp + ")");
-            else arguments.Add(temp);
+            arguments.Add(temp);
         }
         if (outArguments != null)
         {
@@ -3173,7 +3170,7 @@ public sealed class CEmitter
         var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
         if (name == "Shared") return "tcs_random_shared()";
         if (name != "Seed")
-            return RenderRandomMethod("tcs_random_shared()", false, name, call.Args);
+            return RenderRandomMethod("tcs_random_shared()", name, call.Args);
         return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
     }
 
@@ -3184,19 +3181,17 @@ public sealed class CEmitter
         return $"tcs_random_new((uint32_t)({RenderExpr(creation.Args[0])}))";
     }
 
-    // Bind the receiver to a temp first to preserve evaluation order.
-    // When nullable (an instance receiver), null is checked after the arguments are evaluated (C# order)
-    private string RenderRandomMethod(string receiver, bool nullable, string name,
+    // Bind the receiver to a temp first to preserve evaluation order
+    private string RenderRandomMethod(string receiver, string name,
         List<IlExpr> args)
     {
         if (Fail.Failed) return "";
         var r = Temp("rng");
         var head = $"TcsRandom *{r} = {receiver}; ";
-        var checkedR = nullable ? $"(TcsRandom *)tcs_nonnull({r})" : r;
         switch (name)
         {
             case "NextFloat":
-                return $"({{ {head}tcs_rand_float({checkedR}); }})";
+                return $"({{ {head}tcs_rand_float({r}); }})";
             case "Next":
             case "Range":
                 {
@@ -3204,7 +3199,7 @@ public sealed class CEmitter
                     values.Add(new TypedValue(CType.Random, r));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values, null, nullable) + "; })";
+                    return $"({{ {head}" + RenderOrderedCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values) + "; })";
                 }
             default:
                 Fail.Report($"unsupported Random member: {name}");
@@ -4776,8 +4771,7 @@ public sealed class CEmitter
     {
         var receiver = TypeOf(invoke.Recv);
         if (receiver.Kind == CTypeKind.Random)
-            return RenderRandomMethod(RenderExpr(invoke.Recv), true,
-                invoke.Method, invoke.Args);
+            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method, invoke.Args);
         var foreign = ForeignInstanceMethod(receiver, invoke.Method);
         if (foreign != null)
             return RenderForeignCall(foreign, invoke.Args, invoke.Recv);
@@ -5280,7 +5274,7 @@ public sealed class CEmitter
             values.Add(new TypedValue(parameters[i].Type, RenderAt(args[i], parameters[i].Type)));
         string callee = receiver != null && dispatch && ForeignOverriders(method).Count > 0
             ? Names.Dispatch(method.Receiver!, ShortName(method)) : HostName(method.Name);
-        return RenderOrderedCall(callee, result, values, null, receiver != null);
+        return RenderOrderedCall(callee, result, values);
     }
 
     // Returns the C expression of the value and puts its type in type

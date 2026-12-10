@@ -146,7 +146,10 @@ public static class IlTypeCheck
                 var from = convert.Value.Ty;
                 if (from != null && from.IsNullableValue) from = from.Elem;
                 return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
-            case IlDynCall dyn: return IsKind(dyn.Callee.Ty, IlTypeKind.Func) ? null : "call of " + Show(dyn.Callee.Ty);
+            case IlDynCall dyn:
+                if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
+                return IlNullChecks.CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
+            case IlInvoke invoke: return IlNullChecks.CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
             case IlWith with: return IsKind(with.Src.Ty, IlTypeKind.Class) || IsKind(with.Src.Ty, IlTypeKind.Struct) ? null : "with of " + Show(with.Src.Ty);
             case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
