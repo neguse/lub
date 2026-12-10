@@ -47,7 +47,19 @@ runs:
         mkdir -p "$dir"
         # The Google Chrome apt source in the runner image sometimes reports a metadata Hash Sum mismatch and fails the whole update. It is not used here
         sudo rm -f /etc/apt/sources.list.d/google-chrome*
-        sudo apt-get update
+        # apt-get update sometimes succeeds having read only the other sources (packages.microsoft.com), without the Ubuntu archive, and then no package is found.
+        # So update until the index holds every package. What the sources were is printed each time, and after the last time the install below reports what is missing
+        # shellcheck disable=SC2086
+        for attempt in 1 2 3 4 5 6; do
+          sudo apt-get update
+          if apt-get install --simulate --no-install-recommends $PACKAGES >/dev/null 2>&1; then
+            break
+          fi
+          echo "apt-install: the package index does not hold every package (attempt $attempt)"
+          ls -l /etc/apt/sources.list.d /etc/apt/apt-mirrors.txt || true
+          cloud-init status --long || true
+          sleep 10
+        done
         # Keep the fetched .deb files (later runs install them)
         # shellcheck disable=SC2086
         sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$dir" -o APT::Keep-Downloaded-Packages=true $PACKAGES
