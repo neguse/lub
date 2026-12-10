@@ -12,6 +12,7 @@ public static class IlTyped
         if (e is IlLit nIlLit) return nIlLit with { Ty = ty };
         if (e is IlVar nIlVar) return nIlVar with { Ty = ty };
         if (e is IlField nIlField) return nIlField with { Ty = ty };
+        if (e is IlNonNull nIlNonNull) return nIlNonNull with { Ty = ty };
         if (e is IlIndex nIlIndex) return nIlIndex with { Ty = ty };
         if (e is IlLen nIlLen) return nIlLen with { Ty = ty };
         if (e is IlBin nIlBin) return nIlBin with { Ty = ty };
@@ -58,6 +59,7 @@ public static class IlTyped
         if (e is IlLit nIlLit) return nIlLit with { Origin = origin };
         if (e is IlVar nIlVar) return nIlVar with { Origin = origin };
         if (e is IlField nIlField) return nIlField with { Origin = origin };
+        if (e is IlNonNull nIlNonNull) return nIlNonNull with { Origin = origin };
         if (e is IlIndex nIlIndex) return nIlIndex with { Origin = origin };
         if (e is IlLen nIlLen) return nIlLen with { Origin = origin };
         if (e is IlBin nIlBin) return nIlBin with { Origin = origin };
@@ -129,6 +131,12 @@ public static class IlTyped
         {
             var n = nIlField;
             r.Add(n.Recv);
+            return r;
+        }
+        if (e is IlNonNull nIlNonNull)
+        {
+            var n = nIlNonNull;
+            r.Add(n.E);
             return r;
         }
         if (e is IlIndex nIlIndex)
@@ -338,6 +346,14 @@ public static class IlTyped
             var cRecv = k[at];
             at++;
             return n with { Recv = cRecv };
+        }
+        if (e is IlNonNull nIlNonNull)
+        {
+            var n = nIlNonNull;
+            int at = 0;
+            var cE = k[at];
+            at++;
+            return n with { E = cE };
         }
         if (e is IlIndex nIlIndex)
         {
@@ -647,4 +663,359 @@ public static class IlTyped
         }
         return e;
     }
+
+    // The expression with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it.
+    // Unlike WithChildren, this reaches into an expression that holds statements (an IIFE, a closure)
+    public static IlExpr MapChildren(IlExpr e, IlMap m)
+    {
+        if (e is IlField nIlField)
+        {
+            var n = nIlField;
+            var cRecv = m.Expr(n.Recv);
+            return n with { Recv = cRecv };
+        }
+        if (e is IlNonNull nIlNonNull)
+        {
+            var n = nIlNonNull;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlIndex nIlIndex)
+        {
+            var n = nIlIndex;
+            var cRecv = m.Expr(n.Recv);
+            var cIdx = m.Expr(n.Idx);
+            return n with { Recv = cRecv, Idx = cIdx };
+        }
+        if (e is IlLen nIlLen)
+        {
+            var n = nIlLen;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlBin nIlBin)
+        {
+            var n = nIlBin;
+            var cL = m.Expr(n.L);
+            var cR = m.Expr(n.R);
+            return n with { L = cL, R = cR };
+        }
+        if (e is IlUn nIlUn)
+        {
+            var n = nIlUn;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlParen nIlParen)
+        {
+            var n = nIlParen;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlTernary nIlTernary)
+        {
+            var n = nIlTernary;
+            var cCond = m.Expr(n.Cond);
+            var cT = m.Expr(n.T);
+            var cF = m.Expr(n.F);
+            return n with { Cond = cCond, T = cT, F = cF };
+        }
+        if (e is IlCall nIlCall)
+        {
+            var n = nIlCall;
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Args = cArgs };
+        }
+        if (e is IlStaticCall nIlStaticCall)
+        {
+            var n = nIlStaticCall;
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Args = cArgs };
+        }
+        if (e is IlHostCall nIlHostCall)
+        {
+            var n = nIlHostCall;
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Args = cArgs };
+        }
+        if (e is IlDynCall nIlDynCall)
+        {
+            var n = nIlDynCall;
+            var cCallee = m.Expr(n.Callee);
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Callee = cCallee, Args = cArgs };
+        }
+        if (e is IlInvoke nIlInvoke)
+        {
+            var n = nIlInvoke;
+            var cRecv = m.Expr(n.Recv);
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Recv = cRecv, Args = cArgs };
+        }
+        if (e is IlNewObj nIlNewObj)
+        {
+            var n = nIlNewObj;
+            var cArgs = new List<IlExpr>();
+            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            return n with { Args = cArgs };
+        }
+        if (e is IlTable nIlTable)
+        {
+            var n = nIlTable;
+            var cEntries = new List<IlTableEntry>();
+            foreach (var x in n.Entries)
+            {
+                var key = x.Key != null ? m.Expr(x.Key) : null;
+                cEntries.Add(x with { Key = key, Value = m.Expr(x.Value) });
+            }
+            return n with { Entries = cEntries };
+        }
+        if (e is IlNewArray nIlNewArray)
+        {
+            var n = nIlNewArray;
+            var cLength = m.Expr(n.Length);
+            var cDefault = n.Default != null ? m.Expr(n.Default) : null;
+            return n with { Length = cLength, Default = cDefault };
+        }
+        if (e is IlNumericConvert nIlNumericConvert)
+        {
+            var n = nIlNumericConvert;
+            var cValue = m.Expr(n.Value);
+            return n with { Value = cValue };
+        }
+        if (e is IlRefCast nIlRefCast)
+        {
+            var n = nIlRefCast;
+            var cValue = m.Expr(n.Value);
+            return n with { Value = cValue };
+        }
+        if (e is IlIsType nIlIsType)
+        {
+            var n = nIlIsType;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlIsPrimType nIlIsPrimType)
+        {
+            var n = nIlIsPrimType;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlIife nIlIife)
+        {
+            var n = nIlIife;
+            var cStats = m.Stats(n.Stats);
+            return n with { Stats = cStats };
+        }
+        if (e is IlClosure nIlClosure)
+        {
+            var n = nIlClosure;
+            var cBody = n.Body != null ? MapBlock(n.Body, m) : null;
+            var cExprBody = n.ExprBody != null ? m.Expr(n.ExprBody) : null;
+            return n with { Body = cBody, ExprBody = cExprBody };
+        }
+        if (e is IlUpcast nIlUpcast)
+        {
+            var n = nIlUpcast;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlAs nIlAs)
+        {
+            var n = nIlAs;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlStructCopy nIlStructCopy)
+        {
+            var n = nIlStructCopy;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlNullableWrap nIlNullableWrap)
+        {
+            var n = nIlNullableWrap;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlNullableHasValue nIlNullableHasValue)
+        {
+            var n = nIlNullableHasValue;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlNullableValue nIlNullableValue)
+        {
+            var n = nIlNullableValue;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlNullableGetOrDefault nIlNullableGetOrDefault)
+        {
+            var n = nIlNullableGetOrDefault;
+            var cE = m.Expr(n.E);
+            var cDefault = m.Expr(n.Default);
+            return n with { E = cE, Default = cDefault };
+        }
+        if (e is IlLiftedBin nIlLiftedBin)
+        {
+            var n = nIlLiftedBin;
+            var cL = m.Expr(n.L);
+            var cR = m.Expr(n.R);
+            return n with { L = cL, R = cR };
+        }
+        if (e is IlLiftedUn nIlLiftedUn)
+        {
+            var n = nIlLiftedUn;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlCast nIlCast)
+        {
+            var n = nIlCast;
+            var cE = m.Expr(n.E);
+            return n with { E = cE };
+        }
+        if (e is IlStructDescriptor nIlStructDescriptor)
+        {
+            var n = nIlStructDescriptor;
+            var cNewArgs = new List<IlExpr>();
+            foreach (var x in n.NewArgs) cNewArgs.Add(m.Expr(x));
+            return n with { NewArgs = cNewArgs };
+        }
+        if (e is IlWith nIlWith)
+        {
+            var n = nIlWith;
+            var cSrc = m.Expr(n.Src);
+            var cOverrides = new List<IlOverride>();
+            foreach (var x in n.Overrides) cOverrides.Add(x with { Value = m.Expr(x.Value) });
+            return n with { Src = cSrc, Overrides = cOverrides };
+        }
+        return e;
+    }
+
+    // The statement with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it
+    public static IlStat MapChildren(IlStat s, IlMap m)
+    {
+        if (s is IlLocal nIlLocal)
+        {
+            var n = nIlLocal;
+            var cInit = n.Init != null ? m.Expr(n.Init) : null;
+            return n with { Init = cInit };
+        }
+        if (s is IlAssign nIlAssign)
+        {
+            var n = nIlAssign;
+            var cTarget = m.Expr(n.Target);
+            var cValue = m.Expr(n.Value);
+            return n with { Target = cTarget, Value = cValue };
+        }
+        if (s is IlCallStat nIlCallStat)
+        {
+            var n = nIlCallStat;
+            var cCall = m.Expr(n.Call);
+            return n with { Call = cCall };
+        }
+        if (s is IlIf nIlIf)
+        {
+            var n = nIlIf;
+            var cArms = new List<IlArm>();
+            foreach (var x in n.Arms)
+            {
+                var cond = m.Expr(x.Cond);
+                cArms.Add(new IlArm(cond, MapBlock(x.Body, m)));
+            }
+            var cElse = n.Else != null ? MapBlock(n.Else, m) : null;
+            return n with { Arms = cArms, Else = cElse };
+        }
+        if (s is IlWhile nIlWhile)
+        {
+            var n = nIlWhile;
+            var cCond = m.Expr(n.Cond);
+            var cBody = MapBlock(n.Body, m);
+            var cTrailer = n.Trailer != null ? MapBlock(n.Trailer, m) : null;
+            return n with { Cond = cCond, Body = cBody, Trailer = cTrailer };
+        }
+        if (s is IlRepeat nIlRepeat)
+        {
+            var n = nIlRepeat;
+            var cBody = MapBlock(n.Body, m);
+            var cCond = m.Expr(n.Cond);
+            return n with { Body = cBody, Cond = cCond };
+        }
+        if (s is IlNumericFor nIlNumericFor)
+        {
+            var n = nIlNumericFor;
+            var cStart = m.Expr(n.Start);
+            var cLimit = m.Expr(n.Limit);
+            var cBody = MapBlock(n.Body, m);
+            return n with { Start = cStart, Limit = cLimit, Body = cBody };
+        }
+        if (s is IlForeachList nIlForeachList)
+        {
+            var n = nIlForeachList;
+            var cColl = m.Expr(n.Coll);
+            var cBody = MapBlock(n.Body, m);
+            return n with { Coll = cColl, Body = cBody };
+        }
+        if (s is IlForeachDict nIlForeachDict)
+        {
+            var n = nIlForeachDict;
+            var cColl = m.Expr(n.Coll);
+            var cBody = MapBlock(n.Body, m);
+            return n with { Coll = cColl, Body = cBody };
+        }
+        if (s is IlForeachRunes nIlForeachRunes)
+        {
+            var n = nIlForeachRunes;
+            var cStr = m.Expr(n.Str);
+            var cBody = MapBlock(n.Body, m);
+            return n with { Str = cStr, Body = cBody };
+        }
+        if (s is IlReturn nIlReturn)
+        {
+            var n = nIlReturn;
+            var cValue = n.Value != null ? m.Expr(n.Value) : null;
+            return n with { Value = cValue };
+        }
+        if (s is IlDo nIlDo)
+        {
+            var n = nIlDo;
+            var cBody = MapBlock(n.Body, m);
+            return n with { Body = cBody };
+        }
+        if (s is IlBreakScope nIlBreakScope)
+        {
+            var n = nIlBreakScope;
+            var cBody = MapBlock(n.Body, m);
+            return n with { Body = cBody };
+        }
+        if (s is IlMultiAssign nIlMultiAssign)
+        {
+            var n = nIlMultiAssign;
+            var cTargets = new List<IlExpr>();
+            foreach (var x in n.Targets) cTargets.Add(m.Expr(x));
+            var cValues = new List<IlExpr>();
+            foreach (var x in n.Values) cValues.Add(m.Expr(x));
+            return n with { Targets = cTargets, Values = cValues };
+        }
+        return s;
+    }
+
+    public static IlBlock MapBlock(IlBlock b, IlMap m)
+    {
+        return new IlBlock(m.Stats(b.Stats));
+    }
+}
+
+// What MapChildren puts in place of the children of a node
+public interface IlMap
+{
+    IlExpr Expr(IlExpr e);
+    List<IlStat> Stats(List<IlStat> stats);
 }

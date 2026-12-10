@@ -203,6 +203,41 @@ def holds_statements(name):
     return any(base(t) in STAT_HOLDERS for t, _ in fields_of[name])
 
 
+def map_fields(name):
+    """The lines that build the copy of n with every child mapped, or None when the record has no child."""
+    code = []
+    sets = []
+    for typ, f in fields_of[name]:
+        b = base(typ)
+        v = 'c' + f
+        opt = typ.endswith('?')
+        if b == 'IlExpr':
+            code.append(f'            var {v} = n.{f} != null ? m.Expr(n.{f}) : null;' if opt else f'            var {v} = m.Expr(n.{f});')
+        elif b == 'IlBlock':
+            code.append(f'            var {v} = n.{f} != null ? MapBlock(n.{f}, m) : null;' if opt else f'            var {v} = MapBlock(n.{f}, m);')
+        elif b == 'List<IlStat>':
+            code.append(f'            var {v} = m.Stats(n.{f});')
+        elif b == 'List<IlExpr>':
+            code.append(f'            var {v} = new List<IlExpr>();')
+            code.append(f'            foreach (var x in n.{f}) {v}.Add(m.Expr(x));')
+        elif b == 'List<IlTableEntry>':
+            code.append(f'            var {v} = new List<IlTableEntry>();')
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                var key = x.Key != null ? m.Expr(x.Key) : null;\n                {v}.Add(x with {{ Key = key, Value = m.Expr(x.Value) }});\n            }}')
+        elif b == 'List<IlOverride>':
+            code.append(f'            var {v} = new List<IlOverride>();')
+            code.append(f'            foreach (var x in n.{f}) {v}.Add(x with {{ Value = m.Expr(x.Value) }});')
+        elif b == 'List<IlArm>':
+            code.append(f'            var {v} = new List<IlArm>();')
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                var cond = m.Expr(x.Cond);\n                {v}.Add(new IlArm(cond, MapBlock(x.Body, m)));\n            }}')
+        else:
+            continue
+        sets.append(f'{f} = {v}')
+    if not code:
+        return None
+    code.append(f'            return n with {{ {", ".join(sets)} }};')
+    return code
+
+
 typed = []
 typed.append('// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.')
 typed.append('using System.Collections.Generic;')
@@ -308,6 +343,49 @@ for name in exprs:
     typed.append('        }')
 typed.append('        return e;')
 typed.append('    }')
+typed.append('')
+typed.append('    // The expression with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it.')
+typed.append('    // Unlike WithChildren, this reaches into an expression that holds statements (an IIFE, a closure)')
+typed.append('    public static IlExpr MapChildren(IlExpr e, IlMap m)')
+typed.append('    {')
+for name in exprs:
+    lines = map_fields(name)
+    if lines is None:
+        continue
+    typed.append(f'        if (e is {name} n{name})')
+    typed.append('        {')
+    typed.append(f'            var n = n{name};')
+    typed.extend(lines)
+    typed.append('        }')
+typed.append('        return e;')
+typed.append('    }')
+typed.append('')
+typed.append('    // The statement with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it')
+typed.append('    public static IlStat MapChildren(IlStat s, IlMap m)')
+typed.append('    {')
+for name in stats:
+    lines = map_fields(name)
+    if lines is None:
+        continue
+    typed.append(f'        if (s is {name} n{name})')
+    typed.append('        {')
+    typed.append(f'            var n = n{name};')
+    typed.extend(lines)
+    typed.append('        }')
+typed.append('        return s;')
+typed.append('    }')
+typed.append('')
+typed.append('    public static IlBlock MapBlock(IlBlock b, IlMap m)')
+typed.append('    {')
+typed.append('        return new IlBlock(m.Stats(b.Stats));')
+typed.append('    }')
+typed.append('}')
+typed.append('')
+typed.append('// What MapChildren puts in place of the children of a node')
+typed.append('public interface IlMap')
+typed.append('{')
+typed.append('    IlExpr Expr(IlExpr e);')
+typed.append('    List<IlStat> Stats(List<IlStat> stats);')
 typed.append('}')
 outputs['IlTyped.cs'] = '\n'.join(typed) + '\n'
 

@@ -785,12 +785,12 @@ public sealed class CEmitter
                         Fail.Report("field receiver is not a class reference");
                         return;
                     }
-                    // Evaluate the receiver and the value before checking the receiver for null (C# order)
+                    // Evaluate the receiver before the value (C's `=` does not define the evaluation order of its sides)
                     var temp = Temp("object");
                     var fieldValue = Temp("stored");
                     Line(receiverType.CName + " " + temp + " = " + RenderExpr(field.Recv) + ";");
                     Line(targetType.CName + " " + fieldValue + " = " + value + ";");
-                    Line("((" + receiverType.CName + ")tcs_nonnull(" + temp + "))->" + Names.Field(field.Name) + " = " + fieldValue + ";");
+                    Line(temp + "->" + Names.Field(field.Name) + " = " + fieldValue + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + temp + ");");
                     return;
                 }
@@ -1287,6 +1287,7 @@ public sealed class CEmitter
                     return cell.CName;
                 }
             case IlField field: return RenderField(field);
+            case IlNonNull check: return "((" + TypeOf(check.E).CName + ")tcs_nonnull(" + RenderExpr(check.E) + "))";
             case IlStaticField own: return StaticFieldOf(own, out CType ownRendered);
             case IlIndex index: return RenderIndex(index);
             case IlLen length: return RenderLength(length);
@@ -1378,8 +1379,7 @@ public sealed class CEmitter
             return "";
         }
         FieldInChain(receiver.Name!, field.Name);
-        return "((" + receiver.CName + ")tcs_nonnull(" + RenderExpr(field.Recv) + "))->" +
-            Names.Field(field.Name);
+        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
     }
 
     // The C place of a static field of the program and its type
@@ -1671,7 +1671,6 @@ public sealed class CEmitter
                 "tcs_checked_" + Strings.From(callee, ContractFacts.Len("__tcs_c")), type, values);
         }
         if (callee == "__tcs_cneg") return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
-        if (callee == "__tcs_nonnull") return "((" + type.CName + ")tcs_nonnull(" + RenderExpr(call.Args[0]) + "))";
         if (callee == "__tcs_nomatch") return "tcs_fault(TCS_FAULT_SWITCH_NO_MATCH)";
         if (callee == "__tcs_writeline") return RenderPrint(call);
         if (callee == "__tcs_write")
@@ -3940,8 +3939,7 @@ public sealed class CEmitter
             {
                 var classType = receiverType;
                 var fieldOwner = Temp("owner");
-                setup.Add(classType.CName + " " + fieldOwner + " = (" + classType.CName + ")" +
-                    "tcs_nonnull(" + RenderExpr(field.Recv) + "); ");
+                setup.Add(classType.CName + " " + fieldOwner + " = " + RenderExpr(field.Recv) + "; ");
                 owner = fieldOwner;
                 return fieldOwner + "->" + Names.Field(field.Name);
             }
@@ -3995,8 +3993,7 @@ public sealed class CEmitter
                 return RenderStructPlace(field.Recv) + "." +
                     Names.Field(field.Name);
             if (receiverType.Kind == CTypeKind.Ref)
-                return "((" + receiverType.CName + ")tcs_nonnull(" +
-                    RenderExpr(field.Recv) + "))->" + Names.Field(field.Name);
+                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
             if (receiverType.Kind == CTypeKind.Kvp)
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
                 // with CS1612, and IsStructPlace sends mutating methods to a copy)

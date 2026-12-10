@@ -1067,7 +1067,8 @@ public sealed class FunctionCompiler
             var type = _m.FieldType(recvType, f.Name);
             if (recvType.Tag == VT.Class)
             {
-                var obj = Expr(f.Recv);
+                // The instructions that read and write a field check their object for null themselves
+                var obj = Expr(f.Recv is IlNonNull check ? check.E : f.Recv);
                 return Place.Make(type, "field", 0, obj, null, null, LeafIndex(_m.ObjectLeaves(recvType), f.Name), null);
             }
             // A field inside a struct: narrows the leaf range of the outer location
@@ -1491,6 +1492,15 @@ public sealed class FunctionCompiler
         if (refEq != null) return Expr(refEq, dest, discard);
         if (e is IlParen p)
             return Expr(p.E, dest, discard);
+        // Gives the reference as is, and faults when it is null
+        if (e is IlNonNull check)
+        {
+            var v = Expr(check.E, null, false);
+            Emit(Op.NNULL, v.Reg);
+            if (dest == null) return v;
+            Store(dest, v);
+            return dest;
+        }
         if (e is IlLit lit)
         {
             var type = LitType(lit);
@@ -2242,15 +2252,6 @@ public sealed class FunctionCompiler
             var d = dest != null ? dest : Temp(VType.Int);
             Emit(Op.CNEG_I32, d.Reg, v.Reg);
             return d;
-        }
-        // Returns the reference value as is, and faults when it is null
-        if (c.Callee == "__tcs_nonnull")
-        {
-            var v = Expr(c.Args[0], null, false);
-            Emit(Op.NNULL, v.Reg);
-            if (dest == null) return v;
-            Store(dest, v);
-            return dest;
         }
         if (c.Callee == "__tcs_trunc")
         {

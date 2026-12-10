@@ -114,6 +114,8 @@ public static class IlTypeCheck
         switch (node)
         {
             case IlCall call: return IlBuiltins.Rule(call);
+            case IlField field: return IlNullChecks.NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
+            case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
             case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
             case IlNullableHasValue has: return NullableOperand(has.E) ? null : "operand of IlNullableHasValue is not T?";
