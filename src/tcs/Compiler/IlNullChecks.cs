@@ -19,20 +19,7 @@ public sealed class IlNullChecks : IlMap
     /// <summary>export したすべての本体に検査を置く。</summary>
     public static void Apply(ExportResult program)
     {
-        var pass = new IlNullChecks();
-        foreach (var c in program.Classes)
-        {
-            foreach (var f in c.Fields) pass.Field(f);
-            foreach (var m in c.Methods) pass.Method(m);
-            foreach (var ctor in c.Ctors) pass.Ctor(ctor);
-        }
-        foreach (var s in program.Structs)
-        {
-            foreach (var f in s.Fields) pass.Field(f);
-            foreach (var f in s.StaticFields) pass.Field(f);
-            foreach (var m in s.Methods) pass.Method(m);
-            foreach (var ctor in s.Ctors) pass.Ctor(ctor);
-        }
+        IlProgram.Map(program, new IlNullChecks());
     }
 
     /// <summary>field の受け手 e を辿る前に検査が要るか: 参照 (class) の値で、null にならないと分かる式ではない。</summary>
@@ -62,33 +49,6 @@ public sealed class IlNullChecks : IlMap
         if (e is IlVar v) return v.Name == "self";
         if (e is IlParen p) return CannotBeNull(p.E);
         return false;
-    }
-
-    private void Field(ExField f)
-    {
-        if (f.Init != null) f.Init = Expr(f.Init);
-    }
-
-    private void Method(ExMethod m)
-    {
-        if (m.Body != null) m.Body = IlTyped.MapBlock(m.Body, this);
-        Defaults(m.ParameterDefaults);
-    }
-
-    private void Ctor(ExCtor ctor)
-    {
-        if (ctor.Body != null) ctor.Body = IlTyped.MapBlock(ctor.Body, this);
-        for (int i = 0; i < ctor.BaseArgs.Count; i++) ctor.BaseArgs[i] = Expr(ctor.BaseArgs[i]);
-        Defaults(ctor.ParameterDefaults);
-    }
-
-    private void Defaults(List<IlExpr?> defaults)
-    {
-        for (int i = 0; i < defaults.Count; i++)
-        {
-            var d = defaults[i];
-            if (d != null) defaults[i] = Expr(d);
-        }
     }
 
     public IlExpr Expr(IlExpr e)

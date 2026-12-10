@@ -45,6 +45,7 @@ tcs/
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlNullChecks.cs      参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。いつ検査するかを IL の形に書く
+    IlProgram.cs         export した program のすべての本体 (method と constructor の本体、field の初期値、引数の既定値) を写し替える
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数
     IlCaptures.cs        closure が外から捕捉する変数の名前
@@ -54,7 +55,7 @@ tcs/
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)
     Session.cs           増分の session と Step の driver
     Compiler.cs          compile の結果 (CompileResult)
-  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CEmitter.cs (本体)
+  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CSequence.cs (operand の評価の順を一時の変数で固定する)、CEmitter.cs (本体)
   VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
   Api/                 tcs を使う側 (CLI、lub-gen、テスト、player) が呼ぶ API。入力を受け取り、結果を返す。結果は書かない
     TcsResult.cs         結果 (種類、診断、理由、注記、生成した C と .tcsb)
