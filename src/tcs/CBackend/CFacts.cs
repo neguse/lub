@@ -66,8 +66,6 @@ public sealed class ContractFacts
     public Dictionary<string, ExClass> Classes = new Dictionary<string, ExClass>();
     public Dictionary<string, ExStruct> Structs = new Dictionary<string, ExStruct>();
     private Dictionary<string, ExEnum> _enums = new Dictionary<string, ExEnum>();
-    // C# display name (`A.Color`) → IL type name (`A_Color`). IL type strings are display names
-    private Dictionary<string, string> _typeAliases = new Dictionary<string, string>();
     private Dictionary<string, MethodFact> _methods = new Dictionary<string, MethodFact>();
     private Dictionary<string, FieldFact> _fields = new Dictionary<string, FieldFact>();
 
@@ -91,9 +89,6 @@ public sealed class ContractFacts
             if (_enums.ContainsKey(e.Name)) _fail.Report("duplicate enum: " + e.Name);
             else _enums[e.Name] = e;
         }
-        foreach (var c in program.Classes) Alias(c.DisplayName, c.Name);
-        foreach (var s in program.Structs) Alias(s.DisplayName, s.Name);
-        foreach (var e in program.EnumTypes) Alias(e.DisplayName, e.Name);
 
         foreach (var cls in program.Classes)
         {
@@ -117,11 +112,6 @@ public sealed class ContractFacts
                 else _fields[key] = new FieldFact(st.Name, field.Name, Map(field.Type), true, field.Init, field);
             }
         }
-    }
-
-    private void Alias(string? display, string name)
-    {
-        if (display != null && display != name) _typeAliases[display] = name;
     }
 
     private static string Pair(string a, string b) => a + "\n" + b;
@@ -223,14 +213,17 @@ public sealed class ContractFacts
             case IlTypeKind.Class:
             case IlTypeKind.Interface:
                 if (Classes.ContainsKey(t.Name)) return CType.Ref(t.Name);
-                break;
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
             case IlTypeKind.Struct:
                 if (Structs.ContainsKey(t.Name)) return CType.Struct(t.Name);
-                break;
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
             // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
             case IlTypeKind.Enum:
                 if (_enums.ContainsKey(t.Name)) return CType.I32;
-                break;
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
             case IlTypeKind.Array: return CType.Array(Map(t.Elem));
             // Nullable<T>: T? for value types; for reference types such as `string?`, the reference itself
             case IlTypeKind.Nullable: return MakeNullable(Map(t.Elem));
@@ -246,7 +239,7 @@ public sealed class ContractFacts
                 {
                     var dict = Map(t.Elem);
                     if (dict.Kind == CTypeKind.Dict) return CType.List(t.Kind == IlTypeKind.DictKeys ? dict.KeyType! : dict.Element!);
-                    return MapNamed(t.Text);
+                    break;
                 }
             case IlTypeKind.Dict:
                 {
@@ -273,27 +266,9 @@ public sealed class ContractFacts
             case IlTypeKind.List: return CType.List(Map(t.Elem));
             case IlTypeKind.KeyValuePair: return CType.Kvp(Map(t.Args[0]), Map(t.Args[1]));
         }
-        return MapNamed(t.Text);
-    }
-
-    // A type that is looked up by its display name: a --ref type and a tuple. What is outside the subset stops here
-    private CType MapNamed(string text)
-    {
-        text = IlTypeName(text);
-        // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
-        if (_enums.ContainsKey(text)) return CType.I32;
-        if (Classes.ContainsKey(text)) return CType.Ref(text);
-        if (Structs.ContainsKey(text)) return CType.Struct(text);
-        _fail.Report("unsupported IL type: " + text);
+        // What C does not have: uint and short, an interface of the host, and what is outside the subset
+        _fail.Report("unsupported IL type: " + t.Text);
         return CType.Void;
-    }
-
-    // Map a C# display name to an IL type name (types with the same name in another namespace use the qualified name)
-    public string IlTypeName(string displayName)
-    {
-        string? name;
-        if (_typeAliases.TryGetValue(displayName, out name)) return name;
-        return displayName;
     }
 
     // Types usable as Dictionary keys and HashSet elements: int / string / class

@@ -103,7 +103,7 @@ public static class IlTypeCheck
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
         // IlUpcast converts to a wider type (a box for a value), IlAs to a narrower one
         var to = WithoutAnnotation(place);
-        if (to.Kind == IlTypeKind.Object || to.Kind == IlTypeKind.Interface || to.Kind == IlTypeKind.Class || to.Kind == IlTypeKind.String)
+        if (to.Kind == IlTypeKind.Object || to.Kind == IlTypeKind.Interface || to.Kind == IlTypeKind.HostInterface || to.Kind == IlTypeKind.Class || to.Kind == IlTypeKind.String)
             return Show(value.Ty) + " goes to a place of " + Show(place) + " without a conversion";
         return Show(value.Ty) + " goes to a place of " + Show(place);
     }
@@ -134,24 +134,23 @@ public static class IlTypeCheck
             case IlForeachList each: return IsSequence(each.Coll.Ty) || IsKind(each.Coll.Ty, IlTypeKind.HashSet) || IsKind(each.Coll.Ty, IlTypeKind.Queue) ? null : "IlForeachList over " + Show(each.Coll.Ty);
             case IlForeachDict each: return IsKind(each.Coll.Ty, IlTypeKind.Dict) ? null : "IlForeachDict over " + Show(each.Coll.Ty);
             case IlForeachRunes each: return IsKind(each.Str.Ty, IlTypeKind.String) ? null : "IlForeachRunes over " + Show(each.Str.Ty);
-            case IlIsType test: return IsReference(test.E) ? null : "IlIsType of " + Show(test.E.Ty);
+            case IlIsType test:
+                if (!IsReference(test.E)) return "IlIsType of " + Show(test.E.Ty);
+                return IsKind(test.Target, IlTypeKind.Class) || IsKind(test.Target, IlTypeKind.Interface) || IsKind(test.Target, IlTypeKind.HostInterface) ? null : "IlIsType as " + Show(test.Target);
             case IlCast cast: return IsReference(cast.E) ? null : "IlCast of " + Show(cast.E.Ty);
             case IlAs narrowed: return IsReference(narrowed.E) ? null : "IlAs of " + Show(narrowed.E.Ty);
             case IlRefCast cast: return IsReference(cast.Value) ? null : "IlRefCast of " + Show(cast.Value.Ty);
             case IlNumericConvert convert:
                 var from = convert.Value.Ty;
                 if (from != null && from.IsNullableValue) from = from.Elem;
-                return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Named) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
+                return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
             case IlDynCall dyn: return IsKind(dyn.Callee.Ty, IlTypeKind.Func) ? null : "call of " + Show(dyn.Callee.Ty);
-            // A type of the host (a --ref type) is looked up by name: the backend knows whether it is a struct or an enum
-            case IlWith with: return IsKind(with.Src.Ty, IlTypeKind.Class) || IsKind(with.Src.Ty, IlTypeKind.Struct) || IsKind(with.Src.Ty, IlTypeKind.Named) ? null : "with of " + Show(with.Src.Ty);
-            case IlNullableWrap wrap: return IsValue(wrap.Type) || wrap.Type.Kind == IlTypeKind.Named ? null : "IlNullableWrap of " + Show(wrap.Type);
+            case IlWith with: return IsKind(with.Src.Ty, IlTypeKind.Class) || IsKind(with.Src.Ty, IlTypeKind.Struct) ? null : "with of " + Show(with.Src.Ty);
+            case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
                 var copied = copy.Nullable && copy.E.Ty.IsNullableValue ? copy.E.Ty.Elem : copy.E.Ty;
-                // A struct of the host (a --ref type) is looked up by name, and TypeName is its name in the host
-                if (copied.Kind == IlTypeKind.Named) return null;
-                return copied.Kind == IlTypeKind.Struct && copied.Name == copy.TypeName ? null : "copy of " + Show(copy.E.Ty) + " as " + copy.TypeName;
+                return copied.Kind == IlTypeKind.Struct ? null : "copy of " + Show(copy.E.Ty);
         }
         return null;
     }

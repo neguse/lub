@@ -62,7 +62,10 @@ public sealed class ExClass
     public List<ExMethod> Methods = new List<ExMethod>();
     public List<ExCtor> Ctors = new List<ExCtor>();
     public bool IsRecord;
+    // The interfaces of the program the class implements, by the name of their entry
     public List<string> Interfaces = new List<string>();
+    // The interfaces of a --ref module the class implements, by their name in the host
+    public List<string> HostInterfaces = new List<string>();
     public bool IsInterface;
     public bool IsExternal;
     public string? DisplayName;
@@ -370,7 +373,7 @@ public sealed class IlExporter
             {
                 // A host struct has only the field layout (exchanged with the host as a C struct value; docs/tcs/object-model.md §5)
                 var st = new ExStruct();
-                st.Name = GlobalName(t);
+                st.Name = IlTypes.EntryName(t);
                 foreach (var f in CollectFields(t, false))
                 {
                     if (!f.IsStatic) st.Fields.Add(f);
@@ -388,12 +391,12 @@ public sealed class IlExporter
             if (t.DeclKind != DeclKinds.Class) continue;
             // A host data class has only the field layout (the host owns the bodies; --ref bodies are not bound, so they are not turned into IL)
             var cls = new ExClass();
-            cls.Name = GlobalName(t);
-            cls.BaseName = t.BaseClass != null ? GlobalName(t.BaseClass) : null;
+            cls.Name = IlTypes.EntryName(t);
+            cls.BaseName = t.BaseClass != null ? IlTypes.EntryName(t.BaseClass) : null;
             cls.Fields = CollectFields(t, true);
             cls.LayoutHash = LayoutHash(cls.Fields);
             cls.IsExternal = true;
-            foreach (var x in IlTypes.AllInterfaces(t)) cls.Interfaces.Add(IlTypes.Display(x));
+            AddInterfaces(cls, t);
             cls.DisplayName = IlTypes.Display(t.SelfType());
             result.Classes.Add(cls);
             if (t.BaseClass != null) ForeignType(t.BaseClass.SelfType(), result, enums);
@@ -519,7 +522,7 @@ public sealed class IlExporter
                 fm.Parameters.Add(new ExForeignParameter(p.Name, IlTypes.Type(p.Type), p.IsOut, dflt));
             }
         }
-        fm.Receiver = sym.IsStatic ? null : interfaceMethod ? IlTypes.Display(sym.Owner.SelfType()) : GlobalName(sym.Owner);
+        fm.Receiver = sym.IsStatic ? null : interfaceMethod ? IlTypes.Display(sym.Owner.SelfType()) : IlTypes.EntryName(sym.Owner);
         fm.MethodName = sym.Name;
         if (at >= 0) result.ForeignMethods[at] = fm;
         else
@@ -560,7 +563,7 @@ public sealed class IlExporter
         if (d.IsEnum)
         {
             if (!_enumsDone.Add(d.Order)) return;
-            var display = IlTypes.Display(d.SelfType());
+            var display = IlTypes.EntryName(d);
             var info = new ExEnum();
             info.Name = display;
             foreach (var m in d.Members)
@@ -584,8 +587,6 @@ public sealed class IlExporter
         _pending.Add(d);
     }
 
-    // The global name of a type (namespace and outer types joined with _). Host types are also represented by this name on the C side
-    private static string GlobalName(TypeDeclSym t) => t.FullName.Replace(".", "_");
 
     // The path of a host type (namespace and nested types joined with . using the host naming rules). An enum goes under its containing type or namespace (a global enum uses its own name)
     public static string RefTypePath(TypeDeclSym t)
@@ -947,11 +948,20 @@ public sealed class IlExporter
         info.Methods = CollectMethods(t);
         info.Ctors = BuildCtors(t);
         info.IsRecord = t.DeclKind == DeclKinds.RecordClass;
-        foreach (var i in IlTypes.AllInterfaces(t)) info.Interfaces.Add(IlTypes.Display(i));
-        // A record implements IEquatable<T> for itself (synthesized by C#)
-        if (info.IsRecord) info.Interfaces.Add("System.IEquatable<" + IlTypes.Display(t.SelfType()) + ">");
+        AddInterfaces(info, t);
         info.DisplayName = IlTypes.Display(t.SelfType());
         return info;
+    }
+
+    // The interfaces a class implements: those of the program by the name of their entry, and those of the host by their name in the host
+    private static void AddInterfaces(ExClass info, TypeDeclSym t)
+    {
+        foreach (var i in IlTypes.AllInterfaces(t))
+        {
+            var type = IlTypes.Type(i);
+            if (type.Kind == IlTypeKind.HostInterface) info.HostInterfaces.Add(type.Name);
+            else info.Interfaces.Add(type.Kind == IlTypeKind.Interface ? type.Name : type.Text);
+        }
     }
 
     // struct / record struct: fields (including positional ones), members, and constructors

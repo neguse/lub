@@ -43,7 +43,7 @@ public enum VT
     Enum,
 }
 
-/// <summary>Static type in the emitter. Built from IL type strings (display names).
+/// <summary>Static type in the emitter. Built from the types of IL (ModuleBuilder.Map).
 /// The C# version uses derived records (PrimT, ClassT ...); here it is one class with a kind (Tag) and fields for the contents.
 /// Equality is Same (compares kind and contents, like record equality in the C# version).</summary>
 public sealed class VType

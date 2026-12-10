@@ -43,9 +43,9 @@ public static class IlTyping
         return new IlNullableGetOrDefault(e, fallback, fallback.Ty ?? Underlying(e.Ty), origin);
     }
 
-    public static IlExpr IsType(IlExpr e, string typeRef, bool isInterface, IlPos? origin)
+    public static IlExpr IsType(IlExpr e, IlType target, IlPos? origin)
     {
-        return new IlIsType(e, typeRef, isInterface, IlType.Bool, origin);
+        return new IlIsType(e, target, IlType.Bool, origin);
     }
 
     public static IlExpr RefCast(IlExpr value, IlType target, IlPos? origin)

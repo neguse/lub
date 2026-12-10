@@ -514,7 +514,7 @@ public static class IlNodes
         if (node is IlIsType nIlIsType)
         {
             var n = nIlIsType;
-            return "IlIsType(" + Dump(n.E) + ", " + Str(n.TypeRef) + ", " + (n.IsInterface ? "True" : "False") + ")";
+            return "IlIsType(" + Dump(n.E) + ", " + TypeStr(n.Target) + ")";
         }
         if (node is IlIsPrimType nIlIsPrimType)
         {
@@ -549,7 +549,7 @@ public static class IlNodes
         if (node is IlStructCopy nIlStructCopy)
         {
             var n = nIlStructCopy;
-            return "IlStructCopy(" + Dump(n.E) + ", " + Str(n.TypeName) + ", " + (n.Nullable ? "True" : "False") + ")";
+            return "IlStructCopy(" + Dump(n.E) + ", " + (n.Nullable ? "True" : "False") + ")";
         }
         if (node is IlNullableWrap nIlNullableWrap)
         {

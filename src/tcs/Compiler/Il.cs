@@ -158,7 +158,7 @@ public record IlNumericConvert(IlExpr Value, IlType TargetType, bool Unbox, IlTy
 public record IlRefCast(IlExpr Value, IlType TargetType, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Class type test: T or a class derived from it (il-spec §9)
-public record IlIsType(IlExpr E, string TypeRef, bool IsInterface, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlIsType(IlExpr E, IlType Target, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Type for primitive type tests. Number is either int or float (or enum)
 public enum IlPrimType
@@ -193,7 +193,7 @@ public record IlUpcast(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 // A pattern variable of a narrower type takes its input through this node, and the pattern is then matched on the variable
 public record IlAs(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
-public record IlStructCopy(IlExpr E, string TypeName, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlStructCopy(IlExpr E, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----
 

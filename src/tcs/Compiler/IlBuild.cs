@@ -413,7 +413,7 @@ public sealed class IlBuild
         if (t == null || t.Kind == TypeKind.Null || t.Kind == TypeKind.Error) t = src.Type;
         if (t == null) return built;
         if (IlTypes.IsNullableValueType(t) && IlTypes.IsMutableStruct(t.Elem))
-            return new IlStructCopy(built, TypeName(t.Elem), true, built.Ty, null);
+            return new IlStructCopy(built, true, built.Ty, null);
         return CopyIfMutableStruct(t, built);
     }
 
@@ -576,9 +576,7 @@ public sealed class IlBuild
             // The expression still has its checked type: a place of that type takes it as it is
             if (!IsIntegerIl(built.Ty) || expr.Type!.ContainsTypeParam()) return built;
             var checkedType = IlTypes.ValueType(expr.Type!);
-            // An enum of the host (a --ref type) is an integer too: its IL type is looked up by name
-            bool integer = IsIntegerIl(checkedType) || expr.Type!.Kind == TypeKind.Enum;
-            return integer && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
+            return IsIntegerIl(checkedType) && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
         }
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
@@ -1064,7 +1062,7 @@ public sealed class IlBuild
     private IlExpr ConditionalStructReceiver(IlExpr obj, TypeSym type)
     {
         if (!IlTypes.IsMutableStruct(type)) return obj;
-        return new IlStructCopy(obj, TypeName(type), false, obj.Ty, null);
+        return new IlStructCopy(obj, false, obj.Ty, null);
     }
 
     // ---- Tuples and deconstruction. A tuple value is a struct (TinySystem/ValueTuple.cs)
@@ -2560,7 +2558,7 @@ public sealed class IlBuild
         // The source type is a named type (object, interface, class, etc.; excluding type arguments and arrays; Roslyn's INamedTypeSymbol)
         bool namedSource = srcType.Kind != TypeKind.TypeParam && srcType.Kind != TypeKind.Array && srcType.Kind != TypeKind.Null;
         if (target.Kind == TypeKind.Class && target.Decl != null && namedSource && !TypeSym.Same(target, srcType) && !(srcType.Decl != null && IsDerivedFrom(srcType.Decl, target.Decl)))
-            return new IlCast(value, CheckTypeName(target), null, null);
+            return new IlCast(value, IlTypes.EntryName(target.Decl), null, null);
         if (!IsReferenceType(target) && target.Kind != TypeKind.Bool && target.Kind != TypeKind.Nullable) return value;
         // (object)x of a value is the same box as the implicit conversion: nothing to check at run time
         if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
@@ -2600,7 +2598,7 @@ public sealed class IlBuild
         var inputType = NaturalType(asExpr.A!);
         return BindPatternInput(operand, input =>
         {
-            var check = BuildTypeCheck(input, inputType, target, null);
+            var check = BuildTypeCheck(input, inputType, target);
             if (check == null) return null;
             return IlTyping.Ternary(check, IlTyping.RefCast(input, IlTypes.Type(target), null), IlLiterals.Null(), null);
         });
@@ -2629,7 +2627,7 @@ public sealed class IlBuild
         if (built.Ty == null || !HasValueType(conv.Type) || conv.Type!.ContainsTypeParam()) return built;
         if (built is IlClosure || built is IlMethodGroup) return built;
         var target = WithoutAnnotation(IlTypes.ValueType(conv.Type));
-        if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.Class && !IsHostClass(conv.Type)) return built;
+        if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
         if (source.Kind == target.Kind && source.Text == target.Text) return built;
         return new IlUpcast(built, target, null);
@@ -2648,7 +2646,7 @@ public sealed class IlBuild
 
     private static bool IsReferenceIl(IlType t)
     {
-        return t.Kind == IlTypeKind.Object || t.Kind == IlTypeKind.Interface || t.Kind == IlTypeKind.Class || t.Kind == IlTypeKind.String;
+        return t.Kind == IlTypeKind.Object || t.Kind == IlTypeKind.Interface || t.Kind == IlTypeKind.HostInterface || t.Kind == IlTypeKind.Class || t.Kind == IlTypeKind.String;
     }
 
     // The value before its conversion to a wider type: text is made from the value of the natural type (the type before the conversion)
@@ -2656,16 +2654,8 @@ public sealed class IlBuild
     {
         if (value is IlUpcast up) return Natural(up.E);
         // A struct argument is copied where it is passed: the copy is of the struct, not of the converted value
-        if (value is IlStructCopy copy && copy.E is IlUpcast inner) return new IlStructCopy(Natural(inner.E), copy.TypeName, copy.Nullable, Natural(inner.E).Ty, copy.Origin);
+        if (value is IlStructCopy copy && copy.E is IlUpcast inner) return new IlStructCopy(Natural(inner.E), copy.Nullable, Natural(inner.E).Ty, copy.Origin);
         return value;
-    }
-
-    // A class or an interface of the host (a --ref type): its IL type is looked up by name
-    private static bool IsHostClass(TypeSym? t)
-    {
-        if (t == null) return false;
-        t = t.WithoutAnnotation();
-        return (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IlTypes.ValueType(t).Kind == IlTypeKind.Named;
     }
 
     // `T?` of a reference type is the same type as `T`
@@ -4155,15 +4145,6 @@ public sealed class IlBuild
         return IlTyping.Iife(stats, null);
     }
 
-    // Type reference: the IL type name for types declared in the source, the written name otherwise. null for types that cannot be expressed by a name alone
-    private string? FormatTypeReference(Node typeNode, TypeSym? t)
-    {
-        if (t != null && t.Decl != null && !t.Decl.IsRef) return TypeName(t);
-        if (typeNode.Kind == NodeKind.TypeName && typeNode.Count == 0) return typeNode.Text;
-        if (typeNode.Kind == NodeKind.Name || typeNode.Kind == NodeKind.Member) return typeNode.Text;
-        return null;
-    }
-
     // The type of a primitive type test (null for other types)
     private static IlIsPrimType? PrimTypeTest(IlExpr expr, TypeSym? patternType)
     {
@@ -4181,7 +4162,7 @@ public sealed class IlBuild
     }
 
     // Type match. Matching a struct input (S / S?) against the same struct type only checks whether it has a value
-    private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType, string? typeRef)
+    private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType)
     {
         // Matching a value-type input (T / T?) against the same value type T only checks whether it has a value (also for numbers, bool, and enum).
         // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is).
@@ -4199,11 +4180,11 @@ public sealed class IlBuild
             if (inputType != null && TypeSym.Same(inputType, patternType!)) return IlTyping.Bin(IlBinOp.Ne, expr, IlLiterals.Null(), null);
             return null;
         }
-        if (patternType != null && patternType.Kind == TypeKind.Interface) return IlTyping.IsType(expr, CheckTypeName(patternType), true, null);
-        // A --ref class (tcs check and C stop with TCS1001, and the tcs VM decides by the type table; object-model §10.6) is referred to by the same IL type name as a cast
-        if (patternType != null && patternType.Kind == TypeKind.Class && patternType.Decl != null && patternType.Decl.IsRef) return IlTyping.IsType(expr, CheckTypeName(patternType), false, null);
-        if (typeRef == null) return null;
-        return IlTyping.IsType(expr, typeRef, false, null);
+        // A class or an interface, of the program or of the host (tcs check and C stop a test of a --ref type with TCS1001, and the tcs VM decides by the type table; object-model §10.6)
+        if (patternType == null) return null;
+        var target = WithoutAnnotation(IlTypes.Type(patternType));
+        if (target.Kind != IlTypeKind.Class && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface) return null;
+        return IlTyping.IsType(expr, target, null);
     }
 
     private static IlBinOp RelationalIlOp(string op)
@@ -4305,12 +4286,12 @@ public sealed class IlBuild
             case NodeKind.PatVar:
                 return IlLiterals.Bool(true);
             case NodeKind.PatType:
-                return BuildTypeCheck(governing, inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type));
+                return BuildTypeCheck(governing, inputType, pattern.Type);
             case NodeKind.PatDecl:
                 {
                     if (IsStructDesignation(pattern, inputType))
                         return BuildStructDeclarationIs(new IlVar(pattern.Local!.IlName, ValueTypeOf(pattern.Local.Type), null), governing, inputType!, pattern.Type!);
-                    return BuildTypeCheck(governing, inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type));
+                    return BuildTypeCheck(governing, inputType, pattern.Type);
                 }
             case NodeKind.PatProp:
                 return BuildRecursivePattern(governing, pattern, inputType);
@@ -4346,7 +4327,7 @@ public sealed class IlBuild
                 return BuildConstantPattern(expr, pattern.A!, inputType);
             case NodeKind.PatType:
             case NodeKind.PatDecl:
-                return BuildTypeCheck(expr, inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type));
+                return BuildTypeCheck(expr, inputType, pattern.Type);
             case NodeKind.PatNot:
                 {
                     var sub = BuildIsSubPattern(expr, pattern.A!, inputType);
@@ -4407,7 +4388,7 @@ public sealed class IlBuild
         if (nullableValue) conditions.Add(IlTyping.NullableHasValue(input, null));
         else if (rp.A != null)
         {
-            var check = BuildTypeCheck(input, inputType, patternType, FormatTypeReference(rp.A, patternType));
+            var check = BuildTypeCheck(input, inputType, patternType);
             if (check == null) return null;
             conditions.Add(check);
         }
@@ -4452,7 +4433,7 @@ public sealed class IlBuild
     {
         IlExpr value = IlTypes.IsNullableValueType(inputType) ? Ex(new IlNullableValue(input, IlTypes.Type(inputType.Elem), null)) : input;
         if (!IlTypes.IsMutableStruct(declType)) return value;
-        return new IlStructCopy(value, TypeName(declType), false, value.Ty, null);
+        return new IlStructCopy(value, false, value.Ty, null);
     }
 
     // `x is S v` (x: S / S?): if there is a value, binds a copy and yields true
@@ -4493,7 +4474,7 @@ public sealed class IlBuild
         if (to == null || input.Ty == null) return input;
         to = WithoutAnnotation(to);
         var from = WithoutAnnotation(input.Ty);
-        if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.String && !IsHostClass(variableType)) return input;
+        if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.HostInterface && to.Kind != IlTypeKind.String) return input;
         if (from.Kind == to.Kind && from.Text == to.Text) return input;
         return new IlAs(input, to, null);
     }
@@ -4532,7 +4513,7 @@ public sealed class IlBuild
             }
             // A reference-type variable binds the input first, then the variable is matched
             var check = pattern.Kind == NodeKind.PatDecl
-                ? BuildTypeCheck(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), inputType, pattern.Type, FormatTypeReference(pattern.A!, pattern.Type))
+                ? BuildTypeCheck(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), inputType, pattern.Type)
                 : BuildPropertyMatch(new IlVar(name, ValueTypeOf(pattern.Local.Type), null), pattern, inputType);
             if (check == null) return null;
             var stats = new List<IlStat>();
@@ -4651,7 +4632,7 @@ public sealed class IlBuild
                 IlExpr? one;
                 var pat = label.A!;
                 bool constantLabel = label.B == null && (pat.Kind == NodeKind.PatConst || (pat.Kind == NodeKind.PatType && pat.A != null && pat.A.Kind != NodeKind.PredefType && pat.A.Kind != NodeKind.ArrayType && pat.A.Kind != NodeKind.NullableType));
-                if (constantLabel && pat.Kind == NodeKind.PatType) one = BuildTypeCheck(sw, inputType, pat.Type, FormatTypeReference(pat.A!, pat.Type));
+                if (constantLabel && pat.Kind == NodeKind.PatType) one = BuildTypeCheck(sw, inputType, pat.Type);
                 else if (constantLabel)
                 {
                     if (IsNullLiteral(pat.A!) && IlTypes.IsNullableValueType(inputType)) one = IlTyping.Bin(IlBinOp.Eq, sw, IlLiterals.Null(), null);
@@ -4998,13 +4979,6 @@ public sealed class IlBuild
     public string TypeRef(TypeDeclSym t)
     {
         return t.IlName;
-    }
-
-    // The type name for type checks (IlIsType) and casts (IlCast). For --ref types, the C# global name (`Ed_Transform`, the same as the exported class name) rather than the host name (`ed.transform`)
-    private string CheckTypeName(TypeSym t)
-    {
-        if (t.Decl != null && t.Decl.IsRef) return t.Decl.FullName.Replace(".", "_");
-        return TypeName(t);
     }
 
     public string TypeName(TypeSym t)
@@ -5573,7 +5547,7 @@ public sealed class IlBuild
         if (!IlTypes.IsMutableStruct(t)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
         if (value is IlNullableWrap wrap) return wrap with { E = CopyIfMutableStruct(t, wrap.E) };
-        return new IlStructCopy(value, TypeName(t!), false, value.Ty, null);
+        return new IlStructCopy(value, false, value.Ty, null);
     }
 
     // A value known to be new from its IL shape

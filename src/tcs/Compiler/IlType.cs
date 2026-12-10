@@ -5,7 +5,7 @@ namespace Tcs;
 
 public enum IlTypeKind
 {
-    // A type the backend looks up by Text: a --ref type, a tuple, and what is outside the subset (double, a type parameter)
+    // A type no backend has: what is outside the subset (double, a type parameter). Text names it
     Named,
     // A generic user type that is not closed (IL that is not specialized). Looked up by Text
     Generic,
@@ -26,6 +26,8 @@ public enum IlTypeKind
     Class,
     Struct,
     Interface,
+    // An interface of a --ref module: the host declares it, and the export has no entry for it. Name is its name in the host
+    HostInterface,
     Enum,
     Array,
     // `T?`. On a reference type it is only an annotation
@@ -42,7 +44,7 @@ public enum IlTypeKind
     Func,
 }
 
-// The shape of an IL type. Both backends map this to their own types, so the display name is read in one place
+// The shape of an IL type. Both backends map the kind and the name to their own types, and neither reads the display name
 public sealed class IlType
 {
     public IlTypeKind Kind;
@@ -80,10 +82,18 @@ public sealed class IlType
     // The type of a declaration whose symbol is missing (the program has diagnostics)
     public static readonly IlType Unknown = new IlType(IlTypeKind.Named, "?");
 
-    // A type the backend looks up by its display name
+    // A type no backend has, by the name it is shown with
     public static IlType Named(string name)
     {
         return new IlType(IlTypeKind.Named, name);
+    }
+
+    // A type the program declares (Class, Struct, Interface, Enum), by the name of its entry in the export
+    public static IlType Declared(IlTypeKind kind, string name)
+    {
+        var t = new IlType(kind, name);
+        t.Name = name;
+        return t;
     }
 
     /// <summary>参照型 plain に `?` を付けた型。</summary>

@@ -86,7 +86,7 @@ public class IlTypingTests
     [Fact]
     public void CastsAndTypeChecksHaveTheTypeTheyName()
     {
-        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), "C", false, null)));
+        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), new IlType(IlTypeKind.Class, "C") { Name = "C" }, null)));
         Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), IlType.Named("C"), null)));
         Assert.Equal("float", TypeOf(IlTyping.NumericConvert(Var(IlType.Int), IlType.Float, false, null)));
     }

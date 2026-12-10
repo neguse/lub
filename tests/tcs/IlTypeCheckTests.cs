@@ -585,7 +585,7 @@ public class IlTypeCheckTests
         var s = new IlType(IlTypeKind.Struct, "S");
         s.Name = "S";
         var wrapped = new IlNullableWrap(new IlVar("v", s, null), s, IlType.Of1(IlTypeKind.Nullable, "S?", s), null);
-        AssertOneNode(new IlLocal("x", new IlStructCopy(wrapped, "S", false, wrapped.Ty, null), wrapped.Ty, null), "copy of S? as S");
+        AssertOneNode(new IlLocal("x", new IlStructCopy(wrapped, false, wrapped.Ty, null), wrapped.Ty, null), "copy of S?");
     }
 
     [Fact]
@@ -692,7 +692,7 @@ public class IlTypeCheckTests
         var text = new IlVar("s", IlType.String, null);
         var holder = new IlType(IlTypeKind.Class, "Holder");
         holder.Name = "Holder";
-        AssertNode(new IlLocal("x", new IlIsType(number, "Holder", false, IlType.Bool, null), IlType.Bool, null), "IlIsType of int");
+        AssertNode(new IlLocal("x", new IlIsType(number, holder, IlType.Bool, null), IlType.Bool, null), "IlIsType of int");
         AssertNode(new IlLocal("x", new IlCast(number, "Holder", holder, null), holder, null), "IlCast of int");
         AssertNode(new IlLocal("x", new IlAs(number, holder, null), holder, null), "IlAs of int");
         AssertNode(new IlLocal("x", new IlRefCast(number, holder, holder, null), holder, null), "IlRefCast of int");
@@ -702,7 +702,7 @@ public class IlTypeCheckTests
         AssertNode(new IlLocal("x", new IlDynCall(number, new List<IlExpr>(), IlType.Int, null), IlType.Int, null), "call of int");
 
         var boxed = new IlVar("o", ObjectType, null);
-        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlIsType(boxed, "Holder", false, IlType.Bool, null), IlType.Bool, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlIsType(boxed, holder, IlType.Bool, null), IlType.Bool, null))));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNumericConvert(boxed, IlType.Int, true, IlType.Int, null), IlType.Int, null))));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNumericConvert(new IlVar("m", NullableInt, null), IlType.Int, false, IlType.Int, null), IlType.Int, null))));
     }
