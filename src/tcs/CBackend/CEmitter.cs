@@ -6440,9 +6440,7 @@ public sealed class CEmitter
         for (int k = 0; k < fieldNames.Count; k++)
             entryFields.Add(new TypeTableField(fieldNames[k], FieldInfo(b, fieldTypes[k])));
         int i = b.Entries.Count;
-        var entry = new TypeTableEntry(TypeTable.Struct, t.Name != null ? t.Name : t.CName);
-        entry.LayoutHash = TypeTable.ParseLayoutHash(info != null ? info.LayoutHash : null, Fail);
-        entry.Flags = info != null && info.IsRecord ? TypeTable.FlagRecord : 0;
+        var entry = info != null ? TypeTable.StructEntry(info, Fail) : new TypeTableEntry(TypeTable.Struct, t.CName);
         entry.Fields = entryFields;
         b.Entries.Add(entry);
         b.Index[key] = i;
@@ -6452,12 +6450,6 @@ public sealed class CEmitter
 
     private void ClassEntry(TypeTableBuilder b, ExClass cls)
     {
-        // An external data class shared with the host has host_value at the start of its payload (§3; FlagHostValue in the type table)
-        bool external = false;
-        foreach (var c in ChainRootFirst(cls.Name))
-        {
-            if (c.IsExternal) external = true;
-        }
         var links = new List<ExClass>();
         var fields = new List<ExField>();
         foreach (var link in ChainRootFirst(cls.Name))
@@ -6473,15 +6465,7 @@ public sealed class CEmitter
         for (int k = 0; k < fields.Count; k++)
             entryFields.Add(new TypeTableField(fields[k].Name, FieldInfo(b, _facts.Field(links[k].Name, fields[k].Name).Type)));
         int i = b.Entries.Count;
-        bool onReload = false;
-        foreach (var m in cls.Methods)
-        {
-            if (m.Name == "OnReload" && !m.IsStatic) onReload = true;
-        }
-        var entry = new TypeTableEntry(TypeTable.Class, cls.Name);
-        entry.LayoutHash = TypeTable.ParseLayoutHash(cls.LayoutHash, Fail);
-        entry.Flags = (cls.IsRecord ? TypeTable.FlagRecord : 0) | (onReload ? TypeTable.FlagHasOnReload : 0)
-            | (external ? TypeTable.FlagHostValue : 0);
+        var entry = TypeTable.ClassEntry(cls, Fail);
         entry.Fields = entryFields;
         b.Entries.Add(entry);
         b.Index["class:" + cls.Name] = i;
@@ -6678,6 +6662,29 @@ public static class TypeTable
     // External data class shared with the host: the payload has a uint64_t host_value aligned to 8 bytes after type_id (docs/tcs/object-model.md §3)
     public const int FlagHostValue = 4;
     public const int NoType = 0xFFFF;
+
+    /// <summary>The entry of a class of the program without its fields, which each backend adds in its own types: the name, the hash of the layout and the flags.</summary>
+    public static TypeTableEntry ClassEntry(ExClass cls, CFail fail)
+    {
+        bool onReload = false;
+        foreach (var m in cls.Methods)
+        {
+            if (m.Name == "OnReload" && !m.IsStatic) onReload = true;
+        }
+        var entry = new TypeTableEntry(Class, cls.Name);
+        entry.LayoutHash = ParseLayoutHash(cls.LayoutHash, fail);
+        entry.Flags = (cls.IsRecord ? FlagRecord : 0) | (onReload ? FlagHasOnReload : 0) | (cls.HostValue ? FlagHostValue : 0);
+        return entry;
+    }
+
+    /// <summary>The entry of a struct of the program without its fields.</summary>
+    public static TypeTableEntry StructEntry(ExStruct st, CFail fail)
+    {
+        var entry = new TypeTableEntry(Struct, st.Name);
+        entry.LayoutHash = ParseLayoutHash(st.LayoutHash, fail);
+        entry.Flags = st.IsRecord ? FlagRecord : 0;
+        return entry;
+    }
 
     /// <summary>Converts IlExport's LayoutHash (8 hex digits) to a number (puts the 32-bit pattern into an int).</summary>
     public static int ParseLayoutHash(string? hex, CFail fail)
