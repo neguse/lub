@@ -10,10 +10,14 @@ public class NullReceiverOrderDifferentialTests
         using System.Collections.Generic;
         using Random = TinySystem.Random;
         public interface IRun { int Run(int v); }
+        public struct Pt { public int X; public int Y; }
         public class Widget : IRun
         {
             public int F;
+            public Pt Pos;
             public Func<int, int> Fn;
+            public Widget Next;
+            public Pt[] Pts;
             public int Run(int value) { Console.WriteLine("body"); return value; }
             public int Two(int a, int b) { Console.WriteLine("body"); return a + b; }
         }
@@ -53,6 +57,42 @@ public class NullReceiverOrderDifferentialTests
     public void NullReceiver_ReadBeforeArguments(string body)
     {
         Assert.Equal("before", Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    // The struct inside a null object is found before the value is evaluated (`r.Pos.X = v` takes the place of r.Pos first)
+    [CTheory]
+    [InlineData("Widget r = null; r.Pos.X = Arg();")]
+    [InlineData("Widget r = null; r.Pos.X += Arg();")]
+    [InlineData("var h = new Widget(); h.Next.Pos.Y = Arg();")]
+    public void NullObject_OfAStructField_FaultsBeforeTheValue(string body)
+    {
+        Assert.Equal("before", Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    // The same holds for a struct that is an element of an array: a null array and an index out of range are found before the value
+    [CTheory]
+    [InlineData("Pt[] a = null; a[0].X = Arg();", "before")]
+    [InlineData("Pt[] a = null; a[Arg2()].X = Arg();", "before\nargument2")]
+    [InlineData("var a = new Pt[1]; a[5].X = Arg();", "before")]
+    [InlineData("var a = new Pt[1]; a[5].X += Arg();", "before")]
+    [InlineData("var h = new Widget(); h.Pts[0].X = Arg();", "before")]
+    public void StructElement_IsFoundBeforeTheValue(string body, string expected)
+    {
+        Assert.Equal(expected, Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    [CFact]
+    public void StructElement_IsWrittenAfterTheValue()
+    {
+        var body = "var a = new Pt[2]; a[Arg()].X = Arg() + 1; a[0].Y += 3; Console.WriteLine(a[1].X + \" \" + a[0].Y);";
+        Assert.Equal("before\nargument\nargument\n2 3\nafter", Backends.AssertParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    [CFact]
+    public void StructFieldOfAnObject_IsWrittenAfterTheValue()
+    {
+        var body = "var h = new Widget(); h.Pos.X = Arg(); h.Pos.Y += Arg() + 1; Console.WriteLine(h.Pos.X + \" \" + h.Pos.Y);";
+        Assert.Equal("before\nargument\nargument\n1 2\nafter", Backends.AssertParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
     }
 
     // When the receiver is not null, the arguments and then the body run and execution continues

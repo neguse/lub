@@ -40,4 +40,26 @@ public class ObjectToStringDifferentialTests
             text
             """.ReplaceLineEndings("\n"), output);
     }
+
+    // An explicit ToString on a null object faults, as it throws on .NET. Only the text of a null in interpolation, concatenation and Console is empty
+    [CTheory]
+    [InlineData("Console.WriteLine(o.ToString());")]
+    [InlineData("var s = o.ToString(); Console.WriteLine(s);")]
+    [InlineData("Console.WriteLine(\"a\" + o.ToString());")]
+    public void ToStringOfANullObject_Faults(string statement)
+    {
+        Assert.Equal("before", Backends.AssertFaultParity($$"""
+            using System;
+            public static class P
+            {
+                public static void Main()
+                {
+                    object o = null;
+                    Console.WriteLine("before");
+                    {{statement}}
+                    Console.WriteLine("after");
+                }
+            }
+            """, "P"));
+    }
 }

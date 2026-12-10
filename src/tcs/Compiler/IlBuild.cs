@@ -2001,11 +2001,15 @@ public sealed class IlBuild
             // ToString on a string is the receiver itself. A null receiver faults (null in interpolation and concatenation is the empty string, so __tcs_str is not used)
             case "String.ToString":
                 return new IlCall("__tcs_nonnull", One(recv), null, null);
+            // ToString on an object is the text of the value inside, and a null receiver faults like a null string does
+            case "Object.ToString":
+                if (recvType != null && recvType.WithoutAnnotation().Kind == TypeKind.Object)
+                    return WrapFloatToString(recvNode, new IlCall("__tcs_nonnull", One(recv), recv.Ty, null));
+                return WrapFloatToString(recvNode, recv);
             case "Int.ToString":
             case "Float.ToString":
             case "Bool.ToString":
             case "Char.ToString":
-            case "Object.ToString":
             case "Nullable.ToString":
             case "Rune.ToString":
             case "TypeParam.ToString":
@@ -3506,6 +3510,11 @@ public sealed class IlBuild
             var bt = NaturalType(path.Base);
             root = idx != null ? IlTyping.Index(root, idx, true, IlTypes.HasNilableElements(bt), null) : null;
         }
+        // The place inside an object or an array is found before the value is evaluated, so a null object, a null array and an index out of range
+        // fault before the value does anything (C# takes the address of the struct first).
+        // A field of the object itself (`o.F = v`) is different: there the null is found at the write, after the value
+        if (root != null && path.Index != null) stats.Add(new IlLocal("_", root, null, null));
+        else if (root != null && !path.IsVariable) stats.Add(new IlCallStat(new IlCall("__tcs_nonnull", One(root), root.Ty, null), null));
         var right = BuildExpr(assign.B!);
         var recv = root == null ? null : RebuildSlot(ma.A!, path.Stop, root);
         if (recv == null || right == null) return null;
