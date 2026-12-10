@@ -147,7 +147,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | サブセットの制約 | compiler での書き方 |
 |---|---|
 | 継承が無い | 構文木は種類の enum を持つ 1 つの `Node` class。IL のノードは interface (`IlExpr` / `IlStat`) とそれを実装する record で、走査は型 switch |
-| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。compiler 自身の不具合は fault になる |
+| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
 | reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する |

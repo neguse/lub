@@ -59,11 +59,10 @@ public sealed class TcsToC
             if (text == "") return TcsResult.Fail("TinyC# runtime file not found: runtime/" + name);
             runtime[name] = text;
         }
-        CFail.Error = "";
         var emitter = new CEmitter(compiled.Il!, DigestF32, runtime);
         if (VmHost) emitter.VmHostSurface = HostSurface();
         _diagnostics = compiled.Diagnostics;
-        if (!emitter.Begin(Entry, Lib)) return Failed();
+        if (!emitter.Begin(Entry, Lib)) return TcsResult.Fail(emitter.Fail.Error);
         _emitter = emitter;
         return null;
     }
@@ -74,18 +73,11 @@ public sealed class TcsToC
         var emitter = _emitter!;
         if (!emitter.StepMethods()) return null;
         _emitter = null;
-        if (CFail.Failed) return Failed();
+        if (emitter.Fail.Failed) return TcsResult.Fail(emitter.Fail.Error);
         var r = new TcsResult();
         r.Diagnostics = _diagnostics;
         r.Text = emitter.Finish();
-        if (CFail.Failed) return Failed();
-        return r;
-    }
-
-    private static TcsResult Failed()
-    {
-        var r = TcsResult.Fail(CFail.Error);
-        CFail.Error = "";
+        if (emitter.Fail.Failed) return TcsResult.Fail(emitter.Fail.Error);
         return r;
     }
 

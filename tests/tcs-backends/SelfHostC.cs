@@ -5,7 +5,6 @@ internal sealed class CBackendException(string message) : Exception(message);
 
 /// <summary>
 /// Entry point for driving the C backend (TcsC.CEmitter in CBackend) from .NET with strings (for tests).
-/// The error record (TcsC.CFail) is static, so concurrent calls run one at a time.
 /// </summary>
 internal static class SelfHostC
 {
@@ -20,11 +19,7 @@ internal static class SelfHostC
         foreach (var source in referenceSources ?? [])
             job.Inputs.Reference(source);
         Tcs.TcsResult? result = null;
-        // The C and the VM backends record their error in the same static (CFail), so both take the same gate
-        lock (TinyCs.Vm.SelfHostVm.Gate)
-        {
-            while (result == null) result = job.Step();
-        }
+        while (result == null) result = job.Step();
         if (result.Failure != "") throw new CBackendException(result.Failure);
         if (result.Failed) throw new InvalidOperationException("TinyC# diagnostics:\n" + string.Join("\n", result.ErrorLines()));
         return result.Text;

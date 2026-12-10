@@ -26,17 +26,13 @@ public sealed class VmSession
     {
         var names = sources.Select((_, i) => paths != null && i < paths.Count && paths[i] != "" ? paths[i] : "#" + i).ToList();
         Tcs.TcsResult? r = null;
-        // The error record (TcsC.CFail) is static, so concurrent calls run one at a time
-        lock (SelfHostVm.Gate)
-        {
-            foreach (var old in _names.Where(n => !names.Contains(n)))
-                _session.Remove(old);
-            _names = names;
-            for (var i = 0; i < sources.Count; i++)
-                _session.Source(names[i], sources[i]);
-            _session.Start();
-            while (r == null) r = _session.Step();
-        }
+        foreach (var old in _names.Where(n => !names.Contains(n)))
+            _session.Remove(old);
+        _names = names;
+        for (var i = 0; i < sources.Count; i++)
+            _session.Source(names[i], sources[i]);
+        _session.Start();
+        while (r == null) r = _session.Step();
         return r.Kind switch
         {
             "module" => new Result("module", Module: SelfHostVm.Bytes(r.Module)),
