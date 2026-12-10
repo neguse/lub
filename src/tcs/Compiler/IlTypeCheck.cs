@@ -99,8 +99,6 @@ public static class IlTypeCheck
         // A closure and a method group take the delegate type of their place
         if (value is IlClosure || value is IlMethodGroup) return null;
         if (Same(place, value.Ty)) return null;
-        // A place of double is outside the subset, and the backends report it. The value of a double expression is a float
-        if (place.Kind == IlTypeKind.Named && place.Text == "double" && value.Ty.Kind == IlTypeKind.Float) return null;
         // `T` goes to a `T?` place through IlNullableWrap
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
         // IlUpcast converts to a wider type (a box for a value), IlAs to a narrower one

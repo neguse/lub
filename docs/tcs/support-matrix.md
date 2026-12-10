@@ -108,7 +108,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `int` (Int32) | **Y** | i32 (§26) |
 | `long` (Int64) | **N/A** | 数値は i32 / f32 だけ (il-spec §3)。`long` の型と `L` suffix の literal は TCS1001 `LongType` |
 | `float` (Single) | **Y** | f32 (§26) |
-| `double` (Double) | **N/A** | 数値は i32 / f32 だけ (il-spec §3)。`double` の型と、suffix の無い実数リテラル (`1.5`、`1e3`、`1d`) は TCS1001 `DoubleType` / `DoubleLiteral`。実数は `f` suffix の float で書く |
+| `double` (Double) | **N/A** | 数値は i32 / f32 だけ (il-spec §3)。`double` の型と、suffix の無い実数リテラル (`1.5`、`1e3`、`1d`) は TCS1001 `DoubleType` / `DoubleLiteral`。実数は `f` suffix の float で書く。`using System` の `Math` が返す double の値は float として使える (cast、比較、文字列化) が、double を持つ場所は作れない: `var` などで推論した変数、tuple と配列の要素、型引数が double になる所も `DoubleType` |
 | `bool` (Boolean) | **Y** | 文字列化 (`ToString()`・連結・補間・`Console.WriteLine`・`string.Join` の要素、`bool?` と object に入れた値も) は .NET と同じ `True` / `False` (`__tcs_bstr`) |
 | `decimal` (Decimal) | **-** | |
 | `char` (Char) | **Y** | 整数 code unit (byte)。literal は ASCII のみ (非 ASCII は TCS1001 `NonAsciiCharLiteral`、string literal で書く)。`(char)x` の x が 0〜255 の外なら tcs VM と C は fault する (C の文言は `char.ConvertFromUtf32` を案内する。.NET は UTF-16 の code unit を作る)。cast を通らずに範囲を出た値 (`c++`) は文字列化の地点で fault する。算術 / 比較 / switch / pattern は int と同じ、文字列化 (連結・補間・`ToString`・`WriteLine`) は 1 byte の string。`Char.*` は §13b |
@@ -274,7 +274,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `bool` (`true`/`false`) | **Y** | |
 | `null` | **Y** | |
 | 文字列 (`"hello"`) | **Y** | UTF-8 の byte 列 |
-| 補間文字列 (`$"...{x}..."`) | **Y** | 穴がすべて揃えと書式の無い非 null の string の定数なら、C# 10 と同じく定数 (`const`、`case` のラベル、省略引数に書ける)。object の hole は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は `""`。C backend は object の補間を受けない)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`String.FormatFloat` / `String.FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め (幅は .NET と同じく UTF-16 の単位で数える。`String.Align`)、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
+| 補間文字列 (`$"...{x}..."`) | **Y** | 穴がすべて揃えと書式の無い非 null の string の定数なら、C# 10 と同じく定数 (`const`、`case` のラベル、省略引数に書ける)。object の hole は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は `""`)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`String.FormatFloat` / `String.FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め (幅は .NET と同じく UTF-16 の単位で数える。`String.Align`)、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
 | 文字 (`'A'`) | **Y** | 整数 code unit (§1.1) |
 | 2進数 (`0b1010`, C# 7) | **Y** | |
 | 16進数 (`0xFF`) | **Y** | |
@@ -288,7 +288,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 演算子 | 状態 | 備考 |
 |--------|:----:|------|
 | `+` `-` `*` `/` `%` (算術) | **Y** | 整数の `+ - *` は i32 の wrap。整数の `/` `%` は C# と同じ 0 方向の truncation で、除数 0 と `int.MinValue / -1` は fault (il-spec §5)。float の `%` は .NET と同じく被除数の符号を持つ剰余 |
-| `+` (文字列連結) | **Y** | 型で自動判定。operand は float → .NET と同じ文字列 (`__tcs_fstr`)、bool / bool? → `True` / `False` (null は `""`)、object → 中の値 (`__tcs_nstr`。値が float なら float と同じ文字列、null は `""`。C backend は object の連結を受けない)、null の string → `""`。`+=` の右辺も同じ変換 |
+| `+` (文字列連結) | **Y** | 型で自動判定。operand は float → .NET と同じ文字列 (`__tcs_fstr`)、bool / bool? → `True` / `False` (null は `""`)、object → 中の値 (`__tcs_nstr`。値が float なら float と同じ文字列、null は `""`)、null の string → `""`。`+=` の右辺も同じ変換 |
 | `==` `!=` | **Y** | record (class) の静的型どうしは値の等価。object / interface / `where T : class` の型引数どうしは C# と同じく参照の比較 (実行時の値が record でも値の等価を呼ばない。C backend は pointer の比較、generic の単相化の後も参照の比較のまま) |
 | `<` `<=` `>` `>=` | **Y** | |
 | `&&` `\|\|` | **Y** | 右 operand は必要なときだけ評価 |
@@ -558,11 +558,11 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 
 | 型 | 状態 | 対応内容 | 備考 |
 |----|:----:|---------|------|
-| `Object` | **P** | `ToString()` は中の値で文字列にする (`__tcs_nstr`)。`Equals` / `GetHashCode` / `ReferenceEquals` / `GetType` / `MemberwiseClone` (record と数値と enum の合成 / 継承した member も) は TCS1002 (値の比較は `==`) | 値が float なら .NET と同じ文字列。class / record / struct / List / Dictionary の値は fault (静的型がそれらなら TCS1001 `UnsupportedToString(T)`)。型引数の値も同じ。C backend は object の ToString を受けない |
+| `Object` | **P** | `ToString()` は中の値で文字列にする (`__tcs_nstr`)。`Equals` / `GetHashCode` / `ReferenceEquals` / `GetType` / `MemberwiseClone` (record と数値と enum の合成 / 継承した member も) は TCS1002 (値の比較は `==`) | 値が float なら .NET と同じ文字列。class / record / struct / List / Dictionary の値は fault (静的型がそれらなら TCS1001 `UnsupportedToString(T)`)。型引数の値も同じ |
 | `String` | **P** | 後述の個別メンバー表参照 | |
 | `Math` | **Y** | 後述の個別メンバー表参照 | |
 | `MathF` | **-** | | float 版 Math。TCS1002 (System.Math の float overload を使う) |
-| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は空行。C backend は object の引数を受けない)。null の string は空文字列として書く (`WriteLine` なら空行) |
+| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は空行)。null の string は空文字列として書く (`WriteLine` なら空行) |
 | `int` / `float` の `Parse(string)` | **Y** | 受ける文字列と値は TryParse と同じ | 読めない文字列は fault (.NET は FormatException)。int の範囲を超える値も fault (.NET は OverflowException) |
 | `int` / `float` の `TryParse(string, out v)` | **Y** | IL は `Math.TryParseInt` / `Math.TryParseFloat` | 失敗時の out は 0。InvariantCulture で、前後の空白は空白と HT、LF、VT、FF、CR、末尾の NUL は読み飛ばす。int は NumberStyles.Integer (前後の空白、先頭の符号、10 進数字だけ。小数・指数・16 進・空白だけは失敗)。float は NumberStyles.Float \| AllowThousands (int に加えて小数点、指数、小数点より前で数字の後の桁区切り `,`。16 進と `inf` は失敗) と、大文字小文字を問わない `Infinity` / `NaN` (前に符号 1 つ、前後の Unicode の空白も除く)。値は最も近い float (ちょうど中間は偶数、範囲を超えれば ±∞) |
 | `int` / `float` の `ToString(format)` | **Y** | `String.FormatInt` / `String.FormatFloat` | 定数の標準の書式だけ (補間の書式と同じ: float は `G` / `E` / `F` / `N` / `R`、int は加えて `D` / `X`、小文字と 9 桁までの精度も)。空の書式は書式なしと同じ。他の書式と定数でない書式は TCS1002 |

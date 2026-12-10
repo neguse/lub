@@ -54,4 +54,34 @@ public class StaticMethodGroupDifferentialTests
             8
             """.ReplaceLineEndings("\n"), output);
     }
+
+    // A delegate type can return a wider type than the method does (C# method group variance)
+    [CFact]
+    public void MethodGroup_WithAWiderReturn()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            public interface IAnimal { string Name(); }
+            public class Dog : IAnimal { public string Name() { return "dog"; } }
+            public static class P
+            {
+                static string Text() { return "text"; }
+                static Dog Make() { return new Dog(); }
+                static IAnimal Call(Func<IAnimal> f) { return f(); }
+                public static void Main()
+                {
+                    Func<object> text = Text;
+                    Console.WriteLine(text() is string s ? s : "?");
+                    Console.WriteLine(Call(Make).Name());
+                    Func<object> made = P.Make;
+                    Console.WriteLine(made() is Dog);
+                }
+            }
+            """, "P");
+        Assert.Equal("""
+            text
+            dog
+            True
+            """.ReplaceLineEndings("\n"), output);
+    }
 }
