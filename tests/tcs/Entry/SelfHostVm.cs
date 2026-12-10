@@ -5,12 +5,9 @@ internal sealed class VmException(string message) : Exception(message);
 
 /// <summary>
 /// Entry point for driving the VM backend from .NET with strings (for tests): Tcs.TcsToVm.
-/// The error record (TcsC.CFail) is static, so concurrent calls run one at a time.
 /// </summary>
 internal static class SelfHostVm
 {
-    public static readonly object Gate = new();
-
     public static byte[] Bytes(List<int> bytes) => [.. bytes.Select(b => (byte)b)];
 
     /// <summary>Creates a .tcsb. TinyC# diagnostics become InvalidOperationException, and VM errors become VmException.</summary>
@@ -41,10 +38,7 @@ internal static class SelfHostVm
     private static Tcs.TcsResult Run(Tcs.TcsToVm job)
     {
         Tcs.TcsResult? result = null;
-        lock (Gate)
-        {
-            while (result == null) result = job.Step();
-        }
+        while (result == null) result = job.Step();
         if (result.Failure != "") throw new VmException(result.Failure);
         if (result.Failed) throw new InvalidOperationException("TinyC# diagnostics:\n" + string.Join("\n", result.ErrorLines()));
         return result;

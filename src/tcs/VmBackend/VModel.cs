@@ -366,9 +366,8 @@ public sealed class Val
     {
         get
         {
-            if (Regs.Count == 1) return Regs[0];
-            CFail.Report(Type.Display() + " is not a single register");
-            return 0;
+            // A value of several registers has no single one: -1 is out of the range of an operand, and writing it is reported
+            return Regs.Count == 1 ? Regs[0] : -1;
         }
     }
 }

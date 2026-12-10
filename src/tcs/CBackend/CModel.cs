@@ -4,19 +4,23 @@ using TinySystem.Text;
 namespace TcsC;
 
 // Types and names of the tcs C backend (IL → C, a port of the C# version in the old tcs2c/).
-// The subset has no exceptions, so CFail records the first error, and the caller continues with a default value.
-// Output is used only when there is no error (CEmitter.Emit checks CFail.Error)
+// The subset has no exceptions, so a CFail records the first error of one conversion, and the caller continues with a default value.
+// Output is used only when there is no error. A conversion makes its own CFail, so two conversions in a process do not see each other's error
 
-public static class CFail
+public sealed class CFail
 {
-    public static string Error = "";
+    public string Error = "";
 
-    public static void Report(string message)
+    public void Report(string message)
     {
         if (Error == "") Error = message;
     }
 
-    public static bool Failed => Error != "";
+    public bool Failed => Error != "";
+
+    // The text a type or a name that C does not have is written as. It is not C, and the emitter stops when its output has it:
+    // the parts that make names are shared by every conversion and hold no record of their own
+    public const string Unsupported = "@@unsupported@@";
 }
 
 public enum CTypeKind
@@ -137,11 +141,9 @@ public sealed class CType
                         case CTypeKind.Bool: return "TcsOptBool";
                         case CTypeKind.StructVal: return "TcsOpt_S_" + Names.Id(Element.Name!);
                     }
-                    CFail.Report("unsupported nullable element: " + Element.Display());
-                    return "void";
+                    return CFail.Unsupported;
             }
-            CFail.Report("unsupported type: " + Display());
-            return "void";
+            return CFail.Unsupported;
         }
     }
 
@@ -150,8 +152,7 @@ public sealed class CType
         get
         {
             if ((Kind == CTypeKind.Array || Kind == CTypeKind.List || Kind == CTypeKind.Queue) && Element != null) return Element.CName;
-            CFail.Report("element type of a non-collection: " + Display());
-            return "void";
+            return CFail.Unsupported;
         }
     }
 
@@ -225,8 +226,14 @@ public sealed class CType
 
 public static class Names
 {
-    // Names usable as C identifiers ([A-Za-z_][A-Za-z0-9_]*)
+    // The name as a C identifier. A name that is not one is written as the text that stops the emitter (CFail.Unsupported)
     public static string Id(string name)
+    {
+        return IsId(name) ? name : CFail.Unsupported;
+    }
+
+    // Names usable as C identifiers ([A-Za-z_][A-Za-z0-9_]*)
+    public static bool IsId(string name)
     {
         var u = new Utf8Bytes(name);
         bool ok = u.Length > 0;
@@ -237,8 +244,7 @@ public static class Names
             bool digit = c >= '0' && c <= '9';
             if (!letter && !(digit && i > 0)) ok = false;
         }
-        if (!ok) CFail.Report("identifier is not supported by the C backend: " + name);
-        return name;
+        return ok;
     }
 
     public static string Class(string name) => "Tcs_" + Id(name);

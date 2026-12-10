@@ -31,12 +31,11 @@ public sealed class TcsToVm
             r.Text = IlText(program);
             return r;
         }
-        CFail.Error = "";
-        VmTrace.Prefixes = Traces;
+        var fail = new CFail();
         if (OldSources.Texts.Count == 0)
         {
-            r.Module = VmEmitter.Emit(program, Entry, Exports);
-            return CFail.Failed ? Failed() : r;
+            r.Module = VmEmitter.Emit(program, Entry, Exports, Traces, fail);
+            return fail.Failed ? TcsResult.Fail(fail.Error) : r;
         }
         OldSources.References = Inputs.References;
         var old = Export(OldSources, r);
@@ -45,8 +44,8 @@ public sealed class TcsToVm
             r.OldVersion = true;
             return r;
         }
-        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, RestartReasons(old, program), ReinitStatics(old, program), out List<int> plan, out List<string> reasons);
-        if (CFail.Failed) return Failed();
+        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, RestartReasons(old, program), ReinitStatics(old, program), Traces, fail, out List<int> plan, out List<string> reasons);
+        if (fail.Failed) return TcsResult.Fail(fail.Error);
         r.Plan = plan;
         r.Reasons = reasons;
         r.Batch = VmEmitter.Batch(r.Module, plan);
@@ -71,13 +70,6 @@ public sealed class TcsToVm
             r.Blocking = blocking;
         }
         return program;
-    }
-
-    public static TcsResult Failed()
-    {
-        var r = TcsResult.Fail(CFail.Error);
-        CFail.Error = "";
-        return r;
     }
 
     // Reasons the edit cannot be applied live (ReloadRules)

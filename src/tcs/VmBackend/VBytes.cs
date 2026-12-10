@@ -64,23 +64,30 @@ public static class VBytes
     private static string B64(int i) => new Utf8Bytes(Base64Chars).Slice(i, 1).ToString();
 
     /// <summary>base64 (RFC 4648, with = padding; same as .NET's Convert.ToBase64String).</summary>
-    // Two characters per 12 bits (4096 entries; built on the first call)
-    private static List<string> _base64Pairs = new List<string>();
+    // Two characters per 12 bits (4096 entries; built on the first call).
+    // The table is set once it is whole, so a conversion that runs at the same time sees no table or a whole one
+    private static List<string>? _base64Pairs;
+
+    private static List<string> Base64Pairs()
+    {
+        if (_base64Pairs != null) return _base64Pairs;
+        var pairs = new List<string>();
+        for (int k = 0; k < 4096; k++) pairs.Add(B64(k >> 6) + B64(k & 63));
+        _base64Pairs = pairs;
+        return pairs;
+    }
 
     public static string Base64(List<int> bytes)
     {
-        if (_base64Pairs.Count == 0)
-        {
-            for (int k = 0; k < 4096; k++) _base64Pairs.Add(B64(k >> 6) + B64(k & 63));
-        }
+        var pairs = Base64Pairs();
         var parts = new List<string>();
         int n = bytes.Count;
         int i = 0;
         while (i + 2 < n)
         {
             int v = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
-            parts.Add(_base64Pairs[v >> 12]);
-            parts.Add(_base64Pairs[v & 4095]);
+            parts.Add(pairs[v >> 12]);
+            parts.Add(pairs[v & 4095]);
             i += 3;
         }
         if (n - i == 1)

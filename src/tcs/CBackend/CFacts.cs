@@ -71,21 +71,24 @@ public sealed class ContractFacts
     private Dictionary<string, MethodFact> _methods = new Dictionary<string, MethodFact>();
     private Dictionary<string, FieldFact> _fields = new Dictionary<string, FieldFact>();
 
-    public ContractFacts(ExportResult program)
+    private readonly CFail _fail;
+
+    public ContractFacts(ExportResult program, CFail fail)
     {
+        _fail = fail;
         foreach (var cls in program.Classes)
         {
-            if (Classes.ContainsKey(cls.Name)) CFail.Report("duplicate class: " + cls.Name);
+            if (Classes.ContainsKey(cls.Name)) _fail.Report("duplicate class: " + cls.Name);
             else Classes[cls.Name] = cls;
         }
         foreach (var st in program.Structs)
         {
-            if (Structs.ContainsKey(st.Name)) CFail.Report("duplicate struct: " + st.Name);
+            if (Structs.ContainsKey(st.Name)) _fail.Report("duplicate struct: " + st.Name);
             else Structs[st.Name] = st;
         }
         foreach (var e in program.EnumTypes)
         {
-            if (_enums.ContainsKey(e.Name)) CFail.Report("duplicate enum: " + e.Name);
+            if (_enums.ContainsKey(e.Name)) _fail.Report("duplicate enum: " + e.Name);
             else _enums[e.Name] = e;
         }
         foreach (var c in program.Classes) Alias(c.DisplayName, c.Name);
@@ -98,7 +101,7 @@ public sealed class ContractFacts
             {
                 var fact = new FieldFact(cls.Name, field.Name, Map(field.Type), field.IsStatic, field.Init, field);
                 string key = Pair(cls.Name, field.Name);
-                if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + cls.Name + "." + field.Name);
+                if (_fields.ContainsKey(key)) _fail.Report("duplicate field: " + cls.Name + "." + field.Name);
                 else _fields[key] = fact;
             }
             RegisterMethods(cls.Name, cls.Methods);
@@ -110,7 +113,7 @@ public sealed class ContractFacts
             foreach (var field in st.StaticFields)
             {
                 string key = Pair(st.Name, field.Name);
-                if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + st.Name + "." + field.Name);
+                if (_fields.ContainsKey(key)) _fail.Report("duplicate field: " + st.Name + "." + field.Name);
                 else _fields[key] = new FieldFact(st.Name, field.Name, Map(field.Type), true, field.Init, field);
             }
         }
@@ -129,7 +132,7 @@ public sealed class ContractFacts
         {
             if (method.Parameters.Count != method.ParameterTypes.Count)
             {
-                CFail.Report("method parameter metadata mismatch: " + owner + "." + method.Name);
+                _fail.Report("method parameter metadata mismatch: " + owner + "." + method.Name);
                 continue;
             }
             var parameters = ParameterFacts(method.Parameters, method.ParameterTypes, method.ParameterDefaults);
@@ -143,7 +146,7 @@ public sealed class ContractFacts
             var fact = new MethodFact(owner, method.Name, method.IsStatic, Map(method.ReturnType), ins, method);
             fact.OutParameters = outs;
             string key = Pair(owner, method.Name);
-            if (_methods.ContainsKey(key)) CFail.Report("method overloads are not supported: " + owner + "." + method.Name);
+            if (_methods.ContainsKey(key)) _fail.Report("method overloads are not supported: " + owner + "." + method.Name);
             else _methods[key] = fact;
         }
     }
@@ -161,7 +164,7 @@ public sealed class ContractFacts
     {
         MethodFact? fact;
         if (_methods.TryGetValue(Pair(cls, name), out fact)) return fact;
-        CFail.Report("unknown method: " + cls + "." + name);
+        _fail.Report("unknown method: " + cls + "." + name);
         return new MethodFact(cls, name, true, CType.Void, new List<ParameterFact>(), new ExMethod());
     }
 
@@ -171,7 +174,7 @@ public sealed class ContractFacts
     {
         FieldFact? fact;
         if (_fields.TryGetValue(Pair(cls, name), out fact)) return fact;
-        CFail.Report("unknown field: " + cls + "." + name);
+        _fail.Report("unknown field: " + cls + "." + name);
         return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, IlType.Void, false, null, null));
     }
 
@@ -193,11 +196,11 @@ public sealed class ContractFacts
     // Map that leaves no error on failure
     public CType? TryMap(IlType type)
     {
-        string saved = CFail.Error;
-        CFail.Error = "";
+        string saved = _fail.Error;
+        _fail.Error = "";
         var t = Map(type);
-        bool failed = CFail.Failed;
-        CFail.Error = saved;
+        bool failed = _fail.Failed;
+        _fail.Error = saved;
         return failed ? null : t;
     }
 
@@ -250,7 +253,7 @@ public sealed class ContractFacts
                     var key = Map(t.Args[0]);
                     if (!IsDictKey(key))
                     {
-                        CFail.Report("Dictionary key type not supported: " + t.Text);
+                        _fail.Report("Dictionary key type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.Dict(key, Map(t.Args[1]));
@@ -260,7 +263,7 @@ public sealed class ContractFacts
                     var element = Map(t.Elem);
                     if (!IsDictKey(element))
                     {
-                        CFail.Report("HashSet element type not supported: " + t.Text);
+                        _fail.Report("HashSet element type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.HashSet(element);
@@ -281,7 +284,7 @@ public sealed class ContractFacts
         if (_enums.ContainsKey(text)) return CType.I32;
         if (Classes.ContainsKey(text)) return CType.Ref(text);
         if (Structs.ContainsKey(text)) return CType.Struct(text);
-        CFail.Report("unsupported IL type: " + text);
+        _fail.Report("unsupported IL type: " + text);
         return CType.Void;
     }
 
@@ -342,14 +345,14 @@ public sealed class ContractFacts
         ExStruct? st;
         if (!Structs.TryGetValue(structName, out st))
         {
-            CFail.Report("unknown struct: " + structName);
+            _fail.Report("unknown struct: " + structName);
             return CType.Void;
         }
         foreach (var f in st.Fields)
         {
             if (f.Name == fieldName) return Map(f.Type);
         }
-        CFail.Report("unknown struct field: " + structName + "." + fieldName);
+        _fail.Report("unknown struct field: " + structName + "." + fieldName);
         return CType.Void;
     }
 }

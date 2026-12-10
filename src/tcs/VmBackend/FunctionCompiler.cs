@@ -53,7 +53,7 @@ public sealed class FunctionCompiler
     {
         if (method.Body == null)
         {
-            CFail.Report(_f.Name + ": no IL body");
+            _m.Fail.Report(_f.Name + ": no IL body");
             return;
         }
         _returnType = _m.Map(method.ReturnType);
@@ -82,7 +82,7 @@ public sealed class FunctionCompiler
     {
         if (method.Body == null)
         {
-            CFail.Report(_f.Name + ": no IL body");
+            _m.Fail.Report(_f.Name + ": no IL body");
             return;
         }
         _returnType = _m.Map(method.ReturnType);
@@ -156,7 +156,7 @@ public sealed class FunctionCompiler
         }
         if (ctor != null && ctor.BaseArgs.Count > 0)
         {
-            CFail.Report(_f.Name + ": base is not in the VM");
+            _m.Fail.Report(_f.Name + ": base is not in the VM");
             return;
         }
         Block(body, false);
@@ -211,7 +211,7 @@ public sealed class FunctionCompiler
         _returnType = ft.Ret!;
         if (c.Params.Count != ft.Params.Count)
         {
-            CFail.Report(_f.Name + ": lambda arity");
+            _m.Fail.Report(_f.Name + ": lambda arity");
             return;
         }
         var ps = new List<VType>();
@@ -289,7 +289,7 @@ public sealed class FunctionCompiler
 
     private void Finish()
     {
-        if (CFail.Failed) return;
+        if (_m.Fail.Failed) return;
         // If a path falls off the end, add a terminator. The end of a value-returning function is unreachable (C# guarantees it), but
         // place a RET of the matching type so the verifier passes.
         if (!EndsFlow())
@@ -315,7 +315,7 @@ public sealed class FunctionCompiler
         _f.CodeLo = _lo;
         _f.CodeHi = _hi;
         _f.HasCode = true;
-        if (_f.Regs.Count > 0xFFFF) CFail.Report(_f.Name + ": too many registers");
+        if (_f.Regs.Count > 0xFFFF) _m.Fail.Report(_f.Name + ": too many registers");
     }
 
     private bool EndsFlow()
@@ -426,7 +426,7 @@ public sealed class FunctionCompiler
     {
         if (a < 0 || a > 0xFFFF || b < 0 || b > 0xFFFF || c < 0 || c > 0xFFFF || x < 0 || x > 0xFF)
         {
-            CFail.Report(_f.Name + ": operand out of range");
+            _m.Fail.Report(_f.Name + ": operand out of range");
             return;
         }
         _lo.Add((int)op | a << 8 | (b & 0xFF) << 24);
@@ -451,7 +451,7 @@ public sealed class FunctionCompiler
         int off = target - (at + 1);
         if (off < -(1 << 23) || off >= 1 << 23)
         {
-            CFail.Report(_f.Name + ": jump too far");
+            _m.Fail.Report(_f.Name + ": jump too far");
             return;
         }
         _hi[at] = (_hi[at] & 0xFF) | (off & 0xFFFFFF) << 8;
@@ -554,7 +554,7 @@ public sealed class FunctionCompiler
             Emit(Op.LDCAP, t.Reg, 0, v.Index);
             return t.Reg;
         }
-        CFail.Report("not a cell");
+        _m.Fail.Report("not a cell");
         return 0;
     }
 
@@ -621,7 +621,7 @@ public sealed class FunctionCompiler
         string label = TraceLabel(target);
         if (label == "") return;
         var v = Expr(target);
-        if (CFail.Failed || v.Regs.Count == 0 || v.Regs.Count > 64) return;
+        if (_m.Fail.Failed || v.Regs.Count == 0 || v.Regs.Count > 64) return;
         int site = _m.TraceValue(origin.File, origin.Line, origin.Col, label, v.Type, v.Regs.Count);
         if (site > 0xFFFF) return;
         for (int k = 0; k < v.Regs.Count; k++) Emit(Op.TVAL, v.Regs[k], k, site);
@@ -655,7 +655,7 @@ public sealed class FunctionCompiler
 
     private void Stat(IlStat s)
     {
-        if (CFail.Failed) return;
+        if (_m.Fail.Failed) return;
         LineS(s);
         TraceStat(s);
         if (s is IlLocal discardLocal && discardLocal.Name == "_" && discardLocal.Type == null && discardLocal.Init == null)
@@ -668,7 +668,7 @@ public sealed class FunctionCompiler
             else if (local.Init != null) type = TypeOf(local.Init);
             else
             {
-                CFail.Report($"{_f.Name}: local {local.Name} has no type");
+                _m.Fail.Report($"{_f.Name}: local {local.Name} has no type");
                 return;
             }
             Declare(local.Name, type, local.Init);
@@ -747,7 +747,7 @@ public sealed class FunctionCompiler
         {
             if (_loops.Count == 0)
             {
-                CFail.Report("break outside loop");
+                _m.Fail.Report("break outside loop");
                 return;
             }
             Jump(Op.JMP, _loops[_loops.Count - 1].Break);
@@ -758,7 +758,7 @@ public sealed class FunctionCompiler
             for (int i = _loops.Count - 1; i >= 0 && next == null; i--) next = _loops[i].Continue;
             if (next == null)
             {
-                CFail.Report("continue outside loop");
+                _m.Fail.Report("continue outside loop");
                 return;
             }
             Jump(Op.JMP, next);
@@ -800,7 +800,7 @@ public sealed class FunctionCompiler
         }
         else
         {
-            CFail.Report($"{_f.Name}: statement {IlNodes.Name(s)} is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: statement {IlNodes.Name(s)} is not in the VM yet");
             return;
         }
         EndStatement();
@@ -895,7 +895,7 @@ public sealed class FunctionCompiler
         else if (collType.Tag == VT.List) elem = collType.Elem!;
         else
         {
-            CFail.Report($"{_f.Name}: foreach over {collType.Display()} is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: foreach over {collType.Display()} is not in the VM yet");
             return;
         }
         var coll = NewVal(collType);
@@ -1094,7 +1094,7 @@ public sealed class FunctionCompiler
                 return Place.Make(collType.Elem!, "list", 0, null, list, li, 0, collType);
             }
             if (collType.Tag == VT.Dict) return DictPlace(idx, collType, false);
-            CFail.Report($"{_f.Name}: index of {collType.Display()} is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: index of {collType.Display()} is not in the VM yet");
             return Place.Make(VType.Int, "local", 0, BadVal(), null, null, 0, null);
         }
         if (TypeOf(e).IsAggregate)
@@ -1103,7 +1103,7 @@ public sealed class FunctionCompiler
             var tv = CopyToTemp(Expr(e));
             return Place.Make(tv.Type, "local", 0, tv, null, null, 0, null);
         }
-        CFail.Report($"{_f.Name}: place {IlNodes.Name(e)} is not in the VM yet");
+        _m.Fail.Report($"{_f.Name}: place {IlNodes.Name(e)} is not in the VM yet");
         return Place.Make(VType.Int, "local", 0, BadVal(), null, null, 0, null);
     }
 
@@ -1122,7 +1122,7 @@ public sealed class FunctionCompiler
         var index = _m.FindFunction(owner0 + ".<static>");
         if (index < 0)
         {
-            CFail.Report($"{_f.Name}: no static initializer of {owner0}");
+            _m.Fail.Report($"{_f.Name}: no static initializer of {owner0}");
             return;
         }
         var flag = Temp(VType.Bool);
@@ -1143,12 +1143,12 @@ public sealed class FunctionCompiler
         return Place.Make(d.Value!, "dict", 0, null, dict, at, 0, null);
     }
 
-    private static int LeafIndex(List<Leaf> leaves, string field)
+    private int LeafIndex(List<Leaf> leaves, string field)
     {
         for (var i = 0; i < leaves.Count; i++)
             if (leaves[i].Path == field || leaves[i].Path.StartsWith(field + "."))
                 return i;
-        CFail.Report($"no leaf {field}");
+        _m.Fail.Report($"no leaf {field}");
         return 0;
     }
 
@@ -1242,13 +1242,13 @@ public sealed class FunctionCompiler
             var vr = Lookup(v.Name);
             if (vr == null)
             {
-                CFail.Report($"{_f.Name}: unknown name {v.Name}");
+                _m.Fail.Report($"{_f.Name}: unknown name {v.Name}");
                 return VType.Int;
             }
             return vr.Type;
         }
         if (e is IlParen p) return TypeOf(p.E);
-        CFail.Report($"{_f.Name}: expression {IlNodes.Name(e)} has no type");
+        _m.Fail.Report($"{_f.Name}: expression {IlNodes.Name(e)} has no type");
         return VType.Int;
     }
 
@@ -1278,21 +1278,21 @@ public sealed class FunctionCompiler
         }
         if (dot < 0)
         {
-            CFail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
             return "";
         }
         var cls = ContractFacts.Sub(callee, 0, dot);
         var name = Strings.From(callee, dot + 1);
         if (!_m.Classes.TryGetValue(cls, out ExClass? info))
         {
-            CFail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: call '{callee}' is not in the VM yet");
             return "";
         }
         var found = P1SingleMethod(info.Methods, name, 1);
         if (found == null) found = P1SingleMethod(info.Methods, name, 0);
         if (found == null)
         {
-            CFail.Report($"{_f.Name}: no static method {callee}");
+            _m.Fail.Report($"{_f.Name}: no static method {callee}");
             return "";
         }
         method = found;
@@ -1306,20 +1306,20 @@ public sealed class FunctionCompiler
             var im = P1SingleMethod(P1ClassMethods(recv.Name), name, 0);
             if (im == null)
             {
-                CFail.Report($"{_f.Name}: no method {recv.Name}.{name}");
+                _m.Fail.Report($"{_f.Name}: no method {recv.Name}.{name}");
                 return new ExMethod();
             }
             return im;
         }
         if (recv.Tag != VT.Class)
         {
-            CFail.Report($"{_f.Name}: method {name} on {recv.Display()} is not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: method {name} on {recv.Display()} is not in the VM yet");
             return new ExMethod();
         }
         var cm = P1SingleMethod(P1ClassMethods(recv.Name), name, 2);
         if (cm == null)
         {
-            CFail.Report($"{_f.Name}: no method {recv.Name}.{name}");
+            _m.Fail.Report($"{_f.Name}: no method {recv.Name}.{name}");
             return new ExMethod();
         }
         return cm;
@@ -1330,7 +1330,7 @@ public sealed class FunctionCompiler
     {
         if (!_m.Classes.TryGetValue(cls, out ExClass? info))
         {
-            CFail.Report($"The given key '{cls}' was not present in the dictionary.");
+            _m.Fail.Report($"The given key '{cls}' was not present in the dictionary.");
             return new List<ExMethod>();
         }
         return info.Methods;
@@ -1338,7 +1338,7 @@ public sealed class FunctionCompiler
 
     // Methods.SingleOrDefault(m => m.Name == name [&& m.IsStatic | && !m.IsStatic]) in the C# version.
     // staticMode: 0 does not care about static, 1 is static only, 2 is instance only. Two or more matches is an error, as in C#
-    private static ExMethod? P1SingleMethod(List<ExMethod> methods, string name, int staticMode)
+    private ExMethod? P1SingleMethod(List<ExMethod> methods, string name, int staticMode)
     {
         ExMethod? found = null;
         foreach (var m in methods)
@@ -1348,7 +1348,7 @@ public sealed class FunctionCompiler
             if (staticMode == 2 && m.IsStatic) continue;
             if (found != null)
             {
-                CFail.Report("Sequence contains more than one matching element");
+                _m.Fail.Report("Sequence contains more than one matching element");
                 return found;
             }
             found = m;
@@ -1373,7 +1373,7 @@ public sealed class FunctionCompiler
         {
             if (!to.IsRef)
             {
-                CFail.Report(_f.Name + ": null as " + to.Display());
+                _m.Fail.Report(_f.Name + ": null as " + to.Display());
                 return BadVal();
             }
             v = dest != null ? dest : Temp(to);
@@ -1384,7 +1384,7 @@ public sealed class FunctionCompiler
         {
             if (to.Tag != VT.Func)
             {
-                CFail.Report(_f.Name + ": lambda as " + to.Display());
+                _m.Fail.Report(_f.Name + ": lambda as " + to.Display());
                 return BadVal();
             }
             return Closure(c, to, dest);
@@ -1393,7 +1393,7 @@ public sealed class FunctionCompiler
         {
             if (to.Tag != VT.Func)
             {
-                CFail.Report(_f.Name + ": method group as " + to.Display());
+                _m.Fail.Report(_f.Name + ": method group as " + to.Display());
                 return BadVal();
             }
             return MethodGroup(g, to, dest);
@@ -1417,7 +1417,7 @@ public sealed class FunctionCompiler
         }
         if (v.Type.Tag == VT.Null && to.Tag == VT.Nullable)
             return ZeroTemp(to);
-        CFail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to " + to.Display() + " without a conversion");
+        _m.Fail.Report(_f.Name + ": value of " + v.Type.Display() + " goes to " + to.Display() + " without a conversion");
         return BadVal();
     }
 
@@ -1444,7 +1444,7 @@ public sealed class FunctionCompiler
                 Emit(Op.ASCAST, t.Reg, v.Reg, _m.TypeIndex(to));
             return t;
         }
-        CFail.Report(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
+        _m.Fail.Report(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
         return BadVal();
     }
 
@@ -1486,7 +1486,7 @@ public sealed class FunctionCompiler
     private Val ExprBuilt(IlExpr e, Val? dest, bool discard)
     {
         // After an error is reported, the shape (leaf count) is unreliable, so nothing more is built (the caller reports the error)
-        if (CFail.Failed) return dest != null ? dest : BadVal();
+        if (_m.Fail.Failed) return dest != null ? dest : BadVal();
         var refEq = RefEq(e);
         if (refEq != null) return Expr(refEq, dest, discard);
         if (e is IlParen p)
@@ -1496,7 +1496,7 @@ public sealed class FunctionCompiler
             var type = LitType(lit);
             if (type.Tag == VT.Null)
             {
-                CFail.Report(_f.Name + ": null literal without a type");
+                _m.Fail.Report(_f.Name + ": null literal without a type");
                 return BadVal();
             }
             var d = dest != null ? dest : Temp(type);
@@ -1509,7 +1509,7 @@ public sealed class FunctionCompiler
             var vr = Lookup(iv.Name);
             if (vr == null)
             {
-                CFail.Report(_f.Name + ": unknown name " + iv.Name);
+                _m.Fail.Report(_f.Name + ": unknown name " + iv.Name);
                 return BadVal();
             }
             if (vr.K == VarKind.Reg)
@@ -1545,7 +1545,7 @@ public sealed class FunctionCompiler
             else if (t.Tag == VT.Dict) op = Op.DICT_LEN;
             else
             {
-                CFail.Report(_f.Name + ": length of " + t.Display() + " is not in the VM yet");
+                _m.Fail.Report(_f.Name + ": length of " + t.Display() + " is not in the VM yet");
                 return BadVal();
             }
             var coll = Expr(len.E, null, false);
@@ -1647,7 +1647,7 @@ public sealed class FunctionCompiler
             else if (VType.Same(v.Type, VType.Float) && VType.Same(to, VType.Int)) Emit(Op.F2I, d.Reg, v.Reg);
             else
             {
-                CFail.Report(_f.Name + ": conversion " + v.Type.Display() + " -> " + to.Display() + " is not in the VM yet");
+                _m.Fail.Report(_f.Name + ": conversion " + v.Type.Display() + " -> " + to.Display() + " is not in the VM yet");
                 return BadVal();
             }
             return d;
@@ -1807,10 +1807,10 @@ public sealed class FunctionCompiler
             return With(wi, dest);
         if (e is IlClosure || e is IlMethodGroup)
         {
-            CFail.Report(_f.Name + ": delegate without a target type");
+            _m.Fail.Report(_f.Name + ": delegate without a target type");
             return BadVal();
         }
-        CFail.Report(_f.Name + ": expression " + IlNodes.Name(e) + " is not in the VM yet");
+        _m.Fail.Report(_f.Name + ": expression " + IlNodes.Name(e) + " is not in the VM yet");
         return BadVal();
     }
 
@@ -1900,7 +1900,7 @@ public sealed class FunctionCompiler
         else if (b.Op == IlBinOp.DivNum && fl) aop = Op.DIV_F32;
         else
         {
-            CFail.Report(_f.Name + ": operator " + IlNodes.IlBinOpName(b.Op) + " on " + at.Display() + " is not in the VM yet");
+            _m.Fail.Report(_f.Name + ": operator " + IlNodes.IlBinOpName(b.Op) + " on " + at.Display() + " is not in the VM yet");
             return BadVal();
         }
         Emit(aop, ad.Reg, al.Reg, ar.Reg);
@@ -1967,7 +1967,7 @@ public sealed class FunctionCompiler
         else if (VType.Same(t, VType.Bool)) Emit(Op.B2S, d.Reg, v.Reg);
         else
         {
-            CFail.Report(_f.Name + ": ToString of " + t.Display() + " is not in the VM yet");
+            _m.Fail.Report(_f.Name + ": ToString of " + t.Display() + " is not in the VM yet");
             return BadVal();
         }
         return d;
@@ -1980,7 +1980,7 @@ public sealed class FunctionCompiler
         var tt = lt.Tag == VT.Null ? TypeOf(b.R) : lt;
         if (tt.Tag == VT.Null)
         {
-            CFail.Report(_f.Name + ": null compared with null");
+            _m.Fail.Report(_f.Name + ": null compared with null");
             r = BadVal();
             t = VType.Int;
             return BadVal();
@@ -2052,7 +2052,7 @@ public sealed class FunctionCompiler
             negate = op == IlBinOp.Ne;
             return Op.EQ_REF;
         }
-        CFail.Report("comparison " + IlNodes.IlBinOpName(op) + " on " + t.Display() + " is not in the VM yet");
+        m.Fail.Report("comparison " + IlNodes.IlBinOpName(op) + " on " + t.Display() + " is not in the VM yet");
         return Op.EQ_I32;
     }
 
@@ -2210,7 +2210,7 @@ public sealed class FunctionCompiler
             Emit(Op.I2F, d.Reg, v.Reg);
             return d;
         }
-        CFail.Report("unary " + IlNodes.IlUnOpName(u.Op));
+        _m.Fail.Report("unary " + IlNodes.IlUnOpName(u.Op));
         return BadVal();
     }
 
@@ -2265,7 +2265,7 @@ public sealed class FunctionCompiler
             var t = VType.Same(lt, VType.Float) || VType.Same(TypeOf(c.Args[1]), VType.Float) ? VType.Float : lt;
             if (!VType.Same(t, VType.Int) && !VType.Same(t, VType.Float))
             {
-                CFail.Report(_f.Name + ": CompareTo on " + t.Display() + " is not in the VM yet");
+                _m.Fail.Report(_f.Name + ": CompareTo on " + t.Display() + " is not in the VM yet");
                 return BadVal();
             }
             var l = ExprAs(c.Args[0], t, null);
@@ -2290,13 +2290,13 @@ public sealed class FunctionCompiler
         {
             if (c.Args.Count != 2)
             {
-                CFail.Report(_f.Name + ": List.Insert is not in the VM yet");
+                _m.Fail.Report(_f.Name + ": List.Insert is not in the VM yet");
                 return BadVal();
             }
             var lt = TypeOf(c.Args[0]);
             if (lt.Tag != VT.List)
             {
-                CFail.Report(_f.Name + ": List.Add on non-List");
+                _m.Fail.Report(_f.Name + ": List.Add on non-List");
                 return BadVal();
             }
             var list = Expr(c.Args[0], null, false);
@@ -2309,7 +2309,7 @@ public sealed class FunctionCompiler
             var lt = TypeOf(c.Args[0]);
             if (lt.Tag != VT.List)
             {
-                CFail.Report(_f.Name + ": List.Sort without a comparison is not in the VM yet");
+                _m.Fail.Report(_f.Name + ": List.Sort without a comparison is not in the VM yet");
                 return BadVal();
             }
             var list = Expr(c.Args[0], null, false);
@@ -2324,7 +2324,7 @@ public sealed class FunctionCompiler
         {
             if (TypeOf(c.Args[0]).Tag != VT.Dict)
             {
-                CFail.Report(_f.Name + ": Count on non-Dictionary");
+                _m.Fail.Report(_f.Name + ": Count on non-Dictionary");
                 return BadVal();
             }
             var d0 = Expr(c.Args[0], null, false);
@@ -2337,7 +2337,7 @@ public sealed class FunctionCompiler
             var dt = TypeOf(c.Args[0]);
             if (dt.Tag != VT.Dict)
             {
-                CFail.Report(_f.Name + ": ContainsKey on non-Dictionary");
+                _m.Fail.Report(_f.Name + ": ContainsKey on non-Dictionary");
                 return BadVal();
             }
             var d0 = Expr(c.Args[0], null, false);
@@ -2348,7 +2348,7 @@ public sealed class FunctionCompiler
         }
         Val? lib = Library(c, dest);
         if (lib != null) return lib;
-        CFail.Report($"{_f.Name}: call '{c.Callee}' is not in the VM yet");
+        _m.Fail.Report($"{_f.Name}: call '{c.Callee}' is not in the VM yet");
         return BadVal();
     }
 
@@ -2523,7 +2523,7 @@ public sealed class FunctionCompiler
         foreach (var p in method.ParameterTypes) paramTypes.Add(_m.Map(p));
         if (paramTypes.Count != args.Count)
         {
-            CFail.Report(_f.Name + ": default arguments are not in the VM yet");
+            _m.Fail.Report(_f.Name + ": default arguments are not in the VM yet");
             return BadVal();
         }
         var allE = new List<IlExpr>();
@@ -2606,7 +2606,7 @@ public sealed class FunctionCompiler
             var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method);
             if (fm == null)
             {
-                CFail.Report(_f.Name + ": no host interface method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no host interface method " + recvType.Name + "." + inv.Method);
                 return BadVal();
             }
             return HostMethodCall(fm, recvType, inv, dest);
@@ -2617,7 +2617,7 @@ public sealed class FunctionCompiler
             var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method);
             if (fm == null)
             {
-                CFail.Report(_f.Name + ": no host method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no host method " + recvType.Name + "." + inv.Method);
                 return BadVal();
             }
             return HostMethodCall(fm, recvType, inv, dest);
@@ -2636,12 +2636,12 @@ public sealed class FunctionCompiler
             }
             if (found > 1)
             {
-                CFail.Report("Sequence contains more than one matching element");
+                _m.Fail.Report("Sequence contains more than one matching element");
                 return BadVal();
             }
             if (im == null)
             {
-                CFail.Report(_f.Name + ": no method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no method " + recvType.Name + "." + inv.Method);
                 return BadVal();
             }
             var sel = _m.Selector(recvType.Name, im, (c0, m0, t0) => RequestImpl(c0, m0, t0));
@@ -2663,7 +2663,7 @@ public sealed class FunctionCompiler
         var method = InstanceMethod(recvType, inv.Method);
         if (recvType.Tag != VT.Class)
         {
-            CFail.Report(_f.Name + ": invoke on " + recvType.Display());
+            _m.Fail.Report(_f.Name + ": invoke on " + recvType.Display());
             return BadVal();
         }
         var cls = recvType.Name;
@@ -2675,7 +2675,7 @@ public sealed class FunctionCompiler
     {
         var m = _m.ForeignMethod(name);
         if (m != null) return m;
-        CFail.Report(_f.Name + ": no host function " + name);
+        _m.Fail.Report(_f.Name + ": no host function " + name);
         return new ExForeignMethod();
     }
 
@@ -2683,7 +2683,7 @@ public sealed class FunctionCompiler
     {
         var v = _m.ForeignValue(name);
         if (v != null) return v;
-        CFail.Report(_f.Name + ": no host value " + name);
+        _m.Fail.Report(_f.Name + ": no host value " + name);
         return new ExForeignValue(name, IlType.Void);
     }
 
@@ -2696,7 +2696,7 @@ public sealed class FunctionCompiler
         {
             if (p.IsOut)
             {
-                CFail.Report(_f.Name + ": host function " + name + " with out must be a multiple assignment");
+                _m.Fail.Report(_f.Name + ": host function " + name + " with out must be a multiple assignment");
                 return BadVal();
             }
         }
@@ -2746,7 +2746,7 @@ public sealed class FunctionCompiler
             var dflt = ins[i].Default;
             if (dflt == null)
             {
-                CFail.Report(_f.Name + ": " + name + " needs argument " + ins[i].Name);
+                _m.Fail.Report(_f.Name + ": " + name + " needs argument " + ins[i].Name);
                 return BadVal();
             }
             all.Add(dflt);
@@ -2778,12 +2778,12 @@ public sealed class FunctionCompiler
         var ft = TypeOf(dc.Callee);
         if (ft.Tag != VT.Func)
         {
-            CFail.Report(_f.Name + ": call of non-delegate");
+            _m.Fail.Report(_f.Name + ": call of non-delegate");
             return BadVal();
         }
         if (ft.Params.Count != dc.Args.Count)
         {
-            CFail.Report(_f.Name + ": delegate arity");
+            _m.Fail.Report(_f.Name + ": delegate arity");
             return BadVal();
         }
         var withFn = new List<VType>();
@@ -2821,7 +2821,7 @@ public sealed class FunctionCompiler
             {
                 if (v.K == VarKind.Reg)
                 {
-                    CFail.Report(_f.Name + ": captured " + name + " is not in a cell");
+                    _m.Fail.Report(_f.Name + ": captured " + name + " is not in a cell");
                     return BadVal();
                 }
                 capInfo.Add(new NamedType(name, v.Type));
@@ -2884,7 +2884,7 @@ public sealed class FunctionCompiler
         }
         if (!sameParams || !VType.Same(_m.Map(method.ReturnType), ft.Ret))
         {
-            CFail.Report(_f.Name + ": method group " + g.Method + " with converted signature is not in the VM yet");
+            _m.Fail.Report(_f.Name + ": method group " + g.Method + " with converted signature is not in the VM yet");
             return BadVal();
         }
         var d = dest != null ? dest : Temp(ft);
@@ -2931,7 +2931,7 @@ public sealed class FunctionCompiler
         {
             if (n.Args.Count != 0)
             {
-                CFail.Report(_f.Name + ": struct constructors are not in the VM yet");
+                _m.Fail.Report(_f.Name + ": struct constructors are not in the VM yet");
                 return BadVal();
             }
             var d0 = dest != null ? dest : Temp(type);
@@ -2940,7 +2940,7 @@ public sealed class FunctionCompiler
         }
         if (type.Tag != VT.Class)
         {
-            CFail.Report(_f.Name + ": new " + type.Display() + " is not in the VM yet");
+            _m.Fail.Report(_f.Name + ": new " + type.Display() + " is not in the VM yet");
             return BadVal();
         }
         string ctName = type.Name;
@@ -2959,13 +2959,13 @@ public sealed class FunctionCompiler
             }
             if (found > 1)
             {
-                CFail.Report("Sequence contains more than one matching element");
+                _m.Fail.Report("Sequence contains more than one matching element");
                 return BadVal();
             }
         }
         if (ctor == null && cls.Ctors.Count != 0)
         {
-            CFail.Report(_f.Name + ": no constructor " + n.Ctor + " in " + ctName);
+            _m.Fail.Report(_f.Name + ": no constructor " + n.Ctor + " in " + ctName);
             return BadVal();
         }
         var inits = new List<ExField>();
@@ -2978,7 +2978,7 @@ public sealed class FunctionCompiler
         {
             if (n.Args.Count != 0)
             {
-                CFail.Report(_f.Name + ": arguments without a constructor");
+                _m.Fail.Report(_f.Name + ": arguments without a constructor");
                 return BadVal();
             }
             Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(type));
@@ -2992,7 +2992,7 @@ public sealed class FunctionCompiler
         }
         if (paramTypes.Count != n.Args.Count)
         {
-            CFail.Report(_f.Name + ": default arguments are not in the VM yet");
+            _m.Fail.Report(_f.Name + ": default arguments are not in the VM yet");
             return BadVal();
         }
         var withObj = new List<VType>();
@@ -3025,7 +3025,7 @@ public sealed class FunctionCompiler
             {
                 if (e.Key == null)
                 {
-                    CFail.Report(_f.Name + ": dictionary entry without a key");
+                    _m.Fail.Report(_f.Name + ": dictionary entry without a key");
                     return BadVal();
                 }
                 var key = ExprAs(e.Key, type.Key!, null);
@@ -3084,7 +3084,7 @@ public sealed class FunctionCompiler
             }
             return d;
         }
-        CFail.Report(_f.Name + ": table of " + type.Display());
+        _m.Fail.Report(_f.Name + ": table of " + type.Display());
         return BadVal();
     }
 
@@ -3098,7 +3098,7 @@ public sealed class FunctionCompiler
         {
             if (e.NameKey == null)
             {
-                CFail.Report(_f.Name + ": struct initializer entry without a name");
+                _m.Fail.Report(_f.Name + ": struct initializer entry without a name");
                 return BadVal();
             }
             var ft = _m.FieldType(type, e.NameKey);
@@ -3283,7 +3283,7 @@ public sealed class FunctionCompiler
             c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
         if (lname == "String.JoinOther")
         {
-            CFail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
+            _m.Fail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
             return null;
         }
         // The runtime takes the kind of the values as a number (TCS_VALUE_* in runtime/fmt)
@@ -3636,7 +3636,7 @@ public sealed class FunctionCompiler
         _scopes.RemoveAt(_scopes.Count - 1);
         if (r == null)
         {
-            CFail.Report($"{_f.Name}: library call");
+            _m.Fail.Report($"{_f.Name}: library call");
             return BadVal();
         }
         return r;
@@ -3896,7 +3896,7 @@ public sealed class FunctionCompiler
             case IlLiftedOp.Shl: Emit(Op.SHL_I32, dv, lv.Reg, rv.Reg); break;
             case IlLiftedOp.Shr: Emit(Op.SHR_I32, dv, lv.Reg, rv.Reg); break;
             default:
-                CFail.Report($"lifted {b.Op}");
+                _m.Fail.Report($"lifted {b.Op}");
                 return BadVal();
         }
         EmitImm(Op.LDK, d.Regs[0], 1);
@@ -3924,7 +3924,7 @@ public sealed class FunctionCompiler
             case IlUnOp.BitNot: Emit(Op.BNOT_I32, d.Regs[1], inner.Reg); break;
             case IlUnOp.ToFloat: Emit(Op.I2F, d.Regs[1], inner.Reg); break;
             default:
-                CFail.Report($"lifted {u.Op}");
+                _m.Fail.Report($"lifted {u.Op}");
                 return BadVal();
         }
         EmitImm(Op.LDK, d.Regs[0], 1);
@@ -4056,7 +4056,7 @@ public sealed class FunctionCompiler
             for (var i = 0; i < ma.Targets.Count; i++) AssignTarget(ma.Targets[i], vals[i], ma.Declare);
             return;
         }
-        CFail.Report($"{_f.Name}: multiple assignment shape is not in the VM yet");
+        _m.Fail.Report($"{_f.Name}: multiple assignment shape is not in the VM yet");
     }
 
     private void AssignTarget(IlExpr target, Val v, bool declare)
@@ -4205,7 +4205,7 @@ public sealed class FunctionCompiler
     {
         if (paramTypes.Count != args.Count)
         {
-            CFail.Report($"{_f.Name}: default arguments are not in the VM yet");
+            _m.Fail.Report($"{_f.Name}: default arguments are not in the VM yet");
             return BadVal();
         }
         var allE = new List<IlExpr>();
@@ -4328,7 +4328,7 @@ public sealed class FunctionCompiler
         var dt = TypeOf(fd.Coll);
         if (dt.Tag != VT.Dict)
         {
-            CFail.Report($"{_f.Name}: foreach over non-Dictionary");
+            _m.Fail.Report($"{_f.Name}: foreach over non-Dictionary");
             return;
         }
         var dict = NewVal(dt);
@@ -4343,7 +4343,7 @@ public sealed class FunctionCompiler
         var a1 = NewVal(VType.Int);
         if (a1.Reg != a0.Reg + 1)
         {
-            CFail.Report($"{_f.Name}: dictionary foreach registers");
+            _m.Fail.Report($"{_f.Name}: dictionary foreach registers");
             return;
         }
         var args = a0.Reg;
@@ -4399,7 +4399,7 @@ public sealed class FunctionCompiler
         Emit(Op.MOV, b, r.Reg);
         if (inv.Args.Count != 2)
         {
-            CFail.Report(_f.Name + ": Random." + inv.Method + " expects 2 arguments");
+            _m.Fail.Report(_f.Name + ": Random." + inv.Method + " expects 2 arguments");
             return BadVal();
         }
         ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
@@ -4435,7 +4435,7 @@ public sealed class FunctionCompiler
         }
         if (c.Args.Count != 1)
         {
-            CFail.Report("print with several values");
+            _m.Fail.Report("print with several values");
             return;
         }
         var arg = c.Args[0];
@@ -4560,24 +4560,6 @@ public static class P2Regs
         if (c >= 'a' && c <= 'f') return c - 'a' + 10;
         if (c >= 'A' && c <= 'F') return c - 'A' + 10;
         return -1;
-    }
-
-    // Reads a hex digit string as a 32-bit pattern (uint.Parse(.., NumberStyles.HexNumber) in the C# version)
-    public static int ParseHex(string digits)
-    {
-        var u = new Utf8Bytes(digits);
-        int value = 0;
-        for (int i = 0; i < u.Length; i++)
-        {
-            int d = HexDigit(u[i]);
-            if (d < 0)
-            {
-                CFail.Report("invalid hex literal 0x" + digits);
-                return 0;
-            }
-            value = value << 4 | d;
-        }
-        return value;
     }
 }
 

@@ -59,12 +59,10 @@ public sealed class SelectorInfo
     }
 }
 
-/// <summary>--trace: path prefixes of the files to record (TcsToVm and TcsSession set them before building a module).
-/// If empty, nothing is recorded. Paths are compared with '\\' changed to '/'.</summary>
+/// <summary>--trace: the files to record are those under the path prefixes a module is built with.
+/// If there are none, nothing is recorded. Paths are compared with '\\' changed to '/'.</summary>
 public static class VmTrace
 {
-    public static List<string> Prefixes = new List<string>();
-
     public static string Normalize(string path)
     {
         var p = path.Replace("\\", "/");
@@ -72,11 +70,11 @@ public static class VmTrace
         return p;
     }
 
-    public static bool Matches(string path)
+    public static bool Matches(List<string> prefixes, string path)
     {
-        if (Prefixes.Count == 0 || path == "") return false;
+        if (prefixes.Count == 0 || path == "") return false;
         var normalized = Normalize(path);
-        foreach (var raw in Prefixes)
+        foreach (var raw in prefixes)
         {
             var prefix = Normalize(raw);
             while (prefix.EndsWith("/")) prefix = Strings.Prefix(prefix, Strings.ByteLength(prefix) - 1);
@@ -165,8 +163,15 @@ public sealed class ModuleBuilder
     private List<string> _foreignOrder = new List<string>();
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
 
-    public ModuleBuilder(ExportResult program)
+    // The first error of the conversion this module is built in
+    public readonly CFail Fail;
+
+    private readonly List<string> _traces;
+
+    public ModuleBuilder(ExportResult program, List<string> traces, CFail fail)
     {
+        _traces = traces;
+        Fail = fail;
         foreach (var c in program.Classes)
         {
             if (!Classes.ContainsKey(c.Name)) _classOrder.Add(c.Name);
@@ -309,7 +314,7 @@ public sealed class ModuleBuilder
             case IlTypeKind.DictValues:
                 {
                     var dict = Map(t.Elem);
-                    if (CFail.Failed) return VType.Void;
+                    if (Fail.Failed) return VType.Void;
                     if (dict.Tag == VT.Dict) return VType.OfList(t.Kind == IlTypeKind.DictKeys ? dict.Key! : dict.Value!);
                     return MapNamed(t.Text);
                 }
@@ -317,7 +322,7 @@ public sealed class ModuleBuilder
         var args = new List<VType>();
         foreach (var a in t.Args) args.Add(Map(a));
         var ret = t.Ret != null ? Map(t.Ret) : VType.Void;
-        if (CFail.Failed) return VType.Void;
+        if (Fail.Failed) return VType.Void;
         switch (t.Kind)
         {
             case IlTypeKind.List: return VType.OfList(args[0]);
@@ -328,7 +333,7 @@ public sealed class ModuleBuilder
             case IlTypeKind.Queue: return VType.OfList(args[0]);
             case IlTypeKind.HashSet: return VType.OfDict(args[0], VType.Bool);
         }
-        CFail.Report("type '" + t.Text + "' is not in the VM yet");
+        Fail.Report("type '" + t.Text + "' is not in the VM yet");
         return VType.Void;
     }
 
@@ -371,7 +376,7 @@ public sealed class ModuleBuilder
             }
         }
         if (host != null) return VType.OfHostIface(host);
-        CFail.Report("type '" + type + "' is not in the VM yet");
+        Fail.Report("type '" + type + "' is not in the VM yet");
         return VType.Void;
     }
 
@@ -387,7 +392,7 @@ public sealed class ModuleBuilder
         if (_leaves.TryGetValue(key, out cached)) return cached;
         var list = new List<Leaf>();
         Flatten(t, "", list, 0);
-        if (!CFail.Failed) _leaves[key] = list;
+        if (!Fail.Failed) _leaves[key] = list;
         return list;
     }
 
@@ -395,10 +400,10 @@ public sealed class ModuleBuilder
 
     private void Flatten(VType t, string path, List<Leaf> list, int depth)
     {
-        if (CFail.Failed) return;
+        if (Fail.Failed) return;
         if (depth > 32)
         {
-            CFail.Report("struct nesting too deep");
+            Fail.Report("struct nesting too deep");
             return;
         }
         switch (t.Tag)
@@ -434,7 +439,7 @@ public sealed class ModuleBuilder
             list.Add(new Leaf(path, t));
             return;
         }
-        CFail.Report("no leaves for " + t.Display());
+        Fail.Report("no leaves for " + t.Display());
     }
 
     /// <summary>Leaves of a class instance (instance fields expanded down to structs). A cell gives the leaves of the value inside.</summary>
@@ -449,7 +454,7 @@ public sealed class ModuleBuilder
         {
             if (!f.IsStatic) Flatten(Map(f.Type), f.Name, list, 0);
         }
-        if (!CFail.Failed) _objectLeaves[key] = list;
+        if (!Fail.Failed) _objectLeaves[key] = list;
         return list;
     }
 
@@ -465,14 +470,14 @@ public sealed class ModuleBuilder
         else if (owner.Tag == VT.Struct) fields = Structs[owner.Name].Fields;
         else
         {
-            CFail.Report("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
+            Fail.Report("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
             return VType.Void;
         }
         foreach (var f in fields)
         {
             if (f.Name == field && !f.IsStatic) return Map(f.Type);
         }
-        CFail.Report("no field '" + field + "' in " + owner.Display());
+        Fail.Report("no field '" + field + "' in " + owner.Display());
         return VType.Void;
     }
 
@@ -482,7 +487,7 @@ public sealed class ModuleBuilder
         var name = Canon(enumName);
         if (!_enums.ContainsKey(name))
         {
-            CFail.Report("no enum " + enumName);
+            Fail.Report("no enum " + enumName);
             return NoType;
         }
         var t = VType.OfEnum(name);
@@ -493,7 +498,7 @@ public sealed class ModuleBuilder
         i = _types.Count;
         _types.Add(t);
         _typeIndex[t.Ident()] = i;
-        if (_types.Count > NoType) CFail.Report("too many types");
+        if (_types.Count > NoType) Fail.Report("too many types");
         return i;
     }
 
@@ -504,7 +509,7 @@ public sealed class ModuleBuilder
         if (_typeIndex.TryGetValue(t.Ident(), out i)) return i;
         if (!t.IsRef && !t.IsAggregate)
         {
-            CFail.Report("no type index for " + t.Display());
+            Fail.Report("no type index for " + t.Display());
             return NoType;
         }
         i = _types.Count;
@@ -512,7 +517,7 @@ public sealed class ModuleBuilder
         _typeIndex[t.Ident()] = i;
         if (_types.Count > NoType)
         {
-            CFail.Report("too many types");
+            Fail.Report("too many types");
             return NoType;
         }
         // Inner types also go into the table (a recursive class stops because it already took its index above)
@@ -535,7 +540,7 @@ public sealed class ModuleBuilder
             case VT.Dict:
                 if (t.Key!.IsAggregate)
                 {
-                    CFail.Report(t.Display() + ": struct keys are not in the VM yet");
+                    Fail.Report(t.Display() + ": struct keys are not in the VM yet");
                     return i;
                 }
                 TypeIndex(t.Key);
@@ -735,7 +740,7 @@ public sealed class ModuleBuilder
         }
         if (info == null)
         {
-            CFail.Report("no static '" + field + "' in " + cls);
+            Fail.Report("no static '" + field + "' in " + cls);
             type = VType.Int;
             return 0;
         }
@@ -836,7 +841,7 @@ public sealed class ModuleBuilder
         i = Functions.Count;
         if (i > 0xFFFF)
         {
-            CFail.Report("too many functions");
+            Fail.Report("too many functions");
             return 0;
         }
         var def = new FunctionDef(name);
@@ -858,14 +863,14 @@ public sealed class ModuleBuilder
     /// <summary>Compiles until the queue is empty (if a compiled function calls new functions, they are queued too).</summary>
     public void CompilePending()
     {
-        while (_pendingHead < _pending.Count && !CFail.Failed)
+        while (_pendingHead < _pending.Count && !Fail.Failed)
         {
             var def = _pending[_pendingHead];
             _pendingHead++;
             def.Compile!(def);
             // Attaches the location of the statement being compiled to the error. Uses the same form as other diagnostics so the host can show the line
-            if (CFail.Failed && def.At != null)
-                CFail.Error = def.At.File + "(" + def.At.Line + "," + def.At.Col + "): error TCS1001: " + CFail.Error;
+            if (Fail.Failed && def.At != null)
+                Fail.Error = def.At.File + "(" + def.At.Line + "," + def.At.Col + "): error TCS1001: " + Fail.Error;
         }
     }
 
@@ -877,7 +882,7 @@ public sealed class ModuleBuilder
     {
         bool traced;
         if (_tracedPaths.TryGetValue(path, out traced)) return traced;
-        traced = VmTrace.Matches(path);
+        traced = VmTrace.Matches(_traces, path);
         _tracedPaths[path] = traced;
         return traced;
     }
@@ -1018,7 +1023,7 @@ public sealed class ModuleBuilder
         {
             if (!f.HasCode)
             {
-                CFail.Report("function " + f.Name + " has no body");
+                Fail.Report("function " + f.Name + " has no body");
                 return w;
             }
             VBytes.I32(w, Str(f.Name));
@@ -1106,7 +1111,7 @@ public sealed class ModuleBuilder
             r.Add(new NamedType("O", VType.Int));
             r.Add(new NamedType("Length", VType.Int));
         }
-        else CFail.Report("fields of " + t.Display());
+        else Fail.Report("fields of " + t.Display());
         return r;
     }
 
@@ -1126,7 +1131,7 @@ public sealed class ModuleBuilder
                 {
                     var info = Classes[t.Name];
                     var e = new TypeTableEntry(TypeTable.Class, name);
-                    e.LayoutHash = TypeTable.ParseLayoutHash(info.LayoutHash);
+                    e.LayoutHash = TypeTable.ParseLayoutHash(info.LayoutHash, Fail);
                     bool hasOnReload = false;
                     foreach (var m in info.Methods)
                     {
@@ -1232,11 +1237,11 @@ public sealed class ModuleBuilder
         if (t.IsAggregate)
         {
             var e = new TypeTableEntry(TypeTable.Struct, name);
-            e.LayoutHash = t.Tag == VT.Struct ? TypeTable.ParseLayoutHash(Structs[t.Name].LayoutHash) : 0;
+            e.LayoutHash = t.Tag == VT.Struct ? TypeTable.ParseLayoutHash(Structs[t.Name].LayoutHash, Fail) : 0;
             e.Fields = Fields(AggregateFields(t));
             return e;
         }
-        CFail.Report("no type entry for " + t.Display());
+        Fail.Report("no type entry for " + t.Display());
         return new TypeTableEntry(TypeTable.Object, name);
     }
 
