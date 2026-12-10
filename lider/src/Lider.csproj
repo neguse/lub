@@ -11,7 +11,9 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(LubRoot)/cs-lib/lub_stub.cs" Link="lub_stub.cs" />
+    <Compile Include="$(LubRoot)/cs-lib/lub_stub.cs" Link="lub_stub.cs" TinyCsRef="true" />
+    <Compile Update="**/*.ref.cs" TinyCsRef="true" />
+    <CompilerVisibleItemMetadata Include="Compile" MetadataName="TinyCsRef" />
     <Compile Include="$(LubRoot)/cs-lib/lubx/**/*.cs" Link="lubx/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(LubRoot)/cs-lib/lub/**/*.cs" Link="lub/%(RecursiveDir)%(Filename)%(Extension)" />
     <ProjectReference Include="$(LubRoot)/src/tcs-system/tcs-system.csproj" />
