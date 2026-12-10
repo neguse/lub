@@ -145,7 +145,8 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 |---|---|
 | IlLit(Kind, I, F, S) | literal の値。Kind (`IlLitKind`: Null / Bool / Int / Float / String) が読む member を決める: Bool と Int は I (bool は 0 / 1、char は code unit、uint は同じ 32 bit の int、int.MinValue もそのまま。enum の member は値で、Ty が enum の型)、Float は F (f32 の値。NaN と ±∞ も値のまま)、String は S (escape の無い値)。作り方と診断の表示は `IlLiterals` |
 | IlVar(Name) | local / parameter / `self`。型や namespace の名前は入らない (static な参照は `IlStaticCall`、`IlStaticField`、`IlHostCall`、`IlHostValue`、enum の member は `IlLit`) |
-| IlField(Recv, Name) | field place 読み (il-spec §10) |
+| IlField(Recv, Name) | field place 読み (il-spec §10)。class の field の Recv は IlNonNull を通すか、null にならない式 |
+| IlNonNull(E) | 参照 E の null の検査。null なら fault、そうでなければ E の値 (il-spec §9) |
 | IlStaticField(Owner, Name) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
 | IlIndex(Recv, Idx, PlusOne, Unchecked) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key。Unchecked (要素が null になりうる配列) は tcs VM と C が読まない |
 | IlLen(E) | List.Count / 配列の Length |

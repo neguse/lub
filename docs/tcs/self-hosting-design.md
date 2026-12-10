@@ -43,8 +43,9 @@ tcs/
     Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
-    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
-    IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型) に合うことの検査
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
+    IlNullChecks.cs      参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。いつ検査するかを IL の形に書く
+    IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数
     IlCaptures.cs        closure が外から捕捉する変数の名前
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める

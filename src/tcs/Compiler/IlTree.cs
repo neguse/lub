@@ -19,6 +19,8 @@ public static class IlTree
                 return true;
             case IlField f:
                 return IsCallFree(f.Recv);
+            case IlNonNull nn:
+                return IsCallFree(nn.E);
             // Reading a List / array element faults when out of range, so it is not reordered
             case IlIndex ix:
                 return (!ix.PlusOne || ix.Unchecked) && IsCallFree(ix.Recv) && IsCallFree(ix.Idx);
@@ -68,6 +70,29 @@ public static class IlTree
                     if (!IsCallFree(a)) return false;
                 }
                 return true;
+        }
+        return false;
+    }
+
+    // An expression that does nothing but give a value: it runs no code of the program, changes nothing and cannot fault.
+    // Evaluating it before or after another expression gives the same run
+    public static bool IsInert(IlExpr e)
+    {
+        switch (e)
+        {
+            case IlLit:
+            case IlVar:
+            case IlClosure:
+            case IlMethodGroup:
+                return true;
+            case IlParen p:
+                return IsInert(p.E);
+            case IlUpcast up:
+                return IsInert(up.E);
+            case IlNullableWrap w:
+                return IsInert(w.E);
+            case IlStructCopy sc:
+                return IsInert(sc.E);
         }
         return false;
     }

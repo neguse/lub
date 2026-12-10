@@ -129,7 +129,6 @@ public static class IlBuiltins
         Add(table, "__tcs_irem", "int int");
         Add(table, "__tcs_lower", "string");
         Add(table, "__tcs_nomatch", "");
-        Add(table, "__tcs_nonnull", "any");
         Add(table, "__tcs_nstr", "any");
         Add(table, "__tcs_nt", "any");
         Add(table, "__tcs_refeq", "any any");

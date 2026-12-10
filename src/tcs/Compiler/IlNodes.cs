@@ -24,6 +24,11 @@ public static class IlNodes
             var n = nIlField;
             if (n.Recv != null) r.Add(n.Recv);
         }
+        else if (node is IlNonNull nIlNonNull)
+        {
+            var n = nIlNonNull;
+            if (n.E != null) r.Add(n.E);
+        }
         else if (node is IlIndex nIlIndex)
         {
             var n = nIlIndex;
@@ -328,6 +333,7 @@ public static class IlNodes
         if (node is IlLit) return "IlLit";
         if (node is IlVar) return "IlVar";
         if (node is IlField) return "IlField";
+        if (node is IlNonNull) return "IlNonNull";
         if (node is IlIndex) return "IlIndex";
         if (node is IlLen) return "IlLen";
         if (node is IlBin) return "IlBin";
@@ -405,6 +411,11 @@ public static class IlNodes
         {
             var n = nIlField;
             return "IlField(" + Dump(n.Recv) + ", " + Str(n.Name) + ")";
+        }
+        if (node is IlNonNull nIlNonNull)
+        {
+            var n = nIlNonNull;
+            return "IlNonNull(" + Dump(n.E) + ")";
         }
         if (node is IlIndex nIlIndex)
         {

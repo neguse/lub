@@ -110,7 +110,9 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
 - class の参照比較（operator 定義が無い `==`）は identity 比較
 - 呼び出しの受け手 (class の instance method、interface、delegate、TinySystem.Random) の null は、受け手と引数を評価した後の呼び出しで fault する。
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
-  object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査の文 (`__tcs_nonnull` の呼び出しか、要素の読み捨て) が来る
+  object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
+- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlNonNull`) である。IL の検査がこれを確かめ、backend は field の受け手を自分では確かめない
+  検査を置くのは Compiler の 1 つの pass (`Compiler/IlNullChecks.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後。field への代入 (`o.F = v`) は値の後なので、値が何もしない式 (literal、変数など) でなければ `{ __tcs_recv = o; __tcs_stored = v; IlNonNull(__tcs_recv).F = __tcs_stored }` に展開する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何もしない式でなければ `{ __tcs_recv = IlNonNull(o); IlNonNull(__tcs_recv).S.X = v }` に展開する
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）
@@ -198,7 +200,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   runtime intrinsic が定義する error
 - 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し (`TinyC# fault: <名前>`)、tcs VM は名前と文言を `tvm_error` に入れる (`fault: <名前>: <文言>`)。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
 - IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall("__tcs_nomatch")` の文を置く。
-- string の明示の `ToString()` は `IlCall("__tcs_nonnull", [s])` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)。静的型が object の値の明示の `ToString()` も、`__tcs_nonnull` を通してから文字列にするので null なら fault する
+- string の明示の `ToString()` は `IlNonNull(s)` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)。静的型が object の値の明示の `ToString()` も、`IlNonNull` を通してから文字列にするので null なら fault する
 - 同一入力・同一プログラムなら、どの backend・どの lowering モードでも
   同一の観測列の後に fault する（fault の位置も観測の一部）
 - fault 時の診断情報（メッセージ、source 位置）は品質事項であり適合条件では

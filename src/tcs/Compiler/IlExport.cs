@@ -309,6 +309,7 @@ public sealed class IlExporter
         foreach (var s in result.Structs) s.LazyStatics = HasComputedStaticInit(s.StaticFields);
         ExportForeign(result);
         foreach (var ie in Ctx.InternalErrors) result.InternalErrors.Add(ie);
+        IlNullChecks.Apply(result);
         return result;
     }
 
