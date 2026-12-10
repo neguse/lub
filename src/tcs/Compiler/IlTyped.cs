@@ -665,235 +665,297 @@ public static class IlTyped
     }
 
     // The expression with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it.
-    // Unlike WithChildren, this reaches into an expression that holds statements (an IIFE, a closure)
+    // Unlike WithChildren, this reaches into an expression that holds statements (an IIFE, a closure).
+    // When m changed nothing (m.Changes() did not grow), this is e itself: a tree that stays the same is not copied
     public static IlExpr MapChildren(IlExpr e, IlMap m)
     {
         if (e is IlField nIlField)
         {
             var n = nIlField;
+            int before = m.Changes();
             var cRecv = m.Expr(n.Recv);
+            if (m.Changes() == before) return n;
             return n with { Recv = cRecv };
         }
         if (e is IlNonNull nIlNonNull)
         {
             var n = nIlNonNull;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlIndex nIlIndex)
         {
             var n = nIlIndex;
+            int before = m.Changes();
             var cRecv = m.Expr(n.Recv);
             var cIdx = m.Expr(n.Idx);
+            if (m.Changes() == before) return n;
             return n with { Recv = cRecv, Idx = cIdx };
         }
         if (e is IlLen nIlLen)
         {
             var n = nIlLen;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlBin nIlBin)
         {
             var n = nIlBin;
+            int before = m.Changes();
             var cL = m.Expr(n.L);
             var cR = m.Expr(n.R);
+            if (m.Changes() == before) return n;
             return n with { L = cL, R = cR };
         }
         if (e is IlUn nIlUn)
         {
             var n = nIlUn;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlParen nIlParen)
         {
             var n = nIlParen;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlTernary nIlTernary)
         {
             var n = nIlTernary;
+            int before = m.Changes();
             var cCond = m.Expr(n.Cond);
             var cT = m.Expr(n.T);
             var cF = m.Expr(n.F);
+            if (m.Changes() == before) return n;
             return n with { Cond = cCond, T = cT, F = cF };
         }
         if (e is IlCall nIlCall)
         {
             var n = nIlCall;
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            int before = m.Changes();
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Args = cArgs };
         }
         if (e is IlStaticCall nIlStaticCall)
         {
             var n = nIlStaticCall;
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            int before = m.Changes();
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Args = cArgs };
         }
         if (e is IlHostCall nIlHostCall)
         {
             var n = nIlHostCall;
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            int before = m.Changes();
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Args = cArgs };
         }
         if (e is IlDynCall nIlDynCall)
         {
             var n = nIlDynCall;
+            int before = m.Changes();
             var cCallee = m.Expr(n.Callee);
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Callee = cCallee, Args = cArgs };
         }
         if (e is IlInvoke nIlInvoke)
         {
             var n = nIlInvoke;
+            int before = m.Changes();
             var cRecv = m.Expr(n.Recv);
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Recv = cRecv, Args = cArgs };
         }
         if (e is IlNewObj nIlNewObj)
         {
             var n = nIlNewObj;
-            var cArgs = new List<IlExpr>();
-            foreach (var x in n.Args) cArgs.Add(m.Expr(x));
+            int before = m.Changes();
+            var cArgs = MapList(n.Args, m);
+            if (m.Changes() == before) return n;
             return n with { Args = cArgs };
         }
         if (e is IlTable nIlTable)
         {
             var n = nIlTable;
+            int before = m.Changes();
             var cEntries = new List<IlTableEntry>();
             foreach (var x in n.Entries)
             {
                 var key = x.Key != null ? m.Expr(x.Key) : null;
                 cEntries.Add(x with { Key = key, Value = m.Expr(x.Value) });
             }
+            if (m.Changes() == before) return n;
             return n with { Entries = cEntries };
         }
         if (e is IlNewArray nIlNewArray)
         {
             var n = nIlNewArray;
+            int before = m.Changes();
             var cLength = m.Expr(n.Length);
             var cDefault = n.Default != null ? m.Expr(n.Default) : null;
+            if (m.Changes() == before) return n;
             return n with { Length = cLength, Default = cDefault };
         }
         if (e is IlNumericConvert nIlNumericConvert)
         {
             var n = nIlNumericConvert;
+            int before = m.Changes();
             var cValue = m.Expr(n.Value);
+            if (m.Changes() == before) return n;
             return n with { Value = cValue };
         }
         if (e is IlRefCast nIlRefCast)
         {
             var n = nIlRefCast;
+            int before = m.Changes();
             var cValue = m.Expr(n.Value);
+            if (m.Changes() == before) return n;
             return n with { Value = cValue };
         }
         if (e is IlIsType nIlIsType)
         {
             var n = nIlIsType;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlIsPrimType nIlIsPrimType)
         {
             var n = nIlIsPrimType;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlIife nIlIife)
         {
             var n = nIlIife;
+            int before = m.Changes();
             var cStats = m.Stats(n.Stats);
+            if (m.Changes() == before) return n;
             return n with { Stats = cStats };
         }
         if (e is IlClosure nIlClosure)
         {
             var n = nIlClosure;
+            int before = m.Changes();
             var cBody = n.Body != null ? MapBlock(n.Body, m) : null;
             var cExprBody = n.ExprBody != null ? m.Expr(n.ExprBody) : null;
+            if (m.Changes() == before) return n;
             return n with { Body = cBody, ExprBody = cExprBody };
         }
         if (e is IlUpcast nIlUpcast)
         {
             var n = nIlUpcast;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlAs nIlAs)
         {
             var n = nIlAs;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlStructCopy nIlStructCopy)
         {
             var n = nIlStructCopy;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlNullableWrap nIlNullableWrap)
         {
             var n = nIlNullableWrap;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlNullableHasValue nIlNullableHasValue)
         {
             var n = nIlNullableHasValue;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlNullableValue nIlNullableValue)
         {
             var n = nIlNullableValue;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlNullableGetOrDefault nIlNullableGetOrDefault)
         {
             var n = nIlNullableGetOrDefault;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
             var cDefault = m.Expr(n.Default);
+            if (m.Changes() == before) return n;
             return n with { E = cE, Default = cDefault };
         }
         if (e is IlLiftedBin nIlLiftedBin)
         {
             var n = nIlLiftedBin;
+            int before = m.Changes();
             var cL = m.Expr(n.L);
             var cR = m.Expr(n.R);
+            if (m.Changes() == before) return n;
             return n with { L = cL, R = cR };
         }
         if (e is IlLiftedUn nIlLiftedUn)
         {
             var n = nIlLiftedUn;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlCast nIlCast)
         {
             var n = nIlCast;
+            int before = m.Changes();
             var cE = m.Expr(n.E);
+            if (m.Changes() == before) return n;
             return n with { E = cE };
         }
         if (e is IlStructDescriptor nIlStructDescriptor)
         {
             var n = nIlStructDescriptor;
-            var cNewArgs = new List<IlExpr>();
-            foreach (var x in n.NewArgs) cNewArgs.Add(m.Expr(x));
+            int before = m.Changes();
+            var cNewArgs = MapList(n.NewArgs, m);
+            if (m.Changes() == before) return n;
             return n with { NewArgs = cNewArgs };
         }
         if (e is IlWith nIlWith)
         {
             var n = nIlWith;
+            int before = m.Changes();
             var cSrc = m.Expr(n.Src);
             var cOverrides = new List<IlOverride>();
             foreach (var x in n.Overrides) cOverrides.Add(x with { Value = m.Expr(x.Value) });
+            if (m.Changes() == before) return n;
             return n with { Src = cSrc, Overrides = cOverrides };
         }
         return e;
@@ -905,25 +967,32 @@ public static class IlTyped
         if (s is IlLocal nIlLocal)
         {
             var n = nIlLocal;
+            int before = m.Changes();
             var cInit = n.Init != null ? m.Expr(n.Init) : null;
+            if (m.Changes() == before) return n;
             return n with { Init = cInit };
         }
         if (s is IlAssign nIlAssign)
         {
             var n = nIlAssign;
+            int before = m.Changes();
             var cTarget = m.Expr(n.Target);
             var cValue = m.Expr(n.Value);
+            if (m.Changes() == before) return n;
             return n with { Target = cTarget, Value = cValue };
         }
         if (s is IlCallStat nIlCallStat)
         {
             var n = nIlCallStat;
+            int before = m.Changes();
             var cCall = m.Expr(n.Call);
+            if (m.Changes() == before) return n;
             return n with { Call = cCall };
         }
         if (s is IlIf nIlIf)
         {
             var n = nIlIf;
+            int before = m.Changes();
             var cArms = new List<IlArm>();
             foreach (var x in n.Arms)
             {
@@ -931,77 +1000,96 @@ public static class IlTyped
                 cArms.Add(new IlArm(cond, MapBlock(x.Body, m)));
             }
             var cElse = n.Else != null ? MapBlock(n.Else, m) : null;
+            if (m.Changes() == before) return n;
             return n with { Arms = cArms, Else = cElse };
         }
         if (s is IlWhile nIlWhile)
         {
             var n = nIlWhile;
+            int before = m.Changes();
             var cCond = m.Expr(n.Cond);
             var cBody = MapBlock(n.Body, m);
             var cTrailer = n.Trailer != null ? MapBlock(n.Trailer, m) : null;
+            if (m.Changes() == before) return n;
             return n with { Cond = cCond, Body = cBody, Trailer = cTrailer };
         }
         if (s is IlRepeat nIlRepeat)
         {
             var n = nIlRepeat;
+            int before = m.Changes();
             var cBody = MapBlock(n.Body, m);
             var cCond = m.Expr(n.Cond);
+            if (m.Changes() == before) return n;
             return n with { Body = cBody, Cond = cCond };
         }
         if (s is IlNumericFor nIlNumericFor)
         {
             var n = nIlNumericFor;
+            int before = m.Changes();
             var cStart = m.Expr(n.Start);
             var cLimit = m.Expr(n.Limit);
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Start = cStart, Limit = cLimit, Body = cBody };
         }
         if (s is IlForeachList nIlForeachList)
         {
             var n = nIlForeachList;
+            int before = m.Changes();
             var cColl = m.Expr(n.Coll);
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Coll = cColl, Body = cBody };
         }
         if (s is IlForeachDict nIlForeachDict)
         {
             var n = nIlForeachDict;
+            int before = m.Changes();
             var cColl = m.Expr(n.Coll);
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Coll = cColl, Body = cBody };
         }
         if (s is IlForeachRunes nIlForeachRunes)
         {
             var n = nIlForeachRunes;
+            int before = m.Changes();
             var cStr = m.Expr(n.Str);
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Str = cStr, Body = cBody };
         }
         if (s is IlReturn nIlReturn)
         {
             var n = nIlReturn;
+            int before = m.Changes();
             var cValue = n.Value != null ? m.Expr(n.Value) : null;
+            if (m.Changes() == before) return n;
             return n with { Value = cValue };
         }
         if (s is IlDo nIlDo)
         {
             var n = nIlDo;
+            int before = m.Changes();
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Body = cBody };
         }
         if (s is IlBreakScope nIlBreakScope)
         {
             var n = nIlBreakScope;
+            int before = m.Changes();
             var cBody = MapBlock(n.Body, m);
+            if (m.Changes() == before) return n;
             return n with { Body = cBody };
         }
         if (s is IlMultiAssign nIlMultiAssign)
         {
             var n = nIlMultiAssign;
-            var cTargets = new List<IlExpr>();
-            foreach (var x in n.Targets) cTargets.Add(m.Expr(x));
-            var cValues = new List<IlExpr>();
-            foreach (var x in n.Values) cValues.Add(m.Expr(x));
+            int before = m.Changes();
+            var cTargets = MapList(n.Targets, m);
+            var cValues = MapList(n.Values, m);
+            if (m.Changes() == before) return n;
             return n with { Targets = cTargets, Values = cValues };
         }
         return s;
@@ -1009,7 +1097,27 @@ public static class IlTyped
 
     public static IlBlock MapBlock(IlBlock b, IlMap m)
     {
-        return new IlBlock(m.Stats(b.Stats));
+        int before = m.Changes();
+        var stats = m.Stats(b.Stats);
+        return m.Changes() == before ? b : new IlBlock(stats);
+    }
+
+    // The list with each expression replaced by m.Expr of it; the list itself when m changed none
+    public static List<IlExpr> MapList(List<IlExpr> list, IlMap m)
+    {
+        List<IlExpr>? r = null;
+        for (int i = 0; i < list.Count; i++)
+        {
+            int before = m.Changes();
+            var x = m.Expr(list[i]);
+            if (r == null && m.Changes() != before)
+            {
+                r = new List<IlExpr>();
+                for (int j = 0; j < i; j++) r.Add(list[j]);
+            }
+            if (r != null) r.Add(x);
+        }
+        return r != null ? r : list;
     }
 }
 
@@ -1018,4 +1126,6 @@ public interface IlMap
 {
     IlExpr Expr(IlExpr e);
     List<IlStat> Stats(List<IlStat> stats);
+    // A count that grows every time Expr or Stats gives something other than what it was given
+    int Changes();
 }

@@ -7,6 +7,14 @@ namespace Tcs;
 /// backend は受け手を確かめない。IL の検査 (IlTypeCheck) が、受け手が検査済みか null にならない式であることを確かめる。</summary>
 public sealed class IlNullChecks : IlMap
 {
+    // Grows with every check placed: a tree with no check placed in it is kept as it is, not copied
+    private int _changes;
+
+    public int Changes()
+    {
+        return _changes;
+    }
+
     /// <summary>export したすべての本体に検査を置く。</summary>
     public static void Apply(ExportResult program)
     {
@@ -78,6 +86,8 @@ public sealed class IlNullChecks : IlMap
 
     public IlExpr Expr(IlExpr e)
     {
+        // Most expressions are these, and they hold nothing
+        if (e is IlVar || e is IlLit || e is IlStaticField) return e;
         var mapped = IlTyped.MapChildren(e, this);
         // A read finds the null right after its receiver is read
         if (mapped is IlField field && NeedsCheck(field.Recv)) return field with { Recv = Checked(field.Recv) };
@@ -86,20 +96,29 @@ public sealed class IlNullChecks : IlMap
 
     public List<IlStat> Stats(List<IlStat> stats)
     {
-        var r = new List<IlStat>();
-        foreach (var s in stats)
+        List<IlStat>? r = null;
+        for (int i = 0; i < stats.Count; i++)
         {
-            if (s is IlAssign assign) r.Add(Write(assign));
-            else r.Add(IlTyped.MapChildren(s, this));
+            int before = _changes;
+            var s = stats[i];
+            IlStat mapped = s is IlAssign assign ? Write(assign) : IlTyped.MapChildren(s, this);
+            if (r == null && _changes != before)
+            {
+                r = new List<IlStat>();
+                for (int j = 0; j < i; j++) r.Add(stats[j]);
+            }
+            if (r != null) r.Add(mapped);
         }
-        return r;
+        return r != null ? r : stats;
     }
 
     private IlStat Write(IlAssign assign)
     {
         if (assign.Target is IlField direct && FollowsReference(direct.Recv.Ty)) return FieldWrite(assign, direct);
+        int before = _changes;
         var target = Expr(assign.Target);
         var value = Expr(assign.Value);
+        if (_changes == before) return assign;
         var mapped = assign with { Target = target, Value = value };
         if (IlTree.IsInert(value)) return mapped;
         // `o.S.X = v` takes the place of the struct o.S before v, so a null o is found before the value: the checked object goes to a temp first
@@ -131,9 +150,10 @@ public sealed class IlNullChecks : IlMap
     // `o.F = v` evaluates o, then v, and finds a null o at the write
     private IlStat FieldWrite(IlAssign assign, IlField target)
     {
+        int before = _changes;
         var recv = Expr(target.Recv);
         var value = Expr(assign.Value);
-        if (!NeedsCheck(recv)) return assign with { Target = target with { Recv = recv }, Value = value };
+        if (!NeedsCheck(recv)) return _changes == before ? assign : assign with { Target = target with { Recv = recv }, Value = value };
         // Nothing can be seen between the check and a value that does nothing, so the check goes first
         if (IlTree.IsInert(value)) return assign with { Target = target with { Recv = Checked(recv) }, Value = value };
         var stats = new List<IlStat>();
@@ -144,8 +164,9 @@ public sealed class IlNullChecks : IlMap
         return new IlDo(new IlBlock(stats), assign.Origin);
     }
 
-    private static IlExpr Checked(IlExpr e)
+    private IlExpr Checked(IlExpr e)
     {
+        _changes++;
         return new IlNonNull(e, e.Ty, e.Origin);
     }
 }
