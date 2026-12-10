@@ -198,6 +198,25 @@ public static class IlBuiltins
         return null;
     }
 
+    /// <summary>組み込みの呼び出し call の index 番目の引数が、呼ばれる関数 (`fn`) か。</summary>
+    public static bool TakesFunction(IlCall call, int index)
+    {
+        string name = Normalize(call.Callee);
+        if (!Table().ContainsKey(name)) return false;
+        string signature = Table()[name];
+        if (signature == "") return false;
+        int at = 0;
+        foreach (var word in signature.Split(' '))
+        {
+            if (word == "?") continue;
+            // What follows `...` is not a function in any built-in
+            if (word == "...") return false;
+            if (at == index) return word == "fn";
+            at++;
+        }
+        return false;
+    }
+
     private static string Wrong(IlCall call, int at, string kind)
     {
         var given = call.Args[at].Ty;
@@ -219,7 +238,8 @@ public static class IlBuiltins
         if (kind == "any") return true;
         if (kind == "intlit") return arg is IlLit number && number.Kind == IlLitKind.Int;
         if (kind == "stringlit") return arg is IlLit text && text.Kind == IlLitKind.String;
-        if (kind == "fn") return arg is IlClosure || arg is IlMethodGroup || arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func;
+        // A function a built-in calls is checked for null where it is given (IlNullChecks)
+        if (kind == "fn") return !IlNullChecks.CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
         if (kind == "elem" || kind == "key" || kind == "value")
         {
             var owner = args[0].Ty;

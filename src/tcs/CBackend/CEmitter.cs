@@ -2462,7 +2462,7 @@ public sealed class CEmitter
                     if (args.Count == 2)
                     {
                         var type = CType.Closure(CType.I32, new List<CType> { elem, elem });
-                        sb.Add($"TcsClosure *{f} = (TcsClosure *)tcs_nonnull({RenderAt(args[1], type)}); ");
+                        sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[1], type)}; ");
                         var comparator = LiftComparator(elem, type, "comparison");
                         return $"({{ {JoinParts(sb)}tcs_list_sort({s}, 0, {comparator}, {f}); }})";
                     }
@@ -2499,8 +2499,7 @@ public sealed class CEmitter
         string f, string v)
     {
         var type = CType.Closure(ret, parameters);
-        sb.Add($"TcsClosure *{f} = (TcsClosure *)tcs_nonnull(" +
-            $"{RenderAt(args[index], type)}); ");
+        sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[index], type)}; ");
         var callArgs = new List<string>();
         callArgs.Add(v);
         if (parameters.Count == 2) callArgs.Add($"{v}2");
@@ -4571,7 +4570,7 @@ public sealed class CEmitter
         var copy = Temp("with_copy");
         var header = Temp("with_header");
         var sb = new List<string>();
-        sb.Add($"{type.CName} {src} = ({type.CName})tcs_nonnull(" + RenderExpr(with.Src) + "); ");
+        sb.Add($"{type.CName} {src} = {RenderExpr(with.Src)}; ");
         sb.Add($"TcsGcHeader *{header} = TCS_GC_HEADER({src}); ");
         sb.Add($"{type.CName} {copy} = tcs_new_object({header}->layout); ");
         sb.Add($"memcpy({copy}, {src}, {header}->layout->size); ");

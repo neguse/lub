@@ -9,6 +9,7 @@ public class IlNullCheckTests
     private const string Program = """
         using System;
         public struct Pt { public int X; }
+        public record Rec(int A, int B);
         public class Box
         {
             public int F;
@@ -36,6 +37,10 @@ public class IlNullCheckTests
             public static int CallInExpression(Box b) { return 1 + b.Plus(Arg()); }
             public static int CallFunction(Func<int, int> f) { return f(Arg()); }
             public static int CallOwn() { return new Box().Plus(Arg()); }
+            public static Rec Copy(Rec r) { return r with { A = Arg() }; }
+            public static Rec CopyNew() { return new Rec(1, 2) with { A = 3 }; }
+            public static int Find(System.Collections.Generic.List<int> list, Predicate<int> p) { return list.FindIndex(p); }
+            public static int FindLambda(System.Collections.Generic.List<int> list) { return list.FindIndex(x => x > 1); }
             public static void Main() { }
         }
         """;
@@ -141,6 +146,17 @@ public class IlNullCheckTests
         var export = Exported();
         Assert.DoesNotContain("IlNonNull", Body(export, "Box", "Twice"));
         Assert.DoesNotContain("IlNonNull", Body(export, "P", "CallOwn"));
+    }
+
+    // `o with { .. }` copies o first, and a built-in that calls a function it is given finds a null one where it is given
+    [Fact]
+    public void WithAndFunctionArgument_AreChecked()
+    {
+        var export = Exported();
+        Assert.Contains("IlWith(IlNonNull(IlVar(\"r\"))", Body(export, "P", "Copy"));
+        Assert.DoesNotContain("IlNonNull", Body(export, "P", "CopyNew"));
+        Assert.Contains("IlNonNull(IlVar(\"p\"))", Body(export, "P", "Find"));
+        Assert.DoesNotContain("IlNonNull", Body(export, "P", "FindLambda"));
     }
 
     [Fact]

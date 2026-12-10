@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Tcs;
 
 /// <summary>参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。検査をいつするかは C# の順序に従う: field の読みは受け手を読んだ直後、field への代入は値を評価した後、
-/// 呼び出し (method、interface、delegate) は引数を評価した後。
+/// 呼び出し (method、interface、delegate) は引数を評価した後、record の with と、組み込みが呼ぶ関数の値は読んだ直後。
 /// 検査が値や引数の評価の後に来るときは、受け手と値を一時の変数に置いて、その順序を IL に書く。
 /// backend は受け手を確かめない。IL の検査 (IlTypeCheck) が、受け手が検査済みか null にならない式であることを確かめる。</summary>
 public sealed class IlNullChecks : IlMap
@@ -98,13 +98,34 @@ public sealed class IlNullChecks : IlMap
         var mapped = IlTyped.MapChildren(e, this);
         // A read finds the null right after its receiver is read
         if (mapped is IlField field && NeedsCheck(field.Recv)) return field with { Recv = Checked(field.Recv) };
-        if (!(mapped is IlInvoke || mapped is IlDynCall)) return mapped;
+        // `o with { .. }` copies o before the new values are evaluated
+        if (mapped is IlWith copy && NeedsCheck(copy.Src)) return copy with { Src = Checked(copy.Src) };
+        if (mapped is IlCall builtin) return FunctionArguments(builtin);
+        if (!IsReceiverCall(mapped)) return mapped;
         var before = new List<IlStat>();
         var call = CheckedCall(mapped, before);
         if (before.Count == 0) return call;
         if (call.Ty != null && call.Ty.Kind == IlTypeKind.Void) before.Add(new IlCallStat(call, call.Origin));
         else before.Add(new IlReturn(call, call.Origin));
         return new IlIife(before, call.Ty, call.Origin);
+    }
+
+    // A built-in that calls a function it is given (a comparison, a predicate) finds a null one where it is given
+    private IlExpr FunctionArguments(IlCall call)
+    {
+        List<IlExpr>? args = null;
+        for (int i = 0; i < call.Args.Count; i++)
+        {
+            var a = call.Args[i];
+            if (!IlBuiltins.TakesFunction(call, i) || !CallNeedsCheck(a)) continue;
+            if (args == null)
+            {
+                args = new List<IlExpr>();
+                foreach (var x in call.Args) args.Add(x);
+            }
+            args[i] = Checked(a);
+        }
+        return args == null ? call : call with { Args = args };
     }
 
     // A call finds a null receiver at the call, after its arguments. When an argument does something, the receiver and the arguments
@@ -173,8 +194,8 @@ public sealed class IlNullChecks : IlMap
             var s = stats[i];
             IlStat mapped;
             if (s is IlAssign assign) mapped = Write(assign);
-            else if (s is IlCallStat stat) mapped = CallStatement(stat);
-            else if (s is IlMultiAssign multi && multi.Values.Count == 1) mapped = OutCall(multi);
+            else if (s is IlCallStat stat && IsReceiverCall(stat.Call)) mapped = CallStatement(stat);
+            else if (s is IlMultiAssign multi && multi.Values.Count == 1 && IsReceiverCall(multi.Values[0])) mapped = OutCall(multi);
             else mapped = IlTyped.MapChildren(s, this);
             if (r == null && _changes != before)
             {
@@ -184,6 +205,12 @@ public sealed class IlNullChecks : IlMap
             if (r != null) r.Add(mapped);
         }
         return r != null ? r : stats;
+    }
+
+    // A call that has a receiver to check
+    private static bool IsReceiverCall(IlExpr e)
+    {
+        return e is IlInvoke || e is IlDynCall;
     }
 
     // A call as a statement puts its temps in a block of statements
