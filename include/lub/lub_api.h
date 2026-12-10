@@ -3360,8 +3360,11 @@ LUB_API bool lub_gfx_resource_info(LubContext *ctx, int32_t handle, LubStr *key,
 // target (MainTex か XR の眼の Target) の画素 (x, y) に、一番手前で描いた
 // draw を調べる要求。次の frame の draw を記録し、その frame の終わりに、同じ
 // vertex shader と depth の設定で、その 1 画素だけを流し直す。結果は
-// PickResult で受け取る (届くのは早くて次の frame)。新しい要求は前の結果を捨
-// てる (記録している frame の中で出した要求は、その frame ではなく後の frame
+// PickResult で受け取る (届くのは早くて次の frame。
+// ConfigOpts.ReadbackFixedLatency が true なら、draw を記録した frame のちょう
+// ど 2 つ後の frame で届き、GPU が終わっていなければそこで待つ)。新しい要求は
+// 前の結果を捨てる (記録している frame の中で出した要求は、その frame ではなく
+// 後の frame
 // から引く)。 x, y は target の px (左上原点)。 target の外を指すと Draw は
 // -1。 target が描かれなかった frame (swapchain が取れなかったなど) は飛ばし
 // て、次に描かれた frame を記録する。記録した draw が使う buffer と texture
