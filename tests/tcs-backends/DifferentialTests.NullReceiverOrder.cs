@@ -25,6 +25,7 @@ public class NullReceiverOrderDifferentialTests
         {
             static int Arg() { Console.WriteLine("argument"); return 1; }
             static int Arg2() { Console.WriteLine("argument2"); return 0; }
+            static int Drop(Widget w) { Console.WriteLine("drop"); w.Next = null; return 7; }
             public static void Main()
             {
                 Console.WriteLine("before");
@@ -45,9 +46,24 @@ public class NullReceiverOrderDifferentialTests
     [InlineData("Random r = null; Console.WriteLine(r.Next(Arg()));", "before\nargument")]
     [InlineData("Widget r = null; r.F = Arg();", "before\nargument")]
     [InlineData("Dictionary<int, int> d = null; d[Arg()] = Arg2();", "before\nargument\nargument2")]
+    // A call inside the arguments of a call, a variable an earlier argument reads and a later one changes, and a null receiver made by an argument
+    [InlineData("Widget r = null; var w = new Widget(); r.Two(w.Run(Arg()), w.Two(Arg2(), 1));", "before\nargument\nbody\nargument2\nbody")]
+    [InlineData("Widget r = null; var w = new Widget(); w.Two(r.Run(Arg()), Arg2());", "before\nargument")]
+    [InlineData("Widget r = null; int n = 1; r.Two(n, n = Arg2());", "before\nargument2")]
+    [InlineData("Widget r = null; r.Next.Run(Arg());", "before")]
     public void NullReceiver_FaultsAfterArguments(string body, string expected)
     {
         Assert.Equal(expected, Backends.AssertFaultParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
+    }
+
+    // The receiver and an earlier argument are read once, before a later argument or the value changes them
+    [CTheory]
+    [InlineData("var w = new Widget(); int n = 5; Console.WriteLine(w.Two(n, n = Arg2()));", "before\nargument2\nbody\n5\nafter")]
+    [InlineData("var w = new Widget(); var r = w; Console.WriteLine(r.Two(Arg(), (r = null) == null ? 0 : 5));", "before\nargument\nbody\n1\nafter")]
+    [InlineData("var w = new Widget(); w.Next = w; w.Next.F = Drop(w); Console.WriteLine(w.F + \" \" + (w.Next == null));", "before\ndrop\n7 True\nafter")]
+    public void ReceiverAndArguments_AreReadBeforeWhatFollowsChangesThem(string body, string expected)
+    {
+        Assert.Equal(expected, Backends.AssertParity(NullReceiverProgram.Replace("{{body}}", body), "P"));
     }
 
     // A field / element of the receiver is read before the arguments (h in `h.Fn(..)`, r.F in `r.F += ..`)

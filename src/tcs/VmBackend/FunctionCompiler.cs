@@ -1495,11 +1495,9 @@ public sealed class FunctionCompiler
         // Gives the reference as is, and faults when it is null
         if (e is IlNonNull check)
         {
-            var v = Expr(check.E, null, false);
+            var v = Expr(check.E, dest, false);
             Emit(Op.NNULL, v.Reg);
-            if (dest == null) return v;
-            Store(dest, v);
-            return dest;
+            return v;
         }
         if (e is IlLit lit)
         {
@@ -2548,7 +2546,6 @@ public sealed class FunctionCompiler
             ExprAs(allE[i], t, new Val(t, P3Regs.Range(at, n)));
             at += n;
         }
-        if (recv != null) Emit(Op.NNULL, block); // C# checks for null after evaluating the arguments
         return CallTail(op, block, index, _m.Map(method.ReturnType), dest);
     }
 
@@ -2791,7 +2788,8 @@ public sealed class FunctionCompiler
         withFn.Add(ft);
         foreach (var p in ft.Params) withFn.Add(p);
         var block = Block(LeafTypes(withFn));
-        ExprAs(dc.Callee, ft, new Val(ft, P3Regs.Range(block, 1)));
+        // The call instruction checks its function for null itself
+        ExprAs(dc.Callee is IlNonNull check ? check.E : dc.Callee, ft, new Val(ft, P3Regs.Range(block, 1)));
         var at = block + 1;
         for (int i = 0; i < dc.Args.Count; i++)
         {
@@ -4230,7 +4228,6 @@ public sealed class FunctionCompiler
             ExprAs(allE[i], t, new Val(t, P5Regs.Range(at, n)));
             at += n;
         }
-        if (recv != null) Emit(Op.NNULL, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
         Emit(op, block, rb, index);
