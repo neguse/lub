@@ -155,8 +155,7 @@ public sealed class IlGen
             if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall("__tcs_bstr", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.CharToText) return new IlCall("__tcs_cstr", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.EnumToText) return IlBuild.FormatEnum(conv.E.Type, Expr(conv.E), "G")!;
-            // The same integer: the type of the conversion goes on it
-            if (conv.Kind == BoundConversionKind.Integer) return Expr(conv.E);
+            if (conv.Kind == BoundConversionKind.Integer) return AsInteger(Expr(conv.E), IlTypes.ValueType(conv.Type));
             return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
         }
         var bin = (BoundBinary)e;
@@ -180,6 +179,15 @@ public sealed class IlGen
             return IlTyping.Paren(IlTyping.Un(IlUnOp.Not, same, null), null);
         }
         return IlTyping.Bin(op, IlBuild.EqualityOperand(l, r), IlBuild.EqualityOperand(r, l), null);
+    }
+
+    // The same integer as a value of another integer type: the type goes on the IL node, which runs as it did.
+    // A conditional gives the value of one of its arms, and an arm is a value of the type of the conditional: the type goes on the arms too
+    private static IlExpr AsInteger(IlExpr e, IlType type)
+    {
+        if (e is IlTernary choice) return new IlTernary(choice.Cond, AsInteger(choice.T, type), AsInteger(choice.F, type), type, choice.Origin);
+        if (e is IlParen paren) return new IlParen(AsInteger(paren.E, type), type, paren.Origin);
+        return IlTyped.With(e, type);
     }
 
     private static IlBinOp IlOp(BoundBinaryOp op)

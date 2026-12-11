@@ -860,6 +860,63 @@ public class BoundTreeTests
             Assert.Contains(call, body);
     }
 
+    // ---- A char, a byte and an enum where an int is expected ----
+
+    private const string Widenings = """
+        using System;
+        public enum K { A, B, C }
+        public static class P
+        {
+            static char Ch(char c) { return c; }
+            static byte By(byte b) { return b; }
+            static K Ke(K k) { return k; }
+            public static int OfChar(bool shift, int key, char c) { return (shift ? 'A' : 'a') + key + c + Ch(c) + (shift ? c : Ch(c)); }
+            public static int OfByte(bool shift, byte b) { int v = shift ? b : By(b); return v + b + By(b); }
+            public static int OfEnum(bool shift, K k) { return (int)k + (int)Ke(k) + (int)(shift ? k : K.C); }
+            public static int Nested(bool shift, int key, char c) { int v = key > 6 ? (shift ? 'p' : c) : Ch(c); return v; }
+            public static K ToEnum(bool shift, int n) { return (K)(shift ? n : 2); }
+            public static void Main() { }
+        }
+        """;
+
+    // The export of the program has no internal error (Exported): the IL of every body passes the check of the types of its places
+    [Fact]
+    public void EveryBodyOfTheWideningsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Widenings).UnboundBodies);
+    }
+
+    // The same integer as an int has the type int on its IL node. A conditional gives the value of an arm, so the type goes on the arms too, at any depth
+    [Fact]
+    public void AConditionalOfAnotherIntegerType_AsAnInt_HasItsArmsAsInts()
+    {
+        var export = Exported(Widenings);
+        foreach (var c in export.Classes)
+        {
+            if (c.Name != "P") continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name == "Main" || m.Name == "Ch" || m.Name == "By" || m.Name == "Ke") continue;
+                foreach (var choice in Ternaries(m.Body!))
+                {
+                    string type = m.Name == "ToEnum" ? "K" : "int";
+                    Assert.Equal(type, choice.Ty!.Text);
+                    Assert.Equal(type, choice.T.Ty!.Text);
+                    Assert.Equal(type, choice.F.Ty!.Text);
+                }
+            }
+        }
+        Assert.Contains("IlTernary(IlVar(\"shift\"), IlLit(Int, 65), IlLit(Int, 97))", Body(Widenings, "OfChar"));
+    }
+
+    private static List<IlTernary> Ternaries(object node)
+    {
+        var found = new List<IlTernary>();
+        if (node is IlTernary choice) found.Add(choice);
+        foreach (var child in IlNodes.Children(node)) found.AddRange(Ternaries(child));
+        return found;
+    }
+
     // ---- Casts, as, object, ??, with, the methods of the host ----
 
     private const string Casts = """
