@@ -315,8 +315,13 @@ public sealed class IlExporter
         result.BoundBodies = BoundBodies;
         foreach (var why in UnboundBodies) result.UnboundBodies.Add(why);
         IlNullChecks.Apply(result);
+        if (OnExport != null) OnExport(result);
         return result;
     }
+
+    // Called with every export made in this process, when it is set. The tests set it to collect what a whole run still sends to IlBuild (the counts above);
+    // the one that sets it makes it safe to call from the threads it compiles on
+    public static System.Action<ExportResult>? OnExport;
 
     private static bool HasComputedStaticInit(List<ExField> fields)
     {
@@ -526,7 +531,7 @@ public sealed class IlExporter
                 if (decl != null && decl.List != null && i < decl.List.Count && decl.List[i].B != null && decl.List[i].B!.Type != null)
                 {
                     Enter(sym.Owner, null, decl, false);
-                    dflt = Expr(decl.List[i].B);
+                    dflt = Expr(decl.List[i].B, p.Type);
                 }
                 fm.Parameters.Add(new ExForeignParameter(p.Name, IlTypes.Type(p.Type), p.IsOut, dflt));
             }
@@ -686,15 +691,21 @@ public sealed class IlExporter
         Ctx.B.ScopeRoots.Add(unitOrMember);
     }
 
-    // The bodies built through the bound tree, and the bodies IlBuild built with the first node the bound tree has no node for yet
+    // Everything the export turns from syntax into IL is one of these: a body of statements (a method, a constructor, an accessor, the top-level statements),
+    // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
+    // Each is asked of the bound tree first, and built by IlBuild only when the bound tree has no node for something in it.
+    // BoundBodies counts the ones built through the bound tree, and UnboundBodies has, for each one IlBuild built, the first thing the bound tree lacks
     public int BoundBodies;
     public readonly List<string> UnboundBodies = new List<string>();
 
-    // A body through the bound tree: bound tree → patterns → order → IL. Null when the body has a node the bound tree has no node for yet
-    private IlBlock? Lowered(List<Node>? statements)
+    private BoundBuilder Builder()
     {
-        var builder = new BoundBuilder(Ctx.B.ScopeRoots.Count > 0 ? Ctx.B.ScopeRoots[0] : null);
-        var bound = builder.Body(statements);
+        return new BoundBuilder(Ctx.B.ScopeRoots.Count > 0 ? Ctx.B.ScopeRoots[0] : null);
+    }
+
+    // A bound body → patterns → order → IL. Null (and the reason recorded) when the builder had no bound tree for it
+    private IlBlock? Ordered(BoundBuilder builder, BoundBlock? bound)
+    {
         if (bound == null)
         {
             UnboundBodies.Add(builder.Unsupported);
@@ -712,6 +723,32 @@ public sealed class IlExporter
         return new IlGen(Ctx.B).Block(ordered);
     }
 
+    // A body of statements through the bound tree
+    private IlBlock? Lowered(List<Node>? statements)
+    {
+        var builder = Builder();
+        return Ordered(builder, builder.Body(statements));
+    }
+
+    // An expression that is not in a body, through the bound tree: the body that returns it, and then the value that body returns.
+    // When the order pass needs statements before the value, the value is the IlIife of those statements
+    private IlExpr? LoweredValue(Node e, TypeSym? place)
+    {
+        var builder = Builder();
+        var value = builder.Value(e, place);
+        BoundBlock? bound = null;
+        if (value != null)
+        {
+            var stats = new List<BoundStat>();
+            stats.Add(new BoundReturn(value, value.Origin));
+            bound = new BoundBlock(stats);
+        }
+        var block = Ordered(builder, bound);
+        if (block == null) return null;
+        if (block.Stats.Count == 1 && block.Stats[0] is IlReturn only && only.Value != null) return only.Value;
+        return IlTyping.Iife(block.Stats, null);
+    }
+
     // A statement-list body (block)
     private IlBlock? Block(Node block)
     {
@@ -726,9 +763,11 @@ public sealed class IlExporter
         return new IlBlock(acc);
     }
 
-    // Top-level statements are built one by one, and each statement that cannot be turned into IL is recorded
+    // The top-level statements are one body. When IlBuild builds them, it builds them one by one, and each statement that cannot be turned into IL is recorded
     private IlBlock? TopLevelStats(List<Node> statements)
     {
+        var lowered = Lowered(statements);
+        if (lowered != null) return lowered;
         var acc = new List<IlStat>();
         bool built = true;
         foreach (var st in statements)
@@ -740,22 +779,38 @@ public sealed class IlExporter
         return built ? new IlBlock(acc) : null;
     }
 
-    private IlExpr? Expr(Node? e)
+    // place is the type of where the value goes, when the caller knows it
+    private IlExpr? Expr(Node? e, TypeSym? place)
     {
         if (e == null) return null;
+        var lowered = LoweredValue(e, place);
+        if (lowered != null) return lowered;
         var built = Ctx.B.BuildExpr(e);
         if (built == null) UnsupportedBodies.Add(e);
         return built;
     }
 
-    // Expression body of an accessor: get is a return of the value (the conditional expression is not turned into statements), set is an expression in statement position
+    // A body that is one expression, through the bound tree: with returns the return of its value, and without it the expression in statement position
+    private IlBlock? LoweredExpression(Node expr, bool returns)
+    {
+        var builder = Builder();
+        return Ordered(builder, builder.ExpressionBody(expr, returns));
+    }
+
+    // Expression body of an accessor, an operator or a constructor: get is a return of the value, set is an expression in statement position
     private IlBlock? AccessorExpr(Node expr, bool isGet)
     {
+        var lowered = LoweredExpression(expr, isGet);
+        if (lowered != null) return lowered;
         var acc = new List<IlStat>();
         if (isGet)
         {
-            var built = Expr(expr);
-            if (built == null) return null;
+            var built = Ctx.B.BuildExpr(expr);
+            if (built == null)
+            {
+                UnsupportedBodies.Add(expr);
+                return null;
+            }
             acc.Add(new IlReturn(Ctx.B.WrapStructCopy(expr, built), null));
             return new IlBlock(acc);
         }
@@ -792,7 +847,7 @@ public sealed class IlExporter
                     {
                         // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
                         Enter(t, null, m, false);
-                        init = Expr(v.A);
+                        init = Expr(v.A, sym != null ? sym.Type : null);
                     }
                     var field = new ExField(sym != null ? FieldName(t, sym) : v.Text, sym != null ? IlTypes.Type(sym.Type) : IlType.Unknown, isStatic, init, v.A != null ? InitializerHash(v.A, m.Has(Mods.Const)) : null);
                     if (isStatic) StaticReads(v.A, field.Reads);
@@ -807,7 +862,7 @@ public sealed class IlExporter
                 if (withInitializers && m.D != null && m.D.Type != null)
                 {
                     Enter(t, null, m, false);
-                    init = Expr(m.D);
+                    init = Expr(m.D, sym != null ? sym.Type : null);
                 }
                 var initNode = m.D;
                 var field = new ExField(sym != null ? FieldName(t, sym) : m.Text, sym != null ? IlTypes.Type(sym.Type) : IlType.Unknown, isStatic, init, initNode != null ? InitializerHash(initNode, false) : null);
@@ -1112,7 +1167,7 @@ public sealed class IlExporter
     {
         var r = new List<IlExpr?>();
         if (fn.List == null) return r;
-        foreach (var p in fn.List) r.Add(p.B != null ? Expr(p.B) : null);
+        foreach (var p in fn.List) r.Add(p.B != null ? Expr(p.B, p.Local != null ? p.Local.Type : null) : null);
         return r;
     }
 
@@ -1289,6 +1344,8 @@ public sealed class IlExporter
             }
         }
         if (hasOut && sym != null && sym.Type.Kind == TypeKind.Void) return AccessorExpr(m.C, false);
+        var lowered = LoweredExpression(m.C, !(sym != null && sym.Type.Kind == TypeKind.Void));
+        if (lowered != null) return lowered;
         var acc = new List<IlStat>();
         if (Ctx.B.BuildReturnInto(m.C, acc)) return new IlBlock(acc);
         UnsupportedBodies.Add(m.C);
@@ -1313,7 +1370,11 @@ public sealed class IlExporter
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null, decl, false);
-            foreach (var p in decl.A.List) ctor.ParameterDefaults.Add(p.B != null ? Expr(p.B) : null);
+            for (int i = 0; i < decl.A.List.Count; i++)
+            {
+                var p = decl.A.List[i];
+                ctor.ParameterDefaults.Add(p.B != null ? Expr(p.B, t.RecordParams != null && i < t.RecordParams.Count ? t.RecordParams[i].Type : null) : null);
+            }
             ctor.Name = t.IsStruct ? "ctor" : "new";
             r.Add(ctor);
             return r;
@@ -1336,13 +1397,14 @@ public sealed class IlExporter
             if (m.B != null) ctor.Body = Block(m.B);
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
             else if (m.C != null) ctor.Body = AccessorExpr(m.C, false);
+            // The binder stops `: base(args)` (TCS1001), so these are built only in a program that has that error: each argument on its own
             if (m.D != null && m.D.Text == "base" && m.D.List != null)
             {
                 var args = new List<IlExpr>();
                 bool ok = true;
                 foreach (var a in m.D.List)
                 {
-                    var built = a.A != null ? Expr(a.A) : null;
+                    var built = a.A != null ? Expr(a.A, null) : null;
                     if (built == null) ok = false;
                     else args.Add(built);
                 }

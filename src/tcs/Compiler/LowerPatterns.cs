@@ -39,6 +39,7 @@ public sealed class LowerPatterns
         else if (s is BoundExprStat stat) acc.Add(stat with { E = Expr(stat.E) });
         else if (s is BoundIf branch) acc.Add(branch with { Cond = Expr(branch.Cond), Then = Block(branch.Then), Else = branch.Else != null ? Block(branch.Else) : null });
         else if (s is BoundWhile loop) acc.Add(loop with { Cond = Expr(loop.Cond), Body = Block(loop.Body), Step = loop.Step != null ? Block(loop.Step) : null });
+        else if (s is BoundDoWhile repeat) acc.Add(repeat with { Body = Block(repeat.Body), Cond = Expr(repeat.Cond) });
         else if (s is BoundCount count) acc.Add(count with { Start = Expr(count.Start), Limit = Expr(count.Limit), Body = Block(count.Body) });
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
         else if (s is BoundBreakScope breaks) acc.Add(breaks with { Body = Block(breaks.Body) });
@@ -119,6 +120,8 @@ public sealed class LowerPatterns
             foreach (var s in seq.Before) Stat(s, before);
             return seq with { Before = before, Value = Expr(seq.Value) };
         }
+        // The body of a function value is a body of its own
+        if (e is BoundLambda made) return made with { Body = Block(made.Body) };
         return BoundNodes.MapOperands(e, x => Expr(x));
     }
 

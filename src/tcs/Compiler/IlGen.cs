@@ -37,11 +37,19 @@ public sealed class IlGen
         }
         if (s is BoundIf branch) return If(branch);
         if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, loop.Origin);
+        // The condition is evaluated after the body, at its own position
+        if (s is BoundDoWhile repeat) return new IlRepeat(Block(repeat.Body), IlTyped.WithOrigin(Expr(repeat.Cond), repeat.Cond.Origin), repeat.Origin);
         if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), count.Origin);
         if (s is BoundScope scope) return new IlDo(Block(scope.Body), scope.Origin);
         if (s is BoundBreakScope breaks) return new IlBreakScope(Block(breaks.Body), breaks.Origin);
         if (s is BoundNoMatch) return IlBuild.NoMatch();
-        if (s is BoundForeach each) return new IlForeachList(each.Local.IlName, Expr(each.Collection), Block(each.Body), each.Origin);
+        if (s is BoundForeach each)
+        {
+            var collection = Expr(each.Collection);
+            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), each.Origin);
+            if (each.Collection.Type.Kind == TypeKind.HashSet) collection = IlBuild.HashSetElements(collection);
+            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), each.Origin);
+        }
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
         if (s is BoundBreak) return new IlBreak(s.Origin);
         return new IlContinue(s.Origin);
@@ -76,6 +84,21 @@ public sealed class IlGen
             break;
         }
         return new IlIf(arms, otherwise, first.Origin);
+    }
+
+    // A closure has its body as an expression when the body is one: the return of a value, or one call whose value is dropped.
+    // The names it captures are found on the IL (IlCaptures)
+    private IlExpr Lambda(BoundLambda function)
+    {
+        var parameters = new List<string>();
+        foreach (var p in function.Params) parameters.Add(p.IlName);
+        if (function.Body.Stats.Count == 1)
+        {
+            var only = function.Body.Stats[0];
+            if (only is BoundReturn ret && ret.Value != null) return IlCaptures.Closure(parameters, null, Expr(ret.Value), null, null);
+            if (only is BoundExprStat stat && !(stat.E is BoundAssign) && !(stat.E is BoundOutCall)) return IlCaptures.Closure(parameters, null, Expr(stat.E), null, null);
+        }
+        return IlCaptures.Closure(parameters, Block(function.Body), null, null, null);
     }
 
     // The type that has the accessors of a static property, or null for a property of an object
@@ -117,6 +140,14 @@ public sealed class IlGen
             if (call.Recv == null) return _names.StaticCall(call.Method.Owner!, _names.N(call.Method), args, null, null);
             return new IlInvoke(Expr(call.Recv), _names.N(call.Method), args, null, null);
         }
+        if (e is BoundInvoke invoke)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in invoke.Args) args.Add(Expr(a));
+            return new IlDynCall(Expr(invoke.Callee), args, null, null);
+        }
+        if (e is BoundMethodGroup group) return new IlMethodGroup(_names.TypeRef(group.Method.Owner!), _names.N(group.Method), null, null);
+        if (e is BoundLambda function) return Lambda(function);
         if (e is BoundElement element) return IlBuild.Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
         if (e is BoundBuiltinMember member) return IlBuild.BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
         if (e is BoundBuiltinCall builtin)
@@ -141,6 +172,16 @@ public sealed class IlGen
         }
         if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
         if (e is BoundNewArray array) return _names.NewArray(array.Type.Elem, Expr(array.Length));
+        if (e is BoundItems items)
+        {
+            var entries = new List<IlTableEntry>();
+            foreach (var item in items.Items) entries.Add(new IlTableEntry(null, Expr(item), null));
+            return new IlTable(entries, IlTypes.Type(items.Type.Elem), null, items.Type.Kind == TypeKind.Array, null, null, null);
+        }
+        if (e is BoundListCopy copy) return new IlCall("List.Copy", One(Expr(copy.Source)), null, null);
+        // Negation in a checked context faults on int.MinValue (il-spec §5)
+        if (e is BoundUnary negated && negated.Op == BoundUnaryOp.IntNegChecked) return new IlCall("__tcs_cneg", One(Expr(negated.E)), null, null);
+        if (e is BoundUnary has && has.Op == BoundUnaryOp.HasValue) return IlTyping.NullableHasValue(Expr(has.E), null);
         if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : unary.Op == BoundUnaryOp.IntNot ? IlUnOp.BitNot : IlUnOp.Neg, Expr(unary.E), null);
         if (e is BoundConversion conv)
         {
@@ -149,6 +190,8 @@ public sealed class IlGen
             // A float as an int goes toward zero, and an int as a char is checked (il-spec §5, il-reference)
             if (conv.Kind == BoundConversionKind.FloatToInt) return new IlCall("__tcs_trunc", One(Expr(conv.E)), IlType.Int, null);
             if (conv.Kind == BoundConversionKind.IntToChar) return new IlCall("__tcs_char", One(Expr(conv.E)), null, null);
+            if (conv.Kind == BoundConversionKind.ToNullable) return IlTyping.NullableWrap(Expr(conv.E), IlTypes.Type(conv.Type.Elem), null);
+            if (conv.Kind == BoundConversionKind.FromNullable) return IlTyping.NullableValue(Expr(conv.E), null);
             if (conv.Kind == BoundConversionKind.As) return IlBuild.AsDesignated(Expr(conv.E), conv.Type);
             if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
@@ -166,6 +209,10 @@ public sealed class IlGen
             // Integer division and remainder fault on a zero divisor and on int.MinValue / -1 (il-spec §5)
             case BoundBinaryOp.IntDiv: return new IlCall("__tcs_idiv", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
             case BoundBinaryOp.IntRem: return new IlCall("__tcs_irem", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
+            // + - * in a checked context fault when the result is not an int (il-spec §5)
+            case BoundBinaryOp.IntAddChecked: return new IlCall("__tcs_cadd", Two(l, r), null, null);
+            case BoundBinaryOp.IntSubChecked: return new IlCall("__tcs_csub", Two(l, r), null, null);
+            case BoundBinaryOp.IntMulChecked: return new IlCall("__tcs_cmul", Two(l, r), null, null);
         }
         if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, Text(bin.L, l), Text(bin.R, r), null);
         var op = IlOp(bin.Op);
@@ -211,6 +258,8 @@ public sealed class IlGen
             case BoundBinaryOp.EnumEq:
             case BoundBinaryOp.StringEq:
             case BoundBinaryOp.RefEq:
+            // == on the IL compares the members of two records
+            case BoundBinaryOp.RecordEq:
                 return IlBinOp.Eq;
             case BoundBinaryOp.IntNe:
             case BoundBinaryOp.FloatNe:
@@ -218,6 +267,7 @@ public sealed class IlGen
             case BoundBinaryOp.EnumNe:
             case BoundBinaryOp.StringNe:
             case BoundBinaryOp.RefNe:
+            case BoundBinaryOp.RecordNe:
                 return IlBinOp.Ne;
             case BoundBinaryOp.IntLt:
             case BoundBinaryOp.FloatLt:

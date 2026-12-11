@@ -792,4 +792,235 @@ public class BoundOrderDifferentialTests
         AssertBound(Casts, body);
         Backends.AssertFaultParity(Casts(body), "P");
     }
+
+    // ---- Function values: lambdas, method groups, calls of a function value ----
+
+    private static string Functions(string body) => $$"""
+        using System;
+        using System.Collections.Generic;
+        public class Fb
+        {
+            public int F;
+            public Func<int, int> Fn;
+            public Action Act;
+            public static Func<int, int> Shared;
+            public Func<int, int> Prop { get { Console.WriteLine("Prop"); return Fn; } }
+        }
+        public static class P
+        {
+            static int T(int v) { Console.WriteLine("T" + v); return v; }
+            static Fb B(Fb b) { Console.WriteLine("B"); return b; }
+            static int Twice(int v) { Console.WriteLine("Twice " + v); return v * 2; }
+            static void Show(int v) { Console.WriteLine("Show " + v); }
+            static int Apply(Func<int, int> f, int v) { Console.WriteLine("Apply " + v); return f(v); }
+            static int Both(Func<int, int> f, Func<int, int> g, int v) { return f(v) * 100 + g(v); }
+            static void Do(Action a) { Console.WriteLine("Do"); a(); }
+            static Func<int, int> Adder(int n) { return v => v + n; }
+            static Func<int> Counter() { int c = 0; return () => ++c; }
+            static Func<int, int> Pick(Func<int, int> f) { Console.WriteLine("Pick"); return f; }
+            static int Run(Fb b, Fb none, Func<int, int> nothing, int x)
+            {
+                {{body}}
+                return x;
+            }
+            public static void Main()
+            {
+                var b = new Fb();
+                b.F = 3;
+                Console.WriteLine(Run(b, null, null, 5));
+                Console.WriteLine(b.F);
+            }
+        }
+        """;
+
+    [Theory]
+    // A function value has the variable, not its value: it sees a later write, and its write is seen
+    [InlineData("int y = 1; Func<int, int> f = v => v + y; x = f(1); y = 10; x += f(1); Action up = () => { y += 5; }; up(); up(); x += y + f(0);")]
+    [InlineData("int y = 1; Func<int> get = () => y; Action<int> set = v => y = v; set(T(4)); x = get() + y; y++; x += get(); Do(() => y *= 2); x += get();")]
+    // A call between two operands writes a local they read: the read before the call is the value before the write
+    [InlineData("int y = 1; x = y + Apply(v => { y = y + 10; return v; }, T(1)) + y;")]
+    [InlineData("int y = 1; Action up = () => y++; x = y + T(y) + y; Func<int, int> g = v => { up(); return v; }; x += y + g(T(2)) + y; x += y * 10 + Apply(g, y) + y;")]
+    [InlineData("int y = 2; Action up = () => { y = y * 3; }; b.Act = up; x = y - B(b).F + y; b.Act(); x = y + (y = T(1)) + y; Do(b.Act); x += y;")]
+    // The function value that writes the local reads it too, and so does another one
+    [InlineData("int y = 1; Func<int, int> f = null; f = v => v <= 0 ? y : y + f(v - (y = y + 1) + 1) + y; x = f(2); Func<int> other = () => y + Apply(f, 1) + y; x += other();")]
+    // A parameter and a local of a function value, written by a function value inside it
+    [InlineData("Func<int, Func<int>> make = n => { int k = n; Func<int> step = () => { n++; k += n; return k; }; return () => n + step() + k + step() + n; }; var one = make(T(1)); var two = make(T(10)); x = one() + two() + one();")]
+    // Each call of the method that makes the function value has its own variable
+    [InlineData("var a = Counter(); var c = Counter(); x = a() + a() * 10 + c() * 100 + a() * 1000; var add = Adder(T(3)); x += add(T(4)) + Adder(1)(2);")]
+    // The value called, then the arguments, then the call. A function value in a field, a static field and a property
+    [InlineData("b.Fn = Twice; x = b.Fn(T(1)) + B(b).Fn(T(2)); Fb.Shared = v => v - T(7); x += Fb.Shared(T(3)); x += b.Prop(T(4)) + Pick(Twice)(T(5)) + Pick(b.Fn)(x);")]
+    [InlineData("Func<int, int> f = Twice; Func<int, int> g = v => v + 1; x = Both(f, g, T(2)) + Both(v => v + x, Twice, x) + Apply(Twice, T(1)); Action<int> show = Show; show(x); f = g; x = f(x);")]
+    // A function value that is null, compared and replaced
+    [InlineData("if (nothing == null) x++; Func<int, int> twice = Twice; Func<int, int> f = nothing ?? twice; x += f(x); f = x > 0 ? nothing : f; if (f != null) x = -1; b.Act = null; if (b.Act == null && b.Fn == null) x += 100;")]
+    // Function values in a collection, and the statements of a function value
+    [InlineData("var fs = new List<Func<int, int>>(); for (int i = 0; i < 3; i++) { int k = i; fs.Add(v => v * 10 + k); } fs.Add(Twice); foreach (var f in fs) x += f(T(1)); x += fs[T(0)](2) + fs[fs.Count - 1](T(3));")]
+    [InlineData("Func<int, int> f = v => { int s = 0; for (int i = 0; i < v; i++) { if (i == 3) continue; s += i; if (s > 20) break; } while (s > 30) s--; return s + x; }; x = f(T(4)) + f(9); Func<int, string> name = v => { if (v > 5) return \"big\"; return \"small\" + v; }; Console.WriteLine(name(x) + name(T(2)));")]
+    [InlineData("Func<int, bool> even = v => v % 2 == 0; Func<object, int> len = o => o is string s ? s.Split('b').Length : -1; Func<string, int> parse = t => int.TryParse(t, out var n) ? n : -1; x = (even(T(4)) ? 1 : 0) + len(\"abc\") + len(null) + parse(\"12\") + parse(\"x\");")]
+    public void Functions_AreInTheOrderOfCoreClr(string body)
+    {
+        AssertBound(Functions, body);
+        Backends.AssertParity(Functions(body), "P");
+    }
+
+    // A null function value is found at the call, after the value called and the arguments are evaluated
+    [Theory]
+    [InlineData("x = T(1) + nothing(T(2)) + T(3);")]
+    [InlineData("x = b.Fn(T(1));")]
+    [InlineData("x = B(b).Fn(T(1)) + T(2);")]
+    [InlineData("x = none.Fn(T(1));")]
+    [InlineData("b.Act(); x = T(1);")]
+    [InlineData("x = Fb.Shared(T(1));")]
+    [InlineData("x = Pick(nothing)(T(1));")]
+    [InlineData("x = Apply(nothing, T(1));")]
+    [InlineData("Func<int, int> f = v => v / (v - 2); x = f(T(1)) + f(T(2)) + T(3);")]
+    [InlineData("int y = 1; Action up = () => y--; x = y + Apply(v => { up(); return v / y; }, T(1)) + y;")]
+    public void FunctionFault_IsWhereCoreClrFaults(string body)
+    {
+        AssertBound(Functions, body);
+        Backends.AssertFaultParity(Functions(body), "P");
+    }
+
+    // ---- Copies and elements of collections, foreach over sets and dictionaries, records, checked, do while, T? ----
+
+    private static string More(string body) => $$"""
+        using System;
+        using System.Collections.Generic;
+        public enum K { A, B, C }
+        public record Pt(int X, int Y);
+        public class Bag
+        {
+            public List<int> Items;
+            public HashSet<int> Set;
+            public Dictionary<string, int> Map;
+            public K? Kind;
+            public int? N;
+        }
+        public static class P
+        {
+            static int T(int v) { Console.WriteLine("T" + v); return v; }
+            static Bag B(Bag b) { Console.WriteLine("B"); return b; }
+            static Pt Q(int x, int y) { Console.WriteLine("Q" + x + y); return new Pt(x, y); }
+            static K? Pick(int v) { Console.WriteLine("Pick" + v); if (v > 2) return null; return (K)v; }
+            static int? Num(int v) { Console.WriteLine("Num" + v); if (v > 5) return null; return v * 2; }
+            static int Run(Bag b, Bag none, int x)
+            {
+                {{body}}
+                return x;
+            }
+            public static void Main()
+            {
+                var b = new Bag();
+                b.Items = new List<int>();
+                b.Items.Add(1); b.Items.Add(2); b.Items.Add(3);
+                b.Set = new HashSet<int>();
+                b.Set.Add(5); b.Set.Add(6);
+                b.Map = new Dictionary<string, int>();
+                b.Map["a"] = 1; b.Map["b"] = 2;
+                Console.WriteLine(Run(b, new Bag(), 4));
+                Console.WriteLine(b.Items.Count);
+            }
+        }
+        """;
+
+    [Theory]
+    // A new List with the elements of a List, of an array, of the keys and of the values of a Dictionary: a copy
+    [InlineData("var l = new List<int>(b.Items); l.Add(T(4)); x = l.Count * 10 + b.Items.Count; var a = new int[] { T(1), T(2), x }; var m = new List<int>(a); a[0] = 9; var ks = new List<string>(b.Map.Keys); var vs = new List<int>(B(b).Map.Values); b.Map[\"c\"] = 3; x += m[0] + m.Count + ks.Count + vs[T(1)]; Console.WriteLine(string.Join(\",\", ks));")]
+    // The elements of a new List and of a new array are evaluated in order
+    [InlineData("var l = new List<int> { T(1), x, T(2) + x, x++, x, b.Items[T(0)] }; foreach (var v in l) Console.WriteLine(v); var s = new string[] { \"a\", \"b\" + T(3) }; var e = new List<string> { }; x = l.Count + s.Length + e.Count; Console.WriteLine(string.Join(\"+\", s));")]
+    // foreach over a HashSet, over a Dictionary (its pairs), and over its keys and its values
+    [InlineData("foreach (var v in B(b).Set) x += v * T(2); foreach (var kv in B(b).Map) { Console.WriteLine(kv.Key + \"=\" + kv.Value); x += kv.Value + T(kv.Value) + kv.Key.Split('a').Length; }")]
+    [InlineData("foreach (var k in b.Map.Keys) { Console.WriteLine(k); b.Map[k] = b.Map[k] + T(10); } foreach (var v in B(b).Map.Values) { x += v; if (v > 11) break; } foreach (string k in B(b).Map.Keys) { if (k == \"a\") continue; x += b.Map[k]; }")]
+    // Records are compared by their members, and collections by identity
+    [InlineData("var p = Q(1, 2); var q = Q(1, T(2)); if (p == q) x += 10; if (p != Q(T(1), 3)) x += 100; Pt no = null; if (no == p || p == no) x = -1; if (p != no) x++; var l = b.Items; if (l == b.Items) x += 1000; if (l != new List<int>(l)) x += 2000; var d = b.Map; if (d == B(b).Map && b.Set != null) x += 4000;")]
+    // checked arithmetic that does not overflow, and unchecked arithmetic that does
+    [InlineData("x = checked(x + T(1) * 3 - -x); x += unchecked(x * 1000000 * 1000000); x = checked(-T(5) + (x > 0 ? T(1) : T(2)));")]
+    // do while: the body runs before the first test, and a continue goes to the test
+    [InlineData("do { x += T(1); if (x == 7) continue; if (x > 9) break; } while (x < T(8)); do x--; while (x > 0);")]
+    [InlineData("do { x++; if (x % 2 == 0) continue; Console.WriteLine(x); if (x > 20) break; } while (b.Items.Count + T(x) < 12); int n = 0; do { n++; do { x += n; } while (x % 3 != 0 && b.Items[0] + T(x) > 0); } while (n < 3);")]
+    // T?: a value or nothing
+    [InlineData("var k = Pick(T(1)); if (k == null) x = -1; else x = (int)k.Value; K? o = null; o = k; b.Kind = o; int? n = Num(x); bool has = n.HasValue && null != k; x += (has ? n.Value : 0) + (int)b.Kind.Value; K? c = x > 0 ? k : null; if (c != null) x++; b.N = T(3); x += b.N.Value; if (Pick(T(7)) == null && !Num(9).HasValue && none.N == null) x += 1000;")]
+    // null is of every type whose values can be null
+    [InlineData("Bag z = (Bag)null; string s = (string)null; if (z == null && s == null) x++; if ((List<int>)null == null) x += 2; object o = (object)null; if (o == null) x += 4;")]
+    public void More_IsInTheOrderOfCoreClr(string body)
+    {
+        AssertBound(More, body);
+        Backends.AssertParity(More(body), "P");
+    }
+
+    [Theory]
+    [InlineData("x = T(1); var l = new List<int>(none.Items); x = T(2);")]
+    [InlineData("x = T(1); foreach (var v in none.Set) x++; x = T(2);")]
+    [InlineData("x = T(1); foreach (var kv in none.Map) x++; x = T(2);")]
+    [InlineData("x = T(1); foreach (var k in none.Map.Keys) x++; x = T(2);")]
+    [InlineData("x = T(1); var l = new List<int> { T(2), none.Items[0], T(3) };")]
+    [InlineData("x = checked(T(2147483647) + T(1)) + T(3);")]
+    [InlineData("x = T(1) + checked(-T(-2147483647 - 1)) + T(3);")]
+    [InlineData("x = checked(T(65536) * T(65536) - T(1));")]
+    [InlineData("x = T(1) + Num(9).Value + T(2);")]
+    [InlineData("K? k = null; x = T(1); x = (int)k.Value + T(2);")]
+    [InlineData("x = T(1) + b.N.Value;")]
+    [InlineData("do { x = T(1) / (x - 4); } while (T(2) > 0);")]
+    public void MoreFault_IsWhereCoreClrFaults(string body)
+    {
+        AssertBound(More, body);
+        Backends.AssertFaultParity(More(body), "P");
+    }
+
+    // ---- Every kind of body: expression bodies, initial values, default values ----
+
+    private const string Kinds = """
+        using System;
+        using System.Collections.Generic;
+        public class C
+        {
+            public static int Seq;
+            // An initial value of a static does not print: when it runs is not the same on .NET
+            public static int First = Next() * 10 + Next();
+            public static List<int> Made = new List<int> { Next(), Next() * Next() };
+            public int A = P.T(5);
+            public List<int> Items = new List<int> { P.T(1), P.T(2) + P.T(3) };
+            public Func<int, int> Inc = v => v + P.T(6);
+            public string Name { get; set; } = "n" + P.T(7);
+            public C Other = null;
+            public static int Next() => ++Seq;
+            public int Twice => A * 2 + P.T(8);
+            public int Prop { get => A + P.T(9); set => A = value + P.T(10); }
+            public C(int x) => A = A + x + P.T(11);
+            public int Sum(int k = 5, string s = null) => A + k + P.T(12) + (s == null ? 1 : 0);
+            public void Bump() => A++;
+            public void Twist() => Prop = Twice + P.T(13);
+            public bool Try(string s, out int n) => int.TryParse(s, out n) && n > P.T(A);
+            public void Give(out int n) => n = A + P.T(14);
+            public static C operator +(C a, C b) => new C(a.A + b.A + P.T(15));
+        }
+        public static class P
+        {
+            public static int T(int v) { Console.WriteLine("T" + v); return v; }
+            static C Add(C a, C b) { return a + b; }
+            public static void Main()
+            {
+                var c = new C(100);
+                Console.WriteLine(c.A + " " + c.Items.Count + " " + c.Items[1] + " " + c.Name + " " + (c.Other == null));
+                Console.WriteLine(c.Inc(1) + c.Twice + c.Prop);
+                c.Prop = 3;
+                c.Bump();
+                c.Twist();
+                Console.WriteLine(c.Sum() + c.Sum(1, "s"));
+                if (c.Try("999", out var n)) Console.WriteLine(n);
+                c.Give(out int g);
+                Console.WriteLine(g + Add(c, c).A);
+                Console.WriteLine(C.First + " " + C.Made[0] + " " + C.Made[1] + " " + C.Seq);
+                C none = null;
+                Console.WriteLine(none.Twice);
+            }
+        }
+        """;
+
+    [Fact]
+    public void EveryKindOfBody_IsInTheOrderOfCoreClr()
+    {
+        // The call of the operator, in Add, is the one thing the bound tree lacks here
+        Assert.Equal(["user operator"], Unbound(Kinds));
+        Backends.AssertFaultParity(Kinds, "P");
+    }
 }

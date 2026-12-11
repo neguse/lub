@@ -4275,7 +4275,7 @@ public sealed class IlBuild
             return true;
         }
         // A List, an array and a Queue are iterated in place (IlForeachList). A HashSet iterates over a snapshot of the current elements
-        if (IlTypes.IsHashSet(collType)) coll = new IlCall("TcsHashSet.ToList", One(coll), coll.Ty != null && coll.Ty.Kind == IlTypeKind.HashSet ? IlType.Of1(IlTypeKind.List, "System.Collections.Generic.List<" + coll.Ty.Args[0].Text + ">", coll.Ty.Args[0]) : null, null);
+        if (IlTypes.IsHashSet(collType)) coll = HashSetElements(coll);
         // The iteration variable is a copy of the element (changes to a struct element are not kept in the original)
         var iterVar = new IlVar(varName, f.Local != null ? ValueTypeOf(f.Local.Type) : null, null);
         var copied = f.D != null ? iterVar : CopyIfMutableStruct(f.Local != null ? f.Local.Type : null, iterVar);
@@ -4288,6 +4288,12 @@ public sealed class IlBuild
         }
         acc.Add(new IlForeachList(varName, coll, body, origin));
         return true;
+    }
+
+    // The elements a HashSet has now, as a new List
+    public static IlExpr HashSetElements(IlExpr set)
+    {
+        return new IlCall("TcsHashSet.ToList", One(set), set.Ty != null && set.Ty.Kind == IlTypeKind.HashSet ? IlType.Of1(IlTypeKind.List, "System.Collections.Generic.List<" + set.Ty.Args[0].Text + ">", set.Ty.Args[0]) : null, null);
     }
 
     // For `s.EnumerateRunes()`, the receiver s

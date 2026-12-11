@@ -133,7 +133,10 @@ public class IlNullCheckTests
     {
         var export = Exported();
         var function = Body(export, "P", "CallFunction");
-        Assert.Contains("IlDynCall(IlNonNull(IlVar(\"__tcs_recv\"))", function);
+        // The function is checked at the call, after the argument is evaluated
+        int argument = function.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+        int call = function.IndexOf("IlDynCall(IlNonNull(IlVar(\"f\"))");
+        Assert.True(argument >= 0 && argument < call, function);
     }
 
     [Fact]

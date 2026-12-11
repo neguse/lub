@@ -22,16 +22,34 @@ namespace Tcs;
 // the ones written inside an expression, anywhere in the body: those are unstable (a property of the local, not of the place it is read), and a read of one is pinned like any other value that changes.
 // A statement this pass makes from such an expression writes only these locals and its own temporaries, which are read only after it.
 // A local a sequence declares is its own temporary: only the sequence writes it, before its value is read, so it is stable.
+//
+// Function values. The body of a function value (BoundLambda) is a body of its own: it is ordered by the same rules, nested in the body that makes the value,
+// and its temporaries are numbered on with those of the body around it. Making the value does nothing and its value does not change, so it is a stable operand.
+// The body has the variables of the bodies around it, not their values. So a call can write a local of its caller after all: any call may run a function value,
+// whoever holds it, and that one may write a local it has from a body around it. A local written inside a function value other than the body that declares it
+// (by a statement or inside an expression, at any depth of nesting) is therefore unstable too, in every body that reads it: the one that declares it,
+// the function value that writes it, and any other function value that has it. A local that function values only read is not: its writes are statements of
+// the body that declares it, and no statement of that activation runs while one of its expressions, or a function value called from it, is evaluated.
+// The rule is a property of the local, as above: it does not look at whether the function value exists yet where the local is read.
+// A call of a function value (BoundInvoke) is a call on a receiver: the value, the arguments, then the call, which finds a null value.
 public sealed class Order
 {
     private int _temps;
     // The locals a later operand can change after an earlier operand read them
     private List<LocalSym> _unstable = new List<LocalSym>();
+    // The locals declared so far inside a function value, and how many function values deep each one is declared. A local that is not here is of the body itself
+    private List<LocalSym> _nested = new List<LocalSym>();
+    private List<int> _nestedDepth = new List<int>();
+    // How many function values deep the scan for unstable locals is
+    private int _depth;
 
     public BoundBlock Body(BoundBlock body)
     {
         _temps = 0;
         _unstable = new List<LocalSym>();
+        _nested = new List<LocalSym>();
+        _nestedDepth = new List<int>();
+        _depth = 0;
         Unstable(body.Stats, null);
         return Block(body);
     }
@@ -45,14 +63,16 @@ public sealed class Order
         {
             if (s is BoundLocalDecl decl)
             {
+                Declared(decl.Local);
                 if (decl.Init != null) Unstable(decl.Init);
             }
             else if (s is BoundExprStat stat)
             {
-                // The write of an assignment or of a call that is a statement runs after everything else of the statement: only what is inside it is looked at
+                // The write of an assignment or of a call that is a statement runs after everything else of the statement:
+                // it is a write inside an expression only when the statement is one of a sequence
                 if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall)
                 {
-                    if (own != null) Written(stat.E, own);
+                    Written(stat.E, own != null, own);
                     UnstableInside(stat.E);
                 }
                 else Unstable(stat.E);
@@ -69,8 +89,14 @@ public sealed class Order
                 Unstable(loop.Body.Stats, own);
                 if (loop.Step != null) Unstable(loop.Step.Stats, own);
             }
+            else if (s is BoundDoWhile repeat)
+            {
+                Unstable(repeat.Body.Stats, own);
+                Unstable(repeat.Cond);
+            }
             else if (s is BoundCount count)
             {
+                Declared(count.Local);
                 Unstable(count.Start);
                 Unstable(count.Limit);
                 Unstable(count.Body.Stats, own);
@@ -79,6 +105,7 @@ public sealed class Order
             else if (s is BoundBreakScope breaks) Unstable(breaks.Body.Stats, own);
             else if (s is BoundForeach each)
             {
+                Declared(each.Local);
                 Unstable(each.Collection);
                 Unstable(each.Body.Stats, own);
             }
@@ -103,12 +130,36 @@ public sealed class Order
             Unstable(seq.Value);
             return;
         }
-        Written(e, null);
+        if (e is BoundLambda function)
+        {
+            _depth++;
+            foreach (var p in function.Params) Declared(p);
+            Unstable(function.Body.Stats, null);
+            _depth--;
+            return;
+        }
+        Written(e, true, null);
         UnstableInside(e);
     }
 
-    // The locals e writes itself, but for the ones in own, are unstable
-    private void Written(BoundExpr e, List<LocalSym>? own)
+    // A local declared inside a function value is of that one
+    private void Declared(LocalSym local)
+    {
+        if (_depth == 0 || _nested.Contains(local)) return;
+        _nested.Add(local);
+        _nestedDepth.Add(_depth);
+    }
+
+    // How many function values deep the local is declared: 0 for a local of the body itself
+    private int DepthOf(LocalSym local)
+    {
+        int at = _nested.IndexOf(local);
+        return at < 0 ? 0 : _nestedDepth[at];
+    }
+
+    // The locals e writes itself are unstable when the write is inside a function value that does not declare the local,
+    // or when it is inside an expression (inExpression) and the local is not one of own
+    private void Written(BoundExpr e, bool inExpression, List<LocalSym>? own)
     {
         var places = new List<BoundExpr>();
         if (e is BoundAssign assign) places.Add(assign.Target);
@@ -119,7 +170,9 @@ public sealed class Order
         }
         foreach (var place in places)
         {
-            if (place is BoundLocal local && !_unstable.Contains(local.Local) && (own == null || !own.Contains(local.Local))) _unstable.Add(local.Local);
+            if (!(place is BoundLocal local) || _unstable.Contains(local.Local)) continue;
+            bool captured = DepthOf(local.Local) < _depth;
+            if (captured || inExpression && (own == null || !own.Contains(local.Local))) _unstable.Add(local.Local);
         }
     }
 
@@ -171,6 +224,23 @@ public sealed class Order
             stats.Add(new BoundIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, cond.Type, cond.Origin), new BoundBlock(leave), null, loop.Origin));
             foreach (var b in body.Stats) stats.Add(b);
             acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats), Step = step });
+        }
+        else if (s is BoundDoWhile repeat)
+        {
+            var body = Block(repeat.Body);
+            var after = new List<BoundStat>();
+            var cond = Value(repeat.Cond, after);
+            if (after.Count == 0)
+            {
+                acc.Add(repeat with { Body = body, Cond = cond });
+                return;
+            }
+            // The statements of the condition run after the body, also when the body continues: they are the step of a while
+            // on a temporary that is true before the first turn and then has the condition
+            var again = Declare(cond.Type, cond.Origin, acc);
+            acc.Add(new BoundExprStat(new BoundAssign(again, new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), cond.Type, cond.Origin), repeat.Origin));
+            after.Add(new BoundExprStat(new BoundAssign(again, cond, cond.Type, cond.Origin), repeat.Origin));
+            acc.Add(new BoundWhile(again, body, new BoundBlock(after), repeat.Origin));
         }
         else if (s is BoundCount count)
         {
@@ -370,6 +440,18 @@ public sealed class Order
         if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
         if (e is BoundWith copied) return With(copied, acc);
         if (e is BoundOutCall outs) return OutCall(outs, acc)!;
+        // The body of a function value is a body of its own: its statements stay in it
+        if (e is BoundLambda function) return function with { Body = Block(function.Body) };
+        if (e is BoundInvoke invoke)
+        {
+            var parts = new List<BoundExpr>();
+            parts.Add(invoke.Callee);
+            foreach (var a in invoke.Args) parts.Add(a);
+            var ops = Operands(parts, acc, MayNeedCheck(invoke.Callee) ? 1 : -1);
+            var callee = ops[0];
+            ops.RemoveAt(0);
+            return invoke with { Callee = Checked(callee), Args = ops };
+        }
         if (e is BoundCall call)
         {
             var parts = new List<BoundExpr>();
@@ -403,6 +485,8 @@ public sealed class Order
         }
         if (e is BoundNew made) return made with { Args = Operands(made.Args, acc, -1) };
         if (e is BoundNewArray array) return array with { Length = Value(array.Length, acc) };
+        if (e is BoundItems items) return items with { Items = Operands(items.Items, acc, -1) };
+        if (e is BoundListCopy copy) return copy with { Source = Value(copy.Source, acc) };
         return e;
     }
 
@@ -495,10 +579,10 @@ public sealed class Order
 
     // ---- The properties of an ordered expression ----
 
-    // An ordered receiver that may be null: not `this`, not a checked one, not a new object
+    // An ordered receiver that may be null: not `this`, not a checked one, not a new object, not a function value made in place
     private static bool NeedsCheck(BoundExpr recv)
     {
-        return !(recv is BoundThis || recv is BoundNonNull || recv is BoundNew);
+        return !(recv is BoundThis || recv is BoundNonNull || recv is BoundNew || recv is BoundLambda || recv is BoundMethodGroup);
     }
 
     // A receiver, before it is ordered, that may get a check: a new object is never null, but the one that went to a temporary is checked as any local is
@@ -515,24 +599,35 @@ public sealed class Order
     // An operation that can fault
     private static bool Faults(BoundBinaryOp op)
     {
-        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem;
+        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntAddChecked || op == BoundBinaryOp.IntSubChecked || op == BoundBinaryOp.IntMulChecked;
     }
 
-    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char
+    // An operation that reads the members of the objects it is given: what it gives changes when something writes them
+    private static bool ReadsMembers(BoundBinaryOp op)
+    {
+        return op == BoundBinaryOp.RecordEq || op == BoundBinaryOp.RecordNe;
+    }
+
+    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char, a `T?` with no value
     private static bool Faults(BoundConversionKind kind)
     {
-        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar;
+        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar || kind == BoundConversionKind.FromNullable;
     }
 
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
     public bool IsStable(BoundExpr e)
     {
         if (e is BoundLiteral || e is BoundThis) return true;
+        // A function value made later is the same function over the same variables. Two evaluations make two objects, which only an operation
+        // on the identity of a function value could tell apart, and the bound tree has none (no ==, no key of a Dictionary)
+        if (e is BoundLambda || e is BoundMethodGroup) return true;
         if (e is BoundLocal local) return !_unstable.Contains(local.Local);
-        if (e is BoundUnary unary) return IsStable(unary.E);
+        // A pair of a Dictionary is a value that does not change
+        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return IsStable(part.Recv);
+        if (e is BoundUnary unary) return unary.Op != BoundUnaryOp.IntNegChecked && IsStable(unary.E);
         if (e is BoundConversion conv) return !Faults(conv.Kind) && IsStable(conv.E);
         if (e is BoundTypeTest test) return IsStable(test.E);
-        if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
+        if (e is BoundBinary bin) return !Faults(bin.Op) && !ReadsMembers(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
         if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
         return false;
     }
@@ -541,15 +636,22 @@ public sealed class Order
     public static bool Acts(BoundExpr e)
     {
         if (e is BoundLiteral || e is BoundThis || e is BoundLocal) return false;
+        // Making a function value runs nothing: its body runs when it is called
+        if (e is BoundLambda || e is BoundMethodGroup) return false;
+        // A call of a function value runs it, and faults on a null one
+        if (e is BoundInvoke) return true;
         // A static field read may run the initializers of its type
         if (e is BoundStaticField || e is BoundCall || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
+        // The Key and the Value of a pair read a value that is never null
+        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return Acts(part.Recv);
         // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
         if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
         // What the pattern pass and this pass open: they have statements
         if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith) return true;
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith || e is BoundItems || e is BoundListCopy) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
+        if (e is BoundUnary unary && unary.Op == BoundUnaryOp.IntNegChecked) return true;
         if (e is BoundConversion conv && Faults(conv.Kind)) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
@@ -574,6 +676,11 @@ public sealed class Order
                 v = Violation(loop.Cond);
                 if (v == "") v = Violation(loop.Body);
                 if (v == "" && loop.Step != null) v = Violation(loop.Step);
+            }
+            else if (s is BoundDoWhile repeat)
+            {
+                v = Violation(repeat.Body);
+                if (v == "") v = Violation(repeat.Cond);
             }
             else if (s is BoundCount count)
             {
@@ -629,6 +736,7 @@ public sealed class Order
     private string Inside(BoundExpr e)
     {
         if (e is BoundCompoundAssign) return "a compound assignment is left";
+        if (e is BoundLambda function) return Violation(function.Body);
         var ops = BoundNodes.Operands(e);
         // The target of an assignment is a place, not a value: the operands of the place are operands of the assignment
         if (e is BoundAssign assign)
@@ -637,21 +745,28 @@ public sealed class Order
             ops.Add(assign.Value);
         }
         bool lazy = e is BoundConditional || e is BoundBinary bin && Lazy(bin.Op);
+        // The check of a receiver is the node's own: it comes after the operands. The receiver is the first operand
+        bool received = e is BoundField || e is BoundProperty || e is BoundWith || e is BoundInvoke || e is BoundCall called && called.Recv != null
+            || e is BoundAssign written && (written.Target is BoundField || written.Target is BoundProperty);
         int acting = 0;
         int unstable = 0;
-        foreach (var x in ops)
+        for (int i = 0; i < ops.Count; i++)
         {
+            var x = ops[i];
             var inner = Violation(x);
             if (inner != "") return inner;
-            // The check of a receiver is the node's own: it comes after the operands
-            var operand = x is BoundNonNull check ? check.E : x;
+            var operand = x;
+            if (received && i == 0 && x is BoundNonNull check) operand = check.E;
             if (Acts(operand)) acting++;
             else if (!IsStable(operand)) unstable++;
         }
         // A call on a checked receiver finds the null after its arguments: none of them acts
-        if (e is BoundCall call && call.Recv is BoundNonNull)
+        List<BoundExpr>? checkedArgs = null;
+        if (e is BoundCall call && call.Recv is BoundNonNull) checkedArgs = call.Args;
+        if (e is BoundInvoke invoke && invoke.Callee is BoundNonNull) checkedArgs = invoke.Args;
+        if (checkedArgs != null)
         {
-            foreach (var a in call.Args)
+            foreach (var a in checkedArgs)
             {
                 if (Acts(a)) return "an argument acts after the check of the receiver at " + (e.Origin != null ? e.Origin.File + ":" + e.Origin.Line : "?");
             }

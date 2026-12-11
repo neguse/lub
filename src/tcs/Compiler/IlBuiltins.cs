@@ -201,7 +201,13 @@ public static class IlBuiltins
     /// <summary>組み込みの呼び出し call の index 番目の引数が、呼ばれる関数 (`fn`) か。</summary>
     public static bool TakesFunction(IlCall call, int index)
     {
-        string name = Normalize(call.Callee);
+        return TakesFunction(call.Callee, index);
+    }
+
+    /// <summary>組み込み callee の index 番目の引数 (受け手があれば受け手が 0 番目) が、呼ばれる関数 (`fn`) か。</summary>
+    public static bool TakesFunction(string callee, int index)
+    {
+        string name = Normalize(callee);
         if (!Table().ContainsKey(name)) return false;
         string signature = Table()[name];
         if (signature == "") return false;

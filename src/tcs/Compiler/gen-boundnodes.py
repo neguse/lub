@@ -22,8 +22,9 @@ lines.append('    public static List<BoundExpr> Operands(BoundExpr node)')
 lines.append('    {')
 lines.append('        var r = new List<BoundExpr>();')
 # The children of these types are not operands: a pattern is not an expression, and the statements of a sequence run before its value.
-# LowerPatterns removes the nodes that have them before any pass asks for the operands of one
-NOT_OPERANDS = ('BoundPattern', 'List<BoundSwitchArm>', 'List<BoundStat>')
+# LowerPatterns removes the nodes that have them before any pass asks for the operands of one.
+# The body of a function value is not an operand either: it runs when the value is called, and each pass goes into it as a body of its own
+NOT_OPERANDS = ('BoundPattern', 'List<BoundSwitchArm>', 'List<BoundStat>', 'BoundBlock')
 records = []
 for m in re.finditer(r'^public record (\w+)\((.*)\) : BoundExpr;', src, re.M):
     name, params = m.group(1), m.group(2)
