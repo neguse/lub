@@ -20,6 +20,7 @@ public class BoundOrderDifferentialTests
             static int T(int v) { Console.WriteLine("T" + v); return v; }
             static bool C(bool v) { Console.WriteLine("C"); return v; }
             static Box B(Box b) { Console.WriteLine("B"); return b; }
+            static int G(int a, int b) { Console.WriteLine("G " + a + " " + b); return a * 10 + b; }
             static int Run(Box b, Box none, int x)
             {
                 {{body}}
@@ -67,6 +68,22 @@ public class BoundOrderDifferentialTests
     [InlineData("if (C(false) && b.F + T(1) > 0) x = 1; else if (C(true) || T(2) > 0) x = 2;")]
     [InlineData("while (b.F + T(1) > x) x++;")]
     [InlineData("while (x > 0) { x--; if (x == 2) continue; if (x == 1) break; b.F += x; }")]
+    // An assignment in the position of a value: a local is read before and after the write in the same expression
+    [InlineData("x = x + (x = 7);")]
+    [InlineData("x = (x = 7) + x;")]
+    [InlineData("x = G(x, x++) + x;")]
+    [InlineData("x = G(x++, x) + x;")]
+    [InlineData("x = G(++x, x--) + x;")]
+    [InlineData("x = x++ + x++; x += x++; x -= --x;")]
+    [InlineData("int y; int z; z = y = T(2) + x; x += y + z; x = (y = x) + (z = y) + y + z;")]
+    [InlineData("x = b.Plus(x = T(2)) + x;")]
+    [InlineData("x = b.F++ + ++b.F; x += b.F; x += b.Next.F-- + --B(b).Next.F;")]
+    [InlineData("x = (b.F = T(4)) + b.F + (B(b).F += T(2)) * 2 + (b.Next.F = b.F);")]
+    [InlineData("x = (Box.Count = T(3)) + Box.Count++ + ++Box.Count + (Box.Count -= T(1));")]
+    [InlineData("while ((x -= 2) > 0) T(x); while (x++ < 3) T(x);")]
+    [InlineData("if ((x = T(0)) > 0 && (x = T(9)) > 0) x = 1; else if ((x = T(3)) > 0 || (x = T(8)) > 0) x += 100;")]
+    [InlineData("x = C(true) ? (x = T(1)) + x : (x = T(2)); x = x + (C(false) ? x++ : --x) + x;")]
+    [InlineData("float f = 1.5f; float g = f++ + (f *= 2f); if (g == 6.5f && f == 5f) x = 1; string s = \"a\"; string t = (s += \"b\") + s; if (t == \"abab\") x += 2; bool on = false; if ((on = C(true)) && on) x += 4;")]
     public void Order_IsTheOrderOfCoreClr(string body)
     {
         AssertBound(Program, body);
@@ -82,6 +99,12 @@ public class BoundOrderDifferentialTests
     [InlineData("x = T(1) + none.F;")]
     [InlineData("x = T(1) / (x - 5) + T(2);")]
     [InlineData("b.Next.Next.F = T(1);")]
+    // The write of an assignment in the position of a value finds the null where the statement does
+    [InlineData("x = (none.F = T(2)) + T(3);")]
+    [InlineData("x = none.F++ + T(1);")]
+    [InlineData("x = G(T(1), ++none.F);")]
+    [InlineData("x = (none.F += T(1)) + T(2);")]
+    [InlineData("x = (x = T(1)) / (x - 1) + T(2);")]
     public void Fault_IsWhereCoreClrFaults(string body)
     {
         AssertBound(Program, body);
@@ -167,6 +190,13 @@ public class BoundOrderDifferentialTests
     [InlineData("List<int> l = noList; if (l == null && noArray == null && null == noMap && b.Items != null) l = b.Items; b.Next.Items = l; l.Add(T(1));")]
     [InlineData("var bags = new List<Bag>(); bags.Add(b); bags.Add(B(b).Next); bags[T(1)].F += bags[0].Arr[T(1)]; x = bags.Count + bags[1].Plus(T(1));")]
     [InlineData("var lists = new Dictionary<string, List<int>>(); lists[K(\"a\")] = b.Items; lists[\"a\"].Add(T(1)); lists[\"a\"][T(0)] += T(2); x = lists[\"a\"].Count;")]
+    // An assignment in the position of a value: the index is read before the value writes it, and an element is evaluated once
+    [InlineData("int i = 1; b.Arr[i] = i = 2; x = i;")]
+    [InlineData("int i = 0; x = b.Arr[i++] + b.Arr[i++] * 10 + i; i = 0; b.Items[i++] = b.Arr[i++] + i;")]
+    [InlineData("int i = 0; b.Arr[i++] += T(i); b.Arr[++i] -= T(i); while (i < 3) x += b.Items[i++];")]
+    [InlineData("x = b.Items[x = T(1)] + x; x += (b.Arr[T(1)] = T(7)) + b.Arr[1];")]
+    [InlineData("x = b.Arr[T(0)]++ + --b.Items[T(1)] + (b.Map[K(\"k0\")] += T(5)) + (A(b.Arr)[T(2)] *= T(3));")]
+    [InlineData("List<int> l; int n = (l = L(b.Items)).Count + l[T(0)]; x = n; b.Next.Items = l = b.Next.Items;")]
     public void Collections_AreInTheOrderOfCoreClr(string body)
     {
         AssertBound(Collections, body);
@@ -221,6 +251,11 @@ public class BoundOrderDifferentialTests
     [InlineData("noList.Sort();")]
     // A new array faults on a negative length, after the length is evaluated
     [InlineData("var a = new int[T(-1)]; x = T(2);")]
+    [InlineData("x = (noArray[T(1)] = T(2)) + T(3);")]
+    [InlineData("x = (b.Items[T(3)] = T(2)) + T(3);")]
+    [InlineData("x = noList[T(0)]++ + T(1);")]
+    [InlineData("x = (noMap[K(\"a\")] += T(1)) + T(2);")]
+    [InlineData("int i = 5; x = b.Arr[i = T(1)] + b.Arr[i++ + 2] + T(2);")]
     public void CollectionFault_IsWhereCoreClrFaults(string body)
     {
         AssertBound(Collections, body);
@@ -283,6 +318,9 @@ public class BoundOrderDifferentialTests
     [InlineData("s.Sides = T(2); S(s).Sides = T(4); wide.Sides = s.Sides;")]
     [InlineData("S(s).Sides += T(2); s.Next.Sides -= s.Sides; wide.Sides++; s.Sides--;")]
     [InlineData("Shape.Made = T(1); Shape.Made += T(2); Shape.Made++; x = Shape.Made;")]
+    // In the position of a value the property is set once and not read again (`x++` reads it once, before the set)
+    [InlineData("x = (s.Sides = T(2)) + s.Sides++ + ++S(s).Sides + (wide.Sides -= T(1));")]
+    [InlineData("x = (Shape.Made = T(1)) + Shape.Made++ + (Shape.Made += 2) + --Shape.Made;")]
     // foreach evaluates the collection once
     [InlineData("foreach (var v in l) { if (v == 0) continue; if (v > Shape.Max) break; x += v; }")]
     [InlineData("foreach (var v in L(l)) x += T(v);")]
@@ -329,6 +367,8 @@ public class BoundOrderDifferentialTests
     [InlineData("noWide.Sides = T(2);")]
     [InlineData("none.Sides += T(2);")]
     [InlineData("S(none).Sides++;")]
+    [InlineData("x = none.Sides++ + T(1);")]
+    [InlineData("x = (noWide.Sides = T(1)) + T(2);")]
     [InlineData("string no = null; x = T(1); if (no.StartsWith(K(\"a\"))) x = 2;")]
     [InlineData("string no = null; Text(no.Trim());")]
     [InlineData("for (int i = 0; i < 9; i++) x += l[T(i)];")]

@@ -121,8 +121,9 @@ public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Typ
 public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, IlPos? Origin) : BoundExpr;
 // `target = value`. Its value is the value assigned
 public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
-// `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign
-public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign.
+// Its value is the value written, or with ValueIsOld the value read (`x++`)
+public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, bool ValueIsOld, TypeSym Type, IlPos? Origin) : BoundExpr;
 // The value of E, which faults when it is null. The order pass places it where C# finds the null
 public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 

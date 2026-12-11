@@ -9,6 +9,13 @@ namespace Tcs;
 // The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
 // A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
 // A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after the operands of its target are made safe to evaluate twice.
+// An assignment in the position of a value becomes a statement before the expression that uses it, and its value a stable expression (the value written, or for `x++` the value read).
+//
+// The locals that are not stable. A local changes in two ways: a statement writes it, or something inside an expression writes it (an assignment in the position of a value).
+// A statement runs between two expressions, never while one is evaluated, so it cannot come between two operands of a node.
+// A method that is called cannot write a local of its caller. So the only locals an operand can change after another operand read them are
+// the ones written inside an expression, anywhere in the body: those are unstable (a property of the local, not of the place it is read), and a read of one is pinned like any other value that changes.
+// A statement this pass makes from such an expression writes only these locals and its own temporaries, which are read only after it.
 public sealed class Order
 {
     private int _temps;
@@ -19,7 +26,68 @@ public sealed class Order
     {
         _temps = 0;
         _unstable = new List<LocalSym>();
+        Unstable(body);
         return Block(body);
+    }
+
+    // ---- The unstable locals ----
+
+    private void Unstable(BoundBlock block)
+    {
+        foreach (var s in block.Stats)
+        {
+            if (s is BoundLocalDecl decl)
+            {
+                if (decl.Init != null) Unstable(decl.Init);
+            }
+            else if (s is BoundExprStat stat)
+            {
+                // The write of an assignment that is a statement runs between expressions: only what is inside it is looked at
+                if (stat.E is BoundAssign || stat.E is BoundCompoundAssign) UnstableInside(stat.E);
+                else Unstable(stat.E);
+            }
+            else if (s is BoundIf branch)
+            {
+                Unstable(branch.Cond);
+                Unstable(branch.Then);
+                if (branch.Else != null) Unstable(branch.Else);
+            }
+            else if (s is BoundWhile loop)
+            {
+                Unstable(loop.Cond);
+                Unstable(loop.Body);
+                if (loop.Step != null) Unstable(loop.Step);
+            }
+            else if (s is BoundCount count)
+            {
+                Unstable(count.Start);
+                Unstable(count.Limit);
+                Unstable(count.Body);
+            }
+            else if (s is BoundScope scope) Unstable(scope.Body);
+            else if (s is BoundForeach each)
+            {
+                Unstable(each.Collection);
+                Unstable(each.Body);
+            }
+            else if (s is BoundReturn ret)
+            {
+                if (ret.Value != null) Unstable(ret.Value);
+            }
+        }
+    }
+
+    // e is in the position of a value: a local it assigns is unstable
+    private void Unstable(BoundExpr e)
+    {
+        BoundExpr? target = e is BoundAssign assign ? assign.Target : e is BoundCompoundAssign compound ? compound.Target : null;
+        if (target is BoundLocal local && !_unstable.Contains(local.Local)) _unstable.Add(local.Local);
+        UnstableInside(e);
+    }
+
+    private void UnstableInside(BoundExpr e)
+    {
+        foreach (var x in BoundNodes.Operands(e)) Unstable(x);
     }
 
     private BoundBlock Block(BoundBlock block)
@@ -38,7 +106,7 @@ public sealed class Order
         else if (s is BoundExprStat stat)
         {
             if (stat.E is BoundAssign assign) acc.Add(stat with { E = Assign(assign, acc) });
-            else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc) });
+            else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc, false) });
             else acc.Add(stat with { E = Value(stat.E, acc) });
         }
         else if (s is BoundIf branch)
@@ -116,7 +184,7 @@ public sealed class Order
 
     // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field or of a property).
     // The write to an element faults after the value too (a null collection, an index out of range): it is the write itself that finds them
-    private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
+    private BoundAssign Assign(BoundAssign assign, List<BoundStat> acc)
     {
         var parts = PlaceOperands(assign.Target);
         int value = parts.Count;
@@ -128,9 +196,21 @@ public sealed class Order
         return assign with { Target = PlaceOf(assign.Target, ops), Value = stored };
     }
 
+    // `target = value` whose value is used: the assignment becomes a statement, and its value is the value assigned (not a second read of the target).
+    // The value goes to a temporary unless it is stable
+    private BoundExpr AssignValue(BoundAssign assign, List<BoundStat> acc)
+    {
+        var ordered = Assign(assign, acc);
+        var value = ordered.Value;
+        if (!IsStable(value)) value = Pin(value, acc);
+        acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Origin));
+        return value;
+    }
+
     // `target op= value`: the operands of the target once, then the read of the target (which finds a null receiver, a bad index), then the value, then the write.
     // The target is evaluated twice, so its operands are made stable first
-    private BoundExpr Compound(BoundCompoundAssign compound, List<BoundStat> acc)
+    // With pinRead the value read from the target is stable in the result (a temporary): what the value of `x++` is
+    private BoundAssign Compound(BoundCompoundAssign compound, List<BoundStat> acc, bool pinRead)
     {
         var found = Operands(PlaceOperands(compound.Target), acc, -1);
         for (int i = 0; i < found.Count; i++)
@@ -142,7 +222,23 @@ public sealed class Order
         parts.Add(target);
         parts.Add(compound.Value);
         var ops = Operands(parts, acc, -1);
+        if (pinRead && !IsStable(ops[0])) ops[0] = Pin(ops[0], acc);
         return new BoundAssign(target, new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin), compound.Type, compound.Origin);
+    }
+
+    // `target op= value`, `++` and `--` whose value is used: the assignment becomes a statement. Its value is the value written, or the value read (`x++`)
+    private BoundExpr CompoundValue(BoundCompoundAssign compound, List<BoundStat> acc)
+    {
+        var opened = Compound(compound, acc, compound.ValueIsOld);
+        if (compound.ValueIsOld)
+        {
+            acc.Add(new BoundExprStat(opened, compound.Origin));
+            return ((BoundBinary)opened.Value).L;
+        }
+        var written = opened.Value;
+        if (!IsStable(written)) written = Pin(written, acc);
+        acc.Add(new BoundExprStat(opened with { Value = written }, compound.Origin));
+        return written;
     }
 
     // ---- Expressions ----
@@ -165,6 +261,8 @@ public sealed class Order
             return bin with { L = ops[0], R = ops[1] };
         }
         if (e is BoundConditional choice) return Conditional(choice, acc);
+        if (e is BoundAssign assign) return AssignValue(assign, acc);
+        if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
         if (e is BoundCall call)
         {
             var parts = new List<BoundExpr>();
@@ -345,7 +443,7 @@ public sealed class Order
         {
             string v = "";
             if (s is BoundLocalDecl decl && decl.Init != null) v = Violation(decl.Init);
-            else if (s is BoundExprStat stat) v = Violation(stat.E);
+            else if (s is BoundExprStat stat) v = stat.E is BoundAssign ? Inside(stat.E) : Violation(stat.E);
             else if (s is BoundReturn ret && ret.Value != null) v = Violation(ret.Value);
             else if (s is BoundWhile loop)
             {
@@ -372,7 +470,14 @@ public sealed class Order
         return "";
     }
 
+    // An assignment is a statement: one in the position of a value was not opened
     private string Violation(BoundExpr e)
+    {
+        if (e is BoundAssign) return "an assignment in the position of a value is left";
+        return Inside(e);
+    }
+
+    private string Inside(BoundExpr e)
     {
         if (e is BoundCompoundAssign) return "a compound assignment is left";
         var ops = BoundNodes.Operands(e);

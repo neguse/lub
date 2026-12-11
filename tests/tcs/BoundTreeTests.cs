@@ -368,7 +368,6 @@ public class BoundTreeTests
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
     [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
     [InlineData("static int F(Dictionary<int, int> d) { return d.Keys.Count; }", "builtin member Array.Length")]
-    [InlineData("static int F(int[] a) { int i = 0; return a[i++]; }", "expression PostIncDec")]
     public void WhatTheBoundTreeLacks_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
@@ -587,6 +586,79 @@ public class BoundTreeTests
     public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Assignments in the position of a value ----
+
+    private const string Values = """
+        using System;
+        public class Box { public int F; int _p; public int P { get { return _p; } set { _p = value; } } }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static int G(int a, int b) { return a + b; }
+            public static int ReadThenWrite(int x) { return x + (x = 5); }
+            public static int WriteThenRead(int x) { return (x = 5) + x; }
+            public static int IndexThenWrite(int[] a, int i) { a[i] = i = 2; return i; }
+            public static int ArgThenStep(int x) { return G(x, x++); }
+            public static int Chain(Box b, int y) { int z; z = y = b.F = Arg(); return z; }
+            public static int StepOfField(Box b) { return b.F++; }
+            public static int PreStepOfField(Box b) { return ++b.F; }
+            public static int CompoundOfProperty(Box b) { return b.P += Arg(); }
+            public static int WrittenByAStatement(int x, int y) { x = y; x++; return x + Arg(); }
+            public static int Loop(int x) { while ((x -= 1) > 0) { } return x; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheValuesProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Values).UnboundBodies);
+    }
+
+    // A local an expression writes is unstable: its read goes to a temporary before the write. The value of the assignment is the value assigned
+    [Fact]
+    public void AReadBeforeAWriteOfTheSameLocal_GoesToATemporary()
+    {
+        InOrder(Body(Values, "ReadThenWrite"), "IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlAssign(IlVar(\"x\"), IlLit(Int, 5))", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 5)))");
+        var after = Body(Values, "WriteThenRead");
+        Assert.DoesNotContain("__tcs_t", after);
+        InOrder(after, "IlAssign(IlVar(\"x\"), IlLit(Int, 5))", "IlReturn(IlBin(AddNum, IlLit(Int, 5), IlVar(\"x\")))");
+        InOrder(Body(Values, "IndexThenWrite"), "IlLocal(\"__tcs_t0\", IlVar(\"i\")", "IlAssign(IlVar(\"i\"), IlLit(Int, 2))", "IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"__tcs_t0\"), True, False), IlLit(Int, 2))");
+    }
+
+    // The value of `x++` is x before the write, and the argument before it is x before the write too
+    [Fact]
+    public void AStepInTheValuePosition_GivesTheOldValue()
+    {
+        InOrder(Body(Values, "ArgThenStep"), "IlLocal(\"__tcs_t1\", IlVar(\"x\")", "IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1)))",
+            "IlReturn(IlStaticCall(\"P\", \"G\", [IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t0\")]))");
+        InOrder(Body(Values, "StepOfField"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\")", "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1)))", "IlReturn(IlVar(\"__tcs_t0\"))");
+        InOrder(Body(Values, "PreStepOfField"), "IlLocal(\"__tcs_t0\", IlBin(AddNum, IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlLit(Int, 1))", "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlVar(\"__tcs_t0\"))", "IlReturn(IlVar(\"__tcs_t0\"))");
+    }
+
+    // The value of an assignment is the value assigned, evaluated once: the target is not read again (a property would call get)
+    [Fact]
+    public void TheValueOfAnAssignment_IsTheValueAssigned()
+    {
+        InOrder(Body(Values, "Chain"), "IlLocal(\"__tcs_t0\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"y\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"z\"), IlVar(\"__tcs_t0\"))");
+        var property = Body(Values, "CompoundOfProperty");
+        Assert.Equal(1, property.Split("get_P").Length - 1);
+        InOrder(property, "IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"b\")), \"get_P\", [])", "IlLocal(\"__tcs_t1\", IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call, "IlCallStat(IlInvoke(IlNonNull(IlVar(\"b\")), \"set_P\", [IlVar(\"__tcs_t1\")]))", "IlReturn(IlVar(\"__tcs_t1\"))");
+    }
+
+    // A statement writes between expressions, so a local only statements write is stable
+    [Fact]
+    public void ALocalOnlyStatementsWrite_IsStable()
+    {
+        Assert.DoesNotContain("__tcs_t", Body(Values, "WrittenByAStatement"));
+    }
+
+    [Fact]
+    public void AnAssignmentInALoopCondition_RunsBeforeEveryTest()
+    {
+        InOrder(Body(Values, "Loop"), "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1))", "IlAssign(IlVar(\"x\"), IlVar(\"__tcs_t0\"))", "IlBreak");
     }
 
     [Fact]

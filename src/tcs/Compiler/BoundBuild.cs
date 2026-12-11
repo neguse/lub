@@ -152,7 +152,6 @@ public sealed class BoundBuilder
     {
         var at = IlBuild.Origin(e);
         BoundExpr? built;
-        // An assignment in the position of a value is not built yet: its value is the value assigned, and the value of `x++` is the old one
         if (e.Kind == NodeKind.Assign) built = Assign(e, at);
         else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec) built = Step(e, at);
         // `new C();` runs the constructor and drops the object
@@ -353,6 +352,12 @@ public sealed class BoundBuilder
                 return Unary(e, origin);
             case NodeKind.Conv:
                 return Conversion(e, origin);
+            // In the position of a value: the value of `x = v` is the value assigned, of `x += v` and `++x` the value written, of `x++` the value read
+            case NodeKind.Assign:
+                return Assign(e, origin);
+            case NodeKind.PreIncDec:
+            case NodeKind.PostIncDec:
+                return Step(e, origin);
             case NodeKind.Conditional:
                 {
                     if (!IsPlain(e.Type)) return NoExpr("conditional of type " + (e.Type != null ? e.Type.Name : "?"));
@@ -864,7 +869,7 @@ public sealed class BoundBuilder
         {
             var added = ConcatOperand(assign.B!, origin);
             if (added == null) return null;
-            return new BoundCompoundAssign(BoundBinaryOp.StringConcat, target, added, t, origin);
+            return new BoundCompoundAssign(BoundBinaryOp.StringConcat, target, added, false, t, origin);
         }
         string text = "";
         switch (assign.Text)
@@ -885,18 +890,19 @@ public sealed class BoundBuilder
         var right = Expr(assign.B!);
         if (right == null) return null;
         if (right.Type.Kind != t.Kind) return NoExpr("assignment " + assign.Text + " of " + right.Type.Name + " to " + t.Name);
-        return new BoundCompoundAssign(op, target, right, t, origin);
+        return new BoundCompoundAssign(op, target, right, false, t, origin);
     }
 
-    // `x++` and `--x` as a statement: x = x + 1
+    // `x++` and `--x`: x = x + 1. The value of the postfix form is x before the write
     private BoundExpr? Step(Node step, IlPos origin)
     {
         var target = Target(step.A!);
         if (target == null) return null;
         var t = target.Type;
         bool up = step.Text == "++";
-        if (t.Kind == TypeKind.Int) return new BoundCompoundAssign(up ? BoundBinaryOp.IntAdd : BoundBinaryOp.IntSub, target, new BoundLiteral(ConstValue.OfInt(1), t, origin), t, origin);
-        if (t.Kind == TypeKind.Float) return new BoundCompoundAssign(up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub, target, new BoundLiteral(ConstValue.OfFloat(1f), t, origin), t, origin);
+        bool old = step.Kind == NodeKind.PostIncDec;
+        if (t.Kind == TypeKind.Int) return new BoundCompoundAssign(up ? BoundBinaryOp.IntAdd : BoundBinaryOp.IntSub, target, new BoundLiteral(ConstValue.OfInt(1), t, origin), old, t, origin);
+        if (t.Kind == TypeKind.Float) return new BoundCompoundAssign(up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub, target, new BoundLiteral(ConstValue.OfFloat(1f), t, origin), old, t, origin);
         return NoExpr("step on " + t.Name);
     }
 }
