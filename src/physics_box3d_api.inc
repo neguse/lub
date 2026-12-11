@@ -1,6 +1,9 @@
-// Conversion between the public phys3d API (include/lub/lub_api.h, generated code) and the internal forms of core (phys3d_internal.h).
-// Included from the end of physics_box3d.c.
-// Rotation is accepted as quat (normalized on input) or euler (axis rotations composed in XYZ order), and core receives a normalized quaternion (core does not normalize, since normalizing twice changes the rounding).
+// Conversion between the public phys3d API (include/lub/lub_api.h, generated
+// code) and the internal forms of core (phys3d_internal.h). Included from the
+// end of physics_box3d.c. Rotation is accepted as quat (normalized on input) or
+// euler (axis rotations composed in XYZ order), and core receives a normalized
+// quaternion (core does not normalize, since normalizing twice changes the
+// rounding).
 
 typedef struct GrowBuf3 {
   void *ptr;
@@ -22,7 +25,9 @@ static void *grow3_push(GrowBuf3 *g, size_t size) {
   return slot;
 }
 
-// Queries that run a visitor (user code) borrow the shared buffer only for the duration of the call to accumulate their own results (same as grow_take in physics_box2d_api.inc).
+// Queries that run a visitor (user code) borrow the shared buffer only for the
+// duration of the call to accumulate their own results (same as grow_take in
+// physics_box2d_api.inc).
 static GrowBuf3 grow3_take(GrowBuf3 *shared) {
   GrowBuf3 own = *shared;
   own.n = 0;
@@ -51,7 +56,8 @@ static LubQuat3d quat3_normalized(LubQuat3d in) {
   return out;
 }
 
-// Box3D has no euler helper, so the per-axis quaternions are composed in XYZ order.
+// Box3D has no euler helper, so the per-axis quaternions are composed in XYZ
+// order.
 static LubQuat3d quat3_from_euler(LubVec3d e) {
   b3Quat qx = b3MakeQuatFromAxisAngle(b3Vec3_axisX, e.x);
   b3Quat qy = b3MakeQuatFromAxisAngle(b3Vec3_axisY, e.y);
@@ -106,7 +112,8 @@ static P3QueryFilter qfilter3_from(const LubFilterDesc3d *f, bool has) {
   return q;
 }
 
-// Fills records that have the ShapeView3d fields (ShapeView3d, ShapeInfo3d, RayHit3d, MoverPlane3d)
+// Fills records that have the ShapeView3d fields (ShapeView3d, ShapeInfo3d,
+// RayHit3d, MoverPlane3d)
 #define SHAPE_VIEW3_OF(v, p)                                                   \
   do {                                                                         \
     memset(v, 0, sizeof(*v));                                                  \
@@ -359,7 +366,8 @@ LubStatus lub_phys3d_body(LubContext *ctx, LubHandle world, LubStr key,
 
 // ---------------------------------------------------------------- shapes
 
-// 3D shape Descs have the common fields under the same names (the stubs have no inheritance). The same body reads them for any Desc
+// 3D shape Descs have the common fields under the same names (the stubs have no
+// inheritance). The same body reads them for any Desc
 #define SHAPE3_DESC_FROM(s, d)                                                 \
   do {                                                                         \
     p3_shape_desc_init(d);                                                     \
@@ -797,7 +805,8 @@ LubStatus lub_phys3d_joint(LubContext *ctx, LubHandle world, LubStr key,
   return p3_joint(ctx, world, key, &d, out);
 }
 
-// Fills records that have the JointView3d fields (JointView3d, JointInfo3d, JointEvent3d)
+// Fills records that have the JointView3d fields (JointView3d, JointInfo3d,
+// JointEvent3d)
 #define JOINT_VIEW3_OF(v, j)                                                   \
   do {                                                                         \
     memset(v, 0, sizeof(*v));                                                  \
@@ -1198,25 +1207,19 @@ LubStatus lub_phys3d_center(LubContext *ctx, LubHandle body, LubVec3d *out) {
   return p3_center(ctx, body, out);
 }
 
-LubStatus lub_phys3d_world_point(LubContext *ctx, LubHandle body,
-                                 const LubVec3d *p, LubVec3d *out) {
-  if (!p)
-    return lub_api_fail(lub_api_app(ctx), "phys3d_world_point: point required");
-  return p3_world_point(ctx, body, *p, out);
+LubStatus lub_phys3d_world_point(LubContext *ctx, LubHandle body, LubVec3d p,
+                                 LubVec3d *out) {
+  return p3_world_point(ctx, body, p, out);
 }
 
-LubStatus lub_phys3d_local_point(LubContext *ctx, LubHandle body,
-                                 const LubVec3d *p, LubVec3d *out) {
-  if (!p)
-    return lub_api_fail(lub_api_app(ctx), "phys3d_local_point: point required");
-  return p3_local_point(ctx, body, *p, out);
+LubStatus lub_phys3d_local_point(LubContext *ctx, LubHandle body, LubVec3d p,
+                                 LubVec3d *out) {
+  return p3_local_point(ctx, body, p, out);
 }
 
-LubStatus lub_phys3d_velocity_at(LubContext *ctx, LubHandle body,
-                                 const LubVec3d *p, LubVec3d *out) {
-  if (!p)
-    return lub_api_fail(lub_api_app(ctx), "phys3d_velocity_at: point required");
-  return p3_velocity_at(ctx, body, *p, out);
+LubStatus lub_phys3d_velocity_at(LubContext *ctx, LubHandle body, LubVec3d p,
+                                 LubVec3d *out) {
+  return p3_velocity_at(ctx, body, p, out);
 }
 
 // -------------------------------------------------------------- commands
@@ -1225,58 +1228,39 @@ static bool opt_wake3(const LubCommandOpts3d *o) {
   return o && o->has_wake ? o->wake : true;
 }
 
-LubStatus lub_phys3d_add_force(LubContext *ctx, LubHandle body,
-                               const LubVec3d *force,
+LubStatus lub_phys3d_add_force(LubContext *ctx, LubHandle body, LubVec3d force,
                                const LubCommandOpts3d *o) {
-  if (!force)
-    return lub_api_fail(lub_api_app(ctx), "phys3d_add_force: force required");
   const LubVec3d *point = o && o->has_point ? &o->point : NULL;
-  return p3_add_force(ctx, body, *force, point, opt_wake3(o));
+  return p3_add_force(ctx, body, force, point, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_add_force_center(LubContext *ctx, LubHandle body,
-                                      const LubVec3d *force,
+                                      LubVec3d force,
                                       const LubCommandOpts3d *o) {
-  if (!force)
-    return lub_api_fail(lub_api_app(ctx),
-                        "phys3d_add_force_center: force required");
-  return p3_add_force_center(ctx, body, *force, opt_wake3(o));
+  return p3_add_force_center(ctx, body, force, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_add_impulse(LubContext *ctx, LubHandle body,
-                                 const LubVec3d *impulse,
-                                 const LubCommandOpts3d *o) {
-  if (!impulse)
-    return lub_api_fail(lub_api_app(ctx),
-                        "phys3d_add_impulse: impulse required");
+                                 LubVec3d impulse, const LubCommandOpts3d *o) {
   const LubVec3d *point = o && o->has_point ? &o->point : NULL;
-  return p3_add_impulse(ctx, body, *impulse, point, opt_wake3(o));
+  return p3_add_impulse(ctx, body, impulse, point, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_add_impulse_center(LubContext *ctx, LubHandle body,
-                                        const LubVec3d *impulse,
+                                        LubVec3d impulse,
                                         const LubCommandOpts3d *o) {
-  if (!impulse)
-    return lub_api_fail(lub_api_app(ctx),
-                        "phys3d_add_impulse_center: impulse required");
-  return p3_add_impulse_center(ctx, body, *impulse, opt_wake3(o));
+  return p3_add_impulse_center(ctx, body, impulse, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_add_torque(LubContext *ctx, LubHandle body,
-                                const LubVec3d *torque,
-                                const LubCommandOpts3d *o) {
-  if (!torque)
-    return lub_api_fail(lub_api_app(ctx), "phys3d_add_torque: torque required");
-  return p3_add_torque(ctx, body, *torque, opt_wake3(o));
+                                LubVec3d torque, const LubCommandOpts3d *o) {
+  return p3_add_torque(ctx, body, torque, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_add_angular_impulse(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *impulse,
+                                         LubVec3d impulse,
                                          const LubCommandOpts3d *o) {
-  if (!impulse)
-    return lub_api_fail(lub_api_app(ctx),
-                        "phys3d_add_angular_impulse: impulse required");
-  return p3_add_angular_impulse(ctx, body, *impulse, opt_wake3(o));
+  return p3_add_angular_impulse(ctx, body, impulse, opt_wake3(o));
 }
 
 LubStatus lub_phys3d_set_velocity(LubContext *ctx, LubHandle body,
@@ -1819,11 +1803,8 @@ LubStatus lub_phys3d_shape_raycast(LubContext *ctx, LubHandle shape,
 }
 
 LubStatus lub_phys3d_shape_closest_point(LubContext *ctx, LubHandle shape,
-                                         const LubVec3d *p, LubVec3d *out) {
-  if (!p)
-    return lub_api_fail(lub_api_app(ctx),
-                        "phys3d_shape_closest_point: point required");
-  return p3_shape_closest_point(ctx, shape, *p, out);
+                                         LubVec3d p, LubVec3d *out) {
+  return p3_shape_closest_point(ctx, shape, p, out);
 }
 
 LubStatus lub_phys3d_shape_aabb(LubContext *ctx, LubHandle shape,

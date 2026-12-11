@@ -813,7 +813,7 @@ namespace Lub
 
         /// <summary>target (MainTex か XR の眼の Target) の画素 (x, y) に、一番手前で描いた draw を調べる要求。
         /// 次の frame の draw を記録し、その frame の終わりに、同じ vertex shader と depth の設定で、その 1 画素だけを流し直す。
-        /// 結果は PickResult で受け取る (届くのは早くて次の frame)。
+        /// 結果は PickResult で受け取る (届くのは早くて次の frame。ConfigOpts.ReadbackFixedLatency が true なら、draw を記録した frame のちょうど 2 つ後の frame で届き、GPU が終わっていなければそこで待つ)。
         /// 新しい要求は前の結果を捨てる (記録している frame の中で出した要求は、その frame ではなく後の frame から引く)。
         /// x, y は target の px (左上原点)。
         /// target の外を指すと Draw は -1。
@@ -3765,8 +3765,9 @@ namespace Lub
     // ----------------------------------------------------------------- Phys3d
 
     /// <summary>3D 物理の座標 wire format。
+    /// 値の struct で、引数でも戻り値でも写しになる。
     /// </summary>
-    public class Vec3d
+    public struct Vec3d
     {
         public float X;
         public float Y;
@@ -3774,8 +3775,9 @@ namespace Lub
     }
 
     /// <summary>回転の wire format。
+    /// 値の struct で、引数でも戻り値でも写しになる。
     /// </summary>
-    public class Quat3d
+    public struct Quat3d
     {
         public float X;
         public float Y;
@@ -4022,8 +4024,8 @@ namespace Lub
         /// <summary>world の callback の PreSolve の対象にする。</summary>
         public bool? PreSolve;
         public FilterDesc3d? Filter;
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4230,8 +4232,8 @@ namespace Lub
 
     public class CompoundCapsule3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4454,8 +4456,8 @@ namespace Lub
 
     public class MoverDesc3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
         public float? Dx;
         public float? Dy;
@@ -4505,8 +4507,8 @@ namespace Lub
 
     public class CapsuleProxy3d
     {
-        public Vec3d A = new Vec3d();
-        public Vec3d B = new Vec3d();
+        public Vec3d A;
+        public Vec3d B;
         public float R;
     }
 
@@ -4573,8 +4575,8 @@ namespace Lub
     public class MassData3d
     {
         public float Mass;
-        public Vec3d Center = new Vec3d();
-        public Vec3d LocalCenter = new Vec3d();
+        public Vec3d Center;
+        public Vec3d LocalCenter;
         public Inertia3d Inertia = new Inertia3d();
     }
 
@@ -4683,8 +4685,8 @@ namespace Lub
         public string B = "";
         public bool Valid;
         public bool CollideConnected;
-        public Vec3d Force = new Vec3d();
-        public Vec3d Torque = new Vec3d();
+        public Vec3d Force;
+        public Vec3d Torque;
         public float LinearSeparation;
         public float AngularSeparation;
         public Frame3d LocalFrameA = new Frame3d();

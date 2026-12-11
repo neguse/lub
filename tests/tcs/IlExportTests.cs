@@ -32,10 +32,10 @@ public class IlExportTests
 
         // Fields and auto properties in declaration order (the order the initializers run)
         Assert.Collection(player.Fields,
-            f => { Assert.Equal(("X", "float", false), (f.Name, f.Type, f.IsStatic)); },
-            f => { Assert.Equal(("Y", "float", false), (f.Name, f.Type, f.IsStatic)); },
-            f => { Assert.Equal(("Hp", "int", false), (f.Name, f.Type, f.IsStatic)); },
-            f => { Assert.Equal(("Count", "int", true), (f.Name, f.Type, f.IsStatic)); });
+            f => { Assert.Equal(("X", "float", false), (f.Name, f.Type.Text, f.IsStatic)); },
+            f => { Assert.Equal(("Y", "float", false), (f.Name, f.Type.Text, f.IsStatic)); },
+            f => { Assert.Equal(("Hp", "int", false), (f.Name, f.Type.Text, f.IsStatic)); },
+            f => { Assert.Equal(("Count", "int", true), (f.Name, f.Type.Text, f.IsStatic)); });
 
         Assert.All(player.Methods, m => Assert.NotNull(m.Body));
         var move = player.Methods.Single(m => m.Name == "Move");
@@ -149,11 +149,11 @@ public class IlExportTests
         var dt = k.Fields.Single(f => f.Name == "Dt");
         Assert.IsType<IlBin>(dt.Init);
         var make = k.Methods.Single(m => m.Name == "Make");
-        Assert.Equal("float[]", make.ReturnType);
-        Assert.Equal("int", Assert.Single(make.ParameterTypes));
+        Assert.Equal("float[]", make.ReturnType.Text);
+        Assert.Equal("int", Assert.Single(make.ParameterTypes).Text);
         var local = Assert.IsType<IlLocal>(make.Body!.Stats[0]);
         var arr = Assert.IsType<IlNewArray>(local.Init);
-        Assert.Equal("float", arr.ElementType);
+        Assert.Equal("float", arr.ElementType.Text);
         Assert.Equal("n", Assert.IsType<IlVar>(arr.Length).Name);
     }
 
@@ -182,11 +182,11 @@ public class IlExportTests
         var timer = result.Classes[0];
         Assert.Single(timer.Ctors);
         Assert.Equal("speed", Assert.Single(timer.Ctors[0].Parameters));
-        Assert.Equal("float", Assert.Single(timer.Ctors[0].ParameterTypes));
+        Assert.Equal("float", Assert.Single(timer.Ctors[0].ParameterTypes).Text);
         Assert.NotNull(timer.Ctors[0].Body);
         var getter = timer.Methods.Single(m => m.Name == "get_Speed");
         Assert.IsType<IlReturn>(Assert.Single(getter.Body!.Stats));
-        Assert.Equal("float", getter.ReturnType);
+        Assert.Equal("float", getter.ReturnType.Text);
         var setter = timer.Methods.Single(m => m.Name == "set_Speed");
         Assert.Equal("value", Assert.Single(setter.Parameters));
         Assert.IsType<IlAssign>(Assert.Single(setter.Body!.Stats));
@@ -209,9 +209,9 @@ public class IlExportTests
                     => new Vec(a.X + b.X);
             }
             """]);
-        Assert.NotNull(result.TopLevel);
-        Assert.True(result.TopLevel!.Stats.Count >= 2);
-        var add = result.Classes.Single().Methods
+        var top = result.Classes.Single(c => c.Name == result.TopLevelClass);
+        Assert.True(top.Methods.Single().Body!.Stats.Count >= 2);
+        var add = result.Classes.Single(c => c.Name != result.TopLevelClass).Methods
             .Single(m => m.Name == "__add");
         Assert.True(add.IsStatic);
         Assert.NotNull(add.Body);
@@ -239,10 +239,10 @@ public class IlExportTests
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.Name == "Scale");
         var ret = Assert.IsType<IlReturn>(scale.Body!.Stats.Single());
-        var mul = Assert.IsType<IlCall>(ret.Value);
-        Assert.Equal("Vec.__mul_2", mul.Callee);
-        var neg = Assert.IsType<IlCall>(mul.Args[0]);
-        Assert.Equal("Vec.__unm", neg.Callee);
+        var mul = Assert.IsType<IlStaticCall>(ret.Value);
+        Assert.Equal("Vec.__mul_2", mul.Owner + "." + mul.Method);
+        var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
+        Assert.Equal("Vec.__unm", neg.Owner + "." + neg.Method);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public class IlExportTests
         var pt = Assert.Single(result.Classes, c => c.Name == "Pt");
         Assert.True(pt.IsRecord);
         Assert.Equal(["X", "Y"], pt.Fields.Select(f => f.Name));
-        Assert.Equal(["int", "int"], pt.Fields.Select(f => f.Type));
+        Assert.Equal(["int", "int"], pt.Fields.Select(f => f.Type.Text));
         Assert.Single(pt.Ctors);
         Assert.Equal(["X", "Y"], pt.Ctors[0].Parameters.ToArray());
         Assert.Collection(pt.Ctors[0].Body!.Stats,
@@ -301,7 +301,7 @@ public class IlExportTests
         Assert.All(counter.Methods, m => Assert.NotNull(m.Body));
         Assert.Single(counter.Ctors);
         Assert.Equal(["n"], counter.Ctors[0].Parameters.ToArray());
-        Assert.Equal(["int"], counter.Ctors[0].ParameterTypes.ToArray());
+        Assert.Equal(["int"], counter.Ctors[0].ParameterTypes.Select(t => t.Text));
 
         var point = Assert.Single(result.Structs, s => s.Name == "Point");
         Assert.True(point.IsRecord);
@@ -319,5 +319,29 @@ public class IlExportTests
             public class Owner { public Point P; }
             """]);
         Assert.NotEqual(ownerHash, Assert.Single(grown.Classes).LayoutHash);
+    }
+
+    // A type whose static initializers are all constants is initialized at the start. Any other initializer makes the type
+    // initialize on the first read or write of one of its statics (C# §15.5.6.2: forward references and cycles)
+    [Fact]
+    public void Export_SaysWhichTypesInitializeTheirStaticsLazily()
+    {
+        var result = IlExport.Export(["""
+            using System.Collections.Generic;
+            public class Constants { public static int A = 1; public static float B = -(2.5f + 1); public static string S = "x"; public int Instance = Make(); static int Make() => 1; }
+            public class Computed { public static int A = 1; public static List<int> Items = new List<int>(); }
+            public class Reading { public static int A = Constants.A; }
+            public class NoInit { public static int A; }
+            public struct Plain { public static int Unit = 3; public int X; }
+            public struct Built { public static Plain Origin = new Plain(); public int X; }
+            """]);
+        Assert.Empty(result.Diagnostics);
+        bool Lazy(string name) => result.Classes.Single(c => c.Name == name).LazyStatics;
+        Assert.False(Lazy("Constants"));
+        Assert.True(Lazy("Computed"));
+        Assert.True(Lazy("Reading"));
+        Assert.False(Lazy("NoInit"));
+        Assert.False(result.Structs.Single(s => s.Name == "Plain").LazyStatics);
+        Assert.True(result.Structs.Single(s => s.Name == "Built").LazyStatics);
     }
 }

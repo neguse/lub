@@ -40,6 +40,16 @@ bool lub_structtest_find(LubContext *ctx, int32_t key, LubTestHit *hit,
   *flag = (LubTestFlag){true, LUB_GFX_BLEND_OP_SUBTRACT};
   return true;
 }
+// A value for a positive key, no value for 0, and not found for a negative key
+LubStatus lub_structtest_lookup(LubContext *ctx, int32_t key, LubTestPoint *out,
+                                bool *has) {
+  (void)ctx;
+  if (key < 0)
+    return LUB_NOT_FOUND;
+  *has = key > 0;
+  *out = (LubTestPoint){(float)key, .25f};
+  return LUB_OK;
+}
 void lub_structtest_flip(LubContext *ctx, LubTestFlag flag, LubTestPair pair,
                          LubTestFlag *out) {
   (void)ctx;

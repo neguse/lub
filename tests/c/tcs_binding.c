@@ -255,6 +255,82 @@ LubStatus lub_phys2d_mass(LubContext *ctx, LubHandle body, LubMassData *out) {
   out->local_center = (LubVec2d){0, 4};
   return LUB_OK;
 }
+LubStatus lub_phys3d_world(LubContext *ctx, LubStr key,
+                           const LubWorldOpts3d *opts, LubHandle *out) {
+  (void)ctx;
+  (void)key;
+  assert(opts->has_gravity && opts->gravity.x == .5f &&
+         opts->gravity.y == -9.5f && opts->gravity.z == 2 &&
+         !opts->has_substeps);
+  *out = 70;
+  return LUB_OK;
+}
+LubHandle lub_phys3d_find_body(LubContext *ctx, LubHandle world, LubStr key) {
+  (void)ctx;
+  assert(world == 70 && key.len == 1);
+  return 80;
+}
+// Copies and returns the point passed by value (WorldPoint is (2x, y + 10, -z),
+// LocalPoint is its inverse)
+LubStatus lub_phys3d_world_point(LubContext *ctx, LubHandle body, LubVec3d p,
+                                 LubVec3d *out) {
+  (void)ctx;
+  assert(body == 80);
+  *out = (LubVec3d){p.x * 2, p.y + 10, -p.z};
+  return LUB_OK;
+}
+LubStatus lub_phys3d_local_point(LubContext *ctx, LubHandle body, LubVec3d p,
+                                 LubVec3d *out) {
+  (void)ctx;
+  assert(body == 80);
+  *out = (LubVec3d){p.x / 2, p.y - 10, -p.z};
+  return LUB_OK;
+}
+LubStatus lub_phys3d_mass(LubContext *ctx, LubHandle body, LubMassData3d *out) {
+  (void)ctx;
+  assert(body == 80);
+  memset(out, 0, sizeof(*out));
+  out->center = (LubVec3d){1.25f, -0.5f, 6};
+  out->local_center = (LubVec3d){7, 0, 0};
+  return LUB_OK;
+}
+// The first call sets Quat and the second sets Euler: a nullable struct field
+// is has + value
+LubStatus lub_phys3d_teleport(LubContext *ctx, LubHandle body,
+                              const LubPoseDesc3d *desc) {
+  static int calls;
+  (void)ctx;
+  assert(body == 80 && !desc->has_x);
+  if (calls++ == 0)
+    assert(desc->has_quat && !desc->has_euler && desc->quat.x == .5f &&
+           desc->quat.y == -.5f && desc->quat.z == .25f && desc->quat.w == 1);
+  else
+    assert(!desc->has_quat && desc->has_euler && desc->euler.x == 1 &&
+           desc->euler.y == 2 && desc->euler.z == 3);
+  return LUB_OK;
+}
+LubStatus lub_phys3d_capsule(LubContext *ctx, LubHandle body, LubStr key,
+                             const LubCapsuleDesc3d *desc, LubHandle *out) {
+  (void)ctx;
+  (void)key;
+  assert(body == 80 && desc->a.x == 0 && desc->a.y == .5f && desc->a.z == 0 &&
+         desc->b.x == 0 && desc->b.y == 1.5f && desc->b.z == -1 &&
+         desc->r == .25f);
+  *out = 81;
+  return LUB_OK;
+}
+LubHandle lub_phys3d_find_joint(LubContext *ctx, LubHandle world, LubStr key) {
+  (void)ctx;
+  assert(world == 70);
+  return key.len == 1 ? 71 : 72;
+}
+LubStatus lub_phys3d_joint_motor_torque_vector(LubContext *ctx, LubHandle joint,
+                                               LubVec3d *out, bool *has) {
+  (void)ctx;
+  *has = joint == 71;
+  *out = (LubVec3d){0, 3.5f, 0};
+  return LUB_OK;
+}
 LubHandle lub_phys2d_find_joint(LubContext *ctx, LubHandle world, LubStr key) {
   (void)ctx;
   assert(world == 50);

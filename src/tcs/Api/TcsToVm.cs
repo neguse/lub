@@ -31,12 +31,11 @@ public sealed class TcsToVm
             r.Text = IlText(program);
             return r;
         }
-        CFail.Error = "";
-        VmTrace.Prefixes = Traces;
+        var fail = new CFail();
         if (OldSources.Texts.Count == 0)
         {
-            r.Module = VmEmitter.Emit(program, Entry, Exports);
-            return CFail.Failed ? Failed() : r;
+            r.Module = VmEmitter.Emit(program, Entry, Exports, Traces, fail);
+            return fail.Failed ? TcsResult.Fail(fail.Error) : r;
         }
         OldSources.References = Inputs.References;
         var old = Export(OldSources, r);
@@ -45,8 +44,8 @@ public sealed class TcsToVm
             r.OldVersion = true;
             return r;
         }
-        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, RestartReasons(old, program), ReinitStatics(old, program), out List<int> plan, out List<string> reasons);
-        if (CFail.Failed) return Failed();
+        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, RestartReasons(old, program), ReinitStatics(old, program), Traces, fail, out List<int> plan, out List<string> reasons);
+        if (fail.Failed) return TcsResult.Fail(fail.Error);
         r.Plan = plan;
         r.Reasons = reasons;
         r.Batch = VmEmitter.Batch(r.Module, plan);
@@ -73,13 +72,6 @@ public sealed class TcsToVm
         return program;
     }
 
-    public static TcsResult Failed()
-    {
-        var r = TcsResult.Fail(CFail.Error);
-        CFail.Error = "";
-        return r;
-    }
-
     // Reasons the edit cannot be applied live (ReloadRules)
     public static List<string> RestartReasons(ExportResult oldProgram, ExportResult newProgram) =>
         ReloadRules.RestartReasons(ReloadRules.TypesOf(oldProgram), ReloadRules.TypesOf(newProgram));
@@ -96,31 +88,26 @@ public sealed class TcsToVm
         {
             lines.Add("class " + c.Name);
             foreach (var f in c.Fields)
-                lines.Add("  field " + (f.IsStatic ? "static " : "") + f.Name + ": " + f.Type + " = " + IlNodes.Dump(f.Init));
+                lines.Add("  field " + (f.IsStatic ? "static " : "") + f.Name + ": " + f.Type.Text + " = " + IlNodes.Dump(f.Init));
             foreach (var k in c.Ctors)
             {
                 var ps = new List<string>();
-                for (int i = 0; i < k.Parameters.Count && i < k.ParameterTypes.Count; i++) ps.Add(k.Parameters[i] + ": " + k.ParameterTypes[i]);
+                for (int i = 0; i < k.Parameters.Count && i < k.ParameterTypes.Count; i++) ps.Add(k.Parameters[i] + ": " + k.ParameterTypes[i].Text);
                 lines.Add("  ctor " + k.Name + "(" + string.Join(", ", ps) + ")");
                 if (k.Body != null) BlockLines(lines, k.Body, 2);
             }
             foreach (var m in c.Methods)
             {
                 var ps = new List<string>();
-                for (int i = 0; i < m.Parameters.Count; i++) ps.Add(m.Parameters[i] + ": " + (i < m.ParameterTypes.Count ? m.ParameterTypes[i] : "?"));
-                lines.Add("  method " + (m.IsStatic ? "static " : "") + m.Name + "(" + string.Join(", ", ps) + "): " + m.ReturnType);
+                for (int i = 0; i < m.Parameters.Count; i++) ps.Add(m.Parameters[i] + ": " + (i < m.ParameterTypes.Count ? m.ParameterTypes[i].Text : "?"));
+                lines.Add("  method " + (m.IsStatic ? "static " : "") + m.Name + "(" + string.Join(", ", ps) + "): " + m.ReturnType.Text);
                 if (m.Body != null) BlockLines(lines, m.Body, 2);
             }
         }
         foreach (var s in program.Structs)
         {
             lines.Add("struct " + s.Name);
-            foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type);
-        }
-        if (program.TopLevel != null)
-        {
-            lines.Add("toplevel");
-            BlockLines(lines, program.TopLevel, 1);
+            foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type.Text);
         }
         var parts = new List<string>();
         foreach (var l in lines) parts.Add(l + "\n");

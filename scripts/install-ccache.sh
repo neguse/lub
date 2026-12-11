@@ -24,7 +24,9 @@ else
   echo "$sum  $archive" | shasum -a 256 -c -
 fi
 case "$ext" in
-  zip) unzip -q -o "$archive" -d "$dir" ;;
+  # Only the Windows archives are zip.
+  # The tar that ships with Windows reads zip; the shell's own tar does not, and unzip is not on every runner image.
+  zip) "$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$dir")" ;;
   *) tar -xf "$archive" -C "$dir" ;;
 esac
 bin="$dir/ccache-$ver-$name"

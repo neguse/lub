@@ -153,11 +153,60 @@ public sealed class SemanticChecks
 
     // ---- Expressions and statements ----
 
+    private readonly HashSet<LocalSym> _doubleLocals = new HashSet<LocalSym>();
+
+    private static bool HoldsDouble(TypeSym? t)
+    {
+        if (t == null) return false;
+        if (t.Kind == TypeKind.Double) return true;
+        if (t.Args != null)
+        {
+            foreach (var a in t.Args)
+            {
+                if (HoldsDouble(a)) return true;
+            }
+        }
+        return HoldsDouble(t.Ret);
+    }
+
+    // double is the type of a value that Math of System returns, and of nothing that holds a value: a variable, an element and a type argument are not double.
+    // A type that is written is reported where it is written
+    private void CheckDouble(Node n)
+    {
+        if (n.Kind == NodeKind.TypeName) return;
+        if (n.Local != null && !n.Local.IsParam && HoldsDouble(n.Local.Type))
+        {
+            if (_doubleLocals.Add(n.Local) && !DoubleReportedOnLineOf(n)) Report("DoubleType (numbers are int and float)", n);
+            return;
+        }
+        bool held = n.Type != null && n.Type.Kind != TypeKind.Double && HoldsDouble(n.Type);
+        if (n.TypeArgs != null)
+        {
+            foreach (var a in n.TypeArgs)
+            {
+                if (HoldsDouble(a)) held = true;
+            }
+        }
+        if (held) Report("DoubleType (numbers are int and float)", n);
+    }
+
+    // Whether the line of n already has the report of a double type that is written (the declaration of a variable with its type)
+    private bool DoubleReportedOnLineOf(Node n)
+    {
+        int line = n.File.LineOf(n.Pos);
+        foreach (var d in _c.Diags.Items)
+        {
+            if (d.File == n.File && d.Line == line && d.Message.StartsWith("unsupported syntax: DoubleType")) return true;
+        }
+        return false;
+    }
+
     private void Walk(Node? n, bool checkedContext)
     {
         if (n == null) return;
         bool lambda = n.Kind == NodeKind.Lambda;
         if (lambda) _lambdaDepth++;
+        CheckDouble(n);
         if ((n.Kind == NodeKind.Name || n.Kind == NodeKind.Member || n.Kind == NodeKind.Call) && n.Sym != null && n.Sym.Kind == SymKind.Method
             && n.Sym.Builtin == "" && n.Sym.Name == "Main")
             _mainRefs.Add(n);

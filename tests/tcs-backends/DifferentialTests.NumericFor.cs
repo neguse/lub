@@ -3,7 +3,8 @@ namespace TinyCs.Backends.Tests;
 // A for lowered to a numeric for (IlNumericFor) gives the same result as the for desugared to while.
 // Writes to the upper bound variable and the control variable (a tuple deconstruction target, a write from another lambda) are not missed.
 // The upper bound comparison stays C#'s i < limit / i <= limit (the int.MinValue / int.MaxValue boundaries and the wrapping increment).
-// A for whose control variable and comparison are not int does not become a numeric for.
+// A for whose control variable and comparison are not int does not become a numeric for:
+// an enum control variable wraps at the width of its underlying type and an enum of uint compares as unsigned.
 // The expected value is the stdout of the same program run on CoreCLR
 public class NumericForDifferentialTests
 {
@@ -242,6 +243,54 @@ public class NumericForDifferentialTests
         Assert.Equal("3,3,3,3,2,4,2", output);
     }
 
+    // The increment of an enum control variable wraps at the width of its underlying type
+    [CTheory]
+    [InlineData("byte", "255", "e++", "255\n0")]
+    [InlineData("byte", "255", "e += 1", "255\n0")]
+    [InlineData("sbyte", "127", "e++", "127\n-128")]
+    [InlineData("short", "32767", "e++", "32767\n-32768")]
+    [InlineData("ushort", "65535", "e++", "65535\n0")]
+    [InlineData("int", "2147483647", "e++", "2147483647\n-2147483648")]
+    public void NumericFor_EnumCounterWrapsAtItsUnderlyingType(string type, string last, string step, string expected)
+    {
+        var output = Backends.AssertParity("using System;\npublic enum E : " + type + " { Last = " + last + " }\n" + """
+            public static class P
+            {
+                public static void Main()
+                {
+                    int count = 0;
+                    E end = E.Last;
+                    for (E e = E.Last; e <= end; STEP)
+                    {
+                        Console.WriteLine((int)e);
+                        if (++count == 2) break;
+                    }
+                }
+            }
+            """.Replace("STEP", step), "P");
+        Assert.Equal(expected, output);
+    }
+
+    // An enum of uint is ordered as unsigned: the counter goes past int.MaxValue
+    [CFact]
+    public void NumericFor_UIntEnumCounterComparesAsUnsigned()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            public enum E : uint { First = 2147483647, Last = 2147483648 }
+            public static class P
+            {
+                public static void Main()
+                {
+                    E end = E.Last;
+                    for (E e = E.First; e <= end; e++)
+                        Console.WriteLine((int)e);
+                }
+            }
+            """, "P");
+        Assert.Equal("2147483647\n-2147483648", output);
+    }
+
     // Only a for whose control variable and comparison are int, and whose body writes to neither the upper bound variable nor the control variable, becomes a numeric for.
     // An ordinary for (the upper bound is a local variable or a constant, i++ / i += 1) stays a numeric for
     [Fact]
@@ -249,6 +298,8 @@ public class NumericForDifferentialTests
     {
         var session = new Tcs.Session("") { ExportOnly = true };
         session.SetSource("p.cs", """
+            public enum Small : byte { A, Z = 255 }
+            public enum Wide { A, Z = 9 }
             public static class P
             {
                 public static int Numeric(int n, int[] a)
@@ -257,6 +308,8 @@ public class NumericForDifferentialTests
                     for (int i = 0; i < n; i++) s += a[i];
                     for (int i = 1; i <= n; i += 1) s += i;
                     for (int i = n; i < 10; i++) s += i;
+                    Wide last = Wide.Z;
+                    for (Wide w = Wide.A; w <= last; w++) s += (int)w;
                     for (char c = 'a'; c <= 'z'; c++) s += c;
                     return s;
                 }
@@ -269,6 +322,7 @@ public class NumericForDifferentialTests
                     for (int i = 0; i < 2.5f; i++) s++;
                     for (float f = 0; f < 3; f++) s++;
                     for (int? k = 0; k < 3; k++) s++;
+                    for (Small e = Small.A; e < Small.Z; e++) s++;
                     return s + x;
                 }
             }
@@ -279,10 +333,10 @@ public class NumericForDifferentialTests
         var methods = il.Split("  method ");
         var numeric = methods.Single(m => m.StartsWith("static Numeric("));
         var general = methods.Single(m => m.StartsWith("static General("));
-        Assert.Equal(4, Count(numeric, "IlNumericFor("));
+        Assert.Equal(5, Count(numeric, "IlNumericFor("));
         Assert.Equal(0, Count(numeric, "IlWhile("));
         Assert.Equal(0, Count(general, "IlNumericFor("));
-        Assert.Equal(5, Count(general, "IlWhile("));
+        Assert.Equal(6, Count(general, "IlWhile("));
     }
 
     private static int Count(string text, string word) =>

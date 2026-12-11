@@ -1,8 +1,7 @@
 namespace TinyCs.Backends.Tests;
 
 // Two-backend differential tests for the paths among struct copy points (il-spec §10) that have
-// dedicated lowering. Also checks that the C backend accepts the copies the IL adds (lambda entry / foreach variable / ToList's
-// __copy argument) with the same value semantics
+// dedicated lowering. Also checks that the C backend accepts the copies the IL adds (lambda entry / foreach variable) with the same value semantics
 public class StructCopyDifferentialTests
 {
     [CFact]

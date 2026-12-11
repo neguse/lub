@@ -32,7 +32,7 @@ public class IlGameCoreTests
         var list = Assert.IsType<IlTable>(Assert.IsType<IlReturn>(methods[1].Body!.Stats[0]).Value);
         Assert.True(array.IsArray);
         Assert.False(list.IsArray);
-        Assert.Equal("float", array.ElementType);
+        Assert.Equal("float", array.ElementType!.Text);
     }
 
     [Fact]

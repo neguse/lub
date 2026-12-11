@@ -29,8 +29,12 @@ public static class Child
         Gfx.EndPass();
         Spin = Quat.Identity();
         Area = new Rect(0, 0, 8, 8);
+        Point = new Vec3(1, 2, 3).Wire();
+        Turn = Spin.Wire();
     }
 
     public static Quat Spin;
     public static Rect Area;
+    public static Vec3d Point;
+    public static Quat3d Turn;
 }

@@ -66,39 +66,37 @@ public sealed class ContractFacts
     public Dictionary<string, ExClass> Classes = new Dictionary<string, ExClass>();
     public Dictionary<string, ExStruct> Structs = new Dictionary<string, ExStruct>();
     private Dictionary<string, ExEnum> _enums = new Dictionary<string, ExEnum>();
-    // C# display name (`A.Color`) → IL type name (`A_Color`). IL type strings are display names
-    private Dictionary<string, string> _typeAliases = new Dictionary<string, string>();
     private Dictionary<string, MethodFact> _methods = new Dictionary<string, MethodFact>();
     private Dictionary<string, FieldFact> _fields = new Dictionary<string, FieldFact>();
 
-    public ContractFacts(ExportResult program)
+    private readonly CFail _fail;
+
+    public ContractFacts(ExportResult program, CFail fail)
     {
+        _fail = fail;
         foreach (var cls in program.Classes)
         {
-            if (Classes.ContainsKey(cls.Name)) CFail.Report("duplicate class: " + cls.Name);
+            if (Classes.ContainsKey(cls.Name)) _fail.Report("duplicate class: " + cls.Name);
             else Classes[cls.Name] = cls;
         }
         foreach (var st in program.Structs)
         {
-            if (Structs.ContainsKey(st.Name)) CFail.Report("duplicate struct: " + st.Name);
+            if (Structs.ContainsKey(st.Name)) _fail.Report("duplicate struct: " + st.Name);
             else Structs[st.Name] = st;
         }
         foreach (var e in program.EnumTypes)
         {
-            if (_enums.ContainsKey(e.Name)) CFail.Report("duplicate enum: " + e.Name);
+            if (_enums.ContainsKey(e.Name)) _fail.Report("duplicate enum: " + e.Name);
             else _enums[e.Name] = e;
         }
-        foreach (var c in program.Classes) Alias(c.DisplayName, c.Name);
-        foreach (var s in program.Structs) Alias(s.DisplayName, s.Name);
-        foreach (var e in program.EnumTypes) Alias(e.DisplayName, e.Name);
 
         foreach (var cls in program.Classes)
         {
             foreach (var field in cls.Fields)
             {
-                var fact = new FieldFact(cls.Name, field.Name, MapType(field.Type), field.IsStatic, field.Init, field);
+                var fact = new FieldFact(cls.Name, field.Name, Map(field.Type), field.IsStatic, field.Init, field);
                 string key = Pair(cls.Name, field.Name);
-                if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + cls.Name + "." + field.Name);
+                if (_fields.ContainsKey(key)) _fail.Report("duplicate field: " + cls.Name + "." + field.Name);
                 else _fields[key] = fact;
             }
             RegisterMethods(cls.Name, cls.Methods);
@@ -110,15 +108,10 @@ public sealed class ContractFacts
             foreach (var field in st.StaticFields)
             {
                 string key = Pair(st.Name, field.Name);
-                if (_fields.ContainsKey(key)) CFail.Report("duplicate field: " + st.Name + "." + field.Name);
-                else _fields[key] = new FieldFact(st.Name, field.Name, MapType(field.Type), true, field.Init, field);
+                if (_fields.ContainsKey(key)) _fail.Report("duplicate field: " + st.Name + "." + field.Name);
+                else _fields[key] = new FieldFact(st.Name, field.Name, Map(field.Type), true, field.Init, field);
             }
         }
-    }
-
-    private void Alias(string? display, string name)
-    {
-        if (display != null && display != name) _typeAliases[display] = name;
     }
 
     private static string Pair(string a, string b) => a + "\n" + b;
@@ -129,7 +122,7 @@ public sealed class ContractFacts
         {
             if (method.Parameters.Count != method.ParameterTypes.Count)
             {
-                CFail.Report("method parameter metadata mismatch: " + owner + "." + method.Name);
+                _fail.Report("method parameter metadata mismatch: " + owner + "." + method.Name);
                 continue;
             }
             var parameters = ParameterFacts(method.Parameters, method.ParameterTypes, method.ParameterDefaults);
@@ -140,20 +133,20 @@ public sealed class ContractFacts
                 if (method.OutParameters.Contains(p.Name)) outs.Add(p);
                 else ins.Add(p);
             }
-            var fact = new MethodFact(owner, method.Name, method.IsStatic, MapType(method.ReturnType), ins, method);
+            var fact = new MethodFact(owner, method.Name, method.IsStatic, Map(method.ReturnType), ins, method);
             fact.OutParameters = outs;
             string key = Pair(owner, method.Name);
-            if (_methods.ContainsKey(key)) CFail.Report("method overloads are not supported: " + owner + "." + method.Name);
+            if (_methods.ContainsKey(key)) _fail.Report("method overloads are not supported: " + owner + "." + method.Name);
             else _methods[key] = fact;
         }
     }
 
     // Parameter name / type / default value when omitted (the caller fills omitted trailing arguments with default values)
-    public List<ParameterFact> ParameterFacts(List<string> names, List<string> types, List<IlExpr?> defaults)
+    public List<ParameterFact> ParameterFacts(List<string> names, List<IlType> types, List<IlExpr?> defaults)
     {
         var list = new List<ParameterFact>();
         for (int i = 0; i < names.Count; i++)
-            list.Add(new ParameterFact(names[i], MapType(types[i]), i < defaults.Count ? defaults[i] : null));
+            list.Add(new ParameterFact(names[i], Map(types[i]), i < defaults.Count ? defaults[i] : null));
         return list;
     }
 
@@ -161,7 +154,7 @@ public sealed class ContractFacts
     {
         MethodFact? fact;
         if (_methods.TryGetValue(Pair(cls, name), out fact)) return fact;
-        CFail.Report("unknown method: " + cls + "." + name);
+        _fail.Report("unknown method: " + cls + "." + name);
         return new MethodFact(cls, name, true, CType.Void, new List<ParameterFact>(), new ExMethod());
     }
 
@@ -171,8 +164,8 @@ public sealed class ContractFacts
     {
         FieldFact? fact;
         if (_fields.TryGetValue(Pair(cls, name), out fact)) return fact;
-        CFail.Report("unknown field: " + cls + "." + name);
-        return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, "void", false, null, null));
+        _fail.Report("unknown field: " + cls + "." + name);
+        return new FieldFact(cls, name, CType.Void, false, null, new ExField(name, IlType.Void, false, null, null));
     }
 
     // UTF-8 byte positions [start, end)
@@ -190,23 +183,47 @@ public sealed class ContractFacts
         return -1;
     }
 
-    // MapType that leaves no error on failure
-    public CType? TryMapType(string displayName)
+    // Map that leaves no error on failure
+    public CType? TryMap(IlType type)
     {
-        string saved = CFail.Error;
-        CFail.Error = "";
-        var t = MapType(displayName);
-        bool failed = CFail.Failed;
-        CFail.Error = saved;
+        string saved = _fail.Error;
+        _fail.Error = "";
+        var t = Map(type);
+        bool failed = _fail.Failed;
+        _fail.Error = saved;
         return failed ? null : t;
     }
-
-    public CType MapType(string displayName) => Map(IlType.Read(displayName));
 
     public CType Map(IlType t)
     {
         switch (t.Kind)
         {
+            case IlTypeKind.Void: return CType.Void;
+            // char is an integer code unit (il-spec §3), and byte is the result of indexing Utf8Bytes
+            case IlTypeKind.Int:
+            case IlTypeKind.Char:
+            case IlTypeKind.Byte:
+                return CType.I32;
+            case IlTypeKind.Float: return CType.F32;
+            case IlTypeKind.Bool: return CType.Bool;
+            case IlTypeKind.String: return CType.String;
+            case IlTypeKind.Object: return CType.Object;
+            case IlTypeKind.Random: return CType.Random;
+            case IlTypeKind.Utf8Bytes: return CType.Utf8Bytes;
+            case IlTypeKind.Class:
+            case IlTypeKind.Interface:
+                if (Classes.ContainsKey(t.Name)) return CType.Ref(t.Name);
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
+            case IlTypeKind.Struct:
+                if (Structs.ContainsKey(t.Name)) return CType.Struct(t.Name);
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
+            // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
+            case IlTypeKind.Enum:
+                if (_enums.ContainsKey(t.Name)) return CType.I32;
+                _fail.Report("internal: no entry for the type " + t.Name);
+                return CType.Void;
             case IlTypeKind.Array: return CType.Array(Map(t.Elem));
             // Nullable<T>: T? for value types; for reference types such as `string?`, the reference itself
             case IlTypeKind.Nullable: return MakeNullable(Map(t.Elem));
@@ -216,118 +233,48 @@ public sealed class ContractFacts
                     foreach (var a in t.Args) ps.Add(Map(a));
                     return CType.Closure(t.Ret != null ? Map(t.Ret) : CType.Void, ps);
                 }
-            // Predicate<T> / Comparison<T> are the same closures as Func<T, bool> / Func<T, T, int> (arguments to List.FindIndex / Sort etc.)
-            case IlTypeKind.Predicate:
-            case IlTypeKind.Comparison:
-                {
-                    var arg = Map(t.Elem);
-                    var ps = new List<CType>();
-                    ps.Add(arg);
-                    if (t.Kind == IlTypeKind.Predicate) return CType.Closure(CType.Bool, ps);
-                    ps.Add(arg);
-                    return CType.Closure(CType.I32, ps);
-                }
             // Dictionary Keys / Values are copies as key / value Lists in C as well (Dict.Keys / Values)
             case IlTypeKind.DictKeys:
             case IlTypeKind.DictValues:
                 {
                     var dict = Map(t.Elem);
                     if (dict.Kind == CTypeKind.Dict) return CType.List(t.Kind == IlTypeKind.DictKeys ? dict.KeyType! : dict.Element!);
-                    return MapNamed(t.Text);
+                    break;
                 }
             case IlTypeKind.Dict:
                 {
                     var key = Map(t.Args[0]);
                     if (!IsDictKey(key))
                     {
-                        CFail.Report("Dictionary key type not supported: " + t.Text);
+                        _fail.Report("Dictionary key type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.Dict(key, Map(t.Args[1]));
                 }
             case IlTypeKind.HashSet:
                 {
-                    // Without the namespace it is a user type
-                    if (t.Short) return MapNamed(t.Text);
                     var element = Map(t.Elem);
                     if (!IsDictKey(element))
                     {
-                        CFail.Report("HashSet element type not supported: " + t.Text);
+                        _fail.Report("HashSet element type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.HashSet(element);
                 }
             case IlTypeKind.Queue:
-                if (t.Short) return MapNamed(t.Text);
                 return CType.Queue(Map(t.Elem));
             case IlTypeKind.List: return CType.List(Map(t.Elem));
+            case IlTypeKind.KeyValuePair: return CType.Kvp(Map(t.Args[0]), Map(t.Args[1]));
         }
-        return MapNamed(t.Text);
-    }
-
-    // A type that is looked up by its name: built-in types, enums, and user types
-    private CType MapNamed(string text)
-    {
-        // For user type display names (a class named `@float`), user classes and structs are looked up before the built-in type with the same spelling (float)
-        string aliased = IlTypeName(text);
-        if (aliased != text)
-        {
-            if (Classes.ContainsKey(aliased)) return CType.Ref(aliased);
-            if (Structs.ContainsKey(aliased)) return CType.Struct(aliased);
-        }
-        text = aliased;
-        switch (text)
-        {
-            case "void": return CType.Void;
-            case "int":
-            case "System.Int32":
-                return CType.I32;
-            case "float":
-            case "System.Single":
-                return CType.F32;
-            case "bool":
-            case "System.Boolean":
-                return CType.Bool;
-            case "string":
-            case "System.String":
-                return CType.String;
-            case "object":
-            case "System.Object":
-                return CType.Object;
-            // char is an integer code unit (il-spec §3)
-            case "char":
-            case "System.Char":
-                return CType.I32;
-            // Result of indexing Utf8Bytes. Expressions that would truncate are stopped by TCS1001 ByteNarrowing
-            case "byte":
-            case "System.Byte":
-                return CType.I32;
-        }
-        // enums are integer constants (C type i32; stringification is IL String.FormatEnum)
-        if (_enums.ContainsKey(text)) return CType.I32;
-        // Instance of TinySystem.Random (a user class Random is a different thing)
-        if (text == "TinySystem.Random") return CType.Random;
-        if (text == "Random" && !Classes.ContainsKey("Random")) return CType.Random;
-        if (text == "TinySystem.Text.Utf8Bytes") return CType.Utf8Bytes;
-        if (text == "Utf8Bytes" && !Classes.ContainsKey("Utf8Bytes") && !Structs.ContainsKey("Utf8Bytes")) return CType.Utf8Bytes;
-        if (Classes.ContainsKey(text)) return CType.Ref(text);
-        if (Structs.ContainsKey(text)) return CType.Struct(text);
-        CFail.Report("unsupported IL type: " + text);
+        // What C does not have: uint and short, an interface of the host, and what is outside the subset
+        _fail.Report("unsupported IL type: " + t.Text);
         return CType.Void;
-    }
-
-    // Map a C# display name to an IL type name (types with the same name in another namespace use the qualified name)
-    public string IlTypeName(string displayName)
-    {
-        string? name;
-        if (_typeAliases.TryGetValue(displayName, out name)) return name;
-        return displayName;
     }
 
     // Types usable as Dictionary keys and HashSet elements: int / string / class
     public bool IsDictKey(CType key)
     {
-        return key.Kind == CTypeKind.I32 || key.Kind == CTypeKind.String || key.Kind == CTypeKind.Ref;
+        return key.Kind == CTypeKind.I32 || key.Kind == CTypeKind.Bool || key.Kind == CTypeKind.String || key.Kind == CTypeKind.Ref;
     }
 
     // Key kind for tcs_dict_new and tcs_hashset_new: 0 = i32, 1 = string (content), 2 = an external data class holding a host handle (host_value), 3 = a user class (reference identity)
@@ -360,7 +307,6 @@ public sealed class ContractFacts
         return element;
     }
 
-    public bool IsEnum(string name) => _enums.ContainsKey(name);
 
     /// <summary>The enum metadata for a name String.FormatEnum gives (the name of its entry). null if there is none.</summary>
     public ExEnum? EnumInfo(string name)
@@ -369,36 +315,19 @@ public sealed class ContractFacts
         return _enums.TryGetValue(name, out info) ? info : null;
     }
 
-    public bool TryEnumConstant(string enumName, string member, out int value)
-    {
-        value = 0;
-        ExEnum? info;
-        if (!_enums.TryGetValue(enumName, out info)) return false;
-        for (int i = 0; i < info.MemberNames.Count; i++)
-        {
-            if (info.MemberNames[i] == member)
-            {
-                value = info.MemberValues[i];
-                return true;
-            }
-        }
-        CFail.Report("unknown enum member: " + enumName + "." + member);
-        return false;
-    }
-
     public CType StructField(string structName, string fieldName)
     {
         ExStruct? st;
         if (!Structs.TryGetValue(structName, out st))
         {
-            CFail.Report("unknown struct: " + structName);
+            _fail.Report("unknown struct: " + structName);
             return CType.Void;
         }
         foreach (var f in st.Fields)
         {
-            if (f.Name == fieldName) return MapType(f.Type);
+            if (f.Name == fieldName) return Map(f.Type);
         }
-        CFail.Report("unknown struct field: " + structName + "." + fieldName);
+        _fail.Report("unknown struct field: " + structName + "." + fieldName);
         return CType.Void;
     }
 }

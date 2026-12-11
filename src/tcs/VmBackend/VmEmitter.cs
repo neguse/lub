@@ -61,23 +61,23 @@ public static class VmEmitter
 
     /// <param name="entryClass">The class that has Main ("" if there is only one Main)</param>
     /// <param name="exports">Functions to build besides the entry (`C.M`; the host looks them up with tvm_find). `C.*` means all static methods of class C</param>
-    public static List<int> Emit(ExportResult program, string entryClass, List<string> exports)
+    public static List<int> Emit(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail)
     {
-        var m = Build(program, entryClass, exports);
-        if (CFail.Failed) return new List<int>();
+        var m = Build(program, entryClass, exports, traces, fail);
+        if (fail.Failed) return new List<int>();
         return m.Write();
     }
 
     /// <summary>Same as Emit. Returns the description of the module's types and statics (the old version for the next EmitReload) in desc.</summary>
-    public static List<int> Emit(ExportResult program, string entryClass, List<string> exports, out VmDescription desc)
+    public static List<int> Emit(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail, out VmDescription desc)
     {
         desc = new VmDescription();
-        var m = Build(program, entryClass, exports);
-        if (CFail.Failed) return new List<int>();
+        var m = Build(program, entryClass, exports, traces, fail);
+        if (fail.Failed) return new List<int>();
         var module = m.Write();
         // The description is built from the module before writing (Describe may add types to the builder, so it is built separately from the module being written; same as the old version for reload)
-        var d = Build(program, entryClass, exports);
-        if (CFail.Failed) return new List<int>();
+        var d = Build(program, entryClass, exports, traces, fail);
+        if (fail.Failed) return new List<int>();
         desc.Types = d.Describe(out List<StaticKey> statics);
         desc.Statics = statics;
         return module;
@@ -99,16 +99,16 @@ public static class VmEmitter
     /// (ReloadRules; the caller computes them and passes them to restart). As functions, the new version gets the initializers of added (and retyped) instance fields, and of added statics and
     /// statics to re-evaluate (reinit; ReloadRules.ReinitStatics) (`type.&lt;reload-static&gt;`).</summary>
     public static List<int> EmitReload(ExportResult oldProgram, ExportResult newProgram, string entryClass, List<string> exports,
-        List<string> restart, List<string> reinit, out List<int> plan, out List<string> reasons)
+        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan, out List<string> reasons)
     {
         plan = new List<int>();
         reasons = new List<string>();
-        var old = Build(oldProgram, entryClass, exports);
-        if (CFail.Failed) return new List<int>();
+        var old = Build(oldProgram, entryClass, exports, traces, fail);
+        if (fail.Failed) return new List<int>();
         var oldDesc = new VmDescription();
         oldDesc.Types = old.Describe(out List<StaticKey> oldStatics);
         oldDesc.Statics = oldStatics;
-        var module = EmitReload(oldDesc, newProgram, entryClass, exports, restart, reinit, out List<int> plan1, out List<string> reasons1,
+        var module = EmitReload(oldDesc, newProgram, entryClass, exports, restart, reinit, traces, fail, out List<int> plan1, out List<string> reasons1,
             out VmDescription unused);
         plan = plan1;
         reasons = reasons1;
@@ -117,15 +117,15 @@ public static class VmEmitter
 
     /// <summary>Same as EmitReload. The old version is the description returned by the previous Emit / EmitReload (the old version is not rebuilt). Returns the new version's description in newDesc.</summary>
     public static List<int> EmitReload(VmDescription oldDesc, ExportResult newProgram, string entryClass, List<string> exports,
-        List<string> restart, List<string> reinit, out List<int> plan, out List<string> reasons, out VmDescription newDesc)
+        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan, out List<string> reasons, out VmDescription newDesc)
     {
         plan = new List<int>();
         reasons = new List<string>();
         newDesc = new VmDescription();
         var oldTypes = oldDesc.Types;
         var oldStatics = oldDesc.Statics;
-        var m = Build(newProgram, entryClass, exports);
-        if (CFail.Failed) return new List<int>();
+        var m = Build(newProgram, entryClass, exports, traces, fail);
+        if (fail.Failed) return new List<int>();
         var types0 = m.Describe(out List<StaticKey> statics0);
         newDesc.Types = types0;
         newDesc.Statics = statics0;
@@ -169,7 +169,7 @@ public static class VmEmitter
             m.Request(owner + ".<reload-static>", def => new FunctionCompiler(m, def, owner).CompileStaticInit(fresh, false));
         }
         m.CompilePending();
-        if (CFail.Failed) return new List<int>();
+        if (fail.Failed) return new List<int>();
 
         var newTypes = m.Describe(out List<StaticKey> newStatics);
         var p = ReloadPlan.Compute(oldTypes, newTypes, oldStatics, newStatics, restart, inits);
@@ -190,34 +190,9 @@ public static class VmEmitter
         return module;
     }
 
-    private static ModuleBuilder Build(ExportResult program0, string entryClass0, List<string> exports)
+    private static ModuleBuilder Build(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail)
     {
-        var program = program0;
-        string entryClass = entryClass0;
-        // Top-level statements become the static Main of class TopLevel (same as tcs2c)
-        if (program0.TopLevel != null)
-        {
-            program = new ExportResult();
-            foreach (var c in program0.Classes) program.Classes.Add(c);
-            foreach (var d in program0.Diagnostics) program.Diagnostics.Add(d);
-            foreach (var s in program0.Structs) program.Structs.Add(s);
-            foreach (var e in program0.Enums) program.Enums.Add(e);
-            foreach (var e in program0.EnumTypes) program.EnumTypes.Add(e);
-            foreach (var f in program0.ForeignMethods) program.ForeignMethods.Add(f);
-            foreach (var v in program0.ForeignValues) program.ForeignValues.Add(v);
-            var top = new ExClass();
-            top.Name = "TopLevel";
-            top.LayoutHash = "0";
-            var main = new ExMethod();
-            main.Name = "Main";
-            main.IsStatic = true;
-            main.Body = program0.TopLevel;
-            main.ReturnType = "void";
-            top.Methods.Add(main);
-            program.Classes.Add(top);
-            if (entryClass == "") entryClass = "TopLevel";
-        }
-        var m = new ModuleBuilder(program);
+        var m = new ModuleBuilder(program, traces, fail);
         var classes = new List<ExClass>();
         foreach (var c in program.Classes)
         {
@@ -228,7 +203,7 @@ public static class VmEmitter
             // The same goes for --ref stub classes (host data classes have no inheritance either)
             if (!c.IsInterface && c.BaseName != null)
             {
-                CFail.Report("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
+                fail.Report("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
                 return m;
             }
         }
@@ -258,30 +233,22 @@ public static class VmEmitter
             }
         }
 
-        var mainClasses = new List<ExClass>();
-        var mains = new List<ExMethod>();
+        var entry = IlEntry.Find(program, entryClass, out string entryError);
+        if (entry == "" && entryClass != "")
+        {
+            fail.Report(entryError);
+            return m;
+        }
         foreach (var c in classes)
         {
-            if (entryClass != "" && c.Name != entryClass) continue;
+            if (c.Name != entry) continue;
             foreach (var x in c.Methods)
             {
-                if (x.Name == "Main" && x.IsStatic)
-                {
-                    mainClasses.Add(c);
-                    mains.Add(x);
-                }
+                if (x.Name != "Main" || !x.IsStatic || x.Parameters.Count != 0) continue;
+                var mc = c;
+                var main = x;
+                m.Entry = m.Request(mc.Name + ".Main", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
             }
-        }
-        if (mains.Count == 1)
-        {
-            var mc = mainClasses[0];
-            var main = mains[0];
-            m.Entry = m.Request(mc.Name + ".Main", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
-        }
-        else if (entryClass != "")
-        {
-            CFail.Report("no Main in " + entryClass);
-            return m;
         }
         foreach (var export in exports)
         {
@@ -307,7 +274,7 @@ public static class VmEmitter
             }
             if (cls == null)
             {
-                CFail.Report("no class for export " + export);
+                fail.Report("no class for export " + export);
                 return m;
             }
             string mname = ContractFacts.Sub(export, dot + 1, u.Length);
@@ -323,13 +290,7 @@ public static class VmEmitter
         // (tvm_invoke_method), so they are built even if they are unreachable inside the VM
         foreach (var c in classes)
         {
-            bool hostImpl = false;
-            foreach (var i in c.Interfaces)
-            {
-                ExClass? ic;
-                if (!m.Classes.TryGetValue(m.CanonName(i), out ic) || !ic.IsInterface) hostImpl = true;
-            }
-            if (!hostImpl) continue;
+            if (c.HostInterfaces.Count == 0) continue;
             foreach (var x in c.Methods)
             {
                 if (x.IsStatic || x.Body == null) continue;
@@ -363,7 +324,7 @@ public static class VmEmitter
     {
         var done = new Dictionary<string, bool>();
         bool added = true;
-        while (added && !CFail.Failed)
+        while (added && !m.Fail.Failed)
         {
             added = false;
             foreach (var name in m.UsedClasses())

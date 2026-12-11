@@ -19,7 +19,7 @@ module / class / record class / enum / interface / method / field。
 
 - property・indexer・event・ループ構文・パターン・式位置の制御フロー・
   文字列補間は IL に存在しない（構築時 lowering 済み。examples 決定 1-2）
-- enum は i32 定数の集合。実行時表現は i32。
+- enum は i32 定数の集合。実行時表現は i32。member の参照は IL を作るときに値の literal にする (--ref の enum も同じで、host には聞かない)。
   基底型に依る意味は IL を作るときに i32 の演算にする。
   8 / 16 bit の基底型への変換と演算の結果は基底型の範囲へ wrap する (符号なしは `v & 0xFF` / `v & 0xFFFF`、符号付きは `(v << 24) >> 24` / `(v << 16) >> 16`)。
   uint の enum の大小比較は両方の operand の符号の bit を反転してから比べ (`(a ^ int.MinValue) < (b ^ int.MinValue)`)、比較なしの `List.Sort` は同じ比べ方の比較関数を渡す `List.Sort(list, comparison)` にする
@@ -110,6 +110,9 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
 - class の参照比較（operator 定義が無い `==`）は identity 比較
 - 呼び出しの受け手 (class の instance method、interface、delegate、TinySystem.Random) の null は、受け手と引数を評価した後の呼び出しで fault する。
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
+  object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
+- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みが呼ぶ関数の引数 (`IlBuiltins` の `fn`) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
+  検査を置くのは Compiler の 1 つの pass (`Compiler/IlNullChecks.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後。field への代入 (`o.F = v`) は値の後なので、値が何もしない式 (literal、変数など) でなければ `{ __tcs_recv = o; __tcs_stored = v; IlNonNull(__tcs_recv).F = __tcs_stored }` に展開する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何もしない式でなければ `{ __tcs_recv = IlNonNull(o); IlNonNull(__tcs_recv).S.X = v }` に展開する。呼び出しは引数の後なので、何かをする引数があれば、受け手と、最後の「何かをする引数」までの引数 (literal と関数の値を除く) を `__tcs_recv`、`__tcs_argN` に置いてから `IlNonNull(__tcs_recv)` で呼ぶ (文の位置では block、式の位置では IIFE)
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）
@@ -143,8 +146,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   copy constructor の要素の `T?` は copy しない
 - lambda の struct parameter は入口で copy する（runtime の関数は要素を
   copy せずに渡すため、呼び出し側では copy できない）。copy constructor
-  (`new List<T>(source)`) は新しい List に要素の copy を入れる（IL は末尾引数に
-  `S.__copy` 参照を付け、要素を値で写す backend は読まなくてよい）
+  (`new List<T>(source)`) は新しい List に要素の copy を入れる
 - static method の method group (IlMethodGroup) の struct parameter も、lambda と同じく受ける側で copy する。readonly struct と `T?` の parameter は copy しない。tcs VM の method group は関数を直接指す closure で struct を葉の register の値で渡し、C は値渡しの thunk なので、どちらも copy を足さない
 - out parameter は呼び出しごとの新しい変数で、呼び出しの正常な完了で値が渡る。自作メソッドの受け手は `out var` / `out _` と、呼び出しの中から見えない局所変数 (lambda に capture されない物) だけなので (TCS1001)、out を別名で観測する手段は無い。IL は method の out parameter を `ExMethod.OutParameters` に並べ (本文は parameter に代入する)、呼び出しを `IlMultiAssign` (受け手は [戻り値, out...]、値は out を除いた引数の呼び出し) で表す。tcs VM は戻り値の後ろの register で、C はポインタで写す
 - struct 配列の要素は互いに独立した place。連続メモリ配置は backend 表現の
@@ -153,23 +155,22 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   格納先の null の object と範囲外の添字は引数より先に fault する。
   IL は受け手の値を引数とする `IlCall` なので、引数が格納先を書き換えうるときだけ、参照型の prefix と添字を temp に固定して格納先を一度読み、引数を temp に評価してから格納先を読み直す IIFE にする
 - struct の instance member は静的ディスパッチの自由関数
-  `IlCall("S.M", [receiver, args...])`。receiver が C# の「変数」(local /
+  `IlStaticCall("S", "M", [receiver, args...])`。receiver が C# の「変数」(local /
   parameter / field / 配列要素 / this) なら place をそのまま渡し、変異は
   その場に残る。rvalue (property / List indexer / 呼び出し結果) は copy を
   渡し、変異は捨てられる (C# と同じ)。rvalue の struct の field (auto-property を含む
   property の結果の `.Inner`) と、宣言した型の constructor の外の readonly field も値で、copy を渡す。backend は place のアドレス渡し
   (C: `Tcs_S *self`) で copy を省いてよい
-- explicit ctor は `IlCall("S.ctor", args)` (複数あれば `S.ctor__float` の形): zero 値 → field initializer →
+- explicit ctor は `IlStaticCall("S", "ctor", args)` (複数あれば `ctor__float` の形): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
   タプルの型は単相化した struct (`TcsClosed0_ValueTuple` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
-  は `IlCall("S.op_Equality", [a, b])`、plain struct も List.Contains /
+  は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
-  (IL は末尾引数に `S.op_Equality` 参照を付け、要素型から判る backend は
-  読まなくてよい)。record struct の `with` は IlWith (値 copy + 上書き)
+  (backend が要素の型から決める)。record struct の `with` は IlWith (値 copy + 上書き)
 - `new S[n]` / `new int[n]` の要素は default 値 (IlNewArray.Default。struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string
@@ -199,7 +200,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   runtime intrinsic が定義する error
 - 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し (`TinyC# fault: <名前>`)、tcs VM は名前と文言を `tvm_error` に入れる (`fault: <名前>: <文言>`)。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
 - IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall("__tcs_nomatch")` の文を置く。
-- string の明示の `ToString()` は `IlCall("__tcs_nonnull", [s])` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)
+- string の明示の `ToString()` は `IlNonNull(s)` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)。静的型が object の値の明示の `ToString()` も、`IlNonNull` を通してから文字列にするので null なら fault する
 - 同一入力・同一プログラムなら、どの backend・どの lowering モードでも
   同一の観測列の後に fault する（fault の位置も観測の一部）
 - fault 時の診断情報（メッセージ、source 位置）は品質事項であり適合条件では
@@ -220,7 +221,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   f32 は .NET の `float.ToString()`（InvariantCulture）と同じ文字列で、round-trip する最短の桁を、科学表記の指数 X が -5 < X < 9 なら固定小数（`1000000`、`0.0001`）、それ以外は `d.dddE+XX` / `d.dddE-XX`（指数は 2 桁以上。`1E+09`、`1E-05`）で書く。
   -0 は `-0`、NaN は `NaN`、±∞ は `Infinity` / `-Infinity`。
   bool は `True` / `False`（`IlCall("__tcs_bstr")`、C# の `bool.ToString()` と同じ）。
-  静的型が object の値は中の値で文字列にし (float は f32 の規則)、null は空文字列。C backend は object の文字列化を emit error にする。
+  静的型が object の値は中の値で文字列にし (float は f32 の規則)、null は空文字列。string と box (int / float / bool) の他の object は実行時に fault する (`to-string`)。
   runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る (`tcs_format_i32` / `tcs_format_f32` / `tcs_format_bool`。種類で選ぶ `tcs_format_value`)。
 - 補間の f32（と f32 の `T?`）の書式 `G` / `E` / `F` / `N`（小文字と精度つきも。`{f:G3}`、`{f:e2}`、`{f:N}`）は `IlCall("String.FormatFloat", [v, spec])` で、.NET の `float.ToString(format)`（InvariantCulture）と同じ文字列。
   spec は書式の文字と精度（9 桁までの数。`G03` は `G3` に直す）の string literal。
@@ -271,7 +272,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlField(TinySystem.Random, Shared)`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlCall("TinySystem.Random.Shared", [])`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
   seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata
@@ -306,6 +307,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
   `-ffinite-math-only` / `-ffast-math` 一括指定は不可（NaN/Inf 意味論を
   壊すため）(§6)
 - bounds / null / 除算 check の生成。省略は観測等価を証明できる場合のみ
+- operand の評価の順 (§4) を C の式になる前に固定する。C は引数や演算子の両辺を評価する順を決めないので、値の operand を並べる式 (二項演算、添字、呼び出し、`new`) に何かをする operand があるとき、それより前の operand を一時の変数に置く。固定するのは `CBackend/CSequence.cs` の 1 か所で、C backend は式を描く入口でどの式もそこに通す。式を描く所は順序のための一時の変数を自分では作らない。場所 (代入先、struct の instance method の受け手) と、文の並びに展開する式 (table、with) は、描く所が C の文の順にする。tcs VM は並べた順に評価するので、この変換は C backend だけにある
 - object model（class 表現・struct 配列表現）は IL-native: class は type id 付きの C の struct、struct は C の値型、配列と List の要素は inline の連続配置 (`docs/tcs/object-model.md`)
 - fault の trap 実装（§12 の決定性を満たすこと）
 

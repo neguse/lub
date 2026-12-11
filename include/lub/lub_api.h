@@ -1792,14 +1792,14 @@ typedef struct LubCounters {
   int32_t color_counts_count;
 } LubCounters;
 
-// 3D 物理の座標 wire format。
+// 3D 物理の座標 wire format。値の struct で、引数でも戻り値でも写しになる。
 typedef struct LubVec3d {
   float x;
   float y;
   float z;
 } LubVec3d;
 
-// 回転の wire format。
+// 回転の wire format。値の struct で、引数でも戻り値でも写しになる。
 typedef struct LubQuat3d {
   float x;
   float y;
@@ -3348,18 +3348,21 @@ LUB_API bool lub_gfx_resource_info(LubContext *ctx, int32_t handle, LubStr *key,
 // target (MainTex か XR の眼の Target) の画素 (x, y) に、一番手前で描いた
 // draw を調べる要求。次の frame の draw を記録し、その frame の終わりに、同じ
 // vertex shader と depth の設定で、その 1 画素だけを流し直す。結果は
-// PickResult で受け取る (届くのは早くて次の frame)。新しい要求は前の結果を捨
-// てる (記録している frame の中で出した要求は、その frame ではなく後の frame
-// から引く)。 x, y は target の px (左上原点)。 target の外を指すと Draw は
-// -1。 target が描かれなかった frame (swapchain が取れなかったなど) は飛ばし
-// て、次に描かれた frame を記録する。記録した draw が使う buffer と texture
-// をその frame の中で書き換えたり作り直したりしても、描いた時の中身で引く (
-// 同じ frame の後の compute が書いた storage buffer は、書いた後の中身)。
-// fragment shader の discard と透明は見ないので、透明な部分の後ろの draw は
-// 拾えない。 shader を実行中に compile するので、slang を持たない player
-// (web) では結果の Draw が -1 になる。 app を渡すと、`App.Use` で開いたその
-// app の main を引く (target は `Gfx.MainTex`。x, y は `App.Step` に渡した
-// target の px)。記録するのは、その app の次の `Step` の draw。
+// PickResult で受け取る (届くのは早くて次の
+// frame。ConfigOpts.ReadbackFixedLatency が true なら、draw を記録した frame
+// のちょうど 2 つ後の frame で届き、GPU が終わっていなければそこで待つ)。新
+// しい要求は前の結果を捨てる (記録している frame の中で出した要求は、その
+// frame ではなく後の frame から引く)。 x, y は target の px (左上原点)。
+// target の外を指すと Draw は -1。 target が描かれなかった frame (swapchain
+// が取れなかったなど) は飛ばして、次に描かれた frame を記録する。記録した
+// draw が使う buffer と texture をその frame の中で書き換えたり作り直したり
+// しても、描いた時の中身で引く (同じ frame の後の compute が書いた storage
+// buffer は、書いた後の中身)。 fragment shader の discard と透明は見ないの
+// で、透明な部分の後ろの draw は拾えない。 shader を実行中に compile するの
+// で、slang を持たない player (web) では結果の Draw が -1 になる。 app を渡
+// すと、`App.Use` で開いたその app の main を引く (target は
+// `Gfx.MainTex`。x, y は `App.Step` に渡した target の px)。記録するのは、そ
+// の app の次の `Step` の draw。
 LUB_API void lub_gfx_pick(LubContext *ctx, LubHandle target, int32_t x,
                           int32_t y, LubHandle app);
 
@@ -4301,40 +4304,37 @@ LUB_API LubStatus lub_phys3d_center(LubContext *ctx, LubHandle body,
                                     LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_world_point(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *local_point,
-                                         LubVec3d *out);
+                                         LubVec3d local_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_local_point(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *world_point,
-                                         LubVec3d *out);
+                                         LubVec3d world_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_velocity_at(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *world_point,
-                                         LubVec3d *out);
+                                         LubVec3d world_point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_add_force(LubContext *ctx, LubHandle body,
-                                       const LubVec3d *force,
+                                       LubVec3d force,
                                        const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_force_center(LubContext *ctx, LubHandle body,
-                                              const LubVec3d *force,
+                                              LubVec3d force,
                                               const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_impulse(LubContext *ctx, LubHandle body,
-                                         const LubVec3d *impulse,
+                                         LubVec3d impulse,
                                          const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_impulse_center(LubContext *ctx, LubHandle body,
-                                                const LubVec3d *impulse,
+                                                LubVec3d impulse,
                                                 const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_torque(LubContext *ctx, LubHandle body,
-                                        const LubVec3d *torque,
+                                        LubVec3d torque,
                                         const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_add_angular_impulse(LubContext *ctx,
                                                  LubHandle body,
-                                                 const LubVec3d *impulse,
+                                                 LubVec3d impulse,
                                                  const LubCommandOpts3d *opts);
 
 LUB_API LubStatus lub_phys3d_set_velocity(LubContext *ctx, LubHandle body,
@@ -4422,8 +4422,7 @@ LUB_API LubStatus lub_phys3d_shape_raycast(LubContext *ctx, LubHandle shape,
 
 LUB_API LubStatus lub_phys3d_shape_closest_point(LubContext *ctx,
                                                  LubHandle shape,
-                                                 const LubVec3d *point,
-                                                 LubVec3d *out);
+                                                 LubVec3d point, LubVec3d *out);
 
 LUB_API LubStatus lub_phys3d_shape_aabb(LubContext *ctx, LubHandle shape,
                                         LubAabb3d *out);

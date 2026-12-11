@@ -43,13 +43,20 @@ tcs/
     Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Il.cs、IlBuild.cs    IL の型と、束縛済みの木からの組み立て (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
+    IlNullChecks.cs      参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。いつ検査するかを IL の形に書く
+    IlProgram.cs         export した program のすべての本体 (method と constructor の本体、field の初期値、引数の既定値) を写し替える
+    IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
+    IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数
+    IlCaptures.cs        closure が外から捕捉する変数の名前
+    IlEntry.cs           program の entry (static void Main() を持つ class) を決める
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
     Specialize.cs        generic の単相化
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)
     Session.cs           増分の session と Step の driver
     Compiler.cs          compile の結果 (CompileResult)
-  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CEmitter.cs (本体)
-  VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、IlNodes.cs (gen-ilnodes.py が Il.cs から作る)、IlWalk.cs、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
+  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CSequence.cs (operand の評価の順を一時の変数で固定する)、CEmitter.cs (本体)
+  VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
   Api/                 tcs を使う側 (CLI、lub-gen、テスト、player) が呼ぶ API。入力を受け取り、結果を返す。結果は書かない
     TcsResult.cs         結果 (種類、診断、理由、注記、生成した C と .tcsb)
     TcsInputs.cs         入力 (source と参照)。配る library を入れる 1 か所
@@ -142,7 +149,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | サブセットの制約 | compiler での書き方 |
 |---|---|
 | 継承が無い | 構文木は種類の enum を持つ 1 つの `Node` class。IL のノードは interface (`IlExpr` / `IlStat`) とそれを実装する record で、走査は型 switch |
-| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。compiler 自身の不具合は fault になる |
+| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
 | reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する |

@@ -1,6 +1,6 @@
 // Check of struct record notation and passing (the bindings tests of tests/lub-test).
 // Appended after cs-lib/lub_stub.cs to form one stub, from which lub-gen generates the header and glue code.
-// Passes readonly record struct init properties, readonly fields of readonly structs, bool fields of record structs, nested structs, T? in record fields, value arguments, out, and return values.
+// Passes readonly record struct init properties, readonly fields of readonly structs, bool fields of record structs, nested structs, T? in record fields, value arguments, out, return values, and T? return values.
 namespace Lub
 {
     public struct TestPoint
@@ -54,6 +54,11 @@ namespace Lub
         public static TestFlag Flip(TestFlag flag, TestPair pair)
         {
             return default;
+        }
+
+        public static TestPoint? Lookup(int key)
+        {
+            return null;
         }
     }
 }

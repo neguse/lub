@@ -343,8 +343,6 @@ typedef struct VmLub_MoverCast VmLub_MoverCast;
 typedef struct VmLub_MoverPlane VmLub_MoverPlane;
 typedef struct VmLub_Profile VmLub_Profile;
 typedef struct VmLub_Counters VmLub_Counters;
-typedef struct VmLub_Vec3d VmLub_Vec3d;
-typedef struct VmLub_Quat3d VmLub_Quat3d;
 typedef struct VmLub_WorldRef3d VmLub_WorldRef3d;
 typedef struct VmLub_BodyRef3d VmLub_BodyRef3d;
 typedef struct VmLub_ShapeRef3d VmLub_ShapeRef3d;
@@ -430,6 +428,14 @@ typedef struct VmLubOpt_Vec2d {
   bool has;
   LubVec2d v;
 } VmLubOpt_Vec2d;
+typedef struct VmLubOpt_Vec3d {
+  bool has;
+  LubVec3d v;
+} VmLubOpt_Vec3d;
+typedef struct VmLubOpt_Quat3d {
+  bool has;
+  LubQuat3d v;
+} VmLubOpt_Quat3d;
 struct VmLub_Bindings {
   uint32_t type_id;
   uint64_t host_value;
@@ -1437,21 +1443,6 @@ struct VmLub_Counters {
   int32_t f_task_count;
   void *f_color_counts;
 };
-struct VmLub_Vec3d {
-  uint32_t type_id;
-  uint64_t host_value;
-  float f_x;
-  float f_y;
-  float f_z;
-};
-struct VmLub_Quat3d {
-  uint32_t type_id;
-  uint64_t host_value;
-  float f_x;
-  float f_y;
-  float f_z;
-  float f_w;
-};
 struct VmLub_WorldRef3d {
   uint32_t type_id;
   uint64_t host_value;
@@ -1474,8 +1465,8 @@ struct VmLub_InitialState3d {
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_z;
-  VmLub_Quat3d *f_quat;
-  VmLub_Vec3d *f_euler;
+  VmLubOpt_Quat3d f_quat;
+  VmLubOpt_Vec3d f_euler;
   VmLubOptF32 f_vx;
   VmLubOptF32 f_vy;
   VmLubOptF32 f_vz;
@@ -1532,7 +1523,7 @@ struct VmLub_WorldOpts3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptI32 f_version;
-  VmLub_Vec3d *f_gravity;
+  VmLubOpt_Vec3d f_gravity;
   VmLubOptF32 f_fixed_dt;
   VmLubOptI32 f_substeps;
   VmLubOptI32 f_max_steps;
@@ -1586,7 +1577,7 @@ struct VmLub_SphereDesc3d {
   VmLubOptBool f_pre_solve;
   VmLub_FilterDesc3d *f_filter;
   float f_r;
-  VmLub_Vec3d *f_offset;
+  VmLubOpt_Vec3d f_offset;
 };
 struct VmLub_BoxDesc3d {
   uint32_t type_id;
@@ -1607,8 +1598,8 @@ struct VmLub_BoxDesc3d {
   float f_hx;
   float f_hy;
   float f_hz;
-  VmLub_Vec3d *f_offset;
-  VmLub_Quat3d *f_quat;
+  VmLubOpt_Vec3d f_offset;
+  VmLubOpt_Quat3d f_quat;
 };
 struct VmLub_CapsuleDesc3d {
   uint32_t type_id;
@@ -1626,8 +1617,8 @@ struct VmLub_CapsuleDesc3d {
   VmLubOptBool f_sensor_events;
   VmLubOptBool f_pre_solve;
   VmLub_FilterDesc3d *f_filter;
-  VmLub_Vec3d *f_a;
-  VmLub_Vec3d *f_b;
+  LubVec3d f_a;
+  LubVec3d f_b;
   float f_r;
 };
 struct VmLub_CylinderDesc3d {
@@ -1716,7 +1707,7 @@ struct VmLub_MeshDesc3d {
   VmLub_FilterDesc3d *f_filter;
   void *f_positions;
   void *f_indices;
-  VmLub_Vec3d *f_scale;
+  VmLubOpt_Vec3d f_scale;
   VmLubOptBool f_weld_vertices;
   VmLubOptF32 f_weld_tolerance;
   VmLubOptBool f_use_median_split;
@@ -1744,7 +1735,7 @@ struct VmLub_HeightFieldDesc3d {
   int32_t f_x_count;
   int32_t f_z_count;
   VmLubOptF32 f_cell_width;
-  VmLub_Vec3d *f_scale;
+  VmLubOpt_Vec3d f_scale;
   VmLubOptF32 f_min_height;
   VmLubOptF32 f_max_height;
   VmLubOptBool f_clockwise_winding;
@@ -1753,7 +1744,7 @@ struct VmLub_CompoundSphere3d {
   uint32_t type_id;
   uint64_t host_value;
   float f_r;
-  VmLub_Vec3d *f_center;
+  VmLubOpt_Vec3d f_center;
 };
 struct VmLub_CompoundBox3d {
   uint32_t type_id;
@@ -1765,8 +1756,8 @@ struct VmLub_CompoundBox3d {
 struct VmLub_CompoundCapsule3d {
   uint32_t type_id;
   uint64_t host_value;
-  VmLub_Vec3d *f_a;
-  VmLub_Vec3d *f_b;
+  LubVec3d f_a;
+  LubVec3d f_b;
   float f_r;
 };
 struct VmLub_CompoundChild3d {
@@ -1802,7 +1793,7 @@ struct VmLub_CommandOpts3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptBool f_wake;
-  VmLub_Vec3d *f_point;
+  VmLubOpt_Vec3d f_point;
 };
 struct VmLub_VelocityDesc3d {
   uint32_t type_id;
@@ -1820,8 +1811,8 @@ struct VmLub_PoseDesc3d {
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_z;
-  VmLub_Quat3d *f_quat;
-  VmLub_Vec3d *f_euler;
+  VmLubOpt_Quat3d f_quat;
+  VmLubOpt_Vec3d f_euler;
 };
 struct VmLub_TargetDesc3d {
   uint32_t type_id;
@@ -1829,8 +1820,8 @@ struct VmLub_TargetDesc3d {
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_z;
-  VmLub_Quat3d *f_quat;
-  VmLub_Vec3d *f_euler;
+  VmLubOpt_Quat3d f_quat;
+  VmLubOpt_Vec3d f_euler;
   VmLubOptF32 f_time_step;
   VmLubOptBool f_wake;
 };
@@ -1840,8 +1831,8 @@ struct VmLub_FrameDesc3d {
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_z;
-  VmLub_Quat3d *f_quat;
-  VmLub_Vec3d *f_euler;
+  VmLubOpt_Quat3d f_quat;
+  VmLubOpt_Vec3d f_euler;
 };
 struct VmLub_JointSpringDesc3d {
   uint32_t type_id;
@@ -1874,9 +1865,9 @@ struct VmLub_JointMotorDesc3d {
   VmLubOptF32 f_speed;
   VmLubOptF32 f_max_force;
   VmLubOptF32 f_max_torque;
-  VmLub_Vec3d *f_velocity;
-  VmLub_Vec3d *f_linear_velocity;
-  VmLub_Vec3d *f_angular_velocity;
+  VmLubOpt_Vec3d f_velocity;
+  VmLubOpt_Vec3d f_linear_velocity;
+  VmLubOpt_Vec3d f_angular_velocity;
   VmLubOptF32 f_max_velocity_force;
   VmLubOptF32 f_max_velocity_torque;
 };
@@ -1886,10 +1877,10 @@ struct VmLub_JointTargetDesc3d {
   VmLubOptF32 f_translation;
   VmLubOptF32 f_angle;
   VmLubOptF32 f_steering_angle;
-  VmLub_Quat3d *f_quat;
-  VmLub_Vec3d *f_euler;
-  VmLub_Vec3d *f_linear_velocity;
-  VmLub_Vec3d *f_angular_velocity;
+  VmLubOpt_Quat3d f_quat;
+  VmLubOpt_Vec3d f_euler;
+  VmLubOpt_Vec3d f_linear_velocity;
+  VmLubOpt_Vec3d f_angular_velocity;
 };
 struct VmLub_JointDesc3d {
   uint32_t type_id;
@@ -1898,9 +1889,9 @@ struct VmLub_JointDesc3d {
   VmLubOptI32 f_type;
   VmLub_BodyRef3d *f_body_a;
   VmLub_BodyRef3d *f_body_b;
-  VmLub_Vec3d *f_anchor_a;
-  VmLub_Vec3d *f_anchor_b;
-  VmLub_Vec3d *f_axis;
+  VmLubOpt_Vec3d f_anchor_a;
+  VmLubOpt_Vec3d f_anchor_b;
+  VmLubOpt_Vec3d f_axis;
   VmLub_FrameDesc3d *f_frame_a;
   VmLub_FrameDesc3d *f_frame_b;
   VmLubOptBool f_collide_connected;
@@ -1928,10 +1919,10 @@ struct VmLub_JointDesc3d {
   VmLubOptF32 f_motor_speed;
   VmLubOptF32 f_target_angle;
   VmLubOptF32 f_target_translation;
-  VmLub_Quat3d *f_target_rotation;
-  VmLub_Vec3d *f_linear_velocity;
-  VmLub_Vec3d *f_angular_velocity;
-  VmLub_Vec3d *f_motor_velocity;
+  VmLubOpt_Quat3d f_target_rotation;
+  VmLubOpt_Vec3d f_linear_velocity;
+  VmLubOpt_Vec3d f_angular_velocity;
+  VmLubOpt_Vec3d f_motor_velocity;
   VmLubOptBool f_enable_spring;
   VmLubOptBool f_enable_limit;
   VmLubOptBool f_enable_motor;
@@ -1964,8 +1955,8 @@ struct VmLub_ShapeEventsDesc3d {
 struct VmLub_MoverDesc3d {
   uint32_t type_id;
   uint64_t host_value;
-  VmLub_Vec3d *f_a;
-  VmLub_Vec3d *f_b;
+  LubVec3d f_a;
+  LubVec3d f_b;
   float f_r;
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
@@ -2000,7 +1991,7 @@ struct VmLub_SphereProxy3d {
   uint32_t type_id;
   uint64_t host_value;
   float f_r;
-  VmLub_Vec3d *f_center;
+  VmLubOpt_Vec3d f_center;
 };
 struct VmLub_BoxProxy3d {
   uint32_t type_id;
@@ -2009,14 +2000,14 @@ struct VmLub_BoxProxy3d {
   float f_hy;
   float f_hz;
   VmLubOptF32 f_radius;
-  VmLub_Vec3d *f_center;
-  VmLub_Quat3d *f_quat;
+  VmLubOpt_Vec3d f_center;
+  VmLubOpt_Quat3d f_quat;
 };
 struct VmLub_CapsuleProxy3d {
   uint32_t type_id;
   uint64_t host_value;
-  VmLub_Vec3d *f_a;
-  VmLub_Vec3d *f_b;
+  LubVec3d f_a;
+  LubVec3d f_b;
   float f_r;
 };
 struct VmLub_ShapeProxyDesc3d {
@@ -2076,8 +2067,8 @@ struct VmLub_MassData3d {
   uint32_t type_id;
   uint64_t host_value;
   float f_mass;
-  VmLub_Vec3d *f_center;
-  VmLub_Vec3d *f_local_center;
+  LubVec3d f_center;
+  LubVec3d f_local_center;
   VmLub_Inertia3d *f_inertia;
 };
 struct VmLub_Aabb3d {
@@ -2128,7 +2119,7 @@ struct VmLub_WorldInfo3d {
   int32_t f_max_steps;
   float f_accumulator;
   int32_t f_pending_commands;
-  VmLub_Vec3d *f_gravity;
+  VmLubOpt_Vec3d f_gravity;
   VmLubOptBool f_sleep;
   VmLubOptBool f_continuous;
   VmLubOptBool f_warm_starting;
@@ -2182,8 +2173,8 @@ struct VmLub_JointInfo3d {
   void *f_b;
   bool f_valid;
   bool f_collide_connected;
-  VmLub_Vec3d *f_force;
-  VmLub_Vec3d *f_torque;
+  LubVec3d f_force;
+  LubVec3d f_torque;
   float f_linear_separation;
   float f_angular_separation;
   VmLub_Frame3d *f_local_frame_a;
@@ -2463,6 +2454,17 @@ static const struct {
     {"Lub_Vec2d", "y", offsetof(LubVec2d, y)},
     {"Lub_Vec2d?", "HasValue", offsetof(VmLubOpt_Vec2d, has)},
     {"Lub_Vec2d?", "Value", offsetof(VmLubOpt_Vec2d, v)},
+    {"Lub_Vec3d", "x", offsetof(LubVec3d, x)},
+    {"Lub_Vec3d", "y", offsetof(LubVec3d, y)},
+    {"Lub_Vec3d", "z", offsetof(LubVec3d, z)},
+    {"Lub_Vec3d?", "HasValue", offsetof(VmLubOpt_Vec3d, has)},
+    {"Lub_Vec3d?", "Value", offsetof(VmLubOpt_Vec3d, v)},
+    {"Lub_Quat3d", "x", offsetof(LubQuat3d, x)},
+    {"Lub_Quat3d", "y", offsetof(LubQuat3d, y)},
+    {"Lub_Quat3d", "z", offsetof(LubQuat3d, z)},
+    {"Lub_Quat3d", "w", offsetof(LubQuat3d, w)},
+    {"Lub_Quat3d?", "HasValue", offsetof(VmLubOpt_Quat3d, has)},
+    {"Lub_Quat3d?", "Value", offsetof(VmLubOpt_Quat3d, v)},
     {"Lub_Bindings", "blob", offsetof(VmLub_Bindings, f_blob)},
     {"Lub_TextureRef", "version", offsetof(VmLub_TextureRef, f_version)},
     {"Lub_ShaderRef", "version", offsetof(VmLub_ShaderRef, f_version)},
@@ -3258,13 +3260,6 @@ static const struct {
     {"Lub_Counters", "byte_count", offsetof(VmLub_Counters, f_byte_count)},
     {"Lub_Counters", "task_count", offsetof(VmLub_Counters, f_task_count)},
     {"Lub_Counters", "color_counts", offsetof(VmLub_Counters, f_color_counts)},
-    {"Lub_Vec3d", "x", offsetof(VmLub_Vec3d, f_x)},
-    {"Lub_Vec3d", "y", offsetof(VmLub_Vec3d, f_y)},
-    {"Lub_Vec3d", "z", offsetof(VmLub_Vec3d, f_z)},
-    {"Lub_Quat3d", "x", offsetof(VmLub_Quat3d, f_x)},
-    {"Lub_Quat3d", "y", offsetof(VmLub_Quat3d, f_y)},
-    {"Lub_Quat3d", "z", offsetof(VmLub_Quat3d, f_z)},
-    {"Lub_Quat3d", "w", offsetof(VmLub_Quat3d, f_w)},
     {"Lub_InitialState3d", "x", offsetof(VmLub_InitialState3d, f_x)},
     {"Lub_InitialState3d", "y", offsetof(VmLub_InitialState3d, f_y)},
     {"Lub_InitialState3d", "z", offsetof(VmLub_InitialState3d, f_z)},
@@ -4225,7 +4220,7 @@ static int vm_lub_verify(TvmVm *vm, char *error, size_t size) {
   }
   return 1;
 }
-static const char *const vm_lub_type_names[120] = {
+static const char *const vm_lub_type_names[119] = {
     "Lub_TextureRef",
     "Lub_ShaderRef",
     "Lub_BufferRef",
@@ -4294,7 +4289,6 @@ static const char *const vm_lub_type_names[120] = {
     "Lub_ShapeView3d",
     "Lub_PreSolveContact3d",
     "Lub_WorldInfo3d",
-    "Lub_Vec3d",
     "Lub_JointInfo3d",
     "Lub_Frame3d",
     "Lub_JointView3d",
@@ -4607,7 +4601,6 @@ static LubMassDataDesc vm_lub_to_MassDataDesc(VmLub *s,
                                               VmLub_MassDataDesc *source);
 static LubWorldOpts3d vm_lub_to_WorldOpts3d(VmLub *s,
                                             VmLub_WorldOpts3d *source);
-static LubVec3d vm_lub_to_Vec3d(VmLub *s, VmLub_Vec3d *source);
 static LubWorldCallbacks3d
 vm_lub_to_WorldCallbacks3d(VmLub *s, VmLub_WorldCallbacks3d *source);
 static LubBeginOpts3d vm_lub_to_BeginOpts3d(VmLub *s,
@@ -4617,7 +4610,6 @@ static LubMotionLocks3d vm_lub_to_MotionLocks3d(VmLub *s,
                                                 VmLub_MotionLocks3d *source);
 static LubInitialState3d vm_lub_to_InitialState3d(VmLub *s,
                                                   VmLub_InitialState3d *source);
-static LubQuat3d vm_lub_to_Quat3d(VmLub *s, VmLub_Quat3d *source);
 static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
                                               VmLub_SphereDesc3d *source);
 static LubFilterDesc3d vm_lub_to_FilterDesc3d(VmLub *s,
@@ -4779,8 +4771,6 @@ VM_LUB_UNUSED static VmLub_PreSolveContact3d *
 vm_lub_from_PreSolveContact3d(VmLub *s, const LubPreSolveContact3d *source);
 VM_LUB_UNUSED static VmLub_WorldInfo3d *
 vm_lub_from_WorldInfo3d(VmLub *s, const LubWorldInfo3d *source);
-VM_LUB_UNUSED static VmLub_Vec3d *vm_lub_from_Vec3d(VmLub *s,
-                                                    const LubVec3d *source);
 VM_LUB_UNUSED static VmLub_JointInfo3d *
 vm_lub_from_JointInfo3d(VmLub *s, const LubJointInfo3d *source);
 VM_LUB_UNUSED static VmLub_Frame3d *
@@ -6534,9 +6524,9 @@ static LubWorldOpts3d vm_lub_to_WorldOpts3d(VmLub *s,
     result.has_version = true;
     result.version = source->f_version.v;
   }
-  if (source->f_gravity) {
+  if (source->f_gravity.has) {
     result.has_gravity = true;
-    result.gravity = vm_lub_to_Vec3d(s, source->f_gravity);
+    result.gravity = source->f_gravity.v;
   }
   if (source->f_fixed_dt.has) {
     result.has_fixed_dt = true;
@@ -6566,16 +6556,6 @@ static LubWorldOpts3d vm_lub_to_WorldOpts3d(VmLub *s,
     result.has_callbacks = true;
     result.callbacks = vm_lub_to_WorldCallbacks3d(s, source->f_callbacks);
   }
-  return result;
-}
-static LubVec3d vm_lub_to_Vec3d(VmLub *s, VmLub_Vec3d *source) {
-  (void)s;
-  LubVec3d result = {0};
-  if (!source)
-    return result;
-  result.x = source->f_x;
-  result.y = source->f_y;
-  result.z = source->f_z;
   return result;
 }
 static bool vm_lub_WorldCallbacks3d_filter(void *user, const LubShapeView3d *a,
@@ -6800,13 +6780,13 @@ vm_lub_to_InitialState3d(VmLub *s, VmLub_InitialState3d *source) {
     result.has_z = true;
     result.z = source->f_z.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
-  if (source->f_euler) {
+  if (source->f_euler.has) {
     result.has_euler = true;
-    result.euler = vm_lub_to_Vec3d(s, source->f_euler);
+    result.euler = source->f_euler.v;
   }
   if (source->f_vx.has) {
     result.has_vx = true;
@@ -6836,17 +6816,6 @@ vm_lub_to_InitialState3d(VmLub *s, VmLub_InitialState3d *source) {
     result.has_awake = true;
     result.awake = source->f_awake.v;
   }
-  return result;
-}
-static LubQuat3d vm_lub_to_Quat3d(VmLub *s, VmLub_Quat3d *source) {
-  (void)s;
-  LubQuat3d result = {0};
-  if (!source)
-    return result;
-  result.x = source->f_x;
-  result.y = source->f_y;
-  result.z = source->f_z;
-  result.w = source->f_w;
   return result;
 }
 static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
@@ -6902,9 +6871,9 @@ static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
     result.filter = vm_lub_to_FilterDesc3d(s, source->f_filter);
   }
   result.r = source->f_r;
-  if (source->f_offset) {
+  if (source->f_offset.has) {
     result.has_offset = true;
-    result.offset = vm_lub_to_Vec3d(s, source->f_offset);
+    result.offset = source->f_offset.v;
   }
   return result;
 }
@@ -6977,13 +6946,13 @@ static LubBoxDesc3d vm_lub_to_BoxDesc3d(VmLub *s, VmLub_BoxDesc3d *source) {
   result.hx = source->f_hx;
   result.hy = source->f_hy;
   result.hz = source->f_hz;
-  if (source->f_offset) {
+  if (source->f_offset.has) {
     result.has_offset = true;
-    result.offset = vm_lub_to_Vec3d(s, source->f_offset);
+    result.offset = source->f_offset.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
   return result;
 }
@@ -7039,8 +7008,8 @@ static LubCapsuleDesc3d vm_lub_to_CapsuleDesc3d(VmLub *s,
     result.has_filter = true;
     result.filter = vm_lub_to_FilterDesc3d(s, source->f_filter);
   }
-  result.a = vm_lub_to_Vec3d(s, source->f_a);
-  result.b = vm_lub_to_Vec3d(s, source->f_b);
+  result.a = source->f_a;
+  result.b = source->f_b;
   result.r = source->f_r;
   return result;
 }
@@ -7291,9 +7260,9 @@ static LubMeshDesc3d vm_lub_to_MeshDesc3d(VmLub *s, VmLub_MeshDesc3d *source) {
     result.indices_count = tvm_list_count(source->f_indices);
     result.indices = tvm_list_data(source->f_indices);
   }
-  if (source->f_scale) {
+  if (source->f_scale.has) {
     result.has_scale = true;
-    result.scale = vm_lub_to_Vec3d(s, source->f_scale);
+    result.scale = source->f_scale.v;
   }
   if (source->f_weld_vertices.has) {
     result.has_weld_vertices = true;
@@ -7403,9 +7372,9 @@ vm_lub_to_HeightFieldDesc3d(VmLub *s, VmLub_HeightFieldDesc3d *source) {
     result.has_cell_width = true;
     result.cell_width = source->f_cell_width.v;
   }
-  if (source->f_scale) {
+  if (source->f_scale.has) {
     result.has_scale = true;
-    result.scale = vm_lub_to_Vec3d(s, source->f_scale);
+    result.scale = source->f_scale.v;
   }
   if (source->f_min_height.has) {
     result.has_min_height = true;
@@ -7533,13 +7502,13 @@ static LubFrameDesc3d vm_lub_to_FrameDesc3d(VmLub *s,
     result.has_z = true;
     result.z = source->f_z.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
-  if (source->f_euler) {
+  if (source->f_euler.has) {
     result.has_euler = true;
-    result.euler = vm_lub_to_Vec3d(s, source->f_euler);
+    result.euler = source->f_euler.v;
   }
   return result;
 }
@@ -7550,9 +7519,9 @@ vm_lub_to_CompoundSphere3d(VmLub *s, VmLub_CompoundSphere3d *source) {
   if (!source)
     return result;
   result.r = source->f_r;
-  if (source->f_center) {
+  if (source->f_center.has) {
     result.has_center = true;
-    result.center = vm_lub_to_Vec3d(s, source->f_center);
+    result.center = source->f_center.v;
   }
   return result;
 }
@@ -7573,8 +7542,8 @@ vm_lub_to_CompoundCapsule3d(VmLub *s, VmLub_CompoundCapsule3d *source) {
   LubCompoundCapsule3d result = {0};
   if (!source)
     return result;
-  result.a = vm_lub_to_Vec3d(s, source->f_a);
-  result.b = vm_lub_to_Vec3d(s, source->f_b);
+  result.a = source->f_a;
+  result.b = source->f_b;
   result.r = source->f_r;
   return result;
 }
@@ -7596,17 +7565,17 @@ static LubJointDesc3d vm_lub_to_JointDesc3d(VmLub *s,
       (source->f_body_a ? (int32_t)source->f_body_a->host_value : 0);
   result.body_b =
       (source->f_body_b ? (int32_t)source->f_body_b->host_value : 0);
-  if (source->f_anchor_a) {
+  if (source->f_anchor_a.has) {
     result.has_anchor_a = true;
-    result.anchor_a = vm_lub_to_Vec3d(s, source->f_anchor_a);
+    result.anchor_a = source->f_anchor_a.v;
   }
-  if (source->f_anchor_b) {
+  if (source->f_anchor_b.has) {
     result.has_anchor_b = true;
-    result.anchor_b = vm_lub_to_Vec3d(s, source->f_anchor_b);
+    result.anchor_b = source->f_anchor_b.v;
   }
-  if (source->f_axis) {
+  if (source->f_axis.has) {
     result.has_axis = true;
-    result.axis = vm_lub_to_Vec3d(s, source->f_axis);
+    result.axis = source->f_axis.v;
   }
   if (source->f_frame_a) {
     result.has_frame_a = true;
@@ -7716,21 +7685,21 @@ static LubJointDesc3d vm_lub_to_JointDesc3d(VmLub *s,
     result.has_target_translation = true;
     result.target_translation = source->f_target_translation.v;
   }
-  if (source->f_target_rotation) {
+  if (source->f_target_rotation.has) {
     result.has_target_rotation = true;
-    result.target_rotation = vm_lub_to_Quat3d(s, source->f_target_rotation);
+    result.target_rotation = source->f_target_rotation.v;
   }
-  if (source->f_linear_velocity) {
+  if (source->f_linear_velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = vm_lub_to_Vec3d(s, source->f_linear_velocity);
+    result.linear_velocity = source->f_linear_velocity.v;
   }
-  if (source->f_angular_velocity) {
+  if (source->f_angular_velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = vm_lub_to_Vec3d(s, source->f_angular_velocity);
+    result.angular_velocity = source->f_angular_velocity.v;
   }
-  if (source->f_motor_velocity) {
+  if (source->f_motor_velocity.has) {
     result.has_motor_velocity = true;
-    result.motor_velocity = vm_lub_to_Vec3d(s, source->f_motor_velocity);
+    result.motor_velocity = source->f_motor_velocity.v;
   }
   if (source->f_enable_spring.has) {
     result.has_enable_spring = true;
@@ -7880,17 +7849,17 @@ vm_lub_to_JointMotorDesc3d(VmLub *s, VmLub_JointMotorDesc3d *source) {
     result.has_max_torque = true;
     result.max_torque = source->f_max_torque.v;
   }
-  if (source->f_velocity) {
+  if (source->f_velocity.has) {
     result.has_velocity = true;
-    result.velocity = vm_lub_to_Vec3d(s, source->f_velocity);
+    result.velocity = source->f_velocity.v;
   }
-  if (source->f_linear_velocity) {
+  if (source->f_linear_velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = vm_lub_to_Vec3d(s, source->f_linear_velocity);
+    result.linear_velocity = source->f_linear_velocity.v;
   }
-  if (source->f_angular_velocity) {
+  if (source->f_angular_velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = vm_lub_to_Vec3d(s, source->f_angular_velocity);
+    result.angular_velocity = source->f_angular_velocity.v;
   }
   if (source->f_max_velocity_force.has) {
     result.has_max_velocity_force = true;
@@ -7920,21 +7889,21 @@ vm_lub_to_JointTargetDesc3d(VmLub *s, VmLub_JointTargetDesc3d *source) {
     result.has_steering_angle = true;
     result.steering_angle = source->f_steering_angle.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
-  if (source->f_euler) {
+  if (source->f_euler.has) {
     result.has_euler = true;
-    result.euler = vm_lub_to_Vec3d(s, source->f_euler);
+    result.euler = source->f_euler.v;
   }
-  if (source->f_linear_velocity) {
+  if (source->f_linear_velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = vm_lub_to_Vec3d(s, source->f_linear_velocity);
+    result.linear_velocity = source->f_linear_velocity.v;
   }
-  if (source->f_angular_velocity) {
+  if (source->f_angular_velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = vm_lub_to_Vec3d(s, source->f_angular_velocity);
+    result.angular_velocity = source->f_angular_velocity.v;
   }
   return result;
 }
@@ -7944,8 +7913,8 @@ static LubMoverDesc3d vm_lub_to_MoverDesc3d(VmLub *s,
   LubMoverDesc3d result = {0};
   if (!source)
     return result;
-  result.a = vm_lub_to_Vec3d(s, source->f_a);
-  result.b = vm_lub_to_Vec3d(s, source->f_b);
+  result.a = source->f_a;
+  result.b = source->f_b;
   result.r = source->f_r;
   if (source->f_dx.has) {
     result.has_dx = true;
@@ -7979,9 +7948,9 @@ static LubCommandOpts3d vm_lub_to_CommandOpts3d(VmLub *s,
     result.has_wake = true;
     result.wake = source->f_wake.v;
   }
-  if (source->f_point) {
+  if (source->f_point.has) {
     result.has_point = true;
-    result.point = vm_lub_to_Vec3d(s, source->f_point);
+    result.point = source->f_point.v;
   }
   return result;
 }
@@ -8034,13 +8003,13 @@ static LubPoseDesc3d vm_lub_to_PoseDesc3d(VmLub *s, VmLub_PoseDesc3d *source) {
     result.has_z = true;
     result.z = source->f_z.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
-  if (source->f_euler) {
+  if (source->f_euler.has) {
     result.has_euler = true;
-    result.euler = vm_lub_to_Vec3d(s, source->f_euler);
+    result.euler = source->f_euler.v;
   }
   return result;
 }
@@ -8062,13 +8031,13 @@ static LubTargetDesc3d vm_lub_to_TargetDesc3d(VmLub *s,
     result.has_z = true;
     result.z = source->f_z.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
-  if (source->f_euler) {
+  if (source->f_euler.has) {
     result.has_euler = true;
-    result.euler = vm_lub_to_Vec3d(s, source->f_euler);
+    result.euler = source->f_euler.v;
   }
   if (source->f_time_step.has) {
     result.has_time_step = true;
@@ -8184,9 +8153,9 @@ static LubSphereProxy3d vm_lub_to_SphereProxy3d(VmLub *s,
   if (!source)
     return result;
   result.r = source->f_r;
-  if (source->f_center) {
+  if (source->f_center.has) {
     result.has_center = true;
-    result.center = vm_lub_to_Vec3d(s, source->f_center);
+    result.center = source->f_center.v;
   }
   return result;
 }
@@ -8202,13 +8171,13 @@ static LubBoxProxy3d vm_lub_to_BoxProxy3d(VmLub *s, VmLub_BoxProxy3d *source) {
     result.has_radius = true;
     result.radius = source->f_radius.v;
   }
-  if (source->f_center) {
+  if (source->f_center.has) {
     result.has_center = true;
-    result.center = vm_lub_to_Vec3d(s, source->f_center);
+    result.center = source->f_center.v;
   }
-  if (source->f_quat) {
+  if (source->f_quat.has) {
     result.has_quat = true;
-    result.quat = vm_lub_to_Quat3d(s, source->f_quat);
+    result.quat = source->f_quat.v;
   }
   return result;
 }
@@ -8218,8 +8187,8 @@ vm_lub_to_CapsuleProxy3d(VmLub *s, VmLub_CapsuleProxy3d *source) {
   LubCapsuleProxy3d result = {0};
   if (!source)
     return result;
-  result.a = vm_lub_to_Vec3d(s, source->f_a);
-  result.b = vm_lub_to_Vec3d(s, source->f_b);
+  result.a = source->f_a;
+  result.b = source->f_b;
   result.r = source->f_r;
   return result;
 }
@@ -9017,8 +8986,7 @@ vm_lub_from_WorldInfo3d(VmLub *s, const LubWorldInfo3d *source) {
   result->f_max_steps = source->max_steps;
   result->f_accumulator = source->accumulator;
   result->f_pending_commands = source->pending_commands;
-  result->f_gravity =
-      source->has_gravity ? vm_lub_from_Vec3d(s, &source->gravity) : NULL;
+  result->f_gravity = (VmLubOpt_Vec3d){source->has_gravity, source->gravity};
   result->f_sleep = (VmLubOptBool){source->has_sleep, source->sleep};
   result->f_continuous =
       (VmLubOptBool){source->has_continuous, source->continuous};
@@ -9034,24 +9002,17 @@ vm_lub_from_WorldInfo3d(VmLub *s, const LubWorldInfo3d *source) {
       (VmLubOptI32){source->has_awake_body_count, source->awake_body_count};
   return result;
 }
-static VmLub_Vec3d *vm_lub_from_Vec3d(VmLub *s, const LubVec3d *source) {
-  VmLub_Vec3d *result = vm_lub_new(s, &s->types[68], sizeof(*result));
-  result->f_x = source->x;
-  result->f_y = source->y;
-  result->f_z = source->z;
-  return result;
-}
 static VmLub_JointInfo3d *
 vm_lub_from_JointInfo3d(VmLub *s, const LubJointInfo3d *source) {
-  VmLub_JointInfo3d *result = vm_lub_new(s, &s->types[69], sizeof(*result));
+  VmLub_JointInfo3d *result = vm_lub_new(s, &s->types[68], sizeof(*result));
   result->f_joint = vm_lub_string(s, source->joint);
   result->f_type = source->type;
   result->f_a = vm_lub_string(s, source->a);
   result->f_b = vm_lub_string(s, source->b);
   result->f_valid = source->valid;
   result->f_collide_connected = source->collide_connected;
-  result->f_force = vm_lub_from_Vec3d(s, &source->force);
-  result->f_torque = vm_lub_from_Vec3d(s, &source->torque);
+  result->f_force = source->force;
+  result->f_torque = source->torque;
   result->f_linear_separation = source->linear_separation;
   result->f_angular_separation = source->angular_separation;
   result->f_local_frame_a = vm_lub_from_Frame3d(s, &source->local_frame_a);
@@ -9059,7 +9020,7 @@ vm_lub_from_JointInfo3d(VmLub *s, const LubJointInfo3d *source) {
   return result;
 }
 static VmLub_Frame3d *vm_lub_from_Frame3d(VmLub *s, const LubFrame3d *source) {
-  VmLub_Frame3d *result = vm_lub_new(s, &s->types[70], sizeof(*result));
+  VmLub_Frame3d *result = vm_lub_new(s, &s->types[69], sizeof(*result));
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_z = source->z;
@@ -9071,7 +9032,7 @@ static VmLub_Frame3d *vm_lub_from_Frame3d(VmLub *s, const LubFrame3d *source) {
 }
 static VmLub_JointView3d *
 vm_lub_from_JointView3d(VmLub *s, const LubJointView3d *source) {
-  VmLub_JointView3d *result = vm_lub_new(s, &s->types[71], sizeof(*result));
+  VmLub_JointView3d *result = vm_lub_new(s, &s->types[70], sizeof(*result));
   result->f_joint = vm_lub_string(s, source->joint);
   result->f_type = source->type;
   result->f_a = vm_lub_string(s, source->a);
@@ -9081,7 +9042,7 @@ vm_lub_from_JointView3d(VmLub *s, const LubJointView3d *source) {
 }
 static VmLub_MoverCast3d *
 vm_lub_from_MoverCast3d(VmLub *s, const LubMoverCast3d *source) {
-  VmLub_MoverCast3d *result = vm_lub_new(s, &s->types[72], sizeof(*result));
+  VmLub_MoverCast3d *result = vm_lub_new(s, &s->types[71], sizeof(*result));
   result->f_fraction = source->fraction;
   result->f_dx = source->dx;
   result->f_dy = source->dy;
@@ -9090,7 +9051,7 @@ vm_lub_from_MoverCast3d(VmLub *s, const LubMoverCast3d *source) {
 }
 static VmLub_MoverPlane3d *
 vm_lub_from_MoverPlane3d(VmLub *s, const LubMoverPlane3d *source) {
-  VmLub_MoverPlane3d *result = vm_lub_new(s, &s->types[73], sizeof(*result));
+  VmLub_MoverPlane3d *result = vm_lub_new(s, &s->types[72], sizeof(*result));
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
@@ -9117,7 +9078,7 @@ vm_lub_from_MoverPlane3d(VmLub *s, const LubMoverPlane3d *source) {
 }
 static VmLub_StepInfo3d *vm_lub_from_StepInfo3d(VmLub *s,
                                                 const LubStepInfo3d *source) {
-  VmLub_StepInfo3d *result = vm_lub_new(s, &s->types[74], sizeof(*result));
+  VmLub_StepInfo3d *result = vm_lub_new(s, &s->types[73], sizeof(*result));
   result->f_steps = source->steps;
   result->f_commands = source->commands;
   result->f_alpha = source->alpha;
@@ -9133,7 +9094,7 @@ static VmLub_StepInfo3d *vm_lub_from_StepInfo3d(VmLub *s,
   return result;
 }
 static VmLub_Pose3d *vm_lub_from_Pose3d(VmLub *s, const LubPose3d *source) {
-  VmLub_Pose3d *result = vm_lub_new(s, &s->types[75], sizeof(*result));
+  VmLub_Pose3d *result = vm_lub_new(s, &s->types[74], sizeof(*result));
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_z = source->z;
@@ -9155,7 +9116,7 @@ static VmLub_Pose3d *vm_lub_from_Pose3d(VmLub *s, const LubPose3d *source) {
 }
 static VmLub_Velocity3d *vm_lub_from_Velocity3d(VmLub *s,
                                                 const LubVelocity3d *source) {
-  VmLub_Velocity3d *result = vm_lub_new(s, &s->types[76], sizeof(*result));
+  VmLub_Velocity3d *result = vm_lub_new(s, &s->types[75], sizeof(*result));
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_z = source->z;
@@ -9166,16 +9127,16 @@ static VmLub_Velocity3d *vm_lub_from_Velocity3d(VmLub *s,
 }
 static VmLub_MassData3d *vm_lub_from_MassData3d(VmLub *s,
                                                 const LubMassData3d *source) {
-  VmLub_MassData3d *result = vm_lub_new(s, &s->types[77], sizeof(*result));
+  VmLub_MassData3d *result = vm_lub_new(s, &s->types[76], sizeof(*result));
   result->f_mass = source->mass;
-  result->f_center = vm_lub_from_Vec3d(s, &source->center);
-  result->f_local_center = vm_lub_from_Vec3d(s, &source->local_center);
+  result->f_center = source->center;
+  result->f_local_center = source->local_center;
   result->f_inertia = vm_lub_from_Inertia3d(s, &source->inertia);
   return result;
 }
 static VmLub_Inertia3d *vm_lub_from_Inertia3d(VmLub *s,
                                               const LubInertia3d *source) {
-  VmLub_Inertia3d *result = vm_lub_new(s, &s->types[78], sizeof(*result));
+  VmLub_Inertia3d *result = vm_lub_new(s, &s->types[77], sizeof(*result));
   result->f_xx = source->xx;
   result->f_yy = source->yy;
   result->f_zz = source->zz;
@@ -9186,7 +9147,7 @@ static VmLub_Inertia3d *vm_lub_from_Inertia3d(VmLub *s,
 }
 static VmLub_ContactEvent3d *
 vm_lub_from_ContactEvent3d(VmLub *s, const LubContactEvent3d *source) {
-  VmLub_ContactEvent3d *result = vm_lub_new(s, &s->types[79], sizeof(*result));
+  VmLub_ContactEvent3d *result = vm_lub_new(s, &s->types[78], sizeof(*result));
   result->f_a = vm_lub_from_ShapeView3d(s, &source->a);
   result->f_b = vm_lub_from_ShapeView3d(s, &source->b);
   result->f_nx = source->nx;
@@ -9202,7 +9163,7 @@ vm_lub_from_ContactEvent3d(VmLub *s, const LubContactEvent3d *source) {
 }
 static VmLub_BodyEvent3d *
 vm_lub_from_BodyEvent3d(VmLub *s, const LubBodyEvent3d *source) {
-  VmLub_BodyEvent3d *result = vm_lub_new(s, &s->types[80], sizeof(*result));
+  VmLub_BodyEvent3d *result = vm_lub_new(s, &s->types[79], sizeof(*result));
   result->f_body = vm_lub_string(s, source->body);
   result->f_valid = source->valid;
   result->f_x = source->x;
@@ -9217,14 +9178,14 @@ vm_lub_from_BodyEvent3d(VmLub *s, const LubBodyEvent3d *source) {
 }
 static VmLub_SensorEvent3d *
 vm_lub_from_SensorEvent3d(VmLub *s, const LubSensorEvent3d *source) {
-  VmLub_SensorEvent3d *result = vm_lub_new(s, &s->types[81], sizeof(*result));
+  VmLub_SensorEvent3d *result = vm_lub_new(s, &s->types[80], sizeof(*result));
   result->f_sensor = vm_lub_from_ShapeView3d(s, &source->sensor);
   result->f_visitor = vm_lub_from_ShapeView3d(s, &source->visitor);
   return result;
 }
 static VmLub_JointEvent3d *
 vm_lub_from_JointEvent3d(VmLub *s, const LubJointEvent3d *source) {
-  VmLub_JointEvent3d *result = vm_lub_new(s, &s->types[82], sizeof(*result));
+  VmLub_JointEvent3d *result = vm_lub_new(s, &s->types[81], sizeof(*result));
   result->f_joint = vm_lub_string(s, source->joint);
   result->f_type = source->type;
   result->f_a = vm_lub_string(s, source->a);
@@ -9234,7 +9195,7 @@ vm_lub_from_JointEvent3d(VmLub *s, const LubJointEvent3d *source) {
 }
 static VmLub_RayHit3d *vm_lub_from_RayHit3d(VmLub *s,
                                             const LubRayHit3d *source) {
-  VmLub_RayHit3d *result = vm_lub_new(s, &s->types[83], sizeof(*result));
+  VmLub_RayHit3d *result = vm_lub_new(s, &s->types[82], sizeof(*result));
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
@@ -9267,7 +9228,7 @@ static VmLub_RayHit3d *vm_lub_from_RayHit3d(VmLub *s,
 }
 static VmLub_ContactData3d *
 vm_lub_from_ContactData3d(VmLub *s, const LubContactData3d *source) {
-  VmLub_ContactData3d *result = vm_lub_new(s, &s->types[84], sizeof(*result));
+  VmLub_ContactData3d *result = vm_lub_new(s, &s->types[83], sizeof(*result));
   result->f_a = vm_lub_from_ShapeView3d(s, &source->a);
   result->f_b = vm_lub_from_ShapeView3d(s, &source->b);
   result->f_nx = source->nx;
@@ -9284,7 +9245,7 @@ vm_lub_from_ContactData3d(VmLub *s, const LubContactData3d *source) {
 }
 static VmLub_ShapeRayHit3d *
 vm_lub_from_ShapeRayHit3d(VmLub *s, const LubShapeRayHit3d *source) {
-  VmLub_ShapeRayHit3d *result = vm_lub_new(s, &s->types[85], sizeof(*result));
+  VmLub_ShapeRayHit3d *result = vm_lub_new(s, &s->types[84], sizeof(*result));
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_z = source->z;
@@ -9298,7 +9259,7 @@ vm_lub_from_ShapeRayHit3d(VmLub *s, const LubShapeRayHit3d *source) {
   return result;
 }
 static VmLub_Aabb3d *vm_lub_from_Aabb3d(VmLub *s, const LubAabb3d *source) {
-  VmLub_Aabb3d *result = vm_lub_new(s, &s->types[86], sizeof(*result));
+  VmLub_Aabb3d *result = vm_lub_new(s, &s->types[85], sizeof(*result));
   result->f_min_x = source->min_x;
   result->f_min_y = source->min_y;
   result->f_min_z = source->min_z;
@@ -9309,7 +9270,7 @@ static VmLub_Aabb3d *vm_lub_from_Aabb3d(VmLub *s, const LubAabb3d *source) {
 }
 static VmLub_ShapeInfo3d *
 vm_lub_from_ShapeInfo3d(VmLub *s, const LubShapeInfo3d *source) {
-  VmLub_ShapeInfo3d *result = vm_lub_new(s, &s->types[87], sizeof(*result));
+  VmLub_ShapeInfo3d *result = vm_lub_new(s, &s->types[86], sizeof(*result));
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
@@ -9338,7 +9299,7 @@ vm_lub_from_ShapeInfo3d(VmLub *s, const LubShapeInfo3d *source) {
 }
 static VmLub_Profile3d *vm_lub_from_Profile3d(VmLub *s,
                                               const LubProfile3d *source) {
-  VmLub_Profile3d *result = vm_lub_new(s, &s->types[88], sizeof(*result));
+  VmLub_Profile3d *result = vm_lub_new(s, &s->types[87], sizeof(*result));
   result->f_step = source->step;
   result->f_pairs = source->pairs;
   result->f_collide = source->collide;
@@ -9366,7 +9327,7 @@ static VmLub_Profile3d *vm_lub_from_Profile3d(VmLub *s,
 }
 static VmLub_Counters3d *vm_lub_from_Counters3d(VmLub *s,
                                                 const LubCounters3d *source) {
-  VmLub_Counters3d *result = vm_lub_new(s, &s->types[89], sizeof(*result));
+  VmLub_Counters3d *result = vm_lub_new(s, &s->types[88], sizeof(*result));
   result->f_body_count = source->body_count;
   result->f_shape_count = source->shape_count;
   result->f_contact_count = source->contact_count;
@@ -9395,7 +9356,7 @@ static VmLub_Counters3d *vm_lub_from_Counters3d(VmLub *s,
 }
 static VmLub_EventData *vm_lub_from_EventData(VmLub *s,
                                               const LubEventData *source) {
-  VmLub_EventData *result = vm_lub_new(s, &s->types[90], sizeof(*result));
+  VmLub_EventData *result = vm_lub_new(s, &s->types[89], sizeof(*result));
   result->f_kind = source->kind;
   result->f_key = source->key;
   result->f_mods = source->mods;
@@ -9457,7 +9418,7 @@ vm_lub_to_CompoundChild3d_list(VmLub *s, void *source, int32_t *count) {
 static void *vm_lub_from_SdfBone_list(VmLub *s, void *list,
                                       const LubSdfBone *source, int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[91]);
+    list = vm_lub_list_new(s, &s->types[90]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9474,7 +9435,7 @@ static void *vm_lub_from_GltfPrimitive_list(VmLub *s, void *list,
                                             const LubGltfPrimitive *source,
                                             int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[92]);
+    list = vm_lub_list_new(s, &s->types[91]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9491,7 +9452,7 @@ static void *vm_lub_from_TraceValue_list(VmLub *s, void *list,
                                          const LubTraceValue *source,
                                          int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[93]);
+    list = vm_lub_list_new(s, &s->types[92]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9508,7 +9469,7 @@ static void *vm_lub_from_InspectNode_list(VmLub *s, void *list,
                                           const LubInspectNode *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[94]);
+    list = vm_lub_list_new(s, &s->types[93]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9525,7 +9486,7 @@ static void *vm_lub_from_InspectInstance_list(VmLub *s, void *list,
                                               const LubInspectInstance *source,
                                               int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[95]);
+    list = vm_lub_list_new(s, &s->types[94]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9542,7 +9503,7 @@ static void *vm_lub_from_ProfileLine_list(VmLub *s, void *list,
                                           const LubProfileLine *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[96]);
+    list = vm_lub_list_new(s, &s->types[95]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9558,7 +9519,7 @@ static void *vm_lub_from_ProfileLine_list(VmLub *s, void *list,
 static void *vm_lub_from_GcPause_list(VmLub *s, void *list,
                                       const LubGcPause *source, int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[97]);
+    list = vm_lub_list_new(s, &s->types[96]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9575,7 +9536,7 @@ static void *vm_lub_from_KeptObject_list(VmLub *s, void *list,
                                          const LubKeptObject *source,
                                          int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[98]);
+    list = vm_lub_list_new(s, &s->types[97]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9591,7 +9552,7 @@ static void *vm_lub_from_KeptObject_list(VmLub *s, void *list,
 static void *vm_lub_from_GpuPass_list(VmLub *s, void *list,
                                       const LubGpuPass *source, int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[99]);
+    list = vm_lub_list_new(s, &s->types[98]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9608,7 +9569,7 @@ static void *vm_lub_from_ManifoldPoint_list(VmLub *s, void *list,
                                             const LubManifoldPoint *source,
                                             int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[100]);
+    list = vm_lub_list_new(s, &s->types[99]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9625,7 +9586,7 @@ static void *vm_lub_from_ShapeView_list(VmLub *s, void *list,
                                         const LubShapeView *source,
                                         int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[101]);
+    list = vm_lub_list_new(s, &s->types[100]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9642,7 +9603,7 @@ static void *vm_lub_from_JointView_list(VmLub *s, void *list,
                                         const LubJointView *source,
                                         int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[102]);
+    list = vm_lub_list_new(s, &s->types[101]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9659,7 +9620,7 @@ static void *vm_lub_from_ContactData_list(VmLub *s, void *list,
                                           const LubContactData *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[103]);
+    list = vm_lub_list_new(s, &s->types[102]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9676,7 +9637,7 @@ static void *vm_lub_from_ContactEvent_list(VmLub *s, void *list,
                                            const LubContactEvent *source,
                                            int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[104]);
+    list = vm_lub_list_new(s, &s->types[103]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9693,7 +9654,7 @@ static void *vm_lub_from_BodyEvent_list(VmLub *s, void *list,
                                         const LubBodyEvent *source,
                                         int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[105]);
+    list = vm_lub_list_new(s, &s->types[104]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9710,7 +9671,7 @@ static void *vm_lub_from_SensorEvent_list(VmLub *s, void *list,
                                           const LubSensorEvent *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[106]);
+    list = vm_lub_list_new(s, &s->types[105]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9726,7 +9687,7 @@ static void *vm_lub_from_SensorEvent_list(VmLub *s, void *list,
 static void *vm_lub_from_RayHit_list(VmLub *s, void *list,
                                      const LubRayHit *source, int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[107]);
+    list = vm_lub_list_new(s, &s->types[106]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9743,7 +9704,7 @@ static void *vm_lub_from_MoverPlane_list(VmLub *s, void *list,
                                          const LubMoverPlane *source,
                                          int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[108]);
+    list = vm_lub_list_new(s, &s->types[107]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9760,7 +9721,7 @@ static void *vm_lub_from_JointView3d_list(VmLub *s, void *list,
                                           const LubJointView3d *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[109]);
+    list = vm_lub_list_new(s, &s->types[108]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9777,7 +9738,7 @@ static void *vm_lub_from_MoverPlane3d_list(VmLub *s, void *list,
                                            const LubMoverPlane3d *source,
                                            int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[110]);
+    list = vm_lub_list_new(s, &s->types[109]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9794,7 +9755,7 @@ static void *vm_lub_from_ContactEvent3d_list(VmLub *s, void *list,
                                              const LubContactEvent3d *source,
                                              int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[111]);
+    list = vm_lub_list_new(s, &s->types[110]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9811,7 +9772,7 @@ static void *vm_lub_from_BodyEvent3d_list(VmLub *s, void *list,
                                           const LubBodyEvent3d *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[112]);
+    list = vm_lub_list_new(s, &s->types[111]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9828,7 +9789,7 @@ static void *vm_lub_from_SensorEvent3d_list(VmLub *s, void *list,
                                             const LubSensorEvent3d *source,
                                             int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[113]);
+    list = vm_lub_list_new(s, &s->types[112]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9845,7 +9806,7 @@ static void *vm_lub_from_JointEvent3d_list(VmLub *s, void *list,
                                            const LubJointEvent3d *source,
                                            int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[114]);
+    list = vm_lub_list_new(s, &s->types[113]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9862,7 +9823,7 @@ static void *vm_lub_from_RayHit3d_list(VmLub *s, void *list,
                                        const LubRayHit3d *source,
                                        int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[115]);
+    list = vm_lub_list_new(s, &s->types[114]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9879,7 +9840,7 @@ static void *vm_lub_from_ShapeView3d_list(VmLub *s, void *list,
                                           const LubShapeView3d *source,
                                           int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[116]);
+    list = vm_lub_list_new(s, &s->types[115]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -9896,7 +9857,7 @@ static void *vm_lub_from_ContactData3d_list(VmLub *s, void *list,
                                             const LubContactData3d *source,
                                             int32_t count) {
   if (!list)
-    list = vm_lub_list_new(s, &s->types[117]);
+    list = vm_lub_list_new(s, &s->types[116]);
   if (!list)
     return NULL;
   int32_t base = tvm_list_count(list);
@@ -10618,7 +10579,7 @@ static TvmStatus vm_host_lub_gfx_readback(TvmVm *vm, TvmSlot *a, TvmSlot *r,
     vm_lub_fail(s, "null reference");
     VM_LUB_LEAVE(vm);
   }
-  VmLub_Readback *result = vm_lub_new(s, &s->types[118], sizeof(*result));
+  VmLub_Readback *result = vm_lub_new(s, &s->types[117], sizeof(*result));
   result->host_value = vm_lub_key_store(s, vm_lub_str(a[0].p));
   r[0].p = result;
   VM_LUB_LEAVE(vm);
@@ -11942,7 +11903,7 @@ static TvmStatus vm_host_lub_sys_take_trace(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   int32_t result_count = 0;
   lub_sys_take_trace(s->ctx, (p_app ? (int32_t)p_app->host_value : 0), &result,
                      &result_count);
-  r[0].p = vm_lub_string_list(s, &s->types[119], NULL, result, result_count);
+  r[0].p = vm_lub_string_list(s, &s->types[118], NULL, result, result_count);
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_sys_take_trace_for(TvmVm *vm, TvmSlot *a,
@@ -11959,7 +11920,7 @@ static TvmStatus vm_host_lub_sys_take_trace_for(TvmVm *vm, TvmSlot *a,
   lub_sys_take_trace_for(s->ctx, vm_lub_str(p_key),
                          (p_app ? (int32_t)p_app->host_value : 0), &result,
                          &result_count);
-  r[0].p = vm_lub_string_list(s, &s->types[119], NULL, result, result_count);
+  r[0].p = vm_lub_string_list(s, &s->types[118], NULL, result, result_count);
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_sys_take_values(TvmVm *vm, TvmSlot *a, TvmSlot *r,
@@ -14450,13 +14411,13 @@ static TvmStatus vm_host_lub_phys3d_joint_force(TvmVm *vm, TvmSlot *a,
   }
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status = lub_phys3d_joint_force(
-      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), &result);
+      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_joint_torque(TvmVm *vm, TvmSlot *a,
@@ -14471,13 +14432,13 @@ static TvmStatus vm_host_lub_phys3d_joint_torque(TvmVm *vm, TvmSlot *a,
   }
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status = lub_phys3d_joint_torque(
-      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), &result);
+      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_joint_angle(TvmVm *vm, TvmSlot *a,
@@ -14620,15 +14581,15 @@ static TvmStatus vm_host_lub_phys3d_joint_motor_torque_vector(TvmVm *vm,
   }
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
-  bool has = false;
+  VmLubOpt_Vec3d *result = r[0].p;
   LubStatus status = lub_phys3d_joint_motor_torque_vector(
-      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), &result, &has);
+      s->ctx, (p_joint ? (int32_t)p_joint->host_value : 0), &result->v,
+      &result->has);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p =
-      (status == LUB_NOT_FOUND || !has) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *result = (VmLubOpt_Vec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_joint_set_motor(TvmVm *vm, TvmSlot *a,
@@ -14949,13 +14910,13 @@ static TvmStatus vm_host_lub_phys3d_center(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   }
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status = lub_phys3d_center(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0), &result);
+      s->ctx, (p_body ? (int32_t)p_body->host_value : 0), (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_world_point(TvmVm *vm, TvmSlot *a,
@@ -14964,22 +14925,21 @@ static TvmStatus vm_host_lub_phys3d_world_point(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_local_point = a[1].p;
+  LubVec3d p_local_point = *(const LubVec3d *)a[1].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.world_point: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_local_point = vm_lub_to_Vec3d(s, p_local_point);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status =
       lub_phys3d_world_point(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-                             p_local_point ? &n_local_point : NULL, &result);
+                             p_local_point, (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_local_point(TvmVm *vm, TvmSlot *a,
@@ -14988,22 +14948,21 @@ static TvmStatus vm_host_lub_phys3d_local_point(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_world_point = a[1].p;
+  LubVec3d p_world_point = *(const LubVec3d *)a[1].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.local_point: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_world_point = vm_lub_to_Vec3d(s, p_world_point);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status =
       lub_phys3d_local_point(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-                             p_world_point ? &n_world_point : NULL, &result);
+                             p_world_point, (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_velocity_at(TvmVm *vm, TvmSlot *a,
@@ -15012,22 +14971,21 @@ static TvmStatus vm_host_lub_phys3d_velocity_at(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_world_point = a[1].p;
+  LubVec3d p_world_point = *(const LubVec3d *)a[1].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.velocity_at: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_world_point = vm_lub_to_Vec3d(s, p_world_point);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status =
       lub_phys3d_velocity_at(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-                             p_world_point ? &n_world_point : NULL, &result);
+                             p_world_point, (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_add_force(TvmVm *vm, TvmSlot *a, TvmSlot *r,
@@ -15036,19 +14994,18 @@ static TvmStatus vm_host_lub_phys3d_add_force(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_force = a[1].p;
+  LubVec3d p_force = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_force: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_force = vm_lub_to_Vec3d(s, p_force);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
   LubStatus status =
       lub_phys3d_add_force(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-                           p_force ? &n_force : NULL, p_opts ? &n_opts : NULL);
+                           p_force, p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15060,19 +15017,18 @@ static TvmStatus vm_host_lub_phys3d_add_force_center(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_force = a[1].p;
+  LubVec3d p_force = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_force_center: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_force = vm_lub_to_Vec3d(s, p_force);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
   LubStatus status = lub_phys3d_add_force_center(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-      p_force ? &n_force : NULL, p_opts ? &n_opts : NULL);
+      s->ctx, (p_body ? (int32_t)p_body->host_value : 0), p_force,
+      p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15084,19 +15040,18 @@ static TvmStatus vm_host_lub_phys3d_add_impulse(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_impulse = a[1].p;
+  LubVec3d p_impulse = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_impulse: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_impulse = vm_lub_to_Vec3d(s, p_impulse);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubStatus status = lub_phys3d_add_impulse(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-      p_impulse ? &n_impulse : NULL, p_opts ? &n_opts : NULL);
+  LubStatus status =
+      lub_phys3d_add_impulse(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
+                             p_impulse, p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15108,19 +15063,18 @@ static TvmStatus vm_host_lub_phys3d_add_impulse_center(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_impulse = a[1].p;
+  LubVec3d p_impulse = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_impulse_center: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_impulse = vm_lub_to_Vec3d(s, p_impulse);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
   LubStatus status = lub_phys3d_add_impulse_center(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-      p_impulse ? &n_impulse : NULL, p_opts ? &n_opts : NULL);
+      s->ctx, (p_body ? (int32_t)p_body->host_value : 0), p_impulse,
+      p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15132,19 +15086,18 @@ static TvmStatus vm_host_lub_phys3d_add_torque(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_torque = a[1].p;
+  LubVec3d p_torque = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_torque: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_torque = vm_lub_to_Vec3d(s, p_torque);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubStatus status = lub_phys3d_add_torque(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-      p_torque ? &n_torque : NULL, p_opts ? &n_opts : NULL);
+  LubStatus status =
+      lub_phys3d_add_torque(s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
+                            p_torque, p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15157,19 +15110,18 @@ static TvmStatus vm_host_lub_phys3d_add_angular_impulse(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_BodyRef3d *p_body = a[0].p;
-  VmLub_Vec3d *p_impulse = a[1].p;
+  LubVec3d p_impulse = *(const LubVec3d *)a[1].p;
   VmLub_CommandOpts3d *p_opts = a[2].p;
   if (!p_body) {
     vm_lub_fail(s, "lub.phys3d.add_angular_impulse: body is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_impulse = vm_lub_to_Vec3d(s, p_impulse);
   LubCommandOpts3d n_opts = vm_lub_to_CommandOpts3d(s, p_opts);
   if (s->error)
     VM_LUB_LEAVE(vm);
   LubStatus status = lub_phys3d_add_angular_impulse(
-      s->ctx, (p_body ? (int32_t)p_body->host_value : 0),
-      p_impulse ? &n_impulse : NULL, p_opts ? &n_opts : NULL);
+      s->ctx, (p_body ? (int32_t)p_body->host_value : 0), p_impulse,
+      p_opts ? &n_opts : NULL);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
@@ -15699,22 +15651,21 @@ static TvmStatus vm_host_lub_phys3d_shape_closest_point(TvmVm *vm, TvmSlot *a,
   (void)r;
   VM_LUB_ENTER();
   VmLub_ShapeRef3d *p_shape = a[0].p;
-  VmLub_Vec3d *p_point = a[1].p;
+  LubVec3d p_point = *(const LubVec3d *)a[1].p;
   if (!p_shape) {
     vm_lub_fail(s, "lub.phys3d.shape_closest_point: shape is null");
     VM_LUB_LEAVE(vm);
   }
-  LubVec3d n_point = vm_lub_to_Vec3d(s, p_point);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  LubVec3d result = {0};
   LubStatus status = lub_phys3d_shape_closest_point(
-      s->ctx, (p_shape ? (int32_t)p_shape->host_value : 0),
-      p_point ? &n_point : NULL, &result);
+      s->ctx, (p_shape ? (int32_t)p_shape->host_value : 0), p_point,
+      (LubVec3d *)r[0].p);
   vm_lub_check(s, status);
   if (s->error)
     VM_LUB_LEAVE(vm);
-  r[0].p = (status == LUB_NOT_FOUND) ? NULL : vm_lub_from_Vec3d(s, &result);
+  if (status == LUB_NOT_FOUND)
+    *(LubVec3d *)r[0].p = (LubVec3d){0};
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_phys3d_shape_aabb(TvmVm *vm, TvmSlot *a,
@@ -16218,8 +16169,10 @@ static const struct {
     {"lub.phys3d.compound", "oso", "o", vm_host_lub_phys3d_compound},
     {"lub.phys3d.joint", "oso", "o", vm_host_lub_phys3d_joint},
     {"lub.phys3d.joint_info", "o", "o", vm_host_lub_phys3d_joint_info},
-    {"lub.phys3d.joint_force", "o", "o", vm_host_lub_phys3d_joint_force},
-    {"lub.phys3d.joint_torque", "o", "o", vm_host_lub_phys3d_joint_torque},
+    {"lub.phys3d.joint_force", "o", "S{Lub_Vec3d}",
+     vm_host_lub_phys3d_joint_force},
+    {"lub.phys3d.joint_torque", "o", "S{Lub_Vec3d}",
+     vm_host_lub_phys3d_joint_torque},
     {"lub.phys3d.joint_angle", "o", "S{float?}",
      vm_host_lub_phys3d_joint_angle},
     {"lub.phys3d.joint_translation", "o", "S{float?}",
@@ -16232,7 +16185,7 @@ static const struct {
      vm_host_lub_phys3d_joint_motor_force},
     {"lub.phys3d.joint_motor_torque", "o", "S{float?}",
      vm_host_lub_phys3d_joint_motor_torque},
-    {"lub.phys3d.joint_motor_torque_vector", "o", "o",
+    {"lub.phys3d.joint_motor_torque_vector", "o", "S{Lub_Vec3d?}",
      vm_host_lub_phys3d_joint_motor_torque_vector},
     {"lub.phys3d.joint_set_motor", "oo", "",
      vm_host_lub_phys3d_joint_set_motor},
@@ -16250,18 +16203,24 @@ static const struct {
     {"lub.phys3d.pose_by_key", "os", "o", vm_host_lub_phys3d_pose_by_key},
     {"lub.phys3d.velocity", "o", "o", vm_host_lub_phys3d_velocity},
     {"lub.phys3d.mass", "o", "o", vm_host_lub_phys3d_mass},
-    {"lub.phys3d.center", "o", "o", vm_host_lub_phys3d_center},
-    {"lub.phys3d.world_point", "oo", "o", vm_host_lub_phys3d_world_point},
-    {"lub.phys3d.local_point", "oo", "o", vm_host_lub_phys3d_local_point},
-    {"lub.phys3d.velocity_at", "oo", "o", vm_host_lub_phys3d_velocity_at},
-    {"lub.phys3d.add_force", "ooo", "", vm_host_lub_phys3d_add_force},
-    {"lub.phys3d.add_force_center", "ooo", "",
+    {"lub.phys3d.center", "o", "S{Lub_Vec3d}", vm_host_lub_phys3d_center},
+    {"lub.phys3d.world_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+     vm_host_lub_phys3d_world_point},
+    {"lub.phys3d.local_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+     vm_host_lub_phys3d_local_point},
+    {"lub.phys3d.velocity_at", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+     vm_host_lub_phys3d_velocity_at},
+    {"lub.phys3d.add_force", "oS{Lub_Vec3d}o", "",
+     vm_host_lub_phys3d_add_force},
+    {"lub.phys3d.add_force_center", "oS{Lub_Vec3d}o", "",
      vm_host_lub_phys3d_add_force_center},
-    {"lub.phys3d.add_impulse", "ooo", "", vm_host_lub_phys3d_add_impulse},
-    {"lub.phys3d.add_impulse_center", "ooo", "",
+    {"lub.phys3d.add_impulse", "oS{Lub_Vec3d}o", "",
+     vm_host_lub_phys3d_add_impulse},
+    {"lub.phys3d.add_impulse_center", "oS{Lub_Vec3d}o", "",
      vm_host_lub_phys3d_add_impulse_center},
-    {"lub.phys3d.add_torque", "ooo", "", vm_host_lub_phys3d_add_torque},
-    {"lub.phys3d.add_angular_impulse", "ooo", "",
+    {"lub.phys3d.add_torque", "oS{Lub_Vec3d}o", "",
+     vm_host_lub_phys3d_add_torque},
+    {"lub.phys3d.add_angular_impulse", "oS{Lub_Vec3d}o", "",
      vm_host_lub_phys3d_add_angular_impulse},
     {"lub.phys3d.set_velocity", "oo", "", vm_host_lub_phys3d_set_velocity},
     {"lub.phys3d.teleport", "oo", "", vm_host_lub_phys3d_teleport},
@@ -16280,7 +16239,7 @@ static const struct {
     {"lub.phys3d.body_shapes", "o", "o", vm_host_lub_phys3d_body_shapes},
     {"lub.phys3d.body_contacts", "o", "o", vm_host_lub_phys3d_body_contacts},
     {"lub.phys3d.shape_raycast", "oo", "o", vm_host_lub_phys3d_shape_raycast},
-    {"lub.phys3d.shape_closest_point", "oo", "o",
+    {"lub.phys3d.shape_closest_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
      vm_host_lub_phys3d_shape_closest_point},
     {"lub.phys3d.shape_aabb", "o", "o", vm_host_lub_phys3d_shape_aabb},
     {"lub.phys3d.shape_info", "o", "o", vm_host_lub_phys3d_shape_info},

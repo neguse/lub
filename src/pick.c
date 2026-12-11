@@ -67,6 +67,9 @@ typedef struct PickState {
   bool stale;
   BackendReadback readback;
   int rb_x, rb_y;
+  // With readback_fixed_latency, the frame whose end receives the readback
+  // (the frame after the replay)
+  int64_t due_frame;
   // Number of frames that could not be replayed because the target size was
   // unknown (per request)
   int retries;
@@ -441,6 +444,9 @@ static ReplayResult replay(App *app, PickState *p) {
     }
   }
   p->waiting = true;
+  // The frame that carries the replay is submitted after this function, so the
+  // GPU can be waited for from the end of the next frame
+  p->due_frame = (int64_t)app->frame_index + 1;
   p->rb_x = p->x;
   p->rb_y = p->y;
   return REPLAY_STARTED;
@@ -454,9 +460,19 @@ static void deliver_nothing(PickState *p) {
   p->result_site = NULL;
 }
 
-static void poll(PickState *p) {
+// Receives the pending readback if it has arrived.
+// With readback_fixed_latency the frame it arrives in does not depend on how
+// fast the GPU is: it is not taken before due_frame, and from due_frame on the
+// GPU is waited for. Without it, a test that counts frames until the result
+// fails on a machine whose GPU takes longer than those frames.
+// A backend that cannot wait returns PENDING, and app_frame_waits_for_gpu
+// holds the next frame until pick_due_ready
+static void poll(App *app, PickState *p) {
+  bool fixed = app->readback_fixed_latency;
+  if (fixed && (int64_t)app->frame_index < p->due_frame)
+    return;
   ReadbackResult r = {0};
-  ReadbackPollStatus st = g_backend->poll_readback(p->readback, false, &r);
+  ReadbackPollStatus st = g_backend->poll_readback(p->readback, fixed, &r);
   if (st == READBACK_POLL_PENDING)
     return;
   g_backend->destroy_readback(p->readback);
@@ -511,7 +527,19 @@ void pick_frame_end(App *app) {
     }
   }
   if (p->waiting)
-    poll(p);
+    poll(app, p);
+}
+
+bool pick_due_ready(App *app) {
+  PickState *p = app->pick;
+  if (!p || !p->waiting)
+    return true;
+  // Called between frames: frame_index is already the frame about to begin,
+  // and the result is due at the end of the frame before it
+  if ((int64_t)app->frame_index <= p->due_frame)
+    return true;
+  poll(app, p);
+  return !p->waiting;
 }
 
 // Splits the call site list written by the player (one "file:line" per line,

@@ -140,4 +140,31 @@ public class StructReceiverDifferentialTests
             """, "P");
         Assert.Equal("107:200\n53:60\n11:20\n3", output);
     }
+
+    // The receiver is a value (a new struct), not a place: its arguments and the arguments of the call run left to right
+    [CFact]
+    public void StructReceiver_NewValueWithArguments_RunsLeftToRight()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            public struct V
+            {
+                public int A; public int B;
+                public V(int a, int b) { A = a; B = b; }
+                public int Sum(int c) { return A + B + c; }
+                public static V operator +(V x, V y) { return new V(x.A + y.A, x.B + y.B); }
+            }
+            public class P
+            {
+                static int T(int v) { Console.WriteLine("t" + v); return v; }
+                static V Make(int v) { Console.WriteLine("make" + v); return new V(v, v); }
+                public static void Main()
+                {
+                    Console.WriteLine(new V(T(1), T(2)).Sum(T(3)));
+                    Console.WriteLine((Make(4) + new V(T(5), T(6))).Sum(T(7)));
+                }
+            }
+            """, "P");
+        Assert.Equal("t1\nt2\nt3\n6\nmake4\nt5\nt6\nt7\n26", output);
+    }
 }

@@ -430,7 +430,7 @@ internal sealed class FacadeGen
             if (hasRet)
             {
                 OutArg(r, "out", b, i3, args);
-                if (r.Nullable && (r.IsScalar || (r.Kind == LubTypeKind.Record && f.Maybe)))
+                if (r.Nullable && (r.IsScalar || r.Kind == LubTypeKind.Struct || (r.Kind == LubTypeKind.Record && f.Maybe)))
                 {
                     b.Write(i3 + "bool has = false;\n");
                     args.Add("&has");
@@ -678,7 +678,7 @@ internal sealed class FacadeGen
             case LubTypeKind.Record:
                 return has != null ? "(" + guard + "LubNative.From_" + C(tr.Name) + "(&" + v + "))" : "LubNative.From_" + C(tr.Name) + "(&" + v + ")";
             case LubTypeKind.Struct:
-                return v;
+                return tr.Nullable ? "(" + guard + "(" + tr.Name + "?)" + v + ")" : v;
             case LubTypeKind.List:
                 // A nullable List returns C NULL as null (not loaded yet is distinguished from an empty List)
                 return tr.Nullable ? "(" + v + " == null ? null : " + ListFromNative(tr, v, v + "_n") + ")" : ListFromNative(tr, v, v + "_n");
@@ -926,7 +926,7 @@ internal sealed class FacadeGen
             if (r.Kind != LubTypeKind.Void)
             {
                 NOutParam(r, "out", args);
-                if (r.Nullable && (r.IsScalar || (r.Kind == LubTypeKind.Record && f.Maybe))) args.Add("bool* has");
+                if (r.Nullable && (r.IsScalar || r.Kind == LubTypeKind.Struct || (r.Kind == LubTypeKind.Record && f.Maybe))) args.Add("bool* has");
             }
         }
         sb.Write("    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]\n");

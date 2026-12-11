@@ -18,5 +18,9 @@ class StructGame
         Console.WriteLine(missing + " " + h2.Id + " " + f2.On);
         var flipped = StructTest.Flip(flag, new TestPair());
         Console.WriteLine(flipped.On + " " + (int)flipped.Op);
+        // A nullable struct return value is null when the C API reports no value, and when it reports LUB_NOT_FOUND
+        var point = StructTest.Lookup(5);
+        Console.WriteLine((point != null) + " " + (point != null ? point.Value.X + point.Value.Y : 0f));
+        Console.WriteLine((StructTest.Lookup(0) == null) + " " + (StructTest.Lookup(-1) == null));
     }
 }

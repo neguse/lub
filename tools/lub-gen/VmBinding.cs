@@ -204,7 +204,7 @@ internal sealed class VmBindingGen
         if (game == null) return true;
         foreach (var v in game.ForeignValues)
         {
-            if (!v.HasConstant && v.Name == hostName) return true;
+            if (v.Name == hostName) return true;
         }
         return false;
     }
@@ -876,14 +876,14 @@ internal sealed class VmBindingGen
             GenError.Report("nullable NoFail return: " + ret.ToString());
             return;
         }
-        bool has = !function.NoFail && ret.Nullable && (ret.IsScalar || (ret.Kind == LubTypeKind.Record && function.Maybe));
-        // A nullable scalar return value is the block at r[0].p ({ bool has; T v; }), which the C API writes directly
-        bool block = has && ret.IsScalar;
+        bool has = !function.NoFail && ret.Nullable && (ret.IsScalar || ret.Kind == LubTypeKind.Struct || (ret.Kind == LubTypeKind.Record && function.Maybe));
+        // A nullable scalar or struct record return value is the block at r[0].p ({ bool has; T v; }), which the C API writes directly
+        bool block = has && (ret.IsScalar || ret.Kind == LubTypeKind.Struct);
         // A struct record return value is also the block at r[0].p, which the C API writes directly as its out
-        bool structRet = ret.Kind == LubTypeKind.Struct;
+        bool structRet = ret.Kind == LubTypeKind.Struct && !block;
         if (structRet && ret.Nullable)
         {
-            GenError.Report("unsupported return: " + ret.ToString());
+            GenError.Report("nullable NoFail return: " + ret.ToString());
             return;
         }
         if (byValue) Line("  " + NativeType(ret) + " result = {0};");
@@ -939,11 +939,12 @@ internal sealed class VmBindingGen
         if (!function.NoFail)
         {
             if (returned && !ret.IsScalar) missing = "status == LUB_NOT_FOUND";
-            if (has && !ret.IsScalar) missing = missing == null ? "!has" : missing + " || !has";
+            if (has && !block) missing = missing == null ? "!has" : missing + " || !has";
         }
         if (missing != null)
         {
             if (structRet) Line("  if (" + missing + ") *" + Place(ret, "r[0].p") + " = " + Zero(ret) + ";");
+            else if (block) Line("  if (" + missing + ") *result = (" + Opt(ret) + "){0};");
             for (int k = 0; k < function.Params.Count; k++)
             {
                 var param = function.Params[k];

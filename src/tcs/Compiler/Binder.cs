@@ -187,7 +187,11 @@ public sealed class Binder
                 for (int i = 0; i < decl.List.Count && i < m.Params.Count; i++)
                 {
                     var p = decl.List[i];
-                    if (p.B != null && p.B.Type == null) p.B = BindValue(p.B, m.Params[i].Type);
+                    if (p.B != null && p.B.Type == null)
+                    {
+                        p.B = BindValue(p.B, m.Params[i].Type);
+                        m.Params[i].Default = p.B;
+                    }
                 }
             }
             else if (m.Kind == SymKind.Field && decl.Kind == NodeKind.VarDeclarator && decl.A != null && decl.A.Type == null)
@@ -238,6 +242,8 @@ public sealed class Binder
         _continueTarget = JumpTarget.None;
         // If a top-level return returns a value, the entry point returns int (C# rule)
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
+        // The export reads the return type of the entry point from the unit
+        unit.Type = _returnType;
         foreach (var st in unit.List2!) BindStatement(st);
         new DefiniteAssignment(_c.Diags).AnalyzeStatements(unit.List2!);
     }
@@ -556,6 +562,8 @@ public sealed class Binder
             {
                 p.B = BindValue(p.B, m.Params[i].Type);
                 CheckParameterDefault(p);
+                // A call that omits the argument builds this value: it has the conversion to the type of the parameter
+                m.Params[i].Default = p.B;
             }
         }
     }

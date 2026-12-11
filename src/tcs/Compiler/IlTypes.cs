@@ -197,6 +197,110 @@ public static class IlTypes
         return string.Join(".", parts);
     }
 
+    // The name of the entry of a declared type in the export, which is the name an IL type of it carries.
+    // A --ref class or struct is under its full name (namespace and outer types joined with _), and a --ref enum under its display name
+    public static string EntryName(TypeDeclSym d)
+    {
+        if (!d.IsRef) return d.IlName;
+        if (d.IsEnum) return Display(d.SelfType());
+        return d.FullName.Replace(".", "_");
+    }
+
+    // The type as IL holds it
+    public static IlType Type(TypeSym t)
+    {
+        if (t.Il != null) return t.Il;
+        var plain = PlainType(t);
+        // `string?`: the annotation of a reference type
+        t.Il = t.Annotated ? IlType.Annotated(plain) : plain;
+        return t.Il;
+    }
+
+    // The type of the value of an expression. A double is computed as f32 and a Rune is its code point (il-spec §3), so they are float and int here
+    public static IlType ValueType(TypeSym t)
+    {
+        if (t.Kind == TypeKind.Double) return IlType.Float;
+        if (t.Kind == TypeKind.Rune) return IlType.Int;
+        return Type(t);
+    }
+
+    private static IlType PlainType(TypeSym t)
+    {
+        string text = DisplayPlain(t);
+        switch (t.Kind)
+        {
+            case TypeKind.Void: return new IlType(IlTypeKind.Void, text);
+            case TypeKind.Int: return new IlType(IlTypeKind.Int, text);
+            case TypeKind.Float: return new IlType(IlTypeKind.Float, text);
+            case TypeKind.Bool: return new IlType(IlTypeKind.Bool, text);
+            case TypeKind.String: return new IlType(IlTypeKind.String, text);
+            case TypeKind.Object: return new IlType(IlTypeKind.Object, text);
+            case TypeKind.Char: return new IlType(IlTypeKind.Char, text);
+            case TypeKind.Byte: return new IlType(IlTypeKind.Byte, text);
+            case TypeKind.UInt: return new IlType(IlTypeKind.UInt, text);
+            case TypeKind.Short: return new IlType(IlTypeKind.Short, text);
+            case TypeKind.Utf8Bytes: return new IlType(IlTypeKind.Utf8Bytes, text);
+            case TypeKind.Random: return new IlType(IlTypeKind.Random, text);
+            case TypeKind.Nullable: return IlType.Of1(IlTypeKind.Nullable, text, Type(t.Elem));
+            case TypeKind.Array: return IlType.Of1(IlTypeKind.Array, text, Type(t.Elem));
+            case TypeKind.List: return IlType.Of1(IlTypeKind.List, text, Type(t.Elem));
+            case TypeKind.HashSet: return IlType.Of1(IlTypeKind.HashSet, text, Type(t.Elem));
+            case TypeKind.Queue: return IlType.Of1(IlTypeKind.Queue, text, Type(t.Elem));
+            case TypeKind.Dict:
+            case TypeKind.KeyValuePair:
+                {
+                    var r = new IlType(t.Kind == TypeKind.Dict ? IlTypeKind.Dict : IlTypeKind.KeyValuePair, text);
+                    r.Args.Add(Type(t.Arg(0)));
+                    r.Args.Add(Type(t.Arg(1)));
+                    return r;
+                }
+            case TypeKind.KeyCollection:
+            case TypeKind.ValueCollection:
+                {
+                    var dict = new IlType(IlTypeKind.Dict, "System.Collections.Generic.Dictionary<" + Display(t.Arg(0)) + ", " + Display(t.Arg(1)) + ">");
+                    dict.Args.Add(Type(t.Arg(0)));
+                    dict.Args.Add(Type(t.Arg(1)));
+                    return IlType.Of1(t.Kind == TypeKind.KeyCollection ? IlTypeKind.DictKeys : IlTypeKind.DictValues, text, dict);
+                }
+            case TypeKind.Delegate:
+                {
+                    var r = new IlType(IlTypeKind.Func, text);
+                    foreach (var a in t.Args!) r.Args.Add(Type(a));
+                    if (t.Ret!.Kind != TypeKind.Void) r.Ret = Type(t.Ret);
+                    return r;
+                }
+            case TypeKind.Class:
+            case TypeKind.Struct:
+            case TypeKind.Interface:
+            case TypeKind.Enum:
+                {
+                    var d = t.Decl;
+                    if (d == null) break;
+                    if (d.IsRef && t.Kind == TypeKind.Interface)
+                    {
+                        var host = new IlType(IlTypeKind.HostInterface, text);
+                        host.Name = text;
+                        return host;
+                    }
+                    // A generic type that is not closed (IL that is not specialized)
+                    if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0)
+                    {
+                        var g = new IlType(IlTypeKind.Generic, text);
+                        if (t.Args != null)
+                        {
+                            foreach (var a in t.Args) g.Args.Add(Type(a));
+                        }
+                        return g;
+                    }
+                    var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
+                    var r = new IlType(kind, text);
+                    r.Name = EntryName(d);
+                    return r;
+                }
+        }
+        return new IlType(IlTypeKind.Named, text);
+    }
+
     // Roslyn's ToDisplayString (the type notation for the C backend)
     public static string Display(TypeSym t)
     {

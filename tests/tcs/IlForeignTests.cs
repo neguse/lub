@@ -46,7 +46,7 @@ public class IlForeignTests
         Assert.Equal(2, program.ForeignMethods.Count);
         Assert.True(program.ForeignMethods.Single(m => m.Name == "engine.poll").Parameters[0].IsOut);
         var local = Assert.IsType<IlLocal>(program.Classes.Single(c => c.Name == "Game").Methods[0].Body!.Stats[0]);
-        Assert.Equal("string", local.Type);
+        Assert.Equal("string", local.Type!.Text);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class IlForeignTests
         Assert.Empty(program.Diagnostics);
         var get = program.ForeignMethods.Single(m => m.Receiver == "Blob");
         Assert.EndsWith(".get", get.Name);
-        Assert.Equal("int", get.ReturnType);
+        Assert.Equal("int", get.ReturnType.Text);
         Assert.Null(program.ForeignMethods.Single(m => m.Name.EndsWith(".load")).Receiver);
     }
 

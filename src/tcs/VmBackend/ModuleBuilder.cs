@@ -59,12 +59,10 @@ public sealed class SelectorInfo
     }
 }
 
-/// <summary>--trace: path prefixes of the files to record (TcsToVm and TcsSession set them before building a module).
-/// If empty, nothing is recorded. Paths are compared with '\\' changed to '/'.</summary>
+/// <summary>--trace: the files to record are those under the path prefixes a module is built with.
+/// If there are none, nothing is recorded. Paths are compared with '\\' changed to '/'.</summary>
 public static class VmTrace
 {
-    public static List<string> Prefixes = new List<string>();
-
     public static string Normalize(string path)
     {
         var p = path.Replace("\\", "/");
@@ -72,11 +70,11 @@ public static class VmTrace
         return p;
     }
 
-    public static bool Matches(string path)
+    public static bool Matches(List<string> prefixes, string path)
     {
-        if (Prefixes.Count == 0 || path == "") return false;
+        if (prefixes.Count == 0 || path == "") return false;
         var normalized = Normalize(path);
-        foreach (var raw in Prefixes)
+        foreach (var raw in prefixes)
         {
             var prefix = Normalize(raw);
             while (prefix.EndsWith("/")) prefix = Strings.Prefix(prefix, Strings.ByteLength(prefix) - 1);
@@ -134,7 +132,6 @@ public sealed class ModuleBuilder
     private List<string> _classOrder = new List<string>();
     private List<string> _structOrder = new List<string>();
     private Dictionary<string, ExEnum> _enums = new Dictionary<string, ExEnum>();
-    private Dictionary<string, string> _displayToName = new Dictionary<string, string>();
 
     private TypeTableStrings _strings = new TypeTableStrings();
     private List<List<int>> _consts = new List<List<int>>();
@@ -165,19 +162,24 @@ public sealed class ModuleBuilder
     private List<string> _foreignOrder = new List<string>();
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
 
-    public ModuleBuilder(ExportResult program)
+    // The first error of the conversion this module is built in
+    public readonly CFail Fail;
+
+    private readonly List<string> _traces;
+
+    public ModuleBuilder(ExportResult program, List<string> traces, CFail fail)
     {
+        _traces = traces;
+        Fail = fail;
         foreach (var c in program.Classes)
         {
             if (!Classes.ContainsKey(c.Name)) _classOrder.Add(c.Name);
             Classes[c.Name] = c;
-            if (c.DisplayName != null) _displayToName[c.DisplayName] = c.Name;
         }
         foreach (var s in program.Structs)
         {
             if (!Structs.ContainsKey(s.Name)) _structOrder.Add(s.Name);
             Structs[s.Name] = s;
-            if (s.DisplayName != null) _displayToName[s.DisplayName] = s.Name;
         }
         foreach (var m in program.ForeignMethods)
         {
@@ -188,7 +190,6 @@ public sealed class ModuleBuilder
         foreach (var e in program.EnumTypes)
         {
             _enums[e.Name] = e;
-            if (e.DisplayName != null) _displayToName[e.DisplayName] = e.Name;
         }
     }
 
@@ -206,7 +207,7 @@ public sealed class ModuleBuilder
     public ExClass? ClassInfo(string name)
     {
         ExClass? c;
-        if (Classes.TryGetValue(Canon(name), out c)) return c;
+        if (Classes.TryGetValue(name, out c)) return c;
         return null;
     }
 
@@ -236,55 +237,51 @@ public sealed class ModuleBuilder
         return null;
     }
 
-    public bool IsStruct(string name) => Structs.ContainsKey(Canon(name));
+    public bool IsStruct(string name) => Structs.ContainsKey(name);
 
-    public string CanonName(string name) => Canon(name);
-
-    private string Canon(string name)
-    {
-        string? n;
-        if (_displayToName.TryGetValue(name, out n)) return n;
-        return name;
-    }
-
-    public bool IsClass(string name) => Classes.ContainsKey(Canon(name));
+    public bool IsClass(string name) => Classes.ContainsKey(name);
 
     /// <summary>Name of a type that can have static fields (class or struct).</summary>
-    public bool IsTypeName(string name) => Classes.ContainsKey(Canon(name)) || Structs.ContainsKey(Canon(name));
 
-    public bool IsEnum(string name) => _enums.ContainsKey(Canon(name));
-
-    /// <summary>Type name of IlNewObj / IlIsType / IlCast. IL writes user type names here rather than display names
-    /// (the `@float` class is `float`), so user classes and structs are looked up before built-in types with the same spelling.</summary>
-    public VType ParseTypeRef(string name)
-    {
-        string n = Canon(name);
-        ExClass? cls;
-        if (Classes.TryGetValue(n, out cls)) return cls.IsInterface ? VType.OfIface(n) : VType.OfClass(n);
-        if (Structs.ContainsKey(n)) return VType.OfStruct(n);
-        return Parse(name);
-    }
-
-    public int EnumValue(string enumName, string member)
-    {
-        var e = _enums[Canon(enumName)];
-        for (int i = 0; i < e.MemberNames.Count; i++)
-        {
-            if (e.MemberNames[i] == member) return e.MemberValues[i];
-        }
-        CFail.Report("no member " + member + " in enum " + enumName);
-        return 0;
-    }
 
     // ---- Types ----
-
-    public VType Parse(string type) => Map(IlType.Read(type));
 
     public VType Map(IlType t)
     {
         switch (t.Kind)
         {
-            case IlTypeKind.Named: return MapNamed(t.Text);
+            case IlTypeKind.Void: return VType.Void;
+            case IlTypeKind.Int:
+            case IlTypeKind.Char:
+            case IlTypeKind.Byte:
+            case IlTypeKind.UInt:
+            case IlTypeKind.Short:
+                return VType.Int;
+            case IlTypeKind.Float: return VType.Float;
+            case IlTypeKind.Bool: return VType.Bool;
+            case IlTypeKind.String: return VType.String;
+            case IlTypeKind.Object: return VType.Object;
+            case IlTypeKind.Utf8Bytes: return VType.Utf8();
+            case IlTypeKind.Random: return VType.Random();
+            case IlTypeKind.Class:
+            case IlTypeKind.Interface:
+                {
+                    ExClass? cls;
+                    if (Classes.TryGetValue(t.Name, out cls)) return cls.IsInterface ? VType.OfIface(t.Name) : VType.OfClass(t.Name);
+                    Fail.Report("internal: no entry for the type " + t.Name);
+                    return VType.Void;
+                }
+            // An interface of a --ref module (X-4): VM classes implement it and the C module calls it. Held as object inside the VM
+            case IlTypeKind.HostInterface: return VType.OfHostIface(t.Name);
+            case IlTypeKind.Struct:
+                if (Structs.ContainsKey(t.Name)) return VType.OfStruct(t.Name);
+                Fail.Report("internal: no entry for the type " + t.Name);
+                return VType.Void;
+            // An enum is i32 (il-spec §2)
+            case IlTypeKind.Enum:
+                if (_enums.ContainsKey(t.Name)) return VType.Int;
+                Fail.Report("internal: no entry for the type " + t.Name);
+                return VType.Void;
             case IlTypeKind.Array: return VType.OfArray(Map(t.Elem));
             // A nullable annotation on a reference type does not change the type
             case IlTypeKind.Nullable:
@@ -297,80 +294,27 @@ public sealed class ModuleBuilder
             case IlTypeKind.DictValues:
                 {
                     var dict = Map(t.Elem);
-                    if (CFail.Failed) return VType.Void;
+                    if (Fail.Failed) return VType.Void;
                     if (dict.Tag == VT.Dict) return VType.OfList(t.Kind == IlTypeKind.DictKeys ? dict.Key! : dict.Value!);
-                    return MapNamed(t.Text);
+                    Fail.Report("type '" + t.Text + "' is not in the VM yet");
+                    return VType.Void;
                 }
         }
         var args = new List<VType>();
         foreach (var a in t.Args) args.Add(Map(a));
         var ret = t.Ret != null ? Map(t.Ret) : VType.Void;
-        if (CFail.Failed) return VType.Void;
+        if (Fail.Failed) return VType.Void;
         switch (t.Kind)
         {
             case IlTypeKind.List: return VType.OfList(args[0]);
             case IlTypeKind.Dict: return VType.OfDict(args[0], args[1]);
             case IlTypeKind.Func: return VType.OfFunc(args, ret);
-            // Predicate<T> / Comparison<T> are the same function types as Func<T, bool> / Func<T, T, int> (same as tcs2c)
-            case IlTypeKind.Predicate: return VType.OfFunc(args, VType.Bool);
-            case IlTypeKind.Comparison:
-                args.Add(args[0]);
-                return VType.OfFunc(args, VType.Int);
             case IlTypeKind.KeyValuePair: return VType.OfKvp(args[0], args[1]);
             // Queue<T> is a List in the VM (Dequeue removes the first element), and HashSet<T> is Dictionary<T, bool> (enumeration is in the same order as .NET)
             case IlTypeKind.Queue: return VType.OfList(args[0]);
             case IlTypeKind.HashSet: return VType.OfDict(args[0], VType.Bool);
         }
-        CFail.Report("type '" + t.Text + "' is not in the VM yet");
-        return VType.Void;
-    }
-
-    // A type that is looked up by its name: built-in types, enums, user types, and the interfaces of a --ref module
-    private VType MapNamed(string type)
-    {
-        if (type == "int" || type == "uint" || type == "char" || type == "byte" || type == "sbyte" || type == "short" || type == "ushort") return VType.Int;
-        if (type == "object") return VType.Object;
-        // TinySystem facade. An unqualified name applies only when there is no user type with the same name (the user type shadows it, same as the C backend)
-        if (type == "TinySystem.Text.Utf8Bytes" || (type == "Utf8Bytes" && !IsTypeName("Utf8Bytes"))) return VType.Utf8();
-        if (type == "TinySystem.Random" || (type == "Random" && !IsTypeName("Random"))) return VType.Random();
-        if (type == "float") return VType.Float;
-        if (type == "bool") return VType.Bool;
-        if (type == "void") return VType.Void;
-        if (type == "string") return VType.String;
-        string name = Canon(type);
-        ExClass? cls;
-        if (Classes.TryGetValue(name, out cls)) return cls.IsInterface ? VType.OfIface(name) : VType.OfClass(name);
-        if (Structs.ContainsKey(name)) return VType.OfStruct(name);
-        if (_enums.ContainsKey(name)) return VType.Int; // An enum is i32 (il-spec §2)
-        // Interface of a --ref module (X-4): implemented by VM classes and called by the C module. Held as object inside the VM
-        // IL writes `Ed_ITool` in type tests and `Ed.ITool` in declarations, so they are unified under the display name as one type
-        string? host = null;
-        foreach (var cn in _classOrder)
-        {
-            if (host != null) break;
-            foreach (var i in Classes[cn].Interfaces)
-            {
-                if (i == type || i.Replace(".", "_") == type)
-                {
-                    host = i;
-                    break;
-                }
-            }
-        }
-        if (host == null)
-        {
-            foreach (var fn in _foreignOrder)
-            {
-                var r = _foreignMethods[fn].Receiver;
-                if (r != null && (r == type || r.Replace(".", "_") == type))
-                {
-                    host = r;
-                    break;
-                }
-            }
-        }
-        if (host != null) return VType.OfHostIface(host);
-        CFail.Report("type '" + type + "' is not in the VM yet");
+        Fail.Report("type '" + t.Text + "' is not in the VM yet");
         return VType.Void;
     }
 
@@ -386,7 +330,7 @@ public sealed class ModuleBuilder
         if (_leaves.TryGetValue(key, out cached)) return cached;
         var list = new List<Leaf>();
         Flatten(t, "", list, 0);
-        if (!CFail.Failed) _leaves[key] = list;
+        if (!Fail.Failed) _leaves[key] = list;
         return list;
     }
 
@@ -394,10 +338,10 @@ public sealed class ModuleBuilder
 
     private void Flatten(VType t, string path, List<Leaf> list, int depth)
     {
-        if (CFail.Failed) return;
+        if (Fail.Failed) return;
         if (depth > 32)
         {
-            CFail.Report("struct nesting too deep");
+            Fail.Report("struct nesting too deep");
             return;
         }
         switch (t.Tag)
@@ -405,7 +349,7 @@ public sealed class ModuleBuilder
             case VT.Struct:
                 foreach (var f in Structs[t.Name].Fields)
                 {
-                    if (!f.IsStatic) Flatten(Parse(f.Type), SubPath(path, f.Name), list, depth + 1);
+                    if (!f.IsStatic) Flatten(Map(f.Type), SubPath(path, f.Name), list, depth + 1);
                 }
                 return;
             case VT.Nullable:
@@ -433,7 +377,7 @@ public sealed class ModuleBuilder
             list.Add(new Leaf(path, t));
             return;
         }
-        CFail.Report("no leaves for " + t.Display());
+        Fail.Report("no leaves for " + t.Display());
     }
 
     /// <summary>Leaves of a class instance (instance fields expanded down to structs). A cell gives the leaves of the value inside.</summary>
@@ -446,9 +390,9 @@ public sealed class ModuleBuilder
         var list = new List<Leaf>();
         foreach (var f in Classes[t.Name].Fields)
         {
-            if (!f.IsStatic) Flatten(Parse(f.Type), f.Name, list, 0);
+            if (!f.IsStatic) Flatten(Map(f.Type), f.Name, list, 0);
         }
-        if (!CFail.Failed) _objectLeaves[key] = list;
+        if (!Fail.Failed) _objectLeaves[key] = list;
         return list;
     }
 
@@ -464,24 +408,24 @@ public sealed class ModuleBuilder
         else if (owner.Tag == VT.Struct) fields = Structs[owner.Name].Fields;
         else
         {
-            CFail.Report("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
+            Fail.Report("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
             return VType.Void;
         }
         foreach (var f in fields)
         {
-            if (f.Name == field && !f.IsStatic) return Parse(f.Type);
+            if (f.Name == field && !f.IsStatic) return Map(f.Type);
         }
-        CFail.Report("no field '" + field + "' in " + owner.Display());
+        Fail.Report("no field '" + field + "' in " + owner.Display());
         return VType.Void;
     }
 
     /// <summary>Type table index of the entry of an enum (its members; String.FormatEnum looks names up there).</summary>
     public int EnumIndex(string enumName)
     {
-        var name = Canon(enumName);
+        var name = enumName;
         if (!_enums.ContainsKey(name))
         {
-            CFail.Report("no enum " + enumName);
+            Fail.Report("no enum " + enumName);
             return NoType;
         }
         var t = VType.OfEnum(name);
@@ -492,7 +436,7 @@ public sealed class ModuleBuilder
         i = _types.Count;
         _types.Add(t);
         _typeIndex[t.Ident()] = i;
-        if (_types.Count > NoType) CFail.Report("too many types");
+        if (_types.Count > NoType) Fail.Report("too many types");
         return i;
     }
 
@@ -503,7 +447,7 @@ public sealed class ModuleBuilder
         if (_typeIndex.TryGetValue(t.Ident(), out i)) return i;
         if (!t.IsRef && !t.IsAggregate)
         {
-            CFail.Report("no type index for " + t.Display());
+            Fail.Report("no type index for " + t.Display());
             return NoType;
         }
         i = _types.Count;
@@ -511,7 +455,7 @@ public sealed class ModuleBuilder
         _typeIndex[t.Ident()] = i;
         if (_types.Count > NoType)
         {
-            CFail.Report("too many types");
+            Fail.Report("too many types");
             return NoType;
         }
         // Inner types also go into the table (a recursive class stops because it already took its index above)
@@ -534,7 +478,7 @@ public sealed class ModuleBuilder
             case VT.Dict:
                 if (t.Key!.IsAggregate)
                 {
-                    CFail.Report(t.Display() + ": struct keys are not in the VM yet");
+                    Fail.Report(t.Display() + ": struct keys are not in the VM yet");
                     return i;
                 }
                 TypeIndex(t.Key);
@@ -568,9 +512,8 @@ public sealed class ModuleBuilder
     public List<string> Interfaces(string cls)
     {
         var r = new List<string>();
-        foreach (var n0 in Classes[cls].Interfaces)
+        foreach (var n in Classes[cls].Interfaces)
         {
-            string n = Canon(n0);
             ExClass? i;
             if (Classes.TryGetValue(n, out i) && i.IsInterface) r.Add(n);
         }
@@ -581,12 +524,7 @@ public sealed class ModuleBuilder
     public List<VType> HostInterfaces(string cls)
     {
         var r = new List<VType>();
-        foreach (var n in Classes[cls].Interfaces)
-        {
-            if (Classes.ContainsKey(Canon(n)) || n.Contains("<") || n.StartsWith("System.")) continue;
-            var t = Parse(n);
-            if (t.Tag == VT.HostIface) r.Add(t);
-        }
+        foreach (var n in Classes[cls].HostInterfaces) r.Add(VType.OfHostIface(n));
         return r;
     }
 
@@ -595,8 +533,8 @@ public sealed class ModuleBuilder
     public VType SelectorType(ExMethod method)
     {
         var types = new List<VType>();
-        foreach (var p in method.ParameterTypes) types.Add(Parse(p));
-        var ret = Parse(method.ReturnType);
+        foreach (var p in method.ParameterTypes) types.Add(Map(p));
+        var ret = Map(method.ReturnType);
         if (method.OutParameters.Count == 0) return VType.OfFunc(types, ret);
         var ins = new List<VType>();
         var outTypes = new List<VType>();
@@ -625,7 +563,7 @@ public sealed class ModuleBuilder
             seen.Add(i);
             foreach (var m0 in Classes[i].Interfaces)
             {
-                string m = Canon(m0);
+                string m = m0;
                 if (Classes.ContainsKey(m)) work.Add(m);
             }
         }
@@ -649,7 +587,7 @@ public sealed class ModuleBuilder
         _selectors.Add(new SelectorInfo(method.Name, ft));
         _selectorIndex[key] = i;
         TypeIndex(ft);
-        string iface = Canon(iface0);
+        string iface = iface0;
         foreach (var name in _classOrder)
         {
             var cls = Classes[name];
@@ -714,7 +652,7 @@ public sealed class ModuleBuilder
     /// <summary>First slot of a static field (its type goes into type).</summary>
     public int Static(string cls0, string field, out VType type)
     {
-        string cls = Canon(cls0);
+        string cls = cls0;
         string key = cls + "\n" + field;
         StaticField? s;
         if (_staticSlots.TryGetValue(key, out s))
@@ -734,11 +672,11 @@ public sealed class ModuleBuilder
         }
         if (info == null)
         {
-            CFail.Report("no static '" + field + "' in " + cls);
+            Fail.Report("no static '" + field + "' in " + cls);
             type = VType.Int;
             return 0;
         }
-        type = Parse(info.Type);
+        type = Map(info.Type);
         int slot = _statics.Count;
         foreach (var l in Leaves(type)) _statics.Add(Info(l.Type));
         var sf = new StaticField(cls + "." + field, slot, type);
@@ -758,15 +696,6 @@ public sealed class ModuleBuilder
 
     // ---- Static initialization (same as il-spec and tcs2c): types whose initializers are only constants are initialized first,
     //      other types only once, on the first read or write of a static (same as C# §15.5.6.2; handles forward references and cycles) ----
-
-    private static bool IsConstantExpr(IlExpr e)
-    {
-        if (e is IlLit) return true;
-        if (e is IlParen p) return IsConstantExpr(p.E);
-        if (e is IlUn u) return IsConstantExpr(u.E);
-        if (e is IlBin b) return IsConstantExpr(b.L) && IsConstantExpr(b.R);
-        return false;
-    }
 
     /// <summary>Types with static fields (classes and structs) in declaration order.</summary>
     public List<StaticOwner> StaticOwners()
@@ -797,12 +726,13 @@ public sealed class ModuleBuilder
         return r;
     }
 
-    public bool IsLazyStatic(string owner)
+    public bool IsLazyStatic(string owner0)
     {
-        foreach (var f in StaticFieldsOf(Canon(owner)))
-        {
-            if (f.IsStatic && f.Init != null && !IsConstantExpr(f.Init)) return true;
-        }
+        string owner = owner0;
+        ExClass? c;
+        if (Classes.TryGetValue(owner, out c)) return c.LazyStatics;
+        ExStruct? s;
+        if (Structs.TryGetValue(owner, out s)) return s.LazyStatics;
         return false;
     }
 
@@ -811,7 +741,7 @@ public sealed class ModuleBuilder
     /// <summary>The "initialization started" flag of a lazily initialized type (a bool static).</summary>
     public int InitFlag(string owner0)
     {
-        string owner = Canon(owner0);
+        string owner = owner0;
         int slot;
         if (_initFlags.TryGetValue(owner, out slot)) return slot;
         slot = _statics.Count;
@@ -843,7 +773,7 @@ public sealed class ModuleBuilder
         i = Functions.Count;
         if (i > 0xFFFF)
         {
-            CFail.Report("too many functions");
+            Fail.Report("too many functions");
             return 0;
         }
         var def = new FunctionDef(name);
@@ -865,14 +795,14 @@ public sealed class ModuleBuilder
     /// <summary>Compiles until the queue is empty (if a compiled function calls new functions, they are queued too).</summary>
     public void CompilePending()
     {
-        while (_pendingHead < _pending.Count && !CFail.Failed)
+        while (_pendingHead < _pending.Count && !Fail.Failed)
         {
             var def = _pending[_pendingHead];
             _pendingHead++;
             def.Compile!(def);
             // Attaches the location of the statement being compiled to the error. Uses the same form as other diagnostics so the host can show the line
-            if (CFail.Failed && def.At != null)
-                CFail.Error = def.At.File + "(" + def.At.Line + "," + def.At.Col + "): error TCS1001: " + CFail.Error;
+            if (Fail.Failed && def.At != null)
+                Fail.Error = def.At.File + "(" + def.At.Line + "," + def.At.Col + "): error TCS1001: " + Fail.Error;
         }
     }
 
@@ -884,7 +814,7 @@ public sealed class ModuleBuilder
     {
         bool traced;
         if (_tracedPaths.TryGetValue(path, out traced)) return traced;
-        traced = VmTrace.Matches(path);
+        traced = VmTrace.Matches(_traces, path);
         _tracedPaths[path] = traced;
         return traced;
     }
@@ -1025,7 +955,7 @@ public sealed class ModuleBuilder
         {
             if (!f.HasCode)
             {
-                CFail.Report("function " + f.Name + " has no body");
+                Fail.Report("function " + f.Name + " has no body");
                 return w;
             }
             VBytes.I32(w, Str(f.Name));
@@ -1094,7 +1024,7 @@ public sealed class ModuleBuilder
         {
             foreach (var f in Structs[t.Name].Fields)
             {
-                if (!f.IsStatic) r.Add(new NamedType(f.Name, Parse(f.Type)));
+                if (!f.IsStatic) r.Add(new NamedType(f.Name, Map(f.Type)));
             }
         }
         else if (t.Tag == VT.Nullable)
@@ -1113,7 +1043,7 @@ public sealed class ModuleBuilder
             r.Add(new NamedType("O", VType.Int));
             r.Add(new NamedType("Length", VType.Int));
         }
-        else CFail.Report("fields of " + t.Display());
+        else Fail.Report("fields of " + t.Display());
         return r;
     }
 
@@ -1132,19 +1062,11 @@ public sealed class ModuleBuilder
             case VT.Class:
                 {
                     var info = Classes[t.Name];
-                    var e = new TypeTableEntry(TypeTable.Class, name);
-                    e.LayoutHash = TypeTable.ParseLayoutHash(info.LayoutHash);
-                    bool hasOnReload = false;
-                    foreach (var m in info.Methods)
-                    {
-                        if (m.Name == "OnReload" && !m.IsStatic) hasOnReload = true;
-                    }
-                    e.Flags = (info.IsRecord ? TypeTable.FlagRecord : 0) | (hasOnReload ? TypeTable.FlagHasOnReload : 0)
-                        | (info.IsExternal ? TypeTable.FlagHostValue : 0); // A data class shared with the host has host_value (docs/tcs/object-model.md §3)
+                    var e = TypeTable.ClassEntry(info, Fail);
                     var fields = new List<NamedType>();
                     foreach (var f in info.Fields)
                     {
-                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Parse(f.Type)));
+                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Map(f.Type)));
                     }
                     e.Fields = Fields(fields);
                     foreach (var i in Interfaces(t.Name)) e.Interfaces.Add(TypeIndex(VType.OfIface(i)));
@@ -1238,12 +1160,12 @@ public sealed class ModuleBuilder
         }
         if (t.IsAggregate)
         {
-            var e = new TypeTableEntry(TypeTable.Struct, name);
-            e.LayoutHash = t.Tag == VT.Struct ? TypeTable.ParseLayoutHash(Structs[t.Name].LayoutHash) : 0;
+            // A struct of the program has its entry from the export. The other values of several parts (a tuple, T?, KeyValuePair) have only a name and fields
+            var e = t.Tag == VT.Struct ? TypeTable.StructEntry(Structs[t.Name], Fail) : new TypeTableEntry(TypeTable.Struct, name);
             e.Fields = Fields(AggregateFields(t));
             return e;
         }
-        CFail.Report("no type entry for " + t.Display());
+        Fail.Report("no type entry for " + t.Display());
         return new TypeTableEntry(TypeTable.Object, name);
     }
 

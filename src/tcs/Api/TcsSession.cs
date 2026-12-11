@@ -75,21 +75,20 @@ public sealed class TcsSession
         var r = new TcsResult();
         var next = TcsToVm.Accept(_session.Compile(), r);
         if (next == null) return r;
-        CFail.Error = "";
-        VmTrace.Prefixes = Traces;
+        var fail = new CFail();
         if (_last == null)
         {
-            r.Module = VmEmitter.Emit(next, Entry, Exports, out VmDescription desc);
-            if (CFail.Failed) return TcsToVm.Failed();
+            r.Module = VmEmitter.Emit(next, Entry, Exports, Traces, fail, out VmDescription desc);
+            if (fail.Failed) return TcsResult.Fail(fail.Error);
             _last = next;
             _lastDesc = desc;
             r.Kind = "module";
             return r;
         }
         var notes = ReloadRules.Notes(ReloadRules.TypesOf(_last), ReloadRules.TypesOf(next));
-        r.Module = VmEmitter.EmitReload(_lastDesc!, next, Entry, Exports, TcsToVm.RestartReasons(_last, next), TcsToVm.ReinitStatics(_last, next), out List<int> plan, out List<string> reasons,
+        r.Module = VmEmitter.EmitReload(_lastDesc!, next, Entry, Exports, TcsToVm.RestartReasons(_last, next), TcsToVm.ReinitStatics(_last, next), Traces, fail, out List<int> plan, out List<string> reasons,
             out VmDescription nextDesc);
-        if (CFail.Failed) return TcsToVm.Failed();
+        if (fail.Failed) return TcsResult.Fail(fail.Error);
         _last = next;
         _lastDesc = nextDesc;
         if (reasons.Count > 0)

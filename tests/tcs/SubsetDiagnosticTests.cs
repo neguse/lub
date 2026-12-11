@@ -723,6 +723,48 @@ public class SubsetDiagnosticTests
         AssertUnsupportedError(result, "LongType");
     }
 
+    // Math of System returns double. The value is used as a float, but nothing holds a double: not a variable, an element or a type argument
+    [Theory]
+    [InlineData("var a = Math.Sqrt(y);")]
+    [InlineData("var p = Math.PI;")]
+    [InlineData("var a = y > 0 ? Math.Sqrt(y) : 0;")]
+    [InlineData("var t = (Math.Sqrt(y), 1);")]
+    [InlineData("var a = new[] { Math.Sqrt(y) };")]
+    [InlineData("var (a, b) = (Math.Sqrt(y), 2);")]
+    [InlineData("Console.WriteLine((float)Id(Math.Sqrt(y)));")]
+    public void DoubleHeldByInference_ReportsDoubleType(string statement)
+    {
+        var result = Checker.Check([DoubleProgram(statement)]);
+
+        AssertUnsupportedError(result, "DoubleType");
+    }
+
+    [Theory]
+    [InlineData("float a = (float)Math.Sqrt(y);")]
+    [InlineData("Console.WriteLine(Math.Sqrt(y) > 0.5f);")]
+    [InlineData("Console.WriteLine(\"v=\" + Math.Sqrt(y));")]
+    [InlineData("Console.WriteLine((int)(Math.Sqrt(y) * 3));")]
+    [InlineData("Func<float, float> f = x => (float)Math.Sqrt(x);")]
+    public void DoubleUsedAsAValue_Passes(string statement)
+    {
+        var result = Checker.Check([DoubleProgram(statement)]);
+
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    private static string DoubleProgram(string statement) => $$"""
+        using System;
+        public static class P
+        {
+            static T Id<T>(T t) => t;
+            public static void Main()
+            {
+                float y = 4f;
+                {{statement}}
+            }
+        }
+        """;
+
     [Fact]
     public void FloatLiteral_DoesNotReportDoubleLiteral()
     {
