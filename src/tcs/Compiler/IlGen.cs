@@ -1,0 +1,146 @@
+using System.Collections.Generic;
+
+namespace Tcs;
+
+// Ordered bound tree → IL. Each bound node becomes the IL node of the same meaning: this makes no decision about order, copies or checks.
+public sealed class IlGen
+{
+    private readonly IlBuild _names;
+
+    public IlGen(IlBuild names)
+    {
+        _names = names;
+    }
+
+    public IlBlock Block(BoundBlock block)
+    {
+        var acc = new List<IlStat>();
+        foreach (var s in block.Stats) acc.Add(Stat(s));
+        return new IlBlock(acc);
+    }
+
+    private IlStat Stat(BoundStat s)
+    {
+        if (s is BoundLocalDecl decl)
+            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, IlTypes.Type(decl.DeclaredType), decl.Origin);
+        if (s is BoundExprStat stat)
+        {
+            if (stat.E is BoundAssign assign) return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
+            return new IlCallStat(Expr(stat.E), stat.Origin);
+        }
+        if (s is BoundIf branch) return If(branch);
+        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), null, loop.Origin);
+        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
+        if (s is BoundBreak) return new IlBreak(s.Origin);
+        return new IlContinue(s.Origin);
+    }
+
+    // An else that is one if becomes the next arm. The condition of a later arm is evaluated at its own position
+    private IlStat If(BoundIf first)
+    {
+        var arms = new List<IlArm>();
+        IlBlock? otherwise = null;
+        var current = first;
+        while (true)
+        {
+            var cond = Expr(current.Cond);
+            arms.Add(new IlArm(current == first ? cond : IlTyped.WithOrigin(cond, current.Cond.Origin), Block(current.Then)));
+            if (current.Else == null) break;
+            if (current.Else.Stats.Count == 1 && current.Else.Stats[0] is BoundIf next)
+            {
+                current = next;
+                continue;
+            }
+            otherwise = Block(current.Else);
+            break;
+        }
+        return new IlIf(arms, otherwise, first.Origin);
+    }
+
+    private IlExpr Expr(BoundExpr e)
+    {
+        return IlBuild.TypedAs(Untyped(e), e.Type);
+    }
+
+    private IlExpr Untyped(BoundExpr e)
+    {
+        if (e is BoundLiteral lit) return lit.Value.Kind == ConstKind.Null ? IlLiterals.Null() : IlLiterals.Of(lit.Value);
+        if (e is BoundLocal local) return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
+        if (e is BoundThis me) return new IlVar("self", IlTypes.Type(me.Type), null);
+        if (e is BoundNonNull check)
+        {
+            var value = Expr(check.E);
+            return new IlNonNull(value, value.Ty, value.Origin);
+        }
+        if (e is BoundField field) return new IlField(Expr(field.Recv), _names.N(field.Field), null, null);
+        if (e is BoundStaticField stat) return new IlStaticField(_names.TypeRef(stat.Field.Owner!), _names.N(stat.Field), IlBuild.ValueTypeOf(stat.Field.Type), null);
+        if (e is BoundCall call)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in call.Args) args.Add(Expr(a));
+            if (call.Recv == null) return new IlStaticCall(_names.TypeRef(call.Method.Owner!), _names.N(call.Method), args, null, null);
+            return new IlInvoke(Expr(call.Recv), _names.N(call.Method), args, null, null);
+        }
+        if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : IlUnOp.Neg, Expr(unary.E), null);
+        if (e is BoundConversion conv) return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
+        var bin = (BoundBinary)e;
+        var l = Expr(bin.L);
+        var r = Expr(bin.R);
+        switch (bin.Op)
+        {
+            // Integer division and remainder fault on a zero divisor and on int.MinValue / -1 (il-spec §5)
+            case BoundBinaryOp.IntDiv: return new IlCall("__tcs_idiv", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
+            case BoundBinaryOp.IntRem: return new IlCall("__tcs_irem", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
+        }
+        return IlTyping.Bin(IlOp(bin.Op), l, r, null);
+    }
+
+    private static IlBinOp IlOp(BoundBinaryOp op)
+    {
+        switch (op)
+        {
+            case BoundBinaryOp.IntAdd:
+            case BoundBinaryOp.FloatAdd:
+                return IlBinOp.AddNum;
+            case BoundBinaryOp.IntSub:
+            case BoundBinaryOp.FloatSub:
+                return IlBinOp.Sub;
+            case BoundBinaryOp.IntMul:
+            case BoundBinaryOp.FloatMul:
+                return IlBinOp.Mul;
+            case BoundBinaryOp.FloatDiv:
+                return IlBinOp.DivNum;
+            case BoundBinaryOp.IntEq:
+            case BoundBinaryOp.FloatEq:
+            case BoundBinaryOp.BoolEq:
+                return IlBinOp.Eq;
+            case BoundBinaryOp.IntNe:
+            case BoundBinaryOp.FloatNe:
+            case BoundBinaryOp.BoolNe:
+                return IlBinOp.Ne;
+            case BoundBinaryOp.IntLt:
+            case BoundBinaryOp.FloatLt:
+                return IlBinOp.Lt;
+            case BoundBinaryOp.IntLe:
+            case BoundBinaryOp.FloatLe:
+                return IlBinOp.Le;
+            case BoundBinaryOp.IntGt:
+            case BoundBinaryOp.FloatGt:
+                return IlBinOp.Gt;
+            case BoundBinaryOp.IntGe:
+            case BoundBinaryOp.FloatGe:
+                return IlBinOp.Ge;
+            case BoundBinaryOp.BoolAnd:
+                return IlBinOp.And;
+        }
+        return IlBinOp.Or;
+    }
+
+    private static List<IlExpr> Two(IlExpr a, IlExpr b)
+    {
+        var r = new List<IlExpr>();
+        r.Add(a);
+        r.Add(b);
+        return r;
+    }
+}

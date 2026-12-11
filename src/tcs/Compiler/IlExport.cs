@@ -178,6 +178,9 @@ public sealed class ExportResult
     public List<ExForeignValue> ForeignValues = new List<ExForeignValue>();
     // The reason a body could not be turned into IL (the body becomes null; for investigation)
     public List<string> InternalErrors = new List<string>();
+    // How many bodies were built through the bound tree, and for each body IlBuild built, the first node the bound tree has no node for yet
+    public int BoundBodies;
+    public List<string> UnboundBodies = new List<string>();
     // List of host functions of types read with --ref (HostSurface; in per-module mixing, the C module exposes them to the VM)
     public List<ExHostFunction> HostFunctions = new List<ExHostFunction>();
 }
@@ -309,6 +312,8 @@ public sealed class IlExporter
         foreach (var s in result.Structs) s.LazyStatics = HasComputedStaticInit(s.StaticFields);
         ExportForeign(result);
         foreach (var ie in Ctx.InternalErrors) result.InternalErrors.Add(ie);
+        result.BoundBodies = BoundBodies;
+        foreach (var why in UnboundBodies) result.UnboundBodies.Add(why);
         IlNullChecks.Apply(result);
         return result;
     }
@@ -681,9 +686,37 @@ public sealed class IlExporter
         Ctx.B.ScopeRoots.Add(unitOrMember);
     }
 
+    // The bodies built through the bound tree, and the bodies IlBuild built with the first node the bound tree has no node for yet
+    public int BoundBodies;
+    public readonly List<string> UnboundBodies = new List<string>();
+
+    // A body through the bound tree: bound tree → order → IL. Null when the body has a node the bound tree has no node for yet
+    private IlBlock? Lowered(List<Node>? statements)
+    {
+        var builder = new BoundBuilder();
+        var bound = builder.Body(statements);
+        if (bound == null)
+        {
+            UnboundBodies.Add(builder.Unsupported);
+            return null;
+        }
+        var order = new Order();
+        var ordered = order.Body(bound);
+        var broken = order.Violation(ordered);
+        if (broken != "")
+        {
+            Ctx.Internal("order: " + broken);
+            return null;
+        }
+        BoundBodies++;
+        return new IlGen(Ctx.B).Block(ordered);
+    }
+
     // A statement-list body (block)
     private IlBlock? Block(Node block)
     {
+        var lowered = Lowered(block.List);
+        if (lowered != null) return lowered;
         var acc = new List<IlStat>();
         if (!Ctx.B.BuildStatsInto(block.List, acc))
         {

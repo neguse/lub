@@ -1,0 +1,50 @@
+// Generated from Compiler/Bound.cs by Compiler/gen-boundnodes.py. Do not edit by hand.
+using System.Collections.Generic;
+
+namespace Tcs;
+
+public static class BoundNodes
+{
+    /// <summary>The child expressions of an expression, in the order they are evaluated.</summary>
+    public static List<BoundExpr> Operands(BoundExpr node)
+    {
+        var r = new List<BoundExpr>();
+        if (node is BoundField fieldNode)
+        {
+            r.Add(fieldNode.Recv);
+        }
+        else if (node is BoundCall callNode)
+        {
+            if (callNode.Recv != null) r.Add(callNode.Recv);
+            foreach (var x in callNode.Args) r.Add(x);
+        }
+        else if (node is BoundBinary binaryNode)
+        {
+            r.Add(binaryNode.L);
+            r.Add(binaryNode.R);
+        }
+        else if (node is BoundUnary unaryNode)
+        {
+            r.Add(unaryNode.E);
+        }
+        else if (node is BoundConversion conversionNode)
+        {
+            r.Add(conversionNode.E);
+        }
+        else if (node is BoundAssign assignNode)
+        {
+            r.Add(assignNode.Target);
+            r.Add(assignNode.Value);
+        }
+        else if (node is BoundCompoundAssign compoundassignNode)
+        {
+            r.Add(compoundassignNode.Target);
+            r.Add(compoundassignNode.Value);
+        }
+        else if (node is BoundNonNull nonnullNode)
+        {
+            r.Add(nonnullNode.E);
+        }
+        return r;
+    }
+}

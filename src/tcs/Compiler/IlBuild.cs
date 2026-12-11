@@ -57,7 +57,7 @@ public sealed class IlBuild
     }
 
     // A reference-type local declared with var gets a nullable annotation in a #nullable enable context (as Roslyn displays it)
-    private static TypeSym LocalDisplayType(Node decl, TypeSym t)
+    public static TypeSym LocalDisplayType(Node decl, TypeSym t)
     {
         bool isVar = decl.A != null && decl.A.Kind == NodeKind.TypeName && decl.A.Text == "var" && decl.A.A == null && decl.A.List == null;
         if (!isVar) return t;
@@ -569,25 +569,31 @@ public sealed class IlBuild
     // The IL built for a C# expression, with the checked type of that expression on it when it has none yet
     private static IlExpr Typed(IlExpr built, Node expr)
     {
-        if (!HasValueType(expr.Type)) return built;
+        return TypedAs(built, expr.Type);
+    }
+
+    // The IL built for an expression of the checked type `type`, with that type on it when it has none yet
+    public static IlExpr TypedAs(IlExpr built, TypeSym? type)
+    {
+        if (!HasValueType(type)) return built;
         if (built.Ty != null)
         {
             // The integer types run as one integer, so the builder makes an int for any of them (a char literal, an enum member, arithmetic on bytes).
             // The expression still has its checked type: a place of that type takes it as it is
-            if (!IsIntegerIl(built.Ty) || expr.Type!.ContainsTypeParam()) return built;
-            var checkedType = IlTypes.ValueType(expr.Type!);
+            if (!IsIntegerIl(built.Ty) || type!.ContainsTypeParam()) return built;
+            var checkedType = IlTypes.ValueType(type!);
             return IsIntegerIl(checkedType) && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
         }
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
-        return IlTyped.With(built, IlTypes.ValueType(expr.Type!));
+        return IlTyped.With(built, IlTypes.ValueType(type!));
     }
 
     private static bool IsIntegerIl(IlType t) => t.IsInteger;
 
     // The type of a value of this type, for an expression the builder makes itself. Null when a value of this type has no IL type.
     // A type taken from a symbol can still name a type parameter where the use site has its argument, so such a type is not used
-    private static IlType? ValueTypeOf(TypeSym? t)
+    public static IlType? ValueTypeOf(TypeSym? t)
     {
         if (!HasValueType(t) || t!.ContainsTypeParam()) return null;
         return IlTypes.ValueType(t);

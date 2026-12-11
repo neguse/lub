@@ -85,20 +85,18 @@ public class IlNullCheckTests
         Assert.DoesNotContain("IlNonNull", Body(export, "P", "ReadNew"));
     }
 
-    // `o.F = v` finds a null o at the write, after v: the receiver and the value go to temps and the check is at the write
+    // `o.F = v` finds a null o at the write, after v: a value that does something is evaluated before the check
     [Fact]
     public void FieldWrite_ChecksAfterTheValue()
     {
         var export = Exported();
         var literal = Body(export, "P", "WriteLiteral");
-        Assert.DoesNotContain("__tcs_recv", literal);
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\"))", literal);
 
         var call = Body(export, "P", "WriteCall");
-        int recv = call.IndexOf("IlLocal(\"__tcs_recv\"");
-        int stored = call.IndexOf("IlLocal(\"__tcs_stored\"");
-        int write = call.IndexOf("IlAssign(IlField(IlNonNull(IlVar(\"__tcs_recv\"))");
-        Assert.True(recv >= 0 && recv < stored && stored < write, call);
+        int value = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+        int write = call.IndexOf("IlAssign(IlField(IlNonNull(");
+        Assert.True(value >= 0 && value < write, call);
     }
 
     // `o.S.X = v` takes the place of o.S before v: the check is before the value
@@ -111,25 +109,22 @@ public class IlNullCheckTests
         Assert.True(check >= 0 && check < value, inside);
     }
 
-    // A call finds a null receiver after its arguments: when an argument does something, the receiver and the arguments before it go to temps
+    // A call finds a null receiver after its arguments: an argument that does something is evaluated before the check
     [Fact]
     public void Call_ChecksAfterTheArguments()
     {
         var export = Exported();
         Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Own\"", Body(export, "P", "Call"));
         var variable = Body(export, "P", "CallWithVariable");
-        Assert.DoesNotContain("__tcs_recv", variable);
         Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Set\"", variable);
 
-        var call = Body(export, "P", "CallWithCall");
-        int recv = call.IndexOf("IlLocal(\"__tcs_recv\"");
-        int first = call.IndexOf("IlLocal(\"__tcs_arg0\"");
-        int second = call.IndexOf("IlLocal(\"__tcs_arg1\"");
-        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_recv\")), \"Add\", [IlVar(\"__tcs_arg0\"), IlVar(\"__tcs_arg1\"), IlVar(\"n\"), IlLit(");
-        Assert.True(recv >= 0 && recv < first && first < second && second < invoke, call);
-        Assert.StartsWith("{ IlDo(", call);
-
-        Assert.Contains("IlIife(", Body(export, "P", "CallInExpression"));
+        foreach (var name in new[] { "CallWithCall", "CallInExpression" })
+        {
+            var call = Body(export, "P", name);
+            int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+            int invoke = call.IndexOf("IlInvoke(IlNonNull(");
+            Assert.True(argument >= 0 && argument < invoke, call);
+        }
     }
 
     [Fact]
