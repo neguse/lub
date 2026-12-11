@@ -1,6 +1,6 @@
 # hot reload 設計 — ユースケースと状態移行の統一契約
 
-本文書が hot reload の正本で、live と restart の分類、状態の移行、hook、host との契約を定める。dev (tcs VM) が計画を当てる仕組みは vm-design §12、計画の byte 列と共有の walker は object-model §6、§7。
+本文書が hot reload の正本で、live と restart の分類、状態の移行、hook、host との契約を定める。dev (tcs VM) が reload を当てる仕組みは vm-design §12、版の間の移行の規則と共有の walker は object-model §6、§7。
 
 ## 1. ユースケースと受入条件
 
@@ -42,7 +42,7 @@ release (AOT C) の reload は「するかどうか」ではなく「どのレ�
 - **機構**: script 全体を 1 つの動的 module (Windows: dll、web: wasm instance) にする。状態 heap は host 側 allocator が所有し swap を跨いで生存。statics は swap 時に metadata diff で旧→新へ値コピー (dev の retained 規則と同じ)。**旧 module は unload しない** — 状態内に残る関数ポインタ (捕捉済み closure / method group thunk) は旧 code を指し続けて安全に動く。dev の VM は生きている closure を新版の関数へ付け替える (vm-design §12.4) が、L1 では捕捉済みの関数値は旧 code のまま走る
 - **前提**: C 出力の動的 module ビルド (静的 link 用の `tcs c --lib` はある — 動的化は entry 関数表 + statics の export 列の追加)、type_id の版間安定化 (metadata からの安定採番 — 今の DFS 範囲の `is` と要調整)
 - **コスト**: 定常オーバーヘッドほぼゼロ (module 内は直接呼び出しのまま)。メモリは旧 module 保持ぶんセッション内で線形に増える
-- **受入条件**: method 編集が次 frame から見える。restart 境界は dev より広い (shape 系は全部 restart) が、判定と理由の表示は dev と同じ規則 (`ReloadRules`) と計画 (`ReloadPlan`)
+- **受入条件**: method 編集が次 frame から見える。restart 境界は dev より広い (shape 系は全部 restart) が、判定と理由の表示は dev と同じ規則 (`ReloadRules`)
 
 ### L2: L1 + shape migration (CLOS on C)
 
@@ -83,8 +83,8 @@ migration が到達できる生存状態の全域 (roots):
 
 | root | 到達方法 | 移行 |
 |---|---|---|
-| class / record / struct の static field | static の表を名前で引く | 型が同じなら値を保つ。struct の static は struct の計画で組み直す |
-| 生存 instance の field | heap の列挙 | 計画の field の差分 (retained / added / reset) |
+| class / record / struct の static field | static の表を名前で引く | 型が同じなら値を保つ。struct の static は struct の対応で組み直す |
+| 生存 instance の field | heap の列挙 | 移行の規則の field の対応 (retained / added / reset。object-model §6) |
 | struct 値 (instance / static の field、配列 / List の要素、Dictionary の値、cell、任意のネスト) | 持ち主の型記述子 | 新しい layout へ組み直す |
 | 実行中 frame の local / 引数 | — | 対象外 (フレーム境界でだけ当てるので VM の frame は無い) |
 | closure の捕捉 | 捕捉される変数は cell (heap の object) | 捕捉した instance と struct の値も上と同じく届く |
@@ -127,13 +127,13 @@ migration が到達できる生存状態の全域 (roots):
 restart は 2 か所で決まる。
 
 1. **compiler** (`ReloadRules`、`VmBackend/ReloadRules.cs`): 旧版と新版の IL の metadata (型の種類、base、static と const の型と initializer の hash、enum member) を比べる。規則は §11 の表
-2. **VM** (`tvm_apply`、vm-design §12.3): 生きている object の型が新版に無い、生きている closure の関数に同じ形 (引数・戻り値・捕捉の種類と型) の対応が無い、旧版が string の定数を持つのに新版に string の型が無い
+2. **VM** (`tvm_apply`、vm-design §12.3): 同じ名前の型が新版で別の種類の型か別の要素、key を持つ、生きている object の型が新版に無い、生きている closure の関数に同じ形 (引数・戻り値・捕捉の種類と型) の対応が無い、旧版が string の定数を持つのに新版に string の型が無い
 
 VM は struct の値の居場所を型で辿れるので、closure の捕捉や容器の中の struct の値を理由に restart にすることは無い。VM の検出は旧版の状態に対して行う — 生存状態は旧版のプログラムが作ったものだから。
 
 ## 7. 適用の段 (atomicity)
 
-1. **検査** (状態を変えない): 新版の読み込みと検査、計画の restart の理由、生きている object と closure の対応 (§6)。どこかで止まれば旧版のまま続く
+1. **検査** (状態を変えない): 新版の読み込みと検査、計画の restart の理由、型の対応、生きている object と closure の対応 (§6)。どこかで止まれば旧版のまま続く
 2. **反映** (失敗の経路が無い): layout の変わる object の作り直し、型と関数の付け替え、static の移し、module の入れ替え、参照の張り替え
 3. **新版の関数を走らせる**: 足した field と型を変えた field の initializer、足した static と評価し直す static の initializer、続いて hook (§8)
 
@@ -152,13 +152,14 @@ hook の fault は警告で、reload は巻き戻さない (`tvm_apply` は `TVM
 
 ```
 v1 の IL ──┐
-           ├─ ReloadRules (restart の理由) + ReloadPlan.Compute (型と static の計画)
+           ├─ ReloadRules (restart の理由、評価し直す static)
 v2 の IL ──┘        │      ── 分類 (live の batch / requiresRestart + 理由)
-                    ├─ VM (tvm_apply / tvm_apply_batch — UC1、UC2、実機 dev)
-                    └─ (D6 で採る場合) release (L1: module swap 計画 / L2: 作り直しの計画)
+                    ├─ VM (tvm_apply / tvm_apply_batch — UC1、UC2、実機 dev) ── 型、field、closure の対応 (runtime/model/tcs_migrate)
+                    └─ (D6 で採る場合) release (L1: module swap / L2: 作り直し)
 ```
 
-- 分類と移行の計画 (field の差分、struct の組み直し、restart の理由) は `ReloadRules` と `ReloadPlan` に一本化し、適用する側は計画を受けるだけにする。release の編集分類 (L1: method body のみ live) も同じ出力から導く
+- restart の理由と評価し直す static は、旧版と新版の IL の metadata を見る compiler の `ReloadRules` が決める。release の編集分類 (L1: method body のみ live) も同じ出力から導く
+- 旧版の型、field、closure が新版のどれに当たるかは、runtime の 1 つの規則 (`runtime/model/tcs_migrate`。object-model §6) が型記述子から決める。reload と状態の読み込み (vm-design §13.4) が同じ関数を使うので、同じ編集は、当てても、保存して読み込んでも、値が同じに移る
 - metadata は IlExport (class / struct / enum の field、static と const、enum member、initializer の hash) と、module の型記述子を正とする
 - **ホスト統合契約**: ホスト側の義務は「受け取った batch をフレーム境界で当て、restart なら module を読み直す」のみ (vm-design §13.2)。旧版の保持・差分の計算・restart 判定・batch の生成はすべて driver 側 (UC1 では同一マシンの `tcs vm --watch`、UC2 では browser の増分 session)。この自己完結性が実機 dev への延長条件
 - **watch の stream (UC1)**: `tcs vm --watch` は標準出力へ `@@tcs_<kind> <UTF-8 の byte 数>\n` の行と本文の組を順に書く (kind は `vm_batch`、`reload_notes`、`restart_required`、`build_failed`。vm-design §13.3)。どの kind も、書く時点で `-o` の出力はその build で書き終えている。`restart_required` ではホストは出力を読み直して VM を起動し直し、driver は以後の差分をその build から作る。本文はどれも改行終端のテキスト行
@@ -167,7 +168,7 @@ v2 の IL ──┘        │      ── 分類 (live の batch / requiresRest
 ## 10. backend に依らない規則
 
 1. reload の契約 (§5 の分類・カバレッジ) は **IL モデル (class / field / instance) の語彙で定義**し、VM の表現 (register、slot、関数表) は実装の詳細に留める
-2. 計画 (`ReloadRules`、`ReloadPlan`) は backend 非依存の migration 計画を出す。VM の `tvm_apply` はその一消費者であり、計画に VM の知識を持ち込まない
+2. restart の規則 (`ReloadRules`) は IL の metadata だけを見る。値の移行の規則 (`runtime/model/tcs_migrate`) は型記述子だけを見る。どちらにも VM の表現を持ち込まない
 3. 意味論の正本は il-spec + digest gate に置き続け、実装の挙動を仕様化せずに頼る箇所を増やさない
 4. runtime の C の実装は `runtime/` に置き、VM と C が同じものを使う。片側にしかない意味論を作らない
 
@@ -193,7 +194,6 @@ initializer の比較は書き方に依らない形で行う (`IlExport.Initiali
 
 - `[RenamedFrom]` (field の改名で値を引き継ぐ注釈) は IlExport に無い。改名は削除と追加になる
 - 型の削除は生きている instance を見ずに常に restart (生きている instance がゼロなら live にできる余地がある)
-- 既知の制限: struct の型の static を持ち、その struct を heap の object が field や要素に持たない program で struct の layout を変えると、計画がその struct を組み直しの対象にしない。field の名前が変わっただけなら値が位置で写り (足した field に消した field の値が入る)、葉の数や種類が変わると `tvm_apply` が `reload plan does not match the new version` の `TVM_LOAD_ERROR` で当てない (状態は旧版のまま)。同じ struct を heap の object も持つ program では正しく組み直す
 - release (C) は reload を持たない (L0)。§3 の L1 / L2 / S は無い
 
 ## 12. 決定が必要な点

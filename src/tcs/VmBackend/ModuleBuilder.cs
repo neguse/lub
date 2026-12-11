@@ -33,7 +33,7 @@ public sealed class StaticOwner
     }
 }
 
-/// <summary>A static (type, field) (input of the reload plan).</summary>
+/// <summary>A static (type, field).</summary>
 public sealed class StaticKey
 {
     public string Owner;
@@ -847,20 +847,16 @@ public sealed class ModuleBuilder
 
     // ---- Output ----
 
-    /// <summary>Input of the reload plan: the type descriptor table and the static (type, field) pairs.</summary>
-    public List<TypeTableEntry> Describe(out List<StaticKey> statics)
+    /// <summary>The static (type, field) pairs of the module (a reload compares them with the next version's).</summary>
+    public List<StaticKey> StaticKeys()
     {
-        // As in Write, adds the struct types of static fields to the table (structs that no heap object holds are also moved by field name in the reload plan)
-        foreach (var s in _staticFields) FieldInfo(s.Type);
-        var entries = new List<TypeTableEntry>();
-        for (int i = 0; i < _types.Count; i++) entries.Add(TypeEntry(_types[i]));
-        statics = new List<StaticKey>();
+        var statics = new List<StaticKey>();
         foreach (var s in _staticFields)
         {
             int dot = LastDot(s.Name);
             statics.Add(new StaticKey(ContractFacts.Sub(s.Name, 0, dot), ContractFacts.Sub(s.Name, dot + 1, ContractFacts.Len(s.Name))));
         }
-        return entries;
+        return statics;
     }
 
     private static int LastDot(string s)

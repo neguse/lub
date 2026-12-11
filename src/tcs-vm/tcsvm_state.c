@@ -1,37 +1,43 @@
 /* Saving and loading state (docs/tcs/vm-design.md §13.4).
    Writes statics and the objects reachable from them into a byte array that
    does not depend on addresses or layout. The reader is another VM (even in
-   another process) with types of the same shape; it recreates the objects and
-   stores them into statics.
+   another process); it recreates the objects and stores them into statics.
 
    Byte array (little endian):
      u32 magic, u32 version
      Type table: u32 count, then per type: name, u8 kind, shape
        class / struct: u8 whether it has a host value, u32 field count, then per
-   field: name, u8 kind, u32 struct type (struct fields only), declared type
-   name (reference fields only) array / List / box: u8 element kind, u32 element
-   struct type Dictionary: u8 key kind, u8 value kind, u32 value struct type
+         field: name, location
+       array / List: element location
+       Dictionary: key location, value location
+       box: u8 element kind
+     Function table (the functions of the saved closures): u32 count, then per
+       function: name, u32 number of lambdas in its enclosing function (0 if it
+       is not a lambda), then for arguments, return values and captures each:
+       u16 count and the locations
      Object headers: u32 count, then per object: u32 type, u32 count (elements
-   for arrays, List, and Dictionary, bytes for string, captures for closure),
-       the bytes for string, the function name for closure
+       for arrays, List, and Dictionary, bytes for string, captures for
+       closure), the bytes for string, the u32 function for closure
      Object contents: in the same order as the headers
-     statics: u32 count, then per static: name, u8 kind, u32 struct type,
-   declared type name (reference statics only), value Inspection serial numbers:
-   u32 count, then per pair: u32 object index, u64 serial number (only objects
-   that inspection assigned a number to) Values: int and float are 4 bytes, bool
-   is 1 byte, references are u32 (object index + 1; 0 is null), structs are in
-   field order. Names are a u32 length and bytes.
+     statics: u32 count, then per static: name, location, value
+     Inspection serial numbers: u32 count, then per pair: u32 object index, u64
+       serial number (only objects that inspection assigned a number to)
+   A location is u8 kind, u32 struct type (structs only, otherwise all ones),
+   and for references the declared type name ("" when untyped). Values: int and
+   float are 4 bytes, bool is 1 byte, references are u32 (object index + 1; 0 is
+   null), structs are in field order. Names are a u32 length and bytes.
 
-   Loading matches types by name to the types of the current module. If the
-   shape of a class or struct differs, it is migrated by the same rules as the
-   reload plan (docs/tcs/object-model.md §6): fields are matched by name; if the
-   kind and type name are the same they get the state value, otherwise the zero
-   value; fields not in the state get the zero value and then their initializer;
-   fields not in the current type are skipped. Checks that reference targets fit
-   the type of their location and that closure functions fit their function
-   type. Statics are not touched until the checks finish, so on rejection the
-   state is unchanged. Objects held by host handles are not written (after
-   loading, the handles still point to the previous objects). */
+   Loading turns the type table and the function table into the descriptors a
+   module has, and maps them onto the current module with the rule reload uses
+   (runtime/model/tcs_migrate): types by name, fields by name with the same
+   kind and type name, closures by function name, body fingerprint, then
+   number. A class or struct whose shape differs is read as the state laid it
+   out and migrated with tcs_migrate_value; fields that get no value from the
+   state start at zero and then run their initializer. Checks that reference
+   targets fit the type of their location and that closure functions fit their
+   function type. Statics are not touched until the checks finish, so on
+   rejection the state is unchanged. Objects held by host handles are not
+   written (after loading, the handles still point to the previous objects). */
 #include "tcsvm_internal.h"
 
 #include <stdio.h>
@@ -39,7 +45,7 @@
 #include <string.h>
 
 #define STATE_MAGIC 0x53534354u /* "TCSS" */
-#define STATE_VERSION 3u
+#define STATE_VERSION 4u
 #define NONE 0xFFFFFFFFu
 #define NAME_MAX_LEN 1024u
 
@@ -73,6 +79,11 @@ static void put(Buf *b, const void *data, size_t n) {
 
 static void put_u8(Buf *b, uint8_t v) { put(b, &v, 1); }
 
+static void put_u16(Buf *b, uint16_t v) {
+  uint8_t x[2] = {(uint8_t)v, (uint8_t)(v >> 8)};
+  put(b, x, 2);
+}
+
 static void put_u32(Buf *b, uint32_t v) {
   uint8_t x[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16),
                   (uint8_t)(v >> 24)};
@@ -98,10 +109,15 @@ static void put_str(Buf *b, const char *s) {
 
 typedef struct Save {
   TvmVm *vm;
-  Buf heads, bodies, statics, types;
+  Buf heads, bodies, statics, types, funcs;
   uint32_t *type_at; /* VM type → state type number (NONE means not yet) */
   uint16_t *type_of; /* State type number → VM type */
   uint32_t ntypes;
+  uint32_t *func_at; /* VM function → state function number + 1 (0 means not
+                        yet) */
+  uint32_t nfuncs;
+  TcsFunc *module_funcs; /* The functions of the module (made when the first
+                            closure is saved) */
   void **objs; /* Index → object (in the order found; pushed at the back,
                   written from the front) */
   uint32_t nobjs, capobjs;
@@ -235,6 +251,46 @@ static void save_value(Save *sv, Buf *b, uint8_t kind, uint16_t type,
   }
 }
 
+/* A value location: its kind, the state type of a struct, the declared type
+ * name of a reference ("" for untyped locations) */
+static void save_info(Save *sv, Buf *b, uint8_t kind, uint16_t type) {
+  put_u8(b, kind);
+  put_u32(b, kind == TVM_K_STRUCT ? save_type(sv, type) : NONE);
+  if (kind == TVM_K_REF)
+    put_str(b, type < sv->vm->ntypes ? sv->vm->types[type].name : "");
+}
+
+static void save_infos(Save *sv, Buf *b, const TvmRegInfo *infos, uint16_t n) {
+  put_u16(b, n);
+  for (uint32_t k = 0; k < n; k++)
+    save_info(sv, b, infos[k].kind, infos[k].type);
+}
+
+/* The state function number of a closure's function. What loading needs to
+ * find the function in another version is written the first time */
+static uint32_t save_func(Save *sv, const TvmProto *f) {
+  TvmVm *vm = sv->vm;
+  uint32_t i = (uint32_t)(f - vm->funcs);
+  if (!sv->module_funcs) {
+    sv->module_funcs = tvm_funcs_describe(vm);
+    sv->func_at = (uint32_t *)calloc(vm->nfuncs, sizeof(uint32_t));
+    if (!sv->module_funcs || !sv->func_at) {
+      sv->error = "out of memory";
+      return 0;
+    }
+  }
+  if (!sv->func_at[i]) {
+    Buf *b = &sv->funcs;
+    sv->func_at[i] = ++sv->nfuncs;
+    put_str(b, f->name);
+    put_u32(b, tcs_func_lambdas(sv->module_funcs, vm->nfuncs, f->name));
+    save_infos(sv, b, f->regs, f->nparams);
+    save_infos(sv, b, f->rets, f->nret);
+    save_infos(sv, b, f->caps, f->ncaps);
+  }
+  return sv->func_at[i] - 1;
+}
+
 static void save_object(Save *sv, void *p) {
   TvmVm *vm = sv->vm;
   const TvmType *t = TVM_TYPE(p);
@@ -286,7 +342,7 @@ static void save_object(Save *sv, void *p) {
   case TVM_T_FUNC: {
     const TvmClosure *c = (const TvmClosure *)p;
     put_u32(h, c->ncaps);
-    put_str(h, c->proto->name);
+    put_u32(h, save_func(sv, c->proto));
     for (uint32_t k = 0; k < c->ncaps; k++)
       save_slot(sv, b, c->proto->caps[k].kind, CLO_CAPS(c)[k]);
     break;
@@ -301,11 +357,6 @@ static void save_object(Save *sv, void *p) {
   }
 }
 
-/* The declared type name of a reference location ("" for untyped locations) */
-static const char *declared_name(const TvmVm *vm, uint16_t type) {
-  return type < vm->ntypes ? vm->types[type].name : "";
-}
-
 static void save_type_shape(Save *sv, uint32_t i) {
   const TvmType *t = &sv->vm->types[sv->type_of[i]];
   Buf *b = &sv->types;
@@ -318,23 +369,18 @@ static void save_type_shape(Save *sv, uint32_t i) {
     put_u32(b, t->nfields);
     for (uint32_t k = 0; k < t->nfields; k++) {
       put_str(b, t->fields[k].name);
-      put_u8(b, t->fields[k].kind);
-      put_u32(b, t->fields[k].kind == TVM_K_STRUCT
-                     ? save_type(sv, t->fields[k].type)
-                     : NONE);
-      if (t->fields[k].kind == TVM_K_REF)
-        put_str(b, declared_name(sv->vm, t->fields[k].type));
+      save_info(sv, b, t->fields[k].kind, t->fields[k].type);
     }
     break;
   case TVM_T_DICT:
-    put_u8(b, t->key_kind);
+    save_info(sv, b, t->key_kind, t->key_type);
     /* fallthrough */
   case TVM_T_ARRAY:
   case TVM_T_LIST:
+    save_info(sv, b, t->elem_kind, t->elem_type);
+    break;
   case TVM_T_BOX:
     put_u8(b, t->elem_kind);
-    put_u32(b,
-            t->elem_kind == TVM_K_STRUCT ? save_type(sv, t->elem_type) : NONE);
     break;
   default:
     break;
@@ -378,16 +424,12 @@ TvmStatus tvm_state_save(TvmVm *vm, uint8_t **bytes, size_t *size) {
     for (uint32_t i = 0; i < vm->nstatic_fields; i++) {
       const TvmStaticField *f = &vm->static_fields[i];
       put_str(&sv.statics, f->name);
-      put_u8(&sv.statics, f->kind);
+      save_info(&sv, &sv.statics, f->kind, f->type);
       if (f->kind != TVM_K_STRUCT) {
-        put_u32(&sv.statics, NONE);
-        if (f->kind == TVM_K_REF)
-          put_str(&sv.statics, declared_name(vm, f->type));
         save_slot(&sv, &sv.statics, f->kind, vm->statics[f->slot]);
         continue;
       }
       const TvmType *st = &vm->types[f->type];
-      put_u32(&sv.statics, save_type(&sv, f->type));
       for (uint32_t k = 0; k < st->nleaves; k++)
         save_slot(&sv, &sv.statics, st->leaves[k].kind,
                   vm->statics[f->slot + k]);
@@ -403,6 +445,8 @@ TvmStatus tvm_state_save(TvmVm *vm, uint8_t **bytes, size_t *size) {
     put_u32(&out, STATE_VERSION);
     put_u32(&out, sv.ntypes);
     put(&out, sv.types.p, sv.types.n);
+    put_u32(&out, sv.nfuncs);
+    put(&out, sv.funcs.p, sv.funcs.n);
     put_u32(&out, sv.nobjs);
     put(&out, sv.heads.p, sv.heads.n);
     put(&out, sv.bodies.p, sv.bodies.n);
@@ -421,11 +465,14 @@ TvmStatus tvm_state_save(TvmVm *vm, uint8_t **bytes, size_t *size) {
       put_u32(&out, i);
       put_u64(&out, id);
     }
-    if (out.failed || sv.types.failed || sv.heads.failed || sv.bodies.failed ||
-        sv.statics.failed)
+    if (out.failed || sv.types.failed || sv.funcs.failed || sv.heads.failed ||
+        sv.bodies.failed || sv.statics.failed)
       sv.error = "out of memory";
   }
   free(sv.types.p);
+  free(sv.funcs.p);
+  free(sv.func_at);
+  free(sv.module_funcs);
   free(sv.heads.p);
   free(sv.bodies.p);
   free(sv.statics.p);
@@ -448,66 +495,36 @@ void tvm_state_free(uint8_t *bytes) { free(bytes); }
 
 /* ---- Reading ---- */
 
-static void slot_to_mem(uint8_t kind, TvmSlot s, char *p) {
-  switch (kind) {
-  case TVM_K_I32:
-    memcpy(p, &s.i, 4);
-    break;
-  case TVM_K_F32:
-    memcpy(p, &s.f, 4);
-    break;
-  case TVM_K_BOOL:
-    *(uint8_t *)p = (uint8_t)s.i;
-    break;
-  default:
-    memcpy(p, &s.p, sizeof(void *));
-    break;
-  }
-}
-
 typedef struct StaticValue {
   uint32_t slot;
   TvmSlot value;
 } StaticValue;
 
-/* A field of a class / struct in the state. to is the field index in the
- * current type (-1 for fields whose values are not moved) */
-typedef struct SavedField {
-  uint8_t kind;
-  uint32_t st; /* State type number of a struct field */
-  int32_t to;
-} SavedField;
-
-/* Shape of a state type. Fields for class / struct, the element struct type for
- * containers */
-typedef struct SavedType {
-  SavedField *fields;
-  uint32_t nfields;
-  uint32_t
-      elem_st; /* State type number of a container whose elements are structs */
-  /* Fields of the current type whose values were not moved from the state
-   * (class only; their initializers run after loading) */
-  uint32_t *fresh;
-  uint32_t nfresh;
-} SavedType;
-
 typedef struct Load {
   TvmVm *vm;
   TcsReader r;
-  uint32_t ntypes;
-  uint16_t *types;   /* State type number → VM type */
-  SavedType *shapes; /* State type number → state shape */
-  /* Pairs (state type number, VM type) for checking the element struct type
-   * mapping of containers later */
-  uint32_t *check_state;
-  uint16_t *check_vm;
-  uint32_t nchecks, capchecks;
+  /* The version that wrote the state, as descriptors: the types the state
+     describes (ntypes of them, laid out like the types of the VM), followed by
+     the types it only names (tkind 0; up to nall) */
+  TcsType *types;
+  uint32_t ntypes, nall, captypes;
+  TcsFunc *funcs; /* Functions of the saved closures */
+  uint32_t *lambdas;
+  uint32_t nfuncs;
+  char **names; /* Every name read (the descriptors point into these) */
+  uint32_t nnames, capnames;
+  TcsMap map;        /* The state's types → the types of the VM */
+  uint32_t *func_to; /* The state's functions → the functions of the VM */
   uint32_t nobjs;
   void **objs;
   uint32_t *obj_types; /* State type number of each object */
   uint32_t *counts;
   StaticValue *statics;
   uint32_t nstatics, capstatics;
+  /* A value laid out as its type in the state (before it is migrated), and a
+   * struct static laid out as its current type */
+  char *old_value, *new_value;
+  size_t old_cap, new_cap;
   bool failed;
 } Load;
 
@@ -521,134 +538,138 @@ static bool lfail(Load *ld, const char *fmt, const char *what) {
   return false;
 }
 
-static float rd_f32(TcsReader *r) {
-  uint32_t bits = tcs_rd_u32(r);
-  float f;
-  memcpy(&f, &bits, 4);
-  return f;
-}
-
 static uint64_t rd_u64(TcsReader *r) {
   uint64_t lo = tcs_rd_u32(r);
   return lo | ((uint64_t)tcs_rd_u32(r) << 32);
 }
 
-/* Reads a name into buf (with a terminating 0) */
-static bool rd_name(Load *ld, char *buf) {
-  uint32_t n = tcs_rd_u32(&ld->r);
-  if (ld->r.bad || n >= NAME_MAX_LEN || (size_t)(ld->r.end - ld->r.p) < n)
-    return lfail(ld, "%s", "truncated state");
-  memcpy(buf, ld->r.p, n);
-  buf[n] = '\0';
-  ld->r.p += n;
-  return true;
-}
-
-static bool load_check(Load *ld, uint32_t state_type, uint16_t vm_type) {
-  if (ld->nchecks == ld->capchecks) {
-    uint32_t cap = ld->capchecks ? ld->capchecks * 2 : 64;
-    uint32_t *s = (uint32_t *)realloc(ld->check_state, cap * sizeof(uint32_t));
-    if (s)
-      ld->check_state = s;
-    uint16_t *v = (uint16_t *)realloc(ld->check_vm, cap * sizeof(uint16_t));
-    if (v)
-      ld->check_vm = v;
-    if (!s || !v)
-      return lfail(ld, "%s", "out of memory");
-    ld->capchecks = cap;
-  }
-  ld->check_state[ld->nchecks] = state_type;
-  ld->check_vm[ld->nchecks++] = vm_type;
-  return true;
-}
-
-/* Whether the element kind and struct type are the same as in the current type
+/* Reads a name. The returned string lives as long as the Load. NULL on failure
  */
-static bool load_elem_shape(Load *ld, uint32_t i, const TvmType *t) {
-  uint8_t kind = tcs_rd_u8(&ld->r);
-  uint32_t st = tcs_rd_u32(&ld->r);
-  if (kind != t->elem_kind)
-    return lfail(ld, "type %s has a different element", t->name);
-  ld->shapes[i].elem_st = st;
-  if (kind == TVM_K_STRUCT)
-    return load_check(ld, st, t->elem_type);
-  return true;
+static const char *rd_name(Load *ld) {
+  uint32_t n = tcs_rd_u32(&ld->r);
+  if (ld->r.bad || n >= NAME_MAX_LEN || (size_t)(ld->r.end - ld->r.p) < n) {
+    lfail(ld, "%s", "truncated state");
+    return NULL;
+  }
+  if (ld->nnames == ld->capnames) {
+    uint32_t cap = ld->capnames ? ld->capnames * 2 : 64;
+    char **names = (char **)realloc(ld->names, cap * sizeof(char *));
+    if (names) {
+      ld->names = names;
+      ld->capnames = cap;
+    }
+  }
+  char *name = ld->nnames < ld->capnames ? (char *)malloc(n + 1) : NULL;
+  if (!name) {
+    lfail(ld, "%s", "out of memory");
+    return NULL;
+  }
+  memcpy(name, ld->r.p, n);
+  name[n] = '\0';
+  ld->r.p += n;
+  ld->names[ld->nnames++] = name;
+  return name;
 }
 
-static bool load_types(Load *ld) {
-  TvmVm *vm = ld->vm;
-  char name[NAME_MAX_LEN], field[NAME_MAX_LEN];
-  ld->ntypes = tcs_rd_u32(&ld->r);
-  if (!tcs_rd_count_ok(&ld->r, ld->ntypes, 5))
+/* The state type that is only the name of a declared type (TCS_NO_TYPE for ""
+ * and on failure). The same name gives the same type */
+static uint16_t named_type(Load *ld, const char *name) {
+  if (!name[0])
+    return TCS_NO_TYPE;
+  for (uint32_t i = ld->ntypes; i < ld->nall; i++)
+    if (strcmp(ld->types[i].name, name) == 0)
+      return (uint16_t)i;
+  if (ld->nall == ld->captypes) {
+    uint32_t cap = ld->captypes * 2 + 16;
+    TcsType *types = cap < TCS_NO_TYPE
+                         ? (TcsType *)realloc(ld->types, cap * sizeof(TcsType))
+                         : NULL;
+    if (!types) {
+      lfail(ld, "%s", "too many types");
+      return TCS_NO_TYPE;
+    }
+    memset(types + ld->captypes, 0, (cap - ld->captypes) * sizeof(TcsType));
+    ld->types = types;
+    ld->captypes = cap;
+  }
+  ld->types[ld->nall].name = name;
+  return (uint16_t)ld->nall++;
+}
+
+/* Reads the (kind, type) of a value location: a struct type by its state type
+ * number, the declared type of a reference by its name */
+static bool rd_info(Load *ld, TcsInfo *info) {
+  info->kind = tcs_rd_u8(&ld->r);
+  uint32_t st = tcs_rd_u32(&ld->r);
+  info->type = TCS_NO_TYPE;
+  if (ld->r.bad || info->kind > TVM_K_STRUCT)
     return lfail(ld, "%s", "truncated state");
-  ld->types = (uint16_t *)malloc((ld->ntypes ? ld->ntypes : 1) * 2);
-  ld->shapes =
-      (SavedType *)calloc(ld->ntypes ? ld->ntypes : 1, sizeof(SavedType));
-  if (!ld->types || !ld->shapes)
+  if (info->kind == TVM_K_STRUCT) {
+    if (st >= ld->ntypes)
+      return lfail(ld, "%s", "a value has a bad type");
+    info->type = (uint16_t)st;
+  } else if (info->kind == TVM_K_REF) {
+    const char *name = rd_name(ld);
+    if (!name)
+      return false;
+    info->type = named_type(ld, name);
+  }
+  return !ld->failed;
+}
+
+/* Reads the type table of the state into descriptors and lays them out */
+static bool load_types(Load *ld) {
+  ld->ntypes = tcs_rd_u32(&ld->r);
+  if (!tcs_rd_count_ok(&ld->r, ld->ntypes, 5) || ld->ntypes >= TCS_NO_TYPE)
+    return lfail(ld, "%s", "truncated state");
+  ld->nall = ld->captypes = ld->ntypes;
+  ld->types = (TcsType *)calloc(ld->ntypes ? ld->ntypes : 1, sizeof(TcsType));
+  if (!ld->types)
     return lfail(ld, "%s", "out of memory");
   for (uint32_t i = 0; i < ld->ntypes; i++) {
-    if (!rd_name(ld, name))
+    const char *name = rd_name(ld);
+    if (!name)
       return false;
     uint8_t tkind = tcs_rd_u8(&ld->r);
-    const TvmType *t = tvm_type(vm, name);
-    if (!t)
-      return lfail(ld, "this version has no type %s", name);
-    if (t->tkind != tkind)
-      return lfail(ld, "type %s is a different kind of type", name);
-    ld->types[i] = (uint16_t)(t - vm->types);
+    TcsInfo elem = {0, TCS_NO_TYPE}, key = {0, TCS_NO_TYPE};
+    /* A name-only type added while reading the fields can move ld->types, so
+     * the entry is written through ld->types[i] each time */
+    ld->types[i].name = name;
+    ld->types[i].tkind = tkind;
     switch (tkind) {
     case TVM_T_CLASS:
     case TVM_T_STRUCT: {
       uint8_t host = tcs_rd_u8(&ld->r);
       uint32_t nfields = tcs_rd_u32(&ld->r);
-      if (ld->r.bad)
+      if (!tcs_rd_count_ok(&ld->r, nfields, 9) || nfields > 0xFFFF)
         return lfail(ld, "%s", "truncated state");
-      if (host != (t->flags & TCS_TYPE_HOST_VALUE ? 1 : 0))
-        return lfail(ld, "type %s has a different host value", name);
-      if (!tcs_rd_count_ok(&ld->r, nfields, 9))
-        return lfail(ld, "%s", "truncated state");
-      SavedType *shape = &ld->shapes[i];
-      shape->fields =
-          (SavedField *)calloc(nfields ? nfields : 1, sizeof(SavedField));
-      if (!shape->fields)
+      TcsField *fields =
+          (TcsField *)calloc(nfields ? nfields : 1, sizeof(TcsField));
+      if (!fields)
         return lfail(ld, "%s", "out of memory");
-      shape->nfields = nfields;
+      ld->types[i].flags = host ? TCS_TYPE_HOST_VALUE : 0;
+      ld->types[i].fields = fields;
+      ld->types[i].nfields = (uint16_t)nfields;
       for (uint32_t k = 0; k < nfields; k++) {
-        if (!rd_name(ld, field))
+        TcsInfo info;
+        if (!(fields[k].name = rd_name(ld)) || !rd_info(ld, &info))
           return false;
-        SavedField *sf = &shape->fields[k];
-        sf->kind = tcs_rd_u8(&ld->r);
-        sf->st = tcs_rd_u32(&ld->r);
-        sf->to = -1;
-        if (ld->r.bad || sf->kind > TVM_K_STRUCT)
-          return lfail(ld, "%s", "truncated state");
-        /* Matches by name, and moves the value if the kind and type name are
-         * the same (struct types are checked after all types are read) */
-        for (uint32_t j = 0; j < t->nfields && sf->to < 0; j++)
-          if (strcmp(field, t->fields[j].name) == 0 &&
-              t->fields[j].kind == sf->kind)
-            sf->to = (int32_t)j;
-        if (sf->kind == TVM_K_REF) {
-          if (!rd_name(ld, field))
-            return false;
-          if (sf->to >= 0 &&
-              strcmp(field, declared_name(vm, t->fields[sf->to].type)) != 0)
-            sf->to = -1;
-        }
+        fields[k].kind = info.kind;
+        fields[k].type = info.type;
       }
       break;
     }
     case TVM_T_DICT:
-      if (tcs_rd_u8(&ld->r) != t->key_kind)
-        return lfail(ld, "type %s has a different key", name);
-      if (!load_elem_shape(ld, i, t))
+      if (!rd_info(ld, &key))
         return false;
-      break;
+      /* fallthrough */
     case TVM_T_ARRAY:
     case TVM_T_LIST:
-    case TVM_T_BOX:
-      if (!load_elem_shape(ld, i, t))
+      if (!rd_info(ld, &elem))
         return false;
+      break;
+    case TVM_T_BOX:
+      elem.kind = tcs_rd_u8(&ld->r);
       break;
     case TVM_T_STRING:
     case TVM_T_FUNC:
@@ -656,149 +677,212 @@ static bool load_types(Load *ld) {
     default:
       return lfail(ld, "type %s cannot be loaded", name);
     }
+    ld->types[i].elem_kind = elem.kind;
+    ld->types[i].elem_type = elem.type;
+    ld->types[i].key_kind = key.kind;
+    ld->types[i].key_type = key.type;
     if (ld->r.bad)
       return lfail(ld, "%s", "truncated state");
   }
-  for (uint32_t i = 0; i < ld->nchecks; i++)
-    if (ld->check_state[i] >= ld->ntypes ||
-        ld->types[ld->check_state[i]] != ld->check_vm[i])
-      return lfail(ld, "type %s has a different struct inside",
-                   vm->types[ld->check_vm[i]].name);
-  /* A struct field's value is moved only when the state struct type maps to the
-     type of the current field. Fields of the current class whose values are not
-     moved are recorded as fields whose initializers run */
-  for (uint32_t i = 0; i < ld->ntypes; i++) {
-    SavedType *shape = &ld->shapes[i];
-    const TvmType *t = &vm->types[ld->types[i]];
-    if (t->tkind != TVM_T_CLASS && t->tkind != TVM_T_STRUCT)
-      continue;
-    for (uint32_t k = 0; k < shape->nfields; k++) {
-      SavedField *sf = &shape->fields[k];
-      if (sf->kind != TVM_K_STRUCT)
-        continue;
-      if (sf->st >= ld->ntypes ||
-          vm->types[ld->types[sf->st]].tkind != TVM_T_STRUCT)
-        return lfail(ld, "type %s has a bad struct field", t->name);
-      if (sf->to >= 0 && ld->types[sf->st] != t->fields[sf->to].type)
-        sf->to = -1;
-    }
-    if (t->tkind != TVM_T_CLASS || !t->nfields)
-      continue;
-    shape->fresh = (uint32_t *)malloc(t->nfields * sizeof(uint32_t));
-    if (!shape->fresh)
-      return lfail(ld, "%s", "out of memory");
-    for (uint32_t j = 0; j < t->nfields; j++) {
-      bool moved = false;
-      for (uint32_t k = 0; k < shape->nfields && !moved; k++)
-        moved = shape->fields[k].to == (int32_t)j;
-      if (!moved)
-        shape->fresh[shape->nfresh++] = j;
-    }
-  }
   return true;
 }
 
-/* Reads a reference. Objects that do not fit the type of the location
- * (TVM_NO_TYPE means any) are rejected */
-static bool load_ref(Load *ld, uint16_t type, void **out) {
-  uint32_t at = tcs_rd_u32(&ld->r);
-  void *unused;
-  if (!out)
-    out = &unused;
-  *out = NULL;
-  if (ld->r.bad)
+static TcsInfo *rd_infos(Load *ld, uint16_t *count) {
+  *count = tcs_rd_u16(&ld->r);
+  TcsInfo *infos = (TcsInfo *)calloc(*count ? *count : 1, sizeof(TcsInfo));
+  if (!tcs_rd_count_ok(&ld->r, *count, 5) || !infos) {
+    lfail(ld, "%s", "truncated state");
+    free(infos);
+    *count = 0;
+    return NULL;
+  }
+  for (uint32_t k = 0; k < *count && !ld->failed; k++)
+    rd_info(ld, &infos[k]);
+  return infos;
+}
+
+/* Reads the functions of the saved closures into descriptors */
+static bool load_funcs(Load *ld) {
+  uint32_t n = tcs_rd_u32(&ld->r);
+  if (!tcs_rd_count_ok(&ld->r, n, 14))
     return lfail(ld, "%s", "truncated state");
-  if (!at)
-    return true;
-  if (at > ld->nobjs)
-    return lfail(ld, "%s", "a reference is out of range");
-  void *p = ld->objs[at - 1];
-  if (type != TVM_NO_TYPE) {
-    if (type >= ld->vm->ntypes ||
-        !tvm_is_type(ld->vm, (const TvmObject *)p, &ld->vm->types[type]))
-      return lfail(ld, "a reference to %s does not fit its place",
-                   TVM_TYPE(p)->name);
+  ld->funcs = (TcsFunc *)calloc(n ? n : 1, sizeof(TcsFunc));
+  ld->lambdas = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
+  ld->func_to = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
+  if (!ld->funcs || !ld->lambdas || !ld->func_to)
+    return lfail(ld, "%s", "out of memory");
+  ld->nfuncs = n;
+  for (uint32_t i = 0; i < n && !ld->failed; i++) {
+    TcsFunc *f = &ld->funcs[i];
+    if (!(f->name = rd_name(ld)))
+      return false;
+    ld->lambdas[i] = tcs_rd_u32(&ld->r);
+    f->params = rd_infos(ld, &f->nparams);
+    f->rets = rd_infos(ld, &f->nrets);
+    f->caps = rd_infos(ld, &f->ncaps);
   }
-  *out = p;
+  return !ld->failed;
+}
+
+/* Maps the version that wrote the state onto the module of the VM with the
+   rule reload uses (runtime/model/tcs_migrate). A type the state describes must
+   have a type here that it can become, and the function of a saved closure
+   must have a function here */
+static bool load_map(Load *ld) {
+  TvmVm *vm = ld->vm;
+  char msg[NAME_MAX_LEN + 64];
+  const char *err =
+      tcs_model_layout(ld->types, ld->nall, (uint32_t)sizeof(TvmObject),
+                       (uint32_t)sizeof(void *));
+  if (!err)
+    err = tcs_map_types(ld->types, ld->nall, vm->types, vm->ntypes, &ld->map);
+  if (err)
+    return lfail(ld, "%s", err);
+  for (uint32_t i = 0; i < ld->ntypes; i++) {
+    uint32_t j = ld->map.to[i];
+    if (j == NONE)
+      return lfail(ld, "this version has no type %s", ld->types[i].name);
+    if (ld->map.types[j].change == TCS_MAP_MISMATCH) {
+      snprintf(msg, sizeof msg, "type %s %s", ld->types[i].name,
+               ld->map.types[j].mismatch);
+      return lfail(ld, "%s", msg);
+    }
+  }
+  if (!ld->nfuncs)
+    return true;
+  TcsFunc *funcs = tvm_funcs_describe(vm);
+  if (!funcs)
+    return lfail(ld, "%s", "out of memory");
+  for (uint32_t i = 0; i < ld->nfuncs && !ld->failed; i++) {
+    ld->func_to[i] =
+        tcs_map_func(ld->types, ld->nall, &ld->funcs[i], ld->lambdas[i],
+                     vm->types, vm->ntypes, funcs, vm->nfuncs);
+    if (ld->func_to[i] == NONE)
+      lfail(ld, "this version has no function %s with the same shape",
+            ld->funcs[i].name);
+  }
+  free(funcs);
+  return !ld->failed;
+}
+
+/* The type of the VM that state type st became */
+static const TvmType *new_type(const Load *ld, uint32_t st) {
+  return &ld->vm->types[ld->map.to[st]];
+}
+
+/* Whether object p can sit in a location of type (TVM_NO_TYPE means any) */
+static bool ref_fits(Load *ld, uint16_t type, void *p) {
+  if (!p || type == TVM_NO_TYPE)
+    return true;
+  if (type >= ld->vm->ntypes ||
+      !tvm_is_type(ld->vm, (const TvmObject *)p, &ld->vm->types[type]))
+    return lfail(ld, "a reference to %s does not fit its place",
+                 TVM_TYPE(p)->name);
   return true;
 }
 
-static bool load_slot(Load *ld, uint8_t kind, uint16_t type, TvmSlot *s) {
-  s->u = 0;
-  switch (kind) {
-  case TVM_K_I32:
-    s->i = (int32_t)tcs_rd_u32(&ld->r);
-    break;
-  case TVM_K_F32:
-    s->f = rd_f32(&ld->r);
-    break;
-  case TVM_K_BOOL:
-    s->i = tcs_rd_u8(&ld->r) ? 1 : 0;
-    break;
-  case TVM_K_REF:
-    return load_ref(ld, type, &s->p);
-  default:
-    return lfail(ld, "%s", "a value has a kind that cannot be loaded");
-  }
-  return !ld->r.bad || lfail(ld, "%s", "truncated state");
-}
-
-static bool load_fields(Load *ld, uint32_t st, char *mem);
-
-/* Reads a value inside an object (field, element). kind is the state kind, st
-   is the state type number of a struct value, type is the type of the reference
-   location. If mem is NULL, the value is skipped */
-static bool load_value(Load *ld, uint8_t kind, uint32_t st, uint16_t type,
-                       char *mem) {
+/* Reads one value into mem, laid out as the state's type describes it (type is
+ * the state type of a struct). A reference becomes the object it names */
+static bool decode(Load *ld, uint8_t kind, uint16_t type, char *mem) {
   switch (kind) {
   case TVM_K_I32:
   case TVM_K_F32: {
     uint32_t v = tcs_rd_u32(&ld->r);
-    if (mem)
-      memcpy(mem, &v, 4);
+    memcpy(mem, &v, 4);
     break;
   }
-  case TVM_K_BOOL: {
-    uint8_t v = tcs_rd_u8(&ld->r) ? 1 : 0;
-    if (mem)
-      *(uint8_t *)mem = v;
+  case TVM_K_BOOL:
+    *(uint8_t *)mem = tcs_rd_u8(&ld->r) ? 1 : 0;
     break;
-  }
   case TVM_K_REF: {
-    void *p;
-    if (!load_ref(ld, mem ? type : TVM_NO_TYPE, &p))
-      return false;
-    if (mem)
-      memcpy(mem, &p, sizeof p);
+    uint32_t at = tcs_rd_u32(&ld->r);
+    if (ld->r.bad)
+      return lfail(ld, "%s", "truncated state");
+    if (at > ld->nobjs)
+      return lfail(ld, "%s", "a reference is out of range");
+    void *p = at ? ld->objs[at - 1] : NULL;
+    memcpy(mem, &p, sizeof p);
     break;
   }
-  case TVM_K_STRUCT:
-    return load_fields(ld, st, mem);
+  case TVM_K_STRUCT: {
+    const TcsType *st = &ld->types[type];
+    for (uint32_t k = 0; k < st->nfields; k++)
+      if (!decode(ld, st->fields[k].kind, st->fields[k].type,
+                  mem + st->fields[k].offset))
+        return false;
+    break;
+  }
   default:
     return lfail(ld, "%s", "a value has a kind that cannot be loaded");
   }
   return !ld->r.bad || lfail(ld, "%s", "truncated state");
 }
 
-/* Reads the fields of the class / struct of state type st in state order and
-   moves them to the fields of the current type (fields not moved are skipped).
-   mem is the start of the value of the current type (if NULL, everything is
-   skipped) */
-static bool load_fields(Load *ld, uint32_t st, char *mem) {
-  if (st >= ld->ntypes)
-    return lfail(ld, "%s", "a value has a bad type");
-  const SavedType *shape = &ld->shapes[st];
-  const TvmType *t = &ld->vm->types[ld->types[st]];
-  if (t->tkind != TVM_T_CLASS && t->tkind != TVM_T_STRUCT)
-    return lfail(ld, "%s", "a value has a bad type");
-  for (uint32_t k = 0; k < shape->nfields; k++) {
-    const SavedField *sf = &shape->fields[k];
-    bool keep = mem && sf->to >= 0;
-    if (!load_value(ld, sf->kind, sf->st,
-                    keep ? t->fields[sf->to].type : TVM_NO_TYPE,
-                    keep ? mem + t->fields[sf->to].offset : NULL))
-      return false;
+static char *buffer(Load *ld, char **buf, size_t *cap, size_t size) {
+  if (size > *cap) {
+    char *p = (char *)realloc(*buf, size);
+    if (!p) {
+      lfail(ld, "%s", "out of memory");
+      return NULL;
+    }
+    *buf = p;
+    *cap = size;
   }
+  memset(*buf, 0, size);
+  return *buf;
+}
+
+/* Reads a value of class / struct state type st (the fields in the state's
+   order) into dst, a zero-filled value of the type it became. A type whose
+   shape differs is read as the state laid it out and then migrated like a
+   reload migrates it (tcs_migrate_value). Checks that the references fit their
+   new places */
+static bool load_fields(Load *ld, uint32_t st, char *dst) {
+  const TcsType *ot = &ld->types[st];
+  const TvmType *nt = new_type(ld, st);
+  bool same = ld->map.types[ld->map.to[st]].change == TCS_MAP_SAME;
+  char *mem = same ? dst : buffer(ld, &ld->old_value, &ld->old_cap, ot->size);
+  if (!mem)
+    return false;
+  for (uint32_t k = 0; k < ot->nfields; k++)
+    if (!decode(ld, ot->fields[k].kind, ot->fields[k].type,
+                mem + ot->fields[k].offset))
+      return false;
+  if (!same)
+    tcs_migrate_value(&ld->map, ot, mem, nt, dst);
+  for (uint32_t k = 0; k < nt->nleaves; k++)
+    if (nt->leaves[k].kind == TVM_K_REF) {
+      void *p;
+      memcpy(&p, dst + nt->leaves[k].offset, sizeof p);
+      if (!ref_fits(ld, nt->leaves[k].type, p))
+        return false;
+    }
+  return true;
+}
+
+/* Reads a value that is not inside a class or struct (element, key, capture,
+   static) into dst: a struct of state type st, or one value that goes to a
+   location of type type */
+static bool load_value(Load *ld, uint8_t kind, uint32_t st, uint16_t type,
+                       char *dst) {
+  if (kind == TVM_K_STRUCT)
+    return load_fields(ld, st, dst);
+  void *p = NULL;
+  if (!decode(ld, kind, TCS_NO_TYPE, dst))
+    return false;
+  if (kind == TVM_K_REF)
+    memcpy(&p, dst, sizeof p);
+  return ref_fits(ld, type, p);
+}
+
+static bool load_slot(Load *ld, uint8_t kind, uint16_t type, TvmSlot *s) {
+  char mem[sizeof(void *) > 4 ? sizeof(void *) : 4];
+  s->u = 0;
+  if (kind > TVM_K_REF)
+    return lfail(ld, "%s", "a value has a kind that cannot be loaded");
+  if (!load_value(ld, kind, 0, type, mem))
+    return false;
+  *s = tvm_mem_to_slot(kind, mem);
   return true;
 }
 
@@ -806,7 +890,6 @@ static bool load_fields(Load *ld, uint32_t st, char *mem) {
  * here, because Dictionary key hashing reads them) */
 static bool load_heads(Load *ld) {
   TvmVm *vm = ld->vm;
-  char name[NAME_MAX_LEN];
   ld->nobjs = tcs_rd_u32(&ld->r);
   if (!tcs_rd_count_ok(&ld->r, ld->nobjs, 8))
     return lfail(ld, "%s", "truncated state");
@@ -821,7 +904,7 @@ static bool load_heads(Load *ld) {
     uint32_t count = tcs_rd_u32(&ld->r);
     if (ld->r.bad || ti >= ld->ntypes)
       return lfail(ld, "%s", "truncated state");
-    const TvmType *t = &vm->types[ld->types[ti]];
+    const TvmType *t = new_type(ld, ti);
     void *p = NULL;
     ld->obj_types[i] = ti;
     ld->counts[i] = count;
@@ -849,14 +932,14 @@ static bool load_heads(Load *ld) {
       p = tvm_dict_new(vm, t);
       break;
     case TVM_T_FUNC: {
-      if (!rd_name(ld, name))
-        return false;
-      int32_t f = tvm_find(vm, name);
-      if (f < 0)
-        return lfail(ld, "this version has no function %s", name);
-      const TvmProto *g = &vm->funcs[f];
+      uint32_t fi = tcs_rd_u32(&ld->r);
+      if (ld->r.bad || fi >= ld->nfuncs)
+        return lfail(ld, "%s", "truncated state");
+      /* The function a reload would move this closure to */
+      const TvmProto *g = &vm->funcs[ld->func_to[fi]];
       if (g->ncaps != count || !tvm_proto_matches(g, t))
-        return lfail(ld, "function %s has a different shape", name);
+        return lfail(ld, "function %s has a different shape",
+                     ld->funcs[fi].name);
       TvmClosure *c = (TvmClosure *)tvm_alloc(
           vm, sizeof(TvmClosure) + sizeof(TvmSlot) * g->ncaps);
       if (c) {
@@ -890,7 +973,7 @@ static bool load_bodies(Load *ld) {
     void *p = ld->objs[i];
     const TvmType *t = TVM_TYPE(p);
     uint32_t count = ld->counts[i];
-    uint32_t est = ld->shapes[ld->obj_types[i]].elem_st;
+    uint32_t est = ld->types[ld->obj_types[i]].elem_type;
     switch (t->tkind) {
     case TVM_T_CLASS:
       if (!load_fields(ld, ld->obj_types[i], (char *)p))
@@ -946,13 +1029,8 @@ static bool load_bodies(Load *ld) {
   return true;
 }
 
-static bool load_static(Load *ld, uint32_t slot, uint8_t kind, uint16_t type,
-                        bool keep) {
-  TvmSlot v;
-  if (!load_slot(ld, kind, type, &v))
-    return false;
-  if (!keep)
-    return true;
+/* Remembers the value of a static slot (written once every check has passed) */
+static bool keep_static(Load *ld, uint32_t slot, TvmSlot value) {
   if (ld->nstatics == ld->capstatics) {
     uint32_t cap = ld->capstatics ? ld->capstatics * 2 : 256;
     StaticValue *s =
@@ -963,151 +1041,118 @@ static bool load_static(Load *ld, uint32_t slot, uint8_t kind, uint16_t type,
     ld->capstatics = cap;
   }
   ld->statics[ld->nstatics].slot = slot;
-  ld->statics[ld->nstatics++].value = v;
+  ld->statics[ld->nstatics++].value = value;
   return true;
 }
 
-/* Reads the leaves of a struct static in the field order of state type st.
-   root is the current struct type of the static, base is the offset within root
-   of the struct value being read, slot is the first slot of the static. If keep
-   is false, they are skipped */
-static bool load_static_struct(Load *ld, uint32_t st, const TvmType *root,
-                               uint32_t base, uint32_t slot, bool keep) {
-  if (st >= ld->ntypes)
-    return lfail(ld, "%s", "a static has a bad type");
-  const SavedType *shape = &ld->shapes[st];
-  const TvmType *t = &ld->vm->types[ld->types[st]];
-  if (t->tkind != TVM_T_STRUCT)
-    return lfail(ld, "%s", "a static has a bad type");
-  for (uint32_t k = 0; k < shape->nfields; k++) {
-    const SavedField *sf = &shape->fields[k];
-    bool moved = keep && sf->to >= 0;
-    uint32_t offset = moved ? base + t->fields[sf->to].offset : 0;
-    if (sf->kind == TVM_K_STRUCT) {
-      if (!load_static_struct(ld, sf->st, root, offset, slot, moved))
-        return false;
-      continue;
-    }
-    /* The leaf of the current field (the leaf at the same offset in root) */
-    uint32_t leaf = root->nleaves;
-    for (uint32_t l = 0; moved && l < root->nleaves && leaf == root->nleaves;
-         l++)
-      if (root->leaves[l].offset == offset && root->leaves[l].kind == sf->kind)
-        leaf = l;
-    moved = moved && leaf < root->nleaves;
-    if (!load_static(ld, moved ? slot + leaf : 0, sf->kind,
-                     moved ? root->leaves[leaf].type : TVM_NO_TYPE, moved))
-      return false;
-  }
-  return true;
-}
-
-/* Reads statics matched by name. Values of statics not in the current module
- * and of statics whose kind or type changed are skipped (they keep their
- * current values) */
+/* Reads statics matched by name. The value of a static that is not in the
+   current module, or whose kind or type changed, is read and dropped (the
+   static keeps its current value). A struct static is read as a value of its
+   struct and spread over the leaf slots, as reload moves one */
 static bool load_statics(Load *ld) {
   TvmVm *vm = ld->vm;
-  char name[NAME_MAX_LEN], declared[NAME_MAX_LEN];
   uint32_t n = tcs_rd_u32(&ld->r);
   if (!tcs_rd_count_ok(&ld->r, n, 9))
     return lfail(ld, "%s", "truncated state");
   for (uint32_t i = 0; i < n; i++) {
-    if (!rd_name(ld, name))
+    const char *name = rd_name(ld);
+    TcsInfo info;
+    if (!name || !rd_info(ld, &info))
       return false;
-    uint8_t kind = tcs_rd_u8(&ld->r);
-    uint32_t st = tcs_rd_u32(&ld->r);
-    if (ld->r.bad || kind > TVM_K_STRUCT ||
-        (kind == TVM_K_STRUCT && st >= ld->ntypes))
-      return lfail(ld, "%s", "truncated state");
     const TvmStaticField *f = NULL;
     for (uint32_t k = 0; k < vm->nstatic_fields && !f; k++)
       if (strcmp(vm->static_fields[k].name, name) == 0)
         f = &vm->static_fields[k];
-    bool keep = f && f->kind == kind;
-    if (kind == TVM_K_REF) {
-      if (!rd_name(ld, declared))
-        return false;
-      keep = keep && strcmp(declared, declared_name(vm, f->type)) == 0;
-    }
-    if (kind != TVM_K_STRUCT) {
-      /* References being skipped have no location type */
-      if (!load_static(ld, keep ? f->slot : 0, kind,
-                       keep ? f->type : TVM_NO_TYPE, keep))
+    bool keep = f && tcs_same_info(ld->types, ld->nall, info, vm->types,
+                                   vm->ntypes, (TcsInfo){f->kind, f->type});
+    if (info.kind != TVM_K_STRUCT) {
+      /* A reference being dropped has no location type */
+      TvmSlot v;
+      if (!load_slot(ld, info.kind, keep ? f->type : TVM_NO_TYPE, &v) ||
+          (keep && !keep_static(ld, f->slot, v)))
         return false;
       continue;
     }
-    keep = keep && ld->types[st] == f->type;
-    if (!load_static_struct(ld, st, keep ? &vm->types[f->type] : NULL, 0,
-                            keep ? f->slot : 0, keep))
+    const TcsType *ot = &ld->types[info.type];
+    if (ot->tkind != TVM_T_STRUCT)
+      return lfail(ld, "%s", "a static has a bad type");
+    if (!keep || ld->map.to[info.type] != f->type) {
+      char *mem = buffer(ld, &ld->old_value, &ld->old_cap, ot->size);
+      if (!mem || !decode(ld, TVM_K_STRUCT, info.type, mem))
+        return false;
+      continue;
+    }
+    const TvmType *nt = &vm->types[f->type];
+    char *value = buffer(ld, &ld->new_value, &ld->new_cap, nt->size);
+    if (!value || !load_fields(ld, info.type, value))
       return false;
+    for (uint32_t k = 0; k < nt->nleaves; k++)
+      if (!keep_static(ld, f->slot + k,
+                       tvm_mem_to_slot(nt->leaves[k].kind,
+                                       value + nt->leaves[k].offset)))
+        return false;
   }
   return true;
 }
 
-/* Puts initializer values into class fields whose values were not moved from
-   the state (added fields and fields whose kind or type changed). The
-   initializer is the function `Type.<init>field` (it takes no arguments and
-   returns the field value). Fields without one keep the zero value. A fault
-   becomes a warning (kept in vm->error), and that field keeps the zero value */
+/* Whether object i is a class instance whose shape differs from the state's */
+static bool relaid_instance(const Load *ld, uint32_t i) {
+  uint32_t j = ld->map.to[ld->obj_types[i]];
+  return ld->vm->types[j].tkind == TVM_T_CLASS &&
+         ld->map.types[j].change == TCS_MAP_RELAYOUT;
+}
+
+/* Puts initializer values into the class fields that got no value from the
+   state (added fields and fields whose kind or type changed), as reload does
+   for a recreated instance. A fault becomes a warning (kept in vm->error) */
 static void run_initializers(Load *ld) {
   TvmVm *vm = ld->vm;
-  char name[NAME_MAX_LEN * 2 + 16];
   char warnings[sizeof vm->error];
   warnings[0] = '\0';
-  /* Pushes objects onto the root so that objects not reachable from statics
-   * (those pointed to only by skipped fields) do not disappear even if an
+  /* The instances go on the root so that those not reachable from statics
+   * (pointed to only by dropped fields) do not disappear even if an
    * initializer's allocation triggers a collection */
   size_t need = 0;
   for (uint32_t i = 0; i < ld->nobjs; i++)
-    need += ld->shapes[ld->obj_types[i]].nfresh ? 1 : 0;
+    need += relaid_instance(ld, i);
   if (!need)
     return;
   if (vm->capreload_roots < need) {
     void **roots = (void **)realloc(vm->reload_roots, need * sizeof(void *));
     if (!roots)
-      return; /* Does not run the initializer (the field keeps the zero value)
-               */
+      return; /* No initializer runs (the fields keep the zero value) */
     vm->reload_roots = roots;
     vm->capreload_roots = need;
   }
   vm->nreload_roots = 0;
   for (uint32_t i = 0; i < ld->nobjs; i++)
-    if (ld->shapes[ld->obj_types[i]].nfresh)
+    if (relaid_instance(ld, i))
       vm->reload_roots[vm->nreload_roots++] = ld->objs[i];
-  for (uint32_t i = 0; i < ld->nobjs; i++) {
-    const SavedType *shape = &ld->shapes[ld->obj_types[i]];
-    char *o = (char *)ld->objs[i];
-    if (!shape->nfresh)
-      continue;
-    const TvmType *t = TVM_TYPE(o);
-    for (uint32_t k = 0; k < shape->nfresh; k++) {
-      const TcsField *field = &t->fields[shape->fresh[k]];
-      snprintf(name, sizeof name, "%s.<init>%s", t->name, field->name);
-      int32_t func = tvm_find(vm, name);
-      if (func < 0)
-        continue;
-      const TvmProto *f = &vm->funcs[func];
-      TvmSlot rets[256];
-      if (f->nparams || f->nret > 256)
-        continue;
-      memset(rets, 0, sizeof rets);
-      if (tvm_call(vm, func, NULL, 0, rets, f->nret) != TVM_OK) {
-        size_t used = strlen(warnings);
-        snprintf(warnings + used, sizeof warnings - used, "%s%s",
-                 used ? "\n" : "", vm->error);
-        continue;
-      }
-      if (field->kind == TVM_K_STRUCT) {
-        const TvmType *st = &vm->types[field->type];
-        for (uint32_t j = 0; j < st->nleaves && j < f->nret; j++)
-          slot_to_mem(st->leaves[j].kind, rets[j],
-                      o + field->offset + st->leaves[j].offset);
-      } else if (f->nret == 1)
-        slot_to_mem(field->kind, rets[0], o + field->offset);
-    }
-  }
+  tvm_init_migrated_fields(vm, &ld->map, warnings, sizeof warnings);
   vm->nreload_roots = 0;
   memcpy(vm->error, warnings, sizeof warnings);
+}
+
+static void load_free(Load *ld) {
+  tcs_map_free(&ld->map);
+  for (uint32_t i = 0; ld->funcs && i < ld->nfuncs; i++) {
+    free((void *)ld->funcs[i].params);
+    free((void *)ld->funcs[i].rets);
+    free((void *)ld->funcs[i].caps);
+  }
+  free(ld->funcs);
+  free(ld->lambdas);
+  free(ld->func_to);
+  tcs_model_free(ld->types, ld->types ? ld->nall : 0);
+  for (uint32_t i = 0; i < ld->nnames; i++)
+    free(ld->names[i]);
+  free(ld->names);
+  free(ld->obj_types);
+  free(ld->objs);
+  free(ld->counts);
+  free(ld->statics);
+  free(ld->old_value);
+  free(ld->new_value);
 }
 
 TvmStatus tvm_state_load(TvmVm *vm, const uint8_t *bytes, size_t size) {
@@ -1122,8 +1167,8 @@ TvmStatus tvm_state_load(TvmVm *vm, const uint8_t *bytes, size_t size) {
   if (tcs_rd_u32(&ld.r) != STATE_MAGIC || tcs_rd_u32(&ld.r) != STATE_VERSION ||
       ld.r.bad)
     ok = lfail(&ld, "%s", "not a state of this format");
-  ok = ok && load_types(&ld) && load_heads(&ld) && load_bodies(&ld) &&
-       load_statics(&ld);
+  ok = ok && load_types(&ld) && load_funcs(&ld) && load_map(&ld) &&
+       load_heads(&ld) && load_bodies(&ld) && load_statics(&ld);
   /* Inspection serial numbers are attached after the checks finish (ids is the
    * start of the pairs in the byte array) */
   const uint8_t *ids = NULL;
@@ -1158,17 +1203,6 @@ TvmStatus tvm_state_load(TvmVm *vm, const uint8_t *bytes, size_t size) {
     }
     run_initializers(&ld);
   }
-  for (uint32_t i = 0; ld.shapes && i < ld.ntypes; i++) {
-    free(ld.shapes[i].fields);
-    free(ld.shapes[i].fresh);
-  }
-  free(ld.shapes);
-  free(ld.obj_types);
-  free(ld.types);
-  free(ld.check_state);
-  free(ld.check_vm);
-  free(ld.objs);
-  free(ld.counts);
-  free(ld.statics);
+  load_free(&ld);
   return ok ? TVM_OK : TVM_LOAD_ERROR;
 }

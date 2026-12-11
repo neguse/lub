@@ -323,6 +323,34 @@ public class VmReloadCaseTests
         Assert.Contains("live closure runs Maker.", stderr);
     }
 
+    // The VM maps the types itself, so it also refuses a type that cannot become the type of the same name when the plan has no restart reason
+    // (the compiler finds this edit and sends the reason; here the plan is empty). The state stays at the old version
+    [Fact]
+    public void TypeOfAnotherKind_IsRefusedByTheVm_WithoutAReasonInThePlan()
+    {
+        if (!Backends.VmEnabled) return;
+        const string fields = "static List<C> all = new List<C>();";
+        var v1 = "public class C { public int A; }\n" + Game("all.Add(new C());", "", fields);
+        var v2 = "public struct C { public int A; }\n" + Game("", "Console.WriteLine(all.Count);", fields);
+        var (code, stdout, stderr) = Backends.RunVmReload([Header + v1], [Header + v2], "Game", plan: [0, 0, 0, 0]);
+        Assert.Equal(3, code);
+        Assert.Equal("", stdout);
+        Assert.Contains("restart required: type ", stderr);
+    }
+
+    // The plan is only the restart reasons: bytes after them (a plan of another format) are refused, and the state stays at the old version
+    [Fact]
+    public void PlanWithExtraBytes_IsRefused()
+    {
+        if (!Backends.VmEnabled) return;
+        var v1 = Game("", "Console.WriteLine(1);");
+        var v2 = Game("", "Console.WriteLine(2);");
+        var (code, stdout, stderr) = Backends.RunVmReload([Header + v1], [Header + v2], "Game", plan: [0, 0, 0, 0, 0, 0, 0, 0]);
+        Assert.Equal(1, code);
+        Assert.Equal("", stdout);
+        Assert.Contains("reload plan: extra bytes", stderr);
+    }
+
     // Editing the body of a method of a nested type replaces only the methods of the type that has that method
     private const string Nested = """
         public class Outer

@@ -62,7 +62,7 @@ CLOS（CLHS 4.3.6 Redefining Classes）の語彙を踏襲する。
 
 - 各 class / struct: layout version hash、field 列（名前、IL 型、initializer）、ユーザーフック（`OnReload`）
 - reload 時は eager migration: 生きている object へ、新旧 metadata の diff（added / discarded / retained、型の変わった field は reset）を適用する。tcs VM は layout の変わる object を作り直し、全部の参照を新しい object へ張り替えるので、インスタンスの identity は保たれる (`docs/tcs/object-model.md` §6)
-- struct の値は参照 identity を持たないため、持ち主の object / 配列 / static の中で struct の計画に従って移す
+- struct の値は参照 identity を持たないため、持ち主の object / 配列 / static の中で struct の field の対応に従って移す
 - 実行中 frame は移行対象外。reload は frame 境界で行う (VM の frame が無いときだけ `tvm_apply` が受け付ける)
 
 規則と編集の分類は `docs/tcs/hot-reload-design.md`。
@@ -77,7 +77,7 @@ v0 設計（T210 / T211）で決着した項目は `docs/tcs/il-spec.md` を正�
 
 - `docs/tcs/il-spec.md` — IL 意味論仕様 v0（意味論の正本）
 - `docs/tcs/il-reference.md` — ノードカタログと IlExport API（backend の入力契約）
-- `docs/tcs/object-model.md` — tcs VM と C が共有する型記述子、layout、reload の計画
+- `docs/tcs/object-model.md` — tcs VM と C が共有する型記述子、layout、版の間の移行の規則
 - `docs/tcs/vm-design.md` — tcs VM（dev 実行系）の設計
 - `docs/tcs/hot-reload-design.md` — hot reload の規則
 - `perf/README.md` — 性能前提 (KPI floor) と実測ハーネス

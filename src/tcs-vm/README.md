@@ -1,7 +1,7 @@
 # tcsvm — IL から直接 bytecode を出す dev 実行系
 
 TinyC# の IL (`IlExport`) を bytecode (`.tcsb`) にし、型付きの register VM で実行する。tcs の dev 実行系 (開発と hot reload) で、release は C (`tcs c`)。
-設計は `docs/tcs/vm-design.md`、hot reload の契約は `docs/tcs/hot-reload-design.md`、C backend と共有する型記述子と reload の計画は `docs/tcs/object-model.md`。
+設計は `docs/tcs/vm-design.md`、hot reload の契約は `docs/tcs/hot-reload-design.md`、C backend と共有する型記述子と版の間の移行の規則は `docs/tcs/object-model.md`。
 
 | 場所 | 中身 |
 |---|---|
@@ -22,8 +22,8 @@ build-tcs-vm/tcsvm out.tcsb
 
 ## hot reload
 
-`tcs vm --reload-from` が旧版と新版から新版の module と reload の計画 (`docs/tcs/object-model.md` §6) を作り、
-`tvm_apply` がフレーム境界で当てる。CLI では `--lib` の形で何フレーム目の後に当てるかを指定する。
+`tcs vm --reload-from` が旧版と新版から新版の module と reload の計画 (restart の理由。`docs/tcs/object-model.md` §6.1) を作り、`tvm_apply` がフレーム境界で当てる。
+旧版の型、field、closure が新版のどれに当たるかは、VM が 2 つの module から求める (`docs/tcs/object-model.md` §6)。CLI では `--lib` の形で何フレーム目の後に当てるかを指定する。
 
 ```bash
 scripts/tcs.sh vm --export 'Game.*' v1.cs -o v1.tcsb
@@ -42,7 +42,7 @@ VM が受けない IL は `tcs vm` が `... is not in the VM yet` で止める�
 
 関数は entry、`--export` で選んだ関数、static initializer から到達するものだけを作る (TinySystem.Linq の特殊化を全部は作らない)。
 GC は動かさない mark-sweep で、確保の地点 (frame を保存してから) とフレーム境界で回収する (`--gc-stress` は毎回回収して root の漏れを出力の違いで見つける)。
-型記述子、layout、heap の walker、reload の計画は C backend と共有する (`docs/tcs/object-model.md`)。
+型記述子、layout、heap の walker は C backend と共有する (`docs/tcs/object-model.md`)。
 
 ## 読み込みの検査
 

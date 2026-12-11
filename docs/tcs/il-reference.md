@@ -39,7 +39,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 // result.Structs: List<ExStruct> — struct / record struct (il-spec §10)。
 //   Fields (auto property / record struct の positional parameter 込み、
 //   Init は explicit ctor 経由でのみ適用) / LayoutHash (migration metadata、
-//   struct 値は reload 時に struct の計画で移す — object-model §6)
+//   struct 値は reload 時に struct の field の対応で移す — object-model §6)
 //   / Methods (method + custom property accessor + operator、呼び出しは
 //   IlStaticCall("S", "M", [receiver, args])、IsStatic なら receiver なし) / StaticFields
 //   (static field と static auto property。読み書きは IlStaticField("S", name))

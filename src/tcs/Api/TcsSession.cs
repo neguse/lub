@@ -86,7 +86,8 @@ public sealed class TcsSession
             return r;
         }
         var notes = ReloadRules.Notes(ReloadRules.TypesOf(_last), ReloadRules.TypesOf(next));
-        r.Module = VmEmitter.EmitReload(_lastDesc!, next, Entry, Exports, TcsToVm.RestartReasons(_last, next), TcsToVm.ReinitStatics(_last, next), Traces, fail, out List<int> plan, out List<string> reasons,
+        var reasons = TcsToVm.RestartReasons(_last, next);
+        r.Module = VmEmitter.EmitReload(_lastDesc!, next, Entry, Exports, reasons, TcsToVm.ReinitStatics(_last, next), Traces, fail, out List<int> plan,
             out VmDescription nextDesc);
         if (fail.Failed) return TcsResult.Fail(fail.Error);
         _last = next;

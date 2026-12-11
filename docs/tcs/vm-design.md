@@ -2,7 +2,7 @@
 
 > Status: 実装 (`tcsvm/`、`VmBackend/`)。命令の正本は `src/tcs-vm/tcsvm_ops.h`、API の正本は `src/tcs-vm/tcsvm.h`。
 >
-> Scope: tcs の dev 実行系 (開発と hot reload) の bytecode と VM。release は C (`tcs c`) で、この文書の外。VM と C が共有する型記述子、layout の規則、reload の計画、heap の walker、module 単位の混在は `docs/tcs/object-model.md`。hot reload の契約 (live と restart の分類) は `docs/tcs/hot-reload-design.md`。
+> Scope: tcs の dev 実行系 (開発と hot reload) の bytecode と VM。release は C (`tcs c`) で、この文書の外。VM と C が共有する型記述子、layout の規則、版の間の移行の規則、heap の walker、module 単位の混在は `docs/tcs/object-model.md`。hot reload の契約 (live と restart の分類) は `docs/tcs/hot-reload-design.md`。
 
 ## 1. 概要
 
@@ -340,23 +340,24 @@ hot-reload-design の契約 (§4 の原則、§5 の分類、§8 の hook、§9 
 
 ```text
 旧版の IL ──┐
-            ├─ ReloadRules (restart の理由) + ReloadPlan.Compute (型と static の計画)
+            ├─ ReloadRules (restart の理由、評価し直す static)
 新版の IL ──┘        │
                      └─ VmEmitter.EmitReload ── 新版の module + 計画 (batch)
                                                    ↓
-                                    tvm_apply / tvm_apply_batch (VM)
+                                    tvm_apply / tvm_apply_batch (VM) ── 型、field、closure の対応 (runtime/model/tcs_migrate)
 ```
 
-計画の byte 列の形は object-model §6。`tcs vm --reload-from OLD.cs ... --plan OUT.plan | --batch OUT.batch` と、増分 session (§15.3) が作る。
+計画は compiler が決めた restart の理由で、byte 列の形は object-model §6.1。`tcs vm --reload-from OLD.cs ... --plan OUT.plan | --batch OUT.batch` と、増分 session (§15.3) が作る。
+旧版の型、field、closure が新版のどれに当たるかは、VM が動いている module と新版の module から、状態の読み込み (§13.4) と同じ規則 (object-model §6) で求める。
 
 ### 12.1 適用の手順 (`tvm_apply`)
 
 host は新版の module と計画 (か、その 2 つを 1 つにした batch) を `tvm_apply` / `tvm_apply_batch` に渡す。VM の frame が無く、host の関数の入れ子も pin も無いとき (= フレーム境界) だけ受け付ける。
 
 1. **読み込み**: 新版を別の VM に読み、parse / verify / link する。失敗したら `TVM_LOAD_ERROR` を返し、状態は旧版のまま
-2. **計画**: 計画に restart の理由があれば `TVM_RESTART`。型を名前で対応させ、計画が「変わらない」と言う型の layout が新版で違えば、計画と module の食い違いとして `TVM_LOAD_ERROR`。生きている object の型と closure の関数が新版にあるかを確かめ、無ければ `TVM_RESTART` (§12.3)。ここまでは状態を変えない
+2. **計画**: 計画に restart の理由があれば `TVM_RESTART`。動いている module の型を新版の型に対応させ (object-model §6)、同じ名前で種類、要素、key の違う型があれば `TVM_RESTART`。生きている object の型と closure の関数が新版にあるかを確かめ、無ければ `TVM_RESTART` (§12.3)。ここまでは状態を変えない
 3. **反映**: layout の変わる型の object を新しい layout で作り直し (§12.2)、ほかの object は型を新版に付け替え、closure を新版の関数に付け替え (§12.4)、static を名前で移し、module を入れ替え、全部の参照 (object、static、handle、C の module の root) を転送先へ張り替える。ここに失敗の経路は無い (確保の失敗は abort)
-4. **initializer**: 足した field と型を変えた field の initializer を、作り直した instance ごとに走らせる。足した static と評価し直す static の initializer (`型.<reload-static>` の関数) を走らせる。遅延初期化の型でまだ初期化していなければ走らせない (最初の読み書きで全部を初期化する)
+4. **initializer**: 足した field と型を変えた field の initializer (`型.<init>field` の関数。VM が名前で引く) を、作り直した instance ごとに走らせる。足した static と評価し直す static の initializer (`型.<reload-static>` の関数) を走らせる。遅延初期化の型でまだ初期化していなければ走らせない (最初の読み書きで全部を初期化する)
 5. **hook**: `OnReload()` を持つ型の生きている instance ごとに `OnReload()`、続いて entry の型の static の `OnReload()` (hot-reload §8)
 
 initializer は新版の関数なので、型と heap が新版で揃った 3 の後に走らせる (旧版の heap のまま走らせると `is` と cast が型と合わない)。4 と 5 の fault は警告で、`tvm_apply` は `TVM_OK` を返し `tvm_error` が警告を持つ。反映は巻き戻さず、fault した initializer の field は 0 の値のまま。
@@ -365,11 +366,11 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 ### 12.2 layout の変わる object の作り直し
 
-計画が RELAYOUT と言う型 (field の名前・種類・型が変わった class と struct、その struct を field や要素に持つ型) の値を、反映の中で 1 回だけ作り直す。
+移行の規則 (object-model §6) が RELAYOUT とする型 (field の名前・種類・型が変わった class と struct、その struct を field や要素に持つ型) の値を、反映の中で 1 回だけ作り直す。
 
-- class の instance: 新しい layout の object を確保し、計画に従って field を写す (RETAINED は名前で対応する旧版の field、struct の field は struct の計画で再帰する、ADDED と RESET は 0 の値から始めて 4 で initializer)。旧 object に転送先を書く
+- class の instance: 新しい layout の object を確保し、規則に従って field を写す (RETAINED は名前で対応する旧版の field、struct の field はその struct の対応で再帰する、ADDED と RESET は 0 の値から始めて 4 で initializer)。旧 object に転送先を書く
 - struct を要素に持つ配列は作り直す。`List<S>` は List の object のまま要素の buffer を新しい要素の大きさで確保し直し、Dictionary は object のまま entry の列を確保し直す (entry の番号は変えないので bucket はそのまま使える)。捕捉される変数の cell は class と同じく作り直す
-- struct の static は葉を値に組み立て、struct の計画で移してから葉に戻す
+- struct の static は葉を値に組み立て、struct の対応で移してから葉に戻す
 - 最後に root (static と handle) と全部の生存 object の参照を辿り、転送先へ張り替える。参照が全部張り替わるので、プログラムから見た identity (`==`、Dictionary の key、`is`) は保たれる
 - 費用は heap の大きさに比例し、reload を当てるときにだけかかる。dev 専用のヒッチとして許す (hot-reload §9 と同じ扱い)
 
@@ -378,6 +379,7 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 `TVM_RESTART` を返すのは次の場合で、どれも状態は旧版のまま。host は restart の導線へ進む。
 
 - 計画が restart の理由を持つ (compiler の `ReloadRules`。hot-reload §11 の規則表)
+- 同じ名前の型が、新版で別の種類の型か、別の要素、key、host の値の有無を持つ (`restart required: type X is a different kind of type` など。生きている object の有無は見ない)
 - 生きている object の型が新版に無い (`a live object has type X, which the new version does not have`)
 - 生きている closure の関数に、新版で同じ形の対応が無い (§12.4)
 - 旧版が string の定数を持つのに、新版に string の型が無い
@@ -386,13 +388,13 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 古い関数は残さず、生きている closure を新版の関数へ付け替える。古い関数を新版の上で動かすには、命令の operand (型、field の offset、関数、定数、static、selector、runtime の関数) を全部名前で引き直す link が要り、動いても編集が既存の closure に効かないため。
 
-対応の規則 (`tcsvm_reload.c` の `map_proto`)。lambda の名前は `外側の関数<lambdaN:本文の指紋>` で、どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
+対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN:本文の指紋>` で、どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
 
 1. 同じ名前の関数 (外側・番号・本文が同じ lambda を含む)
 2. 同じ外側の関数の中で本文の指紋が同じ lambda がちょうど 1 つ (前に lambda を足しても対応する)
 3. 本文を変えた lambda は、外側の関数の lambda の数が変わらないときだけ同じ番号の lambda (新しい本文が効く)
 
-どれにも当たらなければ `TVM_RESTART`。
+どれにも当たらなければ、reload は `TVM_RESTART` を返し、状態の読み込みは断る。
 
 ## 13. host API
 
@@ -468,7 +470,8 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 
 - 全部の static (struct の static は葉の並び)。
 - static から届く object。class の field、配列と List の要素、Dictionary の key と値 (足した順)、string の中身、closure の関数の名前と捕捉、box の値、host と共有する class の host の値。
-- 使った型の名前と形 (class と struct は field の名前と種類、参照の field は宣言した型の名前、容器は要素の種類)。
+- 使った型の名前と形 (class と struct は field の名前と種類、容器は要素と key の種類。struct の場所は struct の型、参照の場所は宣言した型の名前)。
+- 保存した closure の関数の名前と形 (引数、戻り値、捕捉の種類と型の名前) と、同じ外側の関数にある lambda の数。
 - 検査 (§14) が object に振った通し番号。読み込んだ先の object に同じ番号を付け直すので、検査の id は読み込みの前後で変わらない。読み込んだ VM がその後に振る番号は、読み込んだ番号より大きい。弱く覚えた object (`tvm_inspect_pin`) は、同じ番号の読み込んだ object へ付け替える。
 
 書かないもの:
@@ -479,17 +482,18 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 
 読み込みの約束:
 
-- 型は名前で今の module の型に対応させる。今の module に無い型、種類 (class か struct か容器か) の違う型、要素か key の種類の違う容器は断る。
-- class と struct の形が違えば、reload の計画 (docs/tcs/object-model.md §6) と同じ決まりで値を移す。field を名前で対応させ、種類と型の名前が同じなら状態の値、違えば 0 の値にする。今の型に無い field は読み捨てる。struct の field は、その struct の形で同じに移す (struct の static、List と配列と Dictionary の struct の要素も同じ)。
-- 状態から値を移さなかった class の field (状態に無い field と、種類か型の変わった field) は、0 の値から始めて、確かめ終えた後に initializer を走らせる。initializer は `型.<init>field` の関数で、型の表にある class の全部の field について emitter が作る。initializer の fault は警告で (`tvm_error` に残る)、その field は 0 の値のままになる。
+- 状態の型の表と関数の表を、module が持つのと同じ記述子にして、reload と同じ規則 (object-model §6 の `runtime/model/tcs_migrate`) で今の module に対応させる。同じ編集は、reload で当てても、状態を保存して新版に読み込んでも、値が同じに移る。
+- 型は名前で対応させる。状態が使った型が今の module に無いとき、種類 (class か struct か容器か) が違うとき、容器の要素か key が違うときは断る。
+- class と struct の形が違えば、状態の layout の値に読んでから `tcs_migrate_value` で今の型へ移す。field を名前で対応させ、種類と型の名前が同じなら状態の値、違えば 0 の値にする。今の型に無い field は捨てる。struct の field は、その struct の形で同じに移す (struct の static、List と配列と Dictionary の struct の要素も同じ)。
+- 状態から値を移さなかった class の field (状態に無い field と、種類か型の変わった field) は、0 の値から始めて、確かめ終えた後に initializer を走らせる。initializer は `型.<init>field` の関数で、reload が走らせるのと同じもの。initializer の fault は警告で (`tvm_error` に残る)、その field は 0 の値のままになる。
 - 参照の先の object が置き場所の型 (field、要素、key、捕捉、static) に合うことを確かめる。
-- closure の関数は名前で引き、関数型と捕捉の数が合うことを確かめる。
+- closure の関数は §12.4 の規則で今の module の関数に対応させる (同じ名前、本文の指紋、番号の順。引数、戻り値、捕捉の種類と型の名前が同じことが条件)。対応が無ければ断る。関数が closure の関数型に合うことも確かめる。
 - static は名前で対応させる。今の module に無い static と、種類か型の変わった static は捨て、状態に無い static は今の値のまま残す。
 - 確かめ終わるまで static に触らない。断ったときは `TVM_LOAD_ERROR` を返し、状態は変わらず、理由は `tvm_error` にある。
 - Dictionary は key を入れ直して作るので、object を key にした Dictionary も読み込んだ先の address で引ける。
 
 関数の中身だけが違う版にも、型の形が違う版にも読み込める。
-reload (§12) と違って計画を受け取らないので、`[RenamedFrom]` の引き継ぎと `OnReload` の hook は無く、名前を変えた field は足した field として扱う。
+reload (§12) と違うのは、compiler の restart の理由 (`ReloadRules`) を受け取らないこと、状態が使わなかった型は見ないこと、static の initializer を評価し直さないこと、`OnReload` の hook を呼ばないことである。
 
 検査は `tests/tcs-backends` の `VmStateTests`。
 状態を file に書き、別の process の VM に読み込んで続きを走らせ、止めずに走らせた結果と比べる。
@@ -519,7 +523,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 - 入力は C backend と同じ `IlExport` の結果で、generic は特殊化済み (`Session.Specialize`)
 - 式の静的型は VmEmitter が IL から求める (`FunctionCompiler.TypeOf`)。C backend と `TcsC` の部品 (`ContractFacts`、型記述子の表 `TypeTable`、誤りの記録 `CFail`) を共有する
-- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と reload の計画、enum の値から名前を引く表 (`runtime/model`)。Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
+- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と版の間の移行の規則、enum の値から名前を引く表 (`runtime/model`)。Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
 
 ### 15.2 register 割り当て
 
@@ -532,7 +536,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 - `TcsSession` (`Api/TcsSession.cs`) は最後に通った build を持ち、編集ごとに module (最初の build)、reload の batch、restart (新しい module と理由)、error (最後に通った build のまま) のどれかを返す。`tcs vm --watch` と、名前で持つ複数の session (`Sessions.cs`) が同じものを使う
 - 編集を跨いで compile の session を持ち、内容の変わらないファイルは parse し直さない。束縛、IL、特殊化、emit は program 全体でやり直し、module は program 全体で 1 つ作る
-- reload の計画は、最後に通った build の型と static の記述 (`VmDescription`) と新しい build から作る
+- 足した static は、最後に通った build の static の記述 (`VmDescription`) と新しい build を比べて求める
 
 ## 16. 検証
 
@@ -568,6 +572,6 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 - `docs/tcs/il-reference.md` — IL のノードと IlExport (VmEmitter の入力契約)
 - `docs/tcs/il-design.md` — 2 backend 構成と lowering の 2 モード
 - `docs/tcs/hot-reload-design.md` — reload の契約 (live と restart の分類、hook)
-- `docs/tcs/object-model.md` — VM と C が共有する型記述子、layout、reload の計画、heap の walker、module 単位の混在
+- `docs/tcs/object-model.md` — VM と C が共有する型記述子、layout、版の間の移行の規則、heap の walker、module 単位の混在
 - `perf/README.md` — 性能の測定
 - `tcs2c/README.md` — 同じ IL を native 表現にする C backend

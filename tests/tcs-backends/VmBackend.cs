@@ -72,13 +72,15 @@ internal static partial class Backends
     }
 
     /// <summary>reload (docs/tcs/object-model.md §6): runs v1 in lib form as Setup → Frame×frames, then applies v2 with tvm_apply and runs
-    /// Report. The plan is the same as tcs vm --reload-from (TcsVm.VmEmitter.EmitReload). The output must be the same under GC stress.</summary>
+    /// Report. The plan is the same as tcs vm --reload-from (TcsVm.VmEmitter.EmitReload), or plan when given (to show what the VM does
+    /// with a plan the compiler would not send). The output must be the same under GC stress.</summary>
     public static (int ExitCode, string Stdout, string Stderr) RunVmReload(string[] v1, string[] v2, string cls,
-        int frames = 1, IEnumerable<string>? vmArgs = null)
+        int frames = 1, IEnumerable<string>? vmArgs = null, byte[]? plan = null)
     {
         string[] exports = [cls + ".*"];
         var v1Bytes = SelfHostVm.Emit(v1, null, exports);
-        var (v2Bytes, plan) = SelfHostVm.EmitReload(v1, v2, null, exports);
+        var (v2Bytes, compiled) = SelfHostVm.EmitReload(v1, v2, null, exports);
+        plan ??= compiled;
         var dir = Directory.CreateTempSubdirectory("tcsvm-reload-");
         try
         {

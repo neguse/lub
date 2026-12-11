@@ -6,10 +6,9 @@ namespace TcsVm;
 
 /// <summary>Builds a .tcsb from the IL output (Tcs.ExportResult) (docs/tcs/vm-design.md §15).
 /// Only functions reachable from the entry and the static initializers are built. Errors are recorded in CFail, and the output is used only when there are no errors.</summary>
-/// <summary>Description of a module's types and statics (compared with the old version in the reload plan).</summary>
+/// <summary>What the next reload needs of a version it replaces: its statics (the new version runs the initializers of the statics it adds).</summary>
 public sealed class VmDescription
 {
-    public List<TypeTableEntry> Types = new List<TypeTableEntry>();
     public List<StaticKey> Statics = new List<StaticKey>();
 }
 
@@ -68,19 +67,14 @@ public static class VmEmitter
         return m.Write();
     }
 
-    /// <summary>Same as Emit. Returns the description of the module's types and statics (the old version for the next EmitReload) in desc.</summary>
+    /// <summary>Same as Emit. Returns the description of the module (the old version for the next EmitReload) in desc.</summary>
     public static List<int> Emit(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail, out VmDescription desc)
     {
         desc = new VmDescription();
         var m = Build(program, entryClass, exports, traces, fail);
         if (fail.Failed) return new List<int>();
-        var module = m.Write();
-        // The description is built from the module before writing (Describe may add types to the builder, so it is built separately from the module being written; same as the old version for reload)
-        var d = Build(program, entryClass, exports, traces, fail);
-        if (fail.Failed) return new List<int>();
-        desc.Types = d.Describe(out List<StaticKey> statics);
-        desc.Statics = statics;
-        return module;
+        desc.Statics = m.StaticKeys();
+        return m.Write();
     }
 
     /// <summary>batch (the form of the watch stream and tvm_apply_batch): u32 module length, module, u32 plan length, plan.</summary>
@@ -94,68 +88,33 @@ public static class VmEmitter
         return w;
     }
 
-    /// <summary>reload (docs/tcs/object-model.md §6): builds the old and new versions with the same entry / exports and returns the new module (the plan in plan,
-    /// the restart reasons in reasons). The plan's byte sequence carries its own string table in front. The restart reasons follow the ReloadRules rules
-    /// (ReloadRules; the caller computes them and passes them to restart). As functions, the new version gets the initializers of added (and retyped) instance fields, and of added statics and
+    /// <summary>reload (docs/tcs/object-model.md §6): builds the old and new versions with the same entry / exports and returns the new module (the plan in plan).
+    /// The plan is the restart reasons (ReloadRules; the caller computes them and passes them to restart). The VM maps the types, fields and closures of
+    /// the old version to the new module itself. As functions, the new version gets the initializers of added statics and of
     /// statics to re-evaluate (reinit; ReloadRules.ReinitStatics) (`type.&lt;reload-static&gt;`).</summary>
     public static List<int> EmitReload(ExportResult oldProgram, ExportResult newProgram, string entryClass, List<string> exports,
-        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan, out List<string> reasons)
+        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan)
     {
         plan = new List<int>();
-        reasons = new List<string>();
         var old = Build(oldProgram, entryClass, exports, traces, fail);
         if (fail.Failed) return new List<int>();
         var oldDesc = new VmDescription();
-        oldDesc.Types = old.Describe(out List<StaticKey> oldStatics);
-        oldDesc.Statics = oldStatics;
-        var module = EmitReload(oldDesc, newProgram, entryClass, exports, restart, reinit, traces, fail, out List<int> plan1, out List<string> reasons1,
-            out VmDescription unused);
+        oldDesc.Statics = old.StaticKeys();
+        var module = EmitReload(oldDesc, newProgram, entryClass, exports, restart, reinit, traces, fail, out List<int> plan1, out VmDescription unused);
         plan = plan1;
-        reasons = reasons1;
         return module;
     }
 
     /// <summary>Same as EmitReload. The old version is the description returned by the previous Emit / EmitReload (the old version is not rebuilt). Returns the new version's description in newDesc.</summary>
     public static List<int> EmitReload(VmDescription oldDesc, ExportResult newProgram, string entryClass, List<string> exports,
-        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan, out List<string> reasons, out VmDescription newDesc)
+        List<string> restart, List<string> reinit, List<string> traces, CFail fail, out List<int> plan, out VmDescription newDesc)
     {
         plan = new List<int>();
-        reasons = new List<string>();
         newDesc = new VmDescription();
-        var oldTypes = oldDesc.Types;
-        var oldStatics = oldDesc.Statics;
         var m = Build(newProgram, entryClass, exports, traces, fail);
         if (fail.Failed) return new List<int>();
-        var types0 = m.Describe(out List<StaticKey> statics0);
-        newDesc.Types = types0;
-        newDesc.Statics = statics0;
-        var first = ReloadPlan.Compute(oldTypes, types0, oldStatics, statics0, restart, null);
-
-        var inits = new Dictionary<string, int>();
-        foreach (var tp in first.Types)
-        {
-            if (tp.Change != ReloadPlan.Relayout) continue;
-            var ci = m.ClassInfo(tp.Name);
-            if (ci == null) continue;
-            var fields = new List<ExField>();
-            foreach (var f in ci.Fields)
-            {
-                if (!f.IsStatic) fields.Add(f);
-            }
-            for (int k = 0; k < fields.Count && k < tp.Fields.Count; k++)
-            {
-                var field = fields[k];
-                if (tp.Fields[k].Source == ReloadPlan.FieldRetained || field.Init == null) continue;
-                string typeName = tp.Name;
-                inits[tp.Name + "\n" + field.Name] = m.Request(tp.Name + ".<init>" + field.Name,
-                    def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field));
-            }
-        }
-        var added = new HashSet<string>();
-        foreach (var s in first.Statics)
-        {
-            if (s.Change == ReloadPlan.Added) added.Add(s.Owner + "\n" + s.Field);
-        }
+        newDesc.Statics = m.StaticKeys();
+        var added = ReloadPlan.AddedStatics(oldDesc.Statics, newDesc.Statics);
         foreach (var key in reinit) added.Add(key);
         foreach (var o in m.StaticOwners())
         {
@@ -170,24 +129,8 @@ public static class VmEmitter
         }
         m.CompilePending();
         if (fail.Failed) return new List<int>();
-
-        var newTypes = m.Describe(out List<StaticKey> newStatics);
-        var p = ReloadPlan.Compute(oldTypes, newTypes, oldStatics, newStatics, restart, inits);
-        var strings = new TypeTableStrings();
-        foreach (var name in ReloadPlan.Names(p)) strings.Str(name);
-        var w = new List<int>();
-        VBytes.I32(w, strings.Strings.Count);
-        foreach (var s in strings.Strings)
-        {
-            var b = VBytes.Utf8(s);
-            VBytes.I32(w, b.Count);
-            VBytes.Bytes(w, b);
-        }
-        ReloadPlan.Write(w, p, strings);
-        var module = m.Write();
-        plan = w;
-        reasons = p.Reasons;
-        return module;
+        plan = ReloadPlan.Write(restart);
+        return m.Write();
     }
 
     private static ModuleBuilder Build(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail)
@@ -318,7 +261,7 @@ public static class VmEmitter
     }
 
     /// <summary>Builds the initializers of instance fields of classes in the type table (`type.&lt;init&gt;field`) even if they are unreachable.
-    /// State loading (docs/tcs/vm-design.md §13.4) calls them to give fields missing from the state their initializer values.
+    /// Reload and state loading (docs/tcs/vm-design.md §12.1, §13.4) call them to give the fields that got no value from the old version their initializer values.
     /// An initializer may add new classes to the type table, so this repeats until no more are added.</summary>
     private static void RequestFieldInits(ModuleBuilder m)
     {
