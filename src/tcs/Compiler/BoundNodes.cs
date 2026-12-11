@@ -45,6 +45,11 @@ public static class BoundNodes
         {
             foreach (var x in newNode.Args) r.Add(x);
         }
+        else if (node is BoundWith withNode)
+        {
+            r.Add(withNode.Src);
+            foreach (var x in withNode.Values) r.Add(x);
+        }
         else if (node is BoundNewArray newarrayNode)
         {
             r.Add(newarrayNode.Length);
@@ -151,6 +156,13 @@ public static class BoundNodes
             var newArgs = new List<BoundExpr>();
             foreach (var x in newNode.Args) newArgs.Add(f(x));
             return newNode with { Args = newArgs };
+        }
+        if (node is BoundWith withNode)
+        {
+            var newSrc = f(withNode.Src);
+            var newValues = new List<BoundExpr>();
+            foreach (var x in withNode.Values) newValues.Add(f(x));
+            return withNode with { Src = newSrc, Values = newValues };
         }
         if (node is BoundNewArray newarrayNode)
         {

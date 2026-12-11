@@ -65,6 +65,8 @@ public enum BoundBinaryOp
     // && and ||: the right operand is evaluated only when the left one does not decide the value
     BoolAnd,
     BoolOr,
+    // `l ?? r` on references: l when it is not null, and else r. The right operand is evaluated only when the left one is null
+    Coalesce,
 }
 
 public enum BoundUnaryOp
@@ -79,7 +81,7 @@ public enum BoundUnaryOp
 public enum BoundConversionKind
 {
     IntToFloat,
-    // A char or a byte as an int: the same number
+    // An integer of one type as the same number of another type that has it: a char, a byte or an enum as an int, an int as an enum, a byte as a char
     Integer,
     // The text of a value, as a concatenation, an interpolation, ToString() and Console.WriteLine write it:
     // an integer in decimal, a float as float.ToString() does, a bool as True or False, a char as the string of that one character,
@@ -93,6 +95,14 @@ public enum BoundConversionKind
     Reference,
     // The object when it is of the type, and null when it is not (`as`, and the value a pattern variable takes)
     As,
+    // An int, a float or a bool as an object
+    Box,
+    // An object as an object of the type (a cast). It faults when the object is of another type; null is of every type
+    Cast,
+    // A float as an int, toward zero. It faults on NaN and on a value no int has
+    FloatToInt,
+    // An int as a char. It faults on a value below 0 or above 255
+    IntToChar,
 }
 
 // ---- Expressions ----
@@ -107,7 +117,7 @@ public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Orig
 public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property
 public record BoundProperty(BoundExpr? Recv, Symbol Property, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A call of a method the program declares. Recv is null for a static method
+// A call of a method the program declares, or of a static method the host declares (a --ref type). Recv is null for a static method
 public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
 // An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
 // The read and the write find a null Recv, an index out of range and (the read) a key that is not there
@@ -125,6 +135,10 @@ public record BoundDiscard(TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null.
 // Also a new Utf8Bytes: the bytes of the string that is its one argument, or with no argument the empty value (Ctor is null)
 public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `src with { M = v, ... }`: a copy of the record object Src, with each member of Members set to the value of Values at the same index.
+// Src is evaluated and copied (it faults when it is null) before the first value is evaluated, and the values are evaluated in order.
+// When the values depend on their order, the order pass opens it into the copy (a BoundWith with no values) and one assignment for each member
+public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue
 public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new array of Length elements, each the default value of the element type

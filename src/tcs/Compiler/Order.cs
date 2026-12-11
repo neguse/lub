@@ -281,6 +281,37 @@ public sealed class Order
         return written;
     }
 
+    // `src with { M = v, ... }`: the source, its copy (which finds a null source), then each value and its write to the copy, in order.
+    // The copy is taken before the first value is evaluated: a value that changes the source does not change the copy.
+    // So a value never goes to a temporary before the node. When the values need none (no statement, and they do not depend on their order), the node stays whole;
+    // otherwise the copy goes to a temporary and each member is an assignment to it
+    private BoundExpr With(BoundWith copied, List<BoundStat> acc)
+    {
+        var src = Checked(Value(copied.Src, acc));
+        var scratch = new List<BoundStat>();
+        var values = new List<BoundExpr>();
+        foreach (var v in copied.Values) values.Add(Value(v, scratch));
+        int acting = 0;
+        int unstable = 0;
+        var operands = new List<BoundExpr>();
+        operands.Add(src is BoundNonNull check ? check.E : src);
+        foreach (var v in values) operands.Add(v);
+        foreach (var x in operands)
+        {
+            if (Acts(x)) acting++;
+            else if (!IsStable(x)) unstable++;
+        }
+        if (scratch.Count == 0 && !(acting > 0 && acting + unstable > 1)) return copied with { Src = src, Values = values };
+        var copy = Pin(copied with { Src = src, Members = new List<Symbol>(), Values = new List<BoundExpr>() }, acc);
+        for (int i = 0; i < copied.Members.Count; i++)
+        {
+            var value = copied.Values[i];
+            var write = new BoundAssign(new BoundField(copy, copied.Members[i], value.Type, value.Origin), value, value.Type, value.Origin);
+            acc.Add(new BoundExprStat(Assign(write, acc), value.Origin));
+        }
+        return copy;
+    }
+
     // A call that also writes places: the operands of the call, then one statement that calls and writes the value of the call to a temporary and the other values to the places.
     // The value is the temporary (null for a call that gives none). What a discard drops goes to a temporary nothing reads
     private BoundExpr? OutCall(BoundOutCall call, List<BoundStat> acc)
@@ -327,7 +358,7 @@ public sealed class Order
         }
         if (e is BoundBinary bin)
         {
-            if (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr) return ShortCircuit(bin, acc);
+            if (Lazy(bin.Op)) return ShortCircuit(bin, acc);
             var parts = new List<BoundExpr>();
             parts.Add(bin.L);
             parts.Add(bin.R);
@@ -337,6 +368,7 @@ public sealed class Order
         if (e is BoundConditional choice) return Conditional(choice, acc);
         if (e is BoundAssign assign) return AssignValue(assign, acc);
         if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
+        if (e is BoundWith copied) return With(copied, acc);
         if (e is BoundOutCall outs) return OutCall(outs, acc)!;
         if (e is BoundCall call)
         {
@@ -374,7 +406,13 @@ public sealed class Order
         return e;
     }
 
-    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r needs statements, they go under an if
+    // The operators that evaluate their right operand only when the left one does not decide the value
+    private static bool Lazy(BoundBinaryOp op)
+    {
+        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr || op == BoundBinaryOp.Coalesce;
+    }
+
+    // `l && r`, `l || r` and `l ?? r`: r is evaluated only when l does not decide. When r needs statements, they go under an if
     private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
     {
         var left = Value(bin.L, acc);
@@ -383,7 +421,10 @@ public sealed class Order
         if (inner.Count == 0) return bin with { L = left, R = right };
         var result = Pin(left, acc);
         inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Origin), bin.Origin));
-        BoundExpr test = bin.Op == BoundBinaryOp.BoolAnd ? result : new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        BoundExpr test = result;
+        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        else if (bin.Op == BoundBinaryOp.Coalesce)
+            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundLiteral(new ConstValue(ConstKind.Null), bin.Type, bin.Origin), TypeSym.BoolType, bin.Origin);
         acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Origin));
         return result;
     }
@@ -477,13 +518,19 @@ public sealed class Order
         return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem;
     }
 
+    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char
+    private static bool Faults(BoundConversionKind kind)
+    {
+        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar;
+    }
+
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
     public bool IsStable(BoundExpr e)
     {
         if (e is BoundLiteral || e is BoundThis) return true;
         if (e is BoundLocal local) return !_unstable.Contains(local.Local);
         if (e is BoundUnary unary) return IsStable(unary.E);
-        if (e is BoundConversion conv) return IsStable(conv.E);
+        if (e is BoundConversion conv) return !Faults(conv.Kind) && IsStable(conv.E);
         if (e is BoundTypeTest test) return IsStable(test.E);
         if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
         if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
@@ -500,9 +547,10 @@ public sealed class Order
         if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
         // What the pattern pass and this pass open: they have statements
         if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
-        // A constructor runs, and each evaluation makes another object. An array faults on a negative length
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray) return true;
+        // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
+        if (e is BoundConversion conv && Faults(conv.Kind)) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
             if (Acts(x)) return true;
@@ -588,7 +636,7 @@ public sealed class Order
             ops = PlaceOperands(assign.Target);
             ops.Add(assign.Value);
         }
-        bool lazy = e is BoundConditional || e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
+        bool lazy = e is BoundConditional || e is BoundBinary bin && Lazy(bin.Op);
         int acting = 0;
         int unstable = 0;
         foreach (var x in ops)

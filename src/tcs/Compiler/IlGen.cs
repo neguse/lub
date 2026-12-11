@@ -114,7 +114,7 @@ public sealed class IlGen
         {
             var args = new List<IlExpr>();
             foreach (var a in call.Args) args.Add(Expr(a));
-            if (call.Recv == null) return new IlStaticCall(_names.TypeRef(call.Method.Owner!), _names.N(call.Method), args, null, null);
+            if (call.Recv == null) return _names.StaticCall(call.Method.Owner!, _names.N(call.Method), args, null, null);
             return new IlInvoke(Expr(call.Recv), _names.N(call.Method), args, null, null);
         }
         if (e is BoundElement element) return IlBuild.Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
@@ -133,12 +133,22 @@ public sealed class IlGen
             if (IlTypes.IsUtf8Bytes(made.Type)) return IlBuild.NewUtf8Bytes(made.Type, args);
             return _names.NewObject(made.Type, made.Ctor, args);
         }
+        if (e is BoundWith copied)
+        {
+            var overrides = new List<IlOverride>();
+            for (int i = 0; i < copied.Members.Count; i++) overrides.Add(new IlOverride(_names.N(copied.Members[i]), Expr(copied.Values[i])));
+            return new IlWith(Expr(copied.Src), overrides, null, null);
+        }
         if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
         if (e is BoundNewArray array) return _names.NewArray(array.Type.Elem, Expr(array.Length));
         if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : unary.Op == BoundUnaryOp.IntNot ? IlUnOp.BitNot : IlUnOp.Neg, Expr(unary.E), null);
         if (e is BoundConversion conv)
         {
-            if (conv.Kind == BoundConversionKind.Reference) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
+            if (conv.Kind == BoundConversionKind.Reference || conv.Kind == BoundConversionKind.Box) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
+            if (conv.Kind == BoundConversionKind.Cast) return IlBuild.ReferenceCast(Expr(conv.E), conv.E.Type, conv.Type, true);
+            // A float as an int goes toward zero, and an int as a char is checked (il-spec §5, il-reference)
+            if (conv.Kind == BoundConversionKind.FloatToInt) return new IlCall("__tcs_trunc", One(Expr(conv.E)), IlType.Int, null);
+            if (conv.Kind == BoundConversionKind.IntToChar) return new IlCall("__tcs_char", One(Expr(conv.E)), null, null);
             if (conv.Kind == BoundConversionKind.As) return IlBuild.AsDesignated(Expr(conv.E), conv.Type);
             if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
@@ -225,6 +235,8 @@ public sealed class IlGen
                 return IlBinOp.Shr;
             case BoundBinaryOp.BoolAnd:
                 return IlBinOp.And;
+            case BoundBinaryOp.Coalesce:
+                return IlBinOp.Coalesce;
         }
         return IlBinOp.Or;
     }
@@ -234,8 +246,14 @@ public sealed class IlGen
     {
         if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
         if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
-        if (operand is BoundConversion conv && conv.Type.Kind == TypeKind.String && conv.Kind != BoundConversionKind.Reference && conv.Kind != BoundConversionKind.As) return il;
+        if (operand is BoundConversion conv && IsText(conv.Kind)) return il;
         return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null), null);
+    }
+
+    // The conversions that give the text of a value: a string that is never null
+    private static bool IsText(BoundConversionKind kind)
+    {
+        return kind == BoundConversionKind.IntToText || kind == BoundConversionKind.FloatToText || kind == BoundConversionKind.BoolToText || kind == BoundConversionKind.CharToText || kind == BoundConversionKind.EnumToText;
     }
 
     private static List<IlExpr> One(IlExpr a)

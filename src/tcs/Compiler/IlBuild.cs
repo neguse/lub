@@ -1754,7 +1754,7 @@ public sealed class IlBuild
     }
 
     // A call of a function of a type the program declares. A function of a --ref type is a function of the host
-    private IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
+    public IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
     {
         if (owner.IsRef) return new IlHostCall(TypeRef(owner) + "." + method, args, ty, origin);
         return new IlStaticCall(TypeRef(owner), method, args, ty, origin);
@@ -2700,6 +2700,13 @@ public sealed class IlBuild
         // (E?)x where x is T?: wraps when there is a value (lifted)
         if (target.Kind == TypeKind.Nullable && srcType.Kind == TypeKind.Nullable && target.Elem.Kind == TypeKind.Enum && !TypeSym.Same(target.Elem, srcType.Elem))
             value = WrapToEnum(target, value);
+        return ReferenceCast(value, srcType, target, cast.File.NullableEnabled);
+    }
+
+    // The IL of a cast of value (of the checked type srcType) to target, for what is left when the numeric and the enum casts are done: a cast between references, and of a value to object.
+    // annotated keeps the `?` of the target on the type of the cast
+    public static IlExpr ReferenceCast(IlExpr value, TypeSym srcType, TypeSym target, bool annotated)
+    {
         // A downcast to a user class is an IlCast (a runtime check point for the C backend; upcasts and same-type casts pass through)
         // The source type is a named type (object, interface, class, etc.; excluding type arguments and arrays; Roslyn's INamedTypeSymbol)
         bool namedSource = srcType.Kind != TypeKind.TypeParam && srcType.Kind != TypeKind.Array && srcType.Kind != TypeKind.Null;
@@ -2710,7 +2717,7 @@ public sealed class IlBuild
         if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
             return new IlUpcast(value, IlTypes.Type(target.WithoutAnnotation()), null);
         // The `?` annotation on a cast type remains only in a #nullable enable context
-        var castType = IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation());
+        var castType = IlTypes.Type(annotated ? target : target.WithoutAnnotation());
         // A cast of a value to its own type is the value. Between two integer types it is the same integer with the type of the cast
         if (value.Ty != null && IlTypeCheck.IsValue(value.Ty)) return IlTypeCheck.Same(value.Ty, castType) ? value : IlTyped.With(value, castType);
         return IlTyping.RefCast(value, castType, null);

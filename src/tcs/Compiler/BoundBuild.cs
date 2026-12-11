@@ -299,7 +299,7 @@ public sealed class BoundBuilder
         bool named = p.Local != null && p.Text != "_";
         if (p.Kind == NodeKind.PatDecl)
         {
-            if (p.Type == null || !IsObject(input) || !IsObject(p.Type)) return NoCase("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
+            if (p.Type == null || !IsTested(input, p.Type)) return NoCase("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
             pattern = new BoundTypePattern(p.Type, IlBuild.Origin(p));
             if (named)
             {
@@ -327,6 +327,14 @@ public sealed class BoundBuilder
             if (condition.Type.Kind != TypeKind.Bool) return NoCase("when");
         }
         return new BoundCase(pattern, local, condition);
+    }
+
+    // Whether an input of this type has a test for being of the type target: an object of the program or any object, for a class or an interface;
+    // any object, for a string
+    private static bool IsTested(TypeSym input, TypeSym target)
+    {
+        if (IsObject(target)) return IsObject(input) || input.Kind == TypeKind.Object;
+        return target.Kind == TypeKind.String && !target.Annotated && input.Kind == TypeKind.Object;
     }
 
     private BoundCase? NoCase(string what)
@@ -365,7 +373,7 @@ public sealed class BoundBuilder
                     return new BoundRelationalPattern(op, value, origin);
                 }
             case NodeKind.PatType:
-                if (p.Type == null || !IsObject(input) || !IsObject(p.Type)) return NoPattern("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
+                if (p.Type == null || !IsTested(input, p.Type)) return NoPattern("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
                 return new BoundTypePattern(p.Type, origin);
             case NodeKind.PatNot:
                 {
@@ -410,7 +418,7 @@ public sealed class BoundBuilder
         }
         if (c.Kind == ConstKind.Null)
         {
-            if (input.Kind == TypeKind.String || IsObject(input) || IsCollection(input)) return new BoundLiteral(c, input, origin);
+            if (IsReference(input)) return new BoundLiteral(c, input, origin);
         }
         else if (value.Type != null && SameType(value.Type, input))
         {
@@ -430,7 +438,7 @@ public sealed class BoundBuilder
         var origin = IlBuild.Origin(p);
         TypeSym? target = p.A != null ? p.Type : null;
         var holder = target != null ? target : input;
-        if (!IsObject(input) || !IsObject(holder)) return NoPattern("property pattern on " + input.Name);
+        if (!IsObject(input) && !(input.Kind == TypeKind.Object && target != null) || !IsObject(holder)) return NoPattern("property pattern on " + input.Name);
         var members = new List<BoundMemberPattern>();
         if (p.List != null)
         {
@@ -544,6 +552,8 @@ public sealed class BoundBuilder
             case TypeKind.Byte:
             // The bytes of a string: a value that is never null and never changes
             case TypeKind.Utf8Bytes:
+            // Any object, or a number, a bool, a char or an enum in a box
+            case TypeKind.Object:
                 return true;
             case TypeKind.Class:
             case TypeKind.Interface:
@@ -587,12 +597,24 @@ public sealed class BoundBuilder
     // A type whose values are references that == compares by identity (a record class compares its fields, and a string its text)
     private static bool IsIdentity(TypeSym t)
     {
-        return IsObject(t) && !(t.Decl != null && t.Decl.IsRecord);
+        return t.Kind == TypeKind.Object || IsObject(t) && !(t.Decl != null && t.Decl.IsRecord);
     }
 
     private static bool IsObject(TypeSym? t)
     {
         return t != null && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IsPlain(t);
+    }
+
+    // A type whose values can be null: a string, an object of the program, a collection, an object
+    private static bool IsReference(TypeSym? t)
+    {
+        return t != null && (t.Kind == TypeKind.String || t.Kind == TypeKind.Object || IsObject(t) || IsCollection(t));
+    }
+
+    // A type whose values go to an object in a box (the binder stops the box of any other value)
+    private static bool IsBoxed(TypeSym? t)
+    {
+        return t != null && (t.Kind == TypeKind.Int || t.Kind == TypeKind.Float || t.Kind == TypeKind.Bool);
     }
 
     // ---- Expressions ----
@@ -649,6 +671,18 @@ public sealed class BoundBuilder
                 return Step(e, origin);
             case NodeKind.Is:
                 return Is(e, origin);
+            case NodeKind.Cast:
+                return Cast(e, origin);
+            case NodeKind.As:
+                {
+                    var to = e.Type;
+                    // `as` to a class is not in the IL IlBuild makes: only an interface is tried here
+                    if (to == null || !IsObject(to) || to.Kind != TypeKind.Interface || e.A == null) return NoExpr("as " + (to != null ? to.Name : "?"));
+                    var tried = Expr(e.A);
+                    if (tried == null) return null;
+                    if (!IsObject(tried.Type) && tried.Type.Kind != TypeKind.Object) return NoExpr("as on " + tried.Type.Name);
+                    return new BoundConversion(BoundConversionKind.As, tried, to, origin);
+                }
             case NodeKind.SwitchExpr:
                 return SwitchValue(e, origin);
             case NodeKind.Conditional:
@@ -889,7 +923,7 @@ public sealed class BoundBuilder
     // The default value of a parameter, where a call omits the argument: a constant of the type of the parameter
     private BoundExpr? DefaultValue(Node value, TypeSym type)
     {
-        if (value.Kind == NodeKind.NullLit && (type.Kind == TypeKind.String || IsObject(type) || IsCollection(type))) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
+        if (value.Kind == NodeKind.NullLit && IsReference(type)) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
         var built = Expr(value);
         if (built == null) return null;
         if (!(built is BoundLiteral)) return NoExpr("call with omitted arguments");
@@ -1099,10 +1133,23 @@ public sealed class BoundBuilder
     {
         var m = call.Sym;
         if (m != null && m.Builtin != "") return BuiltinCall(call, m, origin);
-        if (call.Info != CallKind.Method || m == null || m.Kind != SymKind.Method || m.Builtin != "" || call.Text == "with") return NoExpr("call");
+        if (call.Text == "with") return With(call, origin);
+        // nameof is the name, a constant the binder folded
+        if (call.Info == CallKind.Nameof)
+        {
+            if (!call.HasConst || call.Const == null || call.Const.Kind != ConstKind.String || call.Type == null || call.Type.Kind != TypeKind.String) return NoExpr("nameof");
+            return new BoundLiteral(call.Const, call.Type, origin);
+        }
+        if (call.Info == CallKind.Delegate) return NoExpr("call of a delegate");
+        if (call.Info == CallKind.Extension) return NoExpr("call of an extension method");
+        if (call.Info != CallKind.Method || m == null || m.Kind != SymKind.Method || m.Builtin != "") return NoExpr("call");
         if (call.Value == 1) return NoExpr("conditional call");
         var owner = m.Owner;
-        if (owner == null || owner.IsRef || owner.IsStruct || owner.TypeParams.Count > 0 || m.TypeParams != null || m.IsExtension) return NoExpr("callee");
+        if (owner == null) return NoExpr("callee");
+        if (owner.IsRef) return HostCall(call, m, origin);
+        if (owner.IsStruct) return NoExpr("call of a method of a struct");
+        if (owner.TypeParams.Count > 0 || m.TypeParams != null) return NoExpr("call of a generic method");
+        if (m.IsExtension) return NoExpr("call of an extension method");
         if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type))) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
         var outs = new List<BoundExpr>();
         var args = Args(call, m.Params, null, outs);
@@ -1125,6 +1172,48 @@ public sealed class BoundBuilder
         return new BoundOutCall(built, outs, call.Type, origin);
     }
 
+    // `src with { M = v, ... }` on a record class: each member is a field (an auto property is its field)
+    private BoundExpr? With(Node copied, IlPos origin)
+    {
+        var t = copied.Type;
+        if (t == null || !IsObject(t) || t.Kind != TypeKind.Class || !t.Decl!.IsRecord || copied.A == null || copied.Value == 1) return NoExpr("with on " + (t != null ? t.Name : "?"));
+        var src = Expr(copied.A);
+        if (src == null) return null;
+        if (!SameType(src.Type, t)) return NoExpr("with on " + src.Type.Name);
+        var members = new List<Symbol>();
+        var values = new List<BoundExpr>();
+        if (copied.B != null && copied.B.List != null)
+        {
+            if (copied.B.Kind != NodeKind.ObjectInit) return NoExpr("with initializer");
+            foreach (var item in copied.B.List)
+            {
+                var s = item.Sym;
+                if (item.Kind != NodeKind.MemberInit || item.A == null || s == null || s.IsStatic || s.Owner != t.Decl || !IsStorage(s)) return NoExpr("with member");
+                if (item.A.Kind == NodeKind.ObjectInit || item.A.Kind == NodeKind.CollectionInit) return NoExpr("with member initializer");
+                var value = Expr(item.A);
+                if (value == null) return null;
+                if (!IsPlain(s.Type) || !SameType(value.Type, s.Type)) return NoExpr("with member of " + value.Type.Name + " for " + s.Type.Name);
+                members.Add(s);
+                values.Add(value);
+            }
+        }
+        return new BoundWith(src, members, values, t, origin);
+    }
+
+    // A call of a static method the host declares (a --ref type), with every argument given
+    private BoundExpr? HostCall(Node call, Symbol m, IlPos origin)
+    {
+        var callee = call.A!;
+        if (!m.IsStatic || m.HasOut || m.TypeParams != null || m.IsExtension || m.Owner!.TypeParams.Count > 0 || m.Owner.IsStruct) return NoExpr("call of a method of a host type");
+        if (callee.Kind != NodeKind.Name && !(callee.Kind == NodeKind.Member && callee.A != null && callee.A.Info == RefKind.Type)) return NoExpr("static callee");
+        if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type)) || !SameType(call.Type, m.Type)) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
+        // An omitted argument of a host method is not filled in here
+        if (m.Params == null || call.Count != m.Params.Count) return NoExpr("call of a method of a host type with omitted arguments");
+        var args = Args(call, m.Params, null, null);
+        if (args == null) return null;
+        return new BoundCall(null, m, args, call.Type, origin);
+    }
+
     private BoundExpr? Binary(Node bin, IlPos origin)
     {
         if (bin.Sym != null && bin.Sym.Builtin == "") return NoExpr("user operator");
@@ -1138,7 +1227,7 @@ public sealed class BoundBuilder
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
         {
             var other = lt.Kind == TypeKind.Null ? rt : lt;
-            if (other.Kind != TypeKind.String && !IsObject(other) && !IsCollection(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
+            if (!IsReference(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
             var value = Expr(lt.Kind == TypeKind.Null ? bin.B : bin.A);
             if (value == null) return null;
             BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
@@ -1154,8 +1243,18 @@ public sealed class BoundBuilder
             return new BoundBinary(BoundBinaryOp.StringConcat, first, second, bin.Type, origin);
         }
         if (lt.Kind != rt.Kind || !IsPlain(bin.Type) || !IsPlain(lt) || !IsPlain(rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+        if (bin.Text == "??")
+        {
+            if (!IsReference(lt) || !SameType(lt, rt) || !SameType(bin.Type, lt)) return NoExpr("operator ?? on " + lt.Name + " and " + rt.Name);
+            var first = Expr(bin.A);
+            if (first == null) return null;
+            var second = Expr(bin.B);
+            if (second == null) return null;
+            if (!SameType(first.Type, lt) || !SameType(second.Type, lt)) return NoExpr("operator ?? on " + first.Type.Name + " and " + second.Type.Name);
+            return new BoundBinary(BoundBinaryOp.Coalesce, first, second, bin.Type, origin);
+        }
         BoundBinaryOp op;
-        if (equality && IsObject(lt))
+        if (equality && (IsObject(lt) || lt.Kind == TypeKind.Object))
         {
             if (!IsIdentity(lt) || !IsIdentity(rt) || !SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
             op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
@@ -1215,7 +1314,8 @@ public sealed class BoundBuilder
     {
         if (interp.Type == null || interp.Type.Kind != TypeKind.String) return NoExpr("interpolation of type " + (interp.Type != null ? interp.Type.Name : "?"));
         BoundExpr? result = null;
-        bool literal = false;
+        int parts = 0;
+        bool text = false;
         if (interp.List != null)
         {
             foreach (var content in interp.List)
@@ -1224,7 +1324,7 @@ public sealed class BoundBuilder
                 if (content.Kind == NodeKind.StringLit)
                 {
                     part = new BoundLiteral(ConstValue.OfString(content.Text), TypeSym.StringType, origin);
-                    literal = true;
+                    text = true;
                 }
                 else
                 {
@@ -1232,14 +1332,16 @@ public sealed class BoundBuilder
                     if (content.Text != "") return NoExpr("interpolation format");
                     if (content.B != null) return NoExpr("interpolation alignment");
                     part = Text(content.A, origin, "interpolation of ");
+                    if (content.A.Type != null && content.A.Type.Kind != TypeKind.String) text = true;
                 }
                 if (part == null) return null;
+                parts++;
                 result = result == null ? part : new BoundBinary(BoundBinaryOp.StringConcat, result, part, TypeSym.StringType, origin);
             }
         }
         if (result == null) return new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin);
         // One hole that is a string: the concatenation with the empty text makes a null string the empty text
-        if (!literal && !(result is BoundBinary) && !(result is BoundConversion)) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin), result, TypeSym.StringType, origin);
+        if (parts == 1 && !text) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin), result, TypeSym.StringType, origin);
         return result;
     }
 
@@ -1342,7 +1444,7 @@ public sealed class BoundBuilder
         if (conv.Info == ConvKind.Identity)
         {
             // null to a reference type: the literal has the type of the place it goes to
-            if (conv.A.Kind == NodeKind.NullLit && (to.Kind == TypeKind.String || IsObject(to) || IsCollection(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
+            if (conv.A.Kind == NodeKind.NullLit && IsReference(to)) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
             if (IsPlain(to) && SameType(from, to)) return Expr(conv.A);
             // An integer constant where a float is expected is the float the binder folded
             if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && to.Kind == TypeKind.Float && IlBuild.NaturalType(conv.A).Kind == TypeKind.Int)
@@ -1359,6 +1461,14 @@ public sealed class BoundBuilder
             // An integer constant where a char or a byte is expected is the constant the binder folded (C# converts only a constant in the range of the type)
             if ((to.Kind == TypeKind.Char || to.Kind == TypeKind.Byte) && conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Int && (from.Kind == TypeKind.Int || from.Kind == TypeKind.Char || from.Kind == TypeKind.Byte))
                 return new BoundLiteral(conv.Const, to, origin);
+            // Any value where an object is expected: a reference is the same object, and a number and a bool go to a box
+            if (to.Kind == TypeKind.Object && IsPlain(to) && (IsReference(from) || IsBoxed(from)))
+            {
+                var boxed = Expr(conv.A);
+                if (boxed == null) return null;
+                if (!SameType(boxed.Type, from)) return NoExpr("conversion from " + boxed.Type.Name + " to " + to.Name);
+                return new BoundConversion(IsBoxed(from) ? BoundConversionKind.Box : BoundConversionKind.Reference, boxed, to, origin);
+            }
             // A class to an interface it implements, an interface to one it inherits: the binder checked that the conversion exists
             if (IsObject(from) && IsObject(to) && to.Kind == TypeKind.Interface)
             {
@@ -1378,6 +1488,47 @@ public sealed class BoundBuilder
             return new BoundConversion(BoundConversionKind.IntToFloat, inner, to, origin);
         }
         return NoExpr("conversion " + conv.Info);
+    }
+
+    // `(T)value`: a number as another kind of number, an enum as its number and back, an object as an object of a narrower type.
+    // A cast the binder folded is its constant
+    private BoundExpr? Cast(Node cast, IlPos origin)
+    {
+        var target = cast.Type;
+        var src = cast.B;
+        if (target == null || src == null) return NoExpr("cast");
+        // For a cast that is an implicit conversion the binder has converted the operand already: the cast is from the operand as it was written
+        if (src.Kind == NodeKind.Conv && src.A != null && (src.Info == ConvKind.Identity || src.Info == ConvKind.IntToFloat)) src = src.A;
+        var from = src.Type;
+        string what = "cast from " + (from != null ? from.Name : "?") + " to " + target.Name;
+        if (from == null || !IsPlain(target) || !IsPlain(from)) return NoExpr(what);
+        if (cast.HasConst && cast.Const != null)
+        {
+            var c = cast.Const;
+            if ((target.Kind == TypeKind.Int || target.Kind == TypeKind.Char || target.Kind == TypeKind.Byte || target.Kind == TypeKind.Enum) && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfInt(c.I), target, origin);
+            if (target.Kind == TypeKind.Float && c.Kind == ConstKind.Float) return new BoundLiteral(c, target, origin);
+        }
+        var value = Expr(src);
+        if (value == null) return null;
+        if (!SameType(value.Type, from)) return NoExpr("cast from " + value.Type.Name + " to " + target.Name);
+        if (SameType(from, target) && !IsReference(target)) return value;
+        var kind = BoundConversionKind.Cast;
+        var type = target;
+        if (target.Kind == TypeKind.Int && (from.Kind == TypeKind.Char || from.Kind == TypeKind.Byte || from.Kind == TypeKind.Enum)) kind = BoundConversionKind.Integer;
+        else if (target.Kind == TypeKind.Int && from.Kind == TypeKind.Float) kind = BoundConversionKind.FloatToInt;
+        else if (target.Kind == TypeKind.Float && from.Kind == TypeKind.Int) kind = BoundConversionKind.IntToFloat;
+        else if (target.Kind == TypeKind.Char && from.Kind == TypeKind.Byte) kind = BoundConversionKind.Integer;
+        else if (target.Kind == TypeKind.Char && from.Kind == TypeKind.Int) kind = BoundConversionKind.IntToChar;
+        // The values of an enum of a 32 bit type are the ints: an enum of a narrower type wraps the int to its range
+        else if (target.Kind == TypeKind.Enum && from.Kind == TypeKind.Int && IlTypes.IntegerBits(IlTypes.EnumUnderlying(target)!) == 32) kind = BoundConversionKind.Integer;
+        else if (target.Kind == TypeKind.Object && IsBoxed(from)) kind = BoundConversionKind.Box;
+        else if (IsReference(target) && IsReference(from))
+        {
+            // The `?` of the type of a cast is kept only where nullable annotations are on
+            if (!cast.File.NullableEnabled) type = target.WithoutAnnotation();
+        }
+        else return NoExpr(what);
+        return new BoundConversion(kind, value, type, origin);
     }
 
     // The target of an assignment: a local, a field, a static field, a property, or an element of a collection
