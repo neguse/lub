@@ -298,6 +298,19 @@ public class BoundOrderDifferentialTests
     [InlineData("Text(K(\"a\") + T(1) + K(\"b\") + s.Sides + l.Count + l[T(0)]);")]
     [InlineData("string no = null; Text(no + no); no += no; Text(no + 0.1f + (0f - 0f) + 10000000000f + false + (x - 7) + \"\");")]
     [InlineData("s.Name += K(\"x\"); S(s).Name += T(1); s.Next.Name = s.Name + s.Name; Text(s.Next.Name + (s.Name == \"x1\"));")]
+    // for: a counting loop, and the general form
+    [InlineData("for (int i = 0; i < l.Count; i++) x += l[i];")]
+    [InlineData("int n = l.Count; for (int i = 0; i < n; i++) { if (l[i] == 0) continue; if (i == 4) break; x += l[i]; }")]
+    [InlineData("for (int i = T(1); i <= T(3); i++) x += i; for (int i = T(1) + T(0); i <= 3; i += 1) x += T(i);")]
+    [InlineData("int n = 3; for (int i = 0; i < n; i++) { n--; x += T(i); } for (int i = 0; i < 4; i++) { i++; x += T(i); }")]
+    [InlineData("int j = 0; for (x = T(0), j = T(9); S(s).Sides + T(0) > x && j > x; x++, j--) { if (x == 1) continue; T(x); }")]
+    [InlineData("for (;;) { x++; if (x > 8) break; } for (int i = 0; i < 3; i++) for (int k = i; k < 3; k++) x += k; for (int i = 5; i > 0; i -= 2) x -= i; for (float f = 0f; f < 2f; f += 0.5f) Say(f);")]
+    [InlineData("for (int i = 2147483646; i <= 2147483647; i++) { x++; if (x > 9) break; T(i); }")]
+    // The bits of an int
+    [InlineData("x = (x & 6) | (T(1) << 4) ^ (x >> 1); x <<= 3; x >>= 1; x &= 127; x |= 256; x ^= T(3); x = ~x + (0 - 17 >> 2) + (1 << 33) + (x << T(31)) + (x >> 35);")]
+    // The methods of a string
+    [InlineData("string t = \" Abc,def \"; if (t.Trim().StartsWith(K(\"Ab\")) && t.Trim().EndsWith(\"f\") && t.Contains(K(\"c,\")) && !t.Contains(\"z\")) x = t.Split(K(\",\")).Length * 10 + t.Split().Length; Text(t.Replace(K(\"b\"), K(\"B\")).ToUpper() + t.ToLower() + t.Trim());")]
+    [InlineData("string no = null; Text(K(\"abc\").Replace(K(\"b\"), no) + \"|\");")]
     public void Members_AreInTheOrderOfCoreClr(string body)
     {
         AssertBound(Members, body);
@@ -311,6 +324,11 @@ public class BoundOrderDifferentialTests
     [InlineData("noWide.Sides = T(2);")]
     [InlineData("none.Sides += T(2);")]
     [InlineData("S(none).Sides++;")]
+    [InlineData("string no = null; x = T(1); if (no.StartsWith(K(\"a\"))) x = 2;")]
+    [InlineData("string no = null; Text(no.Trim());")]
+    [InlineData("for (int i = 0; i < 9; i++) x += l[T(i)];")]
+    [InlineData("for (int i = T(1); i < 4; i++) x = x / (i - 2);")]
+    [InlineData("for (int i = noList.Count; i < 4; i++) T(i);")]
     [InlineData("none.Name += K(\"x\");")]
     [InlineData("Text(K(\"a\") + none.Name + K(\"b\"));")]
     [InlineData("IShape w = none; x = T(1); x = Use(w);")]

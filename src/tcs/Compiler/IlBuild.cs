@@ -1936,16 +1936,11 @@ public sealed class IlBuild
         {
             case "Queue.Peek":
                 return CopyIfMutableStruct(recvType!.Elem, new IlCall("TcsQueue.Peek", One(recv), ValueTypeOf(recvType.Elem), null));
-            case "String.Contains":
+            // A char argument is passed as a string of one character (WrapCharArgs). The overloads that take strings are in PlainBuiltinCallee
             case "String.ContainsChar":
-            case "String.Replace":
             case "String.ReplaceChar":
-            case "String.Split":
             case "String.SplitChar":
-            case "String.SplitWhite":
                 return new IlCall("String." + callee.Text, Prepend(recv, WrapCharArgs(call, args)), null, null);
-            case "String.StartsWith":
-            case "String.EndsWith":
             case "String.StartsWithChar":
             case "String.EndsWithChar":
                 return new IlCall("String." + callee.Text, Two(recv, WrapCharArgs(call, args)[0]), null, null);
@@ -2021,7 +2016,15 @@ public sealed class IlBuild
             case "Dict.ContainsKey":
             case "Dict.Remove":
             case "String.Trim":
+            case "String.Contains":
+            case "String.Replace":
+            case "String.Split":
+            case "String.StartsWith":
+            case "String.EndsWith":
                 return m.Builtin;
+            // `s.Split()` splits at white space
+            case "String.SplitWhite":
+                return "String.Split";
             case "Queue.Contains":
             case "Queue.Enqueue":
             case "Queue.Dequeue":
@@ -3878,35 +3881,45 @@ public sealed class IlBuild
     // null (a general for) when it cannot be shown
     private IlNumericFor? TryBuildSimpleFor(Node forStmt)
     {
-        if (forStmt.List == null || forStmt.List.Count != 1 || forStmt.List[0].Kind != NodeKind.LocalDecl) return null;
-        var declNode = forStmt.List[0];
-        if (declNode.List == null || declNode.List.Count != 1) return null;
-        var decl = declNode.List[0];
-        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
-        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return null;
-        var varName = decl.Text;
-        var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
-        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return null;
-        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
-        if (!IsIntValueType(condNode.A!.Type) || !IsIntValueType(condNode.B!.Type)) return null;
-        var condLeft = StripConv(condNode.A!);
-        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return null;
-        if (forStmt.Count2 != 1) return null;
-        var inc = forStmt.List2![0];
-        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
-            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && StripConv(inc.B!).Kind == NodeKind.IntLit && SourceText(StripConv(inc.B!)) == "1");
-        if (!isIncByOne) return null;
-        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
-        var incTarget = StripConv(inc.A!);
-        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName || incTarget.Local != decl.Local) return null;
-        if (!IsLoopInvariantBound(condNode.B!)) return null;
-        if (IsAssignedWithin(forStmt.B!, varName)) return null;
-        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return null;
-        var start = BuildExpr(decl.A);
+        if (!IsNumericFor(forStmt, ScopeRoots.Count > 0 ? ScopeRoots[0] : null)) return null;
+        var decl = forStmt.List![0].List![0];
+        var condNode = StripConv(forStmt.A!);
+        var start = BuildExpr(decl.A!);
         var limit = BuildExpr(condNode.B!);
         var body = BuildBlock(forStmt.B!);
         if (start == null || limit == null || body == null) return null;
-        return new IlNumericFor(decl.Local.IlName, start, limit, condNode.Text == "<=", body, null);
+        return new IlNumericFor(decl.Local!.IlName, start, limit, condNode.Text == "<=", body, null);
+    }
+
+    // Whether a for is a numeric for: `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) whose limit does not change and whose body neither writes nor captures i.
+    // member is the root of the body the for is in (the limit is looked for in all of it). The variable is the one declarator, its start the initializer, and the limit the right side of the condition
+    public static bool IsNumericFor(Node forStmt, Node? member)
+    {
+        if (forStmt.List == null || forStmt.List.Count != 1 || forStmt.List[0].Kind != NodeKind.LocalDecl) return false;
+        var declNode = forStmt.List[0];
+        if (declNode.List == null || declNode.List.Count != 1) return false;
+        var decl = declNode.List[0];
+        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
+        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return false;
+        var varName = decl.Text;
+        var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
+        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return false;
+        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
+        if (!IsIntValueType(condNode.A!.Type) || !IsIntValueType(condNode.B!.Type)) return false;
+        var condLeft = StripConv(condNode.A!);
+        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return false;
+        if (forStmt.Count2 != 1) return false;
+        var inc = forStmt.List2![0];
+        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
+            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && StripConv(inc.B!).Kind == NodeKind.IntLit && SourceText(StripConv(inc.B!)) == "1");
+        if (!isIncByOne) return false;
+        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
+        var incTarget = StripConv(inc.A!);
+        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName || incTarget.Local != decl.Local) return false;
+        if (!IsLoopInvariantBound(condNode.B!, member)) return false;
+        if (IsAssignedWithin(forStmt.B!, varName)) return false;
+        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return false;
+        return true;
     }
 
     // Types whose `++` is the 32 bit signed addition with nothing after it (int, char, an enum of int; T? is not included)
@@ -3931,7 +3944,7 @@ public sealed class IlBuild
 
     // Whether the upper bound of a for stays unchanged during the for: a constant, or a local variable that nothing writes to.
     // A local variable can also be written from another lambda that captured it, so even for a for inside a lambda the whole member body (including lambdas) is examined
-    private bool IsLoopInvariantBound(Node bound)
+    private static bool IsLoopInvariantBound(Node bound, Node? member)
     {
         var b = StripConv(bound);
         switch (b.Kind)
@@ -3940,8 +3953,8 @@ public sealed class IlBuild
             case NodeKind.CharLit:
                 return true;
         }
-        if (b.Kind != NodeKind.Name || b.Info != RefKind.Local || ScopeRoots.Count == 0) return false;
-        return !IsAssignedWithin(ScopeRoots[0], b.Text);
+        if (b.Kind != NodeKind.Name || b.Info != RefKind.Local || member == null) return false;
+        return !IsAssignedWithin(member, b.Text);
     }
 
     // Whether name (an identifier with that spelling) is written in scope (the target of an assignment or a deconstructing assignment, ++ / --, a ref / out / in argument)

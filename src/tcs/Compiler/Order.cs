@@ -51,9 +51,10 @@ public sealed class Order
             var before = new List<BoundStat>();
             var cond = Value(loop.Cond, before);
             var body = Block(loop.Body);
+            var step = loop.Step != null ? Block(loop.Step) : null;
             if (before.Count == 0)
             {
-                acc.Add(loop with { Cond = cond, Body = body });
+                acc.Add(loop with { Cond = cond, Body = body, Step = step });
                 return;
             }
             // The statements of the condition run before every test: `while (true) { statements; if (!cond) break; body }`
@@ -62,8 +63,15 @@ public sealed class Order
             leave.Add(new BoundBreak(loop.Origin));
             stats.Add(new BoundIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, cond.Type, cond.Origin), new BoundBlock(leave), null, loop.Origin));
             foreach (var b in body.Stats) stats.Add(b);
-            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats) });
+            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats), Step = step });
         }
+        else if (s is BoundCount count)
+        {
+            // The start is evaluated once: its statements run before the loop. The limit is a literal or a local
+            var start = Value(count.Start, acc);
+            acc.Add(count with { Start = start, Body = Block(count.Body) });
+        }
+        else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
         else if (s is BoundForeach each)
         {
             // The collection is evaluated once: its statements run before the loop
@@ -339,7 +347,19 @@ public sealed class Order
             if (s is BoundLocalDecl decl && decl.Init != null) v = Violation(decl.Init);
             else if (s is BoundExprStat stat) v = Violation(stat.E);
             else if (s is BoundReturn ret && ret.Value != null) v = Violation(ret.Value);
-            else if (s is BoundWhile loop) v = Violation(loop.Cond) != "" ? Violation(loop.Cond) : Violation(loop.Body);
+            else if (s is BoundWhile loop)
+            {
+                v = Violation(loop.Cond);
+                if (v == "") v = Violation(loop.Body);
+                if (v == "" && loop.Step != null) v = Violation(loop.Step);
+            }
+            else if (s is BoundCount count)
+            {
+                v = Violation(count.Start);
+                if (v == "" && !IsStable(count.Limit)) v = "the limit of a counting loop is not stable";
+                if (v == "") v = Violation(count.Body);
+            }
+            else if (s is BoundScope scope) v = Violation(scope.Body);
             else if (s is BoundForeach each) v = Violation(each.Collection) != "" ? Violation(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {

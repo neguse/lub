@@ -34,7 +34,9 @@ public sealed class IlGen
             return new IlCallStat(Expr(stat.E), stat.Origin);
         }
         if (s is BoundIf branch) return If(branch);
-        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), null, loop.Origin);
+        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, loop.Origin);
+        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), count.Origin);
+        if (s is BoundScope scope) return new IlDo(Block(scope.Body), scope.Origin);
         if (s is BoundForeach each) return new IlForeachList(each.Local.IlName, Expr(each.Collection), Block(each.Body), each.Origin);
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
         if (s is BoundBreak) return new IlBreak(s.Origin);
@@ -117,7 +119,7 @@ public sealed class IlGen
         }
         if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
         if (e is BoundNewArray array) return _names.NewArray(array.Type.Elem, Expr(array.Length));
-        if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : IlUnOp.Neg, Expr(unary.E), null);
+        if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : unary.Op == BoundUnaryOp.IntNot ? IlUnOp.BitNot : IlUnOp.Neg, Expr(unary.E), null);
         if (e is BoundConversion conv)
         {
             if (conv.Kind == BoundConversionKind.Reference) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
@@ -190,6 +192,16 @@ public sealed class IlGen
             case BoundBinaryOp.IntGe:
             case BoundBinaryOp.FloatGe:
                 return IlBinOp.Ge;
+            case BoundBinaryOp.IntAnd:
+                return IlBinOp.BitAnd;
+            case BoundBinaryOp.IntOr:
+                return IlBinOp.BitOr;
+            case BoundBinaryOp.IntXor:
+                return IlBinOp.BitXor;
+            case BoundBinaryOp.IntShl:
+                return IlBinOp.Shl;
+            case BoundBinaryOp.IntShr:
+                return IlBinOp.Shr;
             case BoundBinaryOp.BoolAnd:
                 return IlBinOp.And;
         }

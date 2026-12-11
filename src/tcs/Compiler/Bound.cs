@@ -33,6 +33,12 @@ public enum BoundBinaryOp
     IntLe,
     IntGt,
     IntGe,
+    // The bits of two ints. A shift counts by the low 5 bits of its right operand, and >> keeps the sign
+    IntAnd,
+    IntOr,
+    IntXor,
+    IntShl,
+    IntShr,
     FloatAdd,
     FloatSub,
     FloatMul,
@@ -64,6 +70,8 @@ public enum BoundBinaryOp
 public enum BoundUnaryOp
 {
     IntNeg,
+    // `~`: every bit of an int flipped
+    IntNot,
     FloatNeg,
     BoolNot,
 }
@@ -125,7 +133,13 @@ public record BoundBlock(List<BoundStat> Stats);
 public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, IlPos? Origin) : BoundStat;
 public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
-public record BoundWhile(BoundExpr Cond, BoundBlock Body, IlPos? Origin) : BoundStat;
+// Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
+public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, IlPos? Origin) : BoundStat;
+// A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
+// The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
+public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, IlPos? Origin) : BoundStat;
+// The statements of an inner scope: the locals declared in it end with it (the variable of a `for`)
+public record BoundScope(BoundBlock Body, IlPos? Origin) : BoundStat;
 // `foreach` over a List, an array or a Queue: Local is each element in turn. Collection is evaluated once, before the first element.
 // The loop finds a null collection, and a List or a Queue that the body changed, itself
 public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;

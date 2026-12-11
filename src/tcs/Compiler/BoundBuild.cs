@@ -9,6 +9,14 @@ public sealed class BoundBuilder
     // Why the body has no bound tree, or "" when it has one
     public string Unsupported = "";
 
+    // The member the body is of: what a numeric for looks through for a write to its limit
+    private readonly Node? _member;
+
+    public BoundBuilder(Node? member)
+    {
+        _member = member;
+    }
+
     public BoundBlock? Body(List<Node>? statements)
     {
         Unsupported = "";
@@ -106,20 +114,9 @@ public sealed class BoundBuilder
                     return true;
                 }
             case NodeKind.ExprStmt:
-                {
-                    var e = stmt.A!;
-                    var at = IlBuild.Origin(e);
-                    BoundExpr? built;
-                    // An assignment in the position of a value is not built yet: its value is the value assigned, and the value of `x++` is the old one
-                    if (e.Kind == NodeKind.Assign) built = Assign(e, at);
-                    else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec) built = Step(e, at);
-                    // `new C();` runs the constructor and drops the object
-                    else if (e.Kind == NodeKind.Call || e.Kind == NodeKind.New) built = Expr(e);
-                    else return No("expression statement " + e.Kind);
-                    if (built == null) return false;
-                    acc.Add(new BoundExprStat(built, origin));
-                    return true;
-                }
+                return ExprStat(stmt.A!, origin, acc);
+            case NodeKind.For:
+                return For(stmt, origin, acc);
             case NodeKind.If:
                 {
                     var cond = Expr(stmt.A!);
@@ -143,11 +140,94 @@ public sealed class BoundBuilder
                     if (cond == null) return false;
                     var body = Block(stmt.B!);
                     if (body == null) return false;
-                    acc.Add(new BoundWhile(cond, body, origin));
+                    acc.Add(new BoundWhile(cond, body, null, origin));
                     return true;
                 }
         }
         return No("statement " + stmt.Kind);
+    }
+
+    // An expression as a statement: an assignment, `++` and `--`, a call, a `new`
+    private bool ExprStat(Node e, IlPos origin, List<BoundStat> acc)
+    {
+        var at = IlBuild.Origin(e);
+        BoundExpr? built;
+        // An assignment in the position of a value is not built yet: its value is the value assigned, and the value of `x++` is the old one
+        if (e.Kind == NodeKind.Assign) built = Assign(e, at);
+        else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec) built = Step(e, at);
+        // `new C();` runs the constructor and drops the object
+        else if (e.Kind == NodeKind.Call || e.Kind == NodeKind.New) built = Expr(e);
+        else return No("expression statement " + e.Kind);
+        if (built == null) return false;
+        acc.Add(new BoundExprStat(built, origin));
+        return true;
+    }
+
+    // `for (init; cond; step) body`: a counting loop when IlBuild.IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
+    private bool For(Node f, IlPos origin, List<BoundStat> acc)
+    {
+        if (IlBuild.IsNumericFor(f, _member)) return Count(f, origin, acc);
+        Node? declaration = null;
+        if (f.List != null && f.List.Count == 1 && f.List[0].Kind == NodeKind.LocalDecl) declaration = f.List[0];
+        var loop = declaration != null ? new List<BoundStat>() : acc;
+        if (declaration == null && f.List != null)
+        {
+            foreach (var init in f.List)
+            {
+                if (!ExprStat(init.Kind == NodeKind.ExprStmt ? init.A! : init, origin, loop)) return false;
+            }
+        }
+        if (declaration != null && declaration.List != null)
+        {
+            foreach (var v in declaration.List)
+            {
+                if (v.Local == null) return No("local declaration");
+                if (!IsPlain(v.Local.Type)) return No("local of type " + v.Local.Type.Name);
+                BoundExpr? init = null;
+                if (v.A != null)
+                {
+                    init = Expr(v.A);
+                    if (init == null) return false;
+                }
+                loop.Add(new BoundLocalDecl(v.Local, init, v.Local.Type, origin));
+            }
+        }
+        BoundExpr? cond = new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, origin);
+        if (f.A != null) cond = Expr(f.A);
+        if (cond == null) return false;
+        var body = Block(f.B!);
+        if (body == null) return false;
+        var step = new List<BoundStat>();
+        if (f.List2 != null)
+        {
+            foreach (var inc in f.List2)
+            {
+                if (!ExprStat(inc, origin, step)) return false;
+            }
+        }
+        loop.Add(new BoundWhile(cond, body, new BoundBlock(step), origin));
+        if (declaration != null) acc.Add(new BoundScope(new BoundBlock(loop), origin));
+        return true;
+    }
+
+    // A numeric for over an int: the variable, its start and its limit are where IlBuild.IsNumericFor found them
+    private bool Count(Node f, IlPos origin, List<BoundStat> acc)
+    {
+        var decl = f.List![0].List![0];
+        var compare = IlBuild.StripConv(f.A!);
+        var local = decl.Local!;
+        if (local.Type.Kind != TypeKind.Int) return No("for over " + local.Type.Name);
+        var start = Expr(decl.A!);
+        if (start == null) return false;
+        var limit = Expr(compare.B!);
+        if (limit == null) return false;
+        if (start.Type.Kind != TypeKind.Int || limit.Type.Kind != TypeKind.Int) return No("for from " + start.Type.Name + " to " + limit.Type.Name);
+        // The limit is read at every test: it is a value nothing changes
+        if (!(limit is BoundLiteral || limit is BoundLocal)) return No("for limit");
+        var body = Block(f.B!);
+        if (body == null) return false;
+        acc.Add(new BoundCount(local, start, limit, compare.Text == "<=", body, origin));
+        return true;
     }
 
     // `foreach (T x in collection)` over a List, an array or a Queue whose elements are the type of x
@@ -645,6 +725,11 @@ public sealed class BoundBuilder
                 case "<=": op = BoundBinaryOp.IntLe; return true;
                 case ">": op = BoundBinaryOp.IntGt; return true;
                 case ">=": op = BoundBinaryOp.IntGe; return true;
+                case "&": op = BoundBinaryOp.IntAnd; return true;
+                case "|": op = BoundBinaryOp.IntOr; return true;
+                case "^": op = BoundBinaryOp.IntXor; return true;
+                case "<<": op = BoundBinaryOp.IntShl; return true;
+                case ">>": op = BoundBinaryOp.IntShr; return true;
             }
         }
         if (operand == TypeKind.Float)
@@ -684,6 +769,7 @@ public sealed class BoundBuilder
         BoundUnaryOp op;
         if (u.Text == "-" && t.Kind == TypeKind.Int) op = BoundUnaryOp.IntNeg;
         else if (u.Text == "-" && t.Kind == TypeKind.Float) op = BoundUnaryOp.FloatNeg;
+        else if (u.Text == "~" && t.Kind == TypeKind.Int) op = BoundUnaryOp.IntNot;
         else if (u.Text == "!" && t.Kind == TypeKind.Bool) op = BoundUnaryOp.BoolNot;
         else return NoExpr("operator " + u.Text + " on " + t.Name);
         var e = Expr(u.A);
@@ -766,6 +852,11 @@ public sealed class BoundBuilder
             case "*=": text = "*"; break;
             case "/=": text = "/"; break;
             case "%=": text = "%"; break;
+            case "&=": text = "&"; break;
+            case "|=": text = "|"; break;
+            case "^=": text = "^"; break;
+            case "<<=": text = "<<"; break;
+            case ">>=": text = ">>"; break;
         }
         BoundBinaryOp op;
         if (text == "" || !OperatorOf(text, t.Kind, out op)) return NoExpr("assignment " + assign.Text + " on " + t.Name);

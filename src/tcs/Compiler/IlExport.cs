@@ -693,7 +693,7 @@ public sealed class IlExporter
     // A body through the bound tree: bound tree → order → IL. Null when the body has a node the bound tree has no node for yet
     private IlBlock? Lowered(List<Node>? statements)
     {
-        var builder = new BoundBuilder();
+        var builder = new BoundBuilder(Ctx.B.ScopeRoots.Count > 0 ? Ctx.B.ScopeRoots[0] : null);
         var bound = builder.Body(statements);
         if (bound == null)
         {

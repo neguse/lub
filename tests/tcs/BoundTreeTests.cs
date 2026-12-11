@@ -413,6 +413,14 @@ public class BoundTreeTests
             public static int Upcast(Shape s) { IShape wide = s; return Use(s) + Use(wide); }
             public static string Concat(string a, int n, float f, bool on) { return a + n + f + on + "!" + (a + "x"); }
             public static string Append(string a) { string t = "t"; t += a; t += Arg(); return t; }
+            public static int Count(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }
+            public static int CountFromCalls(List<int> l) { int s = 0; for (int i = Arg() + Arg(); i <= 3; i += 1) s += l[i]; return s; }
+            public static int Down(List<int> l) { int s = 0; for (int i = l.Count - 1; i >= 0; i--) { if (l[i] == 0) continue; s += l[i]; } return s; }
+            public static int LimitWritten(int n) { int s = 0; for (int i = 0; i < n; i++) { n--; s++; } return s; }
+            public static int ForOfCalls(Shape sh) { int s = 0; for (s = Arg(); S(sh).Sides + Arg() > s; s++, s += 2) { } return s; }
+            public static int Forever() { int s = 0; for (;;) { s++; if (s > 3) break; } return s; }
+            public static int Bits(int a, int b) { int x = a & b | a ^ b; x <<= 2; x >>= 1; x &= 7; x |= 8; x ^= 1; return ~x + (a << b) + (a >> 1); }
+            public static bool Strings(string s) { return s.Trim().StartsWith("a") && s.EndsWith("b") || s.Contains("c") || s.Replace("a", "b").ToUpper() == s.ToLower() || s.Split(",").Length + s.Split().Length > 2; }
             public static void Main() { }
         }
         """;
@@ -496,7 +504,58 @@ public class BoundTreeTests
             "IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlCall(\"__tcs_str\", [" + Call);
     }
 
+    // `for (int i = a; i < n; i++)` whose n nothing writes and whose body does not write i is a counting loop. The start is evaluated once, before it
+    [Fact]
+    public void AForThatCounts_IsANumericFor()
+    {
+        var count = Body(Members, "Count");
+        Assert.DoesNotContain("IlWhile", count);
+        Assert.Contains("IlNumericFor(\"i\", IlLit(Int, 0), IlVar(\"n\"), False, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"i\"))) })", count);
+        InOrder(Body(Members, "CountFromCalls"), "IlLocal(\"__tcs_t0\", " + Call, "IlNumericFor(\"i\", IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call + ", [])), IlLit(Int, 3), True, {");
+    }
+
+    // Any other for is its init, then a while whose step runs after the body and on continue, in a scope when the init declares
+    [Fact]
+    public void AnyOtherFor_IsAWhileWithAStep()
+    {
+        InOrder(Body(Members, "Down"), "IlDo({ IlLocal(\"i\", IlBin(Sub, IlLen(IlVar(\"l\")), IlLit(Int, 1)), \"int\"); IlWhile(IlBin(Ge, IlVar(\"i\"), IlLit(Int, 0)), {", "IlContinue",
+            "}, { IlAssign(IlVar(\"i\"), IlBin(Sub, IlVar(\"i\"), IlLit(Int, 1))) }) })");
+        var written = Body(Members, "LimitWritten");
+        Assert.DoesNotContain("IlNumericFor", written);
+        Assert.Contains("IlWhile(IlBin(Lt, IlVar(\"i\"), IlVar(\"n\")), {", written);
+        InOrder(Body(Members, "Forever"), "IlWhile(IlLit(Bool, true), {", "IlBreak", "}, {  })");
+    }
+
+    // The statements of the condition run before every test, and the step after the body
+    [Fact]
+    public void TheConditionOfAFor_IsEvaluatedEveryTime()
+    {
+        var body = Body(Members, "ForOfCalls");
+        Assert.DoesNotContain("IlDo", body);
+        InOrder(body, "IlAssign(IlVar(\"s\"), " + Call, "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlStaticCall(\"P\", \"S\"", "IlBreak",
+            "}, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) })");
+    }
+
+    [Fact]
+    public void TheBitsOfAnInt()
+    {
+        InOrder(Body(Members, "Bits"), "IlLocal(\"x\", IlBin(BitOr, IlBin(BitAnd, IlVar(\"a\"), IlVar(\"b\")), IlBin(BitXor, IlVar(\"a\"), IlVar(\"b\")))",
+            "IlAssign(IlVar(\"x\"), IlBin(Shl, IlVar(\"x\"), IlLit(Int, 2)))", "IlAssign(IlVar(\"x\"), IlBin(Shr, IlVar(\"x\"), IlLit(Int, 1)))", "IlAssign(IlVar(\"x\"), IlBin(BitAnd, IlVar(\"x\"), IlLit(Int, 7)))",
+            "IlAssign(IlVar(\"x\"), IlBin(BitOr, IlVar(\"x\"), IlLit(Int, 8)))", "IlAssign(IlVar(\"x\"), IlBin(BitXor, IlVar(\"x\"), IlLit(Int, 1)))", "IlUn(BitNot, IlVar(\"x\"))", "IlBin(Shl, IlVar(\"a\"), IlVar(\"b\"))", "IlBin(Shr, IlVar(\"a\"), IlLit(Int, 1))");
+    }
+
+    [Fact]
+    public void StringMethods_AreCallsOfTheRuntime()
+    {
+        var body = Body(Members, "Strings");
+        foreach (var call in new[] { "IlCall(\"String.StartsWith\", [", "IlCall(\"String.Trim\", [IlVar(\"s\")])", "IlCall(\"String.EndsWith\", [IlVar(\"s\"), IlLit(String, \"b\")])", "IlCall(\"String.Contains\", [IlVar(\"s\"), IlLit(String, \"c\")])",
+            "IlCall(\"__tcs_upper\", [IlCall(\"String.Replace\", [IlVar(\"s\"), IlLit(String, \"a\"), IlLit(String, \"b\")])])", "IlCall(\"__tcs_lower\", [IlVar(\"s\")])", "IlCall(\"String.Split\", [IlVar(\"s\"), IlLit(String, \",\")])", "IlCall(\"String.Split\", [IlVar(\"s\")])" })
+            Assert.Contains(call, body);
+    }
+
     [Theory]
+    [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }", "for over char")]
+    [InlineData("static bool F(string s) { return s.StartsWith('a'); }", "builtin String.StartsWithChar")]
     [InlineData("static string F(string s, char c) { return s + c; }", "operator + on string and char")]
     [InlineData("static string F(string s, int? n) { return s + n; }", "operator + on string and Nullable")]
     [InlineData("static string F(string s, int n) { return $\"{s}{n}\"; }", "expression InterpString")]
