@@ -119,6 +119,8 @@ public sealed class LowerPatterns
             foreach (var s in seq.Before) Stat(s, before);
             return seq with { Before = before, Value = Expr(seq.Value) };
         }
+        // The body of a function value is a body of its own
+        if (e is BoundLambda made) return made with { Body = Block(made.Body) };
         return BoundNodes.MapOperands(e, x => Expr(x));
     }
 

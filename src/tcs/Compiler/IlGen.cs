@@ -78,6 +78,21 @@ public sealed class IlGen
         return new IlIf(arms, otherwise, first.Origin);
     }
 
+    // A closure has its body as an expression when the body is one: the return of a value, or one call whose value is dropped.
+    // The names it captures are found on the IL (IlCaptures)
+    private IlExpr Lambda(BoundLambda function)
+    {
+        var parameters = new List<string>();
+        foreach (var p in function.Params) parameters.Add(p.IlName);
+        if (function.Body.Stats.Count == 1)
+        {
+            var only = function.Body.Stats[0];
+            if (only is BoundReturn ret && ret.Value != null) return IlCaptures.Closure(parameters, null, Expr(ret.Value), null, null);
+            if (only is BoundExprStat stat && !(stat.E is BoundAssign) && !(stat.E is BoundOutCall)) return IlCaptures.Closure(parameters, null, Expr(stat.E), null, null);
+        }
+        return IlCaptures.Closure(parameters, Block(function.Body), null, null, null);
+    }
+
     // The type that has the accessors of a static property, or null for a property of an object
     private string? StaticOwner(BoundProperty property)
     {
@@ -117,6 +132,14 @@ public sealed class IlGen
             if (call.Recv == null) return _names.StaticCall(call.Method.Owner!, _names.N(call.Method), args, null, null);
             return new IlInvoke(Expr(call.Recv), _names.N(call.Method), args, null, null);
         }
+        if (e is BoundInvoke invoke)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in invoke.Args) args.Add(Expr(a));
+            return new IlDynCall(Expr(invoke.Callee), args, null, null);
+        }
+        if (e is BoundMethodGroup group) return new IlMethodGroup(_names.TypeRef(group.Method.Owner!), _names.N(group.Method), null, null);
+        if (e is BoundLambda function) return Lambda(function);
         if (e is BoundElement element) return IlBuild.Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
         if (e is BoundBuiltinMember member) return IlBuild.BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
         if (e is BoundBuiltinCall builtin)

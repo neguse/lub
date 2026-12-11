@@ -157,6 +157,14 @@ public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr 
 public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 // Whether the value of E is an object of the type Target. Null is of no type
 public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A function value: its parameters and its body, which is a body of its own nested in the body that makes the value. Making the value runs nothing.
+// The body reads and writes the locals of the bodies around it: it has the variables themselves, not their values, so it sees a later write and its writes are seen.
+// Two evaluations make two values that call the same function over the same variables
+public record BoundLambda(List<LocalSym> Params, BoundBlock Body, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A static method the program declares, as a function value of the same parameters and the same result
+public record BoundMethodGroup(Symbol Method, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call of a function value: `callee(args)`. It finds a null Callee after the arguments
+public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
 // The statements of Before, then the value of Value. A lowering pass makes one where an expression needs something done first
 // (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression).
 // A local that Before declares is read only by Before and by Value

@@ -562,11 +562,23 @@ public sealed class BoundBuilder
                 return t.Decl != null && !IlTypes.IsUIntEnum(t);
             case TypeKind.Array:
             case TypeKind.List:
-            case TypeKind.HashSet:
             case TypeKind.Queue:
                 return t.Args != null && t.Args.Count == 1 && IsPlain(t.Elem);
+            // A function value is not an element of a HashSet or a key of a Dictionary: those are found by the identity of the value
+            case TypeKind.HashSet:
+                return t.Args != null && t.Args.Count == 1 && IsPlain(t.Elem) && t.Elem.Kind != TypeKind.Delegate;
             case TypeKind.Dict:
-                return t.Args != null && t.Args.Count == 2 && IsPlain(t.Arg(0)) && IsPlain(t.Arg(1));
+                return t.Args != null && t.Args.Count == 2 && IsPlain(t.Arg(0)) && IsPlain(t.Arg(1)) && t.Arg(0).Kind != TypeKind.Delegate;
+            // A function value: an Action, a Func, a Comparison or a Predicate over these types
+            case TypeKind.Delegate:
+                {
+                    if (t.Args == null || t.Ret == null || t.Ret.Kind != TypeKind.Void && !IsPlain(t.Ret)) return false;
+                    foreach (var p in t.Args)
+                    {
+                        if (!IsPlain(p)) return false;
+                    }
+                    return true;
+                }
         }
         return false;
     }
@@ -605,10 +617,15 @@ public sealed class BoundBuilder
         return t != null && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IsPlain(t);
     }
 
-    // A type whose values can be null: a string, an object of the program, a collection, an object
+    // A type whose values can be null: a string, an object of the program, a collection, an object, a function value
     private static bool IsReference(TypeSym? t)
     {
-        return t != null && (t.Kind == TypeKind.String || t.Kind == TypeKind.Object || IsObject(t) || IsCollection(t));
+        return t != null && (t.Kind == TypeKind.String || t.Kind == TypeKind.Object || IsObject(t) || IsCollection(t) || IsFunction(t));
+    }
+
+    private static bool IsFunction(TypeSym? t)
+    {
+        return t != null && t.Kind == TypeKind.Delegate && IsPlain(t);
     }
 
     // A type whose values go to an object in a box (the binder stops the box of any other value)
@@ -685,6 +702,8 @@ public sealed class BoundBuilder
                 }
             case NodeKind.SwitchExpr:
                 return SwitchValue(e, origin);
+            case NodeKind.Lambda:
+                return Lambda(e, origin);
             case NodeKind.Conditional:
                 {
                     if (!IsPlain(e.Type)) return NoExpr("conditional of type " + (e.Type != null ? e.Type.Name : "?"));
@@ -966,6 +985,12 @@ public sealed class BoundBuilder
         if (recv == null) return null;
         var args = Args(call, m.Params, rt.Args, null);
         if (args == null) return null;
+        // A method that calls a function it is given (a comparison, a predicate) finds a null one where it is given
+        string runtime = IlBuild.BoundBuiltinCallee(m);
+        for (int i = 0; i < args.Count; i++)
+        {
+            if (IsFunction(args[i].Type) && !(args[i] is BoundLambda) && !(args[i] is BoundMethodGroup) && IlBuiltins.TakesFunction(runtime, i + 1)) args[i] = new BoundNonNull(args[i], args[i].Type, args[i].Origin);
+        }
         // A char argument of a string method is the string of that one character
         if (m.Builtin.StartsWith("String.") && m.Builtin.EndsWith("Char"))
         {
@@ -1006,6 +1031,11 @@ public sealed class BoundBuilder
         if (IlBuild.BoundBuiltinCallee(m) == "" && !IlBuild.IsJoin(m)) return NoExpr("builtin " + m.Builtin);
         var args = Args(call, m.Params, null, null);
         if (args == null) return null;
+        // No static method built here calls a function it is given
+        foreach (var a in args)
+        {
+            if (IsFunction(a.Type)) return NoExpr("builtin " + m.Builtin + " with a function");
+        }
         return new BoundBuiltinCall(null, m, args, call.Type, origin);
     }
 
@@ -1140,7 +1170,7 @@ public sealed class BoundBuilder
             if (!call.HasConst || call.Const == null || call.Const.Kind != ConstKind.String || call.Type == null || call.Type.Kind != TypeKind.String) return NoExpr("nameof");
             return new BoundLiteral(call.Const, call.Type, origin);
         }
-        if (call.Info == CallKind.Delegate) return NoExpr("call of a delegate");
+        if (call.Info == CallKind.Delegate) return Invoke(call, origin);
         if (call.Info == CallKind.Extension) return NoExpr("call of an extension method");
         if (call.Info != CallKind.Method || m == null || m.Kind != SymKind.Method || m.Builtin != "") return NoExpr("call");
         if (call.Value == 1) return NoExpr("conditional call");
@@ -1170,6 +1200,103 @@ public sealed class BoundBuilder
         var built = new BoundCall(recv, m, args, call.Type, origin);
         if (outs.Count == 0) return built;
         return new BoundOutCall(built, outs, call.Type, origin);
+    }
+
+    // `x => body` and `(x, y) => { ... }`: the parameters and the result are those of the type of function value the binder gave it.
+    // An expression body is the return of its value, or for a function that gives none the expression as a statement
+    private BoundExpr? Lambda(Node lambda, IlPos origin)
+    {
+        var type = lambda.Type;
+        if (type == null || !IsFunction(type)) return NoExpr("lambda of type " + (type != null ? type.Name : "?"));
+        var parameters = new List<LocalSym>();
+        int count = lambda.List != null ? lambda.List.Count : 0;
+        if (count != type.Args!.Count) return NoExpr("lambda parameters");
+        for (int i = 0; i < count; i++)
+        {
+            var local = lambda.List![i].Local;
+            if (local == null || !SameType(local.Type, type.Args[i])) return NoExpr("lambda parameters");
+            parameters.Add(local);
+        }
+        var stats = new List<BoundStat>();
+        if (lambda.A != null)
+        {
+            // The locals the expression declares (`out var`, the variable of a pattern) are locals of the function value
+            var outer = _declared;
+            _declared = new List<BoundStat>();
+            var built = new List<BoundStat>();
+            bool ok;
+            if (type.Ret!.Kind == TypeKind.Void) ok = ExprStat(lambda.A, origin, built);
+            else
+            {
+                var value = Expr(lambda.A);
+                ok = value != null;
+                if (value != null && !SameType(value.Type, type.Ret)) ok = No("lambda of " + value.Type.Name + " for " + type.Ret.Name);
+                if (ok) built.Add(new BoundReturn(value, origin));
+            }
+            foreach (var d in _declared) stats.Add(d);
+            foreach (var b in built) stats.Add(b);
+            _declared = outer;
+            if (!ok) return null;
+        }
+        else if (lambda.B != null)
+        {
+            var block = Block(lambda.B);
+            if (block == null) return null;
+            stats = block.Stats;
+        }
+        else return NoExpr("lambda body");
+        return new BoundLambda(parameters, new BoundBlock(stats), type, origin);
+    }
+
+    // A static method of a class of the program where a function value is expected, with the parameters and the result of that type
+    private BoundExpr? MethodGroup(Node conv, IlPos origin)
+    {
+        var type = conv.Type;
+        var named = conv.A!;
+        var m = named.Sym;
+        if (type == null || !IsFunction(type)) return NoExpr("method group of type " + (type != null ? type.Name : "?"));
+        if ((named.Kind != NodeKind.Name && named.Kind != NodeKind.Member) || named.Info != RefKind.MethodGroup || m == null || m.Kind != SymKind.Method) return NoExpr("method group");
+        if (!m.IsStatic || m.Builtin != "" || m.IsExtension || m.HasOut || m.TypeParams != null || named.TypeArgs != null) return NoExpr("method group");
+        var owner = m.Owner;
+        // A method of a generic class takes the default values of the type arguments as hidden arguments
+        if (owner == null || owner.IsRef || owner.IsStruct || owner.TypeParams.Count > 0 || IlTypes.PassesTypeArgDefaults(owner)) return NoExpr("method group of " + (owner != null ? owner.Name : "?"));
+        // A method whose result is of a narrower type than the function value gives is a function that calls it and converts
+        bool sameResult = type.Ret!.Kind == TypeKind.Void ? m.Type.Kind == TypeKind.Void : m.Type.Kind != TypeKind.Void && TypeSym.Same(type.Ret, m.Type);
+        if (!sameResult || m.Params == null || m.Params.Count != type.Args!.Count) return NoExpr("method group of another signature");
+        for (int i = 0; i < m.Params.Count; i++)
+        {
+            var p = m.Params[i];
+            if (p.IsOut || p.IsByRef || p.IsThis || !SameType(p.Type, type.Args[i])) return NoExpr("method group of another signature");
+        }
+        return new BoundMethodGroup(m, type, origin);
+    }
+
+    // `f(args)`: a call of a function value, each argument of the type of its parameter
+    private BoundExpr? Invoke(Node call, IlPos origin)
+    {
+        var callee = call.A!;
+        if (call.Value == 1 || callee.Kind == NodeKind.Member && callee.Value == 1) return NoExpr("conditional call");
+        var ft = callee.Type;
+        if (ft == null || !IsFunction(ft)) return NoExpr("call of a delegate of type " + (ft != null ? ft.Name : "?"));
+        // A property with an accessor named without a receiver is not called this way by IlBuild
+        if (callee.Kind == NodeKind.Name && callee.Sym != null && callee.Sym.Kind == SymKind.Property && IlBuild.IsCustomProperty(callee.Sym)) return NoExpr("call of a delegate property");
+        if (call.Type == null || !SameType(call.Type, ft.Ret!) || call.Type.Kind != TypeKind.Void && !IsPlain(call.Type)) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
+        int count = call.List != null ? call.List.Count : 0;
+        if (count != ft.Args!.Count) return NoExpr("call arguments");
+        var target = Expr(callee);
+        if (target == null) return null;
+        if (!SameType(target.Type, ft)) return NoExpr("call of a delegate of type " + target.Type.Name);
+        var args = new List<BoundExpr>();
+        for (int i = 0; i < count; i++)
+        {
+            var a = call.List![i];
+            if (a.Flags != 0 || a.A == null) return NoExpr("out, ref or in argument");
+            var arg = Expr(a.A);
+            if (arg == null) return null;
+            if (!SameType(arg.Type, ft.Args[i])) return NoExpr("call argument of " + arg.Type.Name + " for " + ft.Args[i].Name);
+            args.Add(arg);
+        }
+        return new BoundInvoke(target, args, call.Type, origin);
     }
 
     // `src with { M = v, ... }` on a record class: each member is a field (an auto property is its field)
@@ -1462,7 +1589,7 @@ public sealed class BoundBuilder
             if ((to.Kind == TypeKind.Char || to.Kind == TypeKind.Byte) && conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Int && (from.Kind == TypeKind.Int || from.Kind == TypeKind.Char || from.Kind == TypeKind.Byte))
                 return new BoundLiteral(conv.Const, to, origin);
             // Any value where an object is expected: a reference is the same object, and a number and a bool go to a box
-            if (to.Kind == TypeKind.Object && IsPlain(to) && (IsReference(from) || IsBoxed(from)))
+            if (to.Kind == TypeKind.Object && IsPlain(to) && (IsReference(from) && !IsFunction(from) || IsBoxed(from)))
             {
                 var boxed = Expr(conv.A);
                 if (boxed == null) return null;
@@ -1479,6 +1606,7 @@ public sealed class BoundBuilder
             }
             return NoExpr("conversion from " + from.Name + " to " + to.Name);
         }
+        if (conv.Info == ConvKind.MethodGroup) return MethodGroup(conv, origin);
         if (conv.Info == ConvKind.IntToFloat && from.Kind == TypeKind.Int && to.Kind == TypeKind.Float)
         {
             var inner = Expr(conv.A);
@@ -1501,7 +1629,7 @@ public sealed class BoundBuilder
         if (src.Kind == NodeKind.Conv && src.A != null && (src.Info == ConvKind.Identity || src.Info == ConvKind.IntToFloat)) src = src.A;
         var from = src.Type;
         string what = "cast from " + (from != null ? from.Name : "?") + " to " + target.Name;
-        if (from == null || !IsPlain(target) || !IsPlain(from)) return NoExpr(what);
+        if (from == null || !IsPlain(target) || !IsPlain(from) || IsFunction(target) || IsFunction(from)) return NoExpr(what);
         if (cast.HasConst && cast.Const != null)
         {
             var c = cast.Const;

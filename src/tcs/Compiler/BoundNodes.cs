@@ -91,6 +91,11 @@ public static class BoundNodes
         {
             r.Add(typetestNode.E);
         }
+        else if (node is BoundInvoke invokeNode)
+        {
+            r.Add(invokeNode.Callee);
+            foreach (var x in invokeNode.Args) r.Add(x);
+        }
         else if (node is BoundSequence sequenceNode)
         {
             r.Add(sequenceNode.Value);
@@ -213,6 +218,13 @@ public static class BoundNodes
         {
             var newE = f(typetestNode.E);
             return typetestNode with { E = newE };
+        }
+        if (node is BoundInvoke invokeNode)
+        {
+            var newCallee = f(invokeNode.Callee);
+            var newArgs = new List<BoundExpr>();
+            foreach (var x in invokeNode.Args) newArgs.Add(f(x));
+            return invokeNode with { Callee = newCallee, Args = newArgs };
         }
         if (node is BoundSequence sequenceNode)
         {

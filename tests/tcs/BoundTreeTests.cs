@@ -361,7 +361,7 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
     [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
-    [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
+    [InlineData("static void G(Func<V, int> f) { } static void F() { G(v => v.X); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
     [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
@@ -1081,6 +1081,98 @@ public class BoundTreeTests
     [InlineData("static bool F(Dictionary<string, V> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue on Dictionary")]
     [InlineData("class C { public int X; } static bool F(Dictionary<string, int> d, C c) { return d.TryGetValue(\"a\", out c.X); }", "out argument that is not a local")]
     public void WhatTheBoundTreeLacksOfOutArguments_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Function values ----
+
+    private const string Functions = """
+        using System;
+        using System.Collections.Generic;
+        public class Box
+        {
+            public Func<int, int> Fn;
+        }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static int Twice(int v) { return v * 2; }
+            static int Apply(Func<int, int> f, int v) { return f(v); }
+            public static Func<int, int> Made(int n) { return v => v + n; }
+            public static Func<int, int> Group() { return Twice; }
+            public static Action<int> Dropped(List<int> l) { return v => l.Add(v); }
+            public static Action Stats(Box b) { return () => { int k = Arg(); b.Fn = null; }; }
+            public static int Called(Box b, Func<int, int> f) { return f(Arg()) + b.Fn(Arg()); }
+            public static int WrittenInside(int x) { return x + Apply(v => { x = x + 1; return v; }, 1) + x; }
+            public static int OnlyRead(int x) { x = x + 1; return x + Apply(v => v + x, 1); }
+            public static int WrittenByAnother(int x) { Action up = () => { x++; }; Func<int, int> f = v => x + Arg() + v; up(); return f(1); }
+            public static int Inside(Func<int, int> f) { Func<int, int> g = v => v + f(Arg()) / v; return g(2); }
+            public static int Given(List<int> l, Comparison<int> order, Predicate<int> small) { l.Sort((a, b) => b - a); l.Sort(order); return l.FindIndex(small) + l.RemoveAll(v => v > Arg()); }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheFunctionsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Functions).UnboundBodies);
+    }
+
+    // A function value is a closure whose body is a body of its own, and a static method is a method group. Making one is not ordered against the other operands
+    [Fact]
+    public void AFunctionValue_IsAClosureOrAMethodGroup()
+    {
+        Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"n\"))))", Body(Functions, "Made"));
+        Assert.Contains("IlReturn(IlMethodGroup(\"P\", \"Twice\"))", Body(Functions, "Group"));
+        Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"v\")])))", Body(Functions, "Dropped"));
+        InOrder(Body(Functions, "Stats"), "IlClosure([], { IlLocal(\"k\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Fn\"), IlLit(Null, null)) }, null)");
+    }
+
+    // The value called, then the arguments, then the call, which checks the value
+    [Fact]
+    public void ACallOfAFunctionValue_ChecksTheValueAfterTheArguments()
+    {
+        InOrder(Body(Functions, "Called"), "IlLocal(\"__tcs_t0\", " + Call, "IlLocal(\"__tcs_t3\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")])",
+            "IlLocal(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"Fn\")", "IlLocal(\"__tcs_t2\", " + Call, "IlBin(AddNum, IlVar(\"__tcs_t3\"), IlDynCall(IlNonNull(IlVar(\"__tcs_t1\")), [IlVar(\"__tcs_t2\")]))");
+    }
+
+    // A local a function value writes can change at any call: a read before a call goes to a temporary, in the body that declares it and in a function value that reads it
+    [Fact]
+    public void ALocalAFunctionValueWrites_IsUnstable()
+    {
+        InOrder(Body(Functions, "WrittenInside"), "IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlLocal(\"__tcs_t1\", IlBin(AddNum, IlVar(\"__tcs_t0\"), IlStaticCall(\"P\", \"Apply\"", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"x\")))");
+        InOrder(Body(Functions, "WrittenByAnother"), "IlClosure([\"v\"], { IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+    }
+
+    // A local that function values only read does not change while an expression of its body is evaluated
+    [Fact]
+    public void ALocalFunctionValuesOnlyRead_IsStable()
+    {
+        Assert.Contains("IlReturn(IlBin(AddNum, IlVar(\"x\"), IlStaticCall(\"P\", \"Apply\", [IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"x\"))), IlLit(Int, 1)])))", Body(Functions, "OnlyRead"));
+    }
+
+    // The body of a function value is ordered as a body: its temporaries are its own statements, numbered on from those of the body around it
+    [Fact]
+    public void TheBodyOfAFunctionValue_IsOrderedAsABody()
+    {
+        InOrder(Body(Functions, "Inside"), "IlLocal(\"g\", IlClosure([\"v\"], { IlLocal(\"__tcs_t0\", " + Call,
+            "IlReturn(IlBin(AddNum, IlVar(\"v\"), IlCall(\"__tcs_idiv\", [IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")]), IlVar(\"v\")]))) }, null)", "IlReturn(IlDynCall(IlNonNull(IlVar(\"g\")), [IlLit(Int, 2)]))");
+    }
+
+    // A built-in that calls a function it is given checks the function where it is given. A function made in place is never null
+    [Fact]
+    public void AFunctionGivenToABuiltin_IsCheckedWhereItIsGiven()
+    {
+        InOrder(Body(Functions, "Given"), "IlCallStat(IlCall(\"List.Sort\", [IlVar(\"l\"), IlClosure([\"a\", \"b\"], null, IlBin(Sub, IlVar(\"b\"), IlVar(\"a\")))]))",
+            "IlCallStat(IlCall(\"List.Sort\", [IlVar(\"l\"), IlNonNull(IlVar(\"order\"))]))", "IlCall(\"List.FindIndex\", [IlVar(\"l\"), IlNonNull(IlVar(\"small\"))])", "IlCall(\"List.RemoveAll\", [IlVar(\"l\"), IlClosure([\"v\"]");
+    }
+
+    [Theory]
+    [InlineData("static string S() { return \"\"; } static Func<object> F() { return S; }", "method group of another signature")]
+    [InlineData("static int F(Dictionary<Func<int>, int> d) { return d.Count; }", "builtin member Dict.Count")]
+    [InlineData("static Func<V, int> F() { return v => v.X; }", "lambda of type delegate")]
+    public void WhatTheBoundTreeLacksOfFunctionValues_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
