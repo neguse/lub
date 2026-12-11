@@ -244,8 +244,8 @@ public static class IlBuiltins
         if (kind == "any") return true;
         if (kind == "intlit") return arg is IlLit number && number.Kind == IlLitKind.Int;
         if (kind == "stringlit") return arg is IlLit text && text.Kind == IlLitKind.String;
-        // A function a built-in calls is checked for null where it is given (IlNullChecks)
-        if (kind == "fn") return !IlNullChecks.CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
+        // A function a built-in calls is checked for null where it is given
+        if (kind == "fn") return !IlTypeCheck.CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
         if (kind == "elem" || kind == "key" || kind == "value")
         {
             var owner = args[0].Ty;

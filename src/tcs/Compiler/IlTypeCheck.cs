@@ -108,13 +108,46 @@ public static class IlTypeCheck
         return Show(value.Ty) + " goes to a place of " + Show(place);
     }
 
+    // ---- Where a null is looked for ----
+    // A place or a call that follows a reference takes its receiver through IlNonNull, where the order pass (Compiler/Order.cs) put it, unless the receiver cannot be null.
+    // No backend looks for the null itself
+
+    /// <summary>field の受け手 e を辿る前に検査が要るか: 参照 (class) の値で、null にならないと分かる式ではない。</summary>
+    public static bool NeedsCheck(IlExpr e)
+    {
+        return FollowsReference(e.Ty) && !CannotBeNull(e);
+    }
+
+    /// <summary>呼び出しの受け手 (IlInvoke の Recv、IlDynCall の Callee) と、組み込みが呼ぶ関数の値 e に検査が要るか。どれも参照である。</summary>
+    public static bool CallNeedsCheck(IlExpr e)
+    {
+        return !CannotBeNull(e);
+    }
+
+    // A value whose fields are behind a reference
+    private static bool FollowsReference(IlType? t)
+    {
+        if (t == null) return false;
+        if (t.Kind == IlTypeKind.Nullable && !t.IsNullableValue) t = t.Elem;
+        return t.Kind == IlTypeKind.Class;
+    }
+
+    // An expression whose value is never null: a checked one, a new object, a function made here, and the receiver of the running method
+    private static bool CannotBeNull(IlExpr e)
+    {
+        if (e is IlNonNull || e is IlNewObj || e is IlClosure || e is IlMethodGroup) return true;
+        if (e is IlVar v) return v.Name == "self";
+        if (e is IlParen p) return CannotBeNull(p.E);
+        return false;
+    }
+
     // The operands the other nodes take
     internal static string? NodeRule(object node)
     {
         switch (node)
         {
             case IlCall call: return IlBuiltins.Rule(call);
-            case IlField field: return IlNullChecks.NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
+            case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
             case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
             case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
@@ -148,11 +181,11 @@ public static class IlTypeCheck
                 return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
             case IlDynCall dyn:
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
-                return IlNullChecks.CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
-            case IlInvoke invoke: return IlNullChecks.CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
+                return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
+            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
             case IlWith with:
                 if (!IsKind(with.Src.Ty, IlTypeKind.Class) && !IsKind(with.Src.Ty, IlTypeKind.Struct)) return "with of " + Show(with.Src.Ty);
-                return IlNullChecks.NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
+                return NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
             case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
