@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Type predicates (on TypeSym).
+// Type predicates (on TypeSym), and what a declaration is in IL.
 // Tuples are treated as the library's System.ValueTuple<...> (TinySystem/ValueTuple.cs), a generic mutable struct
 public static class IlTypes
 {
@@ -438,6 +438,40 @@ public static class IlTypes
     {
         if (t == null || t.TypeParams.Count == 0) return false;
         return t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.Struct || t.DeclKind == DeclKinds.RecordClass || t.DeclKind == DeclKinds.RecordStruct;
+    }
+
+    // Whether the type declares ToString()
+    public static bool HasToStringOverride(TypeSym t)
+    {
+        if (t.Decl == null) return false;
+        var cands = t.Decl.Lookup("ToString");
+        if (cands == null) return false;
+        foreach (var c in cands)
+        {
+            if (c.Kind == SymKind.Method && c.ParamCount == 0 && !c.IsStatic) return true;
+        }
+        return false;
+    }
+
+
+    // Auto-implemented property (none of the accessors has a body)
+    private static bool IsAutoProperty(Node prop)
+    {
+        if (prop.B == null && prop.C == null) return false;
+        if (prop.B != null && (prop.B.A != null || prop.B.B != null)) return false;
+        if (prop.C != null && (prop.C.A != null || prop.C.B != null)) return false;
+        // An expression-bodied property (`int P => e;`) is a get with the expression in B
+        return true;
+    }
+
+    // Whether there is an accessor with a body / expression body (false for auto-implemented and built-in properties)
+    public static bool IsCustomProperty(Symbol p)
+    {
+        if (p.Kind != SymKind.Property) return false;
+        if (p.Owner != null && p.Owner.IsInterface) return true;
+        var d = p.Decl;
+        if (d == null || d.Kind != NodeKind.Property) return false;
+        return !IsAutoProperty(d);
     }
 }
 

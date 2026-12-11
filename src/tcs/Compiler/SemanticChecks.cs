@@ -406,9 +406,9 @@ public sealed class SemanticChecks
         if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.List != null && call.List.Count == 2)
         {
             var values = Unwrap(call.List[1].A!).Type;
-            var elem = values != null ? IlBuild.JoinElement(values) : null;
+            var elem = values != null ? IlBuiltins.JoinElement(values) : null;
             // A type parameter is decided when the method is closed (the builder gives String.JoinOther to the backends)
-            if (elem != null && elem.Kind != TypeKind.TypeParam && IlBuild.EnumTypeRef(elem) == null && IlBuild.JoinKind(elem) == null)
+            if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
                 Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
         }
         // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are rejected (.NET equality compares the byte[] inside Utf8Bytes by reference)
@@ -605,7 +605,7 @@ public sealed class SemanticChecks
         if (!IsReferenceTarget(conv.Type)) return;
         if (IsBoxedStruct(src))
         {
-            if (!(!IlTypes.IsNullableValueType(src) && IlBuild.HasToStringOverride(src) && IsStringified(conv))) Report("StructBoxing", conv.A);
+            if (!(!IlTypes.IsNullableValueType(src) && IlTypes.HasToStringOverride(src) && IsStringified(conv))) Report("StructBoxing", conv.A);
             return;
         }
         // Conversions that put value types other than int / float / bool (char, byte, enum, etc.) into object are rejected (except in stringification position)
@@ -628,7 +628,7 @@ public sealed class SemanticChecks
             Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
             return;
         }
-        if (IsBoxedStruct(t) && (IlTypes.IsNullableValueType(t) || !IlBuild.HasToStringOverride(u)))
+        if (IsBoxedStruct(t) && (IlTypes.IsNullableValueType(t) || !IlTypes.HasToStringOverride(u)))
         {
             if (!(e.Kind == NodeKind.Conv && IsReferenceTarget(e.Type!))) Report("StructBoxing", x);
             return;
@@ -636,7 +636,7 @@ public sealed class SemanticChecks
         // Rune is only stringified as the value itself (Rune? is excluded)
         if (u.Kind == TypeKind.Rune && IlTypes.IsNullableValueType(t)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
         // Non-stringifiable types (class / interface without ToString, collections, delegates)
-        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlBuild.HasToStringOverride(u)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlTypes.HasToStringOverride(u)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
         if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
             Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
     }

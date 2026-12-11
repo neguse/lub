@@ -2,7 +2,7 @@ using Tcs;
 
 namespace TinyCs.Tests;
 
-// A body goes bound tree → order → IL when the bound tree has a node for everything in it.
+// A body goes bound tree → order → IL.
 // The order pass is the one place that decides the order of evaluation: these read the order off the IL.
 public class BoundTreeTests
 {
@@ -75,10 +75,31 @@ public class BoundTreeTests
         throw new Xunit.Sdk.XunitException("no method " + method);
     }
 
-    // The reasons the bodies of a class P with these members do not go through the bound tree
-    private static List<string> Unbound(string members)
+    private static string WithMembers(string members) => "using System; using System.Collections.Generic; public struct V { public int X; } public static class P { " + members + " }";
+
+    // What the compile of a class P with these members reports as refused by the bound tree
+    private static List<string> Refused(string members)
     {
-        return Exported("using System; using System.Collections.Generic; public struct V { public int X; } public static class P { " + members + " }").UnboundBodies;
+        var session = new Session("") { ExportOnly = true };
+        session.SetSource("p.cs", WithMembers(members));
+        var refused = new List<string>();
+        foreach (var d in session.Compile().Diagnostics)
+        {
+            Assert.Equal("TCS1001", d.Code);
+            refused.Add(d.Message);
+        }
+        return refused;
+    }
+
+    // Every method, constructor and accessor that is not abstract has a body, and every field with an initial value has it
+    private static void AssertEveryBodyHasIl(ExportResult export)
+    {
+        foreach (var c in export.Classes)
+        {
+            if (c.IsInterface) continue;
+            foreach (var m in c.Methods) Assert.True(m.Body != null || m.IsAbstract, c.Name + "." + m.Name);
+            foreach (var k in c.Ctors) Assert.True(k.Body != null, c.Name + "." + k.Name);
+        }
     }
 
     private static void InOrder(string text, params string[] parts)
@@ -95,27 +116,28 @@ public class BoundTreeTests
     private const string Call = "IlStaticCall(\"P\", \"Arg\"";
 
     [Fact]
-    public void EveryBodyOfTheProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheProgram_HasIl()
     {
-        var export = Exported(Program);
-        Assert.Empty(export.UnboundBodies);
-        // The bodies of the 16 methods, and the initial value of Box.Name
-        Assert.Equal(17, export.BoundBodies);
+        AssertEveryBodyHasIl(Exported(Program));
     }
 
-    // What the builder refuses is a form no backend runs (the compile reports the body): the body is left to IlBuild, with the reason
+    // What the builder refuses is a form no backend runs: the body has no IL, and the compile reports what was refused where it is written
     [Fact]
-    public void ABodyTheBoundTreeRefuses_IsLeftToIlBuild_AndSaysWhy()
+    public void ABodyTheBoundTreeRefuses_HasNoIl_AndTheCompileSaysWhy()
     {
-        var export = Exported("""
+        var session = new Session("") { ExportOnly = true };
+        session.SetSource("p.cs", """
             public static class P
             {
                 public static int F(System.Collections.Generic.Dictionary<int, int> d) { int n = 0; foreach (var (k, v) in d) n += k; return n; }
                 public static void Main() { }
             }
             """);
-        Assert.Equal(1, export.BoundBodies);
-        Assert.Equal(["foreach deconstruction over Dictionary"], export.UnboundBodies);
+        var result = session.Compile();
+        Assert.False(result.Ok);
+        Assert.Equal(["p.cs(3,89): error TCS1001: unsupported syntax: foreach deconstruction over Dictionary"], result.Diagnostics.Select(d => d.ToString()));
+        Assert.Null(MethodOf(result.Export!, "P", "F").Body);
+        Assert.NotNull(MethodOf(result.Export!, "P", "Main").Body);
     }
 
     // An operand that acts after another operand was read puts the read in a temporary
@@ -258,9 +280,9 @@ public class BoundTreeTests
     private const string Element = "IlIndex(IlVar(\"a\"), IlVar(\"i\"), True, False)";
 
     [Fact]
-    public void EveryBodyOfTheCollectionsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheCollectionsProgram_HasIl()
     {
-        Assert.Empty(Exported(Collections).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Collections));
     }
 
     // An element read can fault (a null collection, an index out of range), so it acts: it goes to a temporary before a call
@@ -419,9 +441,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheMembersProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheMembersProgram_HasIl()
     {
-        Assert.Empty(Exported(Members).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Members));
     }
 
     // The collection is evaluated once, before the loop
@@ -557,12 +579,12 @@ public class BoundTreeTests
         Assert.Contains("IlReturn(IlLit(Int, -2147483648))", Body(Members, "Least"));
     }
 
-    // A form the IL has no node for: IlBuild does not build it either
+    // A form the IL has no node for is reported
     [Theory]
     [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var (k, v) in d) n += k; return n; }", "foreach deconstruction over Dictionary")]
     public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
     {
-        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+        Assert.Equal(["unsupported syntax: " + reason], Refused(member + " public static void Main() { }"));
     }
 
     // ---- Assignments in the position of a value ----
@@ -589,9 +611,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheValuesProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheValuesProgram_HasIl()
     {
-        Assert.Empty(Exported(Values).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Values));
     }
 
     // A local an expression writes is unstable: its read goes to a temporary before the write. The value of the assignment is the value assigned
@@ -666,9 +688,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfThePatternsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfThePatternsProgram_HasIl()
     {
-        Assert.Empty(Exported(Patterns).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Patterns));
     }
 
     // The variable of a pattern takes the input as an object of its type (null when it is not one), and the test reads the variable. It is declared before the statement
@@ -755,9 +777,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheTextsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheTextsProgram_HasIl()
     {
-        Assert.Empty(Exported(Texts).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Texts));
     }
 
     // An interpolation is the concatenation of its parts: a hole is the text of its value, and a null string the empty text
@@ -845,9 +867,9 @@ public class BoundTreeTests
 
     // The export of the program has no internal error (Exported): the IL of every body passes the check of the types of its places
     [Fact]
-    public void EveryBodyOfTheWideningsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheWideningsProgram_HasIl()
     {
-        Assert.Empty(Exported(Widenings).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Widenings));
     }
 
     // The same integer as an int has the type int on its IL node. A conditional gives the value of an arm, so the type goes on the arms too, at any depth
@@ -908,9 +930,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheCastsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheCastsProgram_HasIl()
     {
-        Assert.Empty(Exported(Casts).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Casts));
     }
 
     // A float to an int goes toward zero and can fault; an enum, a char and a byte are their int; an int to a char is checked, and a byte to a char is not
@@ -984,7 +1006,6 @@ public class BoundTreeTests
                 public static class Host { public static int Count; public static void Size(Tex t, out int n) { n = 0; } }
                 """]);
         Assert.Empty(export.Diagnostics);
-        Assert.Empty(export.UnboundBodies);
         var body = IlNodes.Dump(MethodOf(export, "P", "F").Body);
         InOrder(body, "IlLocal(\"__tcs_t0\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"__tcs_t0\"))", "IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False)",
             "IlMultiAssign([IlVar(\"n\")], [IlHostCall(\"host.size\", [IlVar(\"t\")])], False)", "IlInvoke(IlNonNull(IlVar(\"", "\"area\", [IlVar(\"", "IlHostValue(\"host.count\")", "IlField(IlVar(\"c\"), \"x\")");
@@ -998,7 +1019,6 @@ public class BoundTreeTests
         var export = IlExport.Export(["public static class P { static int Arg() { return 1; } public static string F(string p) { Host.Say(p); return Host.Read(p) + Host.Count(Arg(), Arg()); } public static void Main() { } }"],
             referenceSources: ["public static class Host { public static string Read(string path) { return \"\"; } public static int Count(int a, int b) { return 0; } public static void Say(string text) { } }"]);
         Assert.Empty(export.Diagnostics);
-        Assert.Empty(export.UnboundBodies);
         foreach (var c in export.Classes)
         {
             foreach (var m in c.Methods)
@@ -1035,9 +1055,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheOutsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheOutsProgram_HasIl()
     {
-        Assert.Empty(Exported(Outs).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Outs));
     }
 
     // A call with out arguments is one statement that writes the value of the call and the out values. `out var` declares its local before the statement
@@ -1068,12 +1088,12 @@ public class BoundTreeTests
         InOrder(Body(Outs, "InALoop"), "IlWhile(IlLit(Bool, true), {", "IlMultiAssign([", "IlBreak");
     }
 
-    // An out argument that is not a local is a form the compile stops: IlBuild does not build it either
+    // An out argument that is not a local is a form the compile stops
     [Theory]
     [InlineData("class C { public int X; } static bool F(Dictionary<string, int> d, C c) { return d.TryGetValue(\"a\", out c.X); }", "out argument that is not a local")]
     public void WhatTheBoundTreeLacksOfOutArguments_SaysWhy(string member, string reason)
     {
-        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+        Assert.Equal(["unsupported syntax: " + reason], Refused(member + " public static void Main() { }"));
     }
 
     // ---- Function values ----
@@ -1105,9 +1125,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheFunctionsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheFunctionsProgram_HasIl()
     {
-        Assert.Empty(Exported(Functions).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Functions));
     }
 
     // A function value is a closure whose body is a body of its own, and a static method is a method group. Making one is not ordered against the other operands
@@ -1187,9 +1207,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheMoreProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheMoreProgram_HasIl()
     {
-        Assert.Empty(Exported(More).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(More));
     }
 
     [Fact]
@@ -1280,11 +1300,15 @@ public class BoundTreeTests
 
     // 12 bodies (2 accessors of Prop, Twice, the constructor, 5 methods, the operator, Arg, Main), 5 initial values and 3 default values
     [Fact]
-    public void EveryKindOfBody_GoesThroughTheBoundTree()
+    public void EveryKindOfBody_HasIl()
     {
         var export = Exported(Kinds);
-        Assert.Empty(export.UnboundBodies);
-        Assert.Equal(20, export.BoundBodies);
+        AssertEveryBodyHasIl(export);
+        var c = export.Classes.Single(x => x.Name == "C");
+        // The initial values of Count, Items, Inc, Name and Next
+        Assert.Equal(5, c.Fields.Count(f => f.Init != null));
+        // The default values of k, s and c
+        Assert.Equal(3, c.Methods.Single(m => m.Name == "Sum").ParameterDefaults.Count(d => d != null));
     }
 
     private static ExMethod MethodOf(ExportResult export, string type, string name)
@@ -1350,9 +1374,7 @@ public class BoundTreeTests
             Console.WriteLine(x + twice(Q.Arg()));
             public static class Q { public static int Arg() { return 1; } }
             """);
-        Assert.Equal(2, export.BoundBodies);
         InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlLocal(\"x\", IlStaticCall(\"Q\", \"Arg\", [])", "IlLocal(\"twice\", IlClosure([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
-        Assert.Empty(export.UnboundBodies);
     }
 
     // ---- Structs: places, copies, and the order of the operands of a place ----
@@ -1391,9 +1413,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheStructsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheStructsProgram_HasIl()
     {
-        Assert.Empty(Exported(Structs).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Structs));
     }
 
     // A value that goes into a place, to a parameter or out of a function is copied; the result of a call too
@@ -1514,9 +1536,9 @@ public class BoundTreeTests
     }
 
     [Fact]
-    public void EveryBodyOfTheGenericsProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheGenericsProgram_HasIl()
     {
-        Assert.Empty(Unspecialized(Generics).UnboundBodies);
+        AssertEveryBodyHasIl(Unspecialized(Generics));
     }
 
     // A call that closes a generic method or a static method of a generic type gives, after its arguments, what the callee needs of each type argument.
@@ -1582,9 +1604,9 @@ public class BoundTreeTests
         """;
 
     [Fact]
-    public void EveryBodyOfTheRestProgram_GoesThroughTheBoundTree()
+    public void EveryBodyOfTheRestProgram_HasIl()
     {
-        Assert.Empty(Exported(Rest).UnboundBodies);
+        AssertEveryBodyHasIl(Exported(Rest));
     }
 
     // An operator on a `T?` is the lifted operator on two `T?`; ?? reads its right side only when there is no value, and GetValueOrDefault evaluates its argument first
@@ -1679,7 +1701,7 @@ public class BoundTreeTests
             "IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True, False), IlVar(\"__tcs_b1\"))");
     }
 
-    // What earlier stayed with IlBuild goes through the bound tree
+    // Forms that have a bound tree
     [Theory]
     [InlineData("static void G(Func<V, int> f) { } static void F() { G(v => v.X); }")]
     [InlineData("static V F(V[] a) { return a[0]; }")]
@@ -1717,8 +1739,8 @@ public class BoundTreeTests
     [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }")]
     [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }")]
     [InlineData("static int F(Dictionary<Func<int>, int> d) { return d.Count; }")]
-    public void WhatTheBoundTreeOnceLacked_GoesThroughTheBoundTree(string member)
+    public void AMember_HasIl(string member)
     {
-        Assert.Empty(Unbound(member + " public static void Main() { }"));
+        AssertEveryBodyHasIl(Exported(WithMembers(member + " public static void Main() { }")));
     }
 }

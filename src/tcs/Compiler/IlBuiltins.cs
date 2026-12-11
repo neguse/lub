@@ -282,4 +282,161 @@ public static class IlBuiltins
 
     // `T?` of a reference type is the same type as `T`
     private static IlType Plain(IlType t) => t.IsAnnotation ? t.Elem : t;
+
+    // ---- The built-in members of the language, as runtime functions ----
+
+    /// <summary>組み込みの method m を呼ぶ runtime の関数の名前。bound tree が呼ばない method は ""。IL は、受け手 (あれば) と引数をそのまま並べた、その関数の呼び出し 1 つになる。
+    /// 関数は null の受け手を自分で見つける (il-spec §9)。string の method の char の引数は bound tree で 1 文字の string なので、string を受ける関数になる。
+    /// static の method は型の名前で呼ぶもの (`Math.Abs`、`char.IsDigit`) で、TinySystem の facade のものではない。</summary>
+    public static string Callee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "List.Add":
+            case "List.RemoveAt":
+            case "List.Clear":
+            case "List.Sort":
+            case "List.Contains":
+            case "List.IndexOf":
+            case "List.Remove":
+            case "List.FindIndex":
+            case "List.RemoveAll":
+            case "List.Insert":
+            case "List.GetRange":
+            case "Dict.Add":
+            case "Dict.Clear":
+            case "Dict.ContainsKey":
+            case "Dict.Remove":
+            case "String.Trim":
+            case "String.Contains":
+            case "String.Replace":
+            case "String.Split":
+            case "String.StartsWith":
+            case "String.EndsWith":
+                return m.Builtin;
+            // `s.Split()` splits at white space
+            case "String.SplitWhite":
+                return "String.Split";
+            case "Queue.Contains":
+            case "Queue.Enqueue":
+            case "Queue.Dequeue":
+            case "Queue.Clear":
+                return "TcsQueue." + m.Name;
+            case "HashSet.Add":
+            case "HashSet.Remove":
+            case "HashSet.Contains":
+            case "HashSet.Clear":
+                return "TcsHashSet." + m.Name;
+            // TinySystem.Text methods are calls to the runtime's TinySystem.Utf8
+            case "Runes.RuneCount":
+            case "Runes.RuneSubstring":
+            case "Utf8.Slice":
+            case "Utf8.ToString":
+                return "TinySystem.Utf8." + m.Name;
+            case "String.ToUpper":
+                return "__tcs_upper";
+            case "String.ToLower":
+                return "__tcs_lower";
+            case "Queue.Peek": return "TcsQueue.Peek";
+            case "String.ContainsChar": return "String.Contains";
+            case "String.ReplaceChar": return "String.Replace";
+            case "String.SplitChar": return "String.Split";
+            case "String.StartsWithChar": return "String.StartsWith";
+            case "String.EndsWithChar": return "String.EndsWith";
+            case "Console.WriteLine": return "__tcs_writeline";
+            case "Console.Write": return "__tcs_write";
+            case "Environment.GetEnvironmentVariable": return "__tcs_getenv";
+            case "String.IsNullOrEmpty":
+            case "String.CompareOrdinal":
+                return m.Builtin;
+            case "Int.Parse": return "__tcs_iparse";
+            case "Float.Parse": return "__tcs_fparse";
+            case "Runes.RuneCountStatic":
+            case "Runes.RuneSubstringStatic":
+                return "TinySystem.Utf8." + m.Name;
+            case "Math.Abs":
+            case "Math.Min":
+            case "Math.Max":
+            case "Math.Atan2":
+            case "Math.Clamp":
+            case "Math.Pow":
+            case "Math.Sign":
+            case "Math.CompareTo":
+                return m.Builtin;
+            case "Random.Seed": return "TinySystem.Random." + m.Name;
+            case "GC.Collect": return "__tcs_gc_collect";
+        }
+        if (!m.IsStatic) return "";
+        if (m.Builtin.StartsWith("Char.")) return "Char." + m.Name;
+        if (m.Builtin.StartsWith("Math.")) return "Math." + (m.Name == "Ceiling" ? "Ceil" : m.Name);
+        return "";
+    }
+
+    /// <summary>out の引数で 2 つめの値を返す組み込みの method (Dictionary.TryGetValue、int.TryParse、float.TryParse) が呼ぶ、両方の値を返す runtime の関数の名前。ほかの method は ""。</summary>
+    public static string OutCallee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "Dict.TryGetValue": return "Dict.TryGet";
+            case "Int.TryParse": return "Math.TryParseInt";
+            case "Float.TryParse": return "Math.TryParseFloat";
+        }
+        return "";
+    }
+
+    /// <summary>string.Join か (どの形でも)。</summary>
+    public static bool IsJoin(Symbol m)
+    {
+        return m.Builtin == "String.Join" || m.Builtin == "String.JoinAny" || m.Builtin == "String.JoinArgs";
+    }
+
+    /// <summary>string.Join が受ける値 (List、配列、Dictionary の Keys / Values) の要素の型。</summary>
+    public static TypeSym? JoinElement(TypeSym values)
+    {
+        if (values.Kind == TypeKind.KeyCollection) return values.Arg(0);
+        if (values.Kind == TypeKind.ValueCollection) return values.Arg(1);
+        return IlTypes.ElementOf(values);
+    }
+
+    /// <summary>要素の型ごとの `String.Join*` の callee の接尾辞。文字列にできない要素は null。</summary>
+    public static string? JoinKind(TypeSym elem)
+    {
+        if (IlTypes.IsNullableValueType(elem)) return null;
+        if (elem.Kind == TypeKind.String) return "String";
+        if (IlTypes.IsChar(elem)) return "Char";
+        if (elem.Kind == TypeKind.Bool) return "Bool";
+        if (IlTypes.IsFloating(elem)) return "Float";
+        // An enum whose names are not written (IlNames.EnumTypeRef) is its number
+        if (IlTypes.IsIntegral(elem) || elem.Kind == TypeKind.Enum) return "Int";
+        return null;
+    }
+
+    /// <summary>数 (と `T?`) の標準の書式 format が `String.FormatFloat` / `String.FormatInt` に渡す spec (il-spec §13)。その型の標準の書式でなければ null。
+    /// 精度は 9 桁までの数で、`G03` は `G3` と同じなので数として渡す。R は G と同じで、float の R は精度を使わない。</summary>
+    public static string? NumberFormatSpec(TypeSym? type, string format)
+    {
+        bool isFloat = IlTypes.IsFloating(type);
+        var u = new TinySystem.Text.Utf8Bytes(format);
+        int n = u.Length;
+        if ((!isFloat && !IlTypes.IsIntegral(type)) || n == 0 || n > 10) return null;
+        for (int i = 1; i < n; i++)
+        {
+            if (u[i] < '0' || u[i] > '9') return null;
+        }
+        int first = u[0];
+        int kind = first == 'R' ? 'G' : first == 'r' ? 'g' : first;
+        var kinds = isFloat ? "GgEeFfNn" : "GgEeFfNnDdXx";
+        var ku = new TinySystem.Text.Utf8Bytes(kinds);
+        bool known = false;
+        for (int i = 0; i < ku.Length; i++)
+        {
+            if (ku[i] == kind) known = true;
+        }
+        if (!known) return null;
+        var kindText = Strings.Prefix(kind == first ? format : (kind == 'G' ? "G" : "g"), 1);
+        if (n == 1 || (isFloat && kind != first)) return kindText;
+        int digits = 0;
+        for (int i = 1; i < n; i++) digits = digits * 10 + (u[i] - '0');
+        return kindText + digits;
+    }
 }

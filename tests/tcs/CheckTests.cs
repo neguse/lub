@@ -1,11 +1,11 @@
 namespace TinyCs.Tests;
 
-// tcs check (Session.CheckOnly) does not return IL; it builds IL and reports bodies and expressions that cannot be built as TCS1001.
-// An expression whose `as` target is a class passes the compliance check but cannot become IL (the reason remains in the internal error of the build)
+// tcs check (Session.CheckOnly) does not return IL; it builds IL and reports what cannot be built as TCS1001, where it is written.
+// An expression whose `as` target is a class passes the compliance check but cannot become IL
 public class CheckTests
 {
     [Fact]
-    public void UnbuildableBodies_AreUnsupportedSyntaxInFileAndPositionOrder()
+    public void WhatCannotBeBuilt_IsUnsupportedSyntaxInFileAndPositionOrder()
     {
         var result = Checker.Check(["""
             public class Foo { }
@@ -20,18 +20,15 @@ public class CheckTests
 
         Assert.Equal(
         [
-            "A.cs(4,36): error TCS1001: unsupported syntax: Block",
-            "A.cs(6,21): error TCS1001: unsupported syntax: As",
-            "A.cs(7,32): error TCS1001: unsupported syntax: Binary",
-            "internal: IlBuild: as (As at A.cs:6)",
-            "internal: IlBuild: as (As at A.cs:4)",
-            "internal: IlBuild: as (As at A.cs:7)",
+            "A.cs(4,45): error TCS1001: unsupported syntax: as Foo",
+            "A.cs(6,21): error TCS1001: unsupported syntax: as Foo",
+            "A.cs(7,32): error TCS1001: unsupported syntax: as Foo",
         ], result.Errors);
     }
 
-    // Top-level statements are built one by one, and each statement that cannot become IL is reported
+    // Each statement of a body that cannot become IL is reported
     [Fact]
-    public void UnbuildableTopLevelStatements_AreReportedOneByOne()
+    public void UnbuildableStatements_AreReportedOneByOne()
     {
         var result = Checker.Check(["""
             public class Foo { }
@@ -42,9 +39,7 @@ public class CheckTests
             var b = o as Foo;
             """], ["Foo.cs", "Main.cs"]);
 
-        Assert.Equal(2, result.Errors.Count(e => e.Contains("error TCS1001: unsupported syntax: LocalDecl")));
-        Assert.Contains(result.Errors, e => e.StartsWith("Main.cs(2,1): error TCS1001"));
-        Assert.Contains(result.Errors, e => e.StartsWith("Main.cs(4,1): error TCS1001"));
+        Assert.Equal(["Main.cs(2,9): error TCS1001: unsupported syntax: as Foo", "Main.cs(4,9): error TCS1001: unsupported syntax: as Foo"], result.Errors);
     }
 
     // Expression-bodied constructors are turned into IL too (reported if they cannot be built)
@@ -60,7 +55,7 @@ public class CheckTests
             """], ["A.cs"]);
 
         Assert.True(ok.Success, string.Join("\n", ok.Errors));
-        Assert.Contains("A.cs(2,48): error TCS1001: unsupported syntax: Assign", bad.Errors);
+        Assert.Equal(["A.cs(2,52): error TCS1001: unsupported syntax: as Foo"], bad.Errors);
     }
 
     [Theory]

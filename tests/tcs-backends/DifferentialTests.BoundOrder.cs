@@ -4,7 +4,6 @@ namespace TinyCs.Backends.Tests;
 // compared with the same program on CoreCLR
 public class BoundOrderDifferentialTests
 {
-    // The statements under test are the body of Run, which has nothing else in it: the methods that print are built by IlBuild
     private static string Program(string body) => $$"""
         using System;
         public class Box
@@ -37,21 +36,6 @@ public class BoundOrderDifferentialTests
             }
         }
         """;
-
-    // The body under test goes through the bound tree: the program has no more bodies built by IlBuild than the same program with an empty body
-    private static void AssertBound(Func<string, string> program, string body)
-    {
-        Assert.Equal(Unbound(program("")), Unbound(program(body)));
-    }
-
-    private static List<string> Unbound(string source)
-    {
-        var session = new Tcs.Session("") { ExportOnly = true };
-        session.SetSource("p.cs", source);
-        var result = session.Compile();
-        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return result.Export!.UnboundBodies;
-    }
 
     [Theory]
     [InlineData("x = b.F + T(1);")]
@@ -86,7 +70,6 @@ public class BoundOrderDifferentialTests
     [InlineData("float f = 1.5f; float g = f++ + (f *= 2f); if (g == 6.5f && f == 5f) x = 1; string s = \"a\"; string t = (s += \"b\") + s; if (t == \"abab\") x += 2; bool on = false; if ((on = C(true)) && on) x += 4;")]
     public void Order_IsTheOrderOfCoreClr(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -107,7 +90,6 @@ public class BoundOrderDifferentialTests
     [InlineData("x = (x = T(1)) / (x - 1) + T(2);")]
     public void Fault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertFaultParity(Program(body), "P");
     }
 
@@ -199,7 +181,6 @@ public class BoundOrderDifferentialTests
     [InlineData("List<int> l; int n = (l = L(b.Items)).Count + l[T(0)]; x = n; b.Next.Items = l = b.Next.Items;")]
     public void Collections_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Collections, body);
         Backends.AssertParity(Collections(body), "P");
     }
 
@@ -258,7 +239,6 @@ public class BoundOrderDifferentialTests
     [InlineData("int i = 5; x = b.Arr[i = T(1)] + b.Arr[i++ + 2] + T(2);")]
     public void CollectionFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Collections, body);
         Backends.AssertFaultParity(Collections(body), "P");
     }
 
@@ -356,7 +336,6 @@ public class BoundOrderDifferentialTests
     [InlineData("string no = null; Text(K(\"abc\").Replace(K(\"b\"), no) + \"|\");")]
     public void Members_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Members, body);
         Backends.AssertParity(Members(body), "P");
     }
 
@@ -384,7 +363,6 @@ public class BoundOrderDifferentialTests
     [InlineData("foreach (var v in l) { T(v); if (v == 2) l.Clear(); }")]
     public void MemberFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Members, body);
         Backends.AssertFaultParity(Members(body), "P");
     }
 
@@ -464,7 +442,6 @@ public class BoundOrderDifferentialTests
     [InlineData("int q = 0; x = Div(T(9), T(4), out q, out var r) ? q + r : (Div(1, 1, out q, out r) ? 1 : 2); x += q;")]
     public void Outs_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Outs, body);
         Backends.AssertParity(Outs(body), "P");
     }
 
@@ -477,7 +454,6 @@ public class BoundOrderDifferentialTests
     [InlineData("x = int.TryParse(K(\"0\"), out var n) ? T(1) / n : T(2);")]
     public void OutFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Outs, body);
         Backends.AssertFaultParity(Outs(body), "P");
     }
 
@@ -565,7 +541,6 @@ public class BoundOrderDifferentialTests
     [InlineData("x = x + (x switch { 5 => x = T(9), _ => x++ }) + x;")]
     public void Patterns_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Patterns, body);
         Backends.AssertParity(Patterns(body), "P");
     }
 
@@ -581,7 +556,6 @@ public class BoundOrderDifferentialTests
     [InlineData("if (none is Sq { W: 0 }) x = 1; x = T(1) / (x - 5);")]
     public void PatternFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Patterns, body);
         Backends.AssertFaultParity(Patterns(body), "P");
     }
 
@@ -654,7 +628,6 @@ public class BoundOrderDifferentialTests
     [InlineData("var q = new Queue<int>(); q.Enqueue(T(4)); q.Enqueue(T(5)); x = q.Peek() * 10 + q.Count + q.Peek();")]
     public void Texts_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Texts, body);
         Backends.AssertParity(Texts(body), "P");
     }
 
@@ -669,7 +642,6 @@ public class BoundOrderDifferentialTests
     [InlineData("Console.WriteLine(name + none.Ch + T(1));")]
     public void TextFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Texts, body);
         Backends.AssertFaultParity(Texts(body), "P");
     }
 
@@ -709,7 +681,6 @@ public class BoundOrderDifferentialTests
     [InlineData("string s = Text(null); char n = 'n'; x = (shift ? c : n) + T(1) + (s == null ? Ch('e') : 'f');")]
     public void Widenings_AreTheSameNumberAsOnCoreClr(string body)
     {
-        AssertBound(Widenings, body);
         Backends.AssertParity(Widenings(body), "P");
     }
 
@@ -772,7 +743,6 @@ public class BoundOrderDifferentialTests
     [InlineData("Console.WriteLine(nameof(x) + nameof(Sq) + nameof(sq) + nameof(K.B));")]
     public void Casts_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Casts, body);
         Backends.AssertParity(Casts(body), "P");
     }
 
@@ -789,7 +759,6 @@ public class BoundOrderDifferentialTests
     [InlineData("x = T(1) + (none ?? S(none)).Sides;")]
     public void CastFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Casts, body);
         Backends.AssertFaultParity(Casts(body), "P");
     }
 
@@ -858,7 +827,6 @@ public class BoundOrderDifferentialTests
     [InlineData("Func<int, bool> even = v => v % 2 == 0; Func<object, int> len = o => o is string s ? s.Split('b').Length : -1; Func<string, int> parse = t => int.TryParse(t, out var n) ? n : -1; x = (even(T(4)) ? 1 : 0) + len(\"abc\") + len(null) + parse(\"12\") + parse(\"x\");")]
     public void Functions_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Functions, body);
         Backends.AssertParity(Functions(body), "P");
     }
 
@@ -876,7 +844,6 @@ public class BoundOrderDifferentialTests
     [InlineData("int y = 1; Action up = () => y--; x = y + Apply(v => { up(); return v / y; }, T(1)) + y;")]
     public void FunctionFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Functions, body);
         Backends.AssertFaultParity(Functions(body), "P");
     }
 
@@ -943,7 +910,6 @@ public class BoundOrderDifferentialTests
     [InlineData("Bag z = (Bag)null; string s = (string)null; if (z == null && s == null) x++; if ((List<int>)null == null) x += 2; object o = (object)null; if (o == null) x += 4;")]
     public void More_IsInTheOrderOfCoreClr(string body)
     {
-        AssertBound(More, body);
         Backends.AssertParity(More(body), "P");
     }
 
@@ -962,7 +928,6 @@ public class BoundOrderDifferentialTests
     [InlineData("do { x = T(1) / (x - 4); } while (T(2) > 0);")]
     public void MoreFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(More, body);
         Backends.AssertFaultParity(More(body), "P");
     }
 
@@ -1019,7 +984,6 @@ public class BoundOrderDifferentialTests
     [Fact]
     public void EveryKindOfBody_IsInTheOrderOfCoreClr()
     {
-        Assert.Empty(Unbound(Kinds));
         Backends.AssertFaultParity(Kinds, "P");
     }
 }

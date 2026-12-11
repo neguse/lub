@@ -153,10 +153,10 @@ public class CliRuntimeTests
         Assert.Empty(result.Stderr);
     }
 
-    // An expression whose `as` target is a class passes the compliance check but cannot become IL. check builds IL and stops with TCS1001 and the reason,
-    // and tcs c stops for the same reason (it does not write C with the initializer set to the default value)
+    // An expression whose `as` target is a class passes the compliance check but cannot become IL. check builds IL and stops with TCS1001,
+    // and tcs c stops with the same diagnostic (it does not write C with the initializer set to the default value)
     [Fact]
-    public void Cli_CheckAndC_StopOnExpressionsTheIlBuilderCannotBuild()
+    public void Cli_CheckAndC_StopOnExpressionsThatCannotBecomeIl()
     {
         using var temp = TempDir.Create();
         var inputPath = temp.Write("app.cs", """
@@ -174,10 +174,9 @@ public class CliRuntimeTests
         var c = RunCli("c", "--entry", "P", inputPath, "-o", outputPath);
 
         Assert.Equal(1, check.ExitCode);
-        Assert.Contains($"{inputPath}(5,21): error TCS1001: unsupported syntax: As", check.Stderr);
-        Assert.Contains($"internal: IlBuild: as (As at {inputPath}:5)", check.Stderr);
+        Assert.Contains($"{inputPath}(5,21): error TCS1001: unsupported syntax: as Foo", check.Stderr);
         Assert.Equal(1, c.ExitCode);
-        Assert.Contains($"internal: IlBuild: as (As at {inputPath}:5)", c.Stderr);
+        Assert.Contains($"{inputPath}(5,21): error TCS1001: unsupported syntax: as Foo", c.Stderr);
         Assert.False(File.Exists(outputPath));
     }
 

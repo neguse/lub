@@ -82,20 +82,6 @@ public class BoundStructsDifferentialTests
         }
         """;
 
-    private static void AssertBound(Func<string, string> program, string body)
-    {
-        Assert.Equal(Unbound(program("")), Unbound(program(body)));
-    }
-
-    private static List<string> Unbound(string source)
-    {
-        var session = new Tcs.Session("") { ExportOnly = true };
-        session.SetSource("p.cs", source);
-        var result = session.Compile();
-        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return result.Export!.UnboundBodies;
-    }
-
     // Every copy point: what is done to the copy is not done to the original
     [Theory]
     // The initial value of a local, and an assignment to a local
@@ -124,7 +110,6 @@ public class BoundStructsDifferentialTests
     [InlineData("var d = default(V); d.X = 1; Show(d); var z = new V(); z.Y = 2; Show(z); a = default; h.Val = new V();")]
     public void ACopy_IsAValueOfItsOwn(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -146,7 +131,6 @@ public class BoundStructsDifferentialTests
     [InlineData("x = Take(a) + a.X; x += Take(h.Val) + h.Val.X;")]
     public void APlace_KeepsWhatIsWritten(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -169,7 +153,6 @@ public class BoundStructsDifferentialTests
     [InlineData("var p = new RP(T(1), T(2)); var q = p with { A = T(3), B = p.A + T(4) }; Console.WriteLine(q.A * 100 + q.B);")]
     public void TheOperandsOfAPlace_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -192,7 +175,6 @@ public class BoundStructsDifferentialTests
     [InlineData("x = G(T(1), none.Val.X);")]
     public void APlaceFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertFaultParity(Program(body), "P");
     }
 }
