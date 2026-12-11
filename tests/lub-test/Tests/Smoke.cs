@@ -8,7 +8,7 @@ public static class Smoke
         string[] everywhere =
         [
             "lub_tcs_sources_smoke", "lub_tcs_resolve_smoke", "lub_vm_project_smoke", "lub_physics_box2d_smoke", "lub_physics_box3d_smoke",
-            "lub_surfacenets_smoke", "lub_sdf_smoke", "lub_resources_smoke", "lub_shader_layout_smoke",
+            "lub_surfacenets_smoke", "lub_sdf_smoke", "lub_resources_smoke", "lub_use_buffer_smoke", "lub_shader_layout_smoke",
         ];
         foreach (var name in everywhere) yield return One(name);
         // These open a window and a virtual pad. They fail on the macOS CI runner, and why is not known

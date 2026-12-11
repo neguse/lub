@@ -43,6 +43,15 @@ public static class TestDeferredData
         Check.That(i3 != null, "use_buffer_ints: matching version must accept nil data");
         Check.That(Gfx.UseBufferInts("dd_ints", Gfx.BufferType.Index, null, 2) == null, "use_buffer_ints: nil data on mismatch must be absent");
         Check.That(Gfx.UseBufferInts("dd_ints_new", Gfx.BufferType.Index, null, 1) == null, "use_buffer_ints: nil data, first declaration must be absent");
+
+        var idxFloats = new List<float> { 0.0f, 1.0f, 2.0f };
+        var fi1 = Gfx.UseBuffer("dd_idx_f", Gfx.BufferType.Index, idxFloats, 1);
+        Check.That(fi1 != null && fi1.Version == 1, "use_buffer index: first declaration");
+        var fi2 = Gfx.UseBuffer("dd_idx_f", Gfx.BufferType.Index, idxFloats, 1);
+        Check.That(fi2 != null && fi2.Version == 1, "use_buffer index: matching version with data");
+        var fi3 = Gfx.UseBuffer("dd_idx_f", Gfx.BufferType.Index, null, 1);
+        Check.That(fi3 != null, "use_buffer index: matching version must accept nil data");
+        Check.That(Gfx.UseBuffer("dd_idx_f", Gfx.BufferType.Index, null, 2) == null, "use_buffer index: nil data on mismatch must be absent");
     }
 
     static void Textures()

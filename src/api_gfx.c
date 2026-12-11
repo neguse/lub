@@ -444,6 +444,13 @@ static LubStatus use_buffer_floats(App *app, const char *fn, LubStr key,
   if (data_count <= 0)
     return lub_api_fail(app, "%s: empty data", fn);
   if (type == SGL_BUFFER_INDEX) {
+    // Check a stored version match before allocating and converting every
+    // element, so re-asserting an unchanged INDEX buffer does not read data.
+    if (version) {
+      LubStatus hit = use_buffer_impl(app, key, type, NULL, -1, version, out);
+      if (hit != LUB_NOT_FOUND)
+        return hit;
+    }
     uint32_t *idx = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)data_count);
     if (!idx)
       return lub_api_fail(app, "%s: out of memory", fn);
