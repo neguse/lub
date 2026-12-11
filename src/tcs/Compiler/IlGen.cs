@@ -64,7 +64,14 @@ public sealed class IlGen
 
     private IlExpr Untyped(BoundExpr e)
     {
-        if (e is BoundLiteral lit) return lit.Value.Kind == ConstKind.Null ? IlLiterals.Null() : IlLiterals.Of(lit.Value);
+        if (e is BoundLiteral lit)
+        {
+            if (lit.Value.Kind == ConstKind.Null) return IlLiterals.Null();
+            // An enum member is its number, with the type of the enum
+            if (lit.Type.Kind == TypeKind.Enum) return new IlLit(IlLitKind.Int, lit.Value.I, 0f, "", IlTypes.Type(lit.Type), null);
+            return IlLiterals.Of(lit.Value);
+        }
+        if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundLocal local) return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         if (e is BoundThis me) return new IlVar("self", IlTypes.Type(me.Type), null);
         if (e is BoundNonNull check)
@@ -92,7 +99,17 @@ public sealed class IlGen
             case BoundBinaryOp.IntDiv: return new IlCall("__tcs_idiv", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
             case BoundBinaryOp.IntRem: return new IlCall("__tcs_irem", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
         }
-        return IlTyping.Bin(IlOp(bin.Op), l, r, null);
+        var op = IlOp(bin.Op);
+        if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
+        // The identity of two values that may hold a record: == on the IL compares the fields of a record
+        bool literal = bin.L is BoundLiteral || bin.R is BoundLiteral;
+        if ((bin.Op == BoundBinaryOp.RefEq || bin.Op == BoundBinaryOp.RefNe) && !literal && IlBuild.IsReferenceEquality(bin.L.Type, bin.R.Type))
+        {
+            var same = new IlCall("__tcs_refeq", Two(l, r), IlType.Bool, null);
+            if (op == IlBinOp.Eq) return same;
+            return IlTyping.Paren(IlTyping.Un(IlUnOp.Not, same, null), null);
+        }
+        return IlTyping.Bin(op, IlBuild.EqualityOperand(l, r), IlBuild.EqualityOperand(r, l), null);
     }
 
     private static IlBinOp IlOp(BoundBinaryOp op)
@@ -113,10 +130,16 @@ public sealed class IlGen
             case BoundBinaryOp.IntEq:
             case BoundBinaryOp.FloatEq:
             case BoundBinaryOp.BoolEq:
+            case BoundBinaryOp.EnumEq:
+            case BoundBinaryOp.StringEq:
+            case BoundBinaryOp.RefEq:
                 return IlBinOp.Eq;
             case BoundBinaryOp.IntNe:
             case BoundBinaryOp.FloatNe:
             case BoundBinaryOp.BoolNe:
+            case BoundBinaryOp.EnumNe:
+            case BoundBinaryOp.StringNe:
+            case BoundBinaryOp.RefNe:
                 return IlBinOp.Ne;
             case BoundBinaryOp.IntLt:
             case BoundBinaryOp.FloatLt:

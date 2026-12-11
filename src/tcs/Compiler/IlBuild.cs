@@ -2644,7 +2644,7 @@ public sealed class IlBuild
     }
 
     // An operand of `==` / `!=` on two references of different types (an interface and a class, object and a string): the references are compared as objects
-    private static IlExpr EqualityOperand(IlExpr operand, IlExpr other)
+    public static IlExpr EqualityOperand(IlExpr operand, IlExpr other)
     {
         if (operand.Ty == null || other.Ty == null) return operand;
         var mine = WithoutAnnotation(operand.Ty);
@@ -5149,7 +5149,7 @@ public sealed class IlBuild
 
     // Combinations where == is a reference comparison and yet the runtime value may be a record (if one side has a record static type, it is record equality).
     // Comparison with a null literal is excluded because value equality and reference comparison give the same result
-    private static bool IsReferenceEquality(TypeSym lt, TypeSym rt)
+    public static bool IsReferenceEquality(TypeSym lt, TypeSym rt)
     {
         if (lt.Kind == TypeKind.Null || rt.Kind == TypeKind.Null) return false;
         if (IsRecordClass(lt) || IsRecordClass(rt)) return false;

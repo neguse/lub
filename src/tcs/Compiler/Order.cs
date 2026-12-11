@@ -120,6 +120,7 @@ public sealed class Order
             var ops = Operands(parts, acc, -1);
             return bin with { L = ops[0], R = ops[1] };
         }
+        if (e is BoundConditional choice) return Conditional(choice, acc);
         if (e is BoundCall call)
         {
             var parts = new List<BoundExpr>();
@@ -145,6 +146,25 @@ public sealed class Order
         inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Origin), bin.Origin));
         BoundExpr test = bin.Op == BoundBinaryOp.BoolAnd ? result : new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
         acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Origin));
+        return result;
+    }
+
+    // `c ? a : b`: only the chosen arm is evaluated. When an arm needs statements, the arms go under an if and the value to a temporary
+    private BoundExpr Conditional(BoundConditional choice, List<BoundStat> acc)
+    {
+        var cond = Value(choice.Cond, acc);
+        var whenTrue = new List<BoundStat>();
+        var whenFalse = new List<BoundStat>();
+        var t = Value(choice.WhenTrue, whenTrue);
+        var f = Value(choice.WhenFalse, whenFalse);
+        if (whenTrue.Count == 0 && whenFalse.Count == 0) return choice with { Cond = cond, WhenTrue = t, WhenFalse = f };
+        var temp = new LocalSym("__tcs_t" + _temps, choice.Type);
+        _temps++;
+        var result = new BoundLocal(temp, choice.Type, choice.Origin);
+        acc.Add(new BoundLocalDecl(temp, null, choice.Type, choice.Origin));
+        whenTrue.Add(new BoundExprStat(new BoundAssign(result, t, choice.Type, choice.Origin), choice.Origin));
+        whenFalse.Add(new BoundExprStat(new BoundAssign(result, f, choice.Type, choice.Origin), choice.Origin));
+        acc.Add(new BoundIf(cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Origin));
         return result;
     }
 
@@ -222,6 +242,7 @@ public sealed class Order
         if (e is BoundUnary unary) return IsStable(unary.E);
         if (e is BoundConversion conv) return IsStable(conv.E);
         if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
+        if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
         return false;
     }
 
@@ -278,7 +299,7 @@ public sealed class Order
             ops = new List<BoundExpr>();
             ops.Add(plain.Value);
         }
-        bool lazy = e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
+        bool lazy = e is BoundConditional || e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
         int acting = 0;
         int unstable = 0;
         foreach (var x in ops)

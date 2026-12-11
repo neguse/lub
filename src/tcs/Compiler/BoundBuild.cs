@@ -149,7 +149,7 @@ public sealed class BoundBuilder
 
     // ---- Types ----
 
-    // The types whose values this builder handles so far: int, float, bool, string, and the classes and interfaces the program declares
+    // The types whose values this builder handles so far: int, float, bool, string, the enums, and the classes and interfaces the program declares
     private static bool IsPlain(TypeSym? t)
     {
         if (t == null || t.ContainsTypeParam()) return false;
@@ -163,8 +163,16 @@ public sealed class BoundBuilder
             case TypeKind.Class:
             case TypeKind.Interface:
                 return t.Decl != null && !t.Decl.IsRef;
+            case TypeKind.Enum:
+                return t.Decl != null && !IlTypes.IsUIntEnum(t);
         }
         return false;
+    }
+
+    // A type whose values are references that == compares by identity (a record class compares its fields, and a string its text)
+    private static bool IsIdentity(TypeSym t)
+    {
+        return IsObject(t) && !(t.Decl != null && t.Decl.IsRecord);
     }
 
     private static bool IsObject(TypeSym? t)
@@ -207,6 +215,18 @@ public sealed class BoundBuilder
                 return Unary(e, origin);
             case NodeKind.Conv:
                 return Conversion(e, origin);
+            case NodeKind.Conditional:
+                {
+                    if (!IsPlain(e.Type)) return NoExpr("conditional of type " + (e.Type != null ? e.Type.Name : "?"));
+                    var cond = Expr(e.A!);
+                    if (cond == null) return null;
+                    var whenTrue = Expr(e.B!);
+                    if (whenTrue == null) return null;
+                    var whenFalse = Expr(e.C!);
+                    if (whenFalse == null) return null;
+                    if (!SameType(whenTrue.Type, e.Type!) || !SameType(whenFalse.Type, e.Type!)) return NoExpr("conditional arms");
+                    return new BoundConditional(cond, whenTrue, whenFalse, e.Type!, origin);
+                }
         }
         return NoExpr("expression " + e.Kind);
     }
@@ -229,6 +249,7 @@ public sealed class BoundBuilder
             if (local == null || local.IsConst || local.IsOut) return NoExpr("local");
             return new BoundLocal(local, id.Type!, origin);
         }
+        if (id.Info == RefKind.EnumMember && id.Sym != null && id.Sym.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(id.Sym.ConstVal.I), id.Type!, origin);
         if (id.Info == RefKind.Field || id.Info == RefKind.Property)
         {
             var s = id.Sym;
@@ -244,6 +265,7 @@ public sealed class BoundBuilder
         if (ma.Value == 1) return NoExpr("conditional access");
         if (!IsPlain(ma.Type)) return NoExpr("member of type " + (ma.Type != null ? ma.Type.Name : "?"));
         var s = ma.Sym;
+        if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), ma.Type!, origin);
         if (ma.Info != RefKind.Field && ma.Info != RefKind.Property) return NoExpr("member");
         if (!IsStorage(s) || s!.Builtin != "") return NoExpr("member");
         if (s.IsStatic) return new BoundStaticField(s, ma.Type!, origin);
@@ -272,7 +294,7 @@ public sealed class BoundBuilder
             var arg = Expr(a.A);
             if (arg == null) return null;
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
-            if (!TypeSym.Same(arg.Type.WithoutAnnotation(), p.Type.WithoutAnnotation())) return NoExpr("call argument of " + arg.Type.Name + " for " + p.Type.Name);
+            if (!SameType(arg.Type, p.Type)) return NoExpr("call argument of " + arg.Type.Name + " for " + p.Type.Name);
             args.Add(arg);
         }
         var callee = call.A!;
@@ -297,14 +319,42 @@ public sealed class BoundBuilder
         var lt = bin.A!.Type;
         var rt = bin.B!.Type;
         if (lt == null || rt == null || bin.Type == null) return NoExpr("binary operands");
-        if (lt.Kind != rt.Kind || !IsPlain(bin.Type)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+        bool equality = bin.Text == "==" || bin.Text == "!=";
+        // `x == null`: the literal has the type of the other operand
+        if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
+        {
+            var other = lt.Kind == TypeKind.Null ? rt : lt;
+            if (other.Kind != TypeKind.String && !IsObject(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
+            var value = Expr(lt.Kind == TypeKind.Null ? bin.B : bin.A);
+            if (value == null) return null;
+            BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
+            var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
+            return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, bin.Type, origin) : new BoundBinary(nullOp, value, none, bin.Type, origin);
+        }
+        if (lt.Kind != rt.Kind || !IsPlain(bin.Type) || !IsPlain(lt) || !IsPlain(rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
         BoundBinaryOp op;
-        if (!OperatorOf(bin.Text, lt.Kind, out op)) return NoExpr("operator " + bin.Text + " on " + lt.Name);
+        if (equality && IsObject(lt))
+        {
+            if (!IsIdentity(lt) || !IsIdentity(rt) || !SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+            op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
+        }
+        else if (equality && lt.Kind == TypeKind.Enum)
+        {
+            if (!SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+            op = bin.Text == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
+        }
+        else if (equality && lt.Kind == TypeKind.String) op = bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe;
+        else if (!OperatorOf(bin.Text, lt.Kind, out op)) return NoExpr("operator " + bin.Text + " on " + lt.Name);
         var l = Expr(bin.A);
         if (l == null) return null;
         var r = Expr(bin.B);
         if (r == null) return null;
         return new BoundBinary(op, l, r, bin.Type, origin);
+    }
+
+    private static bool SameType(TypeSym a, TypeSym b)
+    {
+        return TypeSym.Same(a.WithoutAnnotation(), b.WithoutAnnotation());
     }
 
     // The table of built-in binary operators
@@ -381,7 +431,7 @@ public sealed class BoundBuilder
         {
             // null to a reference type: the literal has the type of the place it goes to
             if (conv.A.Kind == NodeKind.NullLit && (to.Kind == TypeKind.String || IsObject(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
-            if (!IsPlain(to) || !TypeSym.Same(from.WithoutAnnotation(), to.WithoutAnnotation())) return NoExpr("conversion from " + from.Name + " to " + to.Name);
+            if (!IsPlain(to) || !SameType(from, to)) return NoExpr("conversion from " + from.Name + " to " + to.Name);
             return Expr(conv.A);
         }
         if (conv.Info == ConvKind.IntToFloat && from.Kind == TypeKind.Int && to.Kind == TypeKind.Float)
@@ -404,8 +454,6 @@ public sealed class BoundBuilder
         var target = Expr(x);
         if (target == null) return null;
         if (target is BoundLocal local && local.Local.IsParam && local.Local.IsOut) return NoExpr("out parameter");
-        if (target is BoundField f && (f.Field.IsReadonly || f.Field.IsInit)) return NoExpr("readonly field");
-        if (target is BoundStaticField sf && sf.Field.IsReadonly) return NoExpr("readonly field");
         return target;
     }
 
@@ -419,7 +467,7 @@ public sealed class BoundBuilder
         {
             var value = Expr(assign.B!);
             if (value == null) return null;
-            if (!TypeSym.Same(value.Type.WithoutAnnotation(), t.WithoutAnnotation())) return NoExpr("assignment of " + value.Type.Name + " to " + t.Name);
+            if (!SameType(value.Type, t)) return NoExpr("assignment of " + value.Type.Name + " to " + t.Name);
             return new BoundAssign(target, value, t, origin);
         }
         string text = "";

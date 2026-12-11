@@ -31,6 +31,12 @@ public static class BoundNodes
         {
             r.Add(conversionNode.E);
         }
+        else if (node is BoundConditional conditionalNode)
+        {
+            r.Add(conditionalNode.Cond);
+            r.Add(conditionalNode.WhenTrue);
+            r.Add(conditionalNode.WhenFalse);
+        }
         else if (node is BoundAssign assignNode)
         {
             r.Add(assignNode.Target);

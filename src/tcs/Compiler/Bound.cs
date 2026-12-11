@@ -45,6 +45,15 @@ public enum BoundBinaryOp
     FloatGe,
     BoolEq,
     BoolNe,
+    // An enum is compared as its number
+    EnumEq,
+    EnumNe,
+    // The text of two strings
+    StringEq,
+    StringNe,
+    // The identity of two objects (either may be null)
+    RefEq,
+    RefNe,
     // && and ||: the right operand is evaluated only when the left one does not decide the value
     BoolAnd,
     BoolOr,
@@ -77,6 +86,8 @@ public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, Ty
 public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `cond ? whenTrue : whenFalse`: only the chosen arm is evaluated
+public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, IlPos? Origin) : BoundExpr;
 // `target = value`. Its value is the value assigned
 public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
 // `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign
