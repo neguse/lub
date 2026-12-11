@@ -385,10 +385,13 @@ public sealed class BoundBuilder
     private bool ForeachConverted(Node f, IlPos origin, List<BoundStat> acc)
     {
         var ct = IlBuild.NaturalType(f.B!);
-        if (!IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array && ct.Kind != TypeKind.Queue && ct.Kind != TypeKind.HashSet || f.Local == null || f.D!.B == null) return No("foreach with a conversion over " + ct.Name);
+        bool part = IlTypes.IsDictCollection(ct) && IsPlain(ct);
+        bool list = IsCollection(ct) && (ct.Kind == TypeKind.List || ct.Kind == TypeKind.Array || ct.Kind == TypeKind.Queue || ct.Kind == TypeKind.HashSet);
+        if (!part && !list || f.Local == null || f.D!.B == null) return No("foreach with a conversion over " + ct.Name);
+        var element = ct.Kind == TypeKind.ValueCollection ? ct.Arg(1) : ct.Elem;
         // The binder wrote the conversion as an expression on a local that stands for the element
         var item = IlBuild.StripConv(f.D.B).Local;
-        if (item == null || !SameType(item.Type, ct.Elem)) return No("foreach with a conversion");
+        if (item == null || !SameType(item.Type, element)) return No("foreach with a conversion");
         item.IlName = "__tcs_b" + _temps;
         _temps++;
         var collection = Expr(f.B!);
@@ -645,6 +648,8 @@ public sealed class BoundBuilder
             if (named)
             {
                 if (!SameType(p.Local!.Type, p.Type)) return NoCase("pattern variable");
+                // A variable of a value type takes the value of an input of that type, or of a `T?` of it: the IL has no way to take one out of an object
+                if (p.Type.IsValueType && !SameType(input, p.Type) && !(IsNullable(input) && SameType(input.Elem, p.Type))) return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name);
                 local = p.Local;
             }
         }
@@ -665,7 +670,7 @@ public sealed class BoundBuilder
             if (named)
             {
                 var held = p.A != null ? p.Type! : IsNullable(input) ? input.Elem : input;
-                if (!IsObject(p.Local.Type) && !IsStruct(p.Local.Type) || !SameType(p.Local.Type, held)) return NoCase("pattern variable");
+                if (!IsPlain(p.Local.Type) || !SameType(p.Local.Type, held)) return NoCase("pattern variable");
                 local = p.Local;
             }
         }
@@ -681,16 +686,20 @@ public sealed class BoundBuilder
         return new BoundCase(pattern, local, condition);
     }
 
-    // Whether an input of this type has a test for being of the type target: an object of the program or any object, for a class or an interface;
-    // any object, for a string; a value of the type itself or a `T?` of it, for a value type (the IL has no test of what a box holds)
+    // Whether an input of this type has a test in the IL for being of the type target (what IlBuild.TypeCheck gives one for):
+    // a class or an interface that is not generic (whatever the input: a backend says which inputs it tests); a value type, for an input of that type or a `T?` of it;
+    // a string, a bool, a number or an enum, for an object that may hold one; a collection, for an input of that same type (it is one when it is not null)
     private static bool IsTested(TypeSym input, TypeSym target)
     {
-        // A generic class or interface has no test in the IL
-        if (IsObject(target)) return (target.Args == null || target.Args.Count == 0) && target.Decl!.TypeParams.Count == 0 && (IsObject(input) || input.Kind == TypeKind.Object);
+        if (!IsPlain(input) || !IsPlain(target)) return false;
+        if (IsObject(target)) return (target.Args == null || target.Args.Count == 0) && target.Decl!.TypeParams.Count == 0;
         // `is T?` tests what `is T` tests
         if (IsNullable(target)) target = target.Elem;
-        if (target.IsValueType && IsPlain(target)) return SameType(input, target) || IsNullable(input) && SameType(input.Elem, target);
-        return target.Kind == TypeKind.String && !target.Annotated && (input.Kind == TypeKind.Object || input.Kind == TypeKind.String);
+        if (target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target))) return true;
+        // A char has no test: the IL does not tell a char in a box from another number
+        if (target.Kind == TypeKind.String || target.Kind == TypeKind.Bool || target.Kind == TypeKind.Enum || IsInteger(target) && target.Kind != TypeKind.Char || IsFloat(target)) return true;
+        if (IsCollection(target)) return SameType(input, target);
+        return false;
     }
 
     private BoundCase? NoCase(string what)
@@ -813,9 +822,12 @@ public sealed class BoundBuilder
         var holder = target != null ? target : IsNullable(input) ? input.Elem : input;
         // A member of a built-in type (the Count of a List) is read as a field: the backends say which of them they have
         bool builtin = target == null && (IsCollection(input) || input.Kind == TypeKind.String);
-        bool known = builtin || IsObject(input) || IsStruct(input) || IsNullable(input) && IsStruct(input.Elem) || input.Kind == TypeKind.Object && target != null;
-        if (!known || !builtin && (!IsObject(holder) && !IsStruct(holder) || holder.Decl == null && holder.Kind != TypeKind.Tuple)) return NoPattern("property pattern on " + input.Name);
-        if (target != null && !IsTested(input, target)) return NoPattern("property pattern " + target.Name + " on " + input.Name);
+        // `{ }` with no member is the test that the input is not null: any input has it
+        bool own = target != null && target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target));
+        bool bare = (target == null || own) && (p.List == null || p.List.Count == 0) && IsPlain(input);
+        bool known = bare || builtin || IsObject(input) || IsStruct(input) || IsNullable(input) && IsStruct(input.Elem) || input.Kind == TypeKind.Object && target != null;
+        if (!known || !builtin && !bare && (!IsObject(holder) && !IsStruct(holder) || holder.Decl == null && holder.Kind != TypeKind.Tuple)) return NoPattern("property pattern on " + input.Name);
+        if (target != null && (!IsTested(input, target) || target.IsValueType && !own)) return NoPattern("property pattern " + target.Name + " on " + input.Name);
         var members = new List<BoundMemberPattern>();
         if (p.List != null)
         {
@@ -973,9 +985,9 @@ public sealed class BoundBuilder
                 }
             case TypeKind.Enum:
                 return t.Decl != null;
-            // A value or nothing: `T?` of an int, a float, a bool, an enum or a struct
+            // A value or nothing: `T?` of a value type (a number, a bool, an enum, a struct, a Utf8Bytes, a type parameter that is limited to structs)
             case TypeKind.Nullable:
-                return t.Args != null && t.Args.Count == 1 && (t.Elem.Kind == TypeKind.Int || t.Elem.Kind == TypeKind.Float || t.Elem.Kind == TypeKind.Bool || t.Elem.Kind == TypeKind.Enum || IsStruct(t.Elem)) && IsPlain(t.Elem);
+                return t.Args != null && t.Args.Count == 1 && (t.Elem.IsValueType || t.Elem.Kind == TypeKind.TypeParam) && t.Elem.Kind != TypeKind.Nullable && IsPlain(t.Elem);
             case TypeKind.Array:
             case TypeKind.List:
             case TypeKind.Queue:
@@ -1317,7 +1329,6 @@ public sealed class BoundBuilder
                     if (to == null || !IsObject(to) || to.Kind != TypeKind.Interface || e.A == null) return NoExpr("as " + (to != null ? to.Name : "?"));
                     var tried = Expr(e.A);
                     if (tried == null) return null;
-                    if (!IsObject(tried.Type) && tried.Type.Kind != TypeKind.Object) return NoExpr("as on " + tried.Type.Name);
                     return new BoundConversion(BoundConversionKind.As, tried, to, origin);
                 }
             case NodeKind.SwitchExpr:
@@ -1851,8 +1862,9 @@ public sealed class BoundBuilder
         if (value == null) return null;
         if (!SameType(value.Type, t)) return NoExpr("print of " + value.Type.Name);
         if ((IsInteger(t) && t.Kind != TypeKind.Char || t.Kind == TypeKind.String) && ToStringOf(t) == null) return value;
+        // A value of a type that has no text is given as it is: the backends say which of them they write
         var text = TextOf(value, origin);
-        return text != null ? text : NoExpr("print of " + t.Name);
+        return text != null ? text : value;
     }
 
     // `string.Join(separator, values)`: values is a List, an array, or the keys or the values of a Dictionary
@@ -1923,7 +1935,7 @@ public sealed class BoundBuilder
         // `new T?()` has no value, and `new T?(v)` has v
         if (t.Kind == TypeKind.Nullable)
         {
-            if (!IsNullable(t) || init != null || count > 1) return NoExpr("new of " + t.Name);
+            if (!IsNullable(t) || init != null && init.List != null && init.List.Count > 0 || count > 1) return NoExpr("new of " + t.Name);
             if (count == 0) return new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), t, origin), t, origin);
             var a = creation.List![0];
             if (a.Flags != 0 || a.A == null) return NoExpr("new of " + t.Name);
@@ -2422,9 +2434,20 @@ public sealed class BoundBuilder
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
         {
             var other = lt.Kind == TypeKind.Null ? rt : lt;
-            if (!IsReference(other) && !IsNullable(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
+            bool never = IsInteger(other) || IsFloat(other) || other.Kind == TypeKind.Bool || other.Kind == TypeKind.Enum;
+            if (!IsReference(other) && !IsNullable(other) && !never) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
             var value = Expr(lt.Kind == TypeKind.Null ? bin.B : bin.A);
             if (value == null) return null;
+            // A value that is never null is compared as the `T?` that has it with none: the value is still evaluated
+            if (never)
+            {
+                var maybe = TypeSym.NullableOf(other);
+                if (!SameType(value.Type, other) || !IsPlain(maybe)) return NoExpr("operator " + bin.Text + " on " + value.Type.Name + " and null");
+                BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
+                BoundExpr absent = new BoundLiteral(new ConstValue(ConstKind.Null), maybe, origin);
+                var same = bin.Text == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
+                return lt.Kind == TypeKind.Null ? new BoundLifted(same, absent, held, bin.Type, origin) : new BoundLifted(same, held, absent, bin.Type, origin);
+            }
             // A `T?` is not null when it has a value
             if (IsNullable(other))
             {
@@ -2478,6 +2501,19 @@ public sealed class BoundBuilder
             else if (!SameType(lt, rt) && (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord || rt.Kind == TypeKind.Class && rt.Decl!.IsRecord)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
             else op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
         }
+        // A function value is compared only with null (a null that has its type: `f == default`)
+        else if (equality && IsFunction(lt) && IsFunction(rt))
+        {
+            var f = Expr(bin.A);
+            if (f == null) return null;
+            var g = Expr(bin.B);
+            if (g == null) return null;
+            bool none = f is BoundLiteral fl && fl.Value.Kind == ConstKind.Null || g is BoundLiteral gl && gl.Value.Kind == ConstKind.Null;
+            if (!none) return NoExpr("operator " + bin.Text + " on " + lt.Name);
+            return new BoundBinary(bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe, f, g, bin.Type, origin);
+        }
+        // A shift counts by an int, whatever integer it shifts
+        else if ((bin.Text == "<<" || bin.Text == ">>") && (lt.Kind == TypeKind.Int || lt.Kind == TypeKind.UInt) && IsInteger(rt)) op = bin.Text == "<<" ? BoundBinaryOp.IntShl : BoundBinaryOp.IntShr;
         else if (lt.Kind != rt.Kind && !(IsFloat(lt) && IsFloat(rt))) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
         // Two collections of one type, and two Randoms, are the same when they are the same object
         else if (equality && (IsCollection(lt) || lt.Kind == TypeKind.Random))
@@ -2878,6 +2914,8 @@ public sealed class BoundBuilder
             }
             var same = Widened(inner, to, origin);
             if (same != null) return same;
+            // A `T?` of one number type where a `T?` of a type that holds it the same way is expected (a `byte?` as an `int?`): the same value
+            if (IsNullable(to) && IsNullable(from) && (IsInteger(to.Elem) && IsInteger(from.Elem) || IsFloat(to.Elem) && IsFloat(from.Elem))) return new BoundConversion(BoundConversionKind.Same, inner, to, origin);
             // An enum and an integer where the other is expected (the operand of a compound assignment on an enum): the same number
             if (to.Kind == TypeKind.Enum && IsInteger(from) || IsInteger(to) && from.Kind == TypeKind.Enum) return Renumbered(inner, BoundConversionKind.Integer, to, origin);
             // Any value where an object is expected: a reference is the same object, and a number, a bool, a char, an enum and a `T?` go to a box
@@ -2959,6 +2997,15 @@ public sealed class BoundBuilder
         if (value == null) return null;
         if (!SameType(value.Type, from)) return NoExpr("cast from " + value.Type.Name + " to " + target.Name);
         if (SameType(from, target) && !IsReference(target)) return value;
+        // A `T?` as a T is the value it has (it faults when it has none), and then that value as the type of the cast
+        if (IsNullable(from) && !IsNullable(target))
+        {
+            BoundExpr held = new BoundConversion(BoundConversionKind.FromNullable, value, from.Elem, origin);
+            if (SameType(from.Elem, target)) return held;
+            if (IsFloat(target) && IsInteger(from.Elem)) return new BoundConversion(BoundConversionKind.IntToFloat, held, target, origin);
+            var widened = Widened(held, target, origin);
+            return widened != null ? widened : NoExpr(what);
+        }
         bool number = IsInteger(from) || from.Kind == TypeKind.Enum;
         // An object as the number it holds
         if ((target.Kind == TypeKind.Int || IsFloat(target)) && (from.Kind == TypeKind.Object || from.Kind == TypeKind.TypeParam || IsObject(from))) return new BoundConversion(BoundConversionKind.Unbox, value, target, origin);

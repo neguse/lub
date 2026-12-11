@@ -331,7 +331,13 @@ public sealed class IlGen
             return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
         }
         if (e is BoundLiftedUnary lone) return IlTyping.LiftedUn(lone.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : lone.Op == BoundUnaryOp.IntNot ? IlUnOp.BitNot : IlUnOp.Neg, Expr(lone.E), null);
-        if (e is BoundLifted lifted) return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
+        if (e is BoundLifted lifted)
+        {
+            // The comparison of a `T?` with none is the comparison with null: a null literal has no type of its own to lift
+            bool none = lifted.L is BoundLiteral ll && ll.Value.Kind == ConstKind.Null || lifted.R is BoundLiteral rl && rl.Value.Kind == ConstKind.Null;
+            if (none && (Lifted(lifted.Op) == IlLiftedOp.Eq || Lifted(lifted.Op) == IlLiftedOp.Ne)) return IlTyping.Bin(Lifted(lifted.Op) == IlLiftedOp.Eq ? IlBinOp.Eq : IlBinOp.Ne, Expr(lifted.L), Expr(lifted.R), null);
+            return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
+        }
         var bin = (BoundBinary)e;
         var l = Expr(bin.L);
         var r = Expr(bin.R);

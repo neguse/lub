@@ -14,12 +14,18 @@ public class BoundStructsDifferentialTests
             public int Y;
             public V(int x, int y) { X = x; Y = y; }
             public void Inc() { X++; }
+            public void S0() { Y = 0; }
             public int Bump(int d) { X += d; return X; }
             public readonly int Sum() { return X + Y; }
             public int P { get { return X; } set { X = value; } }
             public int Counted { get { X++; return X; } }
             public V Moved(int d) { var c = this; c.X += d; return c; }
             public static V Make(int a) { return new V(a, a); }
+            // `this` of a struct is the variable the method is called on: a read of it before something in the same expression writes it is the value before
+            public int Mix() { return Q.G(X, Bump(1)) + Q.G(Bump(1), X); }
+            public int Self() { return Q.G(X, X = 7) + Q.G(X++, X) + Q.G(Y, Y += 2); }
+            public V Kept() { var c = this; X = 0; return c; }
+            public int Whole() { return Q.Take(this) + X + Q.G(Q.Take(this), Bump(3)); }
         }
         public struct Seg { public V A; public V B; public Seg(V a, V b) { A = a; B = b; } public void Swap() { var t = A; A = B; B = t; } }
         public record struct RP(int A, int B);
@@ -36,13 +42,18 @@ public class BoundStructsDifferentialTests
             public Holder Next;
             public int Touch() { Console.WriteLine("Touch"); Val.X = 100; return 1; }
         }
+        public static class Q
+        {
+            public static int Take(V v) { int was = v.X; v.X = 99; return was; }
+            public static int G(int a, int b) { Console.WriteLine("G " + a + " " + b); return a * 10 + b; }
+        }
         public static class P
         {
             static int T(int v) { Console.WriteLine("T" + v); return v; }
             static Holder H(Holder h) { Console.WriteLine("H"); return h; }
             static V Echo(V v) { return v; }
-            static int Take(V v) { v.X = 99; return v.X; }
-            static int G(int a, int b) { Console.WriteLine("G " + a + " " + b); return a * 10 + b; }
+            static int Take(V v) { return Q.Take(v); }
+            static int G(int a, int b) { return Q.G(a, b); }
             static void Show(V v) { Console.WriteLine(v.X + "," + v.Y); }
             static int Run(Holder h, Holder none, V a, int x)
             {
@@ -152,6 +163,9 @@ public class BoundStructsDifferentialTests
     [InlineData("var l = new List<V> { a }; x = G(l[0].X, l[0].Bump(1)); Show(l[0]);")]
     [InlineData("Func<int> f = () => a.Bump(10); x = G(a.X, f()) + G(f(), a.X); Show(a);")]
     [InlineData("var t = (T(1), T(2)); x = t.Item1 * 10 + t.Item2; var u = (a, T(3)); a.X = 0; Show(u.Item1); x += u.Item2;")]
+    [InlineData("x = a.Mix(); x += h.Val.Mix() + h.Arr[1].Mix(); x += h.Items[0].Mix();")]
+    [InlineData("x = a.Self(); x += h.Val.Self(); var k = a.Kept(); Show(k); x += a.Whole() + h.Val.Whole();")]
+    [InlineData("h.Arr[T(1)].P = T(2); h.Arr[1].S0(); x = h.Arr[T(2)].Bump(T(3)) + h.Arr[2].X; H(h).Arr[T(0)].Inc(); H(h).S.A.P += T(4); x += H(h).S.A.Counted;")]
     [InlineData("var p = new RP(T(1), T(2)); var q = p with { A = T(3), B = p.A + T(4) }; Console.WriteLine(q.A * 100 + q.B);")]
     public void TheOperandsOfAPlace_AreInTheOrderOfCoreClr(string body)
     {

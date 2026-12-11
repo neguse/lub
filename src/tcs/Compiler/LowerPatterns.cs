@@ -248,7 +248,13 @@ public sealed class LowerPatterns
         {
             // A property pattern with a type takes the input once, as an object of that type
             if (property.Target != null && !property.Target.IsValueType && !Same(property.Target, input)) return 1;
-            return (input.IsValueType && !none ? 0 : 1) + property.Members.Count;
+            // A member is read only when its pattern reads it (a member whose pattern always matches is not read: a get accessor is not called for it)
+            int reads = input.IsValueType && !none ? 0 : 1;
+            foreach (var m in property.Members)
+            {
+                if (Reads(m.Pattern, m.Type) > 0) reads++;
+            }
+            return reads;
         }
         return 1;
     }
@@ -338,7 +344,7 @@ public sealed class LowerPatterns
             holder = new BoundConversion(BoundConversionKind.FromNullable, subject, subject.Type.Elem, origin);
         }
         else if (subject.Type.IsValueType) test = null;
-        else if (p.Target == null) test = new BoundBinary(BoundBinaryOp.RefNe, subject, new BoundLiteral(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
+        else if (p.Target == null) test = new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundLiteral(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
         else
         {
             if (!Same(p.Target, subject.Type)) holder = Temp(new BoundConversion(BoundConversionKind.As, subject, p.Target, origin), before);
@@ -346,6 +352,7 @@ public sealed class LowerPatterns
         }
         foreach (var m in p.Members)
         {
+            if (Reads(m.Pattern, m.Type) == 0) continue;
             BoundExpr value = m.Accessed ? new BoundProperty(holder, m.Member, null, m.Type, origin) : new BoundField(holder, m.Member, m.Type, origin);
             BoundExpr matched;
             if (Reads(m.Pattern, m.Type) <= 1) matched = Test(value, m.Pattern);

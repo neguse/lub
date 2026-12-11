@@ -40,7 +40,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - tcs VM と C は generic を閉じた型ごとに単相化した IL を読む。IL ノードはすべて単型（examples 決定 3）
 - null は ref・string・List・Queue・HashSet・Dict・関数型の値。i32 / f32 / bool / V は
   非 null
-- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を local に 1 回評価する IIFE で、`T?` receiver は `IlNullableHasValue` で分岐し `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃える (値なし側は IIFE の fall-through = 値なし)。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列の要素と Dictionary の値に値なし (null) を入れる形は TCS1003 で止める (§11)。List の要素は値なしを持てる
+- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列の要素と Dictionary の値に値なし (null) を入れる形は TCS1003 で止める (§11)。List の要素は値なしを持てる
 - double / long はサブセット外（TCS1001。il-design §4）
 
 ## 4. 評価モデル
@@ -154,7 +154,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   自由であり IL の意味論ではない
 - 値型の変数 (local / field / 配列の要素とその struct の field) を受け手にした組み込みの method (int / float の `CompareTo`、`T?` の `GetValueOrDefault(x)`) は、受け手の格納先を決めてから引数を評価し、その変数の今の値で呼ぶ (C# §12.6.6)。
   格納先の null の object と範囲外の添字は引数より先に fault する。
-  IL は受け手の値を引数とする `IlCall` なので、引数が格納先を書き換えうるときだけ、参照型の prefix と添字を temp に固定して格納先を一度読み、引数を temp に評価してから格納先を読み直す IIFE にする
+  IL は受け手の値を引数とする `IlCall` で、引数は左から順に評価されるので、何かをする引数は先に一時の変数へ評価し、格納先を見つける値 (参照型の prefix と添字) もその前に一時の変数へ固定して、呼び出しの所で格納先を読む。配列の要素の中の格納先は、引数の前に要素を一度読み捨てて、範囲外の添字をそこで fault させる
 - struct の instance member は静的ディスパッチの自由関数
   `IlStaticCall("S", "M", [receiver, args...])`。receiver が C# の「変数」(local /
   parameter / field / 配列要素 / this) なら place をそのまま渡し、変異は

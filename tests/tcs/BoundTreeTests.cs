@@ -103,8 +103,9 @@ public class BoundTreeTests
         Assert.Equal(17, export.BoundBodies);
     }
 
+    // What the builder refuses is a form no backend runs (the compile reports the body): the body is left to IlBuild, with the reason
     [Fact]
-    public void ABodyWithANodeTheBoundTreeLacks_IsBuiltByIlBuild_AndSaysWhy()
+    public void ABodyTheBoundTreeRefuses_IsLeftToIlBuild_AndSaysWhy()
     {
         var export = Exported("""
             public static class P
@@ -556,6 +557,7 @@ public class BoundTreeTests
         Assert.Contains("IlReturn(IlLit(Int, -2147483648))", Body(Members, "Least"));
     }
 
+    // A form the IL has no node for: IlBuild does not build it either
     [Theory]
     [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var (k, v) in d) n += k; return n; }", "foreach deconstruction over Dictionary")]
     public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
@@ -1039,6 +1041,7 @@ public class BoundTreeTests
         InOrder(Body(Outs, "InALoop"), "IlWhile(IlLit(Bool, true), {", "IlMultiAssign([", "IlBreak");
     }
 
+    // An out argument that is not a local is a form the compile stops: IlBuild does not build it either
     [Theory]
     [InlineData("class C { public int X; } static bool F(Dictionary<string, int> d, C c) { return d.TryGetValue(\"a\", out c.X); }", "out argument that is not a local")]
     public void WhatTheBoundTreeLacksOfOutArguments_SaysWhy(string member, string reason)
