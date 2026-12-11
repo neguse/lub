@@ -113,7 +113,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 ### 5.5 IL
 
 - 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる (`IlBuild.cs`)。tcs c と tcs vm への入力は `IlExport.cs` が作る
-- generic は単相化する (`Specialize.cs`)。閉じた generic の型と、generic な method の閉じた呼び出しごとに、型引数を置き換えた copy (`TcsClosed0_Box` の形の名前) を作って参照をその名前に書き換える。copy の中に新しい閉じた型が現れるので、増えなくなるまで束縛し直す (最大 128 回)。C backend と tcs VM はこの IL を読む
+- generic は単相化する (`Specialize.cs`)。閉じた generic の型と、generic な method の閉じた呼び出しごとに、型引数を置き換えた copy (`Box_of_int` の形の名前。generic の宣言と型引数だけから決まる) を作って参照をその名前に書き換える。copy の中に新しい閉じた型が現れるので、増えなくなるまで束縛し直す (最大 128 回)。C backend と tcs VM はこの IL を読む
 
 ## 6. 外との口と Step の driver
 

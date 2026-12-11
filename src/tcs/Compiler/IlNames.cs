@@ -119,20 +119,39 @@ public static class IlNames
         return null;
     }
 
-    // The operator name. If the same type has several operators with the same base name, `_1` `_2` … are appended in declaration order
+    // The operator name. If the same type has several operators with the same base name, the parameter types are appended by the same rule as method overloads (`__mul__Vec__float`)
     public static string? OperatorName(Node op)
     {
         var mm = BaseOperatorName(op);
         if (mm == null) return null;
         var owner = op.Sym != null ? op.Sym.Owner : null;
         if (owner == null || owner.Decl.List == null) return mm;
-        var overloads = new List<Node>();
+        int overloads = 0;
         foreach (var m in owner.Decl.List)
         {
-            if (m.Kind == NodeKind.OperatorDecl && BaseOperatorName(m) == mm) overloads.Add(m);
+            if (m.Kind == NodeKind.OperatorDecl && BaseOperatorName(m) == mm) overloads++;
         }
-        if (overloads.Count == 1) return mm;
-        return mm + "_" + (overloads.IndexOf(op) + 1);
+        if (overloads == 1 || op.Sym!.Params == null) return mm;
+        var parts = new List<string>();
+        parts.Add(mm);
+        foreach (var p in op.Sym.Params) parts.Add("__" + TypeToken(p.Type));
+        return string.Join("", parts);
+    }
+
+    // The name of a closed generic type or method: the name of the generic, `_of_`, and the type arguments joined with `_` (`Box_of_int`, `Pair_of_int_Box_of_string`).
+    // key is the Specializer's key of the closed type, or of the type arguments (`global::N.Box<int>`, `(int, float)`, `int[],string?`)
+    public static string ClosedToken(string key)
+    {
+        var text = key.Replace("global::", "").Replace("[]", "_arr").Replace("?", "_opt")
+            .Replace("(", "ValueTuple_of_").Replace(")", "").Replace("<", "_of_").Replace(">", "").Replace(", ", "_");
+        var u = new Utf8Bytes(text);
+        var parts = new List<string>();
+        for (int i = 0; i < u.Length; i++)
+        {
+            int c = u[i];
+            parts.Add(Strings.IsAsciiLetterOrDigit(c) || c == '_' ? u.Slice(i, 1).ToString() : "_");
+        }
+        return string.Join("", parts);
     }
 
     // The parameter name (the local name assigned by LocalNames)

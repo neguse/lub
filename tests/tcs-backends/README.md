@@ -35,7 +35,7 @@ il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tc
   継承 (基底 class、`virtual` / `override` / `base`) は TinyC# の対象外 (TCS1001)
 - user-defined operator (`+ - * / %`、単項 `-`): compiler の束縛が選んだ
   overload の static method への `IlCall` (同じ operator の overload は
-  `__mul_1` `__mul_2` … の別関数)
+  `__mul__V__V` `__mul__V__float` のように parameter の型を付けた別関数)
 - struct / record struct: 素の C 値型 (配列 / List / field に inline、代入 =
   値 copy)。instance method / property accessor は `Tcs_S *self` で格納場所を
   直接指す (変数 receiver はコピーゼロ、rvalue receiver は C# と同じく一時値)、
@@ -173,7 +173,7 @@ strict f32 build では `-ffp-contract=off`、`-fwrapv`、
 ## 配列 / 引数 / 数値 / generic (master 系列の取り込み)
 
 - **generic class の単相化**: top-level の generic class は IL export の前に
-  使用型ごとの閉じた class (`TcsClosed{n}_{Name}`) へ展開する
+  使用型ごとの閉じた class (`Box_of_int` のように、generic の宣言と型引数から決まる名前) へ展開する
   (`Compiler/Specialize.cs`。tcs2c の CLI は常時 on)。instance ごとに field / static
   を別に持ち、制約付き基底・配列・factory lambda は具体型のまま。
   入れ子 / partial / open な generic は対象外、上限は 256 class / 128 回

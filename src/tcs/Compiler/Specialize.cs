@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // Generic monomorphization for the tcs VM and C backends. For each closed generic type (`Box<int>`, tuples) and
-// each closed call of a generic method, creates a copy with the type arguments substituted (`TcsClosed0_Box`) and rewrites references to that name.
+// each closed call of a generic method, creates a copy with the type arguments substituted (`Box_of_int`) and rewrites references to that name.
 // New closed types appear inside the copies, so it rebinds until no more appear (at most 128 rounds). Finally the generic templates are removed.
 // Rewriting is done on the unbound tree (B). Each round binds a copy of B and copies the binding results from the copy's nodes to the original nodes (Orig) (Mirror)
 public sealed class Specializer
@@ -14,6 +14,8 @@ public sealed class Specializer
     private readonly List<Node> _units;
     // Key of a closed type or method → closed name
     private Dictionary<string, string> _names = new Dictionary<string, string>();
+    // The closed names in use (a type's name, or `owner key::name` for a method), so that two keys never share one
+    private HashSet<string> _taken = new HashSet<string>();
 
     // Closed generic methods of interfaces (interface key, method name, type argument key, closed name)
     private readonly List<string> _ifaceKeys = new List<string>();
@@ -106,6 +108,7 @@ public sealed class Specializer
             // When closed copies are created, this round is redone with its own binding (the copies are created from the rebound tree)
             MadeCopies = true;
             _names = new Dictionary<string, string>();
+            _taken.Clear();
             _ifaceKeys.Clear();
             _ifaceMethods.Clear();
             _ifaceArgs.Clear();
@@ -397,12 +400,13 @@ public sealed class Specializer
                 Error = "C generic specialization exceeds 256 closed classes";
                 return;
             }
-            var name = "TcsClosed" + _names.Count + "_" + decl.Name;
-            if (_bound!.TypesByFullName.ContainsKey(name))
+            var name = IlNames.ClosedToken(Key(type));
+            if (_bound!.TypesByFullName.ContainsKey(name) || _taken.Contains(name))
             {
                 Error = "C specialization name conflicts with " + name;
                 return;
             }
+            _taken.Add(name);
             _names[Key(type)] = name;
             instances.Add(type);
             sources.Add(source);
@@ -544,7 +548,14 @@ public sealed class Specializer
                 Error = "C generic specialization exceeds 256 closed classes";
                 return;
             }
-            var name = "TcsClosed" + _names.Count + "_" + method.Name;
+            var name = IlNames.MethodName(method) + "_of_" + IlNames.ClosedToken(ArgsKey(m.TypeArgs));
+            var taken = Key(owner.SelfType()) + "::" + name;
+            if (owner.Lookup(name) != null || _taken.Contains(taken))
+            {
+                Error = "C specialization name conflicts with " + owner.Name + "." + name;
+                return;
+            }
+            _taken.Add(taken);
             _names[key] = name;
             methods.Add(source);
             substs.Add(m.TypeArgs);

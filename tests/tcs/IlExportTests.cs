@@ -218,7 +218,7 @@ public class IlExportTests
         Assert.Equal(2, add.ParameterTypes.Count);
     }
 
-    // Overloads of the same operator are `__mul_1` / `__mul_2` in declaration order.
+    // Overloads of the same operator have the parameter types appended, the same as method overloads.
     // Call sites become an IlCall of the overload that Roslyn chose
     [Fact]
     public void Export_OverloadedOperators_HaveUniqueNamesAndStaticCallSites()
@@ -235,12 +235,12 @@ public class IlExportTests
             }
             """]);
         var cls = result.Classes.Single();
-        Assert.Equal(["__mul_1", "__mul_2", "__unm"],
+        Assert.Equal(["__mul__Vec__Vec", "__mul__Vec__float", "__unm"],
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.Name == "Scale");
         var ret = Assert.IsType<IlReturn>(scale.Body!.Stats.Single());
         var mul = Assert.IsType<IlStaticCall>(ret.Value);
-        Assert.Equal("Vec.__mul_2", mul.Owner + "." + mul.Method);
+        Assert.Equal("Vec.__mul__Vec__float", mul.Owner + "." + mul.Method);
         var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
         Assert.Equal("Vec.__unm", neg.Owner + "." + neg.Method);
     }
