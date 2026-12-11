@@ -99,7 +99,8 @@ public class BoundTreeTests
     {
         var export = Exported(Program);
         Assert.Empty(export.UnboundBodies);
-        Assert.Equal(16, export.BoundBodies);
+        // The bodies of the 16 methods, and the initial value of Box.Name
+        Assert.Equal(17, export.BoundBodies);
     }
 
     [Fact]
@@ -1278,5 +1279,112 @@ public class BoundTreeTests
     public void WhatTheBoundTreeLacksOfMore_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Every kind of body: expression bodies, initial values, default values, top-level statements ----
+
+    private const string Kinds = """
+        using System;
+        using System.Collections.Generic;
+        public class C
+        {
+            public int A;
+            public static int Count = P.Arg() + P.Arg();
+            public List<int> Items = new List<int> { 1, 2 };
+            public Func<int, int> Inc = v => v + 1;
+            public string Name { get; set; } = "n" + 1;
+            public C Next = null;
+            public int Twice => A * 2;
+            public int Prop { get => A + P.Arg(); set => A = value; }
+            public C(int x) => A = x;
+            public int Sum(int k = 5, string s = null, C c = null) => A + k;
+            public void Bump() => A++;
+            public void Call() => Bump();
+            public bool Try(string s, out int n) => int.TryParse(s, out n) && n > A;
+            public void Give(out int n) => n = A;
+            public static C operator +(C a, C b) => new C(a.A + b.A);
+        }
+        public static class P
+        {
+            public static int Arg() { return 1; }
+            public static void Main() { }
+        }
+        """;
+
+    // 12 bodies (2 accessors of Prop, Twice, the constructor, 5 methods, the operator, Arg, Main), 5 initial values and 3 default values
+    [Fact]
+    public void EveryKindOfBody_GoesThroughTheBoundTree()
+    {
+        var export = Exported(Kinds);
+        Assert.Empty(export.UnboundBodies);
+        Assert.Equal(20, export.BoundBodies);
+    }
+
+    private static ExMethod MethodOf(ExportResult export, string type, string name)
+    {
+        foreach (var c in export.Classes)
+        {
+            if (c.Name != type) continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name == name) return m;
+            }
+        }
+        throw new Xunit.Sdk.XunitException("no method " + name);
+    }
+
+    // A body that is one expression returns its value, or for a member that gives none is the expression as a statement. It is ordered as any body
+    [Fact]
+    public void ABodyThatIsOneExpression_IsAReturnOrAStatement()
+    {
+        var export = Exported(Kinds);
+        Assert.Equal("{ IlReturn(IlBin(Mul, IlField(IlVar(\"self\"), \"A\"), IlLit(Int, 2))) }", IlNodes.Dump(MethodOf(export, "C", "get_Twice").Body));
+        InOrder(IlNodes.Dump(MethodOf(export, "C", "get_Prop").Body), "IlLocal(\"__tcs_t0\", IlField(IlVar(\"self\"), \"A\")", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"self\"), \"A\"), IlVar(\"value\")) }", IlNodes.Dump(MethodOf(export, "C", "set_Prop").Body));
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"self\"), \"A\"), IlBin(AddNum, IlField(IlVar(\"self\"), \"A\"), IlLit(Int, 1))) }", IlNodes.Dump(MethodOf(export, "C", "Bump").Body));
+        Assert.Equal("{ IlCallStat(IlInvoke(IlVar(\"self\"), \"Bump\", [])) }", IlNodes.Dump(MethodOf(export, "C", "Call").Body));
+        InOrder(IlNodes.Dump(MethodOf(export, "C", "Try").Body), "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"n\")], [IlCall(\"Math.TryParseInt\"", "IlReturn(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlVar(\"n\"), IlField(IlVar(\"self\"), \"A\"))))");
+        Assert.Equal("{ IlAssign(IlVar(\"n\"), IlField(IlVar(\"self\"), \"A\")) }", IlNodes.Dump(MethodOf(export, "C", "Give").Body));
+        foreach (var c in export.Classes)
+        {
+            if (c.Name == "C") Assert.Equal("{ IlAssign(IlField(IlVar(\"self\"), \"A\"), IlVar(\"x\")) }", IlNodes.Dump(c.Ctors[0].Body));
+        }
+    }
+
+    // An initial value and a default value are expressions with no body around them. One the order pass needs statements for is the IlIife of those statements
+    [Fact]
+    public void AnInitialValueAndADefaultValue_AreExpressions()
+    {
+        var export = Exported(Kinds);
+        var inits = new Dictionary<string, string>();
+        foreach (var c in export.Classes)
+        {
+            if (c.Name != "C") continue;
+            foreach (var f in c.Fields) inits[f.Name] = f.Init != null ? IlNodes.Dump(f.Init) : "";
+        }
+        Assert.Equal("IlIife([IlLocal(\"__tcs_t0\", " + Call + ", []), \"int\"), IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call + ", [])))])", inits["Count"]);
+        Assert.StartsWith("IlTable([IlTableEntry(null, IlLit(Int, 1), null), IlTableEntry(null, IlLit(Int, 2), null)]", inits["Items"]);
+        Assert.Equal("IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlLit(Int, 1)))", inits["Inc"]);
+        Assert.Equal("IlBin(Concat, IlLit(String, \"n\"), IlCall(\"__tcs_str\", [IlLit(Int, 1)]))", inits["Name"]);
+        Assert.Equal("IlLit(Null, null)", inits["Next"]);
+        Assert.Equal("", inits["A"]);
+        var defaults = MethodOf(export, "C", "Sum").ParameterDefaults;
+        Assert.Equal(["IlLit(Int, 5)", "IlLit(Null, null)", "IlLit(Null, null)"], defaults.Select(d => IlNodes.Dump(d!)).ToList());
+    }
+
+    // The top-level statements are one body
+    [Fact]
+    public void TheTopLevelStatements_AreOneBody()
+    {
+        var export = Exported("""
+            using System;
+            int x = Q.Arg();
+            Func<int, int> twice = v => v * 2 + x;
+            Console.WriteLine(x + twice(Q.Arg()));
+            public static class Q { public static int Arg() { return 1; } }
+            """);
+        Assert.Equal(2, export.BoundBodies);
+        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlLocal(\"x\", IlStaticCall(\"Q\", \"Arg\", [])", "IlLocal(\"twice\", IlClosure([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
+        Assert.Empty(export.UnboundBodies);
     }
 }

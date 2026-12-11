@@ -31,6 +31,56 @@ public sealed class BoundBuilder
         return new BoundBlock(stats);
     }
 
+    // The body of a member written as one expression (`=> e`): the return of its value, or for a member that gives none the expression as a statement
+    public BoundBlock? ExpressionBody(Node expr, bool returns)
+    {
+        Unsupported = "";
+        var stats = new List<BoundStat>();
+        if (!ExpressionStats(expr, returns ? null : TypeSym.VoidType, IlBuild.Origin(expr), stats)) return null;
+        return new BoundBlock(stats);
+    }
+
+    // An expression that is not in a body: the initial value of a field, the default value of a parameter.
+    // place is the type of where the value goes (null when it is not known: a null literal has no type of its own)
+    public BoundExpr? Value(Node expr, TypeSym? place)
+    {
+        Unsupported = "";
+        if (expr.Kind == NodeKind.NullLit)
+        {
+            if (place == null || !IsReference(place) && !IsNullable(place)) return NoExpr("null for " + (place != null ? place.Name : "?"));
+            return new BoundLiteral(new ConstValue(ConstKind.Null), place, IlBuild.Origin(expr));
+        }
+        var outer = _declared;
+        _declared = new List<BoundStat>();
+        var value = Expr(expr);
+        // A local declared by an expression that is not in a body has no body to be a local of
+        if (value != null && _declared.Count > 0) value = NoExpr("declaration outside a body");
+        _declared = outer;
+        return value;
+    }
+
+    // The statements of an expression that is a whole body. result is the type the body gives: void for one that gives nothing (the expression is a statement),
+    // null for a value that is not checked against a type. The locals the expression declares (`out var`, the variable of a pattern) are locals of that body
+    private bool ExpressionStats(Node expr, TypeSym? result, IlPos origin, List<BoundStat> acc)
+    {
+        var outer = _declared;
+        _declared = new List<BoundStat>();
+        var built = new List<BoundStat>();
+        bool ok;
+        if (result != null && result.Kind == TypeKind.Void) ok = ExprStat(expr, origin, built);
+        else
+        {
+            var value = Expr(expr);
+            ok = value != null;
+            if (value != null && result != null && !SameType(value.Type, result)) ok = No("value of " + value.Type.Name + " for " + result.Name);
+            if (ok) built.Add(new BoundReturn(value, origin));
+        }
+        foreach (var d in _declared) acc.Add(d);
+        foreach (var b in built) acc.Add(b);
+        _declared = outer;
+        return ok;
+    }
+
     private bool No(string what)
     {
         if (Unsupported == "") Unsupported = what;
@@ -1371,23 +1421,7 @@ public sealed class BoundBuilder
         var stats = new List<BoundStat>();
         if (lambda.A != null)
         {
-            // The locals the expression declares (`out var`, the variable of a pattern) are locals of the function value
-            var outer = _declared;
-            _declared = new List<BoundStat>();
-            var built = new List<BoundStat>();
-            bool ok;
-            if (type.Ret!.Kind == TypeKind.Void) ok = ExprStat(lambda.A, origin, built);
-            else
-            {
-                var value = Expr(lambda.A);
-                ok = value != null;
-                if (value != null && !SameType(value.Type, type.Ret)) ok = No("lambda of " + value.Type.Name + " for " + type.Ret.Name);
-                if (ok) built.Add(new BoundReturn(value, origin));
-            }
-            foreach (var d in _declared) stats.Add(d);
-            foreach (var b in built) stats.Add(b);
-            _declared = outer;
-            if (!ok) return null;
+            if (!ExpressionStats(lambda.A, type.Ret!, origin, stats)) return null;
         }
         else if (lambda.B != null)
         {
