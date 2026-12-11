@@ -411,6 +411,8 @@ public class BoundTreeTests
             public static void Compound(Shape s) { S(s).Sides += Arg(); }
             public static void Static() { Shape.Made = Shape.Made + 1; Shape.Made++; }
             public static int Upcast(Shape s) { IShape wide = s; return Use(s) + Use(wide); }
+            public static string Concat(string a, int n, float f, bool on) { return a + n + f + on + "!" + (a + "x"); }
+            public static string Append(string a) { string t = "t"; t += a; t += Arg(); return t; }
             public static void Main() { }
         }
         """;
@@ -483,7 +485,21 @@ public class BoundTreeTests
         InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use\", [IlVar(\"wide\")])");
     }
 
+    // A null string is the empty string in a concatenation, and a number and a bool are written as text
+    [Fact]
+    public void AConcatenation_WritesItsOperandsAsText()
+    {
+        const string a = "IlParen(IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\")))";
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, " + a + ", IlCall(\"__tcs_str\", [IlVar(\"n\")])), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"on\")])), IlLit(String, \"!\")), IlBin(Concat, " + a + ", IlLit(String, \"x\"))))",
+            Body(Members, "Concat"));
+        InOrder(Body(Members, "Append"), "IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), " + a + "))",
+            "IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlCall(\"__tcs_str\", [" + Call);
+    }
+
     [Theory]
+    [InlineData("static string F(string s, char c) { return s + c; }", "operator + on string and char")]
+    [InlineData("static string F(string s, int? n) { return s + n; }", "operator + on string and Nullable")]
+    [InlineData("static string F(string s, int n) { return $\"{s}{n}\"; }", "expression InterpString")]
     [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
     [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
     [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]

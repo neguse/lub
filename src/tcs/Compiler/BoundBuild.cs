@@ -571,6 +571,14 @@ public sealed class BoundBuilder
             var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
             return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, bin.Type, origin) : new BoundBinary(nullOp, value, none, bin.Type, origin);
         }
+        if (bin.Text == "+" && bin.Type.Kind == TypeKind.String)
+        {
+            var first = ConcatOperand(bin.A, origin);
+            if (first == null) return null;
+            var second = ConcatOperand(bin.B, origin);
+            if (second == null) return null;
+            return new BoundBinary(BoundBinaryOp.StringConcat, first, second, bin.Type, origin);
+        }
         if (lt.Kind != rt.Kind || !IsPlain(bin.Type) || !IsPlain(lt) || !IsPlain(rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
         BoundBinaryOp op;
         if (equality && IsObject(lt))
@@ -590,6 +598,27 @@ public sealed class BoundBuilder
         var r = Expr(bin.B);
         if (r == null) return null;
         return new BoundBinary(op, l, r, bin.Type, origin);
+    }
+
+    // An operand of a string concatenation, as a string: an int, a float and a bool are written as text
+    private BoundExpr? ConcatOperand(Node operand, IlPos origin)
+    {
+        var t = operand.Type;
+        if (t == null || !SameType(IlBuild.NaturalType(operand), t)) return NoExpr("operator + on string and a converted operand");
+        var kind = BoundConversionKind.IntToText;
+        switch (t.Kind)
+        {
+            case TypeKind.String: break;
+            case TypeKind.Int: kind = BoundConversionKind.IntToText; break;
+            case TypeKind.Float: kind = BoundConversionKind.FloatToText; break;
+            case TypeKind.Bool: kind = BoundConversionKind.BoolToText; break;
+            default: return NoExpr("operator + on string and " + t.Name);
+        }
+        var value = Expr(operand);
+        if (value == null) return null;
+        if (!SameType(value.Type, t)) return NoExpr("operator + on string and " + value.Type.Name);
+        if (t.Kind == TypeKind.String) return value;
+        return new BoundConversion(kind, value, TypeSym.StringType, origin);
     }
 
     private static bool SameType(TypeSym a, TypeSym b)
@@ -721,6 +750,13 @@ public sealed class BoundBuilder
             if (value == null) return null;
             if (!SameType(value.Type, t)) return NoExpr("assignment of " + value.Type.Name + " to " + t.Name);
             return new BoundAssign(target, value, t, origin);
+        }
+        // `s += v` on a string is a concatenation
+        if (assign.Text == "+=" && t.Kind == TypeKind.String)
+        {
+            var added = ConcatOperand(assign.B!, origin);
+            if (added == null) return null;
+            return new BoundCompoundAssign(BoundBinaryOp.StringConcat, target, added, t, origin);
         }
         string text = "";
         switch (assign.Text)

@@ -121,6 +121,9 @@ public sealed class IlGen
         if (e is BoundConversion conv)
         {
             if (conv.Kind == BoundConversionKind.Reference) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
+            if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall("__tcs_bstr", One(Expr(conv.E)), IlType.String, null);
             return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
         }
         var bin = (BoundBinary)e;
@@ -132,6 +135,7 @@ public sealed class IlGen
             case BoundBinaryOp.IntDiv: return new IlCall("__tcs_idiv", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
             case BoundBinaryOp.IntRem: return new IlCall("__tcs_irem", Two(l, r), IlBuild.ValueTypeOf(bin.Type), null);
         }
+        if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, Text(bin.L, l), Text(bin.R, r), null);
         var op = IlOp(bin.Op);
         if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
         // The identity of two values that may hold a record: == on the IL compares the fields of a record
@@ -190,6 +194,22 @@ public sealed class IlGen
                 return IlBinOp.And;
         }
         return IlBinOp.Or;
+    }
+
+    // The IL of a string operand of a concatenation: a null string is the empty string. A literal, a concatenation and the text of a value are never null
+    private static IlExpr Text(BoundExpr operand, IlExpr il)
+    {
+        if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
+        if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
+        if (operand is BoundConversion conv && conv.Kind != BoundConversionKind.Reference) return il;
+        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null), null);
+    }
+
+    private static List<IlExpr> One(IlExpr a)
+    {
+        var r = new List<IlExpr>();
+        r.Add(a);
+        return r;
     }
 
     private static List<IlExpr> Two(IlExpr a, IlExpr b)

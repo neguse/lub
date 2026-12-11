@@ -245,6 +245,7 @@ public class BoundOrderDifferentialTests
             public int Twice => Sides * 2;
             public static int Made { get { Console.WriteLine("get Made"); return _made; } set { Console.WriteLine("set Made " + value); _made = value; } }
             public Shape Next;
+            public string Name;
             public List<int> Items = new List<int>();
         }
         public static class P
@@ -254,6 +255,8 @@ public class BoundOrderDifferentialTests
             static List<int> L(List<int> l) { Console.WriteLine("L"); return l; }
             static int Use(IShape s) { return s.Sides; }
             static void Say(float f) { Console.WriteLine(f); }
+            static void Text(string s) { Console.WriteLine(s); }
+            static string K(string v) { Console.WriteLine("K" + v); return v; }
             static int Run(Shape s, Shape none, IShape wide, IShape noWide, List<int> l, List<int> noList, int x)
             {
                 {{body}}
@@ -290,6 +293,11 @@ public class BoundOrderDifferentialTests
     [InlineData("x = Use(s) + Use(wide); IShape w = S(s); w.Sides = T(9); if (w != null) x++;")]
     // const
     [InlineData("const int k = 3; x = k % 2 + (0 - 2147483647 - 1) % (0 - 1) + Shape.Max; if (Shape.Label == \"shape\") Say(Shape.Half + Shape.Whole + x); float f = 1; Say(f + 2);")]
+    // A concatenation writes a null string as the empty string, and a number and a bool as text
+    [InlineData("string a = null; string b = \"b\"; Text(a + b + x + 1.5f + true + (a + \"!\") + a); a += b; a += x; a += K(\"k\") + T(1); Text(a);")]
+    [InlineData("Text(K(\"a\") + T(1) + K(\"b\") + s.Sides + l.Count + l[T(0)]);")]
+    [InlineData("string no = null; Text(no + no); no += no; Text(no + 0.1f + (0f - 0f) + 10000000000f + false + (x - 7) + \"\");")]
+    [InlineData("s.Name += K(\"x\"); S(s).Name += T(1); s.Next.Name = s.Name + s.Name; Text(s.Next.Name + (s.Name == \"x1\"));")]
     public void Members_AreInTheOrderOfCoreClr(string body)
     {
         AssertBound(Members, body);
@@ -303,6 +311,8 @@ public class BoundOrderDifferentialTests
     [InlineData("noWide.Sides = T(2);")]
     [InlineData("none.Sides += T(2);")]
     [InlineData("S(none).Sides++;")]
+    [InlineData("none.Name += K(\"x\");")]
+    [InlineData("Text(K(\"a\") + none.Name + K(\"b\"));")]
     [InlineData("IShape w = none; x = T(1); x = Use(w);")]
     [InlineData("foreach (var v in noList) x += T(v);")]
     [InlineData("foreach (var v in L(noList)) x++;")]

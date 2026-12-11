@@ -51,6 +51,8 @@ public enum BoundBinaryOp
     // The text of two strings
     StringEq,
     StringNe,
+    // The text of the left string followed by the text of the right one. A null string is the empty string
+    StringConcat,
     // The identity of two objects (either may be null)
     RefEq,
     RefNe,
@@ -69,6 +71,10 @@ public enum BoundUnaryOp
 public enum BoundConversionKind
 {
     IntToFloat,
+    // The text of a value, as a concatenation writes it: an int in decimal, a float as float.ToString() does, a bool as True or False
+    IntToText,
+    FloatToText,
+    BoolToText,
     // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
     Reference,
 }
