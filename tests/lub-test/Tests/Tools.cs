@@ -40,6 +40,20 @@ public static class Tools
         // tcs vm does not stop on warnings, so the warnings of tests/cs are checked with tcs check
         yield return new Test("tools.cs-tests-check", ["tools"], run =>
             run.MustTcs(["check", .. Prepare.Sources(site, site.Path_("tests", "cs")), "--ref", "cs-lib/lub_stub.cs"]));
+        // tests/cs and lider put the stubs of the host API in Compile for the IDE and mark them TinyCsRef, so the analyzer reads them
+        // as --ref declarations (the input of tcs check). A real build shows that MSBuild hands the mark to the analyzer:
+        // read as game code, the stubs and their callers get TCS diagnostics.
+        // lider is TinyC# that the C# compiler does not accept everywhere, so its build fails after the analyzer has run
+        foreach (var (name, project, builds) in new[] { ("cs-tests", "tests/cs/TestBitMask.csproj", true), ("lider", "lider/src/Lider.csproj", false) })
+        {
+            yield return new Test("tools.analyzer-refs." + name, ["tools"], async run =>
+            {
+                var output = await run.Exec("dotnet", ["build", project, "-nologo", "--artifacts-path", Path.Combine(run.Temp, "artifacts")],
+                    timeout: TimeSpan.FromMinutes(20));
+                run.Check(output.Ok || (!builds && output.Text.Contains("error CS")), project + ": the build did not get through the compiler");
+                run.Check(!output.Text.Contains("warning TCS") && !output.Text.Contains("error TCS"), project + ": the build reports TCS diagnostics");
+            });
+        }
         // The samples are examples: they are checked (tcs check fails on warnings too) and converted, not built with .NET
         foreach (var dir in Directory.GetDirectories(site.Path_("samples")).Order(StringComparer.Ordinal))
         {
