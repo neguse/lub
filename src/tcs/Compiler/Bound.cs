@@ -33,6 +33,12 @@ public enum BoundBinaryOp
     IntLe,
     IntGt,
     IntGe,
+    // The bits of two ints. A shift counts by the low 5 bits of its right operand, and >> keeps the sign
+    IntAnd,
+    IntOr,
+    IntXor,
+    IntShl,
+    IntShr,
     FloatAdd,
     FloatSub,
     FloatMul,
@@ -45,6 +51,17 @@ public enum BoundBinaryOp
     FloatGe,
     BoolEq,
     BoolNe,
+    // An enum is compared as its number
+    EnumEq,
+    EnumNe,
+    // The text of two strings
+    StringEq,
+    StringNe,
+    // The text of the left string followed by the text of the right one. A null string is the empty string
+    StringConcat,
+    // The identity of two objects (either may be null)
+    RefEq,
+    RefNe,
     // && and ||: the right operand is evaluated only when the left one does not decide the value
     BoolAnd,
     BoolOr,
@@ -53,6 +70,8 @@ public enum BoundBinaryOp
 public enum BoundUnaryOp
 {
     IntNeg,
+    // `~`: every bit of an int flipped
+    IntNot,
     FloatNeg,
     BoolNot,
 }
@@ -60,6 +79,12 @@ public enum BoundUnaryOp
 public enum BoundConversionKind
 {
     IntToFloat,
+    // The text of a value, as a concatenation writes it: an int in decimal, a float as float.ToString() does, a bool as True or False
+    IntToText,
+    FloatToText,
+    BoolToText,
+    // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
+    Reference,
 }
 
 // ---- Expressions ----
@@ -72,11 +97,28 @@ public record BoundThis(TypeSym Type, IlPos? Origin) : BoundExpr;
 // An instance field of a class (an auto property is its field)
 public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property
+public record BoundProperty(BoundExpr? Recv, Symbol Property, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A call of a method the program declares. Recv is null for a static method
 public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
+// The read and the write find a null Recv, an index out of range and (the read) a key that is not there
+public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A value a built-in type gives for one of its values: the Count of a List, the Length of an array. It finds a null Recv itself
+public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call of a method of a built-in type on one of its values: `list.Add(x)`. The method finds a null Recv itself, after the arguments
+public record BoundBuiltinCall(BoundExpr Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null
+public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new empty List, Dictionary, HashSet or Queue
+public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new array of Length elements, each the default value of the element type
+public record BoundNewArray(BoundExpr Length, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `cond ? whenTrue : whenFalse`: only the chosen arm is evaluated
+public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, IlPos? Origin) : BoundExpr;
 // `target = value`. Its value is the value assigned
 public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
 // `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign
@@ -91,7 +133,16 @@ public record BoundBlock(List<BoundStat> Stats);
 public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, IlPos? Origin) : BoundStat;
 public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
-public record BoundWhile(BoundExpr Cond, BoundBlock Body, IlPos? Origin) : BoundStat;
+// Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
+public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, IlPos? Origin) : BoundStat;
+// A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
+// The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
+public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, IlPos? Origin) : BoundStat;
+// The statements of an inner scope: the locals declared in it end with it (the variable of a `for`)
+public record BoundScope(BoundBlock Body, IlPos? Origin) : BoundStat;
+// `foreach` over a List, an array or a Queue: Local is each element in turn. Collection is evaluated once, before the first element.
+// The loop finds a null collection, and a List or a Queue that the body changed, itself
+public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;
 public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
 public record BoundBreak(IlPos? Origin) : BoundStat;
 public record BoundContinue(IlPos? Origin) : BoundStat;

@@ -61,9 +61,11 @@ public class BoundTreeTests
         return result.Export!;
     }
 
-    private static string Body(string method)
+    private static string Body(string method) => Body(Program, method);
+
+    private static string Body(string program, string method)
     {
-        foreach (var c in Exported(Program).Classes)
+        foreach (var c in Exported(program).Classes)
         {
             foreach (var m in c.Methods)
             {
@@ -71,6 +73,12 @@ public class BoundTreeTests
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + method);
+    }
+
+    // The reasons the bodies of a class P with these members do not go through the bound tree
+    private static List<string> Unbound(string members)
+    {
+        return Exported("using System; using System.Collections.Generic; public struct V { public int X; } public static class P { " + members + " }").UnboundBodies;
     }
 
     private static void InOrder(string text, params string[] parts)
@@ -100,12 +108,12 @@ public class BoundTreeTests
         var export = Exported("""
             public static class P
             {
-                public static int F(int[] a) { return a[0]; }
+                public static int F(int a) { return a switch { 0 => 1, _ => 2 }; }
                 public static void Main() { }
             }
             """);
         Assert.Equal(1, export.BoundBodies);
-        Assert.Equal(["expression Index"], export.UnboundBodies);
+        Assert.Equal(["expression SwitchExpr"], export.UnboundBodies);
     }
 
     // An operand that acts after another operand was read puts the read in a temporary
@@ -174,5 +182,416 @@ public class BoundTreeTests
     public void TheStatementsOfALoopCondition_RunEveryTime()
     {
         InOrder(Body("Loop"), "IlWhile(IlLit(Bool, true)", "IlLocal(\"__tcs_t0\"", Call, "IlBreak");
+    }
+
+    // ---- Arrays, Lists, Dictionaries, HashSets and Queues ----
+
+    private const string Collections = """
+        using System;
+        using System.Collections.Generic;
+        public class Bag
+        {
+            public int F;
+            public int[] Arr;
+            public List<int> Items;
+            public Dictionary<string, int> Map;
+            public Bag(int f, int n) { F = f; Arr = new int[n]; Items = new List<int>(); Map = new Dictionary<string, int>(); }
+            public int Plus(int v) { return F + v; }
+        }
+        public class Plain { public int F; }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            public static int ReadThenCall(int[] a, int i) { return a[i] + Arg(); }
+            public static int CallThenRead(int[] a, int i) { return Arg() + a[i]; }
+            public static int ReadOfCalls(Bag b) { return b.Items[Arg()]; }
+            public static void Write(int[] a, int i) { a[i] = Arg(); }
+            public static void WriteOfField(Bag b) { b.Arr[Arg()] = Arg(); }
+            public static void WriteToDictionary(Bag b, string k) { b.Map[k] = Arg(); }
+            public static void Compound(int[] a, int i) { a[i] += Arg(); }
+            public static void CompoundOfLocals(List<int> l, int i) { l[i] *= 2; }
+            public static void CompoundOfChain(Bag b) { b.Items[Arg()] -= Arg(); }
+            public static void Step(Dictionary<string, int> d, string k) { d[k]++; }
+            public static int Count(List<int> l) { return l.Count + Arg(); }
+            public static int Counts(Bag b, Queue<int> q, HashSet<string> h) { return b.Arr.Length + b.Map.Count + q.Count + h.Count; }
+            public static void Add(Bag b) { b.Items.Add(Arg()); }
+            public static void AddOfLocal(List<int> l) { l.Add(Arg()); }
+            public static bool Calls(List<int> l, Dictionary<string, int> d, HashSet<string> h, Queue<int> q)
+            {
+                l.Insert(0, 2);
+                l.RemoveAt(0);
+                l.Sort();
+                q.Enqueue(l.IndexOf(3));
+                d.Add("a", q.Dequeue());
+                h.Add("x");
+                List<int> part = l.GetRange(0, 1);
+                bool has = l.Contains(1) && d.ContainsKey("a") && h.Contains("x") && q.Contains(1) && part != null;
+                h.Remove("x");
+                d.Remove("a");
+                l.Remove(1);
+                l.Clear();
+                d.Clear();
+                h.Clear();
+                q.Clear();
+                return has;
+            }
+            public static Bag Make() { return new Bag(Arg(), Arg()); }
+            public static int MakeAndRead() { return new Bag(1, 2).F; }
+            public static int MakeAndCall() { return new Bag(1, 2).Plus(3); }
+            public static void MakeAndDrop() { new Plain(); }
+            public static float[] Empty()
+            {
+                var l = new List<int>();
+                var d = new Dictionary<string, int>();
+                var h = new HashSet<int>();
+                var q = new Queue<string>();
+                List<Bag> none = null;
+                if (l != null && d != null && h != null && q != null && none == null) l.Clear();
+                return new float[Arg()];
+            }
+            public static void Main() { }
+        }
+        """;
+
+    private const string Element = "IlIndex(IlVar(\"a\"), IlVar(\"i\"), True, False)";
+
+    [Fact]
+    public void EveryBodyOfTheCollectionsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Collections).UnboundBodies);
+    }
+
+    // An element read can fault (a null collection, an index out of range), so it acts: it goes to a temporary before a call
+    [Fact]
+    public void AnElementReadBeforeACall_GoesToATemporary()
+    {
+        InOrder(Body(Collections, "ReadThenCall"), "IlLocal(\"__tcs_t0\", " + Element, "IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        InOrder(Body(Collections, "CallThenRead"), "IlLocal(\"__tcs_t0\", " + Call, "IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Element);
+    }
+
+    // The receiver, then the index, then the read
+    [Fact]
+    public void AnElementRead_EvaluatesTheReceiverBeforeTheIndex()
+    {
+        InOrder(Body(Collections, "ReadOfCalls"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\")", "IlIndex(IlVar(\"__tcs_t0\"), " + Call);
+    }
+
+    // `a[i] = v` finds a null a and a bad i at the write, after v: the value stays in the write
+    [Fact]
+    public void AnElementWrite_FaultsAfterTheValue()
+    {
+        var write = Body(Collections, "Write");
+        Assert.DoesNotContain("__tcs_t", write);
+        Assert.Contains("IlAssign(" + Element + ", " + Call, write);
+        InOrder(Body(Collections, "WriteOfField"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Arr\")", "IlLocal(\"__tcs_t1\", " + Call,
+            "IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True, False), " + Call);
+        InOrder(Body(Collections, "WriteToDictionary"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Map\")", "IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"k\"), False, False), " + Call);
+    }
+
+    // `a[i] += v` reads a[i] (and finds a null a, a bad i) before v
+    [Fact]
+    public void CompoundAssignmentOfAnElement_ReadsTheElementBeforeTheValue()
+    {
+        InOrder(Body(Collections, "Compound"), "IlLocal(\"__tcs_t0\", " + Element, "IlAssign(" + Element + ", IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        var locals = Body(Collections, "CompoundOfLocals");
+        Assert.DoesNotContain("__tcs_t", locals);
+        Assert.Contains("IlAssign(IlIndex(IlVar(\"l\"), IlVar(\"i\"), True, False), IlBin(Mul, IlIndex(IlVar(\"l\"), IlVar(\"i\"), True, False), IlLit(Int, 2)))", locals);
+        InOrder(Body(Collections, "Step"), "IlAssign(IlIndex(IlVar(\"d\"), IlVar(\"k\"), False, False), IlBin(AddNum, IlIndex(IlVar(\"d\"), IlVar(\"k\"), False, False), IlLit(Int, 1)))");
+    }
+
+    // The receiver and the index of the target are evaluated once, in order
+    [Fact]
+    public void CompoundAssignmentOfAnElement_EvaluatesTheReceiverAndTheIndexOnce()
+    {
+        var body = Body(Collections, "CompoundOfChain");
+        Assert.Equal(1, body.Split("\"Items\"").Length - 1);
+        Assert.Equal(2, body.Split(Call).Length - 1);
+        InOrder(body, "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\")", "IlLocal(\"__tcs_t1\", " + Call,
+            "IlLocal(\"__tcs_t2\", IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True, False)",
+            "IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True, False), IlBin(Sub, IlVar(\"__tcs_t2\"), " + Call);
+    }
+
+    // Count and Length find a null receiver themselves: they act, and have no IlNonNull
+    [Fact]
+    public void ABuiltinMember_IsReadByTheRuntime()
+    {
+        InOrder(Body(Collections, "Count"), "IlLocal(\"__tcs_t0\", IlLen(IlVar(\"l\"))", "IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        InOrder(Body(Collections, "Counts"), "IlLen(IlField(IlNonNull(IlVar(\"b\")), \"Arr\"))", "IlCall(\"Dict.Count\", [IlField(IlNonNull(IlVar(\"b\")), \"Map\")])",
+            "IlCall(\"TcsQueue.Count\", [IlVar(\"q\")])", "IlCall(\"TcsHashSet.Count\", [IlVar(\"h\")])");
+    }
+
+    // The receiver of a built-in method is evaluated before its arguments, and the method finds a null receiver after them
+    [Fact]
+    public void ABuiltinCall_EvaluatesTheReceiverBeforeTheArguments()
+    {
+        InOrder(Body(Collections, "Add"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\")", "IlCall(\"List.Add\", [IlVar(\"__tcs_t0\"), " + Call);
+        var local = Body(Collections, "AddOfLocal");
+        Assert.DoesNotContain("__tcs_t", local);
+        Assert.Contains("IlCall(\"List.Add\", [IlVar(\"l\"), " + Call, local);
+    }
+
+    [Fact]
+    public void BuiltinCalls_AreCallsOfTheRuntime()
+    {
+        var body = Body(Collections, "Calls");
+        foreach (var callee in new[] { "List.Insert", "List.RemoveAt", "List.Sort", "TcsQueue.Enqueue", "List.IndexOf", "Dict.Add", "TcsQueue.Dequeue", "TcsHashSet.Add", "List.GetRange", "List.Contains",
+            "Dict.ContainsKey", "TcsHashSet.Contains", "TcsQueue.Contains", "TcsHashSet.Remove", "Dict.Remove", "List.Remove", "List.Clear", "Dict.Clear", "TcsHashSet.Clear", "TcsQueue.Clear" })
+            Assert.Contains("IlCall(\"" + callee + "\", [", body);
+    }
+
+    // The arguments of a constructor are evaluated in order, and a new object is never null
+    [Fact]
+    public void ANewObject_EvaluatesItsArgumentsInOrder_AndIsNotChecked()
+    {
+        InOrder(Body(Collections, "Make"), "IlLocal(\"__tcs_t0\", " + Call, "IlNewObj(\"Bag\", [IlVar(\"__tcs_t0\"), " + Call);
+        Assert.Contains("IlReturn(IlField(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new\"), \"F\"))", Body(Collections, "MakeAndRead"));
+        Assert.Contains("IlReturn(IlInvoke(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new\"), \"Plus\", [IlLit(Int, 3)]))", Body(Collections, "MakeAndCall"));
+        Assert.Contains("IlCallStat(IlNewObj(\"Plain\", [], \"new\"))", Body(Collections, "MakeAndDrop"));
+    }
+
+    [Fact]
+    public void NewCollectionsAndArrays()
+    {
+        var body = Body(Collections, "Empty");
+        InOrder(body, "IlLocal(\"l\", IlTable([], \"int\", null, False, null)", "IlLocal(\"d\", IlTable([], \"int\", \"string\", False, null)", "IlLocal(\"h\", IlNewHashSet(", "IlLocal(\"q\", IlNewQueue(",
+            "IlBin(Ne, IlVar(\"l\"), IlLit(Null, null))", "IlBin(Eq, IlVar(\"none\"), IlLit(Null, null))", "IlReturn(IlNewArray(\"float\", " + Call);
+    }
+
+    // What stays with IlBuild, and why
+    [Theory]
+    [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
+    [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
+    [InlineData("static bool F(Dictionary<string, int> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue")]
+    [InlineData("static int F(Queue<int> q) { return q.Peek(); }", "builtin Queue.Peek")]
+    [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
+    [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
+    [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
+    [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
+    [InlineData("static int F(Dictionary<int, int> d) { return d.Keys.Count; }", "builtin member Array.Length")]
+    [InlineData("static int F(int[] a) { int i = 0; return a[i++]; }", "expression PostIncDec")]
+    public void WhatTheBoundTreeLacks_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- foreach, const, properties, conversions to an interface ----
+
+    private const string Members = """
+        using System;
+        using System.Collections.Generic;
+        public interface IShape { int Sides { get; } }
+        public class Shape : IShape
+        {
+            public const int Max = 8;
+            public const float Half = 0.5f;
+            public const float Whole = 1;
+            public const string Label = "shape";
+            int _sides;
+            public int Sides { get { return _sides; } set { _sides = value; } }
+            public int Twice => Sides * 2;
+            public static int Made { get { return 1; } set { } }
+            public Shape Next;
+            public int Own() { return Sides + Twice + Max; }
+            public void Grow() { Sides += Max; }
+        }
+        public class Options
+        {
+            public int Size;
+            public Options(int size = 4, string name = "none") { Size = size; }
+        }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static Shape S(Shape s) { return s; }
+            static int Use(IShape s) { return s.Sides; }
+            static int Opt(int a, int b = 2, string s = null, float f = 1.5f, bool on = true, Shape shape = null) { return a + b; }
+            public static int Omitted() { return Opt(Arg()) + Opt(1, 3, "x") + new Options().Size + new Options(Arg()).Size; }
+            public static int Least() { return -2147483648; }
+            public static int Each(List<int> l) { int n = 0; foreach (var x in l) { if (x == 0) continue; if (x > Shape.Max) break; n += x; } return n; }
+            static Shape[] Pair(int a, int b) { return new Shape[a + b]; }
+            public static int EachOfCall() { int n = 0; foreach (Shape s in Pair(Arg(), Arg())) n += s.Sides; return n; }
+            public static int EachOfQueue(Queue<string> q) { int n = 0; foreach (string s in q) n++; return n; }
+            public static float Constants() { const int local = 3; string label = Shape.Label; if (label == "shape") return Shape.Half + Shape.Whole + Shape.Max + local + int.MaxValue; return 0f; }
+            public static int Remainder() { return (0 - 2147483647 - 1) % (0 - 1); }
+            public static int Get(Shape s) { return s.Sides + Arg(); }
+            public static int GetOfInterface(IShape s) { return s.Sides; }
+            public static void Set(Shape s) { s.Sides = Arg(); }
+            public static void Compound(Shape s) { S(s).Sides += Arg(); }
+            public static void Static() { Shape.Made = Shape.Made + 1; Shape.Made++; }
+            public static int Upcast(Shape s) { IShape wide = s; return Use(s) + Use(wide); }
+            public static string Concat(string a, int n, float f, bool on) { return a + n + f + on + "!" + (a + "x"); }
+            public static string Append(string a) { string t = "t"; t += a; t += Arg(); return t; }
+            public static int Count(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }
+            public static int CountFromCalls(List<int> l) { int s = 0; for (int i = Arg() + Arg(); i <= 3; i += 1) s += l[i]; return s; }
+            public static int Down(List<int> l) { int s = 0; for (int i = l.Count - 1; i >= 0; i--) { if (l[i] == 0) continue; s += l[i]; } return s; }
+            public static int LimitWritten(int n) { int s = 0; for (int i = 0; i < n; i++) { n--; s++; } return s; }
+            public static int ForOfCalls(Shape sh) { int s = 0; for (s = Arg(); S(sh).Sides + Arg() > s; s++, s += 2) { } return s; }
+            public static int Forever() { int s = 0; for (;;) { s++; if (s > 3) break; } return s; }
+            public static int Bits(int a, int b) { int x = a & b | a ^ b; x <<= 2; x >>= 1; x &= 7; x |= 8; x ^= 1; return ~x + (a << b) + (a >> 1); }
+            public static bool Strings(string s) { return s.Trim().StartsWith("a") && s.EndsWith("b") || s.Contains("c") || s.Replace("a", "b").ToUpper() == s.ToLower() || s.Split(",").Length + s.Split().Length > 2; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheMembersProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Members).UnboundBodies);
+    }
+
+    // The collection is evaluated once, before the loop
+    [Fact]
+    public void Foreach_EvaluatesTheCollectionOnce()
+    {
+        var each = Body(Members, "Each");
+        Assert.DoesNotContain("__tcs_t", each);
+        InOrder(each, "IlForeachList(\"x\", IlVar(\"l\"), {", "IlContinue", "IlBreak", "IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"x\")))");
+        InOrder(Body(Members, "EachOfCall"), "IlLocal(\"__tcs_t0\", " + Call, "IlForeachList(\"s\", IlStaticCall(\"P\", \"Pair\", [IlVar(\"__tcs_t0\"), " + Call, "IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", [])");
+        Assert.Contains("IlForeachList(\"s\", IlVar(\"q\"), {", Body(Members, "EachOfQueue"));
+    }
+
+    // A const is its value
+    [Fact]
+    public void AConst_IsALiteral()
+    {
+        var body = Body(Members, "Constants");
+        InOrder(body, "IlLocal(\"local\", IlLit(Int, 3)", "IlLocal(\"label\", IlLit(String, \"shape\")", "IlLit(Float, 0.5)", "IlLit(Float, 1.0)", "IlLit(Float, 8.0)", "IlLit(Float, 3.0)", "IlLit(Float, 2147483648.0)");
+        Assert.DoesNotContain("IlStaticField", body);
+    }
+
+    // C# folds the remainder of two constants, and int.MinValue % -1 folds to 0 (at run time it faults)
+    [Fact]
+    public void ARemainderOfConstants_IsTheFoldedValue()
+    {
+        Assert.Contains("IlReturn(IlLit(Int, 0))", Body(Members, "Remainder"));
+    }
+
+    // Reading a property calls get on a checked receiver; the call acts
+    [Fact]
+    public void APropertyRead_IsACallOfGet()
+    {
+        InOrder(Body(Members, "Get"), "IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", [])", "IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        Assert.Contains("IlReturn(IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []))", Body(Members, "GetOfInterface"));
+        foreach (var c in Exported(Members).Classes)
+        {
+            foreach (var m in c.Methods)
+            {
+                if (c.Name == "Shape" && m.Name == "Own") InOrder(IlNodes.Dump(m.Body), "IlInvoke(IlVar(\"self\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"self\"), \"get_Twice\", [])", "IlLit(Int, 8)");
+            }
+        }
+    }
+
+    // `o.P = v` calls set after v, and finds a null o at the call. `o.P += v` calls get (and finds a null o) before v, and evaluates o once
+    [Fact]
+    public void APropertyWrite_IsACallOfSet_AfterTheValue()
+    {
+        InOrder(Body(Members, "Set"), "IlLocal(\"__tcs_t0\", " + Call, "IlCallStat(IlInvoke(IlNonNull(IlVar(\"s\")), \"set_Sides\", [IlVar(\"__tcs_t0\")]))");
+        var compound = Body(Members, "Compound");
+        Assert.Equal(1, compound.Split("IlStaticCall(\"P\", \"S\"").Length - 1);
+        InOrder(compound, "IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"S\"", "IlLocal(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", [])",
+            "IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), " + Call);
+        InOrder(Body(Members, "Static"), "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))",
+            "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))");
+    }
+
+    // A class where an interface is expected is the same object, seen as the interface
+    [Fact]
+    public void AClassAsAnInterface_IsAnUpcast()
+    {
+        InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use\", [IlVar(\"wide\")])");
+    }
+
+    // A null string is the empty string in a concatenation, and a number and a bool are written as text
+    [Fact]
+    public void AConcatenation_WritesItsOperandsAsText()
+    {
+        const string a = "IlParen(IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\")))";
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, " + a + ", IlCall(\"__tcs_str\", [IlVar(\"n\")])), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"on\")])), IlLit(String, \"!\")), IlBin(Concat, " + a + ", IlLit(String, \"x\"))))",
+            Body(Members, "Concat"));
+        InOrder(Body(Members, "Append"), "IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), " + a + "))",
+            "IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlCall(\"__tcs_str\", [" + Call);
+    }
+
+    // `for (int i = a; i < n; i++)` whose n nothing writes and whose body does not write i is a counting loop. The start is evaluated once, before it
+    [Fact]
+    public void AForThatCounts_IsANumericFor()
+    {
+        var count = Body(Members, "Count");
+        Assert.DoesNotContain("IlWhile", count);
+        Assert.Contains("IlNumericFor(\"i\", IlLit(Int, 0), IlVar(\"n\"), False, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"i\"))) })", count);
+        InOrder(Body(Members, "CountFromCalls"), "IlLocal(\"__tcs_t0\", " + Call, "IlNumericFor(\"i\", IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call + ", [])), IlLit(Int, 3), True, {");
+    }
+
+    // Any other for is its init, then a while whose step runs after the body and on continue, in a scope when the init declares
+    [Fact]
+    public void AnyOtherFor_IsAWhileWithAStep()
+    {
+        InOrder(Body(Members, "Down"), "IlDo({ IlLocal(\"i\", IlBin(Sub, IlLen(IlVar(\"l\")), IlLit(Int, 1)), \"int\"); IlWhile(IlBin(Ge, IlVar(\"i\"), IlLit(Int, 0)), {", "IlContinue",
+            "}, { IlAssign(IlVar(\"i\"), IlBin(Sub, IlVar(\"i\"), IlLit(Int, 1))) }) })");
+        var written = Body(Members, "LimitWritten");
+        Assert.DoesNotContain("IlNumericFor", written);
+        Assert.Contains("IlWhile(IlBin(Lt, IlVar(\"i\"), IlVar(\"n\")), {", written);
+        InOrder(Body(Members, "Forever"), "IlWhile(IlLit(Bool, true), {", "IlBreak", "}, {  })");
+    }
+
+    // The statements of the condition run before every test, and the step after the body
+    [Fact]
+    public void TheConditionOfAFor_IsEvaluatedEveryTime()
+    {
+        var body = Body(Members, "ForOfCalls");
+        Assert.DoesNotContain("IlDo", body);
+        InOrder(body, "IlAssign(IlVar(\"s\"), " + Call, "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlStaticCall(\"P\", \"S\"", "IlBreak",
+            "}, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) })");
+    }
+
+    [Fact]
+    public void TheBitsOfAnInt()
+    {
+        InOrder(Body(Members, "Bits"), "IlLocal(\"x\", IlBin(BitOr, IlBin(BitAnd, IlVar(\"a\"), IlVar(\"b\")), IlBin(BitXor, IlVar(\"a\"), IlVar(\"b\")))",
+            "IlAssign(IlVar(\"x\"), IlBin(Shl, IlVar(\"x\"), IlLit(Int, 2)))", "IlAssign(IlVar(\"x\"), IlBin(Shr, IlVar(\"x\"), IlLit(Int, 1)))", "IlAssign(IlVar(\"x\"), IlBin(BitAnd, IlVar(\"x\"), IlLit(Int, 7)))",
+            "IlAssign(IlVar(\"x\"), IlBin(BitOr, IlVar(\"x\"), IlLit(Int, 8)))", "IlAssign(IlVar(\"x\"), IlBin(BitXor, IlVar(\"x\"), IlLit(Int, 1)))", "IlUn(BitNot, IlVar(\"x\"))", "IlBin(Shl, IlVar(\"a\"), IlVar(\"b\"))", "IlBin(Shr, IlVar(\"a\"), IlLit(Int, 1))");
+    }
+
+    [Fact]
+    public void StringMethods_AreCallsOfTheRuntime()
+    {
+        var body = Body(Members, "Strings");
+        foreach (var call in new[] { "IlCall(\"String.StartsWith\", [", "IlCall(\"String.Trim\", [IlVar(\"s\")])", "IlCall(\"String.EndsWith\", [IlVar(\"s\"), IlLit(String, \"b\")])", "IlCall(\"String.Contains\", [IlVar(\"s\"), IlLit(String, \"c\")])",
+            "IlCall(\"__tcs_upper\", [IlCall(\"String.Replace\", [IlVar(\"s\"), IlLit(String, \"a\"), IlLit(String, \"b\")])])", "IlCall(\"__tcs_lower\", [IlVar(\"s\")])", "IlCall(\"String.Split\", [IlVar(\"s\"), IlLit(String, \",\")])", "IlCall(\"String.Split\", [IlVar(\"s\")])" })
+            Assert.Contains(call, body);
+    }
+
+    // An omitted argument is the default value of the parameter, a constant
+    [Fact]
+    public void AnOmittedArgument_IsTheDefaultValue()
+    {
+        var body = Body(Members, "Omitted");
+        InOrder(body, "IlStaticCall(\"P\", \"Opt\", [" + Call + ", []), IlLit(Int, 2), IlLit(Null, null), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)])",
+            "IlStaticCall(\"P\", \"Opt\", [IlLit(Int, 1), IlLit(Int, 3), IlLit(String, \"x\"), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)])",
+            "IlNewObj(\"Options\", [IlLit(Int, 4), IlLit(String, \"none\")], \"new\")", "IlNewObj(\"Options\", [" + Call + ", []), IlLit(String, \"none\")], \"new\")");
+        Assert.Contains("IlReturn(IlLit(Int, -2147483648))", Body(Members, "Least"));
+    }
+
+    [Theory]
+    [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }", "for over char")]
+    [InlineData("static bool F(string s) { return s.StartsWith('a'); }", "builtin String.StartsWithChar")]
+    [InlineData("static string F(string s, char c) { return s + c; }", "operator + on string and char")]
+    [InlineData("static string F(string s, int? n) { return s + n; }", "operator + on string and Nullable")]
+    [InlineData("static string F(string s, int n) { return $\"{s}{n}\"; }", "expression InterpString")]
+    [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
+    [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
+    [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]
+    [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }", "foreach with a conversion")]
+    [InlineData("static int F(V v) { return v.X; }", "member of a struct")]
+    [InlineData("static object F(string s) { return s; }", "conversion from string to object")]
+    public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    [Fact]
+    public void OutParametersAndArguments_StayWithIlBuild()
+    {
+        Assert.Equal(["out parameter or out variable", "out, ref or in argument"], Unbound("static int G(int a, out int b) { b = 1; return 0; } static int F() { return G(1, out var b); } public static void Main() { }"));
     }
 }

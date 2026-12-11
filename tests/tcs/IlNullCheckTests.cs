@@ -37,6 +37,7 @@ public class IlNullCheckTests
             public static int CallInExpression(Box b) { return 1 + b.Plus(Arg()); }
             public static int CallFunction(Func<int, int> f) { return f(Arg()); }
             public static int CallOwn() { return new Box().Plus(Arg()); }
+            public static int CallOwnWithLiteral() { return new Box().Plus(1); }
             public static Rec Copy(Rec r) { return r with { A = Arg() }; }
             public static Rec CopyNew() { return new Rec(1, 2) with { A = 3 }; }
             public static int Find(System.Collections.Generic.List<int> list, Predicate<int> p) { return list.FindIndex(p); }
@@ -140,7 +141,18 @@ public class IlNullCheckTests
     {
         var export = Exported();
         Assert.DoesNotContain("IlNonNull", Body(export, "Box", "Twice"));
-        Assert.DoesNotContain("IlNonNull", Body(export, "P", "CallOwn"));
+        Assert.DoesNotContain("IlNonNull", Body(export, "P", "CallOwnWithLiteral"));
+    }
+
+    // The new object is made before the argument runs, so it goes to a temporary, and a temporary is checked as any variable is (il-spec §9): the check is after the argument
+    [Fact]
+    public void CallOnANewObject_WithAnArgumentThatActs_MakesTheObjectFirst()
+    {
+        var call = Body(Exported(), "P", "CallOwn");
+        int made = call.IndexOf("IlNewObj(\"Box\"");
+        int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Plus\"");
+        Assert.True(made >= 0 && made < argument && argument < invoke, call);
     }
 
     // `o with { .. }` copies o first, and a built-in that calls a function it is given finds a null one where it is given

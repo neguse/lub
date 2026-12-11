@@ -1930,59 +1930,17 @@ public sealed class IlBuild
         if (recvNode == null) return Unported("builtin static " + id, call);
         var recv = BuildExpr(recvNode);
         if (recv == null) return null;
+        // Dictionary.Add is a call only as a statement (BuildDictAddStatInto)
+        if (id != "Dict.Add" && PlainBuiltinCallee(m) != "") return PlainBuiltinCall(m, recvType, recv, args);
         switch (id)
         {
-            // TinySystem.Text methods are calls to the runtime's TinySystem.Utf8 (the receiver is the first argument)
-            case "Runes.RuneCount":
-            case "Runes.RuneSubstring":
-            case "Utf8.Slice":
-            case "Utf8.ToString":
-                return new IlCall("TinySystem.Utf8." + callee.Text, Prepend(recv, args), null, null);
-            case "List.Add":
-                return ListAdd(recvType!, recv, args);
-            case "List.RemoveAt":
-                return new IlCall("List.RemoveAt", Two(recv, args[0]), null, null);
-            case "List.Clear":
-            case "Dict.Clear":
-                return new IlCall(id, One(recv), IlType.Void, null);
-            case "List.Sort":
-                return SortCall("List.Sort", recvType, Prepend(recv, args));
-            case "List.Contains":
-            case "List.IndexOf":
-            case "List.Remove":
-                return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
-            case "List.FindIndex":
-            case "List.RemoveAll":
-            case "List.Insert":
-                return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
-            case "List.GetRange":
-                return new IlCall("List.GetRange", Prepend(recv, args), null, null);
-            case "Queue.Contains":
-                return new IlCall("TcsQueue.Contains", Prepend(recv, args), null, null);
-            case "Dict.ContainsKey":
-            case "Dict.Remove":
-                return new IlCall("Dict." + callee.Text, Two(recv, args[0]), null, null);
-            case "Queue.Enqueue":
-            case "Queue.Dequeue":
-            case "Queue.Clear":
-                return new IlCall("TcsQueue." + callee.Text, Prepend(recv, args), null, null);
             case "Queue.Peek":
                 return CopyIfMutableStruct(recvType!.Elem, new IlCall("TcsQueue.Peek", One(recv), ValueTypeOf(recvType.Elem), null));
-            case "HashSet.Add":
-            case "HashSet.Remove":
-            case "HashSet.Contains":
-            case "HashSet.Clear":
-                return new IlCall("TcsHashSet." + callee.Text, Prepend(recv, args), null, null);
-            case "String.Contains":
+            // A char argument is passed as a string of one character (WrapCharArgs). The overloads that take strings are in PlainBuiltinCallee
             case "String.ContainsChar":
-            case "String.Replace":
             case "String.ReplaceChar":
-            case "String.Split":
             case "String.SplitChar":
-            case "String.SplitWhite":
                 return new IlCall("String." + callee.Text, Prepend(recv, WrapCharArgs(call, args)), null, null);
-            case "String.StartsWith":
-            case "String.EndsWith":
             case "String.StartsWithChar":
             case "String.EndsWithChar":
                 return new IlCall("String." + callee.Text, Two(recv, WrapCharArgs(call, args)[0]), null, null);
@@ -1998,12 +1956,6 @@ public sealed class IlBuild
                 return new IlInvoke(recv, callee.Text, args, null, null);
             case "Nullable.GetValueOrDefault":
                 return IlTyping.NullableGetOrDefault(recv, DefaultIl(IlTypes.UnwrapNullable(recvType!)), null);
-            case "String.Trim":
-                return new IlCall("String.Trim", One(recv), null, null);
-            case "String.ToUpper":
-                return new IlCall("__tcs_upper", One(recv), null, null);
-            case "String.ToLower":
-                return new IlCall("__tcs_lower", One(recv), null, null);
             // ToString on a string is the receiver itself. A null receiver faults (null in interpolation and concatenation is the empty string, so __tcs_str is not used)
             case "String.ToString":
                 return new IlNonNull(recv, recv.Ty, null);
@@ -2040,6 +1992,78 @@ public sealed class IlBuild
                 }
         }
         return Unported("builtin " + id, call);
+    }
+
+    // The built-in instance methods whose IL is a call of one runtime function with the receiver and then the arguments, as they are:
+    // the name of that function, or "" for any other method. The function finds a null receiver itself (il-spec §9)
+    public static string PlainBuiltinCallee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "List.Add":
+            case "List.RemoveAt":
+            case "List.Clear":
+            case "List.Sort":
+            case "List.Contains":
+            case "List.IndexOf":
+            case "List.Remove":
+            case "List.FindIndex":
+            case "List.RemoveAll":
+            case "List.Insert":
+            case "List.GetRange":
+            case "Dict.Add":
+            case "Dict.Clear":
+            case "Dict.ContainsKey":
+            case "Dict.Remove":
+            case "String.Trim":
+            case "String.Contains":
+            case "String.Replace":
+            case "String.Split":
+            case "String.StartsWith":
+            case "String.EndsWith":
+                return m.Builtin;
+            // `s.Split()` splits at white space
+            case "String.SplitWhite":
+                return "String.Split";
+            case "Queue.Contains":
+            case "Queue.Enqueue":
+            case "Queue.Dequeue":
+            case "Queue.Clear":
+                return "TcsQueue." + m.Name;
+            case "HashSet.Add":
+            case "HashSet.Remove":
+            case "HashSet.Contains":
+            case "HashSet.Clear":
+                return "TcsHashSet." + m.Name;
+            // TinySystem.Text methods are calls to the runtime's TinySystem.Utf8
+            case "Runes.RuneCount":
+            case "Runes.RuneSubstring":
+            case "Utf8.Slice":
+            case "Utf8.ToString":
+                return "TinySystem.Utf8." + m.Name;
+            case "String.ToUpper":
+                return "__tcs_upper";
+            case "String.ToLower":
+                return "__tcs_lower";
+        }
+        return "";
+    }
+
+    // The IL of a call of a method PlainBuiltinCallee names, from the IL of its receiver (of type recvType) and of its arguments
+    public static IlExpr PlainBuiltinCall(Symbol m, TypeSym? recvType, IlExpr recv, List<IlExpr> args)
+    {
+        var all = Prepend(recv, args);
+        switch (m.Builtin)
+        {
+            case "List.Sort":
+                return SortCall("List.Sort", recvType, all);
+            case "List.Add":
+            case "List.Clear":
+            case "Dict.Add":
+            case "Dict.Clear":
+                return new IlCall(PlainBuiltinCallee(m), all, IlType.Void, null);
+        }
+        return new IlCall(PlainBuiltinCallee(m), all, null, null);
     }
 
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
@@ -2188,7 +2212,7 @@ public sealed class IlBuild
     }
 
     // IL for List.Add
-    private static IlCall ListAdd(TypeSym listType, IlExpr recv, List<IlExpr> args)
+    private static IlCall ListAdd(IlExpr recv, List<IlExpr> args)
     {
         return new IlCall("List.Add", Prepend(recv, args), IlType.Void, null);
     }
@@ -2229,7 +2253,7 @@ public sealed class IlBuild
                 if (source == null) return null;
                 return new IlCall("List.Copy", One(source), null, null);
             }
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null, null);
+            if (init == null) return NewCollection(t);
             var items = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2242,10 +2266,10 @@ public sealed class IlBuild
             }
             return new IlTable(items, IlTypes.Type(t.Elem), null, false, null, null, null);
         }
-        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsQueue(t)) return NewCollection(t);
         if (IlTypes.IsHashSet(t))
         {
-            var created = new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
+            var created = NewCollection(t);
             if (init == null) return created;
             // Add each item, as C# does
             var stats = new List<IlStat>();
@@ -2264,7 +2288,7 @@ public sealed class IlBuild
         }
         if (IlTypes.IsDict(t))
         {
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null, null);
+            if (init == null) return NewCollection(t);
             var entries = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2372,9 +2396,25 @@ public sealed class IlBuild
         var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
         IlExpr made;
         if (IlTypes.IsUserStruct(t) && hasCtorArgs) made = new IlStaticCall(TypeName(t), ctorName, args, IlTypes.Type(t), null);
-        else made = new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
+        else made = NewObject(t, ctor, args);
         if (init != null) return BuildObjectInitializerExpr(made, init, t);
         return made;
+    }
+
+    // The IL of a new object of the type t the program declares, made by ctor (null when the type declares no constructor) with these arguments
+    public IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
+    {
+        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
+        return new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
+    }
+
+    // The IL of a new empty List, Dictionary, HashSet or Queue of the type t
+    public static IlExpr NewCollection(TypeSym t)
+    {
+        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsHashSet(t)) return new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsDict(t)) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null, null);
+        return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null, null);
     }
 
     // Object initializer: lowers `new T(args) { M = v, Nested = { X = 1 }, Items = { a, b } }` into an IIFE.
@@ -2417,7 +2457,7 @@ public sealed class IlBuild
                     {
                         var built = BuildExpr(item);
                         if (built == null) return false;
-                        stats.Add(new IlCallStat(ListAdd(memberType!, member, One(WrapStructCopy(item, built))), null));
+                        stats.Add(new IlCallStat(ListAdd(member, One(WrapStructCopy(item, built))), null));
                     }
                 }
                 continue;
@@ -2457,11 +2497,17 @@ public sealed class IlBuild
         {
             var len = BuildExpr(na.B);
             if (len == null) return null;
-            // Elements of a type-argument type get the received default value (a zero value per element for a struct descriptor)
-            IlExpr? d = elem.Kind == TypeKind.TypeParam ? TypeArgDefaultValue(elem) : DefaultIl(elem);
-            return new IlNewArray(elemText!, len, d, null, null);
+            return NewArray(elem, len);
         }
         return new IlTable(new List<IlTableEntry>(), elemText, null, true, null, null, null);
+    }
+
+    // The IL of `new T[len]` (elem is T), from the IL of the length
+    public IlExpr NewArray(TypeSym elem, IlExpr len)
+    {
+        // Elements of a type-argument type get the received default value (a zero value per element for a struct descriptor)
+        IlExpr? d = elem.Kind == TypeKind.TypeParam ? TypeArgDefaultValue(elem) : DefaultIl(elem);
+        return new IlNewArray(IlTypes.Type(elem), len, d, null, null);
     }
 
     private IlExpr? BuildArrayItems(Node init, IlType? elementType)
@@ -2622,7 +2668,12 @@ public sealed class IlBuild
         var recv = BuildExpr(ea.A!);
         var index = BuildExpr(ea.List![0]);
         if (recv == null || index == null) return null;
-        var rt = ea.A!.Type;
+        return Element(ea.A!.Type, recv, index);
+    }
+
+    // The IL of `recv[index]`, from the IL of the receiver (of type rt) and of the index
+    public static IlExpr Element(TypeSym? rt, IlExpr recv, IlExpr index)
+    {
         if (IlTypes.IsUtf8Bytes(rt)) return new IlCall("TinySystem.Utf8.At", Two(recv, index), null, null);
         bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt);
         return IlTyping.Index(recv, index, plusOne, IlTypes.HasNilableElements(rt), null);
@@ -2634,9 +2685,15 @@ public sealed class IlBuild
     // null has no type of its own, and a lambda or a method group takes its type from the place
     private static IlExpr Upcast(Node conv, IlExpr built)
     {
-        if (built.Ty == null || !HasValueType(conv.Type) || conv.Type!.ContainsTypeParam()) return built;
+        return UpcastTo(conv.Type, built);
+    }
+
+    // The IL of a value converted to the wider type `type` (an IlUpcast when the type of the IL is another one)
+    public static IlExpr UpcastTo(TypeSym? type, IlExpr built)
+    {
+        if (built.Ty == null || !HasValueType(type) || type!.ContainsTypeParam()) return built;
         if (built is IlClosure || built is IlMethodGroup) return built;
-        var target = WithoutAnnotation(IlTypes.ValueType(conv.Type));
+        var target = WithoutAnnotation(IlTypes.ValueType(type));
         if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
         if (source.Kind == target.Kind && source.Text == target.Text) return built;
@@ -2644,7 +2701,7 @@ public sealed class IlBuild
     }
 
     // An operand of `==` / `!=` on two references of different types (an interface and a class, object and a string): the references are compared as objects
-    private static IlExpr EqualityOperand(IlExpr operand, IlExpr other)
+    public static IlExpr EqualityOperand(IlExpr operand, IlExpr other)
     {
         if (operand.Ty == null || other.Ty == null) return operand;
         var mine = WithoutAnnotation(operand.Ty);
@@ -2849,7 +2906,7 @@ public sealed class IlBuild
         var valueArg = call.List[1].A!;
         var value = BuildExpr(valueArg);
         if (recv == null || key == null || value == null) return false;
-        acc.Add(new IlCallStat(new IlCall("Dict.Add", Three(recv, key, WrapStructCopy(valueArg, value)), IlType.Void, origin), origin));
+        acc.Add(new IlCallStat(IlTyped.WithOrigin(PlainBuiltinCall(call.Sym, callee.A.Type, recv, Two(key, WrapStructCopy(valueArg, value))), origin), origin));
         return true;
     }
 
@@ -3231,7 +3288,7 @@ public sealed class IlBuild
     }
 
     // staticOwner is the type of a static property (it has no receiver); structOwner is the struct of an instance property
-    private static IlExpr PropGet(IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs, IlType? type)
+    public static IlExpr PropGet(IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs, IlType? type)
     {
         if (staticOwner != null) return new IlStaticCall(staticOwner, "get_" + name, staticArgs, type, null);
         if (structOwner != null) return new IlStaticCall(structOwner, "get_" + name, One(recv!), type, null);
@@ -3243,7 +3300,7 @@ public sealed class IlBuild
         return PropSet(p.Recv, p.Name, p.StaticOwner, value, p.StructOwner, p.StaticArgs);
     }
 
-    private static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
+    public static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
     {
         if (staticOwner != null)
         {
@@ -3824,35 +3881,45 @@ public sealed class IlBuild
     // null (a general for) when it cannot be shown
     private IlNumericFor? TryBuildSimpleFor(Node forStmt)
     {
-        if (forStmt.List == null || forStmt.List.Count != 1 || forStmt.List[0].Kind != NodeKind.LocalDecl) return null;
-        var declNode = forStmt.List[0];
-        if (declNode.List == null || declNode.List.Count != 1) return null;
-        var decl = declNode.List[0];
-        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
-        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return null;
-        var varName = decl.Text;
-        var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
-        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return null;
-        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
-        if (!IsIntValueType(condNode.A!.Type) || !IsIntValueType(condNode.B!.Type)) return null;
-        var condLeft = StripConv(condNode.A!);
-        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return null;
-        if (forStmt.Count2 != 1) return null;
-        var inc = forStmt.List2![0];
-        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
-            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && StripConv(inc.B!).Kind == NodeKind.IntLit && SourceText(StripConv(inc.B!)) == "1");
-        if (!isIncByOne) return null;
-        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
-        var incTarget = StripConv(inc.A!);
-        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName || incTarget.Local != decl.Local) return null;
-        if (!IsLoopInvariantBound(condNode.B!)) return null;
-        if (IsAssignedWithin(forStmt.B!, varName)) return null;
-        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return null;
-        var start = BuildExpr(decl.A);
+        if (!IsNumericFor(forStmt, ScopeRoots.Count > 0 ? ScopeRoots[0] : null)) return null;
+        var decl = forStmt.List![0].List![0];
+        var condNode = StripConv(forStmt.A!);
+        var start = BuildExpr(decl.A!);
         var limit = BuildExpr(condNode.B!);
         var body = BuildBlock(forStmt.B!);
         if (start == null || limit == null || body == null) return null;
-        return new IlNumericFor(decl.Local.IlName, start, limit, condNode.Text == "<=", body, null);
+        return new IlNumericFor(decl.Local!.IlName, start, limit, condNode.Text == "<=", body, null);
+    }
+
+    // Whether a for is a numeric for: `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) whose limit does not change and whose body neither writes nor captures i.
+    // member is the root of the body the for is in (the limit is looked for in all of it). The variable is the one declarator, its start the initializer, and the limit the right side of the condition
+    public static bool IsNumericFor(Node forStmt, Node? member)
+    {
+        if (forStmt.List == null || forStmt.List.Count != 1 || forStmt.List[0].Kind != NodeKind.LocalDecl) return false;
+        var declNode = forStmt.List[0];
+        if (declNode.List == null || declNode.List.Count != 1) return false;
+        var decl = declNode.List[0];
+        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
+        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return false;
+        var varName = decl.Text;
+        var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
+        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return false;
+        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
+        if (!IsIntValueType(condNode.A!.Type) || !IsIntValueType(condNode.B!.Type)) return false;
+        var condLeft = StripConv(condNode.A!);
+        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return false;
+        if (forStmt.Count2 != 1) return false;
+        var inc = forStmt.List2![0];
+        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
+            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && StripConv(inc.B!).Kind == NodeKind.IntLit && SourceText(StripConv(inc.B!)) == "1");
+        if (!isIncByOne) return false;
+        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
+        var incTarget = StripConv(inc.A!);
+        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName || incTarget.Local != decl.Local) return false;
+        if (!IsLoopInvariantBound(condNode.B!, member)) return false;
+        if (IsAssignedWithin(forStmt.B!, varName)) return false;
+        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return false;
+        return true;
     }
 
     // Types whose `++` is the 32 bit signed addition with nothing after it (int, char, an enum of int; T? is not included)
@@ -3877,7 +3944,7 @@ public sealed class IlBuild
 
     // Whether the upper bound of a for stays unchanged during the for: a constant, or a local variable that nothing writes to.
     // A local variable can also be written from another lambda that captured it, so even for a for inside a lambda the whole member body (including lambdas) is examined
-    private bool IsLoopInvariantBound(Node bound)
+    private static bool IsLoopInvariantBound(Node bound, Node? member)
     {
         var b = StripConv(bound);
         switch (b.Kind)
@@ -3886,8 +3953,8 @@ public sealed class IlBuild
             case NodeKind.CharLit:
                 return true;
         }
-        if (b.Kind != NodeKind.Name || b.Info != RefKind.Local || ScopeRoots.Count == 0) return false;
-        return !IsAssignedWithin(ScopeRoots[0], b.Text);
+        if (b.Kind != NodeKind.Name || b.Info != RefKind.Local || member == null) return false;
+        return !IsAssignedWithin(member, b.Text);
     }
 
     // Whether name (an identifier with that spelling) is written in scope (the target of an assignment or a deconstructing assignment, ++ / --, a ref / out / in argument)
@@ -4901,7 +4968,15 @@ public sealed class IlBuild
         }
         var obj = BuildExpr(ma.A!);
         if (obj == null) return null;
-        switch (id)
+        var member = BuiltinMember(sym, recvType, obj);
+        return member != null ? member : Unported("builtin member " + id, ma);
+    }
+
+    // The IL of the value of a built-in instance member (Count, Length, HasValue, etc.), from the IL of its receiver (of type recvType).
+    // Null when the member has no IL
+    public static IlExpr? BuiltinMember(Symbol sym, TypeSym? recvType, IlExpr obj)
+    {
+        switch (sym.Builtin)
         {
             case "Nullable.HasValue": return IlTyping.NullableHasValue(obj, null);
             case "Nullable.Value": return IlTyping.NullableValue(obj, null);
@@ -4918,7 +4993,7 @@ public sealed class IlBuild
             case "KVP.Value": return new IlField(obj, "Value", null, null);
         }
         if (IlTypes.IsDictCollection(recvType) && sym.Name == "Count") return new IlLen(obj, null, null);
-        return Unported("builtin member " + id, ma);
+        return null;
     }
 
     // Auto-implemented property (none of the accessors has a body)
@@ -5149,7 +5224,7 @@ public sealed class IlBuild
 
     // Combinations where == is a reference comparison and yet the runtime value may be a record (if one side has a record static type, it is record equality).
     // Comparison with a null literal is excluded because value equality and reference comparison give the same result
-    private static bool IsReferenceEquality(TypeSym lt, TypeSym rt)
+    public static bool IsReferenceEquality(TypeSym lt, TypeSym rt)
     {
         if (lt.Kind == TypeKind.Null || rt.Kind == TypeKind.Null) return false;
         if (IsRecordClass(lt) || IsRecordClass(rt)) return false;
