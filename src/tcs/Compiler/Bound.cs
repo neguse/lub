@@ -62,6 +62,13 @@ public enum BoundBinaryOp
     // The identity of two objects (either may be null)
     RefEq,
     RefNe,
+    // The members of two record objects of the same class: equal when both are null, or neither is and each member of one equals that member of the other
+    RecordEq,
+    RecordNe,
+    // + - * on ints in a checked context: it faults when the result is not an int
+    IntAddChecked,
+    IntSubChecked,
+    IntMulChecked,
     // && and ||: the right operand is evaluated only when the left one does not decide the value
     BoolAnd,
     BoolOr,
@@ -72,10 +79,14 @@ public enum BoundBinaryOp
 public enum BoundUnaryOp
 {
     IntNeg,
+    // - on an int in a checked context: it faults on int.MinValue
+    IntNegChecked,
     // `~`: every bit of an int flipped
     IntNot,
     FloatNeg,
     BoolNot,
+    // Whether a `T?` has a value: `x.HasValue`, `x != null`
+    HasValue,
 }
 
 public enum BoundConversionKind
@@ -103,6 +114,10 @@ public enum BoundConversionKind
     FloatToInt,
     // An int as a char. It faults on a value below 0 or above 255
     IntToChar,
+    // A value of the type T as a `T?` that has it. A `T?` is a T or nothing (a null literal of the type `T?`): T is an int, a float, a bool or an enum
+    ToNullable,
+    // The value a `T?` has: `x.Value`. It faults when it has none
+    FromNullable,
 }
 
 // ---- Expressions ----
@@ -122,7 +137,8 @@ public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, Ty
 // An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
 // The read and the write find a null Recv, an index out of range and (the read) a key that is not there
 public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A value a built-in type gives for one of its values: the Count of a List, the Length of an array. It finds a null Recv itself
+// A value a built-in type gives for one of its values: the Count of a List, the Length of an array, the keys and the values of a Dictionary (a copy of them,
+// in the order they were added), the Key and the Value of a pair of a Dictionary. It finds a null Recv itself (a pair is never null)
 public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A call of a method of a built-in type: `list.Add(x)`, `int.TryParse(s, out n)`. Recv is null for a static method. The method finds a null Recv itself, after the arguments
 public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
@@ -141,6 +157,10 @@ public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? 
 public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue
 public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new List or array that has these elements, evaluated in order
+public record BoundItems(List<BoundExpr> Items, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new List that has the elements of Source: a List or an array, or the keys or the values of a Dictionary. It faults when Source is null
+public record BoundListCopy(BoundExpr Source, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new array of Length elements, each the default value of the element type
 public record BoundNewArray(BoundExpr Length, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
@@ -216,13 +236,18 @@ public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
 // Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
 public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, IlPos? Origin) : BoundStat;
+// `do body while (cond)`: the body, then the test, and again while it is true. A continue in the body goes to the test
+public record BoundDoWhile(BoundBlock Body, BoundExpr Cond, IlPos? Origin) : BoundStat;
 // A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
 // The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
 public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, IlPos? Origin) : BoundStat;
 // The statements of an inner scope: the locals declared in it end with it (the variable of a `for`)
 public record BoundScope(BoundBlock Body, IlPos? Origin) : BoundStat;
-// `foreach` over a List, an array or a Queue: Local is each element in turn. Collection is evaluated once, before the first element.
-// The loop finds a null collection, and a List or a Queue that the body changed, itself
+// `foreach`: Local is each element of Collection in turn. Collection is evaluated once, before the first element.
+// Over a List, an array or a Queue the loop reads the collection as it goes, and finds one that the body changed itself.
+// Over a HashSet, and over the keys or the values of a Dictionary, it reads the elements the collection has when the loop starts.
+// Over a Dictionary, Local is each pair of a key and its value, in the order the keys were added.
+// The loop finds a null collection itself
 public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;
 public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)

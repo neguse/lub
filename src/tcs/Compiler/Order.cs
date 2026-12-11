@@ -89,6 +89,11 @@ public sealed class Order
                 Unstable(loop.Body.Stats, own);
                 if (loop.Step != null) Unstable(loop.Step.Stats, own);
             }
+            else if (s is BoundDoWhile repeat)
+            {
+                Unstable(repeat.Body.Stats, own);
+                Unstable(repeat.Cond);
+            }
             else if (s is BoundCount count)
             {
                 Declared(count.Local);
@@ -219,6 +224,23 @@ public sealed class Order
             stats.Add(new BoundIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, cond.Type, cond.Origin), new BoundBlock(leave), null, loop.Origin));
             foreach (var b in body.Stats) stats.Add(b);
             acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats), Step = step });
+        }
+        else if (s is BoundDoWhile repeat)
+        {
+            var body = Block(repeat.Body);
+            var after = new List<BoundStat>();
+            var cond = Value(repeat.Cond, after);
+            if (after.Count == 0)
+            {
+                acc.Add(repeat with { Body = body, Cond = cond });
+                return;
+            }
+            // The statements of the condition run after the body, also when the body continues: they are the step of a while
+            // on a temporary that is true before the first turn and then has the condition
+            var again = Declare(cond.Type, cond.Origin, acc);
+            acc.Add(new BoundExprStat(new BoundAssign(again, new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), cond.Type, cond.Origin), repeat.Origin));
+            after.Add(new BoundExprStat(new BoundAssign(again, cond, cond.Type, cond.Origin), repeat.Origin));
+            acc.Add(new BoundWhile(again, body, new BoundBlock(after), repeat.Origin));
         }
         else if (s is BoundCount count)
         {
@@ -463,6 +485,8 @@ public sealed class Order
         }
         if (e is BoundNew made) return made with { Args = Operands(made.Args, acc, -1) };
         if (e is BoundNewArray array) return array with { Length = Value(array.Length, acc) };
+        if (e is BoundItems items) return items with { Items = Operands(items.Items, acc, -1) };
+        if (e is BoundListCopy copy) return copy with { Source = Value(copy.Source, acc) };
         return e;
     }
 
@@ -575,13 +599,19 @@ public sealed class Order
     // An operation that can fault
     private static bool Faults(BoundBinaryOp op)
     {
-        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem;
+        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntAddChecked || op == BoundBinaryOp.IntSubChecked || op == BoundBinaryOp.IntMulChecked;
     }
 
-    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char
+    // An operation that reads the members of the objects it is given: what it gives changes when something writes them
+    private static bool ReadsMembers(BoundBinaryOp op)
+    {
+        return op == BoundBinaryOp.RecordEq || op == BoundBinaryOp.RecordNe;
+    }
+
+    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char, a `T?` with no value
     private static bool Faults(BoundConversionKind kind)
     {
-        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar;
+        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar || kind == BoundConversionKind.FromNullable;
     }
 
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
@@ -592,10 +622,12 @@ public sealed class Order
         // on the identity of a function value could tell apart, and the bound tree has none (no ==, no key of a Dictionary)
         if (e is BoundLambda || e is BoundMethodGroup) return true;
         if (e is BoundLocal local) return !_unstable.Contains(local.Local);
-        if (e is BoundUnary unary) return IsStable(unary.E);
+        // A pair of a Dictionary is a value that does not change
+        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return IsStable(part.Recv);
+        if (e is BoundUnary unary) return unary.Op != BoundUnaryOp.IntNegChecked && IsStable(unary.E);
         if (e is BoundConversion conv) return !Faults(conv.Kind) && IsStable(conv.E);
         if (e is BoundTypeTest test) return IsStable(test.E);
-        if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
+        if (e is BoundBinary bin) return !Faults(bin.Op) && !ReadsMembers(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
         if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
         return false;
     }
@@ -610,13 +642,16 @@ public sealed class Order
         if (e is BoundInvoke) return true;
         // A static field read may run the initializers of its type
         if (e is BoundStaticField || e is BoundCall || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
+        // The Key and the Value of a pair read a value that is never null
+        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return Acts(part.Recv);
         // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
         if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
         // What the pattern pass and this pass open: they have statements
         if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith) return true;
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith || e is BoundItems || e is BoundListCopy) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
+        if (e is BoundUnary unary && unary.Op == BoundUnaryOp.IntNegChecked) return true;
         if (e is BoundConversion conv && Faults(conv.Kind)) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
@@ -641,6 +676,11 @@ public sealed class Order
                 v = Violation(loop.Cond);
                 if (v == "") v = Violation(loop.Body);
                 if (v == "" && loop.Step != null) v = Violation(loop.Step);
+            }
+            else if (s is BoundDoWhile repeat)
+            {
+                v = Violation(repeat.Body);
+                if (v == "") v = Violation(repeat.Cond);
             }
             else if (s is BoundCount count)
             {

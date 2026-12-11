@@ -162,6 +162,16 @@ public sealed class BoundBuilder
                     acc.Add(new BoundWhile(cond, body, null, origin));
                     return true;
                 }
+            case NodeKind.DoWhile:
+                {
+                    var body = Block(stmt.B!);
+                    if (body == null) return false;
+                    var cond = Expr(stmt.A!);
+                    if (cond == null) return false;
+                    if (cond.Type.Kind != TypeKind.Bool) return No("do while on " + cond.Type.Name);
+                    acc.Add(new BoundDoWhile(body, cond, origin));
+                    return true;
+                }
         }
         return No("statement " + stmt.Kind);
     }
@@ -248,23 +258,65 @@ public sealed class BoundBuilder
         return true;
     }
 
-    // `foreach (T x in collection)` over a List, an array or a Queue whose elements are the type of x
+    // `foreach (T x in collection)` over a List, an array, a Queue or a HashSet whose elements are the type of x, over a Dictionary (x is a pair),
+    // and over the keys or the values of a Dictionary
     private bool Foreach(Node f, IlPos origin, List<BoundStat> acc)
     {
         if (f.List != null && f.List.Count > 0) return No("foreach deconstruction");
         if (f.D != null) return No("foreach with a conversion");
         var ct = f.B!.Type;
-        if (f.Info != ForeachKind.List && f.Info != ForeachKind.Array && f.Info != ForeachKind.Queue) return No("foreach over " + (ct != null ? ct.Name : "?"));
-        if (ct == null || !IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array && ct.Kind != TypeKind.Queue) return No("foreach over " + (ct != null ? ct.Name : "?"));
+        string over = "foreach over " + (ct != null ? ct.Name : "?");
+        if (ct == null) return No(over);
         var local = f.Local;
-        if (local == null || local.IsConst || !SameType(local.Type, ct.Elem)) return No("foreach variable");
-        var collection = Expr(f.B);
-        if (collection == null) return false;
-        if (!SameType(collection.Type, ct)) return No("foreach over " + collection.Type.Name);
+        BoundExpr? collection;
+        if (IlTypes.IsDictCollection(ct))
+        {
+            if (f.Info != ForeachKind.Array) return No(over);
+            collection = DictionaryPart(f.B);
+            if (collection == null) return false;
+            if (local == null || local.IsConst || !SameType(local.Type, ct.Kind == TypeKind.KeyCollection ? ct.Arg(0) : ct.Arg(1))) return No("foreach variable");
+        }
+        else
+        {
+            if (!IsCollection(ct)) return No(over);
+            TypeSym element;
+            if (ct.Kind == TypeKind.Dict && f.Info == ForeachKind.Dict)
+            {
+                // The binder gives the variable the type of a pair
+                if (local == null || local.Type.Kind != TypeKind.KeyValuePair || !IsPlain(local.Type)) return No("foreach variable");
+                element = local.Type;
+                if (!SameType(element.Arg(0), ct.Arg(0)) || !SameType(element.Arg(1), ct.Arg(1))) return No("foreach variable");
+            }
+            else if (ct.Kind == TypeKind.List && f.Info == ForeachKind.List || ct.Kind == TypeKind.Array && f.Info == ForeachKind.Array
+                || ct.Kind == TypeKind.Queue && f.Info == ForeachKind.Queue || ct.Kind == TypeKind.HashSet && f.Info == ForeachKind.HashSet) element = ct.Elem;
+            else return No(over);
+            if (local == null || local.IsConst || !SameType(local.Type, element)) return No("foreach variable");
+            collection = Expr(f.B);
+            if (collection == null) return false;
+            if (!SameType(collection.Type, ct)) return No("foreach over " + collection.Type.Name);
+        }
         var body = Block(f.C!);
         if (body == null) return false;
         acc.Add(new BoundForeach(local, collection, body, origin));
         return true;
+    }
+
+    // `d.Keys` and `d.Values`: a copy of the keys or of the values of a Dictionary. It is built only where the copy is what is used:
+    // the collection of a foreach, the source of a new List
+    private BoundExpr? DictionaryPart(Node part)
+    {
+        var x = part;
+        while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
+        var s = x.Sym;
+        var t = x.Type;
+        if (x.Kind != NodeKind.Member || x.Value == 1 || x.CondChain || s == null || t == null || x.A == null || x.A.Info == RefKind.Type || x.Info != RefKind.Property) return NoExpr("keys or values of a Dictionary");
+        if (!(s.Builtin == "Dict.Keys" && t.Kind == TypeKind.KeyCollection) && !(s.Builtin == "Dict.Values" && t.Kind == TypeKind.ValueCollection)) return NoExpr("keys or values of a Dictionary");
+        var dt = x.A.Type;
+        if (dt == null || dt.Kind != TypeKind.Dict || !IsCollection(dt) || t.Args == null || t.Args.Count != 2 || !SameType(t.Arg(0), dt.Arg(0)) || !SameType(t.Arg(1), dt.Arg(1))) return NoExpr("keys or values of " + (dt != null ? dt.Name : "?"));
+        var recv = Expr(x.A);
+        if (recv == null) return null;
+        if (!SameType(recv.Type, dt)) return NoExpr("keys or values of " + recv.Type.Name);
+        return new BoundBuiltinMember(recv, s, t, IlBuild.Origin(x));
     }
 
     // ---- Decisions over one input: is, switch ----
@@ -560,15 +612,21 @@ public sealed class BoundBuilder
                 return t.Decl != null && !t.Decl.IsRef;
             case TypeKind.Enum:
                 return t.Decl != null && !IlTypes.IsUIntEnum(t);
+            // A value or nothing: `T?` of an int, a float, a bool or an enum
+            case TypeKind.Nullable:
+                return t.Args != null && t.Args.Count == 1 && (t.Elem.Kind == TypeKind.Int || t.Elem.Kind == TypeKind.Float || t.Elem.Kind == TypeKind.Bool || t.Elem.Kind == TypeKind.Enum) && IsPlain(t.Elem);
             case TypeKind.Array:
             case TypeKind.List:
             case TypeKind.Queue:
-                return t.Args != null && t.Args.Count == 1 && IsPlain(t.Elem);
+                return t.Args != null && t.Args.Count == 1 && IsElement(t.Elem);
             // A function value is not an element of a HashSet or a key of a Dictionary: those are found by the identity of the value
             case TypeKind.HashSet:
-                return t.Args != null && t.Args.Count == 1 && IsPlain(t.Elem) && t.Elem.Kind != TypeKind.Delegate;
+                return t.Args != null && t.Args.Count == 1 && IsElement(t.Elem) && t.Elem.Kind != TypeKind.Delegate;
             case TypeKind.Dict:
-                return t.Args != null && t.Args.Count == 2 && IsPlain(t.Arg(0)) && IsPlain(t.Arg(1)) && t.Arg(0).Kind != TypeKind.Delegate;
+                return t.Args != null && t.Args.Count == 2 && IsElement(t.Arg(0)) && IsElement(t.Arg(1)) && t.Arg(0).Kind != TypeKind.Delegate;
+            // A pair of a key and a value of a Dictionary: a value that is never null and never changes
+            case TypeKind.KeyValuePair:
+                return t.Args != null && t.Args.Count == 2 && IsElement(t.Arg(0)) && IsElement(t.Arg(1));
             // A function value: an Action, a Func, a Comparison or a Predicate over these types
             case TypeKind.Delegate:
                 {
@@ -581,6 +639,18 @@ public sealed class BoundBuilder
                 }
         }
         return false;
+    }
+
+    // A type of the elements of a collection: a `T?` is not one here
+    private static bool IsElement(TypeSym? t)
+    {
+        return IsPlain(t) && t!.Kind != TypeKind.Nullable;
+    }
+
+    // `T?` of a value type this builder handles
+    private static bool IsNullable(TypeSym? t)
+    {
+        return t != null && t.Kind == TypeKind.Nullable && IsPlain(t);
     }
 
     // An array or one of the built-in collections, of types this builder handles
@@ -644,6 +714,15 @@ public sealed class BoundBuilder
         {
             case NodeKind.Paren:
                 return Expr(e.A!);
+            // checked and unchecked set the context of the + - * and the negations of ints written inside them
+            case NodeKind.Checked:
+                {
+                    bool outer = _checked;
+                    _checked = e.Value == 1;
+                    var inner = Expr(e.A!);
+                    _checked = outer;
+                    return inner;
+                }
             case NodeKind.IntLit:
                 if (e.Const == null || e.Type == null || e.Type.Kind != TypeKind.Int) return NoExpr("literal");
                 return new BoundLiteral(e.Const, e.Type, origin);
@@ -771,6 +850,9 @@ public sealed class BoundBuilder
         return s.Owner != null && !s.Owner.IsRef && !s.Owner.IsStruct && s.Owner.TypeParams.Count == 0;
     }
 
+    // Whether the expression being built is in a checked context
+    private bool _checked;
+
     private BoundExpr? Name(Node id, IlPos origin)
     {
         if (IsConstant(id.Sym)) return Constant(id.Sym!, id.Type, origin);
@@ -829,6 +911,26 @@ public sealed class BoundBuilder
     {
         if (ma.Info != RefKind.Property || s.Kind != SymKind.Property || s.IsStatic || ma.A == null || ma.A.Info == RefKind.Type) return NoExpr("builtin member " + s.Builtin);
         var rt = ma.A.Type;
+        // `x.HasValue` and `x.Value` of a `T?`
+        if (s.Builtin == "Nullable.HasValue" || s.Builtin == "Nullable.Value")
+        {
+            if (!IsNullable(rt)) return NoExpr("builtin member " + s.Builtin);
+            var held = Expr(ma.A);
+            if (held == null) return null;
+            if (!SameType(held.Type, rt!)) return NoExpr("builtin member " + s.Builtin + " on " + held.Type.Name);
+            if (s.Builtin == "Nullable.HasValue") return ma.Type!.Kind == TypeKind.Bool ? new BoundUnary(BoundUnaryOp.HasValue, held, ma.Type, origin) : NoExpr("builtin member " + s.Builtin);
+            if (!SameType(ma.Type!, rt!.Elem)) return NoExpr("builtin member " + s.Builtin);
+            return new BoundConversion(BoundConversionKind.FromNullable, held, ma.Type!, origin);
+        }
+        // The Key and the Value of a pair of a Dictionary
+        if (s.Builtin == "KVP.Key" || s.Builtin == "KVP.Value")
+        {
+            if (rt == null || rt.Kind != TypeKind.KeyValuePair || !IsPlain(rt) || !SameType(ma.Type!, s.Builtin == "KVP.Key" ? rt.Arg(0) : rt.Arg(1))) return NoExpr("builtin member " + s.Builtin);
+            var pair = Expr(ma.A);
+            if (pair == null) return null;
+            if (!SameType(pair.Type, rt)) return NoExpr("builtin member " + s.Builtin + " on " + pair.Type.Name);
+            return new BoundBuiltinMember(pair, s, ma.Type!, origin);
+        }
         if (!IsCollection(rt) && !IlTypes.IsUtf8Bytes(rt) || s.BuiltinOwner != BuiltinOwner(rt!) || ma.Type!.Kind != TypeKind.Int) return NoExpr("builtin member " + s.Builtin);
         switch (s.Builtin)
         {
@@ -942,7 +1044,7 @@ public sealed class BoundBuilder
     // The default value of a parameter, where a call omits the argument: a constant of the type of the parameter
     private BoundExpr? DefaultValue(Node value, TypeSym type)
     {
-        if (value.Kind == NodeKind.NullLit && IsReference(type)) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
+        if (value.Kind == NodeKind.NullLit && (IsReference(type) || IsNullable(type))) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
         var built = Expr(value);
         if (built == null) return null;
         if (!(built is BoundLiteral)) return NoExpr("call with omitted arguments");
@@ -1108,8 +1210,36 @@ public sealed class BoundBuilder
     {
         var t = creation.Type;
         if (t == null) return NoExpr("new");
-        if (creation.B != null) return NoExpr("initializer");
         int count = creation.List != null ? creation.List.Count : 0;
+        // `new List<T> { a, b }`: a List of these elements
+        if (creation.B != null)
+        {
+            bool empty = creation.B.List == null || creation.B.List.Count == 0;
+            if (creation.Info != NewKind.List || count != 0 || t.Kind != TypeKind.List || !IsCollection(t) || creation.B.Kind != NodeKind.CollectionInit && !empty) return NoExpr("initializer of " + t.Name);
+            return Items(creation.B.List, t, origin);
+        }
+        // `new List<T>(source)`: a List of the elements of a List or an array of T, or of the keys or the values of a Dictionary
+        if (creation.Info == NewKind.ListCopy)
+        {
+            if (count != 1 || t.Kind != TypeKind.List || !IsCollection(t)) return NoExpr("new of " + t.Name);
+            var a = creation.List![0];
+            if (a.Flags != 0 || a.A == null) return NoExpr("new of " + t.Name);
+            var st = IlBuild.NaturalType(a.A);
+            BoundExpr? source;
+            if (IlTypes.IsDictCollection(st))
+            {
+                if (!SameType(st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1), t.Elem)) return NoExpr("new of " + t.Name + " from " + st.Name);
+                source = DictionaryPart(IlBuild.StripConv(a.A));
+            }
+            else
+            {
+                if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || !SameType(st.Elem, t.Elem)) return NoExpr("new of " + t.Name + " from " + st.Name);
+                source = Expr(IlBuild.StripConv(a.A));
+                if (source != null && !SameType(source.Type, st)) return NoExpr("new of " + t.Name + " from " + source.Type.Name);
+            }
+            if (source == null) return null;
+            return new BoundListCopy(source, t, origin);
+        }
         if (creation.Info == NewKind.List || creation.Info == NewKind.Dict || creation.Info == NewKind.HashSet || creation.Info == NewKind.Queue)
         {
             if (count != 0 || !IsCollection(t) || t.Kind == TypeKind.Array) return NoExpr("new of " + t.Name);
@@ -1145,11 +1275,32 @@ public sealed class BoundBuilder
         return new BoundNew(ctor, args, t, origin);
     }
 
-    // `new T[n]`: n elements of the default value of T
+    // The elements written for a new List or array, each of the type of an element
+    private BoundExpr? Items(List<Node>? written, TypeSym type, IlPos origin)
+    {
+        var items = new List<BoundExpr>();
+        if (written != null)
+        {
+            foreach (var item in written)
+            {
+                var value = Expr(item);
+                if (value == null) return null;
+                if (!SameType(value.Type, type.Elem)) return NoExpr("element of " + value.Type.Name + " for " + type.Name);
+                items.Add(value);
+            }
+        }
+        return new BoundItems(items, type, origin);
+    }
+
+    // `new T[n]`: n elements of the default value of T. `new T[] { a, b }`: an array of these elements
     private BoundExpr? NewArray(Node na, IlPos origin)
     {
         var at = na.Type;
-        if (na.C != null) return NoExpr("array initializer");
+        if (na.C != null)
+        {
+            if (na.B != null || at == null || at.Kind != TypeKind.Array || !IsCollection(at) || at.Elem.Kind == TypeKind.Char || at.Elem.Kind == TypeKind.Byte) return NoExpr("array initializer");
+            return Items(na.C.List, at, origin);
+        }
         if (na.B == null || at == null || at.Kind != TypeKind.Array || !IsCollection(at)) return NoExpr("new array");
         // The default value of a char and of a byte element is an int in the IL, which does not go to a place of char or of byte
         if (at.Elem.Kind == TypeKind.Char || at.Elem.Kind == TypeKind.Byte) return NoExpr("new array of " + at.Elem.Name);
@@ -1354,9 +1505,16 @@ public sealed class BoundBuilder
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
         {
             var other = lt.Kind == TypeKind.Null ? rt : lt;
-            if (!IsReference(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
+            if (!IsReference(other) && !IsNullable(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
             var value = Expr(lt.Kind == TypeKind.Null ? bin.B : bin.A);
             if (value == null) return null;
+            // A `T?` is not null when it has a value
+            if (IsNullable(other))
+            {
+                if (!SameType(value.Type, other)) return NoExpr("operator " + bin.Text + " on " + value.Type.Name + " and null");
+                BoundExpr has = new BoundUnary(BoundUnaryOp.HasValue, value, bin.Type, origin);
+                return bin.Text == "!=" ? has : new BoundUnary(BoundUnaryOp.BoolNot, has, bin.Type, origin);
+            }
             BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
             var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
             return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, bin.Type, origin) : new BoundBinary(nullOp, value, none, bin.Type, origin);
@@ -1383,7 +1541,16 @@ public sealed class BoundBuilder
         BoundBinaryOp op;
         if (equality && (IsObject(lt) || lt.Kind == TypeKind.Object))
         {
-            if (!IsIdentity(lt) || !IsIdentity(rt) || !SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+            if (!SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+            // Two records of one class are compared by their members
+            if (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord) op = bin.Text == "==" ? BoundBinaryOp.RecordEq : BoundBinaryOp.RecordNe;
+            else if (!IsIdentity(lt) || !IsIdentity(rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
+            else op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
+        }
+        // Two collections of one type are the same when they are the same object
+        else if (equality && IsCollection(lt))
+        {
+            if (!SameType(lt, rt)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
             op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
         }
         else if (equality && lt.Kind == TypeKind.Enum)
@@ -1393,6 +1560,12 @@ public sealed class BoundBuilder
         }
         else if (equality && lt.Kind == TypeKind.String) op = bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe;
         else if (!OperatorOf(bin.Text, lt.Kind, out op)) return NoExpr("operator " + bin.Text + " on " + lt.Name);
+        if (_checked && bin.Type.Kind == TypeKind.Int)
+        {
+            if (op == BoundBinaryOp.IntAdd) op = BoundBinaryOp.IntAddChecked;
+            else if (op == BoundBinaryOp.IntSub) op = BoundBinaryOp.IntSubChecked;
+            else if (op == BoundBinaryOp.IntMul) op = BoundBinaryOp.IntMulChecked;
+        }
         var l = Expr(bin.A);
         if (l == null) return null;
         var r = Expr(bin.B);
@@ -1553,7 +1726,7 @@ public sealed class BoundBuilder
         var t = u.A!.Type;
         if (t == null || u.Type == null || u.Type.Kind != t.Kind) return NoExpr("unary operand");
         BoundUnaryOp op;
-        if (u.Text == "-" && t.Kind == TypeKind.Int) op = BoundUnaryOp.IntNeg;
+        if (u.Text == "-" && t.Kind == TypeKind.Int) op = _checked ? BoundUnaryOp.IntNegChecked : BoundUnaryOp.IntNeg;
         else if (u.Text == "-" && t.Kind == TypeKind.Float) op = BoundUnaryOp.FloatNeg;
         else if (u.Text == "~" && t.Kind == TypeKind.Int) op = BoundUnaryOp.IntNot;
         else if (u.Text == "!" && t.Kind == TypeKind.Bool) op = BoundUnaryOp.BoolNot;
@@ -1571,8 +1744,16 @@ public sealed class BoundBuilder
         if (conv.Info == ConvKind.Identity)
         {
             // null to a reference type: the literal has the type of the place it goes to
-            if (conv.A.Kind == NodeKind.NullLit && IsReference(to)) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
+            if (conv.A.Kind == NodeKind.NullLit && (IsReference(to) || IsNullable(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
             if (IsPlain(to) && SameType(from, to)) return Expr(conv.A);
+            // A value where a `T?` is expected is a `T?` that has it
+            if (IsNullable(to) && SameType(from, to.Elem))
+            {
+                var held = Expr(conv.A);
+                if (held == null) return null;
+                if (!SameType(held.Type, to.Elem)) return NoExpr("conversion from " + held.Type.Name + " to " + to.Name);
+                return new BoundConversion(BoundConversionKind.ToNullable, held, to, origin);
+            }
             // An integer constant where a float is expected is the float the binder folded
             if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && to.Kind == TypeKind.Float && IlBuild.NaturalType(conv.A).Kind == TypeKind.Int)
                 return new BoundLiteral(conv.Const, to, origin);
@@ -1629,6 +1810,14 @@ public sealed class BoundBuilder
         if (src.Kind == NodeKind.Conv && src.A != null && (src.Info == ConvKind.Identity || src.Info == ConvKind.IntToFloat)) src = src.A;
         var from = src.Type;
         string what = "cast from " + (from != null ? from.Name : "?") + " to " + target.Name;
+        // A cast of null: null is of every type whose values can be null
+        var written = src;
+        while (written.Kind == NodeKind.Paren && written.A != null) written = written.A;
+        if (written.Kind == NodeKind.NullLit && IsReference(target) && !IsFunction(target))
+        {
+            var to = cast.File.NullableEnabled ? target : target.WithoutAnnotation();
+            return new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), to, origin), to, origin);
+        }
         if (from == null || !IsPlain(target) || !IsPlain(from) || IsFunction(target) || IsFunction(from)) return NoExpr(what);
         if (cast.HasConst && cast.Const != null)
         {

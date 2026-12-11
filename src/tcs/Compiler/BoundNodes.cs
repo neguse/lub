@@ -50,6 +50,14 @@ public static class BoundNodes
             r.Add(withNode.Src);
             foreach (var x in withNode.Values) r.Add(x);
         }
+        else if (node is BoundItems itemsNode)
+        {
+            foreach (var x in itemsNode.Items) r.Add(x);
+        }
+        else if (node is BoundListCopy listcopyNode)
+        {
+            r.Add(listcopyNode.Source);
+        }
         else if (node is BoundNewArray newarrayNode)
         {
             r.Add(newarrayNode.Length);
@@ -168,6 +176,17 @@ public static class BoundNodes
             var newValues = new List<BoundExpr>();
             foreach (var x in withNode.Values) newValues.Add(f(x));
             return withNode with { Src = newSrc, Values = newValues };
+        }
+        if (node is BoundItems itemsNode)
+        {
+            var newItems = new List<BoundExpr>();
+            foreach (var x in itemsNode.Items) newItems.Add(f(x));
+            return itemsNode with { Items = newItems };
+        }
+        if (node is BoundListCopy listcopyNode)
+        {
+            var newSource = f(listcopyNode.Source);
+            return listcopyNode with { Source = newSource };
         }
         if (node is BoundNewArray newarrayNode)
         {

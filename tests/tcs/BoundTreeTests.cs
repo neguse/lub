@@ -108,12 +108,12 @@ public class BoundTreeTests
         var export = Exported("""
             public static class P
             {
-                public static int F(int a) { return checked(a + 1); }
+                public static int F(int a) { return default(int) + a; }
                 public static void Main() { }
             }
             """);
         Assert.Equal(1, export.BoundBodies);
-        Assert.Equal(["expression Checked"], export.UnboundBodies);
+        Assert.Equal(["expression DefaultLit"], export.UnboundBodies);
     }
 
     // An operand that acts after another operand was read puts the read in a temporary
@@ -359,8 +359,8 @@ public class BoundTreeTests
 
     // What stays with IlBuild, and why
     [Theory]
-    [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
-    [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
+    [InlineData("static HashSet<int> F() { return new HashSet<int> { 1 }; }", "initializer of HashSet")]
+    [InlineData("static char[] F() { return new char[] { 'a' }; }", "array initializer")]
     [InlineData("static void G(Func<V, int> f) { } static void F() { G(v => v.X); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
@@ -577,8 +577,8 @@ public class BoundTreeTests
     [InlineData("static float F(float x) { return TinySystem.Math.Sqrt(x); }", "builtin Math.Sqrt of a facade")]
     [InlineData("static float F(float x) { return (float)Math.Sqrt(x); }", "cast from double to float")]
     [InlineData("static void F(object o) { Console.WriteLine(o); }", "print of object")]
-    [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
-    [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
+    [InlineData("static int F(HashSet<V> h) { int n = 0; foreach (var x in h) n += x.X; return n; }", "foreach over HashSet")]
+    [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var (k, v) in d) n += k; return n; }", "foreach deconstruction")]
     [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]
     [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }", "foreach with a conversion")]
     [InlineData("static int F(V v) { return v.X; }", "member of a struct")]
@@ -757,7 +757,7 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static bool F(object o) { return o is \"a\"; }", "pattern constant String on object")]
     [InlineData("static bool F(int n) { return n is var m && m > 0; }", "pattern variable inside a pattern")]
-    [InlineData("static bool F(int? n) { return n is 1; }", "name of type Nullable")]
+    [InlineData("static bool F(int? n) { return n is 1; }", "pattern constant Int on Nullable")]
     [InlineData("static bool F(V v) { return v is { X: 1 }; }", "name of type V")]
     [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }", "property pattern on List")]
     [InlineData("class C { public int X; } interface I { } static bool F(I i) { return i is C and { X: 1 }; }", "pattern after a type pattern")]
@@ -1173,6 +1173,109 @@ public class BoundTreeTests
     [InlineData("static int F(Dictionary<Func<int>, int> d) { return d.Count; }", "builtin member Dict.Count")]
     [InlineData("static Func<V, int> F() { return v => v.X; }", "lambda of type delegate")]
     public void WhatTheBoundTreeLacksOfFunctionValues_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Copies and elements of collections, foreach over sets and dictionaries, records, checked, do while, T? ----
+
+    private const string More = """
+        using System;
+        using System.Collections.Generic;
+        public enum K { A, B, C }
+        public record Pt(int X, int Y);
+        public class Bag { public K? Kind; public Bag Next; }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            public static List<int> Copy(List<int> l, int[] a, Dictionary<string, int> d) { var c = new List<int>(l); c = new List<int>(a); return new List<int>(d.Values); }
+            public static List<int> Elements(int x) { var a = new int[] { x, Arg() }; return new List<int> { x, Arg(), a[0] }; }
+            public static int OverASet(HashSet<int> h) { int n = 0; foreach (var v in h) n += v; return n; }
+            public static int OverPairs(Dictionary<string, int> d) { int n = 0; foreach (var kv in d) n += kv.Value + Arg() + kv.Key.Split(' ').Length; return n; }
+            public static int OverKeys(Dictionary<string, int> d) { int n = 0; foreach (var k in d.Keys) n += d[k]; return n; }
+            public static bool Same(Pt p, Pt q, List<int> l, List<int> m) { return p == q || p != q && l == m || l != m; }
+            public static int Checked(int a, int b) { return checked(a + b * -a) + unchecked(a + b) - checked(a - b); }
+            public static int Repeat(int x) { do { x++; } while (x < 10); return x; }
+            public static int RepeatWithStatements(Bag b, int x) { do { x++; } while (x / Arg() + Arg() < 20); return x; }
+            public static K? Wrapped(int v) { if (v > 2) return null; return v > 0 ? K.B : K.C; }
+            public static int Held(Bag b, K? k) { if (k == null || !b.Kind.HasValue) return 0; b.Kind = K.A; return (int)k.Value + Arg(); }
+            public static Bag Null() { return (Bag)null; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheMoreProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(More).UnboundBodies);
+    }
+
+    [Fact]
+    public void ANewListOfTheElementsOfACollection_IsACopy()
+    {
+        InOrder(Body(More, "Copy"), "IlLocal(\"c\", IlCall(\"List.Copy\", [IlVar(\"l\")])", "IlAssign(IlVar(\"c\"), IlCall(\"List.Copy\", [IlVar(\"a\")]))", "IlReturn(IlCall(\"List.Copy\", [IlCall(\"Dict.Values\", [IlVar(\"d\")])]))");
+    }
+
+    // The elements are operands in order: one read before a call goes to a temporary
+    [Fact]
+    public void TheElementsOfANewListOrArray_AreInOrder()
+    {
+        InOrder(Body(More, "Elements"), "IlLocal(\"a\", IlTable([IlTableEntry(null, IlVar(\"x\"), null), IlTableEntry(null, " + Call + ", []), null)], \"int\", null, True, null)", "IlLocal(\"__tcs_t0\", " + Call,
+            "IlReturn(IlTable([IlTableEntry(null, IlVar(\"x\"), null), IlTableEntry(null, IlVar(\"__tcs_t0\"), null), IlTableEntry(null, IlIndex(IlVar(\"a\"), IlLit(Int, 0)", "\"int\", null, False, null))");
+    }
+
+    // A HashSet is iterated over the elements it has when the loop starts, a Dictionary by its pairs, and its keys as the copy the runtime gives
+    [Fact]
+    public void Foreach_OverASetAndADictionary()
+    {
+        Assert.Contains("IlForeachList(\"v\", IlCall(\"TcsHashSet.ToList\", [IlVar(\"h\")]), {", Body(More, "OverASet"));
+        InOrder(Body(More, "OverPairs"), "IlForeachDict(\"kv\", IlVar(\"d\"), {", "IlField(IlVar(\"kv\"), \"Value\")", "IlField(IlVar(\"kv\"), \"Key\")");
+        Assert.Contains("IlForeachList(\"k\", IlCall(\"Dict.Keys\", [IlVar(\"d\")]), {", Body(More, "OverKeys"));
+    }
+
+    // == on the IL compares the members of two records and the identity of two collections
+    [Fact]
+    public void RecordsAndCollections_AreCompared()
+    {
+        InOrder(Body(More, "Same"), "IlBin(Eq, IlVar(\"p\"), IlVar(\"q\"))", "IlBin(Ne, IlVar(\"p\"), IlVar(\"q\"))", "IlBin(Eq, IlVar(\"l\"), IlVar(\"m\"))", "IlBin(Ne, IlVar(\"l\"), IlVar(\"m\"))");
+    }
+
+    // + - * and the negation of ints fault on overflow in a checked context. One that can fault is ordered as an operand that acts
+    [Fact]
+    public void CheckedArithmetic_IsACallThatFaults()
+    {
+        InOrder(Body(More, "Checked"), "IlLocal(\"__tcs_t0\", IlBin(AddNum, IlCall(\"__tcs_cadd\", [IlVar(\"a\"), IlCall(\"__tcs_cmul\", [IlVar(\"b\"), IlCall(\"__tcs_cneg\", [IlVar(\"a\")])])]), IlBin(AddNum, IlVar(\"a\"), IlVar(\"b\")))",
+            "IlReturn(IlBin(Sub, IlVar(\"__tcs_t0\"), IlCall(\"__tcs_csub\", [IlVar(\"a\"), IlVar(\"b\")])))");
+    }
+
+    // A condition that needs statements runs them after the body, where a continue goes: the step of a while on a temporary
+    [Fact]
+    public void DoWhile_IsARepeat_OrAWhileWithAStep()
+    {
+        Assert.Contains("IlRepeat({ IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, IlBin(Lt, IlVar(\"x\"), IlLit(Int, 10)))", Body(More, "Repeat"));
+        InOrder(Body(More, "RepeatWithStatements"), "IlLocal(\"__tcs_t1\", null, \"bool\")", "IlAssign(IlVar(\"__tcs_t1\"), IlLit(Bool, true))", "IlWhile(IlVar(\"__tcs_t1\"), { IlAssign(IlVar(\"x\")", "}, { IlLocal(\"__tcs_t0\", IlCall(\"__tcs_idiv\"", "IlAssign(IlVar(\"__tcs_t1\"), IlBin(Lt, ");
+    }
+
+    // A T? is a value in a wrap or null. Its value faults when it has none, so it is an operand that acts
+    [Fact]
+    public void ANullableValue_IsWrappedTestedAndRead()
+    {
+        InOrder(Body(More, "Wrapped"), "IlReturn(IlLit(Null, null))", "IlReturn(IlNullableWrap(IlTernary(IlBin(Gt, IlVar(\"v\"), IlLit(Int, 0)), IlLit(Int, 1), IlLit(Int, 2)), \"K\"))");
+        InOrder(Body(More, "Held"), "IlBin(Or, IlUn(Not, IlNullableHasValue(IlVar(\"k\"))), IlUn(Not, IlNullableHasValue(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"))))",
+            "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), IlNullableWrap(IlLit(Int, 0), \"K\"))", "IlLocal(\"__tcs_t0\", IlNullableValue(IlVar(\"k\"))", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        Assert.Contains("IlReturn(IlRefCast(IlLit(Null, null), \"Bag\"))", Body(More, "Null"));
+    }
+
+    [Theory]
+    [InlineData("static int F(int? a, int? b) { return (a + b).Value; }", "operator + on Nullable")]
+    [InlineData("static bool F(int? a) { return a == 1; }", "operator == on Nullable and int")]
+    [InlineData("static int F(int? a) { return a ?? 1; }", "operator ?? on Nullable and int")]
+    [InlineData("static V? F(V? v) { return v; }", "name of type Nullable")]
+    [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
+    [InlineData("static List<V> F(List<V> l) { return new List<V>(l); }", "new of List")]
+    [InlineData("class C { public int X; } static C F() { return new C { X = 1 }; }", "initializer of C")]
+    [InlineData("static int F(Dictionary<int, int> d) { return d.Keys.Count; }", "builtin member Array.Length")]
+    public void WhatTheBoundTreeLacksOfMore_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
