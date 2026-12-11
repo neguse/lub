@@ -421,6 +421,16 @@ static void run_ub_limit_target(ShaderTargetBackend target) {
                     "ConstantBuffer<C> c;\n"
                     "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
                     "  return a.v + b.w + c.extra; }\n";
+  // Declares a 3rd block and never reads it.
+  const char *fs3_unused =
+      "struct A { float4 v; };\n"
+      "struct B { float4 w; };\n"
+      "struct C { float4 extra; };\n"
+      "ConstantBuffer<A> a;\n"
+      "ConstantBuffer<B> b;\n"
+      "ConstantBuffer<C> c;\n"
+      "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+      "  return a.v + b.w; }\n";
   const char *cs2 = "struct A { float4 v; };\n"
                     "struct B { float4 w; };\n"
                     "ConstantBuffer<A> a;\n"
@@ -469,6 +479,18 @@ static void run_ub_limit_target(ShaderTargetBackend target) {
   CHECK(!ok && strstr(err, "at most 2 uniform blocks") != NULL &&
             strstr(err, "'c'") != NULL,
         "0+3 uniform blocks: ok=%d err=%s", ok, err);
+  if (ok) {
+    shader_blob_free(&vsb);
+    shader_blob_free(&fsb);
+  }
+
+  // The limit counts declarations, read or not, the same as textures.
+  err[0] = '\0';
+  ok = shader_compile(kQuadVs, fs3_unused, target, &vsb, &fsb, &refl, err,
+                      sizeof(err));
+  CHECK(!ok && strstr(err, "at most 2 uniform blocks") != NULL &&
+            strstr(err, "'c'") != NULL,
+        "0+3 uniform blocks, 3rd unused: ok=%d err=%s", ok, err);
   if (ok) {
     shader_blob_free(&vsb);
     shader_blob_free(&fsb);
