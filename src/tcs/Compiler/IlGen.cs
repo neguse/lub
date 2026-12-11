@@ -25,8 +25,10 @@ public sealed class IlGen
             return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, IlTypes.Type(decl.DeclaredType), decl.Origin);
         if (s is BoundExprStat stat)
         {
+            if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, stat.Origin);
             if (stat.E is BoundAssign assign)
             {
+                if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, stat.Origin);
                 // An assignment to a property is a call of its set accessor
                 if (assign.Target is BoundProperty set) return new IlCallStat(IlBuild.PropSet(set.Recv != null ? Expr(set.Recv) : null, _names.N(set.Property), StaticOwner(set), Expr(assign.Value), null, new List<IlExpr>()), stat.Origin);
                 return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
@@ -41,6 +43,15 @@ public sealed class IlGen
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
         if (s is BoundBreak) return new IlBreak(s.Origin);
         return new IlContinue(s.Origin);
+    }
+
+    // A call that also writes places is a multiple assignment: the targets are the place of the value of the call (when it gives one), then the places of the out arguments
+    private IlStat OutCall(BoundExpr? result, BoundOutCall call, IlPos? origin)
+    {
+        var targets = new List<IlExpr>();
+        if (result != null) targets.Add(Expr(result));
+        foreach (var place in call.Outs) targets.Add(Expr(place));
+        return new IlMultiAssign(targets, One(Expr(call.Call)), false, origin);
     }
 
     // An else that is one if becomes the next arm. The condition of a later arm is evaluated at its own position
@@ -109,7 +120,8 @@ public sealed class IlGen
         {
             var args = new List<IlExpr>();
             foreach (var a in builtin.Args) args.Add(Expr(a));
-            return IlBuild.PlainBuiltinCall(builtin.Method, builtin.Recv.Type, Expr(builtin.Recv), args);
+            if (IlBuild.OutBuiltinCallee(builtin.Method) != "") return _names.OutBuiltinCall(builtin.Method, builtin.Recv != null ? builtin.Recv.Type : null, builtin.Recv != null ? Expr(builtin.Recv) : null, args);
+            return IlBuild.PlainBuiltinCall(builtin.Method, builtin.Recv!.Type, Expr(builtin.Recv), args);
         }
         if (e is BoundNew made)
         {

@@ -106,8 +106,14 @@ public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, Ty
 public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A value a built-in type gives for one of its values: the Count of a List, the Length of an array. It finds a null Recv itself
 public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A call of a method of a built-in type on one of its values: `list.Add(x)`. The method finds a null Recv itself, after the arguments
-public record BoundBuiltinCall(BoundExpr Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call of a method of a built-in type: `list.Add(x)`, `int.TryParse(s, out n)`. Recv is null for a static method. The method finds a null Recv itself, after the arguments
+public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call that also writes places (its `out` arguments): Call is the call with its other arguments (a BoundCall or a BoundBuiltinCall), and the callee gives
+// one more value for each place of Outs, in the order of its out parameters. The places are written when the call has returned.
+// A place is a local or a discard, so it has no operands. After the order pass every place is a local
+public record BoundOutCall(BoundExpr Call, List<BoundExpr> Outs, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A place that drops what is written to it: `out _`
+public record BoundDiscard(TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null
 public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue

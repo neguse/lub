@@ -361,7 +361,6 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
     [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
-    [InlineData("static bool F(Dictionary<string, int> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue")]
     [InlineData("static int F(Queue<int> q) { return q.Peek(); }", "builtin Queue.Peek")]
     [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
@@ -661,9 +660,70 @@ public class BoundTreeTests
         InOrder(Body(Values, "Loop"), "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1))", "IlAssign(IlVar(\"x\"), IlVar(\"__tcs_t0\"))", "IlBreak");
     }
 
+    // ---- out arguments ----
+
+    private const string Outs = """
+        using System;
+        using System.Collections.Generic;
+        public class Box
+        {
+            public int F;
+            public bool Get(int k, out int v) { v = F + k; return v > 0; }
+            public void Two(out int a, out string b) { a = 1; b = "x"; }
+        }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static bool Div(int a, int b, out int q, out int r) { q = 0; r = 0; if (b == 0) return false; q = a / b; r = a % b; if (q > r) q += r; return true; }
+            public static int TryGet(Dictionary<string, int> d, string k) { if (d.TryGetValue(k, out var v) && v > 0) return v; return 0; }
+            public static int Parse(string s) { int n; if (!int.TryParse(s, out n)) n = -1; float.TryParse(s, out float f); return n; }
+            public static int OfObject(Box b) { if (b.Get(Arg(), out int v)) return v; return 0; }
+            public static string Dropped(Box b) { b.Two(out _, out var s); return s; }
+            public static int ReadThenOut(int y) { int x = y; return x + (Div(x, 2, out x, out var r) ? x : r); }
+            public static int InALoop(int y) { int x = y; while (Div(x, 2, out x, out _)) { } return x; }
+            public static void Main() { }
+        }
+        """;
+
     [Fact]
-    public void OutParametersAndArguments_StayWithIlBuild()
+    public void EveryBodyOfTheOutsProgram_GoesThroughTheBoundTree()
     {
-        Assert.Equal(["out parameter or out variable", "out, ref or in argument"], Unbound("static int G(int a, out int b) { b = 1; return 0; } static int F() { return G(1, out var b); } public static void Main() { }"));
+        Assert.Empty(Exported(Outs).UnboundBodies);
+    }
+
+    // A call with out arguments is one statement that writes the value of the call and the out values. `out var` declares its local before the statement
+    [Fact]
+    public void ACallWithOutArguments_IsAMultipleAssignment()
+    {
+        InOrder(Body(Outs, "TryGet"), "IlLocal(\"v\", null, \"int\")", "IlLocal(\"__tcs_t0\", null, \"bool\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"v\")], [IlCall(\"Dict.TryGet\", [IlVar(\"d\"), IlVar(\"k\"), IlLit(Int, 0)])], False)",
+            "IlIf([(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlVar(\"v\"), IlLit(Int, 0)))");
+        InOrder(Body(Outs, "Parse"), "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"n\")], [IlCall(\"Math.TryParseInt\", [IlVar(\"s\"), IlLit(Int, 0)])], False)", "IlIf([(IlUn(Not, IlVar(\"__tcs_t0\"))",
+            "IlLocal(\"f\", null, \"float\")", "IlMultiAssign([IlVar(\"__tcs_t1\"), IlVar(\"f\")], [IlCall(\"Math.TryParseFloat\", [IlVar(\"s\"), IlLit(Float, 0.0)])], False)");
+    }
+
+    // The receiver is checked at the call, after the arguments. A discard is a temporary nothing reads, and a call that gives no value has no target for it
+    [Fact]
+    public void ACallWithOutArguments_OfAMethodOfTheProgram()
+    {
+        InOrder(Body(Outs, "OfObject"), "IlLocal(\"v\", null, \"int\")", "IlLocal(\"__tcs_t0\", " + Call, "IlLocal(\"__tcs_t1\", null, \"bool\")",
+            "IlMultiAssign([IlVar(\"__tcs_t1\"), IlVar(\"v\")], [IlInvoke(IlNonNull(IlVar(\"b\")), \"Get\", [IlVar(\"__tcs_t0\")])], False)", "IlIf([(IlVar(\"__tcs_t1\")");
+        InOrder(Body(Outs, "Dropped"), "IlLocal(\"s\", null, \"string\")", "IlLocal(\"__tcs_t0\", null, \"int\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"s\")], [IlInvoke(IlNonNull(IlVar(\"b\")), \"Two\", [])], False)");
+    }
+
+    // A local an out argument writes inside an expression is unstable: a read before the call goes to a temporary
+    [Fact]
+    public void AReadBeforeAnOutArgumentWritesTheLocal_GoesToATemporary()
+    {
+        InOrder(Body(Outs, "ReadThenOut"), "IlLocal(\"__tcs_t1\", IlVar(\"x\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")], [IlStaticCall(\"P\", \"Div\", [IlVar(\"x\"), IlLit(Int, 2)])], False)",
+            "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlTernary(IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\"))))");
+        InOrder(Body(Outs, "InALoop"), "IlWhile(IlLit(Bool, true), {", "IlMultiAssign([", "IlBreak");
+    }
+
+    [Theory]
+    [InlineData("static bool F(Dictionary<string, V> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue on Dictionary")]
+    [InlineData("class C { public int X; } static bool F(Dictionary<string, int> d, C c) { return d.TryGetValue(\"a\", out c.X); }", "out argument that is not a local")]
+    public void WhatTheBoundTreeLacksOfOutArguments_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
 }

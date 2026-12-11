@@ -62,7 +62,24 @@ public sealed class BoundBuilder
         return new BoundBlock(stats);
     }
 
+    // The locals the expressions of the statement being built declare (`out var x`): they are declared before the statement
+    private List<BoundStat> _declared = new List<BoundStat>();
+
     private bool Stat(Node stmt, List<BoundStat> acc)
+    {
+        // A block is its statements: each one declares its own locals before itself
+        if (stmt.Kind == NodeKind.Block) return Statement(stmt, acc);
+        var outer = _declared;
+        _declared = new List<BoundStat>();
+        var built = new List<BoundStat>();
+        bool ok = Statement(stmt, built);
+        foreach (var d in _declared) acc.Add(d);
+        foreach (var b in built) acc.Add(b);
+        _declared = outer;
+        return ok;
+    }
+
+    private bool Statement(Node stmt, List<BoundStat> acc)
     {
         var origin = IlBuild.Origin(stmt);
         switch (stmt.Kind)
@@ -432,8 +449,8 @@ public sealed class BoundBuilder
         if (id.Info == RefKind.Local)
         {
             var local = id.Local;
-            // A const local is a local the program never writes
-            if (local == null || local.IsOut) return NoExpr(local == null ? "local" : "out parameter or out variable");
+            // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
+            if (local == null) return NoExpr("local");
             return new BoundLocal(local, id.Type!, origin);
         }
         if (id.Info == RefKind.EnumMember && id.Sym != null && id.Sym.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(id.Sym.ConstVal.I), id.Type!, origin);
@@ -518,8 +535,29 @@ public sealed class BoundBuilder
         return new BoundElement(recv, index, ea.Type, origin);
     }
 
-    // The arguments of a call, each of the type of its parameter. An omitted argument is the default value of its parameter, a constant
-    private List<BoundExpr>? Args(Node call, List<ParamSym>? parameters, List<TypeSym>? typeArgs)
+    // The place an out argument names, of the type of its parameter: a local (`out x`, or `out var x`, which declares it before the statement) or a discard
+    private BoundExpr? OutPlace(Node arg, TypeSym type)
+    {
+        var x = arg.A!;
+        var origin = IlBuild.Origin(x);
+        if (!arg.Has(Mods.Out) || arg.Has(Mods.Ref) || arg.Has(Mods.In)) return NoExpr("out, ref or in argument");
+        if (!IsPlain(type)) return NoExpr("out argument of type " + type.Name);
+        if (x.Kind == NodeKind.PatDiscard || x.Kind == NodeKind.PatDecl && x.Text == "_") return new BoundDiscard(type, origin);
+        if (x.Kind == NodeKind.Name && x.Text == "_" && x.Info != RefKind.Local && x.Local == null && x.Sym == null) return new BoundDiscard(type, origin);
+        if (x.Kind == NodeKind.PatDecl)
+        {
+            if (x.Local == null || !SameType(x.Local.Type, type)) return NoExpr("out declaration");
+            _declared.Add(new BoundLocalDecl(x.Local, null, x.Local.Type, origin));
+            return new BoundLocal(x.Local, x.Local.Type, origin);
+        }
+        if (x.Kind != NodeKind.Name || x.Info != RefKind.Local || x.Local == null || x.Local.IsConst) return NoExpr("out argument that is not a local");
+        if (!SameType(x.Local.Type, type)) return NoExpr("out argument of " + x.Local.Type.Name + " for " + type.Name);
+        return new BoundLocal(x.Local, x.Local.Type, origin);
+    }
+
+    // The arguments of a call, each of the type of its parameter. An omitted argument is the default value of its parameter, a constant.
+    // The place of an out argument goes to outs (a call that takes none passes null)
+    private List<BoundExpr>? Args(Node call, List<ParamSym>? parameters, List<TypeSym>? typeArgs, List<BoundExpr>? outs)
     {
         int count = call.List != null ? call.List.Count : 0;
         if (parameters == null || parameters.Count < count)
@@ -533,6 +571,13 @@ public sealed class BoundBuilder
             var a = i < count ? call.List![i] : null;
             var p = parameters[i];
             var type = typeArgs != null ? p.Type.Subst(typeArgs, null) : p.Type;
+            if (p.IsOut && outs != null && a != null && a.A != null && !p.IsThis)
+            {
+                var place = OutPlace(a, type);
+                if (place == null) return null;
+                outs.Add(place);
+                continue;
+            }
             if (a != null && a.Flags != 0 || p.IsByRef || p.IsOut || p.IsThis || a != null && a.A == null)
             {
                 No("out, ref or in argument");
@@ -577,6 +622,7 @@ public sealed class BoundBuilder
         if ((call.Info != CallKind.Builtin && call.Info != CallKind.Method) || m.Kind != SymKind.Method || call.Text == "with") return NoExpr("call");
         if (call.Value == 1) return NoExpr("conditional call");
         var callee = call.A!;
+        if (IlBuild.OutBuiltinCallee(m) != "") return OutBuiltinCall(call, m, origin);
         if (m.IsStatic || IlBuild.PlainBuiltinCallee(m) == "") return NoExpr("builtin " + m.Builtin);
         if (callee.Kind != NodeKind.Member || callee.Value == 1 || callee.A == null || callee.A.Info == RefKind.Type) return NoExpr("call receiver");
         var rt = callee.A.Type;
@@ -585,9 +631,34 @@ public sealed class BoundBuilder
         if (call.Type.Kind != TypeKind.Void && !SameType(call.Type, m.Type.Subst(rt.Args, null))) return NoExpr("call of type " + call.Type.Name);
         var recv = Expr(callee.A);
         if (recv == null) return null;
-        var args = Args(call, m.Params, rt.Args);
+        var args = Args(call, m.Params, rt.Args, null);
         if (args == null) return null;
         return new BoundBuiltinCall(recv, m, args, call.Type, origin);
+    }
+
+    // A built-in method that gives a second value through an out parameter: `d.TryGetValue(key, out v)`, `int.TryParse(s, out n)`, `float.TryParse(s, out f)`
+    private BoundExpr? OutBuiltinCall(Node call, Symbol m, IlPos origin)
+    {
+        var callee = call.A!;
+        if (call.Type == null || call.Type.Kind != TypeKind.Bool || call.Count != 2 || m.Params == null || m.Params.Count != 2 || !m.Params[1].IsOut) return NoExpr("builtin " + m.Builtin);
+        if (callee.Kind != NodeKind.Member || callee.Value == 1 || callee.A == null) return NoExpr("call receiver");
+        BoundExpr? recv = null;
+        List<TypeSym>? typeArgs = null;
+        if (m.Builtin == "Dict.TryGetValue")
+        {
+            var rt = callee.A.Type;
+            if (m.IsStatic || callee.A.Info == RefKind.Type || rt == null || rt.Kind != TypeKind.Dict || !IsCollection(rt)) return NoExpr("builtin " + m.Builtin + " on " + (rt != null ? rt.Name : "?"));
+            recv = Expr(callee.A);
+            if (recv == null) return null;
+            if (!SameType(recv.Type, rt)) return NoExpr("builtin " + m.Builtin + " on " + recv.Type.Name);
+            typeArgs = rt.Args;
+        }
+        else if (!m.IsStatic || callee.A.Info != RefKind.Type) return NoExpr("builtin " + m.Builtin);
+        var outs = new List<BoundExpr>();
+        var args = Args(call, m.Params, typeArgs, outs);
+        if (args == null) return null;
+        if (args.Count != 1 || outs.Count != 1) return NoExpr("builtin " + m.Builtin);
+        return new BoundOutCall(new BoundBuiltinCall(recv, m, args, call.Type, origin), outs, call.Type, origin);
     }
 
     // `new C(args)` of a class the program declares, and a new empty List, Dictionary, HashSet or Queue
@@ -612,7 +683,7 @@ public sealed class BoundBuilder
             return new BoundNew(null, new List<BoundExpr>(), t, origin);
         }
         if (ctor.Kind != SymKind.Ctor || ctor.Builtin != "" || ctor.Owner != t.Decl) return NoExpr("constructor");
-        var args = Args(creation, ctor.Params, null);
+        var args = Args(creation, ctor.Params, null, null);
         if (args == null) return null;
         return new BoundNew(ctor, args, t, origin);
     }
@@ -638,7 +709,8 @@ public sealed class BoundBuilder
         var owner = m.Owner;
         if (owner == null || owner.IsRef || owner.IsStruct || owner.TypeParams.Count > 0 || m.TypeParams != null || m.IsExtension) return NoExpr("callee");
         if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type))) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
-        var args = Args(call, m.Params, null);
+        var outs = new List<BoundExpr>();
+        var args = Args(call, m.Params, null, outs);
         if (args == null) return null;
         var callee = call.A!;
         BoundExpr? recv = null;
@@ -653,7 +725,9 @@ public sealed class BoundBuilder
             else return NoExpr("call receiver");
         }
         else if (callee.Kind != NodeKind.Name && !(callee.Kind == NodeKind.Member && callee.A != null && callee.A.Info == RefKind.Type)) return NoExpr("static callee");
-        return new BoundCall(recv, m, args, call.Type, origin);
+        var built = new BoundCall(recv, m, args, call.Type, origin);
+        if (outs.Count == 0) return built;
+        return new BoundOutCall(built, outs, call.Type, origin);
     }
 
     private BoundExpr? Binary(Node bin, IlPos origin)
@@ -847,7 +921,6 @@ public sealed class BoundBuilder
         var target = Expr(x);
         if (target == null) return null;
         if (!(target is BoundLocal || target is BoundField || target is BoundStaticField || target is BoundElement || target is BoundProperty)) return NoExpr("assignment target");
-        if (target is BoundLocal local && local.Local.IsParam && local.Local.IsOut) return NoExpr("out parameter");
         return target;
     }
 

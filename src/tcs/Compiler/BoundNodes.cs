@@ -33,8 +33,13 @@ public static class BoundNodes
         }
         else if (node is BoundBuiltinCall builtincallNode)
         {
-            r.Add(builtincallNode.Recv);
+            if (builtincallNode.Recv != null) r.Add(builtincallNode.Recv);
             foreach (var x in builtincallNode.Args) r.Add(x);
+        }
+        else if (node is BoundOutCall outcallNode)
+        {
+            r.Add(outcallNode.Call);
+            foreach (var x in outcallNode.Outs) r.Add(x);
         }
         else if (node is BoundNew newNode)
         {

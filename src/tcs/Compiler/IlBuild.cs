@@ -2137,6 +2137,32 @@ public sealed class IlBuild
         return r;
     }
 
+    // The built-in methods that give a second value through an out parameter (Dictionary.TryGetValue, int.TryParse, float.TryParse):
+    // the name of the runtime function that gives both values, or "" for any other method
+    public static string OutBuiltinCallee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "Dict.TryGetValue": return "Dict.TryGet";
+            case "Int.TryParse": return "Math.TryParseInt";
+            case "Float.TryParse": return "Math.TryParseFloat";
+        }
+        return "";
+    }
+
+    // The IL of a call of a method OutBuiltinCallee names, the one value of an IlMultiAssign whose targets are [found, value]:
+    // the receiver (null for a static method), the arguments without the out one, and the value the function gives when there is none (the default value of its type)
+    public IlExpr OutBuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args)
+    {
+        var all = new List<IlExpr>();
+        if (recv != null) all.Add(recv);
+        foreach (var a in args) all.Add(a);
+        TypeSym? given = m.Builtin == "Float.TryParse" ? TypeSym.FloatType : TypeSym.IntType;
+        if (m.Builtin == "Dict.TryGetValue") given = recvType != null && recvType.Kind == TypeKind.Dict ? recvType.Arg(1) : null;
+        all.Add(DefaultIl(given));
+        return new IlCall(OutBuiltinCallee(m), all, IlType.Bool, null);
+    }
+
     // The target of an out argument (the forward-declared local for out var x, the local itself for an existing local)
     private static IlExpr? OutTarget(Node arg)
     {
@@ -2160,7 +2186,7 @@ public sealed class IlBuild
         if (target == null) return null;
         var stats = new List<IlStat>();
         var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null));
-        stats.Add(new IlMultiAssign(targets, One(new IlCall("Math.TryParse" + kind, Two(text, kind == "Float" ? IlLiterals.Float(0f) : IlLiterals.Int(0)), IlType.Bool, null)), true, null));
+        stats.Add(new IlMultiAssign(targets, One(OutBuiltinCall(call.Sym!, null, null, One(text))), true, null));
         stats.Add(new IlAssign(target, new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
         return IlTyping.Iife(stats, null);
@@ -2180,14 +2206,9 @@ public sealed class IlBuild
         if (target == null) return null;
         var dictType = NaturalType(recvNode);
         var valueType = dictType.Kind == TypeKind.Dict ? dictType.Arg(1) : null;
-        var defaultValue = DefaultIl(valueType);
         var stats = new List<IlStat>();
         var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", ValueTypeOf(valueType), null));
-        var getArgs = new List<IlExpr>();
-        getArgs.Add(recv);
-        getArgs.Add(key);
-        getArgs.Add(defaultValue);
-        stats.Add(new IlMultiAssign(targets, One(new IlCall("Dict.TryGet", getArgs, IlType.Bool, null)), true, null));
+        stats.Add(new IlMultiAssign(targets, One(OutBuiltinCall(m, dictType, recv, One(key))), true, null));
         // The value written to out is a copy of the stored value
         stats.Add(new IlAssign(target, CopyIfMutableStruct(valueType, new IlVar("__tcs_v", ValueTypeOf(valueType), null)), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
