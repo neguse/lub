@@ -315,8 +315,13 @@ public sealed class IlExporter
         result.BoundBodies = BoundBodies;
         foreach (var why in UnboundBodies) result.UnboundBodies.Add(why);
         IlNullChecks.Apply(result);
+        if (OnExport != null) OnExport(result);
         return result;
     }
+
+    // Called with every export made in this process, when it is set. The tests set it to collect what a whole run still sends to IlBuild (the counts above);
+    // the one that sets it makes it safe to call from the threads it compiles on
+    public static System.Action<ExportResult>? OnExport;
 
     private static bool HasComputedStaticInit(List<ExField> fields)
     {
@@ -687,7 +692,8 @@ public sealed class IlExporter
     }
 
     // Everything the export turns from syntax into IL is one of these: a body of statements (a method, a constructor, an accessor, the top-level statements),
-    // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter). Each is asked of the bound tree first, and built by IlBuild only when the bound tree has no node for something in it.
+    // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
+    // Each is asked of the bound tree first, and built by IlBuild only when the bound tree has no node for something in it.
     // BoundBodies counts the ones built through the bound tree, and UnboundBodies has, for each one IlBuild built, the first thing the bound tree lacks
     public int BoundBodies;
     public readonly List<string> UnboundBodies = new List<string>();
