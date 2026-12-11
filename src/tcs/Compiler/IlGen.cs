@@ -123,13 +123,14 @@ public sealed class IlGen
         {
             var args = new List<IlExpr>();
             foreach (var a in builtin.Args) args.Add(Expr(a));
-            if (IlBuild.OutBuiltinCallee(builtin.Method) != "") return _names.OutBuiltinCall(builtin.Method, builtin.Recv != null ? builtin.Recv.Type : null, builtin.Recv != null ? Expr(builtin.Recv) : null, args);
-            return IlBuild.PlainBuiltinCall(builtin.Method, builtin.Recv!.Type, Expr(builtin.Recv), args);
+            var joined = IlBuild.IsJoin(builtin.Method) && builtin.Args.Count == 2 ? builtin.Args[1].Type : null;
+            return _names.BoundBuiltinCall(builtin.Method, builtin.Recv != null ? builtin.Recv.Type : null, builtin.Recv != null ? Expr(builtin.Recv) : null, args, joined);
         }
         if (e is BoundNew made)
         {
             var args = new List<IlExpr>();
             foreach (var a in made.Args) args.Add(Expr(a));
+            if (IlTypes.IsUtf8Bytes(made.Type)) return IlBuild.NewUtf8Bytes(made.Type, args);
             return _names.NewObject(made.Type, made.Ctor, args);
         }
         if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
@@ -142,6 +143,10 @@ public sealed class IlGen
             if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall("__tcs_bstr", One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.CharToText) return new IlCall("__tcs_cstr", One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.EnumToText) return IlBuild.FormatEnum(conv.E.Type, Expr(conv.E), "G")!;
+            // The same integer: the type of the conversion goes on it
+            if (conv.Kind == BoundConversionKind.Integer) return Expr(conv.E);
             return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
         }
         var bin = (BoundBinary)e;
@@ -229,7 +234,7 @@ public sealed class IlGen
     {
         if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
         if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
-        if (operand is BoundConversion conv && conv.Kind != BoundConversionKind.Reference && conv.Kind != BoundConversionKind.As) return il;
+        if (operand is BoundConversion conv && conv.Type.Kind == TypeKind.String && conv.Kind != BoundConversionKind.Reference && conv.Kind != BoundConversionKind.As) return il;
         return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null), null);
     }
 

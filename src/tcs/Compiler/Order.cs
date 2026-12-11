@@ -237,12 +237,12 @@ public sealed class Order
     }
 
     // `target = value` whose value is used: the assignment becomes a statement, and its value is the value assigned (not a second read of the target).
-    // The value goes to a temporary unless it is stable
+    // The value goes to a temporary unless it is stable. A null goes to one too: where the value is used it is a null of the type of the target, and a null literal has no type in the IL
     private BoundExpr AssignValue(BoundAssign assign, List<BoundStat> acc)
     {
         var ordered = Assign(assign, acc);
         var value = ordered.Value;
-        if (!IsStable(value)) value = Pin(value, acc);
+        if (!IsStable(value) || value is BoundLiteral lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
         acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Origin));
         return value;
     }
@@ -319,6 +319,7 @@ public sealed class Order
         if (e is BoundUnary unary) return unary with { E = Value(unary.E, acc) };
         if (e is BoundConversion conv) return conv with { E = Value(conv.E, acc) };
         if (e is BoundTypeTest test) return test with { E = Value(test.E, acc) };
+        if (e is BoundNonNull check) return check with { E = Value(check.E, acc) };
         if (e is BoundSequence seq)
         {
             foreach (var s in seq.Before) Stat(s, acc);

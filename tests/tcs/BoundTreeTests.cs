@@ -361,7 +361,6 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
     [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
-    [InlineData("static int F(Queue<int> q) { return q.Peek(); }", "builtin Queue.Peek")]
     [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
@@ -572,10 +571,12 @@ public class BoundTreeTests
 
     [Theory]
     [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }", "for over char")]
-    [InlineData("static bool F(string s) { return s.StartsWith('a'); }", "builtin String.StartsWithChar")]
-    [InlineData("static string F(string s, char c) { return s + c; }", "operator + on string and char")]
     [InlineData("static string F(string s, int? n) { return s + n; }", "operator + on string and Nullable")]
-    [InlineData("static string F(string s, int n) { return $\"{s}{n}\"; }", "expression InterpString")]
+    [InlineData("static string F(string s, int n) { return $\"{s}{n:D3}\"; }", "interpolation format")]
+    [InlineData("static string F(string s, int n) { return $\"{s,4}{n}\"; }", "interpolation alignment")]
+    [InlineData("static float F(float x) { return TinySystem.Math.Sqrt(x); }", "builtin Math.Sqrt of a facade")]
+    [InlineData("static float F(float x) { return (float)Math.Sqrt(x); }", "expression Cast")]
+    [InlineData("static void F(object o) { Console.WriteLine(o); }", "print of object")]
     [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
     [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
     [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]
@@ -756,7 +757,6 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static bool F(object o) { return o is string; }", "name of type object")]
     [InlineData("static bool F(int n) { return n is var m && m > 0; }", "pattern variable inside a pattern")]
-    [InlineData("static bool F(char c) { return c is 'a'; }", "name of type char")]
     [InlineData("static bool F(int? n) { return n is 1; }", "name of type Nullable")]
     [InlineData("static bool F(V v) { return v is { X: 1 }; }", "name of type V")]
     [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }", "property pattern on List")]
@@ -765,6 +765,99 @@ public class BoundTreeTests
     public void WhatTheBoundTreeLacksOfPatterns_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Text, static built-ins, char and byte, Utf8Bytes ----
+
+    private const string Texts = """
+        using System;
+        using System.Collections.Generic;
+        using TinySystem.Text;
+        public enum K { A, B, C }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            public static string Interpolated(string s, int n, float f, bool b, char c, K k) { return $"a{s}b{n}{f}{b}{c}{k}"; }
+            public static string OneHole(string s, int n) { return $"{s}" + $"{n}" + $""; }
+            public static void Printed(string s, K k, char c, float f) { Console.WriteLine(); Console.WriteLine(s); Console.WriteLine(3); Console.WriteLine(f); Console.WriteLine(k); Console.WriteLine(c); Console.Write(true); }
+            public static string Joined(List<int> l, string[] a, List<K> ks) { return string.Join(",", l) + string.Join("-", a) + string.Join(" ", ks) + string.Join("+", "a", "b"); }
+            public static int Bytes(string s) { var u = new Utf8Bytes(s); int n = 0; for (int i = 0; i < u.Length; i++) { if (u[i] >= '0' && u[i] <= '9') n += u[i] - '0'; } return n + u.Slice(1, 2).ToString().Split(',').Length + new Utf8Bytes().Length; }
+            public static string ToStrings(int n, float f, bool b, K k, char c, string s) { return n.ToString() + f.ToString() + b.ToString() + k.ToString() + c.ToString() + s.ToString(); }
+            public static bool Chars(string s, char c) { char d = c; byte e = 7; return d == 'x' || d < 'a' || e > d || s.StartsWith('a') || s.Replace('a', d).Contains(d) || char.IsDigit(d); }
+            public static int Statics(string s, Queue<int> q) { return int.Parse(s) + Math.Abs(Arg()) + Math.Max(Arg(), 2) + q.Peek() + (string.IsNullOrEmpty(s) ? 1 : 0) + (string.CompareOrdinal(s, "a") < 0 ? 1 : 0); }
+            public static int OfChar(char c) { switch (c) { case 'a': return 1; case >= '0' and <= '9': return c - '0'; } return c; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheTextsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Texts).UnboundBodies);
+    }
+
+    // An interpolation is the concatenation of its parts: a hole is the text of its value, and a null string the empty text
+    [Fact]
+    public void AnInterpolation_IsAConcatenationOfTexts()
+    {
+        const string s = "IlParen(IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"\")))";
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"a\"), " + s + "), IlLit(String, \"b\")), IlCall(\"__tcs_str\", [IlVar(\"n\")])), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"b\")])), IlCall(\"__tcs_cstr\", [IlVar(\"c\")])), IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])))",
+            Body(Texts, "Interpolated"));
+        InOrder(Body(Texts, "OneHole"), "IlBin(Concat, IlLit(String, \"\"), " + s + ")", "IlCall(\"__tcs_str\", [IlVar(\"n\")])", "IlLit(String, \"\")");
+    }
+
+    // Console.WriteLine writes an integer and a string as they are, and any other value as its text
+    [Fact]
+    public void WhatIsPrinted_IsTheValueOrItsText()
+    {
+        InOrder(Body(Texts, "Printed"), "IlCallStat(IlCall(\"__tcs_writeline\", []))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlVar(\"s\")]))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlLit(Int, 3)]))",
+            "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"__tcs_fstr\", [IlVar(\"f\")])]))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])]))",
+            "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"__tcs_cstr\", [IlVar(\"c\")])]))", "IlCallStat(IlCall(\"__tcs_write\", [IlCall(\"__tcs_bstr\", [IlLit(Bool, true)])]))");
+    }
+
+    // string.Join names the kind of the elements in the function it calls
+    [Fact]
+    public void AJoin_NamesTheKindOfItsElements()
+    {
+        InOrder(Body(Texts, "Joined"), "IlCall(\"String.JoinInt\", [IlLit(String, \",\"), IlVar(\"l\")])", "IlCall(\"String.JoinString\", [IlLit(String, \"-\"), IlVar(\"a\")])",
+            "IlCall(\"String.JoinEnum\", [IlLit(String, \" \"), IlVar(\"ks\"), IlLit(String, \"K\")])", "IlCall(\"String.JoinArgs\", [IlLit(String, \"+\"), IlLit(String, \"a\"), IlLit(String, \"b\")])");
+    }
+
+    // A Utf8Bytes is a value: its Length is a field, a byte is read by the runtime (which finds an index out of range), and a byte compares and subtracts as its int
+    [Fact]
+    public void Utf8Bytes_AreReadByTheRuntime()
+    {
+        const string at = "IlCall(\"TinySystem.Utf8.At\", [IlVar(\"u\"), IlVar(\"i\")])";
+        InOrder(Body(Texts, "Bytes"), "IlLocal(\"u\", IlCall(\"TinySystem.Utf8.New\", [IlVar(\"s\")])", "IlBin(Lt, IlVar(\"i\"), IlField(IlVar(\"u\"), \"Length\"))", "IlBin(And, IlBin(Ge, " + at + ", IlLit(Int, 48)), IlBin(Le, " + at + ", IlLit(Int, 57)))",
+            "IlBin(Sub, " + at + ", IlLit(Int, 48))", "IlCall(\"String.Split\", [IlCall(\"TinySystem.Utf8.ToString\", [IlCall(\"TinySystem.Utf8.Slice\", [IlVar(\"u\"), IlLit(Int, 1), IlLit(Int, 2)])]), IlCall(\"__tcs_cstr\", [IlLit(Int, 44)])])",
+            "IlField(IlCall(\"TinySystem.Utf8.Default\", []), \"Length\")");
+    }
+
+    // ToString() of a value is its text. Of a string it is the string, which faults when it is null
+    [Fact]
+    public void ToString_IsTheTextOfTheValue()
+    {
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlCall(\"__tcs_str\", [IlVar(\"n\")]), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"b\")])), IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])), IlCall(\"__tcs_cstr\", [IlVar(\"c\")])), IlParen(IlBin(Coalesce, IlNonNull(IlVar(\"s\")), IlLit(String, \"\")))))",
+            Body(Texts, "ToStrings"));
+    }
+
+    // A char is an integer: it compares as one, and a string method takes it as the string of that one character
+    [Fact]
+    public void AChar_IsAnInteger()
+    {
+        var body = Body(Texts, "Chars");
+        InOrder(body, "IlLocal(\"d\", IlVar(\"c\"), \"char\")", "IlLocal(\"e\", IlLit(Int, 7), \"byte\")", "IlBin(Eq, IlVar(\"d\"), IlLit(Int, 120))", "IlBin(Lt, IlVar(\"d\"), IlLit(Int, 97))", "IlBin(Gt, IlVar(\"e\"), IlVar(\"d\"))",
+            "IlCall(\"String.StartsWith\", [IlVar(\"s\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 97)])])", "IlCall(\"String.Contains\", [IlCall(\"String.Replace\", [IlVar(\"s\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 97)]), IlCall(\"__tcs_cstr\", [IlVar(\"d\")])]), IlCall(\"__tcs_cstr\", [IlVar(\"d\")])])",
+            "IlCall(\"Char.IsDigit\", [IlVar(\"d\")])");
+        InOrder(Body(Texts, "OfChar"), "IlLocal(\"__tcs_p0\", IlVar(\"c\"), \"char\")", "IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 97))", "IlBin(And, IlBin(Ge, IlVar(\"__tcs_p0\"), IlLit(Int, 48)), IlBin(Le, IlVar(\"__tcs_p0\"), IlLit(Int, 57)))", "IlReturn(IlBin(Sub, IlVar(\"c\"), IlLit(Int, 48)))", "IlReturn(IlVar(\"c\"))");
+    }
+
+    [Fact]
+    public void StaticBuiltins_AreCallsOfTheRuntime()
+    {
+        var body = Body(Texts, "Statics");
+        foreach (var call in new[] { "IlCall(\"__tcs_iparse\", [IlVar(\"s\")])", "IlCall(\"Math.Abs\", [" + Call, "IlCall(\"Math.Max\", [", "IlCall(\"TcsQueue.Peek\", [IlVar(\"q\")])", "IlCall(\"String.IsNullOrEmpty\", [IlVar(\"s\")])", "IlCall(\"String.CompareOrdinal\", [IlVar(\"s\"), IlLit(String, \"a\")])" })
+            Assert.Contains(call, body);
     }
 
     // ---- out arguments ----

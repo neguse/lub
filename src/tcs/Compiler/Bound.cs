@@ -79,10 +79,16 @@ public enum BoundUnaryOp
 public enum BoundConversionKind
 {
     IntToFloat,
-    // The text of a value, as a concatenation writes it: an int in decimal, a float as float.ToString() does, a bool as True or False
+    // A char or a byte as an int: the same number
+    Integer,
+    // The text of a value, as a concatenation, an interpolation, ToString() and Console.WriteLine write it:
+    // an integer in decimal, a float as float.ToString() does, a bool as True or False, a char as the string of that one character,
+    // an enum as the name of its member (the names of its flags, or the number when it has no name). A string is its own text, and a null one the empty text
     IntToText,
     FloatToText,
     BoolToText,
+    CharToText,
+    EnumToText,
     // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
     Reference,
     // The object when it is of the type, and null when it is not (`as`, and the value a pattern variable takes)
@@ -116,7 +122,8 @@ public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> A
 public record BoundOutCall(BoundExpr Call, List<BoundExpr> Outs, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A place that drops what is written to it: `out _`
 public record BoundDiscard(TypeSym Type, IlPos? Origin) : BoundExpr;
-// A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null
+// A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null.
+// Also a new Utf8Bytes: the bytes of the string that is its one argument, or with no argument the empty value (Ctor is null)
 public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue
 public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;

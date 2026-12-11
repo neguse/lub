@@ -2071,6 +2071,64 @@ public sealed class IlBuild
         return new IlCall(PlainBuiltinCallee(m), all, null, null);
     }
 
+    // The runtime function of a built-in method as the bound tree calls it (BoundBuiltinCall), or "" for a method the bound tree does not call:
+    // the IL is one call of that function with the receiver (when the method has one) and then the arguments of the bound call, as they are.
+    // A char argument of a string method is a string of one character in the bound tree, so the method is the one that takes strings.
+    // A static method is one called on the name of its type (`Math.Abs`, `char.IsDigit`), not on a TinySystem facade
+    public static string BoundBuiltinCallee(Symbol m)
+    {
+        var plain = PlainBuiltinCallee(m);
+        if (plain != "") return plain;
+        switch (m.Builtin)
+        {
+            case "Queue.Peek": return "TcsQueue.Peek";
+            case "String.ContainsChar": return "String.Contains";
+            case "String.ReplaceChar": return "String.Replace";
+            case "String.SplitChar": return "String.Split";
+            case "String.StartsWithChar": return "String.StartsWith";
+            case "String.EndsWithChar": return "String.EndsWith";
+            case "Console.WriteLine": return "__tcs_writeline";
+            case "Console.Write": return "__tcs_write";
+            case "Environment.GetEnvironmentVariable": return "__tcs_getenv";
+            case "String.IsNullOrEmpty":
+            case "String.CompareOrdinal":
+                return m.Builtin;
+            case "Int.Parse": return "__tcs_iparse";
+            case "Float.Parse": return "__tcs_fparse";
+            case "Runes.RuneCountStatic":
+            case "Runes.RuneSubstringStatic":
+                return "TinySystem.Utf8." + m.Name;
+            case "Math.Abs":
+            case "Math.Min":
+            case "Math.Max":
+            case "Math.Atan2":
+            case "Math.Clamp":
+            case "Math.Pow":
+            case "Math.Sign":
+                return m.Builtin;
+        }
+        if (!m.IsStatic) return "";
+        if (m.Builtin.StartsWith("Char.")) return "Char." + m.Name;
+        if (m.Builtin.StartsWith("Math.")) return "Math." + (m.Name == "Ceiling" ? "Ceil" : m.Name);
+        return "";
+    }
+
+    // The IL of a call of a built-in method of the bound tree, from the IL of its receiver (null for a static method) and of its arguments.
+    // joined is the type of the values of a string.Join that takes them as one List or array
+    public IlExpr BoundBuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args, TypeSym? joined)
+    {
+        if (OutBuiltinCallee(m) != "") return OutBuiltinCall(m, recvType, recv, args);
+        if (IsJoin(m)) return Join(joined, args);
+        if (recv != null && PlainBuiltinCallee(m) != "") return PlainBuiltinCall(m, recvType, recv, args);
+        return new IlCall(BoundBuiltinCallee(m), recv != null ? Prepend(recv, args) : args, null, null);
+    }
+
+    // string.Join, in any of its forms
+    public static bool IsJoin(Symbol m)
+    {
+        return m.Builtin == "String.Join" || m.Builtin == "String.JoinAny" || m.Builtin == "String.JoinArgs";
+    }
+
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
     // it becomes a List.Sort that passes a closure with that comparison
     private static IlExpr SortCall(string callee, TypeSym? listType, List<IlExpr> args)
@@ -2366,7 +2424,7 @@ public sealed class IlBuild
                     uargs.Add(b);
                 }
             }
-            return new IlCall(uargs.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", uargs, IlTypes.Type(t), null);
+            return NewUtf8Bytes(t, uargs);
         }
         // Facade types (TinySystem.Random) are qualified so they do not clash with a user type of the same name
         if (t.Kind == TypeKind.Random)
@@ -2428,6 +2486,12 @@ public sealed class IlBuild
     }
 
     // The IL of a new object of the type t the program declares, made by ctor (null when the type declares no constructor) with these arguments
+    // `new Utf8Bytes(s)`: the bytes of a string, or with no argument the empty value
+    public static IlExpr NewUtf8Bytes(TypeSym t, List<IlExpr> args)
+    {
+        return new IlCall(args.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", args, IlTypes.Type(t), null);
+    }
+
     public IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
     {
         var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
@@ -5491,7 +5555,7 @@ public sealed class IlBuild
         return null;
     }
 
-    private static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
+    public static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
     {
         var type = EnumTypeRef(IlTypes.UnwrapNullable(t));
         if (type == null) return null;
@@ -5508,8 +5572,13 @@ public sealed class IlBuild
     // Elements that cannot be stringified (a T?, object) are String.JoinOther (sep, values, type), which no backend accepts
     private IlExpr JoinCall(Node call, List<IlExpr> args)
     {
-        if (args.Count != 2) return new IlCall("String.JoinArgs", args, null, null);
-        var values = NaturalType(call.List![1].A!);
+        return Join(args.Count == 2 ? NaturalType(call.List![1].A!) : null, args);
+    }
+
+    // The IL of string.Join from the IL of its arguments. values is the type of the second of two arguments (the List or array that is joined)
+    public static IlExpr Join(TypeSym? values, List<IlExpr> args)
+    {
+        if (args.Count != 2 || values == null) return new IlCall("String.JoinArgs", args, null, null);
         var elem = JoinElement(values);
         var enumType = elem != null ? EnumTypeRef(elem) : null;
         if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);
