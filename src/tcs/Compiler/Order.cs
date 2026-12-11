@@ -1,0 +1,304 @@
+using System.Collections.Generic;
+
+namespace Tcs;
+
+// The order pass: the one place that decides in what order a body evaluates its operands and where it faults.
+// C# evaluates the operands of a node from left to right. After this pass no node depends on that:
+// when an operand of a node acts (runs code of the program, writes something, or can fault), the other operands of the node are stable
+// (their value does not change: a literal, `this`, a local nothing writes meanwhile, a temporary). An operand that would break this goes to a temporary, in order.
+// The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
+// A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after its target is made safe to evaluate twice.
+public sealed class Order
+{
+    private int _temps;
+    // The locals a later operand can change after an earlier operand read them
+    private List<LocalSym> _unstable = new List<LocalSym>();
+
+    public BoundBlock Body(BoundBlock body)
+    {
+        _temps = 0;
+        _unstable = new List<LocalSym>();
+        return Block(body);
+    }
+
+    private BoundBlock Block(BoundBlock block)
+    {
+        var acc = new List<BoundStat>();
+        foreach (var s in block.Stats) Stat(s, acc);
+        return new BoundBlock(acc);
+    }
+
+    private void Stat(BoundStat s, List<BoundStat> acc)
+    {
+        if (s is BoundLocalDecl decl)
+        {
+            acc.Add(decl.Init == null ? decl : decl with { Init = Value(decl.Init, acc) });
+        }
+        else if (s is BoundExprStat stat)
+        {
+            if (stat.E is BoundAssign assign) acc.Add(stat with { E = Assign(assign, acc) });
+            else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc) });
+            else acc.Add(stat with { E = Value(stat.E, acc) });
+        }
+        else if (s is BoundIf branch)
+        {
+            var cond = Value(branch.Cond, acc);
+            acc.Add(branch with { Cond = cond, Then = Block(branch.Then), Else = branch.Else != null ? Block(branch.Else) : null });
+        }
+        else if (s is BoundWhile loop)
+        {
+            var before = new List<BoundStat>();
+            var cond = Value(loop.Cond, before);
+            var body = Block(loop.Body);
+            if (before.Count == 0)
+            {
+                acc.Add(loop with { Cond = cond, Body = body });
+                return;
+            }
+            // The statements of the condition run before every test: `while (true) { statements; if (!cond) break; body }`
+            var stats = before;
+            var leave = new List<BoundStat>();
+            leave.Add(new BoundBreak(loop.Origin));
+            stats.Add(new BoundIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, cond.Type, cond.Origin), new BoundBlock(leave), null, loop.Origin));
+            foreach (var b in body.Stats) stats.Add(b);
+            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats) });
+        }
+        else if (s is BoundReturn ret)
+        {
+            acc.Add(ret.Value == null ? ret : ret with { Value = Value(ret.Value, acc) });
+        }
+        else acc.Add(s);
+    }
+
+    // ---- Assignments ----
+
+    // `target = value`: the target's receiver, then the value, then the check of the receiver and the write
+    private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
+    {
+        if (assign.Target is BoundField field)
+        {
+            var parts = new List<BoundExpr>();
+            parts.Add(field.Recv);
+            parts.Add(assign.Value);
+            var ops = Operands(parts, acc, NeedsCheck(field.Recv) ? 1 : -1);
+            return assign with { Target = field with { Recv = Checked(ops[0]) }, Value = ops[1] };
+        }
+        return assign with { Value = Value(assign.Value, acc) };
+    }
+
+    // `target op= value`: the target's receiver once, then the read of the target, then the value, then the write
+    private BoundExpr Compound(BoundCompoundAssign compound, List<BoundStat> acc)
+    {
+        BoundExpr target = compound.Target;
+        if (target is BoundField field)
+        {
+            var recv = Value(field.Recv, acc);
+            if (!IsStable(recv)) recv = Pin(recv, acc);
+            target = field with { Recv = Checked(recv) };
+        }
+        var parts = new List<BoundExpr>();
+        parts.Add(target);
+        parts.Add(compound.Value);
+        var ops = Operands(parts, acc, -1);
+        return new BoundAssign(target, new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin), compound.Type, compound.Origin);
+    }
+
+    // ---- Expressions ----
+
+    // The expression that gives the value of e after the statements added to acc have run
+    private BoundExpr Value(BoundExpr e, List<BoundStat> acc)
+    {
+        if (e is BoundField field) return field with { Recv = Checked(Value(field.Recv, acc)) };
+        if (e is BoundUnary unary) return unary with { E = Value(unary.E, acc) };
+        if (e is BoundConversion conv) return conv with { E = Value(conv.E, acc) };
+        if (e is BoundBinary bin)
+        {
+            if (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr) return ShortCircuit(bin, acc);
+            var parts = new List<BoundExpr>();
+            parts.Add(bin.L);
+            parts.Add(bin.R);
+            var ops = Operands(parts, acc, -1);
+            return bin with { L = ops[0], R = ops[1] };
+        }
+        if (e is BoundCall call)
+        {
+            var parts = new List<BoundExpr>();
+            if (call.Recv != null) parts.Add(call.Recv);
+            foreach (var a in call.Args) parts.Add(a);
+            var ops = Operands(parts, acc, call.Recv != null && NeedsCheck(call.Recv) ? 1 : -1);
+            if (call.Recv == null) return call with { Args = ops };
+            var args = new List<BoundExpr>();
+            for (int i = 1; i < ops.Count; i++) args.Add(ops[i]);
+            return call with { Recv = Checked(ops[0]), Args = args };
+        }
+        return e;
+    }
+
+    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r needs statements, they go under an if
+    private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
+    {
+        var left = Value(bin.L, acc);
+        var inner = new List<BoundStat>();
+        var right = Value(bin.R, inner);
+        if (inner.Count == 0) return bin with { L = left, R = right };
+        var result = Pin(left, acc);
+        inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Origin), bin.Origin));
+        BoundExpr test = bin.Op == BoundBinaryOp.BoolAnd ? result : new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Origin));
+        return result;
+    }
+
+    // The operands of one node, in the order C# evaluates them. checkedFrom is the index of the first operand that the node's own check
+    // comes after (the arguments of a call on a receiver that may be null, the value of a field write), or -1
+    private List<BoundExpr> Operands(List<BoundExpr> parts, List<BoundStat> acc, int checkedFrom)
+    {
+        var ops = new List<BoundExpr>();
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var before = new List<BoundStat>();
+            var value = Value(parts[i], before);
+            // The statements of this operand run after the operands to its left are evaluated
+            if (before.Count > 0)
+            {
+                for (int j = 0; j < i; j++)
+                {
+                    if (!IsStable(ops[j])) ops[j] = Pin(ops[j], acc);
+                }
+            }
+            foreach (var b in before) acc.Add(b);
+            ops.Add(value);
+        }
+        int last = -1;
+        for (int i = 0; i < ops.Count; i++)
+        {
+            if (Acts(ops[i])) last = i;
+        }
+        if (last < 0) return ops;
+        for (int j = 0; j < last; j++)
+        {
+            if (!IsStable(ops[j])) ops[j] = Pin(ops[j], acc);
+        }
+        // The last operand that acts stays in place unless something must come after it: an operand that reads what it may change, or the node's own check
+        bool pinLast = checkedFrom >= 0 && last >= checkedFrom;
+        for (int j = last + 1; j < ops.Count; j++)
+        {
+            if (!IsStable(ops[j])) pinLast = true;
+        }
+        if (pinLast) ops[last] = Pin(ops[last], acc);
+        return ops;
+    }
+
+    private BoundExpr Pin(BoundExpr e, List<BoundStat> acc)
+    {
+        var temp = new LocalSym("__tcs_t" + _temps, e.Type);
+        _temps++;
+        acc.Add(new BoundLocalDecl(temp, e, e.Type, e.Origin));
+        return new BoundLocal(temp, e.Type, e.Origin);
+    }
+
+    // ---- The properties of an ordered expression ----
+
+    private static bool NeedsCheck(BoundExpr recv)
+    {
+        return !(recv is BoundThis || recv is BoundNonNull);
+    }
+
+    private static BoundExpr Checked(BoundExpr recv)
+    {
+        return NeedsCheck(recv) ? new BoundNonNull(recv, recv.Type, recv.Origin) : recv;
+    }
+
+    // An operation that can fault
+    private static bool Faults(BoundBinaryOp op)
+    {
+        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem;
+    }
+
+    /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
+    public bool IsStable(BoundExpr e)
+    {
+        if (e is BoundLiteral || e is BoundThis) return true;
+        if (e is BoundLocal local) return !_unstable.Contains(local.Local);
+        if (e is BoundUnary unary) return IsStable(unary.E);
+        if (e is BoundConversion conv) return IsStable(conv.E);
+        if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
+        return false;
+    }
+
+    /// <summary>e が何かをするか: program の code を走らせる、何かを書く、fault しうる。</summary>
+    public static bool Acts(BoundExpr e)
+    {
+        if (e is BoundLiteral || e is BoundThis || e is BoundLocal) return false;
+        // A static field read may run the initializers of its type
+        if (e is BoundStaticField || e is BoundCall || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
+        if (e is BoundBinary bin && Faults(bin.Op)) return true;
+        foreach (var x in BoundNodes.Operands(e))
+        {
+            if (Acts(x)) return true;
+        }
+        return false;
+    }
+
+    // ---- Check of the exit form ----
+
+    /// <summary>order の出口の形を確かめる。破れている所の説明を返す (破れていなければ "")。</summary>
+    public string Violation(BoundBlock block)
+    {
+        foreach (var s in block.Stats)
+        {
+            string v = "";
+            if (s is BoundLocalDecl decl && decl.Init != null) v = Violation(decl.Init);
+            else if (s is BoundExprStat stat) v = Violation(stat.E);
+            else if (s is BoundReturn ret && ret.Value != null) v = Violation(ret.Value);
+            else if (s is BoundWhile loop) v = Violation(loop.Cond) != "" ? Violation(loop.Cond) : Violation(loop.Body);
+            else if (s is BoundIf branch)
+            {
+                v = Violation(branch.Cond);
+                if (v == "") v = Violation(branch.Then);
+                if (v == "" && branch.Else != null) v = Violation(branch.Else);
+            }
+            if (v != "") return v;
+        }
+        return "";
+    }
+
+    private string Violation(BoundExpr e)
+    {
+        if (e is BoundCompoundAssign) return "a compound assignment is left";
+        var ops = BoundNodes.Operands(e);
+        // The target of an assignment is a place, not a value: its receiver is the operand
+        if (e is BoundAssign assign && assign.Target is BoundField target)
+        {
+            ops = new List<BoundExpr>();
+            ops.Add(target.Recv);
+            ops.Add(assign.Value);
+        }
+        else if (e is BoundAssign plain)
+        {
+            ops = new List<BoundExpr>();
+            ops.Add(plain.Value);
+        }
+        bool lazy = e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
+        int acting = 0;
+        int unstable = 0;
+        foreach (var x in ops)
+        {
+            var inner = Violation(x);
+            if (inner != "") return inner;
+            // The check of a receiver is the node's own: it comes after the operands
+            var operand = x is BoundNonNull check ? check.E : x;
+            if (Acts(operand)) acting++;
+            else if (!IsStable(operand)) unstable++;
+        }
+        // A call on a checked receiver finds the null after its arguments: none of them acts
+        if (e is BoundCall call && call.Recv is BoundNonNull)
+        {
+            foreach (var a in call.Args)
+            {
+                if (Acts(a)) return "an argument acts after the check of the receiver at " + (e.Origin != null ? e.Origin.File + ":" + e.Origin.Line : "?");
+            }
+        }
+        if (!lazy && acting > 0 && acting + unstable > 1) return "operands depend on their order at " + (e.Origin != null ? e.Origin.File + ":" + e.Origin.Line : "?");
+        return "";
+    }
+}

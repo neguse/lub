@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+
+namespace Tcs;
+
+// The bound tree: one body (a method, a constructor, an initializer) after binding.
+// A node names what the program does, not how it was written: it points to symbols, has the checked type of every expression,
+// and has no node for parentheses, for a name or for a member access (those are a local, a field, a call).
+// The passes after binding read this tree and never the syntax tree.
+// BoundNodes.cs (the children of each node) is generated from the records here by gen-boundnodes.py.
+
+public interface BoundExpr
+{
+    TypeSym Type { get; }
+    IlPos? Origin { get; }
+}
+
+public interface BoundStat
+{
+    IlPos? Origin { get; }
+}
+
+// The built-in operators, one entry for each pair of an operator and the type it works on
+public enum BoundBinaryOp
+{
+    IntAdd,
+    IntSub,
+    IntMul,
+    IntDiv,
+    IntRem,
+    IntEq,
+    IntNe,
+    IntLt,
+    IntLe,
+    IntGt,
+    IntGe,
+    FloatAdd,
+    FloatSub,
+    FloatMul,
+    FloatDiv,
+    FloatEq,
+    FloatNe,
+    FloatLt,
+    FloatLe,
+    FloatGt,
+    FloatGe,
+    BoolEq,
+    BoolNe,
+    // && and ||: the right operand is evaluated only when the left one does not decide the value
+    BoolAnd,
+    BoolOr,
+}
+
+public enum BoundUnaryOp
+{
+    IntNeg,
+    FloatNeg,
+    BoolNot,
+}
+
+public enum BoundConversionKind
+{
+    IntToFloat,
+}
+
+// ---- Expressions ----
+
+// A constant: a literal, or a const the binder folded
+public record BoundLiteral(ConstValue Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A local variable, a parameter, or a temporary a lowering pass made
+public record BoundLocal(LocalSym Local, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundThis(TypeSym Type, IlPos? Origin) : BoundExpr;
+// An instance field of a class (an auto property is its field)
+public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call of a method the program declares. Recv is null for a static method
+public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `target = value`. Its value is the value assigned
+public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+// `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign
+public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+// The value of E, which faults when it is null. The order pass places it where C# finds the null
+public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+
+// ---- Statements ----
+
+public record BoundBlock(List<BoundStat> Stats);
+// DeclaredType is the type the declaration shows (a `var` of a reference type has the annotation of its context)
+public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, IlPos? Origin) : BoundStat;
+public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
+public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
+public record BoundWhile(BoundExpr Cond, BoundBlock Body, IlPos? Origin) : BoundStat;
+public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
+public record BoundBreak(IlPos? Origin) : BoundStat;
+public record BoundContinue(IlPos? Origin) : BoundStat;

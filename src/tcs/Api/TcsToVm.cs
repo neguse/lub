@@ -109,6 +109,21 @@ public sealed class TcsToVm
             lines.Add("struct " + s.Name);
             foreach (var f in s.Fields) lines.Add("  field " + f.Name + ": " + f.Type.Text);
         }
+        // Which bodies went through the bound tree, and why the others did not (the first node of each that the bound tree has no node for yet)
+        lines.Add("bound tree: " + program.BoundBodies + " bodies, " + program.UnboundBodies.Count + " not");
+        var reasons = new List<string>();
+        var counts = new List<int>();
+        foreach (var why in program.UnboundBodies)
+        {
+            int at = reasons.IndexOf(why);
+            if (at < 0)
+            {
+                reasons.Add(why);
+                counts.Add(1);
+            }
+            else counts[at] = counts[at] + 1;
+        }
+        for (int i = 0; i < reasons.Count; i++) lines.Add("  not: " + reasons[i] + " (" + counts[i] + ")");
         var parts = new List<string>();
         foreach (var l in lines) parts.Add(l + "\n");
         return string.Join("", parts);

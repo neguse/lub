@@ -30,6 +30,8 @@ public static class Tools
         yield return new Test("tools.gen-api", ["tools"], run => GenApi.Generate(run, check: true));
         // The files generated from the IL records (src/tcs/Compiler/Il.cs) are what the generator gives now. If they differ, regenerate with python3 -I src/tcs/Compiler/gen-ilnodes.py
         yield return new Test("tools.gen-ilnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-ilnodes.py", "--check"]));
+        // The same for the file generated from the bound tree records (src/tcs/Compiler/Bound.cs). Regenerate with python3 -I src/tcs/Compiler/gen-boundnodes.py
+        yield return new Test("tools.gen-boundnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-boundnodes.py", "--check"]));
         // The facade and the host of .NET execution
         yield return new Test("tools.dotnet-bindings", ["tools"], async run =>
         {

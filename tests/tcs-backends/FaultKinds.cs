@@ -27,6 +27,7 @@ internal static partial class FaultKinds
         [typeof(InvalidCastException)] = ["invalid-cast"],
         [typeof(InvalidOperationException)] = ["nullable-value", "collection-modified", "queue-empty"],
         [typeof(System.Runtime.CompilerServices.SwitchExpressionException)] = ["switch-no-match"],
+        [typeof(DivideByZeroException)] = ["divide-by-zero"],
         [typeof(OverflowException)] = ["arithmetic-overflow", "divide-overflow", "number-format"],
         [typeof(ArithmeticException)] = ["sign-of-nan"],
         [typeof(FormatException)] = ["number-format"],
