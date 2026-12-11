@@ -373,4 +373,125 @@ public class BoundTreeTests
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
+
+    // ---- foreach, const, properties, conversions to an interface ----
+
+    private const string Members = """
+        using System;
+        using System.Collections.Generic;
+        public interface IShape { int Sides { get; } }
+        public class Shape : IShape
+        {
+            public const int Max = 8;
+            public const float Half = 0.5f;
+            public const float Whole = 1;
+            public const string Label = "shape";
+            int _sides;
+            public int Sides { get { return _sides; } set { _sides = value; } }
+            public int Twice => Sides * 2;
+            public static int Made { get { return 1; } set { } }
+            public Shape Next;
+            public int Own() { return Sides + Twice + Max; }
+            public void Grow() { Sides += Max; }
+        }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static Shape S(Shape s) { return s; }
+            static int Use(IShape s) { return s.Sides; }
+            public static int Each(List<int> l) { int n = 0; foreach (var x in l) { if (x == 0) continue; if (x > Shape.Max) break; n += x; } return n; }
+            static Shape[] Pair(int a, int b) { return new Shape[a + b]; }
+            public static int EachOfCall() { int n = 0; foreach (Shape s in Pair(Arg(), Arg())) n += s.Sides; return n; }
+            public static int EachOfQueue(Queue<string> q) { int n = 0; foreach (string s in q) n++; return n; }
+            public static float Constants() { const int local = 3; string label = Shape.Label; if (label == "shape") return Shape.Half + Shape.Whole + Shape.Max + local + int.MaxValue; return 0f; }
+            public static int Remainder() { return (0 - 2147483647 - 1) % (0 - 1); }
+            public static int Get(Shape s) { return s.Sides + Arg(); }
+            public static int GetOfInterface(IShape s) { return s.Sides; }
+            public static void Set(Shape s) { s.Sides = Arg(); }
+            public static void Compound(Shape s) { S(s).Sides += Arg(); }
+            public static void Static() { Shape.Made = Shape.Made + 1; Shape.Made++; }
+            public static int Upcast(Shape s) { IShape wide = s; return Use(s) + Use(wide); }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheMembersProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Members).UnboundBodies);
+    }
+
+    // The collection is evaluated once, before the loop
+    [Fact]
+    public void Foreach_EvaluatesTheCollectionOnce()
+    {
+        var each = Body(Members, "Each");
+        Assert.DoesNotContain("__tcs_t", each);
+        InOrder(each, "IlForeachList(\"x\", IlVar(\"l\"), {", "IlContinue", "IlBreak", "IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"x\")))");
+        InOrder(Body(Members, "EachOfCall"), "IlLocal(\"__tcs_t0\", " + Call, "IlForeachList(\"s\", IlStaticCall(\"P\", \"Pair\", [IlVar(\"__tcs_t0\"), " + Call, "IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", [])");
+        Assert.Contains("IlForeachList(\"s\", IlVar(\"q\"), {", Body(Members, "EachOfQueue"));
+    }
+
+    // A const is its value
+    [Fact]
+    public void AConst_IsALiteral()
+    {
+        var body = Body(Members, "Constants");
+        InOrder(body, "IlLocal(\"local\", IlLit(Int, 3)", "IlLocal(\"label\", IlLit(String, \"shape\")", "IlLit(Float, 0.5)", "IlLit(Float, 1.0)", "IlLit(Float, 8.0)", "IlLit(Float, 3.0)", "IlLit(Float, 2147483648.0)");
+        Assert.DoesNotContain("IlStaticField", body);
+    }
+
+    // C# folds the remainder of two constants, and int.MinValue % -1 folds to 0 (at run time it faults)
+    [Fact]
+    public void ARemainderOfConstants_IsTheFoldedValue()
+    {
+        Assert.Contains("IlReturn(IlLit(Int, 0))", Body(Members, "Remainder"));
+    }
+
+    // Reading a property calls get on a checked receiver; the call acts
+    [Fact]
+    public void APropertyRead_IsACallOfGet()
+    {
+        InOrder(Body(Members, "Get"), "IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", [])", "IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call);
+        Assert.Contains("IlReturn(IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []))", Body(Members, "GetOfInterface"));
+        foreach (var c in Exported(Members).Classes)
+        {
+            foreach (var m in c.Methods)
+            {
+                if (c.Name == "Shape" && m.Name == "Own") InOrder(IlNodes.Dump(m.Body), "IlInvoke(IlVar(\"self\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"self\"), \"get_Twice\", [])", "IlLit(Int, 8)");
+            }
+        }
+    }
+
+    // `o.P = v` calls set after v, and finds a null o at the call. `o.P += v` calls get (and finds a null o) before v, and evaluates o once
+    [Fact]
+    public void APropertyWrite_IsACallOfSet_AfterTheValue()
+    {
+        InOrder(Body(Members, "Set"), "IlLocal(\"__tcs_t0\", " + Call, "IlCallStat(IlInvoke(IlNonNull(IlVar(\"s\")), \"set_Sides\", [IlVar(\"__tcs_t0\")]))");
+        var compound = Body(Members, "Compound");
+        Assert.Equal(1, compound.Split("IlStaticCall(\"P\", \"S\"").Length - 1);
+        InOrder(compound, "IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"S\"", "IlLocal(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", [])",
+            "IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), " + Call);
+        InOrder(Body(Members, "Static"), "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))",
+            "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))");
+    }
+
+    // A class where an interface is expected is the same object, seen as the interface
+    [Fact]
+    public void AClassAsAnInterface_IsAnUpcast()
+    {
+        InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use\", [IlVar(\"wide\")])");
+    }
+
+    [Theory]
+    [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
+    [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
+    [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]
+    [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }", "foreach with a conversion")]
+    [InlineData("static int F(V v) { return v.X; }", "member of a struct")]
+    [InlineData("static object F(string s) { return s; }", "conversion from string to object")]
+    public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
 }

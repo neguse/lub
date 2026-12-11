@@ -226,4 +226,92 @@ public class BoundOrderDifferentialTests
         AssertBound(Collections, body);
         Backends.AssertFaultParity(Collections(body), "P");
     }
+
+    // ---- foreach, const, properties, conversions to an interface ----
+
+    private static string Members(string body) => $$"""
+        using System;
+        using System.Collections.Generic;
+        public interface IShape { int Sides { get; set; } }
+        public class Shape : IShape
+        {
+            public const int Max = 8;
+            public const float Half = 0.5f;
+            public const float Whole = 1;
+            public const string Label = "shape";
+            int _sides;
+            static int _made;
+            public int Sides { get { Console.WriteLine("get " + _sides); return _sides; } set { Console.WriteLine("set " + value); _sides = value; } }
+            public int Twice => Sides * 2;
+            public static int Made { get { Console.WriteLine("get Made"); return _made; } set { Console.WriteLine("set Made " + value); _made = value; } }
+            public Shape Next;
+            public List<int> Items = new List<int>();
+        }
+        public static class P
+        {
+            static int T(int v) { Console.WriteLine("T" + v); return v; }
+            static Shape S(Shape s) { Console.WriteLine("S"); return s; }
+            static List<int> L(List<int> l) { Console.WriteLine("L"); return l; }
+            static int Use(IShape s) { return s.Sides; }
+            static void Say(float f) { Console.WriteLine(f); }
+            static int Run(Shape s, Shape none, IShape wide, IShape noWide, List<int> l, List<int> noList, int x)
+            {
+                {{body}}
+                return x;
+            }
+            public static void Main()
+            {
+                var s = new Shape();
+                s.Sides = 3;
+                s.Next = new Shape();
+                var l = new List<int>();
+                l.Add(1); l.Add(2); l.Add(0); l.Add(3); l.Add(9); l.Add(4);
+                Console.WriteLine(Run(s, null, s.Next, null, l, null, 5));
+                Console.WriteLine(s.Sides + " " + s.Next.Sides + " " + string.Join(",", l) + " " + string.Join(",", s.Items));
+            }
+        }
+        """;
+
+    [Theory]
+    // A property read is a call of get, and a write a call of set after the value
+    [InlineData("x = s.Sides + T(1);")]
+    [InlineData("x = T(1) + s.Twice + S(s).Sides * wide.Sides;")]
+    [InlineData("s.Sides = T(2); S(s).Sides = T(4); wide.Sides = s.Sides;")]
+    [InlineData("S(s).Sides += T(2); s.Next.Sides -= s.Sides; wide.Sides++; s.Sides--;")]
+    [InlineData("Shape.Made = T(1); Shape.Made += T(2); Shape.Made++; x = Shape.Made;")]
+    // foreach evaluates the collection once
+    [InlineData("foreach (var v in l) { if (v == 0) continue; if (v > Shape.Max) break; x += v; }")]
+    [InlineData("foreach (var v in L(l)) x += T(v);")]
+    [InlineData("foreach (var v in s.Items) x++; s.Items.Add(T(1)); foreach (int v in S(s).Items) x += v;")]
+    [InlineData("var q = new Queue<int>(); q.Enqueue(T(1)); q.Enqueue(T(2)); foreach (var v in q) x += v;")]
+    [InlineData("var a = new int[3]; a[1] = 4; foreach (var v in a) { x += v; a[2] = 7; } var shapes = new List<Shape>(); shapes.Add(s); shapes.Add(s.Next); foreach (Shape each in shapes) each.Sides += x;")]
+    [InlineData("var copy = l; foreach (var v in l) { l = s.Items; x += v; } x += copy.Count + l.Count;")]
+    // A class as an interface
+    [InlineData("x = Use(s) + Use(wide); IShape w = S(s); w.Sides = T(9); if (w != null) x++;")]
+    // const
+    [InlineData("const int k = 3; x = k % 2 + (0 - 2147483647 - 1) % (0 - 1) + Shape.Max; if (Shape.Label == \"shape\") Say(Shape.Half + Shape.Whole + x); float f = 1; Say(f + 2);")]
+    public void Members_AreInTheOrderOfCoreClr(string body)
+    {
+        AssertBound(Members, body);
+        Backends.AssertParity(Members(body), "P");
+    }
+
+    [Theory]
+    [InlineData("x = none.Sides + T(1);")]
+    [InlineData("x = T(1) + noWide.Sides;")]
+    [InlineData("none.Sides = T(2);")]
+    [InlineData("noWide.Sides = T(2);")]
+    [InlineData("none.Sides += T(2);")]
+    [InlineData("S(none).Sides++;")]
+    [InlineData("IShape w = none; x = T(1); x = Use(w);")]
+    [InlineData("foreach (var v in noList) x += T(v);")]
+    [InlineData("foreach (var v in L(noList)) x++;")]
+    // A List the body changed is found when the loop goes to the next element
+    [InlineData("foreach (var v in l) { x += T(v); l.Add(v); }")]
+    [InlineData("foreach (var v in l) { T(v); if (v == 2) l.Clear(); }")]
+    public void MemberFault_IsWhereCoreClrFaults(string body)
+    {
+        AssertBound(Members, body);
+        Backends.AssertFaultParity(Members(body), "P");
+    }
 }

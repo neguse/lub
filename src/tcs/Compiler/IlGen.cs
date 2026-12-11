@@ -25,11 +25,17 @@ public sealed class IlGen
             return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, IlTypes.Type(decl.DeclaredType), decl.Origin);
         if (s is BoundExprStat stat)
         {
-            if (stat.E is BoundAssign assign) return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
+            if (stat.E is BoundAssign assign)
+            {
+                // An assignment to a property is a call of its set accessor
+                if (assign.Target is BoundProperty set) return new IlCallStat(IlBuild.PropSet(set.Recv != null ? Expr(set.Recv) : null, _names.N(set.Property), StaticOwner(set), Expr(assign.Value), null, new List<IlExpr>()), stat.Origin);
+                return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
+            }
             return new IlCallStat(Expr(stat.E), stat.Origin);
         }
         if (s is BoundIf branch) return If(branch);
         if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), null, loop.Origin);
+        if (s is BoundForeach each) return new IlForeachList(each.Local.IlName, Expr(each.Collection), Block(each.Body), each.Origin);
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
         if (s is BoundBreak) return new IlBreak(s.Origin);
         return new IlContinue(s.Origin);
@@ -57,6 +63,12 @@ public sealed class IlGen
         return new IlIf(arms, otherwise, first.Origin);
     }
 
+    // The type that has the accessors of a static property, or null for a property of an object
+    private string? StaticOwner(BoundProperty property)
+    {
+        return property.Recv == null ? _names.TypeRef(property.Property.Owner!) : null;
+    }
+
     private IlExpr Expr(BoundExpr e)
     {
         return IlBuild.TypedAs(Untyped(e), e.Type);
@@ -80,6 +92,7 @@ public sealed class IlGen
             return new IlNonNull(value, value.Ty, value.Origin);
         }
         if (e is BoundField field) return new IlField(Expr(field.Recv), _names.N(field.Field), null, null);
+        if (e is BoundProperty get) return IlBuild.PropGet(get.Recv != null ? Expr(get.Recv) : null, _names.N(get.Property), StaticOwner(get), null, new List<IlExpr>(), null);
         if (e is BoundStaticField stat) return new IlStaticField(_names.TypeRef(stat.Field.Owner!), _names.N(stat.Field), IlBuild.ValueTypeOf(stat.Field.Type), null);
         if (e is BoundCall call)
         {
@@ -105,7 +118,11 @@ public sealed class IlGen
         if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
         if (e is BoundNewArray array) return _names.NewArray(array.Type.Elem, Expr(array.Length));
         if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : IlUnOp.Neg, Expr(unary.E), null);
-        if (e is BoundConversion conv) return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
+        if (e is BoundConversion conv)
+        {
+            if (conv.Kind == BoundConversionKind.Reference) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
+            return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
+        }
         var bin = (BoundBinary)e;
         var l = Expr(bin.L);
         var r = Expr(bin.R);

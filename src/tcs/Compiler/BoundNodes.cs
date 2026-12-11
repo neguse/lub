@@ -13,6 +13,10 @@ public static class BoundNodes
         {
             r.Add(fieldNode.Recv);
         }
+        else if (node is BoundProperty propertyNode)
+        {
+            if (propertyNode.Recv != null) r.Add(propertyNode.Recv);
+        }
         else if (node is BoundCall callNode)
         {
             if (callNode.Recv != null) r.Add(callNode.Recv);

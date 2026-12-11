@@ -2682,9 +2682,15 @@ public sealed class IlBuild
     // null has no type of its own, and a lambda or a method group takes its type from the place
     private static IlExpr Upcast(Node conv, IlExpr built)
     {
-        if (built.Ty == null || !HasValueType(conv.Type) || conv.Type!.ContainsTypeParam()) return built;
+        return UpcastTo(conv.Type, built);
+    }
+
+    // The IL of a value converted to the wider type `type` (an IlUpcast when the type of the IL is another one)
+    public static IlExpr UpcastTo(TypeSym? type, IlExpr built)
+    {
+        if (built.Ty == null || !HasValueType(type) || type!.ContainsTypeParam()) return built;
         if (built is IlClosure || built is IlMethodGroup) return built;
-        var target = WithoutAnnotation(IlTypes.ValueType(conv.Type));
+        var target = WithoutAnnotation(IlTypes.ValueType(type));
         if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
         if (source.Kind == target.Kind && source.Text == target.Text) return built;
@@ -3279,7 +3285,7 @@ public sealed class IlBuild
     }
 
     // staticOwner is the type of a static property (it has no receiver); structOwner is the struct of an instance property
-    private static IlExpr PropGet(IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs, IlType? type)
+    public static IlExpr PropGet(IlExpr? recv, string name, string? staticOwner, string? structOwner, List<IlExpr> staticArgs, IlType? type)
     {
         if (staticOwner != null) return new IlStaticCall(staticOwner, "get_" + name, staticArgs, type, null);
         if (structOwner != null) return new IlStaticCall(structOwner, "get_" + name, One(recv!), type, null);
@@ -3291,7 +3297,7 @@ public sealed class IlBuild
         return PropSet(p.Recv, p.Name, p.StaticOwner, value, p.StructOwner, p.StaticArgs);
     }
 
-    private static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
+    public static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
     {
         if (staticOwner != null)
         {

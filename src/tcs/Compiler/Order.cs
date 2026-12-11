@@ -64,6 +64,12 @@ public sealed class Order
             foreach (var b in body.Stats) stats.Add(b);
             acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), cond.Type, cond.Origin), Body = new BoundBlock(stats) });
         }
+        else if (s is BoundForeach each)
+        {
+            // The collection is evaluated once: its statements run before the loop
+            var collection = Value(each.Collection, acc);
+            acc.Add(each with { Collection = collection, Body = Block(each.Body) });
+        }
         else if (s is BoundReturn ret)
         {
             acc.Add(ret.Value == null ? ret : ret with { Value = Value(ret.Value, acc) });
@@ -73,12 +79,16 @@ public sealed class Order
 
     // ---- Assignments ----
 
-    // A place is where an assignment writes: a local, a static field, a field of an object, an element of a collection.
-    // Its operands are the values that find it: the receiver of a field, the receiver and the index of an element
+    // A place is where an assignment writes: a local, a static field, a field of an object, a property, an element of a collection.
+    // Its operands are the values that find it: the receiver of a field or of a property, the receiver and the index of an element
     private static List<BoundExpr> PlaceOperands(BoundExpr place)
     {
         var r = new List<BoundExpr>();
         if (place is BoundField field) r.Add(field.Recv);
+        else if (place is BoundProperty property)
+        {
+            if (property.Recv != null) r.Add(property.Recv);
+        }
         else if (place is BoundElement element)
         {
             r.Add(element.Recv);
@@ -87,22 +97,24 @@ public sealed class Order
         return r;
     }
 
-    // The place with its operands ordered. The receiver of a field is checked here; an element finds a null receiver and a bad index itself, when it is read or written
+    // The place with its operands ordered. The receiver of a field or of a property is checked here; an element finds a null receiver and a bad index itself, when it is read or written
     private static BoundExpr PlaceOf(BoundExpr place, List<BoundExpr> ops)
     {
         if (place is BoundField field) return field with { Recv = Checked(ops[0]) };
+        if (place is BoundProperty property) return property.Recv == null ? property : property with { Recv = Checked(ops[0]) };
         if (place is BoundElement element) return element with { Recv = ops[0], Index = ops[1] };
         return place;
     }
 
-    // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field).
+    // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field or of a property).
     // The write to an element faults after the value too (a null collection, an index out of range): it is the write itself that finds them
     private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
     {
         var parts = PlaceOperands(assign.Target);
         int value = parts.Count;
         parts.Add(assign.Value);
-        var ops = Operands(parts, acc, assign.Target is BoundField field && MayNeedCheck(field.Recv) ? value : -1);
+        bool check = assign.Target is BoundField field && MayNeedCheck(field.Recv) || assign.Target is BoundProperty property && property.Recv != null && MayNeedCheck(property.Recv);
+        var ops = Operands(parts, acc, check ? value : -1);
         var stored = ops[value];
         ops.RemoveAt(value);
         return assign with { Target = PlaceOf(assign.Target, ops), Value = stored };
@@ -131,6 +143,8 @@ public sealed class Order
     private BoundExpr Value(BoundExpr e, List<BoundStat> acc)
     {
         if (e is BoundField field) return field with { Recv = Checked(Value(field.Recv, acc)) };
+        // The get accessor is a call with no arguments: it finds a null receiver right after the receiver
+        if (e is BoundProperty property) return property.Recv == null ? property : property with { Recv = Checked(Value(property.Recv, acc)) };
         if (e is BoundUnary unary) return unary with { E = Value(unary.E, acc) };
         if (e is BoundConversion conv) return conv with { E = Value(conv.E, acc) };
         if (e is BoundBinary bin)
@@ -301,7 +315,7 @@ public sealed class Order
     {
         if (e is BoundLiteral || e is BoundThis || e is BoundLocal) return false;
         // A static field read may run the initializers of its type
-        if (e is BoundStaticField || e is BoundCall || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
+        if (e is BoundStaticField || e is BoundCall || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
         // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
         if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length
@@ -326,6 +340,7 @@ public sealed class Order
             else if (s is BoundExprStat stat) v = Violation(stat.E);
             else if (s is BoundReturn ret && ret.Value != null) v = Violation(ret.Value);
             else if (s is BoundWhile loop) v = Violation(loop.Cond) != "" ? Violation(loop.Cond) : Violation(loop.Body);
+            else if (s is BoundForeach each) v = Violation(each.Collection) != "" ? Violation(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {
                 v = Violation(branch.Cond);

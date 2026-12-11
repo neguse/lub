@@ -69,6 +69,8 @@ public enum BoundUnaryOp
 public enum BoundConversionKind
 {
     IntToFloat,
+    // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
+    Reference,
 }
 
 // ---- Expressions ----
@@ -81,6 +83,8 @@ public record BoundThis(TypeSym Type, IlPos? Origin) : BoundExpr;
 // An instance field of a class (an auto property is its field)
 public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property
+public record BoundProperty(BoundExpr? Recv, Symbol Property, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A call of a method the program declares. Recv is null for a static method
 public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
 // An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
@@ -116,6 +120,9 @@ public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredTy
 public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
 public record BoundWhile(BoundExpr Cond, BoundBlock Body, IlPos? Origin) : BoundStat;
+// `foreach` over a List, an array or a Queue: Local is each element in turn. Collection is evaluated once, before the first element.
+// The loop finds a null collection, and a List or a Queue that the body changed, itself
+public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;
 public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
 public record BoundBreak(IlPos? Origin) : BoundStat;
 public record BoundContinue(IlPos? Origin) : BoundStat;

@@ -93,7 +93,7 @@ public sealed class BoundBuilder
                     if (stmt.List == null) return true;
                     foreach (var v in stmt.List)
                     {
-                        if (v.Local == null || v.Local.IsConst) return No("local declaration");
+                        if (v.Local == null) return No("local declaration");
                         if (!IsPlain(v.Local.Type)) return No("local of type " + v.Local.Type.Name);
                         BoundExpr? init = null;
                         if (v.A != null)
@@ -135,6 +135,8 @@ public sealed class BoundBuilder
                     acc.Add(new BoundIf(cond, then, otherwise, origin));
                     return true;
                 }
+            case NodeKind.Foreach:
+                return Foreach(stmt, origin, acc);
             case NodeKind.While:
                 {
                     var cond = Expr(stmt.A!);
@@ -146,6 +148,25 @@ public sealed class BoundBuilder
                 }
         }
         return No("statement " + stmt.Kind);
+    }
+
+    // `foreach (T x in collection)` over a List, an array or a Queue whose elements are the type of x
+    private bool Foreach(Node f, IlPos origin, List<BoundStat> acc)
+    {
+        if (f.List != null && f.List.Count > 0) return No("foreach deconstruction");
+        if (f.D != null) return No("foreach with a conversion");
+        var ct = f.B!.Type;
+        if (f.Info != ForeachKind.List && f.Info != ForeachKind.Array && f.Info != ForeachKind.Queue) return No("foreach over " + (ct != null ? ct.Name : "?"));
+        if (ct == null || !IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array && ct.Kind != TypeKind.Queue) return No("foreach over " + (ct != null ? ct.Name : "?"));
+        var local = f.Local;
+        if (local == null || local.IsConst || !SameType(local.Type, ct.Elem)) return No("foreach variable");
+        var collection = Expr(f.B);
+        if (collection == null) return false;
+        if (!SameType(collection.Type, ct)) return No("foreach over " + collection.Type.Name);
+        var body = Block(f.C!);
+        if (body == null) return false;
+        acc.Add(new BoundForeach(local, collection, body, origin));
+        return true;
     }
 
     // ---- Types ----
@@ -277,20 +298,70 @@ public sealed class BoundBuilder
         return s.Kind == SymKind.Property && !IlBuild.IsCustomProperty(s);
     }
 
+    // A const field is its value: an int, a float, a bool or a string
+    private BoundExpr? Constant(Symbol s, TypeSym? type, IlPos origin)
+    {
+        var c = s.ConstVal!;
+        if (type != null && s.Type.Kind == type.Kind)
+        {
+            if (type.Kind == TypeKind.Int && c.Kind == ConstKind.Int) return new BoundLiteral(c, type, origin);
+            if (type.Kind == TypeKind.Float && c.Kind == ConstKind.Float) return new BoundLiteral(c, type, origin);
+            // A float const written as an integer
+            if (type.Kind == TypeKind.Float && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfFloat((float)c.I), type, origin);
+            if (type.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundLiteral(c, type, origin);
+            if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundLiteral(c, type, origin);
+        }
+        return NoExpr("const of type " + s.Type.Name);
+    }
+
+    private static bool IsConstant(Symbol? s)
+    {
+        return s != null && s.IsConst && s.Kind != SymKind.EnumMember && s.ConstVal != null;
+    }
+
+    // Why a field or a property is not storage this builder reads and writes (IsStorage)
+    private static string NotStorage(Symbol? s)
+    {
+        if (s == null) return "member without a symbol";
+        if (s.Kind != SymKind.Field && s.Kind != SymKind.Property) return "member " + s.Kind;
+        if (s.IsConst) return "const member";
+        if (s.Owner == null) return "member without an owner";
+        if (s.Owner.IsRef) return "member of a host type";
+        if (s.Owner.IsStruct) return "member of a struct";
+        if (s.Owner.IsInterface) return "property of an interface";
+        if (s.Owner.TypeParams.Count > 0) return "member of a generic type";
+        return "property with an accessor";
+    }
+
+    // A property whose accessors are methods of a class or an interface the program declares
+    private static bool IsAccessed(Symbol? s)
+    {
+        if (s == null || s.Kind != SymKind.Property || s.IsConst || s.Builtin != "" || !IlBuild.IsCustomProperty(s)) return false;
+        return s.Owner != null && !s.Owner.IsRef && !s.Owner.IsStruct && s.Owner.TypeParams.Count == 0;
+    }
+
     private BoundExpr? Name(Node id, IlPos origin)
     {
+        if (IsConstant(id.Sym)) return Constant(id.Sym!, id.Type, origin);
         if (!IsPlain(id.Type)) return NoExpr("name of type " + (id.Type != null ? id.Type.Name : "?"));
         if (id.Info == RefKind.Local)
         {
             var local = id.Local;
-            if (local == null || local.IsConst || local.IsOut) return NoExpr("local");
+            // A const local is a local the program never writes
+            if (local == null || local.IsOut) return NoExpr("local");
             return new BoundLocal(local, id.Type!, origin);
         }
         if (id.Info == RefKind.EnumMember && id.Sym != null && id.Sym.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(id.Sym.ConstVal.I), id.Type!, origin);
         if (id.Info == RefKind.Field || id.Info == RefKind.Property)
         {
             var s = id.Sym;
-            if (!IsStorage(s)) return NoExpr("member name");
+            if (id.Info == RefKind.Property && IsAccessed(s))
+            {
+                if (s!.IsStatic) return new BoundProperty(null, s, id.Type!, origin);
+                if (s.Owner!.IsInterface) return NoExpr(NotStorage(s));
+                return new BoundProperty(new BoundThis(s.Owner.SelfType(), origin), s, id.Type!, origin);
+            }
+            if (!IsStorage(s)) return NoExpr(NotStorage(s));
             if (s!.IsStatic) return new BoundStaticField(s, id.Type!, origin);
             return new BoundField(new BoundThis(s.Owner!.SelfType(), origin), s, id.Type!, origin);
         }
@@ -300,12 +371,21 @@ public sealed class BoundBuilder
     private BoundExpr? Member(Node ma, IlPos origin)
     {
         if (ma.Value == 1) return NoExpr("conditional access");
-        if (!IsPlain(ma.Type)) return NoExpr("member of type " + (ma.Type != null ? ma.Type.Name : "?"));
         var s = ma.Sym;
+        if (ma.Info != RefKind.Type && IsConstant(s)) return Constant(s!, ma.Type, origin);
+        if (!IsPlain(ma.Type)) return NoExpr("member of type " + (ma.Type != null ? ma.Type.Name : "?"));
         if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), ma.Type!, origin);
         if (s != null && s.Builtin != "") return BuiltinMember(ma, s, origin);
-        if (ma.Info != RefKind.Field && ma.Info != RefKind.Property) return NoExpr("member");
-        if (!IsStorage(s)) return NoExpr("member");
+        if (ma.Info != RefKind.Field && ma.Info != RefKind.Property) return NoExpr(ma.Info == RefKind.MethodGroup ? "method group" : "member");
+        if (ma.Info == RefKind.Property && IsAccessed(s))
+        {
+            if (s!.IsStatic) return new BoundProperty(null, s, ma.Type!, origin);
+            if (ma.A == null || !IsObject(ma.A.Type)) return NoExpr("member receiver");
+            var owner = Expr(ma.A);
+            if (owner == null) return null;
+            return new BoundProperty(owner, s, ma.Type!, origin);
+        }
+        if (!IsStorage(s)) return NoExpr(NotStorage(s));
         if (s!.IsStatic) return new BoundStaticField(s, ma.Type!, origin);
         if (ma.A == null || !IsObject(ma.A.Type) || ma.A.Type!.Kind != TypeKind.Class) return NoExpr("member receiver");
         var recv = Expr(ma.A);
@@ -477,6 +557,8 @@ public sealed class BoundBuilder
         var lt = bin.A!.Type;
         var rt = bin.B!.Type;
         if (lt == null || rt == null || bin.Type == null) return NoExpr("binary operands");
+        // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the remainder at run time faults on it (il-spec §5)
+        if (bin.Text == "%" && bin.HasConst && bin.Const != null && bin.Const.Kind == ConstKind.Int && bin.Type.Kind == TypeKind.Int) return new BoundLiteral(bin.Const, bin.Type, origin);
         bool equality = bin.Text == "==" || bin.Text == "!=";
         // `x == null`: the literal has the type of the other operand
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
@@ -589,8 +671,19 @@ public sealed class BoundBuilder
         {
             // null to a reference type: the literal has the type of the place it goes to
             if (conv.A.Kind == NodeKind.NullLit && (to.Kind == TypeKind.String || IsObject(to) || IsCollection(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
-            if (!IsPlain(to) || !SameType(from, to)) return NoExpr("conversion from " + from.Name + " to " + to.Name);
-            return Expr(conv.A);
+            if (IsPlain(to) && SameType(from, to)) return Expr(conv.A);
+            // An integer constant where a float is expected is the float the binder folded
+            if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && to.Kind == TypeKind.Float && IlBuild.NaturalType(conv.A).Kind == TypeKind.Int)
+                return new BoundLiteral(conv.Const, to, origin);
+            // A class to an interface it implements, an interface to one it inherits: the binder checked that the conversion exists
+            if (IsObject(from) && IsObject(to) && to.Kind == TypeKind.Interface)
+            {
+                var narrow = Expr(conv.A);
+                if (narrow == null) return null;
+                if (!SameType(narrow.Type, from)) return NoExpr("conversion from " + narrow.Type.Name + " to " + to.Name);
+                return new BoundConversion(BoundConversionKind.Reference, narrow, to, origin);
+            }
+            return NoExpr("conversion from " + from.Name + " to " + to.Name);
         }
         if (conv.Info == ConvKind.IntToFloat && from.Kind == TypeKind.Int && to.Kind == TypeKind.Float)
         {
@@ -603,7 +696,7 @@ public sealed class BoundBuilder
         return NoExpr("conversion " + conv.Info);
     }
 
-    // The target of an assignment: a local, a field, a static field, or an element of a collection
+    // The target of an assignment: a local, a field, a static field, a property, or an element of a collection
     private BoundExpr? Target(Node left)
     {
         var x = left;
@@ -611,7 +704,7 @@ public sealed class BoundBuilder
         if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index) return NoExpr("assignment target " + x.Kind);
         var target = Expr(x);
         if (target == null) return null;
-        if (!(target is BoundLocal || target is BoundField || target is BoundStaticField || target is BoundElement)) return NoExpr("assignment target");
+        if (!(target is BoundLocal || target is BoundField || target is BoundStaticField || target is BoundElement || target is BoundProperty)) return NoExpr("assignment target");
         if (target is BoundLocal local && local.Local.IsParam && local.Local.IsOut) return NoExpr("out parameter");
         return target;
     }
