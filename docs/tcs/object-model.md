@@ -1,15 +1,15 @@
-# object model の契約 — VM と tcs2c が共有する型記述子・layout・reload の計画・heap の walker
+# object model の契約 — VM と tcs2c が共有する型記述子・layout・版の間の移行の規則・heap の walker
 
 > Status: 契約 (2026-11-01)。M-1、M-2、M-3 は実装済み、M-4 は 1 段目 (class の payload の形と型の置き場所) まで (§9)。
 >
 > Scope: tcs VM (`tcsvm/`、docs/tcs/vm-design.md) と tcs2c (`tcs2c/`) の heap object の形、
-> 型記述子の data、hot reload の計画の構造、heap を辿る walker。
+> 型記述子の data、版の間の移行の規則、heap を辿る walker。
 
 ## 1. なぜ今決めるか
 
 VM は多くのプログラムで tcs2c (release) より 1 桁以上遅い (比較ベンチ `perf/compare/`)。手元の機械や実機で dev 実行するとき、「編集した module だけ VM、残りは AOT」の mixed-mode (il-design §5) が効く。そのためには両方が同じ heap の object を読み書きできなければならない。また hot reload の移行 (vm-design §12.2)、tcs2c の reload (hot-reload-design §3 の L2 の copy migration)、snapshot / restore (同 §3 の S) は、どれも「型記述子に従って heap を辿り、object を詰め直す」同じ仕事をする。
 
-どちらの実装も若いうちに、型記述子・layout の規則・reload の計画・walker を 1 つに揃えて契約にする。
+どちらの実装も若いうちに、型記述子・layout の規則・移行の規則・walker を 1 つに揃えて契約にする。
 hot-reload-design §10 の規則 4 (runtime を片側だけに作らない) の通り、C の実装は `runtime/` に 1 つ置き、
 VM と tcs2c が同じものを使う。
 
@@ -20,7 +20,8 @@ VM と tcs2c が同じものを使う。
 | 型記述子 (§4) | byte 列 (`.tcsb` の `types` section と同じ形式) | TinyC# の `TypeTable` (`CBackend/CEmitter.cs`。C backend と VM backend が共有) | `runtime/model` の parser (VM の loader、tcs2c の生成 C の初期化) |
 | layout の規則 (§5) | C の struct の規則 | — | `runtime/model` の layout 計算。tcs2c の生成 struct は同じ offset になることを検査する |
 | object の header (§3) | C の struct | — | VM と tcs2c の GC と walker |
-| reload の計画 (§6) | byte 列 | TinyC# の `ReloadPlan` (`VmBackend/ReloadPlan.cs`) | VM の `tvm_apply`、tcs2c の migrator |
+| 版の間の移行の規則 (§6) | C の関数 (`runtime/model/tcs_migrate`) | — | VM の `tvm_apply` (reload) と `tvm_state_load` (状態の読み込み) |
+| reload の計画 (§6.1) | byte 列 | TinyC# の `ReloadPlan` (`VmBackend/ReloadPlan.cs`) | VM の `tvm_apply` |
 | heap の walker (§7) | C の関数 | — | VM の移行、tcs2c の copy migration、snapshot。sink だけが違う |
 
 ## 3. object の header
@@ -135,46 +136,58 @@ C の struct の規則に揃える (tcs2c の生成 struct をそのまま正に
 VM の命令が使う「葉」(struct を展開した 1 値) の offset は、field の offset と struct の中の offset の和として
 loader が求める。葉は命令の operand の都合で、型記述子には載せない。
 
-## 6. reload の計画
+## 6. 版の間の移行の規則
 
-`ReloadPlan.Compute` (`VmBackend/ReloadPlan.cs`、hot-reload-design §9 の Planner の計画の部分) が旧版と新版の型記述子から作り、VM の `tvm_apply` と tcs2c の migrator が同じ構造で受ける。restart の理由は `ReloadRules` (`VmBackend/ReloadRules.cs`) の規則で決める。C の reader は `runtime/model/tcs_walk.h` の `tcs_plan_read`。byte 列 (v1、前に自分の string 表を置く):
+旧版の型と関数が新版のどれに当たるかは、`runtime/model/tcs_migrate.{h,c}` の 1 つの規則が決める。
+reload (旧版は動いている module。vm-design §12) と状態の読み込み (旧版は状態が持つ型の表。vm-design §13.4) は、どちらも旧版と新版の型記述子 (§4) をこの関数に渡し、同じ結果で値を移す。
 
-```text
-u32 restart の理由の数、理由ごとに: u32 文字列
-u32 型の変化の数、型ごとに:
-  u32 型の名前
-  u8  変化 (ADDED / REMOVED / RELAYOUT / SAME)
-  RELAYOUT:
-    u16 新しい field の数、field ごとに:
-      u8  出所 (RETAINED / ADDED / RESET)
-      u16 旧版の field の番号 (RETAINED のとき。[RenamedFrom] の引き継ぎもここ)
-      u32 initializer の関数 (ADDED のとき。無ければ 0 の値)
-u32 static の変化の数、static ごとに: u32 型の名前、u32 field の名前、u8 変化 (ADDED / REMOVED / RETAINED)
+```c
+/* 新版の型ごとに SAME / ADDED / RELAYOUT / MISMATCH。RELAYOUT の class と struct は、新しい field ごとに RETAINED (旧版の field の番号) / ADDED / RESET。
+   map.to は旧版の型ごとの新版の型 (無ければ TCS_MAP_NONE) */
+const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold, const TcsType *newtypes, uint32_t nnew, TcsMap *map);
+/* 旧版の型 ot の値を新版の型 nt の値へ写す (struct の field は再帰) */
+void tcs_migrate_value(const TcsMap *map, const TcsType *ot, const char *src, const TcsType *nt, char *dst);
+/* 旧版の関数 f の closure が新版で走らせる関数 (無ければ TCS_MAP_NONE)。lambdas は旧版で f と同じ外側の関数にある lambda の数 */
+uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *f, uint32_t lambdas,
+                      const TcsType *newtypes, uint32_t nnew, const TcsFunc *newfuncs, uint32_t nnewfuncs);
 ```
 
-- 旧版にだけある field は DISCARDED で、新しい field の列に載らないことで表す
-- 型が変わった field は RESET (新しい型の 0 の値。hot-reload §5.2)
-- restart の理由が 1 つでもあれば、計画は適用されない (host は restart の導線へ)
-- VM の initializer は関数の番号、tcs2c は生成 C の関数の番号 (表で引く)。initializer は引数を取らず field の値を返す関数で (C# の field initializer は this を読めない)、ADDED と RESET の両方に付く (型の変わった field も initializer があればその値になる)
-- 型は名前で対応させる。field は名前で対応させ、種類と型の名前が同じなら RETAINED。struct の形が変わると、
-  その struct を field に持つ型 (cell、`T?`、KeyValuePair を含む) も RELAYOUT になる
-- static は「型.field」の名前で対応させる。`.tcsb` は static の slot の種類表の後に static の field の表
-  (名前、先頭の slot、種類と型) を持つ。struct の static は葉を値に組み立て、struct の計画で移して葉に戻す。
-  遅延初期化の型の「初期化を始めた」flag は `型.<init>` の名前で同じく移す
-- 足した static と、評価し直す static (initializer か型を変えた static と、それを initializer で読む static) の initializer は `型.<reload-static>` の関数にまとめる。遅延初期化の型でまだ初期化して
-  いなければ走らせない (最初の読み書きで全部を初期化する)
+型と field の規則:
 
-### 6.1 適用の順 (VM の `tvm_apply`)
+- 型は名前で対応させる。新版に同じ名前の型が無い旧版の型は消えた型、旧版に無い新版の型は ADDED
+- class と struct は、field の数、並び、名前、種類、型の名前のどれかが違えば RELAYOUT。struct の field は、その struct が RELAYOUT なら持ち主も RELAYOUT にする。だから形の変わった struct は、それを持つ型 (cell、`T?`、tuple、KeyValuePair を含む) を全部 RELAYOUT にする
+- RELAYOUT の型の field は名前で対応させる。種類と型の名前が同じなら RETAINED、違えば RESET (新しい型の 0 の値。hot-reload §5.2)、旧版に同じ名前の field が無ければ ADDED。どの新しい field にも RETAINED で引かれない旧版の field は捨てる
+- 配列、List、Dictionary は、要素の struct が RELAYOUT なら RELAYOUT
+- 同じ名前で、型の種類、要素、key、host の値の有無のどれかが違う型は MISMATCH で、値を移さない。reload は `TVM_RESTART` を返し、状態の読み込みは断る
+- 旧版の表の、名前だけの型 (tkind が 0。状態の表は、参照の場所の宣言の型を名前だけで持つ) は何にも対応しない
+
+closure の関数の規則は vm-design §12.4。
+
+ADDED と RESET の field は 0 の値から始め、値を移し終えた後に initializer を走らせる。
+initializer は `型.<init>field` の関数で (引数を取らず field の値を返す。C# の field initializer は this を読めない)、型の表にある class の全部の field について emitter が作り、VM が名前で引く。
+
+static は「型.field」の名前で対応させ、種類と型の名前が同じなら値を保つ。
+`.tcsb` は static の slot の種類表の後に static の field の表 (名前、先頭の slot、種類と型) を持つ。
+struct の static は葉を値に組み立て、`tcs_migrate_value` で移して葉に戻す。
+遅延初期化の型の「初期化を始めた」flag は `型.<init>` の名前で同じく移す。
+
+### 6.1 reload の計画
+
+compiler が旧版と新版の両方を見て決めることだけを、reload の計画として VM に渡す。
+型、field、closure の対応は計画に載らない。
+
+- restart の理由 (`ReloadRules`、`VmBackend/ReloadRules.cs`。hot-reload §11)。計画の byte 列 (v2) は restart の理由の string 表 1 つ (u32 の数、理由ごとに u32 の長さと UTF-8 の byte 列) で、`ReloadPlan.Write` (`VmBackend/ReloadPlan.cs`) が書く。理由が 1 つでもあれば、VM は当てない (host は restart の導線へ)。string 表の後ろに byte が残る計画は読み込みエラーにする
+- 足した static と、評価し直す static (initializer か型を変えた static と、それを initializer で読む static。`ReloadRules.ReinitStatics`) の initializer。新版の module の `型.<reload-static>` の関数にまとめる。遅延初期化の型でまだ初期化していなければ走らせない (最初の読み書きで全部を初期化する)
+
+### 6.2 適用の順 (VM の `tvm_apply`)
 
 1. 新版を別の VM に読み、検査する (失敗は旧版のまま `TVM_LOAD_ERROR`)
-2. 計画の restart の理由、生きている object の型が新版に無いこと、生きている closure の関数が新版に同じ形で
-   無いことは `TVM_RESTART` (旧版のまま)
-3. 反映 (失敗の経路なし): layout の変わる object を作り直して旧 object に転送先を書き、ほかは型を付け替え、
-   static を移し、module を入れ替え、walker で全部の参照を転送先へ張り替える
-4. ADDED / RESET の field の initializer を、作り直した instance ごとに走らせる。足した static の initializer
+2. 計画の restart の理由、MISMATCH の型、生きている object の型が新版に無いこと、生きている closure の関数が新版に同じ形で無いことは `TVM_RESTART` (旧版のまま)
+3. 反映 (失敗の経路なし): layout の変わる object を作り直して旧 object に転送先を書き、ほかは型を付け替え、static を移し、module を入れ替え、walker で全部の参照を転送先へ張り替える
+4. ADDED / RESET の field の initializer を、作り直した instance ごとに走らせる。足した static と評価し直す static の initializer
 5. hook: OnReload を持つ型の生きている instance ごとに `OnReload()`、次に entry の型の static の `OnReload()`
 
-initializer は新版の関数なので、型と heap が新版で揃った 3 の後に走らせる (hot-reload §7)。旧版の heap のまま新版の関数を走らせると、`is` と cast が旧版の型と合わないため。initializer の fault は hook の fault と同じ警告になり (field は 0 の値のまま)、反映は巻き戻さない。tcs2c の migrator も同じ順にする
+initializer は新版の関数なので、型と heap が新版で揃った 3 の後に走らせる (hot-reload §7)。旧版の heap のまま新版の関数を走らせると、`is` と cast が旧版の型と合わないため。initializer の fault は hook の fault と同じ警告になり (field は 0 の値のまま)、反映は巻き戻さない。
 
 ## 7. heap の walker
 
@@ -189,9 +202,6 @@ void tcs_walk_value(const TcsType *t, char *base, TcsRefFn fn, void *ctx);
 /* 要素 n 個 (配列 / List の要素、Dictionary の値) */
 void tcs_walk_elems(const TcsType *types, uint8_t kind, uint16_t type, uint32_t size, char *data, uint32_t n,
                     TcsRefFn fn, void *ctx);
-/* 値の移行: 旧版の型の値を新版の型の値へ計画に従って写す (struct の field は再帰) */
-void tcs_migrate_value(const TcsPlan *plan, const TcsType *oldtypes, const TcsType *ot, const char *src,
-                       const TcsType *newtypes, const TcsType *nt, char *dst);
 ```
 
 容器 (配列 / List / Dictionary) の並べ方は M-4 までは実装が持ち、中の値をこの walker に渡す。VM は
@@ -208,8 +218,7 @@ void tcs_migrate_value(const TcsPlan *plan, const TcsType *oldtypes, const TcsTy
 - 型記述子の往復: C# の writer が書いた byte 列を C の parser が読み、同じ名前・offset になる (VM の loader の検査と
   tests/tcs-backends)
 - layout の一致: tcs2c の生成 C は、型記述子から求めた field の offset と、生成した struct の `offsetof` が一致することを初期化で検査する (test の build で有効にする。表を読んで layout を求める所はどの build も通る)
-- 計画の一致: 同じ v1 / v2 の組から、VM の `tvm_apply` と tcs2c の migrator が同じ object の形に移行する
-  (T235 の hot reload fuzz を両方で走らせる)
+- 移行の一致: 同じ v1 / v2 の組を reload で当てた結果と、v1 の状態を保存して v2 に読み込んだ結果が同じになる (`tests/tcs-backends` の `VmStateTests`)
 
 ## 9. 段階
 
@@ -217,7 +226,7 @@ void tcs_migrate_value(const TcsPlan *plan, const TcsType *oldtypes, const TcsTy
 |---|---|---|
 | M-1 | 型記述子の byte 列の C# の writer と C の parser / layout (§4、§5) を `src/tcs/CBackend/` (`TypeTable`) と `src/tcs-runtime/model/` に置き、VM がそれを使う。VM の layout を C の規則にする | VM の差分テストが通る (済み。VM の loader が往復の検査を兼ねる) |
 | M-2 | tcs2c が同じ byte 列を生成 C に置き、offset の一致を検査する | tests/tcs-backends が検査付きで通る (済み: `tcs_type_table` と `TCS_VERIFY_TYPES` の `tcs_verify_types`。tests/tcs-backends は全部の program をこの検査付きで build する) |
-| M-3 | walker (§7) と reload の計画 (§6)。VM の `tvm_apply` (vm-design V4) をこの上に作る | hot reload の semantic テストと T235 が VM で通る (済み: `tests/tcs-backends` の `VmReloadTests` が T235 の scenario 20 本を C# の driver で VM に当て、reload の不変量 (retained の保持、added の initializer、identity、method の差し替え、static、OnReload 1 回) を GC stress でも確かめる。relayout は class、List / 配列 / Dictionary の struct 値、struct の static まで) |
+| M-3 | walker (§7) と移行の規則 (§6)。VM の `tvm_apply` (vm-design V4) をこの上に作る | hot reload の semantic テストと T235 が VM で通る (済み: `tests/tcs-backends` の `VmReloadTests` が T235 の scenario 20 本を C# の driver で VM に当て、reload の不変量 (retained の保持、added の initializer、identity、method の差し替え、static、OnReload 1 回) を GC stress でも確かめる。relayout は class、List / 配列 / Dictionary の struct 値、struct の static まで) |
 | M-4 | header (§3) と GC を共有し、VM の object を tcs2c と同じ形にする | VM の object を tcs2c の生成 C の関数が読める (mixed-mode の最小の test。1 段目は済み: class の payload と field の offset が同じになり、`tcsvm/tests/mixed` で tcs2c の生成 C の関数が VM の class の object の int / float / bool / 参照の field を読み書きする。残り: header の struct を 1 つにする、type_id の番号、string / List / Dictionary / closure の容器の形、GC と write barrier) |
 | M-5 | (§10 で置き換え) tcs2c の copy migration と snapshot を walker の上に作る | release の reload (hot-reload の D6) は採らない方針。tcs2c 側の walker は §10 の X-3 (C の module の root が VM の reload に参加する) と S (snapshot) で使う |
 

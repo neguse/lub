@@ -248,6 +248,118 @@ public class VmStateTests
         Assert.Equal(expected, stdout);
     }
 
+    // A game whose struct sits in every kind of holder: a struct in a struct, `T?`, a tuple, a captured variable (a cell), a Dictionary value, statics
+    private const string Deep = Header + """
+        public struct Pt { public int X; public float Y; }
+        public struct Seg { public Pt A; public Pt B; }
+        public class Node { public Pt? Maybe; public Seg S; public (int, Pt) Pair; }
+        public static class Game
+        {
+            static Node node = new Node();
+            static Func<int>? read;
+            static Action? move;
+            static Seg seg;
+            static Pt? last;
+            static Dictionary<string, Seg> segs = new Dictionary<string, Seg>();
+            static List<Pt?> maybes = new List<Pt?>();
+            public static void Setup()
+            {
+                Pt p = new Pt { X = 1, Y = 2f };
+                read = () => p.X * 10 + (int)p.Y;
+                move = () => { p.X += 1; };
+                node.Maybe = p;
+                node.S.B.X = 5;
+                node.Pair = (3, p);
+                seg.A.Y = 1.5f;
+                last = p;
+                maybes.Add(p);
+                maybes.Add(null);
+            }
+            public static void Frame()
+            {
+                move!();
+                node.S.B.X++;
+                seg.B.X += 2;
+                segs["a"] = seg;
+            }
+            public static void Report()
+            {
+                Console.WriteLine(read!());
+            }
+        }
+        """;
+
+    private const string DeepReport = "Console.WriteLine(read!());";
+
+    /// <summary>A struct whose shape changed moves in every holder the same way on reload and on loading: the struct that holds it, `T?`, a tuple,
+    /// the cell of a captured variable, a Dictionary value, a List element and statics.</summary>
+    [Theory]
+    [InlineData("public struct Pt { public int X; public float Y; }=>public struct Pt { public float Y; public int Z; public int X; }",
+        "Console.WriteLine($\"{read!()} {node.Maybe!.Value.X} {node.Maybe!.Value.Z} {node.S.B.X} {node.Pair.Item2.Y} {seg.A.Y} {seg.B.X} {last!.Value.Y} {segs[\"a\"].B.X} {segs[\"a\"].A.Z} {maybes[0]!.Value.X} {maybes[1] == null}\");",
+        "32 1 0 7 2 1.5 4 2 4 0 1 True")]
+    [InlineData("public struct Seg { public Pt A; public Pt B; }=>public struct Seg { public Pt B; public Pt A; public Pt C; }",
+        "Console.WriteLine($\"{read!()} {node.S.B.X} {node.S.C.X} {seg.A.Y} {seg.B.X} {seg.C.Y} {segs[\"a\"].B.X}\");",
+        "32 7 0 1.5 4 0 4")]
+    public void ChangedStruct_MovesInEveryHolderLikeAReload(string edit, string report, string expected)
+    {
+        if (!Backends.VmEnabled) return;
+        var pair = edit.Split("=>");
+        Assert.Contains(pair[0], Deep);
+        var v2 = Deep.Replace(pair[0], pair[1]).Replace(DeepReport, report);
+        var reloaded = Backends.RunVmReload([Deep], [v2], "Game", 2);
+        Assert.True(reloaded.ExitCode == 0, reloaded.Stderr);
+        var (_, code, stdout, stderr) = Backends.RunVmState([Deep], [v2], "Game", 2, 2);
+        Assert.True(code == 0, stderr);
+        Assert.Equal(reloaded.Stdout, stdout);
+        Assert.Equal(expected, stdout);
+    }
+
+    private static string Lambdas(string statics, string setup, string report) => Header + "public static class Game\n{\n"
+        + "static Func<int, int>? f; static Func<int, int>? g; " + statics + "\n"
+        + "public static void Setup() { " + setup + " }\npublic static void Frame() { }\n"
+        + "public static void Report() { " + report + " }\n}\n";
+
+    /// <summary>A saved closure runs the function that a live closure runs after a reload (docs/tcs/vm-design.md §12.4): the same name, then the lambda of the
+    /// same enclosing function with the same body, then the lambda with the same number when the enclosing function has as many lambdas as before.</summary>
+    [Theory]
+    // A lambda added in front: the others are found by their bodies
+    [InlineData("static Func<int, int>? h;", "h = x => x - 1; int k = 3; f = x => x + k; g = x => x * 2;",
+        "Console.WriteLine($\"{f!(1)} {g!(5)} {h == null}\");", "4 10 True")]
+    // An edited body: found by its number, and the new body runs
+    [InlineData("", "int k = 3; f = x => x + k * 100; g = x => x * 2;", "Console.WriteLine($\"{f!(1)} {g!(5)}\");", "301 10")]
+    public void SavedClosures_FollowTheirLambdaLikeAReload(string statics, string setup, string report, string expected)
+    {
+        if (!Backends.VmEnabled) return;
+        var v1 = Lambdas("", "int k = 3; f = x => x + k; g = x => x * 2;", "");
+        var v2 = Lambdas(statics, setup, report);
+        var reloaded = Backends.RunVmReload([v1], [v2], "Game");
+        Assert.True(reloaded.ExitCode == 0, reloaded.Stderr);
+        var (_, code, stdout, stderr) = Backends.RunVmState([v1], [v2], "Game", 1, 1);
+        Assert.True(code == 0, stderr);
+        Assert.Equal(reloaded.Stdout, stdout);
+        Assert.Equal(expected, stdout);
+    }
+
+    /// <summary>A closure with no function of the same shape in the new version is refused by both: an edited body when the number of lambdas changed,
+    /// and a lambda whose captured variable has another type.</summary>
+    [Theory]
+    [InlineData("int k = 3; f = x => x + k;", "int k = 3; f = x => x + k + 1; g = x => x;")]
+    [InlineData("int k = 3; f = x => x + Conv(k);", "float k = 3; f = x => x + Conv(k);")]
+    public void SavedClosureWithoutCounterpart_IsRefusedLikeAReload(string before, string after)
+    {
+        if (!Backends.VmEnabled) return;
+        const string conv = "static int Conv(int v) => v; static int Conv(float v) => (int)v;";
+        var v1 = Lambdas(conv, before, "");
+        var v2 = Lambdas(conv, after, "");
+        var reloaded = Backends.RunVmReload([v1], [v2], "Game");
+        Assert.Equal(3, reloaded.ExitCode);
+        Assert.Contains("live closure runs Game.Setup<lambda0:", reloaded.Stderr);
+        var (_, code, _, stderr) = Backends.RunVmState([v1], [v2], "Game", 1, 1);
+        Assert.Equal(1, code);
+        // The cell of the captured variable can be what is missing: its type has the variable's type in its name
+        Assert.Contains("tvm_state_load: this version has no ", stderr);
+    }
+
     [Fact]
     public void ChangedKindOfType_IsRefused()
     {
@@ -259,6 +371,8 @@ public class VmStateTests
         // Turning a class into a struct also changes the shape of the containers that hold it as elements
         Assert.Contains("tvm_state_load: type List<C> has a different element", stderr);
         Assert.Equal("", stdout);
+        // A reload refuses the same edit
+        Assert.Equal(3, Backends.RunVmReload([v1], [v2], "Game").ExitCode);
     }
 
     [Fact]

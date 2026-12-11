@@ -1,15 +1,16 @@
 /* Applying a hot reload (docs/tcs/vm-design.md §12, docs/tcs/object-model.md
-   §6, §7). Loads the new version's module into another VM, and following the
-   plan (made by tcs vm --reload-from; same form as the tcs2c migrator) moves
-   the heap and statics to the new version's types and swaps the function table.
+   §6, §7). Loads the new version's module into another VM, maps the types and
+   closure functions of the running module onto it with the shared rule
+   (runtime/model/tcs_migrate; state loading uses the same one), moves the heap
+   and statics to the new version's types and swaps the function table.
 
    Stages:
    1. Load: parse / verify / link the new version in another VM. Failure is
    TVM_LOAD_ERROR (the state stays at the old version)
-   2. Plan: match types by name, and check that the types of live objects and
-   the functions of closures exist in the new version. Restart reasons in the
-   plan and objects with no match give TVM_RESTART (the state stays at the old
-   version)
+   2. Plan: the restart reasons the compiler sent, the type mapping, and a check
+   that the types of live objects and the functions of closures exist in the new
+   version. A reason, a type that cannot become its new type, or an object with
+   no match gives TVM_RESTART (the state stays at the old version)
    3. Apply: recreate objects whose layout changes with the new layout (shared
    tcs_migrate_value) and write the forwarding target into the old object, move
    the types of other objects over to the new version, move statics by name,
@@ -25,6 +26,7 @@
    (once the types and the heap are consistent with the new version). As with
    hooks, a fault becomes a warning (the field keeps its zero value), and the
    apply is not rolled back (docs/tcs/object-model.md §6). */
+#include "../tcs-runtime/model/tcs_migrate.h"
 #include "../tcs-runtime/model/tcs_walk.h"
 #include "tcsvm_internal.h"
 
@@ -39,12 +41,12 @@ typedef struct Reload {
   TvmVm *vm; /* Old version (the new version after the apply) */
   TvmVm *nv; /* The VM that loaded the new version (after the apply it holds the
                 module of the old version and releases it) */
-  TcsPlan plan;
-  char **plan_strings;
-  uint32_t nplan_strings;
-  uint32_t *type_map; /* Old type number → new type number (NONE means none) */
+  char **reasons; /* Restart reasons from the compiler (the plan bytes) */
+  uint32_t nreasons;
+  TcsMap map;       /* Old types → new types (map.to: NONE means none) */
   uint8_t *rebuild; /* Per old type: recreate objects (or elements) with the new
                        layout */
+  TcsFunc *old_funcs, *new_funcs; /* The functions of the two versions */
   uint32_t *proto_map; /* Old function → new function (NONE is undecided, NONE -
                           1 is none) */
   char warnings[sizeof(((TvmVm *)0)->error)];
@@ -67,175 +69,58 @@ static void warn(Reload *rl, const char *fmt, ...) {
   va_end(ap);
 }
 
-static uint32_t find_type(const TvmVm *vm, const char *name) {
-  for (uint32_t i = 0; i < vm->ntypes; i++)
-    if (strcmp(vm->types[i].name, name) == 0)
-      return i;
-  return NONE;
-}
-
-static const char *type_name(const TvmVm *vm, uint16_t t) {
-  return t == TVM_NO_TYPE || t >= vm->ntypes ? "" : vm->types[t].name;
-}
-
-/* Whether (kind, type) in the old and new versions are the same value (types
- * are compared by name) */
-static bool same_info(const TvmVm *a, TvmRegInfo x, const TvmVm *b,
-                      TvmRegInfo y) {
-  return x.kind == y.kind &&
-         strcmp(type_name(a, x.type), type_name(b, y.type)) == 0;
-}
-
-static bool relayout(const Reload *rl, const char *name) {
-  const TcsPlanType *pt = tcs_plan_type(&rl->plan, name);
-  return pt && pt->change == TCS_PLAN_RELAYOUT;
+static TvmStatus restart(Reload *rl, const char *fmt, const char *what) {
+  tvm_set_error(rl->vm, fmt, what);
+  return TVM_RESTART;
 }
 
 /* ---- 2. Plan ---- */
 
-/* Type mapping and whether to recreate. If the layout of a type the plan calls
- * SAME actually differs, the plan and the module disagree */
-static const char *plan_types(Reload *rl) {
+/* Type mapping and whether to recreate. A type that cannot become the type of
+ * the same name is a restart, whether or not an object of it is live */
+static TvmStatus plan_types(Reload *rl) {
   TvmVm *vm = rl->vm, *nv = rl->nv;
-  rl->type_map =
-      (uint32_t *)xalloc(calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t)));
+  const char *err =
+      tcs_map_types(vm->types, vm->ntypes, nv->types, nv->ntypes, &rl->map);
+  if (err) {
+    tvm_set_error(vm, "%s", err);
+    return TVM_LOAD_ERROR;
+  }
+  for (uint32_t j = 0; j < nv->ntypes; j++)
+    if (rl->map.types[j].change == TCS_MAP_MISMATCH) {
+      tvm_set_error(vm, "restart required: type %s %s", nv->types[j].name,
+                    rl->map.types[j].mismatch);
+      return TVM_RESTART;
+    }
   rl->rebuild = (uint8_t *)xalloc(calloc(vm->ntypes ? vm->ntypes : 1, 1));
-  for (uint32_t i = 0; i < vm->ntypes; i++) {
-    const TvmType *ot = &vm->types[i];
-    uint32_t j = find_type(nv, ot->name);
-    rl->type_map[i] = j;
-    if (j == NONE)
-      continue;
-    const TvmType *nt = &nv->types[j];
-    if (nt->tkind != ot->tkind) {
-      rl->type_map[i] = NONE;
-      continue;
-    }
-    switch (ot->tkind) {
-    case TVM_T_CLASS:
-    case TVM_T_STRUCT:
-      rl->rebuild[i] = relayout(rl, ot->name);
-      if (!rl->rebuild[i] &&
-          (ot->size != nt->size || ot->nleaves != nt->nleaves))
-        return ot->name;
-      for (uint32_t k = 0; !rl->rebuild[i] && k < ot->nleaves; k++)
-        if (ot->leaves[k].offset != nt->leaves[k].offset ||
-            !same_info(vm, (TvmRegInfo){ot->leaves[k].kind, ot->leaves[k].type},
-                       nv,
-                       (TvmRegInfo){nt->leaves[k].kind, nt->leaves[k].type}))
-          return ot->name;
-      break;
-    case TVM_T_ARRAY:
-    case TVM_T_LIST:
-    case TVM_T_DICT:
-      rl->rebuild[i] = ot->elem_kind == TVM_K_STRUCT &&
-                       relayout(rl, type_name(vm, ot->elem_type));
-      if (!rl->rebuild[i] && ot->elem_size != nt->elem_size)
-        return ot->name;
-      break;
-    default:
-      break;
-    }
+  for (uint32_t i = 0; i < vm->ntypes; i++)
+    rl->rebuild[i] = rl->map.to[i] != NONE &&
+                     rl->map.types[rl->map.to[i]].change == TCS_MAP_RELAYOUT;
+  return TVM_OK;
+}
+
+TcsFunc *tvm_funcs_describe(const TvmVm *vm) {
+  TcsFunc *funcs =
+      (TcsFunc *)calloc(vm->nfuncs ? vm->nfuncs : 1, sizeof(TcsFunc));
+  for (uint32_t i = 0; funcs && i < vm->nfuncs; i++) {
+    const TvmProto *p = &vm->funcs[i];
+    funcs[i] = (TcsFunc){p->name, p->nparams, p->nret, p->ncaps,
+                         p->regs, p->rets,    p->caps};
   }
-  return NULL;
+  return funcs;
 }
 
-static bool same_shape(const TvmVm *vm, const TvmProto *op, const TvmVm *nv,
-                       const TvmProto *np) {
-  bool ok = np->nparams == op->nparams && np->nret == op->nret &&
-            np->ncaps == op->ncaps;
-  for (uint32_t k = 0; ok && k < op->nparams; k++)
-    ok = same_info(vm, op->regs[k], nv, np->regs[k]);
-  for (uint32_t k = 0; ok && k < op->nret; k++)
-    ok = same_info(vm, op->rets[k], nv, np->rets[k]);
-  for (uint32_t k = 0; ok && k < op->ncaps; k++)
-    ok = same_info(vm, op->caps[k], nv, np->caps[k]);
-  return ok;
-}
-
-/* Splits a lambda name `outer<lambdaN:fingerprint>` into the outer part
- * (length), number, and fingerprint. false if it is not a lambda */
-static bool lambda_parts(const char *name, size_t *outer, long *ordinal,
-                         const char **print) {
-  const char *at = NULL;
-  for (const char *p = strstr(name, "<lambda"); p; p = strstr(p + 1, "<lambda"))
-    at = p;
-  if (!at)
-    return false;
-  char *end;
-  *outer = (size_t)(at - name);
-  *ordinal = strtol(at + 7, &end, 10);
-  if (*end != ':')
-    return false;
-  *print = end + 1;
-  return true;
-}
-
-static uint32_t count_lambdas(const TvmVm *vm, const char *name, size_t outer) {
-  uint32_t n = 0;
-  for (uint32_t i = 0; i < vm->nfuncs; i++) {
-    size_t o;
-    long k;
-    const char *p;
-    if (lambda_parts(vm->funcs[i].name, &o, &k, &p) && o == outer &&
-        strncmp(vm->funcs[i].name, name, outer) == 0)
-      n++;
-  }
-  return n;
-}
-
-/* The new version of a closure's function: a function with the same (kind,
-   type) of arguments, return values, and captures, that is
-   1. the same name (a function, or a lambda with the same outer function,
-   number, and body)
-   2. for a lambda, a lambda in the same outer function with the same body
-   fingerprint (it matches regardless of number even if lambdas were added
-   before it)
-   3. for a lambda whose body changed, the lambda with the same number, only
-   when the number of lambdas in the outer function is unchanged */
+/* The new version of a closure's function (the shared rule: tcs_map_func) */
 static uint32_t map_proto(Reload *rl, const TvmProto *op) {
   TvmVm *vm = rl->vm, *nv = rl->nv;
   uint32_t oi = (uint32_t)(op - vm->funcs);
   if (rl->proto_map[oi] != NONE)
     return rl->proto_map[oi];
-  uint32_t found = NONE - 1;
-  int32_t j = tvm_find(nv, op->name);
-  size_t outer;
-  long ordinal;
-  const char *print;
-  if (j >= 0 && same_shape(vm, op, nv, &nv->funcs[j]))
-    found = (uint32_t)j;
-  else if (lambda_parts(op->name, &outer, &ordinal, &print)) {
-    uint32_t by_print = NONE, by_print_count = 0, by_ordinal = NONE;
-    for (uint32_t i = 0; i < nv->nfuncs; i++) {
-      size_t o;
-      long k;
-      const char *p;
-      const char *name = nv->funcs[i].name;
-      if (!lambda_parts(name, &o, &k, &p) || o != outer ||
-          strncmp(name, op->name, outer) != 0 ||
-          !same_shape(vm, op, nv, &nv->funcs[i]))
-        continue;
-      if (strcmp(p, print) == 0) {
-        by_print = i;
-        by_print_count++;
-      }
-      if (k == ordinal)
-        by_ordinal = i;
-    }
-    if (by_print_count == 1)
-      found = by_print;
-    else if (by_print_count == 0 && by_ordinal != NONE &&
-             count_lambdas(vm, op->name, outer) ==
-                 count_lambdas(nv, op->name, outer))
-      found = by_ordinal;
-  }
-  return rl->proto_map[oi] = found;
-}
-
-static TvmStatus restart(Reload *rl, const char *fmt, const char *what) {
-  tvm_set_error(rl->vm, fmt, what);
-  return TVM_RESTART;
+  uint32_t found =
+      tcs_map_func(vm->types, vm->ntypes, &rl->old_funcs[oi],
+                   tcs_func_lambdas(rl->old_funcs, vm->nfuncs, op->name),
+                   nv->types, nv->ntypes, rl->new_funcs, nv->nfuncs);
+  return rl->proto_map[oi] = found == NONE ? NONE - 1 : found;
 }
 
 /* List of live VM objects (excluding blobs and constants). In shared heap,
@@ -279,12 +164,14 @@ static TvmStatus plan_heap(Reload *rl) {
   TvmVm *vm = rl->vm;
   rl->proto_map = (uint32_t *)xalloc(
       malloc((vm->nfuncs ? vm->nfuncs : 1) * sizeof(uint32_t)));
+  rl->old_funcs = (TcsFunc *)xalloc(tvm_funcs_describe(vm));
+  rl->new_funcs = (TcsFunc *)xalloc(tvm_funcs_describe(rl->nv));
   for (uint32_t i = 0; i < vm->nfuncs; i++)
     rl->proto_map[i] = NONE;
   Objs objs = snapshot(vm);
   for (size_t i = 0; i < objs.n; i++) {
     const TvmType *t = TVM_TYPE(objs.p[i]);
-    if (rl->type_map[t - vm->types] == NONE) {
+    if (rl->map.to[t - vm->types] == NONE) {
       free(objs.p);
       return restart(
           rl, "a live object has type %s, which the new version does not have",
@@ -336,8 +223,8 @@ static void migrate_elems(Reload *rl, const TvmType *ot, const char *src,
                           uint32_t osize, const TvmType *nt, char *dst,
                           uint32_t nsize, uint32_t n) {
   for (uint32_t i = 0; i < n; i++)
-    tcs_migrate_value(&rl->plan, rl->vm->types, ot, src + (size_t)i * osize,
-                      rl->nv->types, nt, dst + (size_t)i * nsize);
+    tcs_migrate_value(&rl->map, ot, src + (size_t)i * osize, nt,
+                      dst + (size_t)i * nsize);
 }
 
 /* Moves an object to the new type. Recreated class instances are pushed as
@@ -346,7 +233,7 @@ static void migrate_object(Reload *rl, void *p) {
   TvmVm *vm = rl->vm, *nv = rl->nv;
   const TvmType *ot = TVM_TYPE(((TvmObject *)p));
   uint32_t oi = (uint32_t)(ot - vm->types);
-  const TvmType *nt = &nv->types[rl->type_map[oi]];
+  const TvmType *nt = &nv->types[rl->map.to[oi]];
   if (!rl->rebuild[oi]) {
     if (ot->tkind == TVM_T_CLASS)
       tvm_class_init(nv, (TvmObject *)p, nt);
@@ -362,8 +249,7 @@ static void migrate_object(Reload *rl, void *p) {
   case TVM_T_CLASS: {
     TvmObject *o = (TvmObject *)xalloc(tvm_alloc(vm, nt->size));
     tvm_class_init(nv, o, nt);
-    tcs_migrate_value(&rl->plan, vm->types, ot, (const char *)p, nv->types, nt,
-                      (char *)o);
+    tcs_migrate_value(&rl->map, ot, (const char *)p, nt, (char *)o);
     if ((ot->flags & TCS_TYPE_HOST_VALUE) && (nt->flags & TCS_TYPE_HOST_VALUE))
       TVM_HOST_VALUE(o) = TVM_HOST_VALUE(p);
     forward(p, o);
@@ -409,9 +295,9 @@ static void migrate_object(Reload *rl, void *p) {
         TvmDictEntry *to = (TvmDictEntry *)(entries + (size_t)i * ne);
         *to = *from;
         if (from->live)
-          tcs_migrate_value(&rl->plan, vm->types, &vm->types[ot->elem_type],
-                            DICT_VALUE(from), nv->types,
-                            &nv->types[nt->elem_type], DICT_VALUE(to));
+          tcs_migrate_value(&rl->map, &vm->types[ot->elem_type],
+                            DICT_VALUE(from), &nv->types[nt->elem_type],
+                            DICT_VALUE(to));
       }
       d->entries = entries;
     }
@@ -424,7 +310,7 @@ static void migrate_object(Reload *rl, void *p) {
   }
 }
 
-static void slot_to_mem(uint8_t kind, TvmSlot s, char *p) {
+void tvm_slot_to_mem(uint8_t kind, TvmSlot s, char *p) {
   switch (kind) {
   case TVM_K_I32:
     memcpy(p, &s.i, 4);
@@ -441,7 +327,7 @@ static void slot_to_mem(uint8_t kind, TvmSlot s, char *p) {
   }
 }
 
-static TvmSlot mem_to_slot(uint8_t kind, const char *p) {
+TvmSlot tvm_mem_to_slot(uint8_t kind, const char *p) {
   TvmSlot s = {0};
   switch (kind) {
   case TVM_K_I32:
@@ -461,7 +347,7 @@ static TvmSlot mem_to_slot(uint8_t kind, const char *p) {
 }
 
 /* Moves statics by name. A struct static has its leaves assembled into a value,
- * moved with the struct plan, then put back into leaves */
+ * moved with the mapping of its struct, then put back into leaves */
 static void migrate_statics(Reload *rl) {
   TvmVm *vm = rl->vm, *nv = rl->nv;
   for (uint32_t i = 0; i < nv->nstatic_fields; i++) {
@@ -470,8 +356,9 @@ static void migrate_statics(Reload *rl) {
     for (uint32_t k = 0; k < vm->nstatic_fields && !of; k++)
       if (strcmp(vm->static_fields[k].name, nf->name) == 0)
         of = &vm->static_fields[k];
-    if (!of || !same_info(vm, (TvmRegInfo){of->kind, of->type}, nv,
-                          (TvmRegInfo){nf->kind, nf->type}))
+    if (!of ||
+        !tcs_same_info(vm->types, vm->ntypes, (TcsInfo){of->kind, of->type},
+                       nv->types, nv->ntypes, (TcsInfo){nf->kind, nf->type}))
       continue; /* An added static (its initializer runs later) or a static
                    whose type changed (zero value) */
     if (nf->kind != TVM_K_STRUCT) {
@@ -482,12 +369,12 @@ static void migrate_statics(Reload *rl) {
     char *src = (char *)xalloc(calloc(1, ot->size ? ot->size : 1));
     char *dst = (char *)xalloc(calloc(1, nt->size ? nt->size : 1));
     for (uint32_t k = 0; k < ot->nleaves; k++)
-      slot_to_mem(ot->leaves[k].kind, vm->statics[of->slot + k],
-                  src + ot->leaves[k].offset);
-    tcs_migrate_value(&rl->plan, vm->types, ot, src, nv->types, nt, dst);
+      tvm_slot_to_mem(ot->leaves[k].kind, vm->statics[of->slot + k],
+                      src + ot->leaves[k].offset);
+    tcs_migrate_value(&rl->map, ot, src, nt, dst);
     for (uint32_t k = 0; k < nt->nleaves; k++)
       nv->statics[nf->slot + k] =
-          mem_to_slot(nt->leaves[k].kind, dst + nt->leaves[k].offset);
+          tvm_mem_to_slot(nt->leaves[k].kind, dst + nt->leaves[k].offset);
     free(src);
     free(dst);
   }
@@ -512,8 +399,9 @@ static void remap_snapshot_statics(Reload *rl) {
     for (uint32_t k = 0; k < nv->nstatic_fields && !nf; k++)
       if (strcmp(nv->static_fields[k].name, of->name) == 0)
         nf = &nv->static_fields[k];
-    if (!nf || !same_info(vm, (TvmRegInfo){of->kind, of->type}, nv,
-                          (TvmRegInfo){nf->kind, nf->type}))
+    if (!nf ||
+        !tcs_same_info(vm->types, vm->ntypes, (TcsInfo){of->kind, of->type},
+                       nv->types, nv->ntypes, (TcsInfo){nf->kind, nf->type}))
       continue;
     if (of->kind != TVM_K_STRUCT) {
       to[of->slot] = nf->slot;
@@ -665,37 +553,63 @@ static void call_warn(Reload *rl, int32_t func, TvmSlot *args, size_t nargs,
     warn(rl, "%s%s", rl->warnings[0] ? "\n" : "", vm->error);
 }
 
-static void run_initializers(Reload *rl) {
-  TvmVm *vm = rl->vm;
+void tvm_init_migrated_fields(TvmVm *vm, const TcsMap *map, char *warnings,
+                              size_t size) {
+  /* The initializer of each field, looked up once per type (function + 2; 0
+   * means not looked up yet, 1 means the field has none) */
+  int32_t **inits =
+      (int32_t **)calloc(vm->ntypes ? vm->ntypes : 1, sizeof *inits);
+  char name[2048];
   size_t n = vm->nreload_roots;
-  for (size_t i = 0; i < n; i++) {
+  for (size_t i = 0; inits && i < n; i++) {
     TvmObject *o = (TvmObject *)vm->reload_roots[i];
-    const TcsPlanType *pt = tcs_plan_type(&rl->plan, TVM_TYPE(o)->name);
-    for (uint32_t k = 0; pt && k < pt->nfields && k < TVM_TYPE(o)->nfields;
-         k++) {
-      uint32_t init = pt->fields[k].init;
-      if (pt->fields[k].source == TCS_FIELD_RETAINED || !init ||
-          init > vm->nfuncs)
+    const TvmType *t = TVM_TYPE(o);
+    uint32_t j = (uint32_t)(t - vm->types);
+    if (t->tkind != TVM_T_CLASS || map->types[j].change != TCS_MAP_RELAYOUT)
+      continue;
+    if (!inits[j])
+      inits[j] =
+          (int32_t *)calloc(t->nfields ? t->nfields : 1, sizeof(int32_t));
+    for (uint32_t k = 0; inits[j] && k < t->nfields; k++) {
+      const TcsField *field = &t->fields[k];
+      if (map->types[j].fields[k].source == TCS_FIELD_RETAINED)
         continue;
-      const TvmProto *f = &vm->funcs[init - 1];
-      const TcsField *field = &TVM_TYPE(o)->fields[k];
+      if (!inits[j][k]) {
+        snprintf(name, sizeof name, "%s.<init>%s", t->name, field->name);
+        inits[j][k] = tvm_find(vm, name) + 2;
+      }
+      int32_t func = inits[j][k] - 2;
+      if (func < 0)
+        continue;
+      const TvmProto *f = &vm->funcs[func];
       TvmSlot rets[256];
       if (f->nparams || f->nret > 256)
         continue;
       memset(rets, 0, sizeof rets);
-      size_t before = strlen(rl->warnings);
-      call_warn(rl, (int32_t)(init - 1), NULL, 0, rets, f->nret);
-      if (strlen(rl->warnings) != before)
-        continue; /* fault: stays at the zero value */
+      if (tvm_call(vm, func, NULL, 0, rets, f->nret) != TVM_OK) {
+        /* fault: the field stays at the zero value */
+        size_t used = strlen(warnings);
+        snprintf(warnings + used, size - used, "%s%s", used ? "\n" : "",
+                 vm->error);
+        continue;
+      }
       if (field->kind == TVM_K_STRUCT) {
         const TvmType *st = &vm->types[field->type];
-        for (uint32_t j = 0; j < st->nleaves && j < f->nret; j++)
-          slot_to_mem(st->leaves[j].kind, rets[j],
-                      (char *)o + field->offset + st->leaves[j].offset);
+        for (uint32_t l = 0; l < st->nleaves && l < f->nret; l++)
+          tvm_slot_to_mem(st->leaves[l].kind, rets[l],
+                          (char *)o + field->offset + st->leaves[l].offset);
       } else if (f->nret == 1)
-        slot_to_mem(field->kind, rets[0], (char *)o + field->offset);
+        tvm_slot_to_mem(field->kind, rets[0], (char *)o + field->offset);
     }
   }
+  for (uint32_t j = 0; inits && j < vm->ntypes; j++)
+    free(inits[j]);
+  free(inits);
+}
+
+static void run_initializers(Reload *rl) {
+  TvmVm *vm = rl->vm;
+  tvm_init_migrated_fields(vm, &rl->map, rl->warnings, sizeof rl->warnings);
   /* Added statics and re-evaluated statics: for a lazily initialized type that
    * is not initialized yet, the first read or write initializes everything, so
    * they are not run */
@@ -755,11 +669,12 @@ static void run_hooks(Reload *rl) {
 }
 
 static void reload_free(Reload *rl) {
-  tcs_plan_free(&rl->plan);
-  if (rl->plan_strings)
-    tcs_model_free_strings(rl->plan_strings, rl->nplan_strings);
-  free(rl->type_map);
+  if (rl->reasons)
+    tcs_model_free_strings(rl->reasons, rl->nreasons);
+  tcs_map_free(&rl->map);
   free(rl->rebuild);
+  free(rl->old_funcs);
+  free(rl->new_funcs);
   free(rl->proto_map);
   tvm_free(rl->nv);
   free(rl);
@@ -778,7 +693,7 @@ TvmStatus tvm_apply(TvmVm *vm, const uint8_t *module, size_t size,
   }
   /* shared heap: moves young objects to the old generation before walking
      (nursery objects cannot be enumerated). VM heap: collects unreachable
-     objects first. The plan check looks at the heap list, so the result must
+     objects first. The check looks at the heap list, so the result must
      not depend on collection timing */
   if (vm->own_heap)
     tvm_gc_collect(vm);
@@ -814,35 +729,28 @@ TvmStatus tvm_apply(TvmVm *vm, const uint8_t *module, size_t size,
     reload_free(rl);
     return TVM_LOAD_ERROR;
   }
+  /* The plan bytes are the restart reasons the compiler found: one string
+   * table */
   TcsReader r = {plan, plan + plan_size, 0};
-  const char *err =
-      tcs_model_read_strings(&r, &rl->plan_strings, &rl->nplan_strings);
-  if (!err)
-    err = tcs_plan_read(&r, (const char *const *)rl->plan_strings,
-                        rl->nplan_strings, &rl->plan);
+  const char *err = tcs_model_read_strings(&r, &rl->reasons, &rl->nreasons);
+  if (!err && r.p != r.end)
+    err = "extra bytes";
   if (err) {
     tvm_set_error(vm, "reload plan: %s", err);
     reload_free(rl);
     return TVM_LOAD_ERROR;
   }
   /* 2. Plan */
-  if (rl->plan.nreasons) {
+  if (rl->nreasons) {
     tvm_set_error(vm, "restart required:");
-    for (uint32_t i = 0; i < rl->plan.nreasons; i++)
-      tvm_append_error(vm, "%s %s", i ? ";" : "", rl->plan.reasons[i]);
+    for (uint32_t i = 0; i < rl->nreasons; i++)
+      tvm_append_error(vm, "%s %s", i ? ";" : "", rl->reasons[i]);
     reload_free(rl);
     return TVM_RESTART;
   }
-  const char *mismatch = plan_types(rl);
-  if (mismatch) {
-    tvm_set_error(vm,
-                  "reload plan does not match the new version: type %s changed "
-                  "its layout",
-                  mismatch);
-    reload_free(rl);
-    return TVM_LOAD_ERROR;
-  }
-  TvmStatus st = plan_heap(rl);
+  TvmStatus st = plan_types(rl);
+  if (st == TVM_OK)
+    st = plan_heap(rl);
   if (st != TVM_OK) {
     reload_free(rl);
     return st;

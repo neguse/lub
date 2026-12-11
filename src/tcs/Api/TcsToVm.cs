@@ -44,7 +44,8 @@ public sealed class TcsToVm
             r.OldVersion = true;
             return r;
         }
-        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, RestartReasons(old, program), ReinitStatics(old, program), Traces, fail, out List<int> plan, out List<string> reasons);
+        var reasons = RestartReasons(old, program);
+        r.Module = VmEmitter.EmitReload(old, program, Entry, Exports, reasons, ReinitStatics(old, program), Traces, fail, out List<int> plan);
         if (fail.Failed) return TcsResult.Fail(fail.Error);
         r.Plan = plan;
         r.Reasons = reasons;

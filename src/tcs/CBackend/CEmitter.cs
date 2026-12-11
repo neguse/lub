@@ -6243,7 +6243,7 @@ public sealed class CEmitter
     // The runtime reads this table at startup (tcs_types_load in runtime/core) and keeps the types for the life of the process.
     // In TCS_VERIFY_TYPES builds it also checks that the field offsets computed by the C struct rules (§5)
     // match the offsetof values of the generated structs (M-2).
-    // The table is also an input to the heap walker (§7) and to reload planning (§6).
+    // The table is also an input to the heap walker (§7) and to the migration rule (§6).
 
     private const string TypeTableMarker = "/*__TCS2C_TYPE_TABLE__*/";
     // Entries of structs and classes come from EmitTypeTable; an enum is added when the code first stringifies it (EnumTable)

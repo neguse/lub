@@ -117,7 +117,7 @@ public sealed class VmRun
             if (_o.Output == "") return VError("-o is required");
             if (_o.ReloadFrom.Count > 0)
             {
-                // reload: builds the new module and the plan (--plan) from the old version (--reload-from) and the new version (docs/tcs/object-model.md §6)
+                // reload: builds the new module and the plan (--plan) from the old version (--reload-from) and the new version (docs/tcs/object-model.md §6.1)
                 if (_o.PlanOut == "" && _o.BatchOut == "") return VError("--plan or --batch is required with --reload-from");
                 foreach (var p in _o.ReloadFrom)
                 {

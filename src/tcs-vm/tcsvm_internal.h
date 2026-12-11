@@ -4,6 +4,7 @@
 #define TCSVM_INTERNAL_H
 
 #include "../tcs-runtime/fault/tcs_fault.h"
+#include "../tcs-runtime/model/tcs_migrate.h"
 #include "../tcs-runtime/model/tcs_model.h"
 #include "tcsvm.h"
 #include "tcsvm_ops.h"
@@ -491,6 +492,24 @@ TvmStatus tvm_load_module(TvmVm *vm, const uint8_t *bytes, size_t size);
 bool tvm_proto_matches(const TvmProto *g, const TvmType *t);
 void tvm_set_error(TvmVm *vm, const char *fmt, ...);
 void tvm_append_error(TvmVm *vm, const char *fmt, ...);
+
+/* tcsvm_reload.c: what reload and state loading both do with the shared
+ * migration rule (runtime/model/tcs_migrate) */
+/* The functions of the module in the form tcs_map_func takes: one per function,
+ * pointing into the module. Freed with free. NULL when out of memory */
+TcsFunc *tvm_funcs_describe(const TvmVm *vm);
+/* Runs the initializers of the fields that the migration gave no value: for
+   each class instance in vm->reload_roots whose type is RELAYOUT in map (the
+   new types of map are the types of vm), every field that is not RETAINED. The
+   initializer of a field is the function `Type.<init>field` (no arguments,
+   returns the field value); a field without one keeps the zero value. A fault
+   is appended to warnings (size bytes) and leaves that field at the zero value
+ */
+void tvm_init_migrated_fields(TvmVm *vm, const TcsMap *map, char *warnings,
+                              size_t size);
+/* One value between a slot (register, static) and its place in memory */
+void tvm_slot_to_mem(uint8_t kind, TvmSlot s, char *p);
+TvmSlot tvm_mem_to_slot(uint8_t kind, const char *p);
 
 /* tcsvm_gc.c */
 void *tvm_alloc(
