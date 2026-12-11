@@ -20,6 +20,13 @@ public sealed class IlBuild
         return null;
     }
 
+    // A bound node with no IL: the same record, for the pass that reads no syntax (IlGen)
+    public IlExpr Unmapped(string what)
+    {
+        Ctx.Internal("IlGen: " + what);
+        return IlLiterals.Null();
+    }
+
     private bool UnportedStat(string what, Node at)
     {
         Unported(what, at);
@@ -845,7 +852,13 @@ public sealed class IlBuild
 
     // Standard formats of numbers (and T?) produce the same string as .NET's ToString(format) (String.FormatFloat / String.FormatInt, il-spec §13).
     // The precision is a number of up to 9 digits, and "G03" is the same as "G3", so it is passed as a number. R is the same as G, and float does not use the precision
-    private static IlExpr? WrapNumberFormat(TypeSym? type, IlExpr value, string format)
+    // Whether format is a standard format of a number of this type (what WrapNumberFormat writes)
+    public static bool IsNumberFormat(TypeSym? type, string format)
+    {
+        return WrapNumberFormat(type, IlLiterals.Null(), format) != null;
+    }
+
+    public static IlExpr? WrapNumberFormat(TypeSym? type, IlExpr value, string format)
     {
         bool isFloat = IlTypes.IsFloating(type);
         var u = new TinySystem.Text.Utf8Bytes(format);
@@ -1746,7 +1759,7 @@ public sealed class IlBuild
     }
 
     // A static field of a type the program declares. A static field of a --ref type is a value of the host
-    private IlExpr StaticField(Symbol field)
+    public IlExpr StaticField(Symbol field)
     {
         var owner = field.Owner!;
         if (owner.IsRef) return new IlHostValue(TypeRef(owner) + "." + N(field), ValueTypeOf(field.Type), null);
@@ -2105,7 +2118,10 @@ public sealed class IlBuild
             case "Math.Clamp":
             case "Math.Pow":
             case "Math.Sign":
+            case "Math.CompareTo":
                 return m.Builtin;
+            case "Random.Seed": return "TinySystem.Random." + m.Name;
+            case "GC.Collect": return "__tcs_gc_collect";
         }
         if (!m.IsStatic) return "";
         if (m.Builtin.StartsWith("Char.")) return "Char." + m.Name;
@@ -2131,7 +2147,7 @@ public sealed class IlBuild
 
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
     // it becomes a List.Sort that passes a closure with that comparison
-    private static IlExpr SortCall(string callee, TypeSym? listType, List<IlExpr> args)
+    public static IlExpr SortCall(string callee, TypeSym? listType, List<IlExpr> args)
     {
         var elem = IlTypes.ElementOf(listType);
         if (args.Count != 1 || elem == null || elem.Kind != TypeKind.Enum || !IlTypes.IsUIntEnum(elem)) return new IlCall(callee, args, null, null);
@@ -2490,6 +2506,13 @@ public sealed class IlBuild
     public static IlExpr NewUtf8Bytes(TypeSym t, List<IlExpr> args)
     {
         return new IlCall(args.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", args, IlTypes.Type(t), null);
+    }
+
+    // The IL of a new value of the struct t made by a constructor with these arguments: the constructor is a function of the type that gives the value
+    public IlExpr NewStruct(TypeSym t, Symbol? ctor, List<IlExpr> args)
+    {
+        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
+        return new IlStaticCall(TypeName(t), ctorName, args, IlTypes.Type(t), null);
     }
 
     public IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
@@ -2893,7 +2916,7 @@ public sealed class IlBuild
     }
 
     // Wraps the value of an enum (and T? of an enum) into the range of its underlying type (same as C#'s unchecked conversion; only 8 / 16 bit underlying types change). A non-enum type is unchanged
-    private static IlExpr WrapToEnum(TypeSym? type, IlExpr value)
+    public static IlExpr WrapToEnum(TypeSym? type, IlExpr value)
     {
         var b = IlTypes.EnumUnderlying(type);
         if (b == null) return value;
@@ -2922,7 +2945,7 @@ public sealed class IlBuild
     }
 
     // Ordering comparison of a uint enum: flipping the sign bit of both sides and comparing as signed gives the unsigned order
-    private static IlExpr Relation(IlBinOp op, IlExpr left, IlExpr right, bool isUnsigned)
+    public static IlExpr Relation(IlBinOp op, IlExpr left, IlExpr right, bool isUnsigned)
     {
         if (!isUnsigned) return IlTyping.Bin(op, left, right, null);
         return IlTyping.Bin(op, FlipSignBit(left), FlipSignBit(right), null);
@@ -5174,6 +5197,17 @@ public sealed class IlBuild
         return sym.Name;
     }
 
+    // The IL name of the function a call of a static method names: an operator the program declares has the name of the operator (IlNames.OperatorName)
+    public string CallName(Symbol method)
+    {
+        if (method.Decl != null && method.Decl.Kind == NodeKind.OperatorDecl)
+        {
+            var name = IlNames.OperatorName(method.Decl);
+            if (name != null) return name;
+        }
+        return N(method);
+    }
+
     // The type name of a static reference (the host path for --ref types)
     public string TypeRef(TypeDeclSym t)
     {
@@ -5190,7 +5224,7 @@ public sealed class IlBuild
     // ---- method group ----
 
     // Struct parameters are passed by value. The runtime (LINQ / Sort, etc.) passes elements without copying, so the receiving side copies (il-spec §10)
-    private IlExpr MethodGroup(Symbol method, List<TypeSym>? typeArgs)
+    public IlExpr MethodGroup(Symbol method, List<TypeSym>? typeArgs)
     {
         var typeArgDefaults = new List<IlExpr>();
         if ((method.IsStatic) && IlTypes.PassesTypeArgDefaults(method.Owner))
@@ -5221,8 +5255,12 @@ public sealed class IlBuild
     // the closure has the signature of the delegate, and the conversion of the result is a node in its body
     private IlExpr MethodGroupAs(Node conv, IlExpr group)
     {
-        var method = conv.A!.Sym;
-        var target = conv.Type;
+        return MethodGroupAs(conv.A!.Sym, conv.Type, group);
+    }
+
+    // group is the IL of the method group of method, and target the type of function value it is taken as
+    public IlExpr MethodGroupAs(Symbol? method, TypeSym? target, IlExpr group)
+    {
         if (!(group is IlMethodGroup) || method == null || target == null || target.Kind != TypeKind.Delegate) return group;
         if (target.Ret == null || method.Type == null || target.Ret.Kind == TypeKind.Void || TypeSym.Same(target.Ret, method.Type)) return group;
         var parameters = new List<string>();
@@ -5430,7 +5468,7 @@ public sealed class IlBuild
         return null;
     }
 
-    private static IlExpr WrapToResult(TypeSym resultType, IlExpr value)
+    public static IlExpr WrapToResult(TypeSym resultType, IlExpr value)
     {
         if (resultType.Kind == TypeKind.Enum) return WrapToEnum(resultType, value);
         return resultType.IsIntegral ? WrapToInteger(resultType, value, false) : value;
@@ -5528,18 +5566,19 @@ public sealed class IlBuild
     }
 
     // A Rune value is the codepoint integer itself
-    private static IlExpr RuneToString(IlExpr rune)
+    public static IlExpr RuneToString(IlExpr rune)
     {
         return new IlCall("Char.ConvertFromUtf32", One(rune), IlType.String, null);
     }
 
+    // The IL of the text of a value of one of these types, from the IL of the value
     // Types whose stringification depends on the value (T?, object, type arguments)
     private static bool IsStringifiedByValue(TypeSym t)
     {
         return t.Kind == TypeKind.Nullable || t.Kind == TypeKind.Object || t.Kind == TypeKind.TypeParam;
     }
 
-    private IlExpr StringifyByValue(TypeSym t, IlExpr value)
+    public IlExpr StringifyByValue(TypeSym t, IlExpr value)
     {
         value = Natural(value);
         if (t.Kind == TypeKind.TypeParam)
@@ -5560,7 +5599,7 @@ public sealed class IlBuild
 
     // Enum formats (`e.ToString("G")` and `{e:G}` in interpolation). G is the name, F is a combination of names, D is the number.
     // null for other formats and for non-enum types
-    private static IlExpr? WrapEnumFormat(TypeSym t, IlExpr value, string format)
+    public static IlExpr? WrapEnumFormat(TypeSym t, IlExpr value, string format)
     {
         if (format == "G" || format == "g") return FormatEnum(t, value, "G");
         if (format == "F" || format == "f") return FormatEnum(t, value, "F");

@@ -44,9 +44,11 @@ tcs/
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Bound.cs、BoundBuild.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、束縛済みの syntax tree からの組み立て。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
-    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する
+    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction) と `??=` もここで文に開く
+    Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
+    Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy はここが置いた BoundCopy だけから出る
     IlGen.cs             order を通した bound tree から IL を作る
-    Il.cs、IlBuild.cs    IL の型と、束縛済みの syntax tree からの組み立て。bound tree に node が無いものを含む body はこちらで作る (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
+    Il.cs、IlBuild.cs    IL の型と、束縛済みの syntax tree からの組み立て。BoundBuild.cs が bound tree にしない body (compile が通らない program の構文だけが残る) はこちらで作る。IlGen.cs が使う、IL と型だけを見る道具 (組み込みの呼び出し、型の test、text、既定値) もここにある (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlNullChecks.cs      参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。いつ検査するかを IL の形に書く
     IlProgram.cs         export した program のすべての本体 (method と constructor の本体、field の初期値、引数の既定値) を写し替える
@@ -116,7 +118,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.5 IL
 
-- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。syntax から IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。単位ごとに、中の全部に bound tree の node があれば `BoundBuild.cs`、`LowerPatterns.cs`、`Order.cs`、`IlGen.cs` を通し、無ければ `IlBuild.cs` が作る。本体の外の式に order が文を要るときは、その文の `IlIife` にする。どちらで作ったかの数と、bound tree を通らなかった理由は `tcs vm --dump-il` の末尾に出る。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。syntax から IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。単位ごとに、`BoundBuild.cs` が bound tree にできれば `LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通し、できなければ `IlBuild.cs` が作る。tcs 自身、lider、テストの program のうち compile が通るものは、すべての単位が bound tree を通る。generic な宣言の本体 (単相化する前の IL。`tcs check` とテストが読む) も bound tree を通り、型引数ごとに呼び出し側が渡す値 (既定値、struct の copy の仕方) は IlGen.cs が IL にする。本体の外の式に order が文を要るときは、その文の `IlIife` にする。どちらで作ったかの数と、bound tree を通らなかった理由は `tcs vm --dump-il` の末尾に出る。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は単相化する (`Specialize.cs`)。閉じた generic の型と、generic な method の閉じた呼び出しごとに、型引数を置き換えた copy (`Box_of_int` の形の名前。generic の宣言と型引数だけから決まる) を作って参照をその名前に書き換える。copy の中に新しい閉じた型が現れるので、増えなくなるまで束縛し直す (最大 128 回)。C backend と tcs VM はこの IL を読む
 
 ## 6. 外との口と Step の driver
