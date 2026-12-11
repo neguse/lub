@@ -363,7 +363,7 @@ public class BoundTreeTests
     [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
     [InlineData("static bool F(Dictionary<string, int> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue")]
     [InlineData("static int F(Queue<int> q) { return q.Peek(); }", "builtin Queue.Peek")]
-    [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument")]
+    [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
     [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
@@ -394,11 +394,19 @@ public class BoundTreeTests
             public int Own() { return Sides + Twice + Max; }
             public void Grow() { Sides += Max; }
         }
+        public class Options
+        {
+            public int Size;
+            public Options(int size = 4, string name = "none") { Size = size; }
+        }
         public static class P
         {
             static int Arg() { return 1; }
             static Shape S(Shape s) { return s; }
             static int Use(IShape s) { return s.Sides; }
+            static int Opt(int a, int b = 2, string s = null, float f = 1.5f, bool on = true, Shape shape = null) { return a + b; }
+            public static int Omitted() { return Opt(Arg()) + Opt(1, 3, "x") + new Options().Size + new Options(Arg()).Size; }
+            public static int Least() { return -2147483648; }
             public static int Each(List<int> l) { int n = 0; foreach (var x in l) { if (x == 0) continue; if (x > Shape.Max) break; n += x; } return n; }
             static Shape[] Pair(int a, int b) { return new Shape[a + b]; }
             public static int EachOfCall() { int n = 0; foreach (Shape s in Pair(Arg(), Arg())) n += s.Sides; return n; }
@@ -553,6 +561,17 @@ public class BoundTreeTests
             Assert.Contains(call, body);
     }
 
+    // An omitted argument is the default value of the parameter, a constant
+    [Fact]
+    public void AnOmittedArgument_IsTheDefaultValue()
+    {
+        var body = Body(Members, "Omitted");
+        InOrder(body, "IlStaticCall(\"P\", \"Opt\", [" + Call + ", []), IlLit(Int, 2), IlLit(Null, null), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)])",
+            "IlStaticCall(\"P\", \"Opt\", [IlLit(Int, 1), IlLit(Int, 3), IlLit(String, \"x\"), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)])",
+            "IlNewObj(\"Options\", [IlLit(Int, 4), IlLit(String, \"none\")], \"new\")", "IlNewObj(\"Options\", [" + Call + ", []), IlLit(String, \"none\")], \"new\")");
+        Assert.Contains("IlReturn(IlLit(Int, -2147483648))", Body(Members, "Least"));
+    }
+
     [Theory]
     [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }", "for over char")]
     [InlineData("static bool F(string s) { return s.StartsWith('a'); }", "builtin String.StartsWithChar")]
@@ -568,5 +587,11 @@ public class BoundTreeTests
     public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    [Fact]
+    public void OutParametersAndArguments_StayWithIlBuild()
+    {
+        Assert.Equal(["out parameter or out variable", "out, ref or in argument"], Unbound("static int G(int a, out int b) { b = 1; return 0; } static int F() { return G(1, out var b); } public static void Main() { }"));
     }
 }

@@ -428,7 +428,7 @@ public sealed class BoundBuilder
         {
             var local = id.Local;
             // A const local is a local the program never writes
-            if (local == null || local.IsOut) return NoExpr("local");
+            if (local == null || local.IsOut) return NoExpr(local == null ? "local" : "out parameter or out variable");
             return new BoundLocal(local, id.Type!, origin);
         }
         if (id.Info == RefKind.EnumMember && id.Sym != null && id.Sym.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(id.Sym.ConstVal.I), id.Type!, origin);
@@ -513,27 +513,37 @@ public sealed class BoundBuilder
         return new BoundElement(recv, index, ea.Type, origin);
     }
 
-    // The arguments of a call, each of the type of its parameter
+    // The arguments of a call, each of the type of its parameter. An omitted argument is the default value of its parameter, a constant
     private List<BoundExpr>? Args(Node call, List<ParamSym>? parameters, List<TypeSym>? typeArgs)
     {
         int count = call.List != null ? call.List.Count : 0;
-        if (parameters == null || parameters.Count != count)
+        if (parameters == null || parameters.Count < count)
         {
             No("call arguments");
             return null;
         }
         var args = new List<BoundExpr>();
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < parameters.Count; i++)
         {
-            var a = call.List![i];
+            var a = i < count ? call.List![i] : null;
             var p = parameters[i];
             var type = typeArgs != null ? p.Type.Subst(typeArgs, null) : p.Type;
-            if (a.Flags != 0 || p.IsByRef || p.IsOut || p.IsThis || a.A == null || !IsPlain(type))
+            if (a != null && a.Flags != 0 || p.IsByRef || p.IsOut || p.IsThis || a != null && a.A == null)
             {
-                No("call argument");
+                No("out, ref or in argument");
                 return null;
             }
-            var arg = Expr(a.A);
+            if (!IsPlain(type))
+            {
+                No("call argument of type " + type.Name);
+                return null;
+            }
+            if (a == null && p.Default == null)
+            {
+                No("call with omitted arguments");
+                return null;
+            }
+            var arg = a != null ? Expr(a.A!) : DefaultValue(p.Default!, type);
             if (arg == null) return null;
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
             if (!SameType(arg.Type, type))
@@ -544,6 +554,16 @@ public sealed class BoundBuilder
             args.Add(arg);
         }
         return args;
+    }
+
+    // The default value of a parameter, where a call omits the argument: a constant of the type of the parameter
+    private BoundExpr? DefaultValue(Node value, TypeSym type)
+    {
+        if (value.Kind == NodeKind.NullLit && (type.Kind == TypeKind.String || IsObject(type) || IsCollection(type))) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
+        var built = Expr(value);
+        if (built == null) return null;
+        if (!(built is BoundLiteral)) return NoExpr("call with omitted arguments");
+        return built;
     }
 
     // A method of a built-in type called on a value: `list.Add(x)`. Only the methods whose IL is one call of the runtime with the receiver and the arguments
@@ -764,6 +784,8 @@ public sealed class BoundBuilder
     private BoundExpr? Unary(Node u, IlPos origin)
     {
         if (u.Sym != null && u.Sym.Builtin == "") return NoExpr("user operator");
+        // int.MinValue is written as the negation of a literal that is not an int
+        if (u.Text == "-" && u.HasConst && u.Const != null && u.Const.Kind == ConstKind.Int && u.Const.I == -2147483647 - 1 && u.Type != null && u.Type.Kind == TypeKind.Int) return new BoundLiteral(u.Const, u.Type, origin);
         var t = u.A!.Type;
         if (t == null || u.Type == null || u.Type.Kind != t.Kind) return NoExpr("unary operand");
         BoundUnaryOp op;

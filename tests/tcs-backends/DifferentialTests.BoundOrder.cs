@@ -254,6 +254,7 @@ public class BoundOrderDifferentialTests
             static Shape S(Shape s) { Console.WriteLine("S"); return s; }
             static List<int> L(List<int> l) { Console.WriteLine("L"); return l; }
             static int Use(IShape s) { return s.Sides; }
+            static int Opt(int a, int b = 2, string t = null, float f = 1.5f) { Console.WriteLine("Opt " + a + " " + b + " " + (t == null) + " " + f); return a + b; }
             static void Say(float f) { Console.WriteLine(f); }
             static void Text(string s) { Console.WriteLine(s); }
             static string K(string v) { Console.WriteLine("K" + v); return v; }
@@ -298,6 +299,8 @@ public class BoundOrderDifferentialTests
     [InlineData("Text(K(\"a\") + T(1) + K(\"b\") + s.Sides + l.Count + l[T(0)]);")]
     [InlineData("string no = null; Text(no + no); no += no; Text(no + 0.1f + (0f - 0f) + 10000000000f + false + (x - 7) + \"\");")]
     [InlineData("s.Name += K(\"x\"); S(s).Name += T(1); s.Next.Name = s.Name + s.Name; Text(s.Next.Name + (s.Name == \"x1\"));")]
+    // An omitted argument is the default value of the parameter
+    [InlineData("x = Opt(T(1)) + Opt(T(2), T(3)) + Opt(1, 2, K(\"s\")) + (-2147483648 + 2147483647);")]
     // for: a counting loop, and the general form
     [InlineData("for (int i = 0; i < l.Count; i++) x += l[i];")]
     [InlineData("int n = l.Count; for (int i = 0; i < n; i++) { if (l[i] == 0) continue; if (i == 4) break; x += l[i]; }")]
