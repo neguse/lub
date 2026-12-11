@@ -266,6 +266,7 @@ static bool resource_limit_error(const char *what, int max,
   return false;
 }
 
+static const char kLimitUniformBlocks[] = "uniform blocks";
 static const char kLimitTextures[] = "textures";
 static const char kLimitStorageBufs[] = "storage buffers";
 static const char kLimitStorageTextures[] = "storage textures";
@@ -275,6 +276,12 @@ static const char kLimitStorageTextures[] = "storage textures";
 // overflowed.
 static bool merge_fits(const ShaderReflection *dst, const ShaderReflection *src,
                        char *err, size_t errsz) {
+  if (dst->ub_count + src->ub_count > SGL_MAX_UNIFORM_BLOCKS) {
+    const ShaderUniformBlock *u =
+        &src->ubs[SGL_MAX_UNIFORM_BLOCKS - dst->ub_count];
+    return resource_limit_error(kLimitUniformBlocks, SGL_MAX_UNIFORM_BLOCKS,
+                                u->stage, u->name, err, errsz);
+  }
   if (dst->tex_count + src->tex_count > SGL_MAX_TEXTURES) {
     const ShaderTexture *t = &src->texs[SGL_MAX_TEXTURES - dst->tex_count];
     return resource_limit_error(kLimitTextures, SGL_MAX_TEXTURES, t->stage,
@@ -881,9 +888,12 @@ bool fill_global_param(VariableLayoutReflection *p, ShaderReflection *out,
     // Constant buffers / uniform blocks
     if (cat == SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER ||
         (t && t->getKind() == TypeReflection::Kind::ConstantBuffer)) {
-      if (out->ub_count < SGL_MAX_UNIFORM_BLOCKS &&
-          !refl_ub_exists(out, stage, (int)p->getBindingIndex(),
-                          p->getName())) {
+      bool known_ub =
+          refl_ub_exists(out, stage, (int)p->getBindingIndex(), p->getName());
+      if (!known_ub && out->ub_count >= SGL_MAX_UNIFORM_BLOCKS)
+        return resource_limit_error(kLimitUniformBlocks, SGL_MAX_UNIFORM_BLOCKS,
+                                    stage, p->getName(), err, errsz);
+      if (!known_ub) {
         if (!fill_uniform_block(p, stage, &out->ubs[out->ub_count], err, errsz))
           return false;
         out->ub_count++;
@@ -2461,7 +2471,9 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
     if (ub_slot_exists(out, stage, slot))
       return true;
     if (out->ub_count >= SGL_MAX_UNIFORM_BLOCKS)
-      return true;
+      return resource_limit_error(
+          kLimitUniformBlocks, SGL_MAX_UNIFORM_BLOCKS, stage,
+          p.value("name", std::string("")).c_str(), err, errsz);
     return fill_uniform_block_from_json(p, slot, stage,
                                         &out->ubs[out->ub_count++], err, errsz);
   }

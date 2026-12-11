@@ -393,6 +393,103 @@ static void run_storage_format_target(ShaderTargetBackend target) {
     shader_blob_free(&csb);
 }
 
+// Uniform blocks share the 2-slot table across vertex and fragment stages (and
+// within compute). Exceeding SGL_MAX_UNIFORM_BLOCKS fails shader_compile /
+// shader_compile_compute instead of silently dropping the 3rd block.
+static void run_ub_limit_target(ShaderTargetBackend target) {
+  const char *vs1 =
+      "struct A { float4 v; };\n"
+      "ConstantBuffer<A> a;\n"
+      "struct VSOut { float4 pos : SV_Position; };\n"
+      "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+      "  VSOut o; o.pos = a.v; return o; }\n";
+  const char *fs1 = "struct B { float4 extra; };\n"
+                    "ConstantBuffer<B> b;\n"
+                    "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+                    "  return b.extra; }\n";
+  const char *fs2 = "struct A { float4 v; };\n"
+                    "struct B { float4 extra; };\n"
+                    "ConstantBuffer<A> a;\n"
+                    "ConstantBuffer<B> b;\n"
+                    "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+                    "  return a.v + b.extra; }\n";
+  const char *fs3 = "struct A { float4 v; };\n"
+                    "struct B { float4 w; };\n"
+                    "struct C { float4 extra; };\n"
+                    "ConstantBuffer<A> a;\n"
+                    "ConstantBuffer<B> b;\n"
+                    "ConstantBuffer<C> c;\n"
+                    "[shader(\"fragment\")] float4 fs_main() : SV_Target {\n"
+                    "  return a.v + b.w + c.extra; }\n";
+  const char *cs2 = "struct A { float4 v; };\n"
+                    "struct B { float4 w; };\n"
+                    "ConstantBuffer<A> a;\n"
+                    "ConstantBuffer<B> b;\n"
+                    "RWStructuredBuffer<float4> out_buf;\n"
+                    "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+                    "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
+                    "  out_buf[tid.x] = a.v + b.w; }\n";
+  const char *cs3 = "struct A { float4 v; };\n"
+                    "struct B { float4 w; };\n"
+                    "struct C { float4 extra; };\n"
+                    "ConstantBuffer<A> a;\n"
+                    "ConstantBuffer<B> b;\n"
+                    "ConstantBuffer<C> c;\n"
+                    "RWStructuredBuffer<float4> out_buf;\n"
+                    "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+                    "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
+                    "  out_buf[tid.x] = a.v + b.w + c.extra; }\n";
+
+  ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+
+  int ok =
+      shader_compile(vs1, fs1, target, &vsb, &fsb, &refl, err, sizeof(err));
+  CHECK(ok && refl.ub_count == 2, "1+1 uniform blocks: ok=%d count=%d err=%s",
+        ok, refl.ub_count, err);
+  if (ok) {
+    shader_blob_free(&vsb);
+    shader_blob_free(&fsb);
+  }
+
+  err[0] = '\0';
+  ok = shader_compile(vs1, fs2, target, &vsb, &fsb, &refl, err, sizeof(err));
+  CHECK(!ok && strstr(err, "at most 2 uniform blocks") != NULL &&
+            strstr(err, "'b'") != NULL,
+        "1+2 uniform blocks: ok=%d err=%s", ok, err);
+  if (ok) {
+    shader_blob_free(&vsb);
+    shader_blob_free(&fsb);
+  }
+
+  err[0] = '\0';
+  ok =
+      shader_compile(kQuadVs, fs3, target, &vsb, &fsb, &refl, err, sizeof(err));
+  CHECK(!ok && strstr(err, "at most 2 uniform blocks") != NULL &&
+            strstr(err, "'c'") != NULL,
+        "0+3 uniform blocks: ok=%d err=%s", ok, err);
+  if (ok) {
+    shader_blob_free(&vsb);
+    shader_blob_free(&fsb);
+  }
+
+  err[0] = '\0';
+  ok = shader_compile_compute(cs2, target, &csb, &refl, err, sizeof(err));
+  CHECK(ok && refl.ub_count == 2, "2 compute uniform blocks: ok=%d err=%s", ok,
+        err);
+  if (ok)
+    shader_blob_free(&csb);
+
+  err[0] = '\0';
+  ok = shader_compile_compute(cs3, target, &csb, &refl, err, sizeof(err));
+  CHECK(!ok && strstr(err, "at most 2 uniform blocks") != NULL &&
+            strstr(err, "'c'") != NULL,
+        "3 compute uniform blocks: ok=%d err=%s", ok, err);
+  if (ok)
+    shader_blob_free(&csb);
+}
+
 int main(void) {
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
@@ -400,9 +497,12 @@ int main(void) {
   run_wgsl_groups();
   run_storage_format_target(SHADER_TARGET_SDLGPU);
   run_storage_format_target(SHADER_TARGET_WGSL);
+  run_ub_limit_target(SHADER_TARGET_SDLGPU);
+  run_ub_limit_target(SHADER_TARGET_WGSL);
 #ifdef __APPLE__
   run_target(SHADER_TARGET_METAL);
   run_texture_target(SHADER_TARGET_METAL);
+  run_ub_limit_target(SHADER_TARGET_METAL);
 #endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
