@@ -2224,8 +2224,17 @@ public sealed class BoundBuilder
             if (m.Params == null || m.Params.Count == 0 || !m.IsStatic) return NoExpr("call of an extension method");
             var first = Expr(callee.A!);
             if (first == null) return null;
+            // The binder does not write the conversion of the receiver to the type of the first parameter: it is one that keeps the value (to object, to an interface, to a wider number)
             var type = m.Params[0].Type.Subst(ownerArgs, call.TypeArgs);
-            if (!SameType(first.Type, type)) return NoExpr("extension receiver of " + first.Type.Name + " for " + type.Name);
+            if (!SameType(first.Type, type))
+            {
+                BoundExpr? wide = null;
+                if (type.Kind == TypeKind.Object && !IsFunction(first.Type)) wide = new BoundConversion(IsReference(first.Type) ? BoundConversionKind.Reference : BoundConversionKind.Box, first, type, origin);
+                else if (IsObject(type) && (IsObject(first.Type) || first.Type.Kind == TypeKind.TypeParam)) wide = new BoundConversion(BoundConversionKind.Reference, first, type, origin);
+                else wide = Converted(first, type, origin);
+                if (wide == null) return NoExpr("extension receiver of " + first.Type.Name + " for " + type.Name);
+                first = wide;
+            }
             args.Insert(0, first);
         }
         else if (!m.IsStatic)

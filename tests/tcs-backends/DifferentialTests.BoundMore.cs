@@ -57,6 +57,8 @@ public class BoundMoreDifferentialTests
             public static T Id<T>(T x) { return x; }
             public static T First<T>(List<T> xs, T fallback = default!) { return xs.Count > 0 ? xs[0] : fallback; }
             public static int Twice(this int x) { return x * 2; }
+            public static string Named(this object o) { return o == null ? "null" : "obj"; }
+            public static int AreaTwice(this IShape s) { return s.Area() * 2; }
             public static int Total<T>(this List<T> xs, Func<T, int> f) { int s = 0; foreach (var x in xs) s += f(x); return s; }
             public static int AreaOf<T>(T s) where T : IShape { return s.Area(); }
             public static T Make<T>() where T : new() { return new T(); }
@@ -198,6 +200,7 @@ public class BoundMoreDifferentialTests
     [InlineData("Console.WriteLine(Util.AreaOf(new Sq(3))); var m = Util.Make<Box>(); Console.WriteLine(m.F); var vs = new List<V> { new V(1, 2), new V(3, 4) }; Console.WriteLine(Util.First(vs).X); Util.Swap(vs, 0, 1); Console.WriteLine(vs[0].X); var cv = new Cell<V>(vs[0]); cv.Value.X = 9; Console.WriteLine(vs[0].X + cv.Value.X);")]
     [InlineData("var xs = new List<int> { 3, 1, 2 }; var ys = xs.Where(v => v > 1).Select(v => v * 10); Console.WriteLine(ys.Count + ys[0]); Console.WriteLine(xs.FirstOrDefault(v => v > 100)); Console.WriteLine(xs.Sum() + xs.Max(v => v) + xs.Count(v => v > 1)); Console.WriteLine(xs.OrderBy(v => v)[0]); Console.WriteLine(xs.Any(v => T(v) == 1));")]
     [InlineData("var d = new Dictionary<string, int> { { \"a\", 1 }, { \"b\", 2 } }; Console.WriteLine(d.Keys.Count + d.Values.Count); foreach (var k in d.Keys) Console.WriteLine(k); var ks = new List<string>(d.Keys); Console.WriteLine(string.Join(\",\", ks) + string.Join(\"+\", d.Values)); Console.WriteLine(d.Values.Sum(v => v));")]
+    [InlineData("Console.WriteLine(new Sq(3).Named() + \"s\".Named() + none.Named() + b.Next.Named()); Console.WriteLine(new Sq(3).AreaTwice() + Util.AreaTwice(new Circ { R = 1 }));")]
     public void GenericBodies_RunAsOnCoreClr(string body)
     {
         AssertBound(Program, body);
