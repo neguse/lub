@@ -45,6 +45,14 @@ public static class BoundNodes
         {
             foreach (var x in newNode.Args) r.Add(x);
         }
+        else if (node is BoundRecord recordNode)
+        {
+            foreach (var x in recordNode.Values) r.Add(x);
+        }
+        else if (node is BoundHostOperator hostoperatorNode)
+        {
+            foreach (var x in hostoperatorNode.Operands) r.Add(x);
+        }
         else if (node is BoundWith withNode)
         {
             r.Add(withNode.Src);
@@ -53,6 +61,10 @@ public static class BoundNodes
         else if (node is BoundItems itemsNode)
         {
             foreach (var x in itemsNode.Items) r.Add(x);
+        }
+        else if (node is BoundEntries entriesNode)
+        {
+            foreach (var x in entriesNode.Pairs) r.Add(x);
         }
         else if (node is BoundListCopy listcopyNode)
         {
@@ -71,9 +83,26 @@ public static class BoundNodes
         {
             r.Add(unaryNode.E);
         }
+        else if (node is BoundLifted liftedNode)
+        {
+            r.Add(liftedNode.L);
+            r.Add(liftedNode.R);
+        }
+        else if (node is BoundLiftedUnary liftedunaryNode)
+        {
+            r.Add(liftedunaryNode.E);
+        }
         else if (node is BoundConversion conversionNode)
         {
             r.Add(conversionNode.E);
+        }
+        else if (node is BoundFormat formatNode)
+        {
+            r.Add(formatNode.E);
+        }
+        else if (node is BoundPad padNode)
+        {
+            r.Add(padNode.E);
         }
         else if (node is BoundConditional conditionalNode)
         {
@@ -98,6 +127,14 @@ public static class BoundNodes
         else if (node is BoundTypeTest typetestNode)
         {
             r.Add(typetestNode.E);
+        }
+        else if (node is BoundTuple tupleNode)
+        {
+            foreach (var x in tupleNode.Items) r.Add(x);
+        }
+        else if (node is BoundCopy copyNode)
+        {
+            r.Add(copyNode.E);
         }
         else if (node is BoundInvoke invokeNode)
         {
@@ -170,6 +207,18 @@ public static class BoundNodes
             foreach (var x in newNode.Args) newArgs.Add(f(x));
             return newNode with { Args = newArgs };
         }
+        if (node is BoundRecord recordNode)
+        {
+            var newValues = new List<BoundExpr>();
+            foreach (var x in recordNode.Values) newValues.Add(f(x));
+            return recordNode with { Values = newValues };
+        }
+        if (node is BoundHostOperator hostoperatorNode)
+        {
+            var newOperands = new List<BoundExpr>();
+            foreach (var x in hostoperatorNode.Operands) newOperands.Add(f(x));
+            return hostoperatorNode with { Operands = newOperands };
+        }
         if (node is BoundWith withNode)
         {
             var newSrc = f(withNode.Src);
@@ -182,6 +231,12 @@ public static class BoundNodes
             var newItems = new List<BoundExpr>();
             foreach (var x in itemsNode.Items) newItems.Add(f(x));
             return itemsNode with { Items = newItems };
+        }
+        if (node is BoundEntries entriesNode)
+        {
+            var newPairs = new List<BoundExpr>();
+            foreach (var x in entriesNode.Pairs) newPairs.Add(f(x));
+            return entriesNode with { Pairs = newPairs };
         }
         if (node is BoundListCopy listcopyNode)
         {
@@ -204,10 +259,31 @@ public static class BoundNodes
             var newE = f(unaryNode.E);
             return unaryNode with { E = newE };
         }
+        if (node is BoundLifted liftedNode)
+        {
+            var newL = f(liftedNode.L);
+            var newR = f(liftedNode.R);
+            return liftedNode with { L = newL, R = newR };
+        }
+        if (node is BoundLiftedUnary liftedunaryNode)
+        {
+            var newE = f(liftedunaryNode.E);
+            return liftedunaryNode with { E = newE };
+        }
         if (node is BoundConversion conversionNode)
         {
             var newE = f(conversionNode.E);
             return conversionNode with { E = newE };
+        }
+        if (node is BoundFormat formatNode)
+        {
+            var newE = f(formatNode.E);
+            return formatNode with { E = newE };
+        }
+        if (node is BoundPad padNode)
+        {
+            var newE = f(padNode.E);
+            return padNode with { E = newE };
         }
         if (node is BoundConditional conditionalNode)
         {
@@ -237,6 +313,17 @@ public static class BoundNodes
         {
             var newE = f(typetestNode.E);
             return typetestNode with { E = newE };
+        }
+        if (node is BoundTuple tupleNode)
+        {
+            var newItems = new List<BoundExpr>();
+            foreach (var x in tupleNode.Items) newItems.Add(f(x));
+            return tupleNode with { Items = newItems };
+        }
+        if (node is BoundCopy copyNode)
+        {
+            var newE = f(copyNode.E);
+            return copyNode with { E = newE };
         }
         if (node is BoundInvoke invokeNode)
         {

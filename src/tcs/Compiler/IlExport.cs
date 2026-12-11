@@ -711,7 +711,7 @@ public sealed class IlExporter
             UnboundBodies.Add(builder.Unsupported);
             return null;
         }
-        var order = new Order();
+        var order = new Order(Ctx.CurrentFunction);
         var ordered = order.Body(new LowerPatterns().Body(bound));
         var broken = order.Violation(ordered);
         if (broken != "")
@@ -720,7 +720,7 @@ public sealed class IlExporter
             return null;
         }
         BoundBodies++;
-        return new IlGen(Ctx.B).Block(ordered);
+        return new IlGen(Ctx.B).Block(new Copy(Ctx.CurrentFunction).Body(ordered));
     }
 
     // A body of statements through the bound tree

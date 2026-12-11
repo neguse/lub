@@ -121,6 +121,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 
 - place への store は in-place 更新であり copy を伴わない
   （`s.F = v`、`a[i].X = v`）
+- copy 地点に `IlStructCopy` を置くのは Compiler で、bound tree を通る body では `Compiler/Copy.cs` が、評価の順を決めた後の木 (`Compiler/Order.cs` が作った一時の変数を含む) の上で置く。変数 (その場で書き換わる格納場所) か値かは `Compiler/Places.cs` が決める
 - 値型 V の **copy 地点**（この列挙が規範。examples 決定 7）:
   1. 代入（`var p = q` / place への V 値の store）
   2. 引数渡し（値渡し）
@@ -166,6 +167,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
+  左辺が配列の要素 (とその中の struct の field) のときは、要素の場所を右辺より先に求めるので、null の配列と範囲外の添字は右辺を評価する前に fault する (C# と同じ順序)。object の field への代入の受け手の null は、右辺の後の代入で fault する。
   タプルの型は単相化した struct (`ValueTuple_of_int_float` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
   は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
