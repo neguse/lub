@@ -43,7 +43,8 @@ tcs/
     Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
     DefiniteAssignment.cs  確実な代入 (CS0165)
     Bound.cs、BoundBuild.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、束縛済みの syntax tree からの組み立て。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
-    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開く
+    LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
+    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする
     IlGen.cs             order を通した bound tree から IL を作る
     Il.cs、IlBuild.cs    IL の型と、束縛済みの syntax tree からの組み立て。bound tree に node が無いものを含む body はこちらで作る (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
@@ -115,7 +116,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.5 IL
 
-- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。body ごとに、body の中の全部に bound tree の node があれば `BoundBuild.cs`、`Order.cs`、`IlGen.cs` を通し、無ければ `IlBuild.cs` が作る。どちらで作ったかと、bound tree を通らなかった理由は `tcs vm --dump-il` の末尾に出る。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。body ごとに、body の中の全部に bound tree の node があれば `BoundBuild.cs`、`LowerPatterns.cs`、`Order.cs`、`IlGen.cs` を通し、無ければ `IlBuild.cs` が作る。どちらで作ったかと、bound tree を通らなかった理由は `tcs vm --dump-il` の末尾に出る。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は単相化する (`Specialize.cs`)。閉じた generic の型と、generic な method の閉じた呼び出しごとに、型引数を置き換えた copy (`Box_of_int` の形の名前。generic の宣言と型引数だけから決まる) を作って参照をその名前に書き換える。copy の中に新しい閉じた型が現れるので、増えなくなるまで束縛し直す (最大 128 回)。C backend と tcs VM はこの IL を読む
 
 ## 6. 外との口と Step の driver
