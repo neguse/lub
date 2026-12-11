@@ -33,7 +33,10 @@ public sealed class CEmitter
     private List<string> _closureDecls = new List<string>();
     private const string ClosureDeclMarker = "/*__TCS2C_CLOSURE_DECLS__*/";
     private HashSet<string> _capturedNames = new HashSet<string>();
-    private int _closureSerial;
+    // The C function of the body being emitted, and how many lifted functions (closures, comparators) it has so far.
+    // A lifted function is named from the two, so its name does not depend on the other bodies
+    private string _body = "";
+    private int _bodyLifted;
 
     // Result receiver and exit target of each IIFE (innermost nesting last)
     private List<IifeFrame> _iifes = new List<IifeFrame>();
@@ -625,6 +628,7 @@ public sealed class CEmitter
     {
         _currentMethod = method;
         _currentMethodFact = fact;
+        BeginBody(Names.Method(fact.ClassName, method.Name));
         _scopes.Clear();
         _scopeOrder.Clear();
         _continueTargets.Clear();
@@ -894,6 +898,7 @@ public sealed class CEmitter
         foreach (var cls in StaticOwners)
         {
             if (!cls.LazyStatics) continue;
+            BeginBody(Names.StaticInit(cls.Name));
             Line("static void");
             Line(Names.StaticInit(cls.Name) + "(void)");
             Line("{");
@@ -907,6 +912,7 @@ public sealed class CEmitter
             Line();
             FlushPendingClosures();
         }
+        BeginBody("tcs_init_statics");
         Line("static void");
         Line("tcs_init_statics(void)");
         Line("{");
@@ -2143,7 +2149,6 @@ public sealed class CEmitter
     // inferred from the body. Sort is the runtime introsort plus a lifted comparison function per call site.
     // LINQ is not here, since TinySystem/Linq.cs is compiled as user code
 
-    private int _comparatorSerial;
 
     // The return value is the length function (Len), and at receives the element function (At)
     private static string SeqFns(CType seq, out string at)
@@ -2460,8 +2465,7 @@ public sealed class CEmitter
     // Lifted comparison function for sort. mode: natural / comparison (ctx = closure)
     private string LiftComparator(CType elem, CType? closureType, string mode)
     {
-        var fnName = "tcs_cmp_" + _comparatorSerial;
-        _comparatorSerial++;
+        var fnName = LiftedName("cmp");
         _closureDecls.Add($"static int {fnName}(void *, const void *, const void *);");
         var body = new List<string>();
         body.Add($"static int\n{fnName}(void *ctx, const void *a, const void *b)\n{{\n");
@@ -3315,6 +3319,22 @@ public sealed class CEmitter
     {
         foreach (var code in _pendingClosures) _output.Add(code);
         _pendingClosures.Clear();
+        _body = "";
+    }
+
+    private void BeginBody(string function)
+    {
+        _body = function;
+        _bodyLifted = 0;
+    }
+
+    // The name of the next function lifted out of the current body (`tcs_closure0_of_tcs_m_Game_Run`)
+    private string LiftedName(string kind)
+    {
+        if (_body == "") Fail.Report("a " + kind + " is lifted outside a body");
+        var name = "tcs_" + kind + _bodyLifted + "_of_" + _body;
+        _bodyLifted++;
+        return name;
     }
 
     private static string ClosureFnPtrType(CType closure, string name = "")
@@ -3336,7 +3356,7 @@ public sealed class CEmitter
             Fail.Report("closure arity mismatch with target type");
             return "";
         }
-        var fnName = $"tcs_closure_{_closureSerial++}";
+        var fnName = LiftedName("closure");
         // Captures = the enclosing boxed variables referenced by the closure body and copies of iteration
         // KeyValuePairs. Those referenced by nested closures are included too, since they are passed in through the lifted function's
         // cells
@@ -4198,6 +4218,7 @@ public sealed class CEmitter
         var selfVariable = new Variable("v_self", type);
         selfVariable.Boxed = true;
         AddVariable("self", selfVariable);
+        BeginBody(StructCtorFunction(st, ctor));
         Line($"static {type.CName}");
         var declared = new List<string>();
         for (int i = 0; i < parameters.Count; i++)
@@ -4566,6 +4587,7 @@ public sealed class CEmitter
                 for (int i = 0; i < paramFacts.Count; i++)
                     parameterParts.Add($"{paramFacts[i].Type.CName} v_{Names.Id(paramFacts[i].Name)}_{i}");
                 var parameters = string.Join(", ", parameterParts);
+                BeginBody(Names.Init(symbol));
                 Line("static void");
                 Line($"{Names.Init(symbol)}({parameters})");
                 Line("{");

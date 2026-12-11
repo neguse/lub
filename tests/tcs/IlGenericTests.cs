@@ -38,4 +38,71 @@ public class IlGenericTests
         Assert.Contains(boxes, c => c.Fields[0].Type.Text == "float");
         Assert.All(boxes, c => Assert.Equal(c.Fields[0].Type.Text, c.Methods.Single().ReturnType.Text));
     }
+
+    private const string BoxAndId = """
+        public class Box<T> { public T Value; }
+        public struct Pair<A, B> { public A First; public B Second; }
+        """;
+
+    private static string[] ClosedNames(string use)
+    {
+        var program = IlExport.Export([BoxAndId + use], specializeGenerics: true);
+        Assert.Empty(program.Diagnostics);
+        var names = new List<string>();
+        foreach (var c in program.Classes) names.Add(c.Name);
+        foreach (var s in program.Structs) names.Add(s.Name);
+        foreach (var c in program.Classes)
+        {
+            foreach (var m in c.Methods) names.Add(c.Name + "." + m.Name);
+        }
+        return names.ToArray();
+    }
+
+    // The name of a closed type or method comes from the generic declaration and its type arguments alone
+    [Fact]
+    public void ClosedNamesComeFromTheDeclarationAndTheTypeArguments()
+    {
+        var names = ClosedNames("""
+            public class Use {
+                public static Box<int> A = new Box<int>();
+                public static Pair<int, Box<string>> B;
+                public static (int, float) C;
+                public static int[] D = Id<int[]>(new int[1]);
+                public static T Id<T>(T x) => x;
+            }
+            """);
+        Assert.Contains("Box_of_int", names);
+        Assert.Contains("Box_of_string", names);
+        Assert.Contains("Pair_of_int_Box_of_string", names);
+        Assert.Contains("ValueTuple_of_int_float", names);
+        Assert.Contains("Use.Id_of_int_arr", names);
+    }
+
+    // Another closed type or method that appears earlier in the program does not rename the ones that were there
+    [Fact]
+    public void ClosedNamesDoNotDependOnWhatElseIsClosed()
+    {
+        const string use = """
+                public static Box<int> Keep = new Box<int>();
+                public static int Call() => Id<int>(1);
+                public static T Id<T>(T x) => x;
+            }
+            """;
+        var before = ClosedNames("public class Use {\n" + use);
+        var after = ClosedNames("public class Use {\n    public static Box<string> Extra;\n    public static float Other() => Id<float>(1f);\n" + use);
+        Assert.All(before, name => Assert.Contains(name, after));
+    }
+
+    // Two closed types whose names would be the same stop the compile
+    [Fact]
+    public void ClosedNamesThatCollideAreAnError()
+    {
+        var program = IlExport.Export(["""
+            public class A { }
+            public class Box_of_A { }
+            public class Box<T> { public T Value; }
+            public class Use { public static Box<A> X = new Box<A>(); }
+            """], specializeGenerics: true);
+        Assert.Contains(program.Diagnostics, d => d.Contains("Box_of_A"));
+    }
 }

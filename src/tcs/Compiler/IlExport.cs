@@ -1173,7 +1173,7 @@ public sealed class IlExporter
             x.Body = AccessorExpr(m.B.B, true);
             methods.Add(x);
         }
-        // A user operator is a static method with an IL name (`__add`; overloads are `__mul_1` …)
+        // A user operator is a static method with an IL name (`__add`; overloads are `__mul__V__float` …)
         foreach (var m in decl.List)
         {
             if (m.Kind != NodeKind.OperatorDecl) continue;

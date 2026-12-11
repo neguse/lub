@@ -1427,7 +1427,7 @@ public sealed class IlBuild
 
     // ---- User operators ----
 
-    // A user operator directly calls the static function of the overload chosen at the call site (`V.__mul_2(a, b)`).
+    // A user operator directly calls the static function of the overload chosen at the call site (`V.__mul__V__float(a, s)`).
     // Operators of --ref types are implemented in the host, so they do not become calls (they stay IL operations). Struct arguments are copied and passed, as in calls
     private IlExpr? TryBuildUserOperatorCall(Node expr, List<Node> operands, List<IlExpr> built)
     {

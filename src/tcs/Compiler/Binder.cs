@@ -2620,10 +2620,10 @@ public sealed class Binder
         return null;
     }
 
-    // A ValueTuple struct closed by C backend monomorphization (TcsClosedN_ValueTuple) is deconstructed the same as a tuple (elements are Item1 ...)
+    // A ValueTuple struct closed by C backend monomorphization (`ValueTuple_of_int_float`) is deconstructed the same as a tuple (elements are Item1 ...)
     internal static TypeSym TupleViewOf(TypeSym t)
     {
-        if (t.Decl == null || !t.Decl.IsStruct || !t.Decl.Decl.File.IsLibrary || !t.Decl.Name.EndsWith("_ValueTuple")) return t;
+        if (t.Decl == null || !t.Decl.IsStruct || !t.Decl.Decl.File.IsLibrary || !t.Decl.Name.StartsWith("ValueTuple_of_")) return t;
         var view = new TypeSym(TypeKind.Tuple, "tuple");
         view.Args = new List<TypeSym>();
         view.Names = new List<string>();

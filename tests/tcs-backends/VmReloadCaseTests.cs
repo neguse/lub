@@ -473,4 +473,24 @@ public class VmReloadCaseTests
         Assert.True(code == 0, stderr);
         Assert.Equal("v2 3", stdout);
     }
+
+    // A closed generic type or method that the new version adds before the retained ones leaves them the same types and functions
+    [Theory]
+    [InlineData("struct Box<T> { public T Value; }", "static Box<string> Extra;")]
+    [InlineData("class Box<T> { public T Value; }", "static Box<string> Extra;")]
+    [InlineData("class Box<T> { public T Value; }", "static float Other = Id<float>(1f);")]
+    public void AddedClosedGeneric_KeepsTheRetainedOnes(string box, string extra)
+    {
+        if (!Backends.VmEnabled) return;
+        const string fields = """
+            static Box<int> Keep;
+            static Func<int, int> F;
+            static T Id<T>(T x) => x;
+            """;
+        const string setup = "Keep = new Box<int> { Value = 7 }; F = Id<int>;";
+        const string report = "Console.WriteLine(Keep.Value + \" \" + F(8));";
+        var v1 = box + Game(setup, report, fields);
+        var v2 = box + Game(setup, report, extra + "\n" + fields);
+        Assert.Equal("7 8", Reload(v1, v2));
+    }
 }
