@@ -83,6 +83,19 @@ public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Orig
 public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A call of a method the program declares. Recv is null for a static method
 public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
+// The read and the write find a null Recv, an index out of range and (the read) a key that is not there
+public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A value a built-in type gives for one of its values: the Count of a List, the Length of an array. It finds a null Recv itself
+public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A call of a method of a built-in type on one of its values: `list.Add(x)`. The method finds a null Recv itself, after the arguments
+public record BoundBuiltinCall(BoundExpr Recv, Symbol Method, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null
+public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new empty List, Dictionary, HashSet or Queue
+public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;
+// A new array of Length elements, each the default value of the element type
+public record BoundNewArray(BoundExpr Length, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;

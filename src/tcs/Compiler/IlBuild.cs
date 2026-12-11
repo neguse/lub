@@ -1930,49 +1930,12 @@ public sealed class IlBuild
         if (recvNode == null) return Unported("builtin static " + id, call);
         var recv = BuildExpr(recvNode);
         if (recv == null) return null;
+        // Dictionary.Add is a call only as a statement (BuildDictAddStatInto)
+        if (id != "Dict.Add" && PlainBuiltinCallee(m) != "") return PlainBuiltinCall(m, recvType, recv, args);
         switch (id)
         {
-            // TinySystem.Text methods are calls to the runtime's TinySystem.Utf8 (the receiver is the first argument)
-            case "Runes.RuneCount":
-            case "Runes.RuneSubstring":
-            case "Utf8.Slice":
-            case "Utf8.ToString":
-                return new IlCall("TinySystem.Utf8." + callee.Text, Prepend(recv, args), null, null);
-            case "List.Add":
-                return ListAdd(recvType!, recv, args);
-            case "List.RemoveAt":
-                return new IlCall("List.RemoveAt", Two(recv, args[0]), null, null);
-            case "List.Clear":
-            case "Dict.Clear":
-                return new IlCall(id, One(recv), IlType.Void, null);
-            case "List.Sort":
-                return SortCall("List.Sort", recvType, Prepend(recv, args));
-            case "List.Contains":
-            case "List.IndexOf":
-            case "List.Remove":
-                return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
-            case "List.FindIndex":
-            case "List.RemoveAll":
-            case "List.Insert":
-                return new IlCall("List." + callee.Text, Prepend(recv, args), null, null);
-            case "List.GetRange":
-                return new IlCall("List.GetRange", Prepend(recv, args), null, null);
-            case "Queue.Contains":
-                return new IlCall("TcsQueue.Contains", Prepend(recv, args), null, null);
-            case "Dict.ContainsKey":
-            case "Dict.Remove":
-                return new IlCall("Dict." + callee.Text, Two(recv, args[0]), null, null);
-            case "Queue.Enqueue":
-            case "Queue.Dequeue":
-            case "Queue.Clear":
-                return new IlCall("TcsQueue." + callee.Text, Prepend(recv, args), null, null);
             case "Queue.Peek":
                 return CopyIfMutableStruct(recvType!.Elem, new IlCall("TcsQueue.Peek", One(recv), ValueTypeOf(recvType.Elem), null));
-            case "HashSet.Add":
-            case "HashSet.Remove":
-            case "HashSet.Contains":
-            case "HashSet.Clear":
-                return new IlCall("TcsHashSet." + callee.Text, Prepend(recv, args), null, null);
             case "String.Contains":
             case "String.ContainsChar":
             case "String.Replace":
@@ -1998,12 +1961,6 @@ public sealed class IlBuild
                 return new IlInvoke(recv, callee.Text, args, null, null);
             case "Nullable.GetValueOrDefault":
                 return IlTyping.NullableGetOrDefault(recv, DefaultIl(IlTypes.UnwrapNullable(recvType!)), null);
-            case "String.Trim":
-                return new IlCall("String.Trim", One(recv), null, null);
-            case "String.ToUpper":
-                return new IlCall("__tcs_upper", One(recv), null, null);
-            case "String.ToLower":
-                return new IlCall("__tcs_lower", One(recv), null, null);
             // ToString on a string is the receiver itself. A null receiver faults (null in interpolation and concatenation is the empty string, so __tcs_str is not used)
             case "String.ToString":
                 return new IlNonNull(recv, recv.Ty, null);
@@ -2040,6 +1997,70 @@ public sealed class IlBuild
                 }
         }
         return Unported("builtin " + id, call);
+    }
+
+    // The built-in instance methods whose IL is a call of one runtime function with the receiver and then the arguments, as they are:
+    // the name of that function, or "" for any other method. The function finds a null receiver itself (il-spec §9)
+    public static string PlainBuiltinCallee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "List.Add":
+            case "List.RemoveAt":
+            case "List.Clear":
+            case "List.Sort":
+            case "List.Contains":
+            case "List.IndexOf":
+            case "List.Remove":
+            case "List.FindIndex":
+            case "List.RemoveAll":
+            case "List.Insert":
+            case "List.GetRange":
+            case "Dict.Add":
+            case "Dict.Clear":
+            case "Dict.ContainsKey":
+            case "Dict.Remove":
+            case "String.Trim":
+                return m.Builtin;
+            case "Queue.Contains":
+            case "Queue.Enqueue":
+            case "Queue.Dequeue":
+            case "Queue.Clear":
+                return "TcsQueue." + m.Name;
+            case "HashSet.Add":
+            case "HashSet.Remove":
+            case "HashSet.Contains":
+            case "HashSet.Clear":
+                return "TcsHashSet." + m.Name;
+            // TinySystem.Text methods are calls to the runtime's TinySystem.Utf8
+            case "Runes.RuneCount":
+            case "Runes.RuneSubstring":
+            case "Utf8.Slice":
+            case "Utf8.ToString":
+                return "TinySystem.Utf8." + m.Name;
+            case "String.ToUpper":
+                return "__tcs_upper";
+            case "String.ToLower":
+                return "__tcs_lower";
+        }
+        return "";
+    }
+
+    // The IL of a call of a method PlainBuiltinCallee names, from the IL of its receiver (of type recvType) and of its arguments
+    public static IlExpr PlainBuiltinCall(Symbol m, TypeSym? recvType, IlExpr recv, List<IlExpr> args)
+    {
+        var all = Prepend(recv, args);
+        switch (m.Builtin)
+        {
+            case "List.Sort":
+                return SortCall("List.Sort", recvType, all);
+            case "List.Add":
+            case "List.Clear":
+            case "Dict.Add":
+            case "Dict.Clear":
+                return new IlCall(PlainBuiltinCallee(m), all, IlType.Void, null);
+        }
+        return new IlCall(PlainBuiltinCallee(m), all, null, null);
     }
 
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
@@ -2188,7 +2209,7 @@ public sealed class IlBuild
     }
 
     // IL for List.Add
-    private static IlCall ListAdd(TypeSym listType, IlExpr recv, List<IlExpr> args)
+    private static IlCall ListAdd(IlExpr recv, List<IlExpr> args)
     {
         return new IlCall("List.Add", Prepend(recv, args), IlType.Void, null);
     }
@@ -2229,7 +2250,7 @@ public sealed class IlBuild
                 if (source == null) return null;
                 return new IlCall("List.Copy", One(source), null, null);
             }
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null, null);
+            if (init == null) return NewCollection(t);
             var items = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2242,10 +2263,10 @@ public sealed class IlBuild
             }
             return new IlTable(items, IlTypes.Type(t.Elem), null, false, null, null, null);
         }
-        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsQueue(t)) return NewCollection(t);
         if (IlTypes.IsHashSet(t))
         {
-            var created = new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
+            var created = NewCollection(t);
             if (init == null) return created;
             // Add each item, as C# does
             var stats = new List<IlStat>();
@@ -2264,7 +2285,7 @@ public sealed class IlBuild
         }
         if (IlTypes.IsDict(t))
         {
-            if (init == null) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null, null);
+            if (init == null) return NewCollection(t);
             var entries = new List<IlTableEntry>();
             if (init.List != null)
             {
@@ -2372,9 +2393,25 @@ public sealed class IlBuild
         var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
         IlExpr made;
         if (IlTypes.IsUserStruct(t) && hasCtorArgs) made = new IlStaticCall(TypeName(t), ctorName, args, IlTypes.Type(t), null);
-        else made = new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
+        else made = NewObject(t, ctor, args);
         if (init != null) return BuildObjectInitializerExpr(made, init, t);
         return made;
+    }
+
+    // The IL of a new object of the type t the program declares, made by ctor (null when the type declares no constructor) with these arguments
+    public IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
+    {
+        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
+        return new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
+    }
+
+    // The IL of a new empty List, Dictionary, HashSet or Queue of the type t
+    public static IlExpr NewCollection(TypeSym t)
+    {
+        if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsHashSet(t)) return new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
+        if (IlTypes.IsDict(t)) return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Arg(1)), IlTypes.Type(t.Arg(0)), false, null, null, null);
+        return new IlTable(new List<IlTableEntry>(), IlTypes.Type(t.Elem), null, false, null, null, null);
     }
 
     // Object initializer: lowers `new T(args) { M = v, Nested = { X = 1 }, Items = { a, b } }` into an IIFE.
@@ -2417,7 +2454,7 @@ public sealed class IlBuild
                     {
                         var built = BuildExpr(item);
                         if (built == null) return false;
-                        stats.Add(new IlCallStat(ListAdd(memberType!, member, One(WrapStructCopy(item, built))), null));
+                        stats.Add(new IlCallStat(ListAdd(member, One(WrapStructCopy(item, built))), null));
                     }
                 }
                 continue;
@@ -2457,11 +2494,17 @@ public sealed class IlBuild
         {
             var len = BuildExpr(na.B);
             if (len == null) return null;
-            // Elements of a type-argument type get the received default value (a zero value per element for a struct descriptor)
-            IlExpr? d = elem.Kind == TypeKind.TypeParam ? TypeArgDefaultValue(elem) : DefaultIl(elem);
-            return new IlNewArray(elemText!, len, d, null, null);
+            return NewArray(elem, len);
         }
         return new IlTable(new List<IlTableEntry>(), elemText, null, true, null, null, null);
+    }
+
+    // The IL of `new T[len]` (elem is T), from the IL of the length
+    public IlExpr NewArray(TypeSym elem, IlExpr len)
+    {
+        // Elements of a type-argument type get the received default value (a zero value per element for a struct descriptor)
+        IlExpr? d = elem.Kind == TypeKind.TypeParam ? TypeArgDefaultValue(elem) : DefaultIl(elem);
+        return new IlNewArray(IlTypes.Type(elem), len, d, null, null);
     }
 
     private IlExpr? BuildArrayItems(Node init, IlType? elementType)
@@ -2622,7 +2665,12 @@ public sealed class IlBuild
         var recv = BuildExpr(ea.A!);
         var index = BuildExpr(ea.List![0]);
         if (recv == null || index == null) return null;
-        var rt = ea.A!.Type;
+        return Element(ea.A!.Type, recv, index);
+    }
+
+    // The IL of `recv[index]`, from the IL of the receiver (of type rt) and of the index
+    public static IlExpr Element(TypeSym? rt, IlExpr recv, IlExpr index)
+    {
         if (IlTypes.IsUtf8Bytes(rt)) return new IlCall("TinySystem.Utf8.At", Two(recv, index), null, null);
         bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt);
         return IlTyping.Index(recv, index, plusOne, IlTypes.HasNilableElements(rt), null);
@@ -2849,7 +2897,7 @@ public sealed class IlBuild
         var valueArg = call.List[1].A!;
         var value = BuildExpr(valueArg);
         if (recv == null || key == null || value == null) return false;
-        acc.Add(new IlCallStat(new IlCall("Dict.Add", Three(recv, key, WrapStructCopy(valueArg, value)), IlType.Void, origin), origin));
+        acc.Add(new IlCallStat(IlTyped.WithOrigin(PlainBuiltinCall(call.Sym, callee.A.Type, recv, Two(key, WrapStructCopy(valueArg, value))), origin), origin));
         return true;
     }
 
@@ -4901,7 +4949,15 @@ public sealed class IlBuild
         }
         var obj = BuildExpr(ma.A!);
         if (obj == null) return null;
-        switch (id)
+        var member = BuiltinMember(sym, recvType, obj);
+        return member != null ? member : Unported("builtin member " + id, ma);
+    }
+
+    // The IL of the value of a built-in instance member (Count, Length, HasValue, etc.), from the IL of its receiver (of type recvType).
+    // Null when the member has no IL
+    public static IlExpr? BuiltinMember(Symbol sym, TypeSym? recvType, IlExpr obj)
+    {
+        switch (sym.Builtin)
         {
             case "Nullable.HasValue": return IlTyping.NullableHasValue(obj, null);
             case "Nullable.Value": return IlTyping.NullableValue(obj, null);
@@ -4918,7 +4974,7 @@ public sealed class IlBuild
             case "KVP.Value": return new IlField(obj, "Value", null, null);
         }
         if (IlTypes.IsDictCollection(recvType) && sym.Name == "Count") return new IlLen(obj, null, null);
-        return Unported("builtin member " + id, ma);
+        return null;
     }
 
     // Auto-implemented property (none of the accessors has a body)

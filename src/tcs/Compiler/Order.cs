@@ -7,7 +7,8 @@ namespace Tcs;
 // when an operand of a node acts (runs code of the program, writes something, or can fault), the other operands of the node are stable
 // (their value does not change: a literal, `this`, a local nothing writes meanwhile, a temporary). An operand that would break this goes to a temporary, in order.
 // The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
-// A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after its target is made safe to evaluate twice.
+// A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
+// A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after the operands of its target are made safe to evaluate twice.
 public sealed class Order
 {
     private int _temps;
@@ -72,30 +73,51 @@ public sealed class Order
 
     // ---- Assignments ----
 
-    // `target = value`: the target's receiver, then the value, then the check of the receiver and the write
-    private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
+    // A place is where an assignment writes: a local, a static field, a field of an object, an element of a collection.
+    // Its operands are the values that find it: the receiver of a field, the receiver and the index of an element
+    private static List<BoundExpr> PlaceOperands(BoundExpr place)
     {
-        if (assign.Target is BoundField field)
+        var r = new List<BoundExpr>();
+        if (place is BoundField field) r.Add(field.Recv);
+        else if (place is BoundElement element)
         {
-            var parts = new List<BoundExpr>();
-            parts.Add(field.Recv);
-            parts.Add(assign.Value);
-            var ops = Operands(parts, acc, NeedsCheck(field.Recv) ? 1 : -1);
-            return assign with { Target = field with { Recv = Checked(ops[0]) }, Value = ops[1] };
+            r.Add(element.Recv);
+            r.Add(element.Index);
         }
-        return assign with { Value = Value(assign.Value, acc) };
+        return r;
     }
 
-    // `target op= value`: the target's receiver once, then the read of the target, then the value, then the write
+    // The place with its operands ordered. The receiver of a field is checked here; an element finds a null receiver and a bad index itself, when it is read or written
+    private static BoundExpr PlaceOf(BoundExpr place, List<BoundExpr> ops)
+    {
+        if (place is BoundField field) return field with { Recv = Checked(ops[0]) };
+        if (place is BoundElement element) return element with { Recv = ops[0], Index = ops[1] };
+        return place;
+    }
+
+    // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field).
+    // The write to an element faults after the value too (a null collection, an index out of range): it is the write itself that finds them
+    private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
+    {
+        var parts = PlaceOperands(assign.Target);
+        int value = parts.Count;
+        parts.Add(assign.Value);
+        var ops = Operands(parts, acc, assign.Target is BoundField field && MayNeedCheck(field.Recv) ? value : -1);
+        var stored = ops[value];
+        ops.RemoveAt(value);
+        return assign with { Target = PlaceOf(assign.Target, ops), Value = stored };
+    }
+
+    // `target op= value`: the operands of the target once, then the read of the target (which finds a null receiver, a bad index), then the value, then the write.
+    // The target is evaluated twice, so its operands are made stable first
     private BoundExpr Compound(BoundCompoundAssign compound, List<BoundStat> acc)
     {
-        BoundExpr target = compound.Target;
-        if (target is BoundField field)
+        var found = Operands(PlaceOperands(compound.Target), acc, -1);
+        for (int i = 0; i < found.Count; i++)
         {
-            var recv = Value(field.Recv, acc);
-            if (!IsStable(recv)) recv = Pin(recv, acc);
-            target = field with { Recv = Checked(recv) };
+            if (!IsStable(found[i])) found[i] = Pin(found[i], acc);
         }
+        var target = PlaceOf(compound.Target, found);
         var parts = new List<BoundExpr>();
         parts.Add(target);
         parts.Add(compound.Value);
@@ -126,12 +148,33 @@ public sealed class Order
             var parts = new List<BoundExpr>();
             if (call.Recv != null) parts.Add(call.Recv);
             foreach (var a in call.Args) parts.Add(a);
-            var ops = Operands(parts, acc, call.Recv != null && NeedsCheck(call.Recv) ? 1 : -1);
+            var ops = Operands(parts, acc, call.Recv != null && MayNeedCheck(call.Recv) ? 1 : -1);
             if (call.Recv == null) return call with { Args = ops };
-            var args = new List<BoundExpr>();
-            for (int i = 1; i < ops.Count; i++) args.Add(ops[i]);
-            return call with { Recv = Checked(ops[0]), Args = args };
+            var recv = ops[0];
+            ops.RemoveAt(0);
+            return call with { Recv = Checked(recv), Args = ops };
         }
+        if (e is BoundElement element)
+        {
+            var parts = new List<BoundExpr>();
+            parts.Add(element.Recv);
+            parts.Add(element.Index);
+            var ops = Operands(parts, acc, -1);
+            return element with { Recv = ops[0], Index = ops[1] };
+        }
+        if (e is BoundBuiltinMember member) return member with { Recv = Value(member.Recv, acc) };
+        if (e is BoundBuiltinCall builtin)
+        {
+            var parts = new List<BoundExpr>();
+            parts.Add(builtin.Recv);
+            foreach (var a in builtin.Args) parts.Add(a);
+            var ops = Operands(parts, acc, -1);
+            var recv = ops[0];
+            ops.RemoveAt(0);
+            return builtin with { Recv = recv, Args = ops };
+        }
+        if (e is BoundNew made) return made with { Args = Operands(made.Args, acc, -1) };
+        if (e is BoundNewArray array) return array with { Length = Value(array.Length, acc) };
         return e;
     }
 
@@ -218,9 +261,16 @@ public sealed class Order
 
     // ---- The properties of an ordered expression ----
 
+    // An ordered receiver that may be null: not `this`, not a checked one, not a new object
     private static bool NeedsCheck(BoundExpr recv)
     {
-        return !(recv is BoundThis || recv is BoundNonNull);
+        return !(recv is BoundThis || recv is BoundNonNull || recv is BoundNew);
+    }
+
+    // A receiver, before it is ordered, that may get a check: a new object is never null, but the one that went to a temporary is checked as any local is
+    private static bool MayNeedCheck(BoundExpr recv)
+    {
+        return !(recv is BoundThis);
     }
 
     private static BoundExpr Checked(BoundExpr recv)
@@ -252,6 +302,10 @@ public sealed class Order
         if (e is BoundLiteral || e is BoundThis || e is BoundLocal) return false;
         // A static field read may run the initializers of its type
         if (e is BoundStaticField || e is BoundCall || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
+        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
+        if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall) return true;
+        // A constructor runs, and each evaluation makes another object. An array faults on a negative length
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
@@ -287,17 +341,11 @@ public sealed class Order
     {
         if (e is BoundCompoundAssign) return "a compound assignment is left";
         var ops = BoundNodes.Operands(e);
-        // The target of an assignment is a place, not a value: its receiver is the operand
-        if (e is BoundAssign assign && assign.Target is BoundField target)
+        // The target of an assignment is a place, not a value: the operands of the place are operands of the assignment
+        if (e is BoundAssign assign)
         {
-            ops = new List<BoundExpr>();
-            ops.Add(target.Recv);
+            ops = PlaceOperands(assign.Target);
             ops.Add(assign.Value);
-        }
-        else if (e is BoundAssign plain)
-        {
-            ops = new List<BoundExpr>();
-            ops.Add(plain.Value);
         }
         bool lazy = e is BoundConditional || e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
         int acting = 0;

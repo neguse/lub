@@ -113,7 +113,8 @@ public sealed class BoundBuilder
                     // An assignment in the position of a value is not built yet: its value is the value assigned, and the value of `x++` is the old one
                     if (e.Kind == NodeKind.Assign) built = Assign(e, at);
                     else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec) built = Step(e, at);
-                    else if (e.Kind == NodeKind.Call) built = Expr(e);
+                    // `new C();` runs the constructor and drops the object
+                    else if (e.Kind == NodeKind.Call || e.Kind == NodeKind.New) built = Expr(e);
                     else return No("expression statement " + e.Kind);
                     if (built == null) return false;
                     acc.Add(new BoundExprStat(built, origin));
@@ -149,7 +150,8 @@ public sealed class BoundBuilder
 
     // ---- Types ----
 
-    // The types whose values this builder handles so far: int, float, bool, string, the enums, and the classes and interfaces the program declares
+    // The types whose values this builder handles so far: int, float, bool, string, the enums, the classes and interfaces the program declares,
+    // and the arrays, Lists, Dictionaries, HashSets and Queues of these
     private static bool IsPlain(TypeSym? t)
     {
         if (t == null || t.ContainsTypeParam()) return false;
@@ -165,8 +167,37 @@ public sealed class BoundBuilder
                 return t.Decl != null && !t.Decl.IsRef;
             case TypeKind.Enum:
                 return t.Decl != null && !IlTypes.IsUIntEnum(t);
+            case TypeKind.Array:
+            case TypeKind.List:
+            case TypeKind.HashSet:
+            case TypeKind.Queue:
+                return t.Args != null && t.Args.Count == 1 && IsPlain(t.Elem);
+            case TypeKind.Dict:
+                return t.Args != null && t.Args.Count == 2 && IsPlain(t.Arg(0)) && IsPlain(t.Arg(1));
         }
         return false;
+    }
+
+    // An array or one of the built-in collections, of types this builder handles
+    private static bool IsCollection(TypeSym? t)
+    {
+        if (t == null || !IsPlain(t)) return false;
+        return t.Kind == TypeKind.Array || t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue;
+    }
+
+    // The name the table of built-in members (Builtins) gives the type of a receiver, or "" for a type whose built-in members are not built here
+    private static string BuiltinOwner(TypeSym t)
+    {
+        switch (t.Kind)
+        {
+            case TypeKind.Array: return "Array";
+            case TypeKind.List: return "List";
+            case TypeKind.Dict: return "Dictionary";
+            case TypeKind.HashSet: return "HashSet";
+            case TypeKind.Queue: return "Queue";
+            case TypeKind.String: return "string";
+        }
+        return "";
     }
 
     // A type whose values are references that == compares by identity (a record class compares its fields, and a string its text)
@@ -209,6 +240,12 @@ public sealed class BoundBuilder
                 return Member(e, origin);
             case NodeKind.Call:
                 return Call(e, origin);
+            case NodeKind.Index:
+                return Element(e, origin);
+            case NodeKind.New:
+                return New(e, origin);
+            case NodeKind.NewArray:
+                return NewArray(e, origin);
             case NodeKind.Binary:
                 return Binary(e, origin);
             case NodeKind.Unary:
@@ -266,37 +303,158 @@ public sealed class BoundBuilder
         if (!IsPlain(ma.Type)) return NoExpr("member of type " + (ma.Type != null ? ma.Type.Name : "?"));
         var s = ma.Sym;
         if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), ma.Type!, origin);
+        if (s != null && s.Builtin != "") return BuiltinMember(ma, s, origin);
         if (ma.Info != RefKind.Field && ma.Info != RefKind.Property) return NoExpr("member");
-        if (!IsStorage(s) || s!.Builtin != "") return NoExpr("member");
-        if (s.IsStatic) return new BoundStaticField(s, ma.Type!, origin);
+        if (!IsStorage(s)) return NoExpr("member");
+        if (s!.IsStatic) return new BoundStaticField(s, ma.Type!, origin);
         if (ma.A == null || !IsObject(ma.A.Type) || ma.A.Type!.Kind != TypeKind.Class) return NoExpr("member receiver");
         var recv = Expr(ma.A);
         if (recv == null) return null;
         return new BoundField(recv, s, ma.Type!, origin);
     }
 
+    // The Count of a collection and the Length of an array
+    private BoundExpr? BuiltinMember(Node ma, Symbol s, IlPos origin)
+    {
+        if (ma.Info != RefKind.Property || s.Kind != SymKind.Property || s.IsStatic || ma.A == null || ma.A.Info == RefKind.Type) return NoExpr("builtin member " + s.Builtin);
+        var rt = ma.A.Type;
+        if (!IsCollection(rt) || s.BuiltinOwner != BuiltinOwner(rt!) || ma.Type!.Kind != TypeKind.Int) return NoExpr("builtin member " + s.Builtin);
+        switch (s.Builtin)
+        {
+            case "Array.Length":
+            case "List.Count":
+            case "Dict.Count":
+            case "HashSet.Count":
+            case "Queue.Count":
+                break;
+            default:
+                return NoExpr("builtin member " + s.Builtin);
+        }
+        var recv = Expr(ma.A);
+        if (recv == null) return null;
+        return new BoundBuiltinMember(recv, s, ma.Type, origin);
+    }
+
+    // `recv[index]` of an array, a List or a Dictionary
+    private BoundExpr? Element(Node ea, IlPos origin)
+    {
+        if (ea.Value == 1) return NoExpr("conditional access");
+        var rt = ea.A != null ? ea.A.Type : null;
+        if (rt == null || ea.List == null || ea.List.Count != 1) return NoExpr("index");
+        if (!IsCollection(rt) || rt.Kind != TypeKind.Array && rt.Kind != TypeKind.List && rt.Kind != TypeKind.Dict) return NoExpr("index of " + rt.Name);
+        var elem = rt.Kind == TypeKind.Dict ? rt.Arg(1) : rt.Elem;
+        var key = rt.Kind == TypeKind.Dict ? rt.Arg(0) : TypeSym.IntType;
+        if (ea.Type == null || !SameType(ea.Type, elem)) return NoExpr("index of " + rt.Name);
+        var recv = Expr(ea.A!);
+        if (recv == null) return null;
+        var index = Expr(ea.List[0]);
+        if (index == null) return null;
+        if (!SameType(index.Type, key)) return NoExpr("index of type " + index.Type.Name);
+        return new BoundElement(recv, index, ea.Type, origin);
+    }
+
+    // The arguments of a call, each of the type of its parameter
+    private List<BoundExpr>? Args(Node call, List<ParamSym>? parameters, List<TypeSym>? typeArgs)
+    {
+        int count = call.List != null ? call.List.Count : 0;
+        if (parameters == null || parameters.Count != count)
+        {
+            No("call arguments");
+            return null;
+        }
+        var args = new List<BoundExpr>();
+        for (int i = 0; i < count; i++)
+        {
+            var a = call.List![i];
+            var p = parameters[i];
+            var type = typeArgs != null ? p.Type.Subst(typeArgs, null) : p.Type;
+            if (a.Flags != 0 || p.IsByRef || p.IsOut || p.IsThis || a.A == null || !IsPlain(type))
+            {
+                No("call argument");
+                return null;
+            }
+            var arg = Expr(a.A);
+            if (arg == null) return null;
+            // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
+            if (!SameType(arg.Type, type))
+            {
+                No("call argument of " + arg.Type.Name + " for " + type.Name);
+                return null;
+            }
+            args.Add(arg);
+        }
+        return args;
+    }
+
+    // A method of a built-in type called on a value: `list.Add(x)`. Only the methods whose IL is one call of the runtime with the receiver and the arguments
+    private BoundExpr? BuiltinCall(Node call, Symbol m, IlPos origin)
+    {
+        if ((call.Info != CallKind.Builtin && call.Info != CallKind.Method) || m.Kind != SymKind.Method || call.Text == "with") return NoExpr("call");
+        if (call.Value == 1) return NoExpr("conditional call");
+        var callee = call.A!;
+        if (m.IsStatic || IlBuild.PlainBuiltinCallee(m) == "") return NoExpr("builtin " + m.Builtin);
+        if (callee.Kind != NodeKind.Member || callee.Value == 1 || callee.A == null || callee.A.Info == RefKind.Type) return NoExpr("call receiver");
+        var rt = callee.A.Type;
+        if (rt == null || !IsPlain(rt) || BuiltinOwner(rt) == "" || m.BuiltinOwner != BuiltinOwner(rt)) return NoExpr("builtin " + m.Builtin + " on " + (rt != null ? rt.Name : "?"));
+        if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type))) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
+        if (call.Type.Kind != TypeKind.Void && !SameType(call.Type, m.Type.Subst(rt.Args, null))) return NoExpr("call of type " + call.Type.Name);
+        var recv = Expr(callee.A);
+        if (recv == null) return null;
+        var args = Args(call, m.Params, rt.Args);
+        if (args == null) return null;
+        return new BoundBuiltinCall(recv, m, args, call.Type, origin);
+    }
+
+    // `new C(args)` of a class the program declares, and a new empty List, Dictionary, HashSet or Queue
+    private BoundExpr? New(Node creation, IlPos origin)
+    {
+        var t = creation.Type;
+        if (t == null) return NoExpr("new");
+        if (creation.B != null) return NoExpr("initializer");
+        int count = creation.List != null ? creation.List.Count : 0;
+        if (creation.Info == NewKind.List || creation.Info == NewKind.Dict || creation.Info == NewKind.HashSet || creation.Info == NewKind.Queue)
+        {
+            if (count != 0 || !IsCollection(t) || t.Kind == TypeKind.Array) return NoExpr("new of " + t.Name);
+            return new BoundNewCollection(t, origin);
+        }
+        if (creation.Info != NewKind.Class || t.Kind != TypeKind.Class || !IsObject(t)) return NoExpr("new of " + t.Name);
+        // A generic class takes the default values of its type arguments as hidden arguments
+        if (t.Decl!.TypeParams.Count > 0 || IlTypes.PassesTypeArgDefaults(t.Decl)) return NoExpr("new of a generic class");
+        var ctor = creation.Sym;
+        if (ctor == null)
+        {
+            if (count != 0) return NoExpr("call arguments");
+            return new BoundNew(null, new List<BoundExpr>(), t, origin);
+        }
+        if (ctor.Kind != SymKind.Ctor || ctor.Builtin != "" || ctor.Owner != t.Decl) return NoExpr("constructor");
+        var args = Args(creation, ctor.Params, null);
+        if (args == null) return null;
+        return new BoundNew(ctor, args, t, origin);
+    }
+
+    // `new T[n]`: n elements of the default value of T
+    private BoundExpr? NewArray(Node na, IlPos origin)
+    {
+        var at = na.Type;
+        if (na.C != null) return NoExpr("array initializer");
+        if (na.B == null || at == null || at.Kind != TypeKind.Array || !IsCollection(at)) return NoExpr("new array");
+        var length = Expr(na.B);
+        if (length == null) return null;
+        if (length.Type.Kind != TypeKind.Int) return NoExpr("array length of type " + length.Type.Name);
+        return new BoundNewArray(length, at, origin);
+    }
+
     private BoundExpr? Call(Node call, IlPos origin)
     {
         var m = call.Sym;
+        if (m != null && m.Builtin != "") return BuiltinCall(call, m, origin);
         if (call.Info != CallKind.Method || m == null || m.Kind != SymKind.Method || m.Builtin != "" || call.Text == "with") return NoExpr("call");
         if (call.Value == 1) return NoExpr("conditional call");
         var owner = m.Owner;
         if (owner == null || owner.IsRef || owner.IsStruct || owner.TypeParams.Count > 0 || m.TypeParams != null || m.IsExtension) return NoExpr("callee");
         if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type))) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
-        int count = call.List != null ? call.List.Count : 0;
-        if (m.Params == null || m.Params.Count != count) return NoExpr("call arguments");
-        var args = new List<BoundExpr>();
-        for (int i = 0; i < count; i++)
-        {
-            var a = call.List![i];
-            var p = m.Params[i];
-            if (a.Flags != 0 || p.IsByRef || p.IsOut || p.IsThis || a.A == null || !IsPlain(p.Type)) return NoExpr("call argument");
-            var arg = Expr(a.A);
-            if (arg == null) return null;
-            // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
-            if (!SameType(arg.Type, p.Type)) return NoExpr("call argument of " + arg.Type.Name + " for " + p.Type.Name);
-            args.Add(arg);
-        }
+        var args = Args(call, m.Params, null);
+        if (args == null) return null;
         var callee = call.A!;
         BoundExpr? recv = null;
         if (!m.IsStatic)
@@ -324,7 +482,7 @@ public sealed class BoundBuilder
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
         {
             var other = lt.Kind == TypeKind.Null ? rt : lt;
-            if (other.Kind != TypeKind.String && !IsObject(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
+            if (other.Kind != TypeKind.String && !IsObject(other) && !IsCollection(other)) return NoExpr("operator " + bin.Text + " on " + other.Name + " and null");
             var value = Expr(lt.Kind == TypeKind.Null ? bin.B : bin.A);
             if (value == null) return null;
             BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
@@ -430,7 +588,7 @@ public sealed class BoundBuilder
         if (conv.Info == ConvKind.Identity)
         {
             // null to a reference type: the literal has the type of the place it goes to
-            if (conv.A.Kind == NodeKind.NullLit && (to.Kind == TypeKind.String || IsObject(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
+            if (conv.A.Kind == NodeKind.NullLit && (to.Kind == TypeKind.String || IsObject(to) || IsCollection(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, origin);
             if (!IsPlain(to) || !SameType(from, to)) return NoExpr("conversion from " + from.Name + " to " + to.Name);
             return Expr(conv.A);
         }
@@ -445,14 +603,15 @@ public sealed class BoundBuilder
         return NoExpr("conversion " + conv.Info);
     }
 
-    // The target of an assignment: a local, a field, or a static field
+    // The target of an assignment: a local, a field, a static field, or an element of a collection
     private BoundExpr? Target(Node left)
     {
         var x = left;
         while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
-        if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member) return NoExpr("assignment target " + x.Kind);
+        if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index) return NoExpr("assignment target " + x.Kind);
         var target = Expr(x);
         if (target == null) return null;
+        if (!(target is BoundLocal || target is BoundField || target is BoundStaticField || target is BoundElement)) return NoExpr("assignment target");
         if (target is BoundLocal local && local.Local.IsParam && local.Local.IsOut) return NoExpr("out parameter");
         return target;
     }

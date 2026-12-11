@@ -18,6 +18,28 @@ public static class BoundNodes
             if (callNode.Recv != null) r.Add(callNode.Recv);
             foreach (var x in callNode.Args) r.Add(x);
         }
+        else if (node is BoundElement elementNode)
+        {
+            r.Add(elementNode.Recv);
+            r.Add(elementNode.Index);
+        }
+        else if (node is BoundBuiltinMember builtinmemberNode)
+        {
+            r.Add(builtinmemberNode.Recv);
+        }
+        else if (node is BoundBuiltinCall builtincallNode)
+        {
+            r.Add(builtincallNode.Recv);
+            foreach (var x in builtincallNode.Args) r.Add(x);
+        }
+        else if (node is BoundNew newNode)
+        {
+            foreach (var x in newNode.Args) r.Add(x);
+        }
+        else if (node is BoundNewArray newarrayNode)
+        {
+            r.Add(newarrayNode.Length);
+        }
         else if (node is BoundBinary binaryNode)
         {
             r.Add(binaryNode.L);

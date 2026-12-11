@@ -88,6 +88,22 @@ public sealed class IlGen
             if (call.Recv == null) return new IlStaticCall(_names.TypeRef(call.Method.Owner!), _names.N(call.Method), args, null, null);
             return new IlInvoke(Expr(call.Recv), _names.N(call.Method), args, null, null);
         }
+        if (e is BoundElement element) return IlBuild.Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
+        if (e is BoundBuiltinMember member) return IlBuild.BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
+        if (e is BoundBuiltinCall builtin)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in builtin.Args) args.Add(Expr(a));
+            return IlBuild.PlainBuiltinCall(builtin.Method, builtin.Recv.Type, Expr(builtin.Recv), args);
+        }
+        if (e is BoundNew made)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in made.Args) args.Add(Expr(a));
+            return _names.NewObject(made.Type, made.Ctor, args);
+        }
+        if (e is BoundNewCollection collection) return IlBuild.NewCollection(collection.Type);
+        if (e is BoundNewArray array) return _names.NewArray(array.Type.Elem, Expr(array.Length));
         if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : IlUnOp.Neg, Expr(unary.E), null);
         if (e is BoundConversion conv) return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
         var bin = (BoundBinary)e;
