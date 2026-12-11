@@ -299,6 +299,8 @@ public class BoundOrderDifferentialTests
     [InlineData("Text(K(\"a\") + T(1) + K(\"b\") + s.Sides + l.Count + l[T(0)]);")]
     [InlineData("string no = null; Text(no + no); no += no; Text(no + 0.1f + (0f - 0f) + 10000000000f + false + (x - 7) + \"\");")]
     [InlineData("s.Name += K(\"x\"); S(s).Name += T(1); s.Next.Name = s.Name + s.Name; Text(s.Next.Name + (s.Name == \"x1\"));")]
+    // Blocks side by side declare locals of the same name
+    [InlineData("{ int k = T(1); x += k; } { float k = 2.5f; Say(k); } { string k = K(\"a\"); Text(k); } if (x > 0) { bool k = x > 5; if (k) x++; }")]
     // An omitted argument is the default value of the parameter
     [InlineData("x = Opt(T(1)) + Opt(T(2), T(3)) + Opt(1, 2, K(\"s\")) + (-2147483648 + 2147483647);")]
     // for: a counting loop, and the general form
