@@ -159,8 +159,6 @@ public sealed class Node
     public int Pos;
     public int End;
     public string Text = "";
-    // Inside a ?. chain, the name of the local that holds the already-evaluated value of this receiver
-    public string? CondRecv;
     public int Value;
     public int Flags;
     // The null-forgiving `x!` is written on this expression. It has no runtime meaning; it is kept for the C# rules on where `!` may be written
@@ -184,7 +182,6 @@ public sealed class Node
     // Extra binding info (see the Binder for its meaning per kind)
     public int Info;
     public TypeSym? Type2;
-    public Node? Bound;
     public List<TypeSym>? TypeArgs;
     public LocalSym? Local;
     // Method group candidates
@@ -197,8 +194,6 @@ public sealed class Node
     public bool CondTop;
     // Method group of extension methods
     public bool ExtGroup;
-    // Locals that a statement declares inside expressions (out var and pattern variables). The Emitter declares them before the statement
-    public List<LocalSym>? DeclLocals;
     // The symbol of a type declaration (TypeDecl) (written by the Declarer)
     public TypeDeclSym? TypeDecl;
     // The position of IL built from this syntax (IL from the same syntax shares the same IlPos)
@@ -232,8 +227,6 @@ public sealed class Node
     public int Count => List == null ? 0 : List.Count;
 
     public int Count2 => List2 == null ? 0 : List2.Count;
-
-    public int Count3 => List3 == null ? 0 : List3.Count;
 
     public Node Item(int i) => List![i];
 

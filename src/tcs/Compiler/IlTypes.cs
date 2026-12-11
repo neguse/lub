@@ -79,26 +79,9 @@ public static class IlTypes
         return b != null && b.Kind == TypeKind.UInt;
     }
 
-    // Integral source type (including char)
-    public static bool IsIntegralSource(TypeSym? t)
-    {
-        if (t == null) return false;
-        return IsIntegral(t) || t.Kind == TypeKind.Char;
-    }
-
     public static bool IsChar(TypeSym? t)
     {
         return t != null && t.Kind == TypeKind.Char;
-    }
-
-    public static bool IsBool(TypeSym? t)
-    {
-        return t != null && t.Kind == TypeKind.Bool;
-    }
-
-    public static bool IsString(TypeSym? t)
-    {
-        return t != null && t.Kind == TypeKind.String;
     }
 
     public static bool IsList(TypeSym? t)
@@ -140,17 +123,6 @@ public static class IlTypes
     public static bool IsUtf8Bytes(TypeSym? t)
     {
         return t != null && t.Kind == TypeKind.Utf8Bytes;
-    }
-
-    public static bool IsTuple(TypeSym? t)
-    {
-        return t != null && t.Kind == TypeKind.Tuple;
-    }
-
-    // Whether it is a value type (same as Roslyn's ITypeSymbol.IsValueType). Type arguments are not value types
-    public static bool IsValueType(TypeSym t)
-    {
-        return t.IsValueType;
     }
 
     // A struct declared in the source (tuples are the library's ValueTuple)

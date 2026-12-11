@@ -132,7 +132,6 @@ public sealed class Binder
     private LambdaFrame? _lambda;
     // Binding the argument of nameof, which reads only names: it captures no local and does not use this
     private bool _nameof;
-    private Node? _stmt;
     private int _depth;
     // Where a break (the innermost enclosing loop or switch) and a continue (the innermost enclosing loop) jump
     private JumpTarget _breakTarget;
@@ -349,7 +348,6 @@ public sealed class Binder
         var saveMember = _member;
         var saveLocals = _locals;
         var saveLambda = _lambda;
-        var saveStmt = _stmt;
         var saveBreak = _breakTarget;
         var saveContinue = _continueTarget;
         Symbol? prev = null;
@@ -377,7 +375,6 @@ public sealed class Binder
         _member = saveMember;
         _locals = saveLocals;
         _lambda = saveLambda;
-        _stmt = saveStmt;
         _breakTarget = saveBreak;
         _continueTarget = saveContinue;
         return m.ConstVal!;
@@ -667,7 +664,6 @@ public sealed class Binder
         var saveMember = _member;
         var saveLocals = _locals;
         var saveLambda = _lambda;
-        var saveStmt = _stmt;
         var saveBreak = _breakTarget;
         var saveContinue = _continueTarget;
         EnterType(f.Owner!, f, true);
@@ -687,7 +683,6 @@ public sealed class Binder
         _member = saveMember;
         _locals = saveLocals;
         _lambda = saveLambda;
-        _stmt = saveStmt;
         _breakTarget = saveBreak;
         _continueTarget = saveContinue;
         return f.ConstVal;
@@ -765,17 +760,6 @@ public sealed class Binder
 
     private void EnclosingNameError(string name, Node at) => Error("CS0136", "A local or parameter named '" + name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
 
-    // Local variables declared inside expressions (out var and patterns). They are declared before the statement
-    private void DeclareExprLocal(LocalSym l, Node at)
-    {
-        DeclareLocal(l, at);
-        if (_stmt != null)
-        {
-            if (_stmt.DeclLocals == null) _stmt.DeclLocals = new List<LocalSym>();
-            _stmt.DeclLocals.Add(l);
-        }
-    }
-
     // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
     // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
     // A static lambda captures nothing, so it cannot use an outer local or parameter other than a constant (CS8820)
@@ -833,12 +817,9 @@ public sealed class Binder
 
     private void BindStatement(Node s)
     {
-        var saveStmt = _stmt;
-        _stmt = s;
         switch (s.Kind)
         {
             case NodeKind.Block:
-                _stmt = saveStmt;
                 BindBlock(s);
                 return;
             case NodeKind.Empty:
@@ -918,7 +899,6 @@ public sealed class Binder
                 Error("CS1002", "Unexpected statement", s);
                 break;
         }
-        _stmt = saveStmt;
     }
 
     private Node BindCondition(Node e) => BindValue(e, TypeSym.BoolType);
@@ -1132,7 +1112,7 @@ public sealed class Binder
                     var l = new LocalSym(tgt.Text, lt);
                     tgt.Local = l;
                     tgt.Type = lt;
-                    DeclareExprLocal(l, tgt);
+                    DeclareLocal(l, tgt);
                     return;
                 }
             case NodeKind.DeconstructAssign:
@@ -1166,11 +1146,8 @@ public sealed class Binder
         {
             foreach (var init in s.List)
             {
-                var save = _stmt;
-                _stmt = init;
                 if (init.Kind == NodeKind.LocalDecl) BindLocalDecl(init);
                 else init.A = BindExprStatementExpr(init.A!);
-                _stmt = save;
             }
         }
         if (s.A != null) s.A = BindCondition(s.A);
@@ -1317,8 +1294,6 @@ public sealed class Binder
         foreach (var sec in s.List!)
         {
             PushScope();
-            var save = _stmt;
-            _stmt = sec;
             foreach (var label in sec.List!)
             {
                 if (label.Kind == NodeKind.CaseLabel) label.A = BindPattern(label.A!, gt);
@@ -1327,7 +1302,6 @@ public sealed class Binder
             {
                 if (label.Kind == NodeKind.CaseLabel && label.B != null) label.B = BindCondition(label.B);
             }
-            _stmt = save;
             if (sec.List2 != null)
             {
                 BindStatements(sec.List2);
@@ -3401,7 +3375,7 @@ public sealed class Binder
             {
                 var l = new LocalSym(a.Text, a.Type ?? TypeSym.ErrorType);
                 a.Local = l;
-                DeclareExprLocal(l, a);
+                DeclareLocal(l, a);
             }
         }
     }
@@ -3802,7 +3776,7 @@ public sealed class Binder
                     var l = new LocalSym(a.Text, lt);
                     a.Local = l;
                     a.Type = lt;
-                    DeclareExprLocal(l, a);
+                    DeclareLocal(l, a);
                 }
                 else if (a.Kind == NodeKind.PatDiscard)
                 {
@@ -4009,7 +3983,6 @@ public sealed class Binder
             return null;
         }
         var saveLambda = _lambda;
-        var saveStmt = _stmt;
         var saveDepth = _depth;
         var saveBreak = _breakTarget;
         var saveContinue = _continueTarget;
@@ -4042,7 +4015,6 @@ public sealed class Binder
         TypeSym? result = null;
         if (e.A != null)
         {
-            _stmt = null;
             // The variables an expression body declares are in a scope nested in that of the parameters, as the locals of a block body are
             PushScope();
             if (infer)
@@ -4062,7 +4034,6 @@ public sealed class Binder
         }
         else if (e.B != null)
         {
-            _stmt = null;
             BindBlock(e.B);
             if (!infer && del.Ret != null && del.Ret.Kind != TypeKind.Void && !del.Ret.IsError && CanComplete(e.B))
                 Error("CS1643", "Not all code paths return a value in lambda expression of type '" + del.Display() + "'", e);
@@ -4085,7 +4056,6 @@ public sealed class Binder
         }
         PopScope();
         _lambda = saveLambda;
-        _stmt = saveStmt;
         _depth = saveDepth;
         _breakTarget = saveBreak;
         _continueTarget = saveContinue;
@@ -5761,7 +5731,7 @@ public sealed class Binder
                 {
                     var l = new LocalSym(p.Text, input);
                     p.Local = l;
-                    DeclareExprLocal(l, p);
+                    DeclareLocal(l, p);
                     p.Type = input;
                     return p;
                 }
@@ -5787,7 +5757,7 @@ public sealed class Binder
                     CheckTypeTest(input, t, p);
                     var l = new LocalSym(p.Text, t);
                     p.Local = l;
-                    DeclareExprLocal(l, p);
+                    DeclareLocal(l, p);
                     return p;
                 }
             case NodeKind.PatConst:
@@ -5873,7 +5843,7 @@ public sealed class Binder
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
                         var l = new LocalSym(p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
                         p.Local = l;
-                        DeclareExprLocal(l, p);
+                        DeclareLocal(l, p);
                     }
                     return p;
                 }
@@ -5940,12 +5910,9 @@ public sealed class Binder
         foreach (var arm in e.List!)
         {
             PushScope();
-            var save = _stmt;
-            _stmt = arm;
             arm.A = BindPattern(arm.A!, it);
             if (arm.B != null) arm.B = BindCondition(arm.B);
             BindExpr(arm.C!, expected);
-            _stmt = save;
             PopScope();
             var at = arm.C!.Type!;
             if (IsTargetTyped(arm.C) || at.Kind == TypeKind.Null) targetTyped = true;
