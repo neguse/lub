@@ -39,6 +39,8 @@ public sealed class IlGen
         if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, loop.Origin);
         if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), count.Origin);
         if (s is BoundScope scope) return new IlDo(Block(scope.Body), scope.Origin);
+        if (s is BoundBreakScope breaks) return new IlBreakScope(Block(breaks.Body), breaks.Origin);
+        if (s is BoundNoMatch) return IlBuild.NoMatch();
         if (s is BoundForeach each) return new IlForeachList(each.Local.IlName, Expr(each.Collection), Block(each.Body), each.Origin);
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
         if (s is BoundBreak) return new IlBreak(s.Origin);
@@ -104,6 +106,7 @@ public sealed class IlGen
             var value = Expr(check.E);
             return new IlNonNull(value, value.Ty, value.Origin);
         }
+        if (e is BoundTypeTest test) return IlBuild.TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         if (e is BoundField field) return new IlField(Expr(field.Recv), _names.N(field.Field), null, null);
         if (e is BoundProperty get) return IlBuild.PropGet(get.Recv != null ? Expr(get.Recv) : null, _names.N(get.Property), StaticOwner(get), null, new List<IlExpr>(), null);
         if (e is BoundStaticField stat) return new IlStaticField(_names.TypeRef(stat.Field.Owner!), _names.N(stat.Field), IlBuild.ValueTypeOf(stat.Field.Type), null);
@@ -135,6 +138,7 @@ public sealed class IlGen
         if (e is BoundConversion conv)
         {
             if (conv.Kind == BoundConversionKind.Reference) return IlBuild.UpcastTo(conv.Type, Expr(conv.E));
+            if (conv.Kind == BoundConversionKind.As) return IlBuild.AsDesignated(Expr(conv.E), conv.Type);
             if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall("__tcs_bstr", One(Expr(conv.E)), IlType.String, null);
@@ -225,7 +229,7 @@ public sealed class IlGen
     {
         if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
         if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
-        if (operand is BoundConversion conv && conv.Kind != BoundConversionKind.Reference) return il;
+        if (operand is BoundConversion conv && conv.Kind != BoundConversionKind.Reference && conv.Kind != BoundConversionKind.As) return il;
         return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null), null);
     }
 

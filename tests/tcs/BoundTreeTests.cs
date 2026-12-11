@@ -108,12 +108,12 @@ public class BoundTreeTests
         var export = Exported("""
             public static class P
             {
-                public static int F(int a) { return a switch { 0 => 1, _ => 2 }; }
+                public static int F(int a) { return checked(a + 1); }
                 public static void Main() { }
             }
             """);
         Assert.Equal(1, export.BoundBodies);
-        Assert.Equal(["expression SwitchExpr"], export.UnboundBodies);
+        Assert.Equal(["expression Checked"], export.UnboundBodies);
     }
 
     // An operand that acts after another operand was read puts the read in a temporary
@@ -658,6 +658,113 @@ public class BoundTreeTests
     public void AnAssignmentInALoopCondition_RunsBeforeEveryTest()
     {
         InOrder(Body(Values, "Loop"), "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1))", "IlAssign(IlVar(\"x\"), IlVar(\"__tcs_t0\"))", "IlBreak");
+    }
+
+    // ---- is, switch statements, switch expressions ----
+
+    private const string Patterns = """
+        using System;
+        public enum K { A, B, C }
+        public interface IShape { int Sides { get; } }
+        public class Sq : IShape { public int Sides { get { return 4; } } public int W; public string Name; }
+        public class Tri : IShape { public int Sides { get { return 3; } } public K Kind; }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static IShape Make() { return new Sq(); }
+            public static int Declared(IShape s) { if (s is Sq q) return q.W; return 0; }
+            public static bool Lazy(IShape s, bool on) { return on && s is Sq q && q.W > 0; }
+            public static bool Combined(K k, int n) { return k is K.A or K.C && n is > 0 and < 10; }
+            public static bool OfCall() { return Make() is Sq or Tri; }
+            public static bool Nulls(string t, IShape s) { return t is not null && s is null; }
+            public static bool Members(IShape s) { return s is Sq { W: 0, Name: "a" or "b" }; }
+            public static int Sections(K k, int x) { switch (k) { case K.A: x = 1; break; case K.B: case K.C: if (x > 5) break; x = Arg(); break; default: x = 3; break; } return x; }
+            public static int NoBreak(K k) { switch (k) { case K.A: return 1; default: return 2; } }
+            public static int Cases(IShape s) { switch (s) { case Sq q when q.W > Arg(): return q.W; case Tri: return 3; case null: return -1; } return 0; }
+            public static string Arms(int n) { return n switch { 0 => "zero", > 0 and < 5 => "few", _ => "many" }; }
+            public static int NoArmForAll(K k) { return k switch { K.A => Arg(), K.B => 2 }; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfThePatternsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Patterns).UnboundBodies);
+    }
+
+    // The variable of a pattern takes the input as an object of its type (null when it is not one), and the test reads the variable. It is declared before the statement
+    [Fact]
+    public void APatternVariable_TakesTheInputBeforeTheTest()
+    {
+        InOrder(Body(Patterns, "Declared"), "IlLocal(\"q\", null, \"Sq\")", "IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\")))", "IlIf([(IlIsType(IlVar(\"q\"), \"Sq\"), { IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) })], null)");
+        // Under &&, the write is under the if of the left operand
+        InOrder(Body(Patterns, "Lazy"), "IlLocal(\"q\", null, \"Sq\")", "IlLocal(\"__tcs_t0\", IlVar(\"on\")", "IlIf([(IlVar(\"__tcs_t0\"), { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\"))); IlAssign(IlVar(\"__tcs_t0\"), IlIsType(IlVar(\"q\"), \"Sq\")) })], null)",
+            "IlReturn(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlField(IlNonNull(IlVar(\"q\")), \"W\"), IlLit(Int, 0))))");
+    }
+
+    // A pattern is a test: ==, <, a type test, && and ||. A local is read in place, and any other input goes to a temporary when the test reads it more than once
+    [Fact]
+    public void APattern_IsATestOnTheInput()
+    {
+        Assert.Contains("IlReturn(IlBin(And, IlBin(Or, IlBin(Eq, IlVar(\"k\"), IlLit(Int, 0)), IlBin(Eq, IlVar(\"k\"), IlLit(Int, 2))), IlBin(And, IlBin(Gt, IlVar(\"n\"), IlLit(Int, 0)), IlBin(Lt, IlVar(\"n\"), IlLit(Int, 10)))))", Body(Patterns, "Combined"));
+        InOrder(Body(Patterns, "OfCall"), "IlLocal(\"__tcs_p0\", IlStaticCall(\"P\", \"Make\", [])", "IlReturn(IlBin(Or, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlIsType(IlVar(\"__tcs_p0\"), \"Tri\")))");
+        Assert.Contains("IlReturn(IlBin(And, IlUn(Not, IlBin(Eq, IlVar(\"t\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"s\"), IlLit(Null, null))))", Body(Patterns, "Nulls"));
+    }
+
+    // A property pattern with a type tests the input taken as that type, then reads each member once, a later member only when the ones before it matched
+    [Fact]
+    public void APropertyPattern_ReadsEachMemberOnce()
+    {
+        var body = Body(Patterns, "Members");
+        Assert.Equal(1, body.Split("\"Name\"").Length - 1);
+        InOrder(body, "IlLocal(\"__tcs_p0\", IlAs(IlVar(\"s\")), \"Sq\")", "IlBin(And, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlBin(Eq, IlField(IlNonNull(IlVar(\"__tcs_p0\")), \"W\"), IlLit(Int, 0)))",
+            "IlIf([(IlVar(\"__tcs_t0\"), { IlLocal(\"__tcs_p1\", IlField(IlNonNull(IlVar(\"__tcs_p0\")), \"Name\")", "IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p1\"), IlLit(String, \"a\")), IlBin(Eq, IlVar(\"__tcs_p1\"), IlLit(String, \"b\")))");
+    }
+
+    // A switch statement is the input in a temporary and one if for each section, the default as the else. Only a break that is not the end of its section needs a scope to leave
+    [Fact]
+    public void ASwitchStatement_IsAChainOfIfs()
+    {
+        var sections = Body(Patterns, "Sections");
+        InOrder(sections, "IlBreakScope({ IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 2))), {",
+            "IlBreak()", "})], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) })");
+        Assert.Equal(1, sections.Split("IlBreak()").Length - 1);
+        var plain = Body(Patterns, "NoBreak");
+        Assert.DoesNotContain("IlBreakScope", plain);
+        InOrder(plain, "IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlReturn(IlLit(Int, 1)) })], { IlReturn(IlLit(Int, 2)) })");
+    }
+
+    // The variable of a case has its value before the first test, and a `when` is evaluated only when its pattern matched
+    [Fact]
+    public void ACase_BindsItsVariableBeforeTheFirstTest()
+    {
+        InOrder(Body(Patterns, "Cases"), "IlLocal(\"__tcs_p0\", IlVar(\"s\"), \"IShape\")", "IlLocal(\"q\", IlAs(IlVar(\"__tcs_p0\")), \"Sq\")", "IlLocal(\"__tcs_t1\", IlIsType(IlVar(\"q\"), \"Sq\")",
+            "IlIf([(IlVar(\"__tcs_t1\"), { IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"q\")), \"W\")", "IlAssign(IlVar(\"__tcs_t1\"), IlBin(Gt, IlVar(\"__tcs_t0\"), " + Call,
+            "IlIf([(IlVar(\"__tcs_t1\"), {", "(IlIsType(IlVar(\"__tcs_p0\"), \"Tri\"), {", "(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Null, null)), {");
+    }
+
+    // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
+    [Fact]
+    public void ASwitchExpression_IsAChainOfIfsThatWriteATemporary()
+    {
+        InOrder(Body(Patterns, "Arms"), "IlLocal(\"__tcs_p0\", IlVar(\"n\"), \"int\")", "IlLocal(\"__tcs_p1\", null, \"string\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"zero\")) })",
+            "{ IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"few\")) })], { IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"many\")) })", "IlReturn(IlVar(\"__tcs_p1\"))");
+        InOrder(Body(Patterns, "NoArmForAll"), "{ IlAssign(IlVar(\"__tcs_p1\"), " + Call, "{ IlAssign(IlVar(\"__tcs_p1\"), IlLit(Int, 2)) })], { IlCallStat(IlCall(\"__tcs_nomatch\", [])) })", "IlReturn(IlVar(\"__tcs_p1\"))");
+    }
+
+    [Theory]
+    [InlineData("static bool F(object o) { return o is string; }", "name of type object")]
+    [InlineData("static bool F(int n) { return n is var m && m > 0; }", "pattern variable inside a pattern")]
+    [InlineData("static bool F(char c) { return c is 'a'; }", "name of type char")]
+    [InlineData("static bool F(int? n) { return n is 1; }", "name of type Nullable")]
+    [InlineData("static bool F(V v) { return v is { X: 1 }; }", "name of type V")]
+    [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }", "property pattern on List")]
+    [InlineData("class C { public int X; } interface I { } static bool F(I i) { return i is C and { X: 1 }; }", "pattern after a type pattern")]
+    [InlineData("static int F(string s) { switch (s) { case var t: return 1; } return 0; }", "pattern variable inside a pattern")]
+    public void WhatTheBoundTreeLacksOfPatterns_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
 
     // ---- out arguments ----

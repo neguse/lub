@@ -151,6 +151,8 @@ public sealed class BoundBuilder
                 }
             case NodeKind.Foreach:
                 return Foreach(stmt, origin, acc);
+            case NodeKind.Switch:
+                return Switch(stmt, origin, acc);
             case NodeKind.While:
                 {
                     var cond = Expr(stmt.A!);
@@ -265,6 +267,265 @@ public sealed class BoundBuilder
         return true;
     }
 
+    // ---- Decisions over one input: is, switch ----
+
+    // The input of a decision, with the type the patterns were bound for
+    private BoundExpr? DecisionInput(Node input)
+    {
+        var built = Expr(input);
+        if (built == null) return null;
+        if (!SameType(IlBuild.NaturalType(input), built.Type)) return NoExpr("pattern on a converted input");
+        return built;
+    }
+
+    // `input is pattern`. The variable of the pattern is declared before the statement
+    private BoundExpr? Is(Node test, IlPos origin)
+    {
+        if (test.Type == null || test.Type.Kind != TypeKind.Bool) return NoExpr("is");
+        var input = DecisionInput(test.A!);
+        if (input == null) return null;
+        var c = Case(test.B!, null, input.Type);
+        if (c == null) return null;
+        if (c.Local != null) _declared.Add(new BoundLocalDecl(c.Local, null, c.Local.Type, origin));
+        return new BoundIs(input, c.Pattern, c.Local, test.Type, origin);
+    }
+
+    // A pattern in the root position (the right side of is, a case, an arm), where it can have a variable, and its `when`
+    private BoundCase? Case(Node p, Node? when, TypeSym input)
+    {
+        LocalSym? local = null;
+        BoundPattern? pattern;
+        // `T _` is the type pattern T
+        bool named = p.Local != null && p.Text != "_";
+        if (p.Kind == NodeKind.PatDecl)
+        {
+            if (p.Type == null || !IsObject(input) || !IsObject(p.Type)) return NoCase("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
+            pattern = new BoundTypePattern(p.Type, IlBuild.Origin(p));
+            if (named)
+            {
+                if (!SameType(p.Local!.Type, p.Type)) return NoCase("pattern variable");
+                local = p.Local;
+            }
+        }
+        else if (p.Kind == NodeKind.PatProp && p.Local != null)
+        {
+            pattern = Property(p, input);
+            if (pattern == null) return null;
+            if (named)
+            {
+                if (!IsObject(p.Local.Type) || !SameType(p.Local.Type, p.A != null ? p.Type! : input)) return NoCase("pattern variable");
+                local = p.Local;
+            }
+        }
+        else pattern = Pattern(p, input);
+        if (pattern == null) return null;
+        BoundExpr? condition = null;
+        if (when != null)
+        {
+            condition = Expr(when);
+            if (condition == null) return null;
+            if (condition.Type.Kind != TypeKind.Bool) return NoCase("when");
+        }
+        return new BoundCase(pattern, local, condition);
+    }
+
+    private BoundCase? NoCase(string what)
+    {
+        No(what);
+        return null;
+    }
+
+    private BoundPattern? NoPattern(string what)
+    {
+        No(what);
+        return null;
+    }
+
+    // A pattern on an input of the type given. A pattern has a variable only in the root position (Case)
+    private BoundPattern? Pattern(Node p, TypeSym input)
+    {
+        var origin = IlBuild.Origin(p);
+        switch (p.Kind)
+        {
+            case NodeKind.PatDiscard:
+                return new BoundAnyPattern(origin);
+            case NodeKind.PatConst:
+                {
+                    var value = PatternConstant(p.A!, input);
+                    if (value == null) return null;
+                    return new BoundConstantPattern(value, origin);
+                }
+            case NodeKind.PatRel:
+                {
+                    BoundBinaryOp op;
+                    if (p.Text != "<" && p.Text != "<=" && p.Text != ">" && p.Text != ">=" || !OperatorOf(p.Text, input.Kind, out op)) return NoPattern("pattern " + p.Text + " on " + input.Name);
+                    var value = PatternConstant(p.A!, input);
+                    if (value == null) return null;
+                    if (value.Value.Kind == ConstKind.Null) return NoPattern("pattern " + p.Text + " null");
+                    return new BoundRelationalPattern(op, value, origin);
+                }
+            case NodeKind.PatType:
+                if (p.Type == null || !IsObject(input) || !IsObject(p.Type)) return NoPattern("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
+                return new BoundTypePattern(p.Type, origin);
+            case NodeKind.PatNot:
+                {
+                    var inner = Pattern(p.A!, input);
+                    if (inner == null) return null;
+                    return new BoundNotPattern(inner, origin);
+                }
+            case NodeKind.PatAnd:
+            case NodeKind.PatOr:
+                {
+                    // The right side of `and` after a type is bound for an input of that type: it is not tested on the input as it is
+                    if (p.Kind == NodeKind.PatAnd && (p.A!.Kind == NodeKind.PatType || p.A.Kind == NodeKind.PatDecl) && (p.A.Type == null || !SameType(p.A.Type, input))) return NoPattern("pattern after a type pattern");
+                    var left = Pattern(p.A!, input);
+                    if (left == null) return null;
+                    var right = Pattern(p.B!, input);
+                    if (right == null) return null;
+                    if (p.Kind == NodeKind.PatAnd) return new BoundAndPattern(left, right, origin);
+                    return new BoundOrPattern(left, right, origin);
+                }
+            case NodeKind.PatProp:
+                if (p.Local != null) return NoPattern("pattern variable inside a pattern");
+                return Property(p, input);
+            case NodeKind.PatDecl:
+            case NodeKind.PatVar:
+                return NoPattern("pattern variable inside a pattern");
+        }
+        return NoPattern("pattern " + p.Kind);
+    }
+
+    // The constant of a constant or relational pattern, of the type of the input. null has the type of the input
+    private BoundLiteral? PatternConstant(Node value, TypeSym input)
+    {
+        var origin = IlBuild.Origin(value);
+        var c = value.HasConst ? value.Const : null;
+        var x = value;
+        while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
+        if (x.Kind == NodeKind.NullLit) c = new ConstValue(ConstKind.Null);
+        if (c == null || !IsPlain(input))
+        {
+            No("pattern constant on " + input.Name);
+            return null;
+        }
+        if (c.Kind == ConstKind.Null)
+        {
+            if (input.Kind == TypeKind.String || IsObject(input) || IsCollection(input)) return new BoundLiteral(c, input, origin);
+        }
+        else if (value.Type != null && SameType(value.Type, input))
+        {
+            if (input.Kind == TypeKind.Int && c.Kind == ConstKind.Int) return new BoundLiteral(c, input, origin);
+            if (input.Kind == TypeKind.Enum && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfInt(c.I), input, origin);
+            if (input.Kind == TypeKind.Float && c.Kind == ConstKind.Float) return new BoundLiteral(c, input, origin);
+            if (input.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundLiteral(c, input, origin);
+            if (input.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundLiteral(c, input, origin);
+        }
+        No("pattern constant " + c.Kind + " on " + input.Name);
+        return null;
+    }
+
+    // A property pattern `T { A: p, B: q }` or `{ A: p }` on an object: each member is a field or a property with a get accessor of the class the pattern tests
+    private BoundPattern? Property(Node p, TypeSym input)
+    {
+        var origin = IlBuild.Origin(p);
+        TypeSym? target = p.A != null ? p.Type : null;
+        var holder = target != null ? target : input;
+        if (!IsObject(input) || !IsObject(holder)) return NoPattern("property pattern on " + input.Name);
+        var members = new List<BoundMemberPattern>();
+        if (p.List != null)
+        {
+            foreach (var sub in p.List)
+            {
+                var s = sub.Sym;
+                if (sub.Text == "" || s == null || s.IsStatic || s.Builtin != "" || sub.A == null || sub.Type == null || !IsPlain(sub.Type)) return NoPattern("property pattern member");
+                if (s.Owner == null || s.Owner != holder.Decl) return NoPattern("property pattern member of another type");
+                bool accessed = sub.Info == RefKind.Property && IsAccessed(s);
+                if (!accessed && (sub.Info != RefKind.Field && sub.Info != RefKind.Property || !IsStorage(s) || holder.Kind != TypeKind.Class)) return NoPattern("property pattern member: " + NotStorage(s));
+                if (accessed && !s.HasGetter) return NoPattern("property pattern member");
+                var inner = Pattern(sub.A, sub.Type);
+                if (inner == null) return null;
+                members.Add(new BoundMemberPattern(s, accessed, sub.Type, inner));
+            }
+        }
+        return new BoundPropertyPattern(target, members, origin);
+    }
+
+    // The statements of a switch section, without the break that ends it. A block in a section is its statements
+    private bool SectionStats(List<Node> statements, bool ends, List<BoundStat> acc)
+    {
+        for (int i = 0; i < statements.Count; i++)
+        {
+            var stmt = statements[i];
+            bool last = ends && i == statements.Count - 1;
+            if (last && stmt.Kind == NodeKind.Break) continue;
+            if (stmt.Kind == NodeKind.Block)
+            {
+                if (stmt.List != null && !SectionStats(stmt.List, last, acc)) return false;
+                continue;
+            }
+            if (!Stat(stmt, acc)) return false;
+        }
+        return true;
+    }
+
+    private bool Switch(Node sw, IlPos origin, List<BoundStat> acc)
+    {
+        var input = DecisionInput(sw.A!);
+        if (input == null) return false;
+        var sections = new List<BoundSwitchSection>();
+        bool hasDefault = false;
+        if (sw.List != null)
+        {
+            foreach (var section in sw.List)
+            {
+                var cases = new List<BoundCase>();
+                bool isDefault = false;
+                if (section.List != null)
+                {
+                    foreach (var label in section.List)
+                    {
+                        if (label.Kind == NodeKind.DefaultLabel)
+                        {
+                            if (hasDefault) return No("switch with two default labels");
+                            hasDefault = true;
+                            isDefault = true;
+                            continue;
+                        }
+                        if (label.Kind != NodeKind.CaseLabel || label.A == null) return No("switch label");
+                        var c = Case(label.A, label.B, input.Type);
+                        if (c == null) return false;
+                        cases.Add(c);
+                    }
+                }
+                var body = new List<BoundStat>();
+                if (section.List2 != null && !SectionStats(section.List2, true, body)) return false;
+                sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body)));
+            }
+        }
+        acc.Add(new BoundSwitch(input, sections, origin));
+        return true;
+    }
+
+    // A switch expression: each arm is a case and the value it gives, of the type of the expression
+    private BoundExpr? SwitchValue(Node sx, IlPos origin)
+    {
+        if (!IsPlain(sx.Type) || sx.List == null || sx.List.Count == 0) return NoExpr("switch expression of type " + (sx.Type != null ? sx.Type.Name : "?"));
+        var input = DecisionInput(sx.A!);
+        if (input == null) return null;
+        var arms = new List<BoundSwitchArm>();
+        foreach (var arm in sx.List)
+        {
+            if (arm.A == null || arm.C == null) return NoExpr("switch arm");
+            var c = Case(arm.A, arm.B, input.Type);
+            if (c == null) return null;
+            var value = Expr(arm.C);
+            if (value == null) return null;
+            if (!SameType(value.Type, sx.Type!)) return NoExpr("switch arm of " + value.Type.Name + " for " + sx.Type!.Name);
+            arms.Add(new BoundSwitchArm(c, value));
+        }
+        return new BoundSwitchValue(input, arms, sx.Type!, origin);
+    }
+
     // ---- Types ----
 
     // The types whose values this builder handles so far: int, float, bool, string, the enums, the classes and interfaces the program declares,
@@ -375,6 +636,10 @@ public sealed class BoundBuilder
             case NodeKind.PreIncDec:
             case NodeKind.PostIncDec:
                 return Step(e, origin);
+            case NodeKind.Is:
+                return Is(e, origin);
+            case NodeKind.SwitchExpr:
+                return SwitchValue(e, origin);
             case NodeKind.Conditional:
                 {
                     if (!IsPlain(e.Type)) return NoExpr("conditional of type " + (e.Type != null ? e.Type.Name : "?"));

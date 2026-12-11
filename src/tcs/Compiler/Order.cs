@@ -13,11 +13,15 @@ namespace Tcs;
 // A call that also writes places (out arguments) becomes a statement too: its operands are evaluated as those of the call, then the call runs, then its value and the values for the places are written.
 // C# evaluates the operands of an out place with the other arguments, from left to right; a place is a local or a discard here, which has none.
 //
-// The locals that are not stable. A local changes in two ways: a statement writes it, or something inside an expression writes it (an assignment or a call with an out argument, in the position of a value).
+// A sequence (BoundSequence, what a lowering pass makes of an expression that needs statements) is opened the same way: its statements, in order, then its value.
+//
+// The locals that are not stable. A local changes in two ways: a statement writes it, or something inside an expression writes it
+// (an assignment or a call with an out argument in the position of a value, a statement of a sequence).
 // A statement runs between two expressions, never while one is evaluated, so it cannot come between two operands of a node.
 // A method that is called cannot write a local of its caller. So the only locals an operand can change after another operand read them are
 // the ones written inside an expression, anywhere in the body: those are unstable (a property of the local, not of the place it is read), and a read of one is pinned like any other value that changes.
 // A statement this pass makes from such an expression writes only these locals and its own temporaries, which are read only after it.
+// A local a sequence declares is its own temporary: only the sequence writes it, before its value is read, so it is stable.
 public sealed class Order
 {
     private int _temps;
@@ -28,15 +32,16 @@ public sealed class Order
     {
         _temps = 0;
         _unstable = new List<LocalSym>();
-        Unstable(body);
+        Unstable(body.Stats, null);
         return Block(body);
     }
 
     // ---- The unstable locals ----
 
-    private void Unstable(BoundBlock block)
+    // own is null for the statements of the body. For the statements of a sequence, which run inside an expression, it is the locals the sequence declares
+    private void Unstable(List<BoundStat> stats, List<LocalSym>? own)
     {
-        foreach (var s in block.Stats)
+        foreach (var s in stats)
         {
             if (s is BoundLocalDecl decl)
             {
@@ -45,32 +50,37 @@ public sealed class Order
             else if (s is BoundExprStat stat)
             {
                 // The write of an assignment or of a call that is a statement runs after everything else of the statement: only what is inside it is looked at
-                if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall) UnstableInside(stat.E);
+                if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall)
+                {
+                    if (own != null) Written(stat.E, own);
+                    UnstableInside(stat.E);
+                }
                 else Unstable(stat.E);
             }
             else if (s is BoundIf branch)
             {
                 Unstable(branch.Cond);
-                Unstable(branch.Then);
-                if (branch.Else != null) Unstable(branch.Else);
+                Unstable(branch.Then.Stats, own);
+                if (branch.Else != null) Unstable(branch.Else.Stats, own);
             }
             else if (s is BoundWhile loop)
             {
                 Unstable(loop.Cond);
-                Unstable(loop.Body);
-                if (loop.Step != null) Unstable(loop.Step);
+                Unstable(loop.Body.Stats, own);
+                if (loop.Step != null) Unstable(loop.Step.Stats, own);
             }
             else if (s is BoundCount count)
             {
                 Unstable(count.Start);
                 Unstable(count.Limit);
-                Unstable(count.Body);
+                Unstable(count.Body.Stats, own);
             }
-            else if (s is BoundScope scope) Unstable(scope.Body);
+            else if (s is BoundScope scope) Unstable(scope.Body.Stats, own);
+            else if (s is BoundBreakScope breaks) Unstable(breaks.Body.Stats, own);
             else if (s is BoundForeach each)
             {
                 Unstable(each.Collection);
-                Unstable(each.Body);
+                Unstable(each.Body.Stats, own);
             }
             else if (s is BoundReturn ret)
             {
@@ -82,18 +92,35 @@ public sealed class Order
     // e is in the position of a value: a local it writes is unstable
     private void Unstable(BoundExpr e)
     {
-        if (e is BoundAssign assign) Written(assign.Target);
-        else if (e is BoundCompoundAssign compound) Written(compound.Target);
-        else if (e is BoundOutCall call)
+        if (e is BoundSequence seq)
         {
-            foreach (var place in call.Outs) Written(place);
+            var own = new List<LocalSym>();
+            foreach (var s in seq.Before)
+            {
+                if (s is BoundLocalDecl decl) own.Add(decl.Local);
+            }
+            Unstable(seq.Before, own);
+            Unstable(seq.Value);
+            return;
         }
+        Written(e, null);
         UnstableInside(e);
     }
 
-    private void Written(BoundExpr place)
+    // The locals e writes itself, but for the ones in own, are unstable
+    private void Written(BoundExpr e, List<LocalSym>? own)
     {
-        if (place is BoundLocal local && !_unstable.Contains(local.Local)) _unstable.Add(local.Local);
+        var places = new List<BoundExpr>();
+        if (e is BoundAssign assign) places.Add(assign.Target);
+        else if (e is BoundCompoundAssign compound) places.Add(compound.Target);
+        else if (e is BoundOutCall call)
+        {
+            foreach (var place in call.Outs) places.Add(place);
+        }
+        foreach (var place in places)
+        {
+            if (place is BoundLocal local && !_unstable.Contains(local.Local) && (own == null || !own.Contains(local.Local))) _unstable.Add(local.Local);
+        }
     }
 
     private void UnstableInside(BoundExpr e)
@@ -152,6 +179,7 @@ public sealed class Order
             acc.Add(count with { Start = start, Body = Block(count.Body) });
         }
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
+        else if (s is BoundBreakScope breaks) acc.Add(breaks with { Body = Block(breaks.Body) });
         else if (s is BoundForeach each)
         {
             // The collection is evaluated once: its statements run before the loop
@@ -290,6 +318,12 @@ public sealed class Order
         if (e is BoundProperty property) return property.Recv == null ? property : property with { Recv = Checked(Value(property.Recv, acc)) };
         if (e is BoundUnary unary) return unary with { E = Value(unary.E, acc) };
         if (e is BoundConversion conv) return conv with { E = Value(conv.E, acc) };
+        if (e is BoundTypeTest test) return test with { E = Value(test.E, acc) };
+        if (e is BoundSequence seq)
+        {
+            foreach (var s in seq.Before) Stat(s, acc);
+            return Value(seq.Value, acc);
+        }
         if (e is BoundBinary bin)
         {
             if (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr) return ShortCircuit(bin, acc);
@@ -449,6 +483,7 @@ public sealed class Order
         if (e is BoundLocal local) return !_unstable.Contains(local.Local);
         if (e is BoundUnary unary) return IsStable(unary.E);
         if (e is BoundConversion conv) return IsStable(conv.E);
+        if (e is BoundTypeTest test) return IsStable(test.E);
         if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
         if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
         return false;
@@ -462,6 +497,8 @@ public sealed class Order
         if (e is BoundStaticField || e is BoundCall || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
         // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
         if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
+        // What the pattern pass and this pass open: they have statements
+        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length
         if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
@@ -496,6 +533,8 @@ public sealed class Order
                 if (v == "") v = Violation(count.Body);
             }
             else if (s is BoundScope scope) v = Violation(scope.Body);
+            else if (s is BoundBreakScope breaks) v = Violation(breaks.Body);
+            else if (s is BoundSwitch) v = "a switch is left";
             else if (s is BoundForeach each) v = Violation(each.Collection) != "" ? Violation(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {
@@ -513,6 +552,7 @@ public sealed class Order
     {
         if (e is BoundAssign) return "an assignment in the position of a value is left";
         if (e is BoundOutCall) return "a call that writes places is left in the position of a value";
+        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return "a sequence or a decision over an input is left";
         return Inside(e);
     }
 

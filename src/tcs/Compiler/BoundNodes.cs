@@ -82,6 +82,141 @@ public static class BoundNodes
         {
             r.Add(nonnullNode.E);
         }
+        else if (node is BoundTypeTest typetestNode)
+        {
+            r.Add(typetestNode.E);
+        }
+        else if (node is BoundSequence sequenceNode)
+        {
+            r.Add(sequenceNode.Value);
+        }
+        else if (node is BoundIs isNode)
+        {
+            r.Add(isNode.Input);
+        }
+        else if (node is BoundSwitchValue switchvalueNode)
+        {
+            r.Add(switchvalueNode.Input);
+        }
         return r;
+    }
+
+    /// <summary>The expression with each child expression replaced by what f gives for it, in the order they are evaluated.</summary>
+    public static BoundExpr MapOperands(BoundExpr node, System.Func<BoundExpr, BoundExpr> f)
+    {
+        if (node is BoundField fieldNode)
+        {
+            var newRecv = f(fieldNode.Recv);
+            return fieldNode with { Recv = newRecv };
+        }
+        if (node is BoundProperty propertyNode)
+        {
+            var newRecv = propertyNode.Recv != null ? f(propertyNode.Recv) : null;
+            return propertyNode with { Recv = newRecv };
+        }
+        if (node is BoundCall callNode)
+        {
+            var newRecv = callNode.Recv != null ? f(callNode.Recv) : null;
+            var newArgs = new List<BoundExpr>();
+            foreach (var x in callNode.Args) newArgs.Add(f(x));
+            return callNode with { Recv = newRecv, Args = newArgs };
+        }
+        if (node is BoundElement elementNode)
+        {
+            var newRecv = f(elementNode.Recv);
+            var newIndex = f(elementNode.Index);
+            return elementNode with { Recv = newRecv, Index = newIndex };
+        }
+        if (node is BoundBuiltinMember builtinmemberNode)
+        {
+            var newRecv = f(builtinmemberNode.Recv);
+            return builtinmemberNode with { Recv = newRecv };
+        }
+        if (node is BoundBuiltinCall builtincallNode)
+        {
+            var newRecv = builtincallNode.Recv != null ? f(builtincallNode.Recv) : null;
+            var newArgs = new List<BoundExpr>();
+            foreach (var x in builtincallNode.Args) newArgs.Add(f(x));
+            return builtincallNode with { Recv = newRecv, Args = newArgs };
+        }
+        if (node is BoundOutCall outcallNode)
+        {
+            var newCall = f(outcallNode.Call);
+            var newOuts = new List<BoundExpr>();
+            foreach (var x in outcallNode.Outs) newOuts.Add(f(x));
+            return outcallNode with { Call = newCall, Outs = newOuts };
+        }
+        if (node is BoundNew newNode)
+        {
+            var newArgs = new List<BoundExpr>();
+            foreach (var x in newNode.Args) newArgs.Add(f(x));
+            return newNode with { Args = newArgs };
+        }
+        if (node is BoundNewArray newarrayNode)
+        {
+            var newLength = f(newarrayNode.Length);
+            return newarrayNode with { Length = newLength };
+        }
+        if (node is BoundBinary binaryNode)
+        {
+            var newL = f(binaryNode.L);
+            var newR = f(binaryNode.R);
+            return binaryNode with { L = newL, R = newR };
+        }
+        if (node is BoundUnary unaryNode)
+        {
+            var newE = f(unaryNode.E);
+            return unaryNode with { E = newE };
+        }
+        if (node is BoundConversion conversionNode)
+        {
+            var newE = f(conversionNode.E);
+            return conversionNode with { E = newE };
+        }
+        if (node is BoundConditional conditionalNode)
+        {
+            var newCond = f(conditionalNode.Cond);
+            var newWhenTrue = f(conditionalNode.WhenTrue);
+            var newWhenFalse = f(conditionalNode.WhenFalse);
+            return conditionalNode with { Cond = newCond, WhenTrue = newWhenTrue, WhenFalse = newWhenFalse };
+        }
+        if (node is BoundAssign assignNode)
+        {
+            var newTarget = f(assignNode.Target);
+            var newValue = f(assignNode.Value);
+            return assignNode with { Target = newTarget, Value = newValue };
+        }
+        if (node is BoundCompoundAssign compoundassignNode)
+        {
+            var newTarget = f(compoundassignNode.Target);
+            var newValue = f(compoundassignNode.Value);
+            return compoundassignNode with { Target = newTarget, Value = newValue };
+        }
+        if (node is BoundNonNull nonnullNode)
+        {
+            var newE = f(nonnullNode.E);
+            return nonnullNode with { E = newE };
+        }
+        if (node is BoundTypeTest typetestNode)
+        {
+            var newE = f(typetestNode.E);
+            return typetestNode with { E = newE };
+        }
+        if (node is BoundSequence sequenceNode)
+        {
+            var newValue = f(sequenceNode.Value);
+            return sequenceNode with { Value = newValue };
+        }
+        if (node is BoundIs isNode)
+        {
+            var newInput = f(isNode.Input);
+            return isNode with { Input = newInput };
+        }
+        if (node is BoundSwitchValue switchvalueNode)
+        {
+            var newInput = f(switchvalueNode.Input);
+            return switchvalueNode with { Input = newInput };
+        }
+        return node;
     }
 }

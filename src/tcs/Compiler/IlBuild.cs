@@ -324,7 +324,12 @@ public sealed class IlBuild
     // The fault when no arm of a switch expression matches (C#'s SwitchExpressionException)
     private static IlBlock NoMatchBlock()
     {
-        return new IlBlock(One(new IlCallStat(new IlCall("__tcs_nomatch", new List<IlExpr>(), IlType.Void, null), null)));
+        return new IlBlock(One(NoMatch()));
+    }
+
+    public static IlStat NoMatch()
+    {
+        return new IlCallStat(new IlCall("__tcs_nomatch", new List<IlExpr>(), IlType.Void, null), null);
     }
 
     private static bool IsNoMatchBlock(IlBlock block)
@@ -4267,6 +4272,12 @@ public sealed class IlBuild
     // Type match. Matching a struct input (S / S?) against the same struct type only checks whether it has a value
     private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType)
     {
+        return TypeCheck(expr, inputType, patternType);
+    }
+
+    // The test that expr, of the checked type inputType, is a value of patternType. Null for a pair of types with no test
+    public static IlExpr? TypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType)
+    {
         // Matching a value-type input (T / T?) against the same value type T only checks whether it has a value (also for numbers, bool, and enum).
         // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is).
         // `is T?` tests the same thing as `is T`, so a null T? input does not match its own type
@@ -4571,7 +4582,7 @@ public sealed class IlBuild
 
     // The input as the value a pattern variable of this type takes: the variable is bound first and the pattern is matched on it,
     // so an input of another class or interface type goes through IlAs (null when it is not of the variable's type)
-    private static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
+    public static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
     {
         var to = ValueTypeOf(variableType);
         if (to == null || input.Ty == null) return input;

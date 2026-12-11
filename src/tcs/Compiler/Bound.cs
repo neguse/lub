@@ -85,6 +85,8 @@ public enum BoundConversionKind
     BoolToText,
     // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
     Reference,
+    // The object when it is of the type, and null when it is not (`as`, and the value a pattern variable takes)
+    As,
 }
 
 // ---- Expressions ----
@@ -132,6 +134,49 @@ public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos
 public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, bool ValueIsOld, TypeSym Type, IlPos? Origin) : BoundExpr;
 // The value of E, which faults when it is null. The order pass places it where C# finds the null
 public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+// Whether the value of E is an object of the type Target. Null is of no type
+public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, IlPos? Origin) : BoundExpr;
+// The statements of Before, then the value of Value. A lowering pass makes one where an expression needs something done first
+// (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression).
+// A local that Before declares is read only by Before and by Value
+public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+
+// ---- Decisions over one input ----
+// The input is evaluated once, and each pattern is a test on it that writes nothing. LowerPatterns turns these into tests, ifs and sequences before the order pass.
+
+// `input is pattern`: whether the value of Input matches. With Local, the pattern is tested on Local, which first takes the input as an object of its type (null when it is not one)
+public record BoundIs(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, IlPos? Origin) : BoundExpr;
+// A switch expression: the value of the first arm whose case matches the input. When none matches it faults
+public record BoundSwitchValue(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundSwitchArm(BoundCase Case, BoundExpr Value);
+// One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIs; Local has its value before the first case is tested
+public record BoundCase(BoundPattern Pattern, LocalSym? Local, BoundExpr? When);
+// The cases of a section in order, and the statements that run when one of them matches. The section with Default also runs when no case of any section matches.
+// A break in Body that no loop of Body takes leaves the switch (the break that ends a section is not in Body)
+public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body);
+
+public interface BoundPattern
+{
+    IlPos? Origin { get; }
+}
+
+// The input equals Value. A null Value matches a null input, and a NaN Value a NaN input
+public record BoundConstantPattern(BoundLiteral Value, IlPos? Origin) : BoundPattern;
+// The input compares with Value: Op is the <, <=, > or >= of the type of the input
+public record BoundRelationalPattern(BoundBinaryOp Op, BoundLiteral Value, IlPos? Origin) : BoundPattern;
+// The input is an object of the type Target
+public record BoundTypePattern(TypeSym Target, IlPos? Origin) : BoundPattern;
+// The input is not null (with Target: it is an object of that type), and then each member matches its pattern, in order
+public record BoundPropertyPattern(TypeSym? Target, List<BoundMemberPattern> Members, IlPos? Origin) : BoundPattern;
+// Member is a field, or with Accessed a property with a get accessor, of the type the property pattern tests
+public record BoundMemberPattern(Symbol Member, bool Accessed, TypeSym Type, BoundPattern Pattern);
+public record BoundNotPattern(BoundPattern Pattern, IlPos? Origin) : BoundPattern;
+// Right is tested only when Left matches
+public record BoundAndPattern(BoundPattern Left, BoundPattern Right, IlPos? Origin) : BoundPattern;
+// Right is tested only when Left does not match
+public record BoundOrPattern(BoundPattern Left, BoundPattern Right, IlPos? Origin) : BoundPattern;
+// Matches every input (`_`)
+public record BoundAnyPattern(IlPos? Origin) : BoundPattern;
 
 // ---- Statements ----
 
@@ -151,5 +196,11 @@ public record BoundScope(BoundBlock Body, IlPos? Origin) : BoundStat;
 // The loop finds a null collection, and a List or a Queue that the body changed, itself
 public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;
 public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
+// A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
+public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, IlPos? Origin) : BoundStat;
+// A break in Body that no loop of Body takes leaves Body. A continue in Body is still of the loop around it
+public record BoundBreakScope(BoundBlock Body, IlPos? Origin) : BoundStat;
+// The fault of a switch expression none of whose arms matched
+public record BoundNoMatch(IlPos? Origin) : BoundStat;
 public record BoundBreak(IlPos? Origin) : BoundStat;
 public record BoundContinue(IlPos? Origin) : BoundStat;
