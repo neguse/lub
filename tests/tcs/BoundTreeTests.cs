@@ -964,6 +964,33 @@ public class BoundTreeTests
             "IlLocal(\"__tcs_t2\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Y\"), IlVar(\"__tcs_t2\"))", "IlReturn(IlVar(\"__tcs_t0\"))");
     }
 
+    // A value of a type of the host: its members are read and written as fields, its methods are called on it (checked after the arguments),
+    // a static member is a value of the host, a method that gives values through out arguments is a call that writes places, and an operator is computed by the host
+    [Fact]
+    public void ValuesOfHostTypes_AreReadAndCalledOnTheHost()
+    {
+        var export = IlExport.Export(["""
+            public static class P
+            {
+                static int Arg() { return 1; }
+                public static int F(Tex t, Vec a, Vec b) { t.Width = Arg(); var c = a + b; int n; Host.Size(t, out n); return t.Width + t.Area(Arg()) + Host.Count + c.X + n; }
+                public static Tex Made() { return new Tex { Width = Arg() }; }
+                public static void Main() { }
+            }
+            """],
+            referenceSources: ["""
+                public class Tex { public int Width; public int Area(int scale) { return 0; } }
+                public struct Vec { public int X; public static Vec operator +(Vec a, Vec b) { return a; } }
+                public static class Host { public static int Count; public static void Size(Tex t, out int n) { n = 0; } }
+                """]);
+        Assert.Empty(export.Diagnostics);
+        Assert.Empty(export.UnboundBodies);
+        var body = IlNodes.Dump(MethodOf(export, "P", "F").Body);
+        InOrder(body, "IlLocal(\"__tcs_t0\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"__tcs_t0\"))", "IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False)",
+            "IlMultiAssign([IlVar(\"n\")], [IlHostCall(\"host.size\", [IlVar(\"t\")])], False)", "IlInvoke(IlNonNull(IlVar(\"", "\"area\", [IlVar(\"", "IlHostValue(\"host.count\")", "IlField(IlVar(\"c\"), \"x\")");
+        Assert.Contains("IlReturn(IlTable([IlTableEntry(null, " + Call + ", []), \"width\")], null, null, False, \"Tex\"))", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
+    }
+
     // A static method the host declares is called by its name on the host
     [Fact]
     public void ACallOfAStaticMethodOfTheHost_IsAHostCall()
