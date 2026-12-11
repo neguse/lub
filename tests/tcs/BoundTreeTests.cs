@@ -108,12 +108,12 @@ public class BoundTreeTests
         var export = Exported("""
             public static class P
             {
-                public static int F(int a) { return a switch { 0 => 1, _ => 2 }; }
+                public static int F(int a) { return checked(a + 1); }
                 public static void Main() { }
             }
             """);
         Assert.Equal(1, export.BoundBodies);
-        Assert.Equal(["expression SwitchExpr"], export.UnboundBodies);
+        Assert.Equal(["expression Checked"], export.UnboundBodies);
     }
 
     // An operand that acts after another operand was read puts the read in a temporary
@@ -361,14 +361,11 @@ public class BoundTreeTests
     [Theory]
     [InlineData("static List<int> F() { return new List<int> { 1 }; }", "initializer")]
     [InlineData("static int[] F() { return new int[] { 1 }; }", "array initializer")]
-    [InlineData("static bool F(Dictionary<string, int> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue")]
-    [InlineData("static int F(Queue<int> q) { return q.Peek(); }", "builtin Queue.Peek")]
     [InlineData("static void F(List<int> l) { l.Sort((a, b) => a - b); }", "call argument of type delegate")]
     [InlineData("static V F(V[] a) { return a[0]; }", "index of Array")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }", "builtin List.Add on List")]
     [InlineData("static int F(List<int?> l) { return l.Count; }", "builtin member List.Count")]
     [InlineData("static int F(Dictionary<int, int> d) { return d.Keys.Count; }", "builtin member Array.Length")]
-    [InlineData("static int F(int[] a) { int i = 0; return a[i++]; }", "expression PostIncDec")]
     public void WhatTheBoundTreeLacks_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
@@ -574,24 +571,517 @@ public class BoundTreeTests
 
     [Theory]
     [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }", "for over char")]
-    [InlineData("static bool F(string s) { return s.StartsWith('a'); }", "builtin String.StartsWithChar")]
-    [InlineData("static string F(string s, char c) { return s + c; }", "operator + on string and char")]
     [InlineData("static string F(string s, int? n) { return s + n; }", "operator + on string and Nullable")]
-    [InlineData("static string F(string s, int n) { return $\"{s}{n}\"; }", "expression InterpString")]
+    [InlineData("static string F(string s, int n) { return $\"{s}{n:D3}\"; }", "interpolation format")]
+    [InlineData("static string F(string s, int n) { return $\"{s,4}{n}\"; }", "interpolation alignment")]
+    [InlineData("static float F(float x) { return TinySystem.Math.Sqrt(x); }", "builtin Math.Sqrt of a facade")]
+    [InlineData("static float F(float x) { return (float)Math.Sqrt(x); }", "cast from double to float")]
+    [InlineData("static void F(object o) { Console.WriteLine(o); }", "print of object")]
     [InlineData("static int F(HashSet<int> h) { int n = 0; foreach (var x in h) n += x; return n; }", "foreach over HashSet")]
     [InlineData("static int F(Dictionary<int, int> d) { int n = 0; foreach (var kv in d) n++; return n; }", "foreach over Dictionary")]
     [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }", "foreach over List")]
     [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }", "foreach with a conversion")]
     [InlineData("static int F(V v) { return v.X; }", "member of a struct")]
-    [InlineData("static object F(string s) { return s; }", "conversion from string to object")]
+    [InlineData("static string F(object o) { return \"\" + o; }", "operator + on string and object")]
     public void WhatTheBoundTreeLacksOfMembers_SaysWhy(string member, string reason)
     {
         Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
 
+    // ---- Assignments in the position of a value ----
+
+    private const string Values = """
+        using System;
+        public class Box { public int F; int _p; public int P { get { return _p; } set { _p = value; } } }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static int G(int a, int b) { return a + b; }
+            public static int ReadThenWrite(int x) { return x + (x = 5); }
+            public static int WriteThenRead(int x) { return (x = 5) + x; }
+            public static int IndexThenWrite(int[] a, int i) { a[i] = i = 2; return i; }
+            public static int ArgThenStep(int x) { return G(x, x++); }
+            public static int Chain(Box b, int y) { int z; z = y = b.F = Arg(); return z; }
+            public static int StepOfField(Box b) { return b.F++; }
+            public static int PreStepOfField(Box b) { return ++b.F; }
+            public static int CompoundOfProperty(Box b) { return b.P += Arg(); }
+            public static int WrittenByAStatement(int x, int y) { x = y; x++; return x + Arg(); }
+            public static int Loop(int x) { while ((x -= 1) > 0) { } return x; }
+            public static void Main() { }
+        }
+        """;
+
     [Fact]
-    public void OutParametersAndArguments_StayWithIlBuild()
+    public void EveryBodyOfTheValuesProgram_GoesThroughTheBoundTree()
     {
-        Assert.Equal(["out parameter or out variable", "out, ref or in argument"], Unbound("static int G(int a, out int b) { b = 1; return 0; } static int F() { return G(1, out var b); } public static void Main() { }"));
+        Assert.Empty(Exported(Values).UnboundBodies);
+    }
+
+    // A local an expression writes is unstable: its read goes to a temporary before the write. The value of the assignment is the value assigned
+    [Fact]
+    public void AReadBeforeAWriteOfTheSameLocal_GoesToATemporary()
+    {
+        InOrder(Body(Values, "ReadThenWrite"), "IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlAssign(IlVar(\"x\"), IlLit(Int, 5))", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 5)))");
+        var after = Body(Values, "WriteThenRead");
+        Assert.DoesNotContain("__tcs_t", after);
+        InOrder(after, "IlAssign(IlVar(\"x\"), IlLit(Int, 5))", "IlReturn(IlBin(AddNum, IlLit(Int, 5), IlVar(\"x\")))");
+        InOrder(Body(Values, "IndexThenWrite"), "IlLocal(\"__tcs_t0\", IlVar(\"i\")", "IlAssign(IlVar(\"i\"), IlLit(Int, 2))", "IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"__tcs_t0\"), True, False), IlLit(Int, 2))");
+    }
+
+    // The value of `x++` is x before the write, and the argument before it is x before the write too
+    [Fact]
+    public void AStepInTheValuePosition_GivesTheOldValue()
+    {
+        InOrder(Body(Values, "ArgThenStep"), "IlLocal(\"__tcs_t1\", IlVar(\"x\")", "IlLocal(\"__tcs_t0\", IlVar(\"x\")", "IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1)))",
+            "IlReturn(IlStaticCall(\"P\", \"G\", [IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t0\")]))");
+        InOrder(Body(Values, "StepOfField"), "IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\")", "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1)))", "IlReturn(IlVar(\"__tcs_t0\"))");
+        InOrder(Body(Values, "PreStepOfField"), "IlLocal(\"__tcs_t0\", IlBin(AddNum, IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlLit(Int, 1))", "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlVar(\"__tcs_t0\"))", "IlReturn(IlVar(\"__tcs_t0\"))");
+    }
+
+    // The value of an assignment is the value assigned, evaluated once: the target is not read again (a property would call get)
+    [Fact]
+    public void TheValueOfAnAssignment_IsTheValueAssigned()
+    {
+        InOrder(Body(Values, "Chain"), "IlLocal(\"__tcs_t0\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"y\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"z\"), IlVar(\"__tcs_t0\"))");
+        var property = Body(Values, "CompoundOfProperty");
+        Assert.Equal(1, property.Split("get_P").Length - 1);
+        InOrder(property, "IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"b\")), \"get_P\", [])", "IlLocal(\"__tcs_t1\", IlBin(AddNum, IlVar(\"__tcs_t0\"), " + Call, "IlCallStat(IlInvoke(IlNonNull(IlVar(\"b\")), \"set_P\", [IlVar(\"__tcs_t1\")]))", "IlReturn(IlVar(\"__tcs_t1\"))");
+    }
+
+    // A statement writes between expressions, so a local only statements write is stable
+    [Fact]
+    public void ALocalOnlyStatementsWrite_IsStable()
+    {
+        Assert.DoesNotContain("__tcs_t", Body(Values, "WrittenByAStatement"));
+    }
+
+    [Fact]
+    public void AnAssignmentInALoopCondition_RunsBeforeEveryTest()
+    {
+        InOrder(Body(Values, "Loop"), "IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1))", "IlAssign(IlVar(\"x\"), IlVar(\"__tcs_t0\"))", "IlBreak");
+    }
+
+    // ---- is, switch statements, switch expressions ----
+
+    private const string Patterns = """
+        using System;
+        public enum K { A, B, C }
+        public interface IShape { int Sides { get; } }
+        public class Sq : IShape { public int Sides { get { return 4; } } public int W; public string Name; }
+        public class Tri : IShape { public int Sides { get { return 3; } } public K Kind; }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static IShape Make() { return new Sq(); }
+            public static int Declared(IShape s) { if (s is Sq q) return q.W; return 0; }
+            public static bool Lazy(IShape s, bool on) { return on && s is Sq q && q.W > 0; }
+            public static bool Combined(K k, int n) { return k is K.A or K.C && n is > 0 and < 10; }
+            public static bool OfCall() { return Make() is Sq or Tri; }
+            public static bool Nulls(string t, IShape s) { return t is not null && s is null; }
+            public static bool Members(IShape s) { return s is Sq { W: 0, Name: "a" or "b" }; }
+            public static int Sections(K k, int x) { switch (k) { case K.A: x = 1; break; case K.B: case K.C: if (x > 5) break; x = Arg(); break; default: x = 3; break; } return x; }
+            public static int NoBreak(K k) { switch (k) { case K.A: return 1; default: return 2; } }
+            public static int Cases(IShape s) { switch (s) { case Sq q when q.W > Arg(): return q.W; case Tri: return 3; case null: return -1; } return 0; }
+            public static string Arms(int n) { return n switch { 0 => "zero", > 0 and < 5 => "few", _ => "many" }; }
+            public static int NoArmForAll(K k) { return k switch { K.A => Arg(), K.B => 2 }; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfThePatternsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Patterns).UnboundBodies);
+    }
+
+    // The variable of a pattern takes the input as an object of its type (null when it is not one), and the test reads the variable. It is declared before the statement
+    [Fact]
+    public void APatternVariable_TakesTheInputBeforeTheTest()
+    {
+        InOrder(Body(Patterns, "Declared"), "IlLocal(\"q\", null, \"Sq\")", "IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\")))", "IlIf([(IlIsType(IlVar(\"q\"), \"Sq\"), { IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) })], null)");
+        // Under &&, the write is under the if of the left operand
+        InOrder(Body(Patterns, "Lazy"), "IlLocal(\"q\", null, \"Sq\")", "IlLocal(\"__tcs_t0\", IlVar(\"on\")", "IlIf([(IlVar(\"__tcs_t0\"), { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\"))); IlAssign(IlVar(\"__tcs_t0\"), IlIsType(IlVar(\"q\"), \"Sq\")) })], null)",
+            "IlReturn(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlField(IlNonNull(IlVar(\"q\")), \"W\"), IlLit(Int, 0))))");
+    }
+
+    // A pattern is a test: ==, <, a type test, && and ||. A local is read in place, and any other input goes to a temporary when the test reads it more than once
+    [Fact]
+    public void APattern_IsATestOnTheInput()
+    {
+        Assert.Contains("IlReturn(IlBin(And, IlBin(Or, IlBin(Eq, IlVar(\"k\"), IlLit(Int, 0)), IlBin(Eq, IlVar(\"k\"), IlLit(Int, 2))), IlBin(And, IlBin(Gt, IlVar(\"n\"), IlLit(Int, 0)), IlBin(Lt, IlVar(\"n\"), IlLit(Int, 10)))))", Body(Patterns, "Combined"));
+        InOrder(Body(Patterns, "OfCall"), "IlLocal(\"__tcs_p0\", IlStaticCall(\"P\", \"Make\", [])", "IlReturn(IlBin(Or, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlIsType(IlVar(\"__tcs_p0\"), \"Tri\")))");
+        Assert.Contains("IlReturn(IlBin(And, IlUn(Not, IlBin(Eq, IlVar(\"t\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"s\"), IlLit(Null, null))))", Body(Patterns, "Nulls"));
+    }
+
+    // A property pattern with a type tests the input taken as that type, then reads each member once, a later member only when the ones before it matched
+    [Fact]
+    public void APropertyPattern_ReadsEachMemberOnce()
+    {
+        var body = Body(Patterns, "Members");
+        Assert.Equal(1, body.Split("\"Name\"").Length - 1);
+        InOrder(body, "IlLocal(\"__tcs_p0\", IlAs(IlVar(\"s\")), \"Sq\")", "IlBin(And, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlBin(Eq, IlField(IlNonNull(IlVar(\"__tcs_p0\")), \"W\"), IlLit(Int, 0)))",
+            "IlIf([(IlVar(\"__tcs_t0\"), { IlLocal(\"__tcs_p1\", IlField(IlNonNull(IlVar(\"__tcs_p0\")), \"Name\")", "IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p1\"), IlLit(String, \"a\")), IlBin(Eq, IlVar(\"__tcs_p1\"), IlLit(String, \"b\")))");
+    }
+
+    // A switch statement is the input in a temporary and one if for each section, the default as the else. Only a break that is not the end of its section needs a scope to leave
+    [Fact]
+    public void ASwitchStatement_IsAChainOfIfs()
+    {
+        var sections = Body(Patterns, "Sections");
+        InOrder(sections, "IlBreakScope({ IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 2))), {",
+            "IlBreak()", "})], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) })");
+        Assert.Equal(1, sections.Split("IlBreak()").Length - 1);
+        var plain = Body(Patterns, "NoBreak");
+        Assert.DoesNotContain("IlBreakScope", plain);
+        InOrder(plain, "IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlReturn(IlLit(Int, 1)) })], { IlReturn(IlLit(Int, 2)) })");
+    }
+
+    // The variable of a case has its value before the first test, and a `when` is evaluated only when its pattern matched
+    [Fact]
+    public void ACase_BindsItsVariableBeforeTheFirstTest()
+    {
+        InOrder(Body(Patterns, "Cases"), "IlLocal(\"__tcs_p0\", IlVar(\"s\"), \"IShape\")", "IlLocal(\"q\", IlAs(IlVar(\"__tcs_p0\")), \"Sq\")", "IlLocal(\"__tcs_t1\", IlIsType(IlVar(\"q\"), \"Sq\")",
+            "IlIf([(IlVar(\"__tcs_t1\"), { IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"q\")), \"W\")", "IlAssign(IlVar(\"__tcs_t1\"), IlBin(Gt, IlVar(\"__tcs_t0\"), " + Call,
+            "IlIf([(IlVar(\"__tcs_t1\"), {", "(IlIsType(IlVar(\"__tcs_p0\"), \"Tri\"), {", "(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Null, null)), {");
+    }
+
+    // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
+    [Fact]
+    public void ASwitchExpression_IsAChainOfIfsThatWriteATemporary()
+    {
+        InOrder(Body(Patterns, "Arms"), "IlLocal(\"__tcs_p0\", IlVar(\"n\"), \"int\")", "IlLocal(\"__tcs_p1\", null, \"string\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"zero\")) })",
+            "{ IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"few\")) })], { IlAssign(IlVar(\"__tcs_p1\"), IlLit(String, \"many\")) })", "IlReturn(IlVar(\"__tcs_p1\"))");
+        InOrder(Body(Patterns, "NoArmForAll"), "{ IlAssign(IlVar(\"__tcs_p1\"), " + Call, "{ IlAssign(IlVar(\"__tcs_p1\"), IlLit(Int, 2)) })], { IlCallStat(IlCall(\"__tcs_nomatch\", [])) })", "IlReturn(IlVar(\"__tcs_p1\"))");
+    }
+
+    [Theory]
+    [InlineData("static bool F(object o) { return o is \"a\"; }", "pattern constant String on object")]
+    [InlineData("static bool F(int n) { return n is var m && m > 0; }", "pattern variable inside a pattern")]
+    [InlineData("static bool F(int? n) { return n is 1; }", "name of type Nullable")]
+    [InlineData("static bool F(V v) { return v is { X: 1 }; }", "name of type V")]
+    [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }", "property pattern on List")]
+    [InlineData("class C { public int X; } interface I { } static bool F(I i) { return i is C and { X: 1 }; }", "pattern after a type pattern")]
+    [InlineData("static int F(string s) { switch (s) { case var t: return 1; } return 0; }", "pattern variable inside a pattern")]
+    public void WhatTheBoundTreeLacksOfPatterns_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
+    }
+
+    // ---- Text, static built-ins, char and byte, Utf8Bytes ----
+
+    private const string Texts = """
+        using System;
+        using System.Collections.Generic;
+        using TinySystem.Text;
+        public enum K { A, B, C }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            public static string Interpolated(string s, int n, float f, bool b, char c, K k) { return $"a{s}b{n}{f}{b}{c}{k}"; }
+            public static string OneHole(string s, int n) { return $"{s}" + $"{n}" + $""; }
+            public static void Printed(string s, K k, char c, float f) { Console.WriteLine(); Console.WriteLine(s); Console.WriteLine(3); Console.WriteLine(f); Console.WriteLine(k); Console.WriteLine(c); Console.Write(true); }
+            public static string Joined(List<int> l, string[] a, List<K> ks) { return string.Join(",", l) + string.Join("-", a) + string.Join(" ", ks) + string.Join("+", "a", "b"); }
+            public static int Bytes(string s) { var u = new Utf8Bytes(s); int n = 0; for (int i = 0; i < u.Length; i++) { if (u[i] >= '0' && u[i] <= '9') n += u[i] - '0'; } return n + u.Slice(1, 2).ToString().Split(',').Length + new Utf8Bytes().Length; }
+            public static string ToStrings(int n, float f, bool b, K k, char c, string s) { return n.ToString() + f.ToString() + b.ToString() + k.ToString() + c.ToString() + s.ToString(); }
+            public static bool Chars(string s, char c) { char d = c; byte e = 7; return d == 'x' || d < 'a' || e > d || s.StartsWith('a') || s.Replace('a', d).Contains(d) || char.IsDigit(d); }
+            public static int Statics(string s, Queue<int> q) { return int.Parse(s) + Math.Abs(Arg()) + Math.Max(Arg(), 2) + q.Peek() + (string.IsNullOrEmpty(s) ? 1 : 0) + (string.CompareOrdinal(s, "a") < 0 ? 1 : 0); }
+            public static int OfChar(char c) { switch (c) { case 'a': return 1; case >= '0' and <= '9': return c - '0'; } return c; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheTextsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Texts).UnboundBodies);
+    }
+
+    // An interpolation is the concatenation of its parts: a hole is the text of its value, and a null string the empty text
+    [Fact]
+    public void AnInterpolation_IsAConcatenationOfTexts()
+    {
+        const string s = "IlParen(IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"\")))";
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"a\"), " + s + "), IlLit(String, \"b\")), IlCall(\"__tcs_str\", [IlVar(\"n\")])), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"b\")])), IlCall(\"__tcs_cstr\", [IlVar(\"c\")])), IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])))",
+            Body(Texts, "Interpolated"));
+        InOrder(Body(Texts, "OneHole"), "IlBin(Concat, IlLit(String, \"\"), " + s + ")", "IlCall(\"__tcs_str\", [IlVar(\"n\")])", "IlLit(String, \"\")");
+    }
+
+    // Console.WriteLine writes an integer and a string as they are, and any other value as its text
+    [Fact]
+    public void WhatIsPrinted_IsTheValueOrItsText()
+    {
+        InOrder(Body(Texts, "Printed"), "IlCallStat(IlCall(\"__tcs_writeline\", []))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlVar(\"s\")]))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlLit(Int, 3)]))",
+            "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"__tcs_fstr\", [IlVar(\"f\")])]))", "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])]))",
+            "IlCallStat(IlCall(\"__tcs_writeline\", [IlCall(\"__tcs_cstr\", [IlVar(\"c\")])]))", "IlCallStat(IlCall(\"__tcs_write\", [IlCall(\"__tcs_bstr\", [IlLit(Bool, true)])]))");
+    }
+
+    // string.Join names the kind of the elements in the function it calls
+    [Fact]
+    public void AJoin_NamesTheKindOfItsElements()
+    {
+        InOrder(Body(Texts, "Joined"), "IlCall(\"String.JoinInt\", [IlLit(String, \",\"), IlVar(\"l\")])", "IlCall(\"String.JoinString\", [IlLit(String, \"-\"), IlVar(\"a\")])",
+            "IlCall(\"String.JoinEnum\", [IlLit(String, \" \"), IlVar(\"ks\"), IlLit(String, \"K\")])", "IlCall(\"String.JoinArgs\", [IlLit(String, \"+\"), IlLit(String, \"a\"), IlLit(String, \"b\")])");
+    }
+
+    // A Utf8Bytes is a value: its Length is a field, a byte is read by the runtime (which finds an index out of range), and a byte compares and subtracts as its int
+    [Fact]
+    public void Utf8Bytes_AreReadByTheRuntime()
+    {
+        const string at = "IlCall(\"TinySystem.Utf8.At\", [IlVar(\"u\"), IlVar(\"i\")])";
+        InOrder(Body(Texts, "Bytes"), "IlLocal(\"u\", IlCall(\"TinySystem.Utf8.New\", [IlVar(\"s\")])", "IlBin(Lt, IlVar(\"i\"), IlField(IlVar(\"u\"), \"Length\"))", "IlBin(And, IlBin(Ge, " + at + ", IlLit(Int, 48)), IlBin(Le, " + at + ", IlLit(Int, 57)))",
+            "IlBin(Sub, " + at + ", IlLit(Int, 48))", "IlCall(\"String.Split\", [IlCall(\"TinySystem.Utf8.ToString\", [IlCall(\"TinySystem.Utf8.Slice\", [IlVar(\"u\"), IlLit(Int, 1), IlLit(Int, 2)])]), IlCall(\"__tcs_cstr\", [IlLit(Int, 44)])])",
+            "IlField(IlCall(\"TinySystem.Utf8.Default\", []), \"Length\")");
+    }
+
+    // ToString() of a value is its text. Of a string it is the string, which faults when it is null
+    [Fact]
+    public void ToString_IsTheTextOfTheValue()
+    {
+        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlCall(\"__tcs_str\", [IlVar(\"n\")]), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"b\")])), IlCall(\"String.FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])), IlCall(\"__tcs_cstr\", [IlVar(\"c\")])), IlParen(IlBin(Coalesce, IlNonNull(IlVar(\"s\")), IlLit(String, \"\")))))",
+            Body(Texts, "ToStrings"));
+    }
+
+    // A char is an integer: it compares as one, and a string method takes it as the string of that one character
+    [Fact]
+    public void AChar_IsAnInteger()
+    {
+        var body = Body(Texts, "Chars");
+        InOrder(body, "IlLocal(\"d\", IlVar(\"c\"), \"char\")", "IlLocal(\"e\", IlLit(Int, 7), \"byte\")", "IlBin(Eq, IlVar(\"d\"), IlLit(Int, 120))", "IlBin(Lt, IlVar(\"d\"), IlLit(Int, 97))", "IlBin(Gt, IlVar(\"e\"), IlVar(\"d\"))",
+            "IlCall(\"String.StartsWith\", [IlVar(\"s\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 97)])])", "IlCall(\"String.Contains\", [IlCall(\"String.Replace\", [IlVar(\"s\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 97)]), IlCall(\"__tcs_cstr\", [IlVar(\"d\")])]), IlCall(\"__tcs_cstr\", [IlVar(\"d\")])])",
+            "IlCall(\"Char.IsDigit\", [IlVar(\"d\")])");
+        InOrder(Body(Texts, "OfChar"), "IlLocal(\"__tcs_p0\", IlVar(\"c\"), \"char\")", "IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 97))", "IlBin(And, IlBin(Ge, IlVar(\"__tcs_p0\"), IlLit(Int, 48)), IlBin(Le, IlVar(\"__tcs_p0\"), IlLit(Int, 57)))", "IlReturn(IlBin(Sub, IlVar(\"c\"), IlLit(Int, 48)))", "IlReturn(IlVar(\"c\"))");
+    }
+
+    [Fact]
+    public void StaticBuiltins_AreCallsOfTheRuntime()
+    {
+        var body = Body(Texts, "Statics");
+        foreach (var call in new[] { "IlCall(\"__tcs_iparse\", [IlVar(\"s\")])", "IlCall(\"Math.Abs\", [" + Call, "IlCall(\"Math.Max\", [", "IlCall(\"TcsQueue.Peek\", [IlVar(\"q\")])", "IlCall(\"String.IsNullOrEmpty\", [IlVar(\"s\")])", "IlCall(\"String.CompareOrdinal\", [IlVar(\"s\"), IlLit(String, \"a\")])" })
+            Assert.Contains(call, body);
+    }
+
+    // ---- A char, a byte and an enum where an int is expected ----
+
+    private const string Widenings = """
+        using System;
+        public enum K { A, B, C }
+        public static class P
+        {
+            static char Ch(char c) { return c; }
+            static byte By(byte b) { return b; }
+            static K Ke(K k) { return k; }
+            public static int OfChar(bool shift, int key, char c) { return (shift ? 'A' : 'a') + key + c + Ch(c) + (shift ? c : Ch(c)); }
+            public static int OfByte(bool shift, byte b) { int v = shift ? b : By(b); return v + b + By(b); }
+            public static int OfEnum(bool shift, K k) { return (int)k + (int)Ke(k) + (int)(shift ? k : K.C); }
+            public static int Nested(bool shift, int key, char c) { int v = key > 6 ? (shift ? 'p' : c) : Ch(c); return v; }
+            public static K ToEnum(bool shift, int n) { return (K)(shift ? n : 2); }
+            public static void Main() { }
+        }
+        """;
+
+    // The export of the program has no internal error (Exported): the IL of every body passes the check of the types of its places
+    [Fact]
+    public void EveryBodyOfTheWideningsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Widenings).UnboundBodies);
+    }
+
+    // The same integer as an int has the type int on its IL node. A conditional gives the value of an arm, so the type goes on the arms too, at any depth
+    [Fact]
+    public void AConditionalOfAnotherIntegerType_AsAnInt_HasItsArmsAsInts()
+    {
+        var export = Exported(Widenings);
+        foreach (var c in export.Classes)
+        {
+            if (c.Name != "P") continue;
+            foreach (var m in c.Methods)
+            {
+                if (m.Name == "Main" || m.Name == "Ch" || m.Name == "By" || m.Name == "Ke") continue;
+                foreach (var choice in Ternaries(m.Body!))
+                {
+                    string type = m.Name == "ToEnum" ? "K" : "int";
+                    Assert.Equal(type, choice.Ty!.Text);
+                    Assert.Equal(type, choice.T.Ty!.Text);
+                    Assert.Equal(type, choice.F.Ty!.Text);
+                }
+            }
+        }
+        Assert.Contains("IlTernary(IlVar(\"shift\"), IlLit(Int, 65), IlLit(Int, 97))", Body(Widenings, "OfChar"));
+    }
+
+    private static List<IlTernary> Ternaries(object node)
+    {
+        var found = new List<IlTernary>();
+        if (node is IlTernary choice) found.Add(choice);
+        foreach (var child in IlNodes.Children(node)) found.AddRange(Ternaries(child));
+        return found;
+    }
+
+    // ---- Casts, as, object, ??, with, the methods of the host ----
+
+    private const string Casts = """
+        using System;
+        using System.Collections.Generic;
+        public enum K { A, B, C }
+        public interface IShape { int Sides { get; } }
+        public class Sq : IShape { public int Sides { get { return 4; } } public int W; }
+        public record Pt(int X, int Y, string Tag, Pt Next);
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static object O(object o) { return o; }
+            public static int Numbers(float f, K k, char c, int n, byte b) { return (int)f + (int)k + (int)c + (int)b + (int)'a' + (char)n + (char)b; }
+            public static float ToFloat(int n) { K j = (K)n; return (float)n + (float)3 + (j == K.B ? 1f : 0f); }
+            public static int References(IShape s, object o) { var q = (Sq)s; var t = (Sq)o; IShape u = (IShape)o; object p = (object)s; string str = (string)o; return q.W + t.W + u.Sides + (p == o ? 1 : 0) + (str == null ? 0 : 1); }
+            public static int As(object o, IShape s) { var i = o as IShape; if (o is string str && o is not Sq) return 1; return (i ?? s).Sides; }
+            public static object Boxes(int n, string s, Sq q) { object a = n; object b = s; object c = q; O(1.5f); O(true); if (a == b || c != null) return c; return O(n > 0 ? a : null); }
+            public static string Coalesce(string a, string b) { return (a ?? b) + (a ?? Arg().ToString()) + nameof(Coalesce); }
+            public static string CoalesceOfStatements(string a, int n) { return a ?? (n++ > 0 ? "p" : "q"); }
+            public static Pt Copy(Pt p) { return p with { X = Arg(), Tag = "t" }; }
+            public static Pt CopyInOrder(Pt p) { return p with { X = Arg(), Y = Arg() }; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheCastsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Casts).UnboundBodies);
+    }
+
+    // A float to an int goes toward zero and can fault; an enum, a char and a byte are their int; an int to a char is checked, and a byte to a char is not
+    [Fact]
+    public void ACastOfANumber()
+    {
+        var body = Body(Casts, "Numbers");
+        InOrder(body, "IlCall(\"__tcs_trunc\", [IlVar(\"f\")])", "IlVar(\"k\")", "IlVar(\"c\")", "IlVar(\"b\")", "IlLit(Int, 97)", "IlCall(\"__tcs_char\", [IlVar(\"n\")])", "IlVar(\"b\")");
+        Assert.Equal(1, body.Split("__tcs_char").Length - 1);
+        InOrder(Body(Casts, "ToFloat"), "IlLocal(\"j\", IlVar(\"n\"), \"K\")", "IlNumericConvert(IlVar(\"n\"), \"float\", False)", "IlLit(Float, 3.0)");
+    }
+
+    // A cast to a class is checked at run time, as is a cast to an interface, to object and to string
+    [Fact]
+    public void ACastOfAReference()
+    {
+        InOrder(Body(Casts, "References"), "IlLocal(\"q\", IlCast(IlVar(\"s\"), \"Sq\"), \"Sq\")", "IlLocal(\"t\", IlCast(IlVar(\"o\"), \"Sq\"), \"Sq\")", "IlLocal(\"u\", IlRefCast(IlVar(\"o\"), \"IShape\"), \"IShape\")",
+            "IlLocal(\"p\", IlRefCast(IlVar(\"s\"), \"object\"), \"object\")", "IlLocal(\"str\", IlRefCast(IlVar(\"o\"), \"string\"), \"string\")", "IlCall(\"__tcs_refeq\", [IlVar(\"p\"), IlVar(\"o\")])");
+    }
+
+    // `as` gives the object or null, and a type pattern on an object tests a class, an interface or a string
+    [Fact]
+    public void AsAndThePatternsOfAnObject()
+    {
+        InOrder(Body(Casts, "As"), "IlLocal(\"i\", IlAs(IlVar(\"o\")), \"IShape\")", "IlAssign(IlVar(\"str\"), IlAs(IlVar(\"o\")))", "IlBin(And, IlIsPrimType(IlVar(\"str\"), String), IlUn(Not, IlIsType(IlVar(\"o\"), \"Sq\")))",
+            "IlInvoke(IlNonNull(IlBin(Coalesce, IlVar(\"i\"), IlVar(\"s\"))), \"get_Sides\", [])");
+    }
+
+    // A value where an object is expected: a reference is the same object, and a number and a bool go to a box
+    [Fact]
+    public void AValueAsAnObject_IsAnUpcast()
+    {
+        InOrder(Body(Casts, "Boxes"), "IlLocal(\"a\", IlUpcast(IlVar(\"n\")), \"object\")", "IlLocal(\"b\", IlUpcast(IlVar(\"s\")), \"object\")", "IlLocal(\"c\", IlUpcast(IlVar(\"q\")), \"object\")",
+            "IlStaticCall(\"P\", \"O\", [IlUpcast(IlLit(Float, 1.5))])", "IlStaticCall(\"P\", \"O\", [IlUpcast(IlLit(Bool, true))])", "IlCall(\"__tcs_refeq\", [IlVar(\"a\"), IlVar(\"b\")])", "IlBin(Ne, IlVar(\"c\"), IlLit(Null, null))");
+    }
+
+    // `l ?? r` evaluates r only when l is null. When r needs statements, they go under an if
+    [Fact]
+    public void ACoalescence_IsLazy()
+    {
+        InOrder(Body(Casts, "Coalesce"), "IlBin(Coalesce, IlVar(\"a\"), IlVar(\"b\"))", "IlBin(Coalesce, IlVar(\"a\"), IlCall(\"__tcs_str\", [" + Call, "IlLit(String, \"Coalesce\")");
+        InOrder(Body(Casts, "CoalesceOfStatements"), "IlLocal(\"__tcs_t1\", IlVar(\"a\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_t1\"), IlLit(Null, null)), {", "IlAssign(IlVar(\"n\")", "IlAssign(IlVar(\"__tcs_t1\"), IlTernary(", "IlReturn(IlVar(\"__tcs_t1\"))");
+    }
+
+    // `with` copies its source (and finds a null one) before the values. The node stays whole unless the values depend on their order: then the copy is first, in a temporary
+    [Fact]
+    public void AWith_CopiesBeforeTheValues()
+    {
+        Assert.Contains("IlReturn(IlWith(IlNonNull(IlVar(\"p\")), [(\"X\", " + Call + ", [])), (\"Tag\", IlLit(String, \"t\"))]))", Body(Casts, "Copy"));
+        InOrder(Body(Casts, "CopyInOrder"), "IlLocal(\"__tcs_t0\", IlWith(IlNonNull(IlVar(\"p\")), [])", "IlLocal(\"__tcs_t1\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"X\"), IlVar(\"__tcs_t1\"))",
+            "IlLocal(\"__tcs_t2\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Y\"), IlVar(\"__tcs_t2\"))", "IlReturn(IlVar(\"__tcs_t0\"))");
+    }
+
+    // A static method the host declares is called by its name on the host
+    [Fact]
+    public void ACallOfAStaticMethodOfTheHost_IsAHostCall()
+    {
+        var export = IlExport.Export(["public static class P { static int Arg() { return 1; } public static string F(string p) { Host.Say(p); return Host.Read(p) + Host.Count(Arg(), Arg()); } public static void Main() { } }"],
+            referenceSources: ["public static class Host { public static string Read(string path) { return \"\"; } public static int Count(int a, int b) { return 0; } public static void Say(string text) { } }"]);
+        Assert.Empty(export.Diagnostics);
+        Assert.Empty(export.UnboundBodies);
+        foreach (var c in export.Classes)
+        {
+            foreach (var m in c.Methods)
+            {
+                if (c.Name != "P" || m.Name != "F") continue;
+                InOrder(IlNodes.Dump(m.Body), "IlCallStat(IlHostCall(\"host.say\", [IlVar(\"p\")]))", "IlLocal(\"__tcs_t1\", IlHostCall(\"host.read\", [IlVar(\"p\")])", "IlLocal(\"__tcs_t0\", " + Call, "IlHostCall(\"host.count\", [IlVar(\"__tcs_t0\"), " + Call);
+            }
+        }
+    }
+
+    // ---- out arguments ----
+
+    private const string Outs = """
+        using System;
+        using System.Collections.Generic;
+        public class Box
+        {
+            public int F;
+            public bool Get(int k, out int v) { v = F + k; return v > 0; }
+            public void Two(out int a, out string b) { a = 1; b = "x"; }
+        }
+        public static class P
+        {
+            static int Arg() { return 1; }
+            static bool Div(int a, int b, out int q, out int r) { q = 0; r = 0; if (b == 0) return false; q = a / b; r = a % b; if (q > r) q += r; return true; }
+            public static int TryGet(Dictionary<string, int> d, string k) { if (d.TryGetValue(k, out var v) && v > 0) return v; return 0; }
+            public static int Parse(string s) { int n; if (!int.TryParse(s, out n)) n = -1; float.TryParse(s, out float f); return n; }
+            public static int OfObject(Box b) { if (b.Get(Arg(), out int v)) return v; return 0; }
+            public static string Dropped(Box b) { b.Two(out _, out var s); return s; }
+            public static int ReadThenOut(int y) { int x = y; return x + (Div(x, 2, out x, out var r) ? x : r); }
+            public static int InALoop(int y) { int x = y; while (Div(x, 2, out x, out _)) { } return x; }
+            public static void Main() { }
+        }
+        """;
+
+    [Fact]
+    public void EveryBodyOfTheOutsProgram_GoesThroughTheBoundTree()
+    {
+        Assert.Empty(Exported(Outs).UnboundBodies);
+    }
+
+    // A call with out arguments is one statement that writes the value of the call and the out values. `out var` declares its local before the statement
+    [Fact]
+    public void ACallWithOutArguments_IsAMultipleAssignment()
+    {
+        InOrder(Body(Outs, "TryGet"), "IlLocal(\"v\", null, \"int\")", "IlLocal(\"__tcs_t0\", null, \"bool\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"v\")], [IlCall(\"Dict.TryGet\", [IlVar(\"d\"), IlVar(\"k\"), IlLit(Int, 0)])], False)",
+            "IlIf([(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlVar(\"v\"), IlLit(Int, 0)))");
+        InOrder(Body(Outs, "Parse"), "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"n\")], [IlCall(\"Math.TryParseInt\", [IlVar(\"s\"), IlLit(Int, 0)])], False)", "IlIf([(IlUn(Not, IlVar(\"__tcs_t0\"))",
+            "IlLocal(\"f\", null, \"float\")", "IlMultiAssign([IlVar(\"__tcs_t1\"), IlVar(\"f\")], [IlCall(\"Math.TryParseFloat\", [IlVar(\"s\"), IlLit(Float, 0.0)])], False)");
+    }
+
+    // The receiver is checked at the call, after the arguments. A discard is a temporary nothing reads, and a call that gives no value has no target for it
+    [Fact]
+    public void ACallWithOutArguments_OfAMethodOfTheProgram()
+    {
+        InOrder(Body(Outs, "OfObject"), "IlLocal(\"v\", null, \"int\")", "IlLocal(\"__tcs_t0\", " + Call, "IlLocal(\"__tcs_t1\", null, \"bool\")",
+            "IlMultiAssign([IlVar(\"__tcs_t1\"), IlVar(\"v\")], [IlInvoke(IlNonNull(IlVar(\"b\")), \"Get\", [IlVar(\"__tcs_t0\")])], False)", "IlIf([(IlVar(\"__tcs_t1\")");
+        InOrder(Body(Outs, "Dropped"), "IlLocal(\"s\", null, \"string\")", "IlLocal(\"__tcs_t0\", null, \"int\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"s\")], [IlInvoke(IlNonNull(IlVar(\"b\")), \"Two\", [])], False)");
+    }
+
+    // A local an out argument writes inside an expression is unstable: a read before the call goes to a temporary
+    [Fact]
+    public void AReadBeforeAnOutArgumentWritesTheLocal_GoesToATemporary()
+    {
+        InOrder(Body(Outs, "ReadThenOut"), "IlLocal(\"__tcs_t1\", IlVar(\"x\")", "IlMultiAssign([IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")], [IlStaticCall(\"P\", \"Div\", [IlVar(\"x\"), IlLit(Int, 2)])], False)",
+            "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlTernary(IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\"))))");
+        InOrder(Body(Outs, "InALoop"), "IlWhile(IlLit(Bool, true), {", "IlMultiAssign([", "IlBreak");
+    }
+
+    [Theory]
+    [InlineData("static bool F(Dictionary<string, V> d) { return d.TryGetValue(\"a\", out var v); }", "builtin Dict.TryGetValue on Dictionary")]
+    [InlineData("class C { public int X; } static bool F(Dictionary<string, int> d, C c) { return d.TryGetValue(\"a\", out c.X); }", "out argument that is not a local")]
+    public void WhatTheBoundTreeLacksOfOutArguments_SaysWhy(string member, string reason)
+    {
+        Assert.Equal([reason], Unbound(member + " public static void Main() { }"));
     }
 }

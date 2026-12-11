@@ -9,6 +9,19 @@ namespace Tcs;
 // The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
 // A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
 // A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after the operands of its target are made safe to evaluate twice.
+// An assignment in the position of a value becomes a statement before the expression that uses it, and its value a stable expression (the value written, or for `x++` the value read).
+// A call that also writes places (out arguments) becomes a statement too: its operands are evaluated as those of the call, then the call runs, then its value and the values for the places are written.
+// C# evaluates the operands of an out place with the other arguments, from left to right; a place is a local or a discard here, which has none.
+//
+// A sequence (BoundSequence, what a lowering pass makes of an expression that needs statements) is opened the same way: its statements, in order, then its value.
+//
+// The locals that are not stable. A local changes in two ways: a statement writes it, or something inside an expression writes it
+// (an assignment or a call with an out argument in the position of a value, a statement of a sequence).
+// A statement runs between two expressions, never while one is evaluated, so it cannot come between two operands of a node.
+// A method that is called cannot write a local of its caller. So the only locals an operand can change after another operand read them are
+// the ones written inside an expression, anywhere in the body: those are unstable (a property of the local, not of the place it is read), and a read of one is pinned like any other value that changes.
+// A statement this pass makes from such an expression writes only these locals and its own temporaries, which are read only after it.
+// A local a sequence declares is its own temporary: only the sequence writes it, before its value is read, so it is stable.
 public sealed class Order
 {
     private int _temps;
@@ -19,7 +32,100 @@ public sealed class Order
     {
         _temps = 0;
         _unstable = new List<LocalSym>();
+        Unstable(body.Stats, null);
         return Block(body);
+    }
+
+    // ---- The unstable locals ----
+
+    // own is null for the statements of the body. For the statements of a sequence, which run inside an expression, it is the locals the sequence declares
+    private void Unstable(List<BoundStat> stats, List<LocalSym>? own)
+    {
+        foreach (var s in stats)
+        {
+            if (s is BoundLocalDecl decl)
+            {
+                if (decl.Init != null) Unstable(decl.Init);
+            }
+            else if (s is BoundExprStat stat)
+            {
+                // The write of an assignment or of a call that is a statement runs after everything else of the statement: only what is inside it is looked at
+                if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall)
+                {
+                    if (own != null) Written(stat.E, own);
+                    UnstableInside(stat.E);
+                }
+                else Unstable(stat.E);
+            }
+            else if (s is BoundIf branch)
+            {
+                Unstable(branch.Cond);
+                Unstable(branch.Then.Stats, own);
+                if (branch.Else != null) Unstable(branch.Else.Stats, own);
+            }
+            else if (s is BoundWhile loop)
+            {
+                Unstable(loop.Cond);
+                Unstable(loop.Body.Stats, own);
+                if (loop.Step != null) Unstable(loop.Step.Stats, own);
+            }
+            else if (s is BoundCount count)
+            {
+                Unstable(count.Start);
+                Unstable(count.Limit);
+                Unstable(count.Body.Stats, own);
+            }
+            else if (s is BoundScope scope) Unstable(scope.Body.Stats, own);
+            else if (s is BoundBreakScope breaks) Unstable(breaks.Body.Stats, own);
+            else if (s is BoundForeach each)
+            {
+                Unstable(each.Collection);
+                Unstable(each.Body.Stats, own);
+            }
+            else if (s is BoundReturn ret)
+            {
+                if (ret.Value != null) Unstable(ret.Value);
+            }
+        }
+    }
+
+    // e is in the position of a value: a local it writes is unstable
+    private void Unstable(BoundExpr e)
+    {
+        if (e is BoundSequence seq)
+        {
+            var own = new List<LocalSym>();
+            foreach (var s in seq.Before)
+            {
+                if (s is BoundLocalDecl decl) own.Add(decl.Local);
+            }
+            Unstable(seq.Before, own);
+            Unstable(seq.Value);
+            return;
+        }
+        Written(e, null);
+        UnstableInside(e);
+    }
+
+    // The locals e writes itself, but for the ones in own, are unstable
+    private void Written(BoundExpr e, List<LocalSym>? own)
+    {
+        var places = new List<BoundExpr>();
+        if (e is BoundAssign assign) places.Add(assign.Target);
+        else if (e is BoundCompoundAssign compound) places.Add(compound.Target);
+        else if (e is BoundOutCall call)
+        {
+            foreach (var place in call.Outs) places.Add(place);
+        }
+        foreach (var place in places)
+        {
+            if (place is BoundLocal local && !_unstable.Contains(local.Local) && (own == null || !own.Contains(local.Local))) _unstable.Add(local.Local);
+        }
+    }
+
+    private void UnstableInside(BoundExpr e)
+    {
+        foreach (var x in BoundNodes.Operands(e)) Unstable(x);
     }
 
     private BoundBlock Block(BoundBlock block)
@@ -37,8 +143,9 @@ public sealed class Order
         }
         else if (s is BoundExprStat stat)
         {
-            if (stat.E is BoundAssign assign) acc.Add(stat with { E = Assign(assign, acc) });
-            else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc) });
+            if (stat.E is BoundOutCall call) OutCall(call, acc);
+            else if (stat.E is BoundAssign assign) acc.Add(stat with { E = Assign(assign, acc) });
+            else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc, false) });
             else acc.Add(stat with { E = Value(stat.E, acc) });
         }
         else if (s is BoundIf branch)
@@ -72,6 +179,7 @@ public sealed class Order
             acc.Add(count with { Start = start, Body = Block(count.Body) });
         }
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
+        else if (s is BoundBreakScope breaks) acc.Add(breaks with { Body = Block(breaks.Body) });
         else if (s is BoundForeach each)
         {
             // The collection is evaluated once: its statements run before the loop
@@ -116,7 +224,7 @@ public sealed class Order
 
     // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field or of a property).
     // The write to an element faults after the value too (a null collection, an index out of range): it is the write itself that finds them
-    private BoundExpr Assign(BoundAssign assign, List<BoundStat> acc)
+    private BoundAssign Assign(BoundAssign assign, List<BoundStat> acc)
     {
         var parts = PlaceOperands(assign.Target);
         int value = parts.Count;
@@ -128,9 +236,21 @@ public sealed class Order
         return assign with { Target = PlaceOf(assign.Target, ops), Value = stored };
     }
 
+    // `target = value` whose value is used: the assignment becomes a statement, and its value is the value assigned (not a second read of the target).
+    // The value goes to a temporary unless it is stable. A null goes to one too: where the value is used it is a null of the type of the target, and a null literal has no type in the IL
+    private BoundExpr AssignValue(BoundAssign assign, List<BoundStat> acc)
+    {
+        var ordered = Assign(assign, acc);
+        var value = ordered.Value;
+        if (!IsStable(value) || value is BoundLiteral lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
+        acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Origin));
+        return value;
+    }
+
     // `target op= value`: the operands of the target once, then the read of the target (which finds a null receiver, a bad index), then the value, then the write.
     // The target is evaluated twice, so its operands are made stable first
-    private BoundExpr Compound(BoundCompoundAssign compound, List<BoundStat> acc)
+    // With pinRead the value read from the target is stable in the result (a temporary): what the value of `x++` is
+    private BoundAssign Compound(BoundCompoundAssign compound, List<BoundStat> acc, bool pinRead)
     {
         var found = Operands(PlaceOperands(compound.Target), acc, -1);
         for (int i = 0; i < found.Count; i++)
@@ -142,7 +262,81 @@ public sealed class Order
         parts.Add(target);
         parts.Add(compound.Value);
         var ops = Operands(parts, acc, -1);
+        if (pinRead && !IsStable(ops[0])) ops[0] = Pin(ops[0], acc);
         return new BoundAssign(target, new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin), compound.Type, compound.Origin);
+    }
+
+    // `target op= value`, `++` and `--` whose value is used: the assignment becomes a statement. Its value is the value written, or the value read (`x++`)
+    private BoundExpr CompoundValue(BoundCompoundAssign compound, List<BoundStat> acc)
+    {
+        var opened = Compound(compound, acc, compound.ValueIsOld);
+        if (compound.ValueIsOld)
+        {
+            acc.Add(new BoundExprStat(opened, compound.Origin));
+            return ((BoundBinary)opened.Value).L;
+        }
+        var written = opened.Value;
+        if (!IsStable(written)) written = Pin(written, acc);
+        acc.Add(new BoundExprStat(opened with { Value = written }, compound.Origin));
+        return written;
+    }
+
+    // `src with { M = v, ... }`: the source, its copy (which finds a null source), then each value and its write to the copy, in order.
+    // The copy is taken before the first value is evaluated: a value that changes the source does not change the copy.
+    // So a value never goes to a temporary before the node. When the values need none (no statement, and they do not depend on their order), the node stays whole;
+    // otherwise the copy goes to a temporary and each member is an assignment to it
+    private BoundExpr With(BoundWith copied, List<BoundStat> acc)
+    {
+        var src = Checked(Value(copied.Src, acc));
+        var scratch = new List<BoundStat>();
+        var values = new List<BoundExpr>();
+        foreach (var v in copied.Values) values.Add(Value(v, scratch));
+        int acting = 0;
+        int unstable = 0;
+        var operands = new List<BoundExpr>();
+        operands.Add(src is BoundNonNull check ? check.E : src);
+        foreach (var v in values) operands.Add(v);
+        foreach (var x in operands)
+        {
+            if (Acts(x)) acting++;
+            else if (!IsStable(x)) unstable++;
+        }
+        if (scratch.Count == 0 && !(acting > 0 && acting + unstable > 1)) return copied with { Src = src, Values = values };
+        var copy = Pin(copied with { Src = src, Members = new List<Symbol>(), Values = new List<BoundExpr>() }, acc);
+        for (int i = 0; i < copied.Members.Count; i++)
+        {
+            var value = copied.Values[i];
+            var write = new BoundAssign(new BoundField(copy, copied.Members[i], value.Type, value.Origin), value, value.Type, value.Origin);
+            acc.Add(new BoundExprStat(Assign(write, acc), value.Origin));
+        }
+        return copy;
+    }
+
+    // A call that also writes places: the operands of the call, then one statement that calls and writes the value of the call to a temporary and the other values to the places.
+    // The value is the temporary (null for a call that gives none). What a discard drops goes to a temporary nothing reads
+    private BoundExpr? OutCall(BoundOutCall call, List<BoundStat> acc)
+    {
+        var ordered = Value(call.Call, acc);
+        var places = new List<BoundExpr>();
+        foreach (var place in call.Outs) places.Add((place is BoundDiscard) ? Declare(place.Type, place.Origin, acc) : place);
+        var written = call with { Call = ordered, Outs = places };
+        if (call.Type.Kind == TypeKind.Void)
+        {
+            acc.Add(new BoundExprStat(written, call.Origin));
+            return null;
+        }
+        var result = Declare(call.Type, call.Origin, acc);
+        acc.Add(new BoundExprStat(new BoundAssign(result, written, call.Type, call.Origin), call.Origin));
+        return result;
+    }
+
+    // A temporary with no value yet
+    private BoundExpr Declare(TypeSym type, IlPos? origin, List<BoundStat> acc)
+    {
+        var temp = new LocalSym("__tcs_t" + _temps, type);
+        _temps++;
+        acc.Add(new BoundLocalDecl(temp, null, type, origin));
+        return new BoundLocal(temp, type, origin);
     }
 
     // ---- Expressions ----
@@ -155,9 +349,16 @@ public sealed class Order
         if (e is BoundProperty property) return property.Recv == null ? property : property with { Recv = Checked(Value(property.Recv, acc)) };
         if (e is BoundUnary unary) return unary with { E = Value(unary.E, acc) };
         if (e is BoundConversion conv) return conv with { E = Value(conv.E, acc) };
+        if (e is BoundTypeTest test) return test with { E = Value(test.E, acc) };
+        if (e is BoundNonNull check) return check with { E = Value(check.E, acc) };
+        if (e is BoundSequence seq)
+        {
+            foreach (var s in seq.Before) Stat(s, acc);
+            return Value(seq.Value, acc);
+        }
         if (e is BoundBinary bin)
         {
-            if (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr) return ShortCircuit(bin, acc);
+            if (Lazy(bin.Op)) return ShortCircuit(bin, acc);
             var parts = new List<BoundExpr>();
             parts.Add(bin.L);
             parts.Add(bin.R);
@@ -165,6 +366,10 @@ public sealed class Order
             return bin with { L = ops[0], R = ops[1] };
         }
         if (e is BoundConditional choice) return Conditional(choice, acc);
+        if (e is BoundAssign assign) return AssignValue(assign, acc);
+        if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
+        if (e is BoundWith copied) return With(copied, acc);
+        if (e is BoundOutCall outs) return OutCall(outs, acc)!;
         if (e is BoundCall call)
         {
             var parts = new List<BoundExpr>();
@@ -188,9 +393,10 @@ public sealed class Order
         if (e is BoundBuiltinCall builtin)
         {
             var parts = new List<BoundExpr>();
-            parts.Add(builtin.Recv);
+            if (builtin.Recv != null) parts.Add(builtin.Recv);
             foreach (var a in builtin.Args) parts.Add(a);
             var ops = Operands(parts, acc, -1);
+            if (builtin.Recv == null) return builtin with { Args = ops };
             var recv = ops[0];
             ops.RemoveAt(0);
             return builtin with { Recv = recv, Args = ops };
@@ -200,7 +406,13 @@ public sealed class Order
         return e;
     }
 
-    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r needs statements, they go under an if
+    // The operators that evaluate their right operand only when the left one does not decide the value
+    private static bool Lazy(BoundBinaryOp op)
+    {
+        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr || op == BoundBinaryOp.Coalesce;
+    }
+
+    // `l && r`, `l || r` and `l ?? r`: r is evaluated only when l does not decide. When r needs statements, they go under an if
     private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
     {
         var left = Value(bin.L, acc);
@@ -209,7 +421,10 @@ public sealed class Order
         if (inner.Count == 0) return bin with { L = left, R = right };
         var result = Pin(left, acc);
         inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Origin), bin.Origin));
-        BoundExpr test = bin.Op == BoundBinaryOp.BoolAnd ? result : new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        BoundExpr test = result;
+        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        else if (bin.Op == BoundBinaryOp.Coalesce)
+            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundLiteral(new ConstValue(ConstKind.Null), bin.Type, bin.Origin), TypeSym.BoolType, bin.Origin);
         acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Origin));
         return result;
     }
@@ -223,10 +438,7 @@ public sealed class Order
         var t = Value(choice.WhenTrue, whenTrue);
         var f = Value(choice.WhenFalse, whenFalse);
         if (whenTrue.Count == 0 && whenFalse.Count == 0) return choice with { Cond = cond, WhenTrue = t, WhenFalse = f };
-        var temp = new LocalSym("__tcs_t" + _temps, choice.Type);
-        _temps++;
-        var result = new BoundLocal(temp, choice.Type, choice.Origin);
-        acc.Add(new BoundLocalDecl(temp, null, choice.Type, choice.Origin));
+        var result = Declare(choice.Type, choice.Origin, acc);
         whenTrue.Add(new BoundExprStat(new BoundAssign(result, t, choice.Type, choice.Origin), choice.Origin));
         whenFalse.Add(new BoundExprStat(new BoundAssign(result, f, choice.Type, choice.Origin), choice.Origin));
         acc.Add(new BoundIf(cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Origin));
@@ -306,13 +518,20 @@ public sealed class Order
         return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem;
     }
 
+    // A conversion that can fault: a cast to a narrower type of object, a float with no int, an int with no char
+    private static bool Faults(BoundConversionKind kind)
+    {
+        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar;
+    }
+
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
     public bool IsStable(BoundExpr e)
     {
         if (e is BoundLiteral || e is BoundThis) return true;
         if (e is BoundLocal local) return !_unstable.Contains(local.Local);
         if (e is BoundUnary unary) return IsStable(unary.E);
-        if (e is BoundConversion conv) return IsStable(conv.E);
+        if (e is BoundConversion conv) return !Faults(conv.Kind) && IsStable(conv.E);
+        if (e is BoundTypeTest test) return IsStable(test.E);
         if (e is BoundBinary bin) return !Faults(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
         if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
         return false;
@@ -325,10 +544,13 @@ public sealed class Order
         // A static field read may run the initializers of its type
         if (e is BoundStaticField || e is BoundCall || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign || e is BoundNonNull) return true;
         // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
-        if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall) return true;
-        // A constructor runs, and each evaluation makes another object. An array faults on a negative length
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray) return true;
+        if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
+        // What the pattern pass and this pass open: they have statements
+        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
+        // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith) return true;
         if (e is BoundBinary bin && Faults(bin.Op)) return true;
+        if (e is BoundConversion conv && Faults(conv.Kind)) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
             if (Acts(x)) return true;
@@ -345,7 +567,7 @@ public sealed class Order
         {
             string v = "";
             if (s is BoundLocalDecl decl && decl.Init != null) v = Violation(decl.Init);
-            else if (s is BoundExprStat stat) v = Violation(stat.E);
+            else if (s is BoundExprStat stat) v = Statement(stat.E);
             else if (s is BoundReturn ret && ret.Value != null) v = Violation(ret.Value);
             else if (s is BoundWhile loop)
             {
@@ -360,6 +582,8 @@ public sealed class Order
                 if (v == "") v = Violation(count.Body);
             }
             else if (s is BoundScope scope) v = Violation(scope.Body);
+            else if (s is BoundBreakScope breaks) v = Violation(breaks.Body);
+            else if (s is BoundSwitch) v = "a switch is left";
             else if (s is BoundForeach each) v = Violation(each.Collection) != "" ? Violation(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {
@@ -372,7 +596,37 @@ public sealed class Order
         return "";
     }
 
+    // An assignment and a call that writes places are statements: one in the position of a value was not opened
     private string Violation(BoundExpr e)
+    {
+        if (e is BoundAssign) return "an assignment in the position of a value is left";
+        if (e is BoundOutCall) return "a call that writes places is left in the position of a value";
+        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return "a sequence or a decision over an input is left";
+        return Inside(e);
+    }
+
+    // The expression of a statement: a call that writes places is the statement itself, or the value a statement assigns to a local
+    private string Statement(BoundExpr e)
+    {
+        BoundOutCall? call = null;
+        if (e is BoundOutCall direct) call = direct;
+        if (e is BoundAssign assign && assign.Value is BoundOutCall valued)
+        {
+            if (!(assign.Target is BoundLocal)) return "the value of a call that writes places does not go to a local";
+            call = valued;
+        }
+        if (call != null)
+        {
+            foreach (var place in call.Outs)
+            {
+                if (!(place is BoundLocal)) return "an out place that is not a local is left";
+            }
+            return Violation(call.Call);
+        }
+        return (e is BoundAssign) ? Inside(e) : Violation(e);
+    }
+
+    private string Inside(BoundExpr e)
     {
         if (e is BoundCompoundAssign) return "a compound assignment is left";
         var ops = BoundNodes.Operands(e);
@@ -382,7 +636,7 @@ public sealed class Order
             ops = PlaceOperands(assign.Target);
             ops.Add(assign.Value);
         }
-        bool lazy = e is BoundConditional || e is BoundBinary bin && (bin.Op == BoundBinaryOp.BoolAnd || bin.Op == BoundBinaryOp.BoolOr);
+        bool lazy = e is BoundConditional || e is BoundBinary bin && Lazy(bin.Op);
         int acting = 0;
         int unstable = 0;
         foreach (var x in ops)

@@ -80,7 +80,8 @@ public class IlBuiltVarTypeTests
     [Theory]
     [InlineData("Outs", "a", "Int")]
     [InlineData("Outs", "b", "String")]
-    [InlineData("Outs", "_", "Int")]
+    // What `out _` drops goes to a temporary of the type of the parameter
+    [InlineData("Outs", "__tcs_t0", "Int")]
     [InlineData("Decon", "a", "Int")]
     [InlineData("Decon", "d", "String")]
     [InlineData("Decon", "e", "Float")]

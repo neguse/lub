@@ -324,7 +324,12 @@ public sealed class IlBuild
     // The fault when no arm of a switch expression matches (C#'s SwitchExpressionException)
     private static IlBlock NoMatchBlock()
     {
-        return new IlBlock(One(new IlCallStat(new IlCall("__tcs_nomatch", new List<IlExpr>(), IlType.Void, null), null)));
+        return new IlBlock(One(NoMatch()));
+    }
+
+    public static IlStat NoMatch()
+    {
+        return new IlCallStat(new IlCall("__tcs_nomatch", new List<IlExpr>(), IlType.Void, null), null);
     }
 
     private static bool IsNoMatchBlock(IlBlock block)
@@ -1749,7 +1754,7 @@ public sealed class IlBuild
     }
 
     // A call of a function of a type the program declares. A function of a --ref type is a function of the host
-    private IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
+    public IlExpr StaticCall(TypeDeclSym owner, string method, List<IlExpr> args, IlType? ty, IlPos? origin)
     {
         if (owner.IsRef) return new IlHostCall(TypeRef(owner) + "." + method, args, ty, origin);
         return new IlStaticCall(TypeRef(owner), method, args, ty, origin);
@@ -2066,6 +2071,64 @@ public sealed class IlBuild
         return new IlCall(PlainBuiltinCallee(m), all, null, null);
     }
 
+    // The runtime function of a built-in method as the bound tree calls it (BoundBuiltinCall), or "" for a method the bound tree does not call:
+    // the IL is one call of that function with the receiver (when the method has one) and then the arguments of the bound call, as they are.
+    // A char argument of a string method is a string of one character in the bound tree, so the method is the one that takes strings.
+    // A static method is one called on the name of its type (`Math.Abs`, `char.IsDigit`), not on a TinySystem facade
+    public static string BoundBuiltinCallee(Symbol m)
+    {
+        var plain = PlainBuiltinCallee(m);
+        if (plain != "") return plain;
+        switch (m.Builtin)
+        {
+            case "Queue.Peek": return "TcsQueue.Peek";
+            case "String.ContainsChar": return "String.Contains";
+            case "String.ReplaceChar": return "String.Replace";
+            case "String.SplitChar": return "String.Split";
+            case "String.StartsWithChar": return "String.StartsWith";
+            case "String.EndsWithChar": return "String.EndsWith";
+            case "Console.WriteLine": return "__tcs_writeline";
+            case "Console.Write": return "__tcs_write";
+            case "Environment.GetEnvironmentVariable": return "__tcs_getenv";
+            case "String.IsNullOrEmpty":
+            case "String.CompareOrdinal":
+                return m.Builtin;
+            case "Int.Parse": return "__tcs_iparse";
+            case "Float.Parse": return "__tcs_fparse";
+            case "Runes.RuneCountStatic":
+            case "Runes.RuneSubstringStatic":
+                return "TinySystem.Utf8." + m.Name;
+            case "Math.Abs":
+            case "Math.Min":
+            case "Math.Max":
+            case "Math.Atan2":
+            case "Math.Clamp":
+            case "Math.Pow":
+            case "Math.Sign":
+                return m.Builtin;
+        }
+        if (!m.IsStatic) return "";
+        if (m.Builtin.StartsWith("Char.")) return "Char." + m.Name;
+        if (m.Builtin.StartsWith("Math.")) return "Math." + (m.Name == "Ceiling" ? "Ceil" : m.Name);
+        return "";
+    }
+
+    // The IL of a call of a built-in method of the bound tree, from the IL of its receiver (null for a static method) and of its arguments.
+    // joined is the type of the values of a string.Join that takes them as one List or array
+    public IlExpr BoundBuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args, TypeSym? joined)
+    {
+        if (OutBuiltinCallee(m) != "") return OutBuiltinCall(m, recvType, recv, args);
+        if (IsJoin(m)) return Join(joined, args);
+        if (recv != null && PlainBuiltinCallee(m) != "") return PlainBuiltinCall(m, recvType, recv, args);
+        return new IlCall(BoundBuiltinCallee(m), recv != null ? Prepend(recv, args) : args, null, null);
+    }
+
+    // string.Join, in any of its forms
+    public static bool IsJoin(Symbol m)
+    {
+        return m.Builtin == "String.Join" || m.Builtin == "String.JoinAny" || m.Builtin == "String.JoinArgs";
+    }
+
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
     // it becomes a List.Sort that passes a closure with that comparison
     private static IlExpr SortCall(string callee, TypeSym? listType, List<IlExpr> args)
@@ -2137,6 +2200,32 @@ public sealed class IlBuild
         return r;
     }
 
+    // The built-in methods that give a second value through an out parameter (Dictionary.TryGetValue, int.TryParse, float.TryParse):
+    // the name of the runtime function that gives both values, or "" for any other method
+    public static string OutBuiltinCallee(Symbol m)
+    {
+        switch (m.Builtin)
+        {
+            case "Dict.TryGetValue": return "Dict.TryGet";
+            case "Int.TryParse": return "Math.TryParseInt";
+            case "Float.TryParse": return "Math.TryParseFloat";
+        }
+        return "";
+    }
+
+    // The IL of a call of a method OutBuiltinCallee names, the one value of an IlMultiAssign whose targets are [found, value]:
+    // the receiver (null for a static method), the arguments without the out one, and the value the function gives when there is none (the default value of its type)
+    public IlExpr OutBuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args)
+    {
+        var all = new List<IlExpr>();
+        if (recv != null) all.Add(recv);
+        foreach (var a in args) all.Add(a);
+        TypeSym? given = m.Builtin == "Float.TryParse" ? TypeSym.FloatType : TypeSym.IntType;
+        if (m.Builtin == "Dict.TryGetValue") given = recvType != null && recvType.Kind == TypeKind.Dict ? recvType.Arg(1) : null;
+        all.Add(DefaultIl(given));
+        return new IlCall(OutBuiltinCallee(m), all, IlType.Bool, null);
+    }
+
     // The target of an out argument (the forward-declared local for out var x, the local itself for an existing local)
     private static IlExpr? OutTarget(Node arg)
     {
@@ -2160,7 +2249,7 @@ public sealed class IlBuild
         if (target == null) return null;
         var stats = new List<IlStat>();
         var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null));
-        stats.Add(new IlMultiAssign(targets, One(new IlCall("Math.TryParse" + kind, Two(text, kind == "Float" ? IlLiterals.Float(0f) : IlLiterals.Int(0)), IlType.Bool, null)), true, null));
+        stats.Add(new IlMultiAssign(targets, One(OutBuiltinCall(call.Sym!, null, null, One(text))), true, null));
         stats.Add(new IlAssign(target, new IlVar("__tcs_v", kind == "Float" ? IlType.Float : IlType.Int, null), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
         return IlTyping.Iife(stats, null);
@@ -2180,14 +2269,9 @@ public sealed class IlBuild
         if (target == null) return null;
         var dictType = NaturalType(recvNode);
         var valueType = dictType.Kind == TypeKind.Dict ? dictType.Arg(1) : null;
-        var defaultValue = DefaultIl(valueType);
         var stats = new List<IlStat>();
         var targets = Two(new IlVar("__tcs_found", IlType.Bool, null), new IlVar("__tcs_v", ValueTypeOf(valueType), null));
-        var getArgs = new List<IlExpr>();
-        getArgs.Add(recv);
-        getArgs.Add(key);
-        getArgs.Add(defaultValue);
-        stats.Add(new IlMultiAssign(targets, One(new IlCall("Dict.TryGet", getArgs, IlType.Bool, null)), true, null));
+        stats.Add(new IlMultiAssign(targets, One(OutBuiltinCall(m, dictType, recv, One(key))), true, null));
         // The value written to out is a copy of the stored value
         stats.Add(new IlAssign(target, CopyIfMutableStruct(valueType, new IlVar("__tcs_v", ValueTypeOf(valueType), null)), null));
         stats.Add(new IlReturn(new IlVar("__tcs_found", IlType.Bool, null), null));
@@ -2340,7 +2424,7 @@ public sealed class IlBuild
                     uargs.Add(b);
                 }
             }
-            return new IlCall(uargs.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", uargs, IlTypes.Type(t), null);
+            return NewUtf8Bytes(t, uargs);
         }
         // Facade types (TinySystem.Random) are qualified so they do not clash with a user type of the same name
         if (t.Kind == TypeKind.Random)
@@ -2402,6 +2486,12 @@ public sealed class IlBuild
     }
 
     // The IL of a new object of the type t the program declares, made by ctor (null when the type declares no constructor) with these arguments
+    // `new Utf8Bytes(s)`: the bytes of a string, or with no argument the empty value
+    public static IlExpr NewUtf8Bytes(TypeSym t, List<IlExpr> args)
+    {
+        return new IlCall(args.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", args, IlTypes.Type(t), null);
+    }
+
     public IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
     {
         var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
@@ -2610,6 +2700,13 @@ public sealed class IlBuild
         // (E?)x where x is T?: wraps when there is a value (lifted)
         if (target.Kind == TypeKind.Nullable && srcType.Kind == TypeKind.Nullable && target.Elem.Kind == TypeKind.Enum && !TypeSym.Same(target.Elem, srcType.Elem))
             value = WrapToEnum(target, value);
+        return ReferenceCast(value, srcType, target, cast.File.NullableEnabled);
+    }
+
+    // The IL of a cast of value (of the checked type srcType) to target, for what is left when the numeric and the enum casts are done: a cast between references, and of a value to object.
+    // annotated keeps the `?` of the target on the type of the cast
+    public static IlExpr ReferenceCast(IlExpr value, TypeSym srcType, TypeSym target, bool annotated)
+    {
         // A downcast to a user class is an IlCast (a runtime check point for the C backend; upcasts and same-type casts pass through)
         // The source type is a named type (object, interface, class, etc.; excluding type arguments and arrays; Roslyn's INamedTypeSymbol)
         bool namedSource = srcType.Kind != TypeKind.TypeParam && srcType.Kind != TypeKind.Array && srcType.Kind != TypeKind.Null;
@@ -2620,7 +2717,7 @@ public sealed class IlBuild
         if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
             return new IlUpcast(value, IlTypes.Type(target.WithoutAnnotation()), null);
         // The `?` annotation on a cast type remains only in a #nullable enable context
-        var castType = IlTypes.Type(cast.File.NullableEnabled ? target : target.WithoutAnnotation());
+        var castType = IlTypes.Type(annotated ? target : target.WithoutAnnotation());
         // A cast of a value to its own type is the value. Between two integer types it is the same integer with the type of the cast
         if (value.Ty != null && IlTypeCheck.IsValue(value.Ty)) return IlTypeCheck.Same(value.Ty, castType) ? value : IlTyped.With(value, castType);
         return IlTyping.RefCast(value, castType, null);
@@ -4246,6 +4343,12 @@ public sealed class IlBuild
     // Type match. Matching a struct input (S / S?) against the same struct type only checks whether it has a value
     private IlExpr? BuildTypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType)
     {
+        return TypeCheck(expr, inputType, patternType);
+    }
+
+    // The test that expr, of the checked type inputType, is a value of patternType. Null for a pair of types with no test
+    public static IlExpr? TypeCheck(IlExpr expr, TypeSym? inputType, TypeSym? patternType)
+    {
         // Matching a value-type input (T / T?) against the same value type T only checks whether it has a value (also for numbers, bool, and enum).
         // A T input always matches and the input is not read (BuildIsPattern keeps the evaluation of the left side of is).
         // `is T?` tests the same thing as `is T`, so a null T? input does not match its own type
@@ -4550,7 +4653,7 @@ public sealed class IlBuild
 
     // The input as the value a pattern variable of this type takes: the variable is bound first and the pattern is matched on it,
     // so an input of another class or interface type goes through IlAs (null when it is not of the variable's type)
-    private static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
+    public static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
     {
         var to = ValueTypeOf(variableType);
         if (to == null || input.Ty == null) return input;
@@ -5459,7 +5562,7 @@ public sealed class IlBuild
         return null;
     }
 
-    private static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
+    public static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
     {
         var type = EnumTypeRef(IlTypes.UnwrapNullable(t));
         if (type == null) return null;
@@ -5476,8 +5579,13 @@ public sealed class IlBuild
     // Elements that cannot be stringified (a T?, object) are String.JoinOther (sep, values, type), which no backend accepts
     private IlExpr JoinCall(Node call, List<IlExpr> args)
     {
-        if (args.Count != 2) return new IlCall("String.JoinArgs", args, null, null);
-        var values = NaturalType(call.List![1].A!);
+        return Join(args.Count == 2 ? NaturalType(call.List![1].A!) : null, args);
+    }
+
+    // The IL of string.Join from the IL of its arguments. values is the type of the second of two arguments (the List or array that is joined)
+    public static IlExpr Join(TypeSym? values, List<IlExpr> args)
+    {
+        if (args.Count != 2 || values == null) return new IlCall("String.JoinArgs", args, null, null);
         var elem = JoinElement(values);
         var enumType = elem != null ? EnumTypeRef(elem) : null;
         if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);

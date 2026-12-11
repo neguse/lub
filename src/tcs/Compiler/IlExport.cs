@@ -690,7 +690,7 @@ public sealed class IlExporter
     public int BoundBodies;
     public readonly List<string> UnboundBodies = new List<string>();
 
-    // A body through the bound tree: bound tree → order → IL. Null when the body has a node the bound tree has no node for yet
+    // A body through the bound tree: bound tree → patterns → order → IL. Null when the body has a node the bound tree has no node for yet
     private IlBlock? Lowered(List<Node>? statements)
     {
         var builder = new BoundBuilder(Ctx.B.ScopeRoots.Count > 0 ? Ctx.B.ScopeRoots[0] : null);
@@ -701,7 +701,7 @@ public sealed class IlExporter
             return null;
         }
         var order = new Order();
-        var ordered = order.Body(bound);
+        var ordered = order.Body(new LowerPatterns().Body(bound));
         var broken = order.Violation(ordered);
         if (broken != "")
         {
