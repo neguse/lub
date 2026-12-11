@@ -68,6 +68,8 @@ public class BoundOrderDifferentialTests
     [InlineData("if ((x = T(0)) > 0 && (x = T(9)) > 0) x = 1; else if ((x = T(3)) > 0 || (x = T(8)) > 0) x += 100;")]
     [InlineData("x = C(true) ? (x = T(1)) + x : (x = T(2)); x = x + (C(false) ? x++ : --x) + x;")]
     [InlineData("float f = 1.5f; float g = f++ + (f *= 2f); if (g == 6.5f && f == 5f) x = 1; string s = \"a\"; string t = (s += \"b\") + s; if (t == \"abab\") x += 2; bool on = false; if ((on = C(true)) && on) x += 4;")]
+    // An operand a backend names twice (the left of `??`, the input of a type test) is evaluated once
+    [InlineData("x = (B(none) ?? B(b)).F + (B(b) ?? B(none)).F; object o = B(b); if (B(b) is Box) x++; if (!(B(none) is Box)) x += 2;")]
     public void Order_IsTheOrderOfCoreClr(string body)
     {
         Backends.AssertParity(Program(body), "P");

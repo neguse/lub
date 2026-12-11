@@ -49,14 +49,11 @@ public sealed class CEmitter
     // The first error of this conversion
     public readonly CFail Fail = new CFail();
 
-    private readonly CSequence _sequence;
-
     public CEmitter(ExportResult program, bool digestF32, Dictionary<string, string> runtimeFiles)
     {
         // Inject ctors and top-level statements as synthesized methods so they go through the existing facts / prototype / EmitMethod mechanism as is
         _runtime = runtimeFiles;
         _program = Normalize(program);
-        _sequence = new CSequence(_program);
         _digestF32 = digestF32;
         _facts = new ContractFacts(_program, Fail);
         _classes = new Dictionary<string, ExClass>();
@@ -1091,7 +1088,39 @@ public sealed class CEmitter
         var value = RenderExpr(typeTest.E);
         string target = typeTest.Target.Name;
         if (IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
-        // The operand is written twice: one that does something is in a variable by now (CSequence)
+        // C names the operand twice (null, then the type): one that does something is evaluated once, into a variable
+        if (!IsInert(typeTest.E))
+        {
+            var held = Temp("is");
+            return "({ " + TypeOf(typeTest.E).CName + " " + held + " = " + value + "; " + RangeTest(held, target) + "; })";
+        }
+        return RangeTest(value, target);
+    }
+
+    // An expression C can name twice: it does nothing but give a value (it runs no code, changes nothing and cannot fault)
+    private static bool IsInert(IlExpr e)
+    {
+        switch (e)
+        {
+            case IlLit:
+            case IlVar:
+            case IlClosure:
+            case IlMethodGroup:
+                return true;
+            case IlParen p:
+                return IsInert(p.E);
+            case IlUpcast up:
+                return IsInert(up.E);
+            case IlNullableWrap w:
+                return IsInert(w.E);
+            case IlStructCopy sc:
+                return IsInert(sc.E);
+        }
+        return false;
+    }
+
+    private string RangeTest(string value, string target)
+    {
         return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
             + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
     }
@@ -1255,8 +1284,6 @@ public sealed class CEmitter
 
     private string RenderExpr(IlExpr expr)
     {
-        // C does not order operands: every expression enters here, and the ones whose order can be seen get it fixed in variables
-        expr = _sequence.Enter(expr);
         switch (expr)
         {
             case IlLit literal: return RenderLiteral(literal);
@@ -1476,8 +1503,10 @@ public sealed class CEmitter
         if (binary.Op == IlBinOp.Coalesce)
         {
             if (leftType.Kind == CTypeKind.Null) return right;
-            // The left side is written twice: one that does something is in a variable by now (CSequence)
-            return "(" + left + " != NULL ? " + left + " : " + right + ")";
+            // C names the left side twice (the test and the value): one that does something is evaluated once, into a variable
+            if (IsInert(binary.L)) return "(" + left + " != NULL ? " + left + " : " + right + ")";
+            var held = Temp("coalesce");
+            return "({ " + leftType.CName + " " + held + " = " + left + "; " + held + " != NULL ? " + held + " : " + right + "; })";
         }
         return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
     }
@@ -1616,21 +1645,21 @@ public sealed class CEmitter
             var values = new List<TypedValue>();
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderOrderedCall("tcs_idiv", type, values);
+            return RenderArgumentsCall("tcs_idiv", type, values);
         }
         if (callee == "__tcs_irem")
         {
             var values = new List<TypedValue>();
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderOrderedCall("tcs_irem", type, values);
+            return RenderArgumentsCall("tcs_irem", type, values);
         }
         if (callee == "__tcs_cadd" || callee == "__tcs_csub" || callee == "__tcs_cmul")
         {
             var values = new List<TypedValue>();
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
             values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderOrderedCall(
+            return RenderArgumentsCall(
                 "tcs_checked_" + Strings.From(callee, ContractFacts.Len("__tcs_c")), type, values);
         }
         if (callee == "__tcs_cneg") return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
@@ -1640,7 +1669,7 @@ public sealed class CEmitter
         {
             var values = new List<TypedValue>();
             values.Add(new TypedValue(CType.String, RenderToString(UnwrapFstr(call.Args[0]))));
-            return RenderOrderedCall("tcs_write_string", CType.Void, values);
+            return RenderArgumentsCall("tcs_write_string", CType.Void, values);
         }
         if (callee == "__tcs_str") return RenderToString(call.Args[0]);
         if (callee == "Dict.ContainsKey") return RenderDictSimple(call, "tcs_dict_contains");
@@ -1692,7 +1721,7 @@ public sealed class CEmitter
         }
         var values = new List<TypedValue>();
         values.Add(new TypedValue(argument, RenderExpr(printed)));
-        return RenderOrderedCall(helper, CType.Void, values);
+        return RenderArgumentsCall(helper, CType.Void, values);
     }
 
     private string RenderToString(IlExpr argument)
@@ -1710,7 +1739,7 @@ public sealed class CEmitter
         }
         var values = new List<TypedValue>();
         values.Add(new TypedValue(type, RenderExpr(argument)));
-        return RenderOrderedCall(helper, CType.String, values);
+        return RenderArgumentsCall(helper, CType.String, values);
     }
 
     private string RenderListAdd(IlCall call)
@@ -1761,7 +1790,7 @@ public sealed class CEmitter
             for (var i = 0; i < call.Args.Count; i++)
                 values.Add(new TypedValue(closureType.Parameters![i],
                     RenderAt(call.Args[i], closureType.Parameters[i])));
-            // The closure is written twice (its cells and its function), so it is in a variable. The arguments follow it in order (CSequence)
+            // The closure is written twice (its cells and its function), so it is in a variable. The arguments follow it: at most one operand acts (il-spec §4)
             var closTemp = Temp("call_closure");
             var callParts = new List<string>();
             callParts.Add(closTemp + "->cells");
@@ -1807,16 +1836,16 @@ public sealed class CEmitter
         string target;
         if (function != null) target = function;
         else target = Names.Method(fact.ClassName, fact.Name);
-        return RenderOrderedCall(target, fact.ReturnType, values, outArguments);
+        return RenderArgumentsCall(target, fact.ReturnType, values, outArguments);
     }
 
-    // Evaluates the values into temps in order, then calls.
-    private string RenderOrderedCall(string function, CType returnType,
+    // A C call of function with these values as its arguments
+    private string RenderArgumentsCall(string function, CType returnType,
         List<TypedValue> values,
         List<string>? outArguments = null)
     {
         if (values.Count == 0 && (outArguments == null || outArguments.Count == 0)) return function + "()";
-        // The operands are in order already (CSequence), so they are written as the arguments of the C call
+        // C does not order the arguments of a call, and the IL does not depend on it: at most one operand acts, and no other changes meanwhile (il-spec §4)
         var arguments = new List<string>();
         foreach (var item in values) arguments.Add(item.Value);
         if (outArguments != null)
@@ -2570,19 +2599,6 @@ public sealed class CEmitter
 
     private void EmitMultiAssign(IlMultiAssign multi)
     {
-        // The call stays the call of this statement, so the variables that fix the order of its operands are statements before it
-        if (multi.Values.Count == 1)
-        {
-            var before = new List<IlStat>();
-            var call = _sequence.OutCall(multi.Values[0], before);
-            if (before.Count > 0)
-            {
-                EmitStats(before);
-                var values = new List<IlExpr>();
-                values.Add(call);
-                multi = multi with { Values = values };
-            }
-        }
         if (EmitForeignMultiAssign(multi)) return;
         if (EmitUserOutCall(multi)) return;
         if (multi.Values.Count == multi.Targets.Count && multi.Values.Count > 0)
@@ -2875,7 +2891,7 @@ public sealed class CEmitter
                     var values = new List<TypedValue>();
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[1])));
-                    return RenderOrderedCall("fmodf", type, values);
+                    return RenderArgumentsCall("fmodf", type, values);
                 }
             case "__tcs_gc_collect":
                 return RenderGcCollect();
@@ -3015,21 +3031,21 @@ public sealed class CEmitter
                 }
             case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
-            case "Contains": return RenderOrderedCall("tcs_string_contains", type, StringArgs(args, 2));
-            case "StartsWith": return RenderOrderedCall("tcs_string_starts_with", type, StringArgs(args, 2));
-            case "EndsWith": return RenderOrderedCall("tcs_string_ends_with", type, StringArgs(args, 2));
-            case "Replace": return RenderOrderedCall("tcs_string_replace", type, StringArgs(args, 3));
+            case "Contains": return RenderArgumentsCall("tcs_string_contains", type, StringArgs(args, 2));
+            case "StartsWith": return RenderArgumentsCall("tcs_string_starts_with", type, StringArgs(args, 2));
+            case "EndsWith": return RenderArgumentsCall("tcs_string_ends_with", type, StringArgs(args, 2));
+            case "Replace": return RenderArgumentsCall("tcs_string_replace", type, StringArgs(args, 3));
             case "Trim": return $"tcs_string_trim({RenderExpr(args[0])})";
             case "IsNullOrEmpty": return $"tcs_string_is_null_or_empty({RenderExpr(args[0])})";
             case "CompareOrdinal":
-                return RenderOrderedCall("tcs_string_compare_ordinal", type, StringArgs(args, 2));
+                return RenderArgumentsCall("tcs_string_compare_ordinal", type, StringArgs(args, 2));
             case "Split":
                 {
                     if (args.Count == 2)
                     {
                         var values = StringArgs(args, 2);
                         values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderOrderedCall("tcs_string_split", type, values);
+                        return RenderArgumentsCall("tcs_string_split", type, values);
                     }
                     return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
                 }
@@ -3077,7 +3093,7 @@ public sealed class CEmitter
                     values.Add(new TypedValue(CType.String, RenderExpr(call.Args[0])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[2])));
-                    return RenderOrderedCall("tcs_string_rune_substring", type, values);
+                    return RenderArgumentsCall("tcs_string_rune_substring", type, values);
                 }
             case "New":
                 {
@@ -3135,25 +3151,22 @@ public sealed class CEmitter
         return $"tcs_random_new((uint32_t)({RenderExpr(creation.Args[0])}))";
     }
 
-    // Bind the receiver to a temp first to preserve evaluation order
     private string RenderRandomMethod(string receiver, string name,
         List<IlExpr> args)
     {
         if (Fail.Failed) return "";
-        var r = Temp("rng");
-        var head = $"TcsRandom *{r} = {receiver}; ";
         switch (name)
         {
             case "NextFloat":
-                return $"({{ {head}tcs_rand_float({r}); }})";
+                return "tcs_rand_float(" + receiver + ")";
             case "Next":
             case "Range":
                 {
                     var values = new List<TypedValue>();
-                    values.Add(new TypedValue(CType.Random, r));
+                    values.Add(new TypedValue(CType.Random, receiver));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return $"({{ {head}" + RenderOrderedCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values) + "; })";
+                    return RenderArgumentsCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values);
                 }
             default:
                 Fail.Report($"unsupported Random member: {name}");
@@ -3180,13 +3193,13 @@ public sealed class CEmitter
                 {
                     var values = new List<TypedValue>();
                     for (var i = 0; i < 2; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderOrderedCall((name == "Min" ? "tcs_math_min" : "tcs_math_max") + (type.Kind == CTypeKind.F32 ? "_f32" : "_i32"), type, values);
+                    return RenderArgumentsCall((name == "Min" ? "tcs_math_min" : "tcs_math_max") + (type.Kind == CTypeKind.F32 ? "_f32" : "_i32"), type, values);
                 }
             case "Clamp":
                 {
                     var values = new List<TypedValue>();
                     for (var i = 0; i < 3; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderOrderedCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32_or_fault" : "tcs_math_clamp_i32_or_fault", type, values);
+                    return RenderArgumentsCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32_or_fault" : "tcs_math_clamp_i32_or_fault", type, values);
                 }
             case "Abs":
                 if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32_or_fault({RenderExpr(args[0])})";
@@ -3213,11 +3226,11 @@ public sealed class CEmitter
             case "Cos": return $"tcs_cosf({RenderExpr(args[0])})";
             case "Tan": return $"tcs_tanf({RenderExpr(args[0])})";
             case "Exp": return $"tcs_expf({RenderExpr(args[0])})";
-            case "Atan2": return RenderOrderedCall("tcs_atan2f", type, MathF32Args(args, 2));
-            case "Pow": return RenderOrderedCall("tcs_math_pow", type, MathF32Args(args, 2));
+            case "Atan2": return RenderArgumentsCall("tcs_atan2f", type, MathF32Args(args, 2));
+            case "Pow": return RenderArgumentsCall("tcs_math_pow", type, MathF32Args(args, 2));
             case "Log":
                 {
-                    if (args.Count == 2) return RenderOrderedCall("tcs_math_log", type, MathF32Args(args, 2));
+                    if (args.Count == 2) return RenderArgumentsCall("tcs_math_log", type, MathF32Args(args, 2));
                     return $"tcs_logf({RenderExpr(args[0])})";
                 }
             case "Round":
@@ -3226,7 +3239,7 @@ public sealed class CEmitter
                     {
                         var values = MathF32Args(args, 1);
                         values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                        return RenderOrderedCall("tcs_math_round_digits_or_fault", type, values);
+                        return RenderArgumentsCall("tcs_math_round_digits_or_fault", type, values);
                     }
                     return $"tcs_math_round({RenderExpr(args[0])})";
                 }
@@ -4275,7 +4288,7 @@ public sealed class CEmitter
             var values = new List<TypedValue>();
             for (int i = 0; i < args.Count; i++)
                 values.Add(new TypedValue(parameters[i].Type, RenderAt(args[i], parameters[i].Type)));
-            return RenderOrderedCall(StructCtorFunction(st, ctor), type,
+            return RenderArgumentsCall(StructCtorFunction(st, ctor), type,
                 values);
         }
         if (member == "op_Equality")
@@ -4905,7 +4918,7 @@ public sealed class CEmitter
         {
             values.Add(new TypedValue(paramFacts[i].Type, RenderAt(args[i], paramFacts[i].Type)));
         }
-        return RenderOrderedCall(function, CType.Ref(cls.Name), values);
+        return RenderArgumentsCall(function, CType.Ref(cls.Name), values);
     }
 
     // Fixed-length array literal (new T[] { ... }): allocate by element count and store in order
@@ -5246,7 +5259,7 @@ public sealed class CEmitter
             values.Add(new TypedValue(parameters[i].Type, RenderAt(args[i], parameters[i].Type)));
         string callee = receiver != null && dispatch && ForeignOverriders(method).Count > 0
             ? Names.Dispatch(method.Receiver!, ShortName(method)) : HostName(method.Name);
-        return RenderOrderedCall(callee, result, values);
+        return RenderArgumentsCall(callee, result, values);
     }
 
     // Returns the C expression of the value and puts its type in type
@@ -6494,7 +6507,7 @@ public sealed class EntryPoint
 
 // ---- Expressions ----
 
-// Argument of RenderOrderedCall (the (CType Type, string Value) pair in C#)
+// Argument of RenderArgumentsCall (the (CType Type, string Value) pair in C#)
 public sealed class TypedValue
 {
     public CType Type;

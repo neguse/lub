@@ -47,6 +47,10 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 - 式の operand は**厳密に左→右**で評価する。副作用は逐次で、backend が
   観測可能な並べ替えをしてはならない
+- IL は、operand を評価する順に依らない形で backend に渡る。1 つの node の operand のうち何かをする (program の code を走らせる、何かを書く、fault しうる) ものは高々 1 つで、そのとき他の operand は何もせず、その間に値も変わらない (literal、関数の値、その node を評価する間に書かれない変数とその struct の field、それらだけから作る値)。この形にするのは Compiler (`Compiler/Order.cs`) で、順に依る operand は一時の変数 (`__tcs_tN`) に左から順に置く。backend は node を 1 つずつ写し、順のための一時の変数を自分では作らない
+  何かをする式は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、値を作るだけではない `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlNewQueue`、`IlNewHashSet`、collection と host の object の `IlTable`、`IlWith`)、文を持つ式 (`IlIife`)、それらを operand に持つ式である。struct の zero 値の `IlNewObj`、tuple の `IlTable`、struct の `op_Equality` は値を作るだけなので入らない
+  必要な時だけ評価する operand を持つ node (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) は、この決まりの外にある (評価の順を node 自身が決める)。場所である operand (`IlAssign` の代入先、struct の instance method の受け手の変数) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる。受け手の null の検査 (§9) は node 自身のもので operand の後に来るので、検査つきの受け手 (`IlNonNull`) を持つ呼び出しの引数は何もしない
+  export のたびに検査し (`Compiler/IlOrderCheck.cs`)、外れた node は内部 error にする。bound tree から作らない IL (record の constructor など、export が組み立てる本体) も同じ検査を通る。この検査が「書かれる変数」と見るのは、その変数を宣言していない closure が書く変数である (呼び出しはどの closure も走らせうる)。式の中で struct の method が受け手の変数を書き換える場合は、order が bound tree の上で確かめる (`Order.Violation`)
 - 演算ノードは型解決済み・単型。overload 解決・暗黙変換の挿入・定数畳み込みの可否判断は compiler の束縛の層で完了している
 - 短絡 `and` / `or` は bool のノード（右 operand は必要時のみ評価）。参照型の operand の `or` は null の合体で、左が null でなければ左、null なら右を評価する (`??` と文字列の連結の operand)。
   条件式 `?:` は代入と初期化の位置では temp + if へ statement 化し、それ以外の式の位置では IlTernary (選んだ腕だけを評価) になる
@@ -112,7 +116,7 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
 - null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みが呼ぶ関数の引数 (`IlBuiltins` の `fn`) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
-  検査を置くのは Compiler で、いつ検査するかを IL の形に書く。bound tree を通る body では `Compiler/Order.cs` が置き、値や引数が何かをするときは、それを一時の変数 (`__tcs_tN`) に置いてから検査する。それ以外の body では `Compiler/IlNullChecks.cs` が置き、以下の形にする。field の読みは受け手を読んだ直後。field への代入 (`o.F = v`) は値の後なので、値が何もしない式 (literal、変数など) でなければ `{ __tcs_recv = o; __tcs_stored = v; IlNonNull(__tcs_recv).F = __tcs_stored }` に展開する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何もしない式でなければ `{ __tcs_recv = IlNonNull(o); IlNonNull(__tcs_recv).S.X = v }` に展開する。呼び出しは引数の後なので、何かをする引数があれば、受け手と、最後の「何かをする引数」までの引数 (literal と関数の値を除く) を `__tcs_recv`、`__tcs_argN` に置いてから `IlNonNull(__tcs_recv)` で呼ぶ (文の位置では block、式の位置では IIFE)
+  検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後に検査する。field への代入 (`o.F = v`) と呼び出しは値と引数の後なので、値や引数が何かをするときは、それを一時の変数 (`__tcs_tN`) に置いてから検査する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何かをするときは、検査した受け手を先に一時の変数に置く
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）
@@ -121,7 +125,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 
 - place への store は in-place 更新であり copy を伴わない
   （`s.F = v`、`a[i].X = v`）
-- copy 地点に `IlStructCopy` を置くのは Compiler で、bound tree を通る body では `Compiler/Copy.cs` が、評価の順を決めた後の木 (`Compiler/Order.cs` が作った一時の変数を含む) の上で置く。変数 (その場で書き換わる格納場所) か値かは `Compiler/Places.cs` が決める
+- copy 地点に `IlStructCopy` を置くのは Compiler で、`Compiler/Copy.cs` が、評価の順を決めた後の木 (`Compiler/Order.cs` が作った一時の変数を含む) の上で置く。変数 (その場で書き換わる格納場所) か値かは `Compiler/Places.cs` が決める
 - 値型 V の **copy 地点**（この列挙が規範。examples 決定 7）:
   1. 代入（`var p = q` / place への V 値の store）
   2. 引数渡し（値渡し）
@@ -309,7 +313,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
   `-ffinite-math-only` / `-ffast-math` 一括指定は不可（NaN/Inf 意味論を
   壊すため）(§6)
 - bounds / null / 除算 check の生成。省略は観測等価を証明できる場合のみ
-- operand の評価の順 (§4) を C の式になる前に固定する。C は引数や演算子の両辺を評価する順を決めないので、値の operand を並べる式 (二項演算、添字、呼び出し、`new`) に何かをする operand があるとき、それより前の operand を一時の変数に置く。固定するのは `CBackend/CSequence.cs` の 1 か所で、C backend は式を描く入口でどの式もそこに通す。式を描く所は順序のための一時の変数を自分では作らない。場所 (代入先、struct の instance method の受け手) と、文の並びに展開する式 (table、with) は、描く所が C の文の順にする。tcs VM は並べた順に評価するので、この変換は C backend だけにある
+- C は引数や演算子の両辺を評価する順を決めない。IL は operand を評価する順に依らない (§4) ので、C backend は node を C の式 1 つにそのまま写す。C の text に 2 回書く operand (`??` の左辺、型の test の入力、呼び出す closure) が何かをするときだけ、その値を変数に 1 度置く。代入 (`IlAssign`) は、場所を見つける値、代入する値、書き込み (範囲と null の検査を含む) の順に C の文にする
 - object model（class 表現・struct 配列表現）は IL-native: class は type id 付きの C の struct、struct は C の値型、配列と List の要素は inline の連続配置 (`docs/tcs/object-model.md`)
 - fault の trap 実装（§12 の決定性を満たすこと）
 

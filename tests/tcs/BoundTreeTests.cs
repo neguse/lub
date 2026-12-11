@@ -488,7 +488,8 @@ public class BoundTreeTests
         }
     }
 
-    // `o.P = v` calls set after v, and finds a null o at the call. `o.P += v` calls get (and finds a null o) before v, and evaluates o once
+    // `o.P = v` calls set after v, and finds a null o at the call. `o.P += v` calls get (and finds a null o) before v, and evaluates o once.
+    // The check of the receiver is the call's own, so the argument of set does nothing: a value that acts is in a temporary
     [Fact]
     public void APropertyWrite_IsACallOfSet_AfterTheValue()
     {
@@ -496,7 +497,7 @@ public class BoundTreeTests
         var compound = Body(Members, "Compound");
         Assert.Equal(1, compound.Split("IlStaticCall(\"P\", \"S\"").Length - 1);
         InOrder(compound, "IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"S\"", "IlLocal(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", [])",
-            "IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), " + Call);
+            "IlLocal(\"__tcs_t2\", IlBin(AddNum, IlVar(\"__tcs_t1\"), " + Call, "IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlVar(\"__tcs_t2\")]))");
         InOrder(Body(Members, "Static"), "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))",
             "IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlStaticCall(\"Shape\", \"get_Made\", []), IlLit(Int, 1))]))");
     }

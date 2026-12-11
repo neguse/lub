@@ -4,7 +4,7 @@ namespace Tcs;
 
 /// <summary>export した IL が IL の決まりに合うことの検査。backend は、これを通った IL だけを受け取る。
 /// 値の式と local はすべて型を持つ (型を持たなくてよい式は、行き先が型を決める null の literal と、それを包む括弧だけ。local の型は宣言か初期値が持つ)。
-/// 演算は、その演算が受ける型の operand を持つ。</summary>
+/// 演算は、その演算が受ける型の operand を持つ。operand を評価する順に依らないことは IlOrderCheck が確かめる。</summary>
 public static class IlTypeCheck
 {
     /// <summary>決まりに合わない所の説明。全部が合えば空。型の無い式があるときは、それだけを返す (operand の決まりは型を読むため)。</summary>
@@ -13,6 +13,7 @@ public static class IlTypeCheck
         var found = Untyped(program);
         if (found.Count > 0) return found;
         WalkProgram(program, true, found);
+        IlOrderCheck.Check(program, found);
         return found;
     }
 
@@ -112,8 +113,8 @@ public static class IlTypeCheck
     // A place or a call that follows a reference takes its receiver through IlNonNull, where the order pass (Compiler/Order.cs) put it, unless the receiver cannot be null.
     // No backend looks for the null itself
 
-    /// <summary>field の受け手 e を辿る前に検査が要るか: 参照 (class) の値で、null にならないと分かる式ではない。</summary>
-    public static bool NeedsCheck(IlExpr e)
+    // Whether the receiver e of a field needs a check before it is followed: a reference (a class) that is not an expression known to be never null
+    private static bool NeedsCheck(IlExpr e)
     {
         return FollowsReference(e.Ty) && !CannotBeNull(e);
     }
