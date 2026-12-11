@@ -13,7 +13,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../cs-lib/lub_stub.cs" Link="lub_stub.cs" />
+    <Compile Include="../../cs-lib/lub_stub.cs" Link="lub_stub.cs" TinyCsRef="true" />
+    <CompilerVisibleItemMetadata Include="Compile" MetadataName="TinyCsRef" />
     <Compile Include="../../cs-lib/lubx/**/*.cs" Link="lubx/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../cs-lib/lub/**/*.cs" Link="lub/%(RecursiveDir)%(Filename)%(Extension)" />
     <ProjectReference Include="$(LubRoot)/src/tcs-system/tcs-system.csproj" />
