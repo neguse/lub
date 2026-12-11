@@ -245,7 +245,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `while` ループ | **Y** | |
 | `do-while` ループ | **Y** | |
 | `for` ループ (C 形式) | **Y** | 一般 incrementor 対応 |
-| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。List と Queue は、回している途中で自分を変える (List は Add / Insert / RemoveAt / 当たった Remove と RemoveAll / Clear / Sort / 添字への代入、Queue は Enqueue / Dequeue / Clear) と、次の反復に進む所で fault する (.NET は InvalidOperationException。最後の要素の後でも同じ)。変えた後に `break` や `return` で抜ければ止まらない。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001) |
+| `foreach` ループ | **Y** | List、配列、Dictionary とその `Keys` / `Values`、Queue、HashSet、`EnumerateRunes`。List と Queue は、回している途中で自分を変える (List は Add / Insert / RemoveAt / 当たった Remove と RemoveAll / Clear / Sort / 添字への代入、Queue は Enqueue / Dequeue / Clear) と、次の反復に進む所で fault する (.NET は InvalidOperationException。最後の要素の後でも同じ)。変えた後に `break` や `return` で抜ければ止まらない。反復の変数に要素と違う型を書くと、要素をその型へ cast (`(T)要素`) と同じ規則で変換した値になる (`foreach (int v in floats)` は 0 方向に切り捨てた値。cast で止まる変換は同じ TCS1001)。Dictionary の要素の分解 (`foreach (var (k, v) in dict)`) は TCS1001 (`foreach deconstruction over Dictionary`) |
 | `break` | **Y** | |
 | `continue` | **Y** | |
 | `return` | **Y** | |
@@ -309,7 +309,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `??=` (null 合体代入, C# 8) | **Y** | 式位置の値は代入後の左辺。左辺が `T?` なら値は `T` (C# の型)。受け手 / 添字は右辺より先に確定する (右辺が受け手の local を差し替えても元の object に書く) |
 | `?[]` (null 条件インデクサ, C# 6) | **Y** | List / 配列 |
 | `?.Prop = v` (null条件代入, C# 14) | **-** | |
-| `as` (安全キャスト) | **-** | |
+| `as` (安全キャスト) | **-** | class への `as` は TCS1001 (`unsupported syntax: as T`)。interface への `as I` は型パターンの行 |
 | `typeof(T)` | **-** | |
 | `nameof(x)` (C# 6) | **Y** | 定数文字列。C# の定数式として両 backend で畳む (T250)。`nameof` という名前の local か呼び出せる member (method、delegate 型の field / property) があれば通常 call。verbatim 識別子の `@nameof(x)` は常に通常 call |
 | `default` / `default(T)` (C# 7.1) | **Y** | 型別 default |
@@ -419,7 +419,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 修飾子 | 状態 | 備考 |
 |--------|:----:|------|
 | `ref` | **N/A** | ユーザー定義メソッドの宣言は TCS1001 `RefParameter`、`--ref` host メソッドへの `ref` 引数は TCS1001 `RefArgument`。ref の戻り値は TCS1001 `RefType` |
-| `out` | **Y** | 自作メソッドは `out var` / `out T x` / `out _` と、前もって宣言した局所変数 (lambda に capture されない物) を渡せる (tcs VM は戻り値の後ろの register で返し、C はポインタで写す)。field、配列の要素、parameter、lambda に capture される局所変数を渡すのは TCS1001 (`OutArgumentNotDeclaration`。受け手には呼び出しが正常に終わってから書くので、呼び出しの中から見える受け手は C# と違って見える)。同じ局所変数を 1 つの呼び出しの 2 つの out に渡すのも TCS1001 (`OutArgumentDuplicate`。呼び出しの中で parameter が別名になる)。delegate / lambda / constructor の out は TCS1001 (`OutParameter`)。`--ref` の host メソッドと BCL (`TryGetValue` / `TryParse`) は宣言済みの変数も受ける |
+| `out` | **Y** | 自作メソッドは `out var` / `out T x` / `out _` と、前もって宣言した局所変数 (lambda に capture されない物) を渡せる (tcs VM は戻り値の後ろの register で返し、C はポインタで写す)。field、配列の要素、parameter、lambda に capture される局所変数を渡すのは TCS1001 (`OutArgumentNotDeclaration`。受け手には呼び出しが正常に終わってから書くので、呼び出しの中から見える受け手は C# と違って見える)。同じ局所変数を 1 つの呼び出しの 2 つの out に渡すのも TCS1001 (`OutArgumentDuplicate`。呼び出しの中で parameter が別名になる)。delegate / lambda / constructor の out は TCS1001 (`OutParameter`)。`--ref` の host メソッドと BCL (`TryGetValue` / `TryParse`) は宣言済みの変数も受ける。BCL の out に局所変数でない場所 (field、配列の要素) を渡すのは TCS1001 (`out argument that is not a local`) |
 | `in` (C# 7.2) | **N/A** | ユーザー定義メソッドの宣言は TCS1001 `InParameter`、`--ref` host メソッドへの `in` 引数は TCS1001 `InArgument` |
 | `ref readonly` (C# 12) | **N/A** | TCS1001 `RefParameter` / `RefType` |
 | `params` | **-** | |

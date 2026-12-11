@@ -46,14 +46,13 @@ tcs/
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction) と `??=` もここで文に開く
     Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
-    Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy はここが置いた BoundCopy だけから出る
-    IlGen.cs             order を通した bound tree から IL を作る
-    Il.cs、IlBuild.cs    IL の型と、束縛済みの syntax tree からの組み立て。BoundBuild.cs が bound tree にしない body (compile が通らない program の構文だけが残る) はこちらで作る。IlGen.cs が使う、IL と型だけを見る道具 (組み込みの呼び出し、型の test、text、既定値) もここにある (IlContext、IlLiterals、IlNames、IlTree、IlTypes、LocalNames は道具)
-    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型・位置・子の式を替えた写し、木の全体の写し替え (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
-    IlNullChecks.cs      参照を辿る操作の受け手に null の検査 (IlNonNull) を置く。いつ検査するかを IL の形に書く
-    IlProgram.cs         export した program のすべての本体 (method と constructor の本体、field の初期値、引数の既定値) を写し替える
+    Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
+    Il.cs                IL の型。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
+    IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
-    IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数
+    IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査 (il-spec §4)
+    IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数。組み込みの method と runtime の関数の対応、数の書式
     IlCaptures.cs        closure が外から捕捉する変数の名前
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
@@ -61,7 +60,7 @@ tcs/
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)
     Session.cs           増分の session と Step の driver
     Compiler.cs          compile の結果 (CompileResult)
-  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CSequence.cs (operand の評価の順を一時の変数で固定する)、CEmitter.cs (本体)
+  CBackend/            IL を C にする (tcs c)。CModel.cs (C の型と名前、最初の誤りの記録 CFail)、CFacts.cs (IL から引く型と method の事実)、CEmitter.cs (本体)
   VmBackend/           IL を tcs VM の .tcsb にする (tcs vm)。VModel.cs、ModuleBuilder.cs (型 / 定数 / static / 関数の表と .tcsb の書き出し)、FunctionCompiler.cs (関数を命令列にする)、VmEmitter.cs (module と reload の組み立て)、ReloadPlan.cs、ReloadRules.cs (hot reload で live に当てられない編集の規則)、VBytes.cs、Op.cs (src/tcs-vm/gen-ops.py が tcsvm_ops.h から作る)
   Api/                 tcs を使う側 (CLI、lub-gen、テスト、player) が呼ぶ API。入力を受け取り、結果を返す。結果は書かない
     TcsResult.cs         結果 (種類、診断、理由、注記、生成した C と .tcsb)
@@ -118,7 +117,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.5 IL
 
-- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。syntax から IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。単位ごとに、`BoundBuild.cs` が bound tree にできれば `LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通し、できなければ `IlBuild.cs` が作る。tcs 自身、lider、テストの program のうち compile が通るものは、すべての単位が bound tree を通る。generic な宣言の本体 (単相化する前の IL。`tcs check` とテストが読む) も bound tree を通り、型引数ごとに呼び出し側が渡す値 (既定値、struct の copy の仕方) は IlGen.cs が IL にする。本体の外の式に order が文を要るときは、その文の `IlIife` にする。どちらで作ったかの数と、bound tree を通らなかった理由は `tcs vm --dump-il` の末尾に出る。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- 束縛済みの木から IL (`docs/tcs/il-spec.md`) を組み立てる。syntax から IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、`BoundBuild.cs` が bound tree にし、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。`BoundBuild.cs` が bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む単位は IL を持たず、compile は断った形とその位置を TCS1001 (`unsupported syntax: as Foo`) で報告する。body の文は 1 つずつ組み立てるので、断った文はどれも報告される。どの backend も止める診断がすでにある program では、その診断が理由なので重ねて報告しない。generic な宣言の本体 (単相化する前の IL。`tcs check` とテストが読む) も同じ経路を通り、型引数ごとに呼び出し側が渡す値 (既定値、struct の copy の仕方) は IlGen.cs が IL にする。本体の外の式に order が文を要るときは、その文の `IlIife` にする。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は単相化する (`Specialize.cs`)。閉じた generic の型と、generic な method の閉じた呼び出しごとに、型引数を置き換えた copy (`Box_of_int` の形の名前。generic の宣言と型引数だけから決まる) を作って参照をその名前に書き換える。copy の中に新しい閉じた型が現れるので、増えなくなるまで束縛し直す (最大 128 回)。C backend と tcs VM はこの IL を読む
 
 ## 6. 外との口と Step の driver
