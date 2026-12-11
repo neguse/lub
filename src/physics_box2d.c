@@ -4408,6 +4408,9 @@ static LubStatus p2_counters(LubContext *ctx, LubHandle world,
   out->tree_height = c.treeHeight;
   out->byte_count = (int32_t)c.byteCount;
   out->task_count = c.taskCount;
+  _Static_assert(sizeof(out->color_counts) / sizeof(out->color_counts[0]) ==
+                     B2_GRAPH_COLOR_COUNT,
+                 "color count must match box2d");
   for (int i = 0; i < B2_GRAPH_COLOR_COUNT; ++i)
     out->color_counts[i] = c.colorCounts[i];
   return LUB_OK;
