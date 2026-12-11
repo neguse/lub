@@ -296,7 +296,8 @@ public sealed class BoundBuilder
         if (bin.Sym != null && bin.Sym.Builtin == "") return NoExpr("user operator");
         var lt = bin.A!.Type;
         var rt = bin.B!.Type;
-        if (lt == null || rt == null || bin.Type == null || lt.Kind != rt.Kind || !IsPlain(bin.Type)) return NoExpr("binary operands");
+        if (lt == null || rt == null || bin.Type == null) return NoExpr("binary operands");
+        if (lt.Kind != rt.Kind || !IsPlain(bin.Type)) return NoExpr("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name);
         BoundBinaryOp op;
         if (!OperatorOf(bin.Text, lt.Kind, out op)) return NoExpr("operator " + bin.Text + " on " + lt.Name);
         var l = Expr(bin.A);
