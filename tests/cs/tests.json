@@ -37,6 +37,7 @@
     "TestViewLifetime",
     "TestRotationConvention",
     "TestPhys3dVecValue",
+    "TestPhysicsBox3dLocks",
     "TestRenderer3dOrientation",
     "TestRenderer3dViewport",
     "TestMathValues",

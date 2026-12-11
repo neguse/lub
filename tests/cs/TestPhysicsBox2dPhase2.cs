@@ -15,6 +15,14 @@ public static class TestPhysicsBox2dPhase2
         return Math.Abs(a - b) < 0.001f;
     }
 
+    static string SegmentMaterials(ChainRef chain)
+    {
+        var ids = new List<string>();
+        foreach (var segment in Phys2d.ChainSegments(chain))
+            ids.Add(segment.MaterialId.ToString());
+        return string.Join(",", ids);
+    }
+
     static bool HasShape(List<ShapeView> items, string body, string shape)
     {
         foreach (var item in items)
@@ -168,6 +176,32 @@ public static class TestPhysicsBox2dPhase2
             Friction = 0.7f,
             Filter = new FilterDesc { CategoryBits = "0000000000000010", MaskBits = "ffffffffffffffff" },
         })!;
+        // Far from everything else: these only show which material each segment takes
+        var marks = Phys2d.Body(world, "marks", new BodyDesc { Type = Phys2d.BodyType.Static, Initial = new InitialState { X = 100, Y = 0 } })!;
+        var openChain = Phys2d.Chain(marks, "open", new ChainDesc
+        {
+            Points = new List<float> { 0, 0, 1, 0, 2, 0, 3, 0, 4, 0 },
+            Materials = new List<ChainMaterial>
+            {
+                new ChainMaterial { MaterialId = 11 },
+                new ChainMaterial { MaterialId = 12 },
+                new ChainMaterial { MaterialId = 13 },
+                new ChainMaterial { MaterialId = 14 },
+                new ChainMaterial { MaterialId = 15 },
+            },
+        })!;
+        var loopChain = Phys2d.Chain(marks, "loop", new ChainDesc
+        {
+            Loop = true,
+            Points = new List<float> { 0, 10, 1, 10, 1, 11, 0, 11 },
+            Materials = new List<ChainMaterial>
+            {
+                new ChainMaterial { MaterialId = 21 },
+                new ChainMaterial { MaterialId = 22 },
+                new ChainMaterial { MaterialId = 23 },
+                new ChainMaterial { MaterialId = 24 },
+            },
+        })!;
 
         var mover = Phys2d.Body(world, "mover", new BodyDesc
         {
@@ -282,6 +316,9 @@ public static class TestPhysicsBox2dPhase2
                 + " material_id=" + chainSegments[0].MaterialId);
             return;
         }
+        // A segment takes the material of the point it starts at. The end points of an open chain are ghosts, so its segments start at the 2nd and 3rd points
+        Check.That(SegmentMaterials(openChain) == "12,13", "open chain segment materials: got " + SegmentMaterials(openChain) + ", want 12,13");
+        Check.That(SegmentMaterials(loopChain) == "21,22,23,24", "loop chain segment materials: got " + SegmentMaterials(loopChain) + ", want 21,22,23,24");
         var terrainShapes = Phys2d.BodyShapes(terrain);
         if (terrainShapes.Count != 1 || terrainShapes[0].Kind != Phys2d.ShapeKind.ChainSegment)
         {
@@ -362,6 +399,12 @@ public static class TestPhysicsBox2dPhase2
             Check.Fail("shape raycast missed floor");
             return;
         }
+        // The floor is 3/4 of the way along the ray. MaxFraction cuts the ray short, and the fraction of a hit stays a fraction of the whole ray
+        Check.That(Near(shapeHit.Fraction, 0.75f), "shape raycast fraction: got " + shapeHit.Fraction);
+        var shortRay = Phys2d.ShapeRaycast(floorShape, new RaycastDesc { X = 0, Y = 1, Dx = 0, Dy = -2, MaxFraction = 0.5f });
+        Check.That(shortRay == null, "shape raycast with MaxFraction 0.5 hit the floor at 0.75");
+        var longRay = Phys2d.ShapeRaycast(floorShape, new RaycastDesc { X = 0, Y = 1, Dx = 0, Dy = -2, MaxFraction = 0.9f });
+        Check.That(longRay != null && Near(longRay.Fraction, 0.75f) && Near(longRay.Y, -0.5f), "shape raycast with MaxFraction 0.9: got " + (longRay == null ? "no hit" : longRay.Fraction + " at y " + longRay.Y));
         var velocity = Phys2d.Velocity(mover);
         if (velocity.X <= 0)
         {

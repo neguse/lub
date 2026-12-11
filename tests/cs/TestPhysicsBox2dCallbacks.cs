@@ -16,6 +16,8 @@ public static class TestPhysicsBox2dCallbacks
     static bool mutationAttempted;
     static bool mutationPassed;
     static bool sawCallbackMetadata;
+    static bool sawPreSolvePoint;
+    static bool sawEventPoint;
     static bool sawEventMetadata;
     static int fallbackFilterErrors;
     static int fallbackPreSolveErrors;
@@ -69,7 +71,20 @@ public static class TestPhysicsBox2dCallbacks
     {
         preSolveCalls++;
         if (Pair(contact.A, contact.B, "pass", "wall"))
+        {
+            // pass comes along y = 0 and meets the left face of the wall (x = -0.08).
+            // The wall is at the world origin, so its anchor is the world point
+            if (contact.PointCount > 0 && contact.Points.Count == contact.PointCount)
+            {
+                var p = contact.Points[0];
+                var wallIsA = contact.A.Body == "wall";
+                var ax = wallIsA ? p.AnchorAX : p.AnchorBX;
+                var ay = wallIsA ? p.AnchorAY : p.AnchorBY;
+                sawPreSolvePoint = sawPreSolvePoint
+                    || (p.X > -0.2f && p.X < 0.0f && Math.Abs(p.Y) < 0.1f && Math.Abs(ax - p.X) < 0.02f && Math.Abs(ay - p.Y) < 0.02f);
+            }
             return false;
+        }
         return true;
     }
 
@@ -273,6 +288,9 @@ public static class TestPhysicsBox2dCallbacks
                 var mixShape = e.A.Body == "mix" ? e.A : e.B;
                 sawEventMetadata = sawEventMetadata
                     || (mixShape.Tag == "mix_shape" && mixShape.MaterialName == "mix_material" && mixShape.MaterialId == 7);
+                // mix comes along y = -1.2 and meets the left face of the wall (x = -0.08), so the normal is along x
+                sawEventPoint = sawEventPoint
+                    || (e.PointCount > 0 && e.X > -0.2f && e.X < 0.0f && Math.Abs(e.Y + 1.2f) < 0.1f && Math.Abs(Math.Abs(e.Nx) - 1.0f) < 0.01f && Math.Abs(e.Ny) < 0.01f);
             }
         }
 
@@ -291,7 +309,9 @@ public static class TestPhysicsBox2dCallbacks
         Check.That(restitutionCalls >= 1, "restitution mixer did not run");
         Check.That(mutationAttempted && !mutationPassed, "callback mutation guard did not trigger");
         Check.That(sawCallbackMetadata, "callback shape metadata was not exposed");
+        Check.That(sawPreSolvePoint, "pre_solve did not get the contact point on the wall");
         Check.That(sawEventMetadata, "event shape metadata was not copied");
+        Check.That(sawEventPoint, "begin event did not carry the contact point and normal on the wall");
         Check.That(fallbackClearChecked, "callback clearing smoke did not run");
         var overlaps = Phys2d.OverlapAabb(world!, new AabbDesc { MinX = -0.1f, MinY = -2.0f, MaxX = 0.1f, MaxY = 2.0f });
         var sawQueryMetadata = false;

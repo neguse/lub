@@ -74,8 +74,7 @@ typedef struct P3BodyDesc {
   bool has_version;
   int32_t version;
   int32_t type; // LubPhys3dBodyType
-  bool lock_linear_x, lock_linear_y, lock_linear_z;
-  bool lock_angular_x, lock_angular_y, lock_angular_z;
+  bool fixed_rotation;
   bool bullet;
   bool has_enabled, enabled;
   bool has_awake, awake;
@@ -231,6 +230,9 @@ typedef struct P3JointDesc {
   bool enable_cone_limit;
   float cone_angle;
   bool enable_twist_limit;
+  // motion lock
+  bool lock_linear_x, lock_linear_y, lock_linear_z;
+  bool lock_angular_xy;
   float lower_twist_angle, upper_twist_angle;
   LubVec3d motor_velocity;
   bool enable_steering; // wheel
@@ -403,7 +405,7 @@ typedef struct P3MoverPlane {
 typedef struct P3Profile {
   float step, pairs, collide, solve, solver_setup, constraints,
       prepare_constraints, integrate_velocities, warm_start, solve_impulses,
-      integrate_positions, relax_impulses, apply_restitution, store_impulses,
+      integrate_positions, relax_impulses, restitution, store_impulses,
       split_islands, transforms, sensor_hits, joint_events, hit_events, refit,
       bullets, sleep_islands, sensors;
 } P3Profile;

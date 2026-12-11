@@ -313,15 +313,7 @@ LubStatus lub_phys3d_body(LubContext *ctx, LubHandle world, LubStr key,
   d.version = s->version;
   if (s->has_type)
     d.type = s->type;
-  if (s->has_motion_locks) {
-    const LubMotionLocks3d *m = &s->motion_locks;
-    d.lock_linear_x = m->has_linear_x && m->linear_x;
-    d.lock_linear_y = m->has_linear_y && m->linear_y;
-    d.lock_linear_z = m->has_linear_z && m->linear_z;
-    d.lock_angular_x = m->has_angular_x && m->angular_x;
-    d.lock_angular_y = m->has_angular_y && m->angular_y;
-    d.lock_angular_z = m->has_angular_z && m->angular_z;
-  }
+  d.fixed_rotation = s->has_fixed_rotation && s->fixed_rotation;
   d.bullet = s->has_bullet && s->bullet;
   d.has_enabled = s->has_enabled;
   d.enabled = s->enabled;
@@ -737,6 +729,10 @@ LubStatus lub_phys3d_joint(LubContext *ctx, LubHandle world, LubStr key,
     d.enable_cone_limit = s->enable_cone_limit;
   if (s->has_enable_twist_limit)
     d.enable_twist_limit = s->enable_twist_limit;
+  d.lock_linear_x = s->has_lock_linear_x && s->lock_linear_x;
+  d.lock_linear_y = s->has_lock_linear_y && s->lock_linear_y;
+  d.lock_linear_z = s->has_lock_linear_z && s->lock_linear_z;
+  d.lock_angular_xy = s->has_lock_angular_x_y && s->lock_angular_x_y;
   if (s->has_lower_twist_angle)
     d.lower_twist_angle = s->lower_twist_angle;
   if (s->has_upper_twist_angle)
@@ -1917,7 +1913,7 @@ LubStatus lub_phys3d_profile(LubContext *ctx, LubHandle world,
   out->solve_impulses = p.solve_impulses;
   out->integrate_positions = p.integrate_positions;
   out->relax_impulses = p.relax_impulses;
-  out->apply_restitution = p.apply_restitution;
+  out->restitution = p.restitution;
   out->store_impulses = p.store_impulses;
   out->split_islands = p.split_islands;
   out->transforms = p.transforms;

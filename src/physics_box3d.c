@@ -1001,10 +1001,11 @@ static bool world_create_or_recreate(App *app, Phys3dWorld *w,
   if (needs_create) {
     callbacks_clear(w);
     world_destroy_box3d_and_contents(w);
-    // The world gets no worker (enqueueTask), so Box3D solves only on the
-    // thread that called Step. Callbacks such as Filter / PreSolve call game
-    // functions, so they must not be called from a worker thread.
+    // With one worker and no task functions (enqueueTask), Box3D solves only
+    // on the thread that called Step. Callbacks such as Filter / PreSolve call
+    // game functions, so they must not be called from a worker thread.
     b3WorldDef def = b3DefaultWorldDef();
+    def.workerCount = 1;
     def.gravity = gravity;
     def.enableSleep = desc->sleep;
     w->id = b3CreateWorld(&def);
@@ -1158,13 +1159,6 @@ static b3BodyType body_type_from(int32_t type) {
   }
 }
 
-static b3MotionLocks motion_locks_of(const P3BodyDesc *d) {
-  b3MotionLocks locks = {d->lock_linear_x,  d->lock_linear_y,
-                         d->lock_linear_z,  d->lock_angular_x,
-                         d->lock_angular_y, d->lock_angular_z};
-  return locks;
-}
-
 static bool body_create(App *app, Phys3dBody *b, const P3BodyDesc *d,
                         uint64_t constructor_hash, int64_t version) {
   b3BodyDef def = b3DefaultBodyDef();
@@ -1173,7 +1167,7 @@ static bool body_create(App *app, Phys3dBody *b, const P3BodyDesc *d,
   def.rotation = quat_of(d->rotation);
   def.linearVelocity = vec3_of(d->linear_velocity);
   def.angularVelocity = vec3_of(d->angular_velocity);
-  def.motionLocks = motion_locks_of(d);
+  def.fixedRotation = d->fixed_rotation;
   def.isBullet = d->bullet;
   def.gravityScale = d->gravity_scale;
   def.linearDamping = d->linear_damping;
@@ -1201,7 +1195,7 @@ static bool body_create(App *app, Phys3dBody *b, const P3BodyDesc *d,
 
 static void body_apply_runtime(Phys3dBody *b, const P3BodyDesc *d) {
   b3Body_SetType(b->id, body_type_from(d->type));
-  b3Body_SetMotionLocks(b->id, motion_locks_of(d));
+  b3Body_SetFixedRotation(b->id, d->fixed_rotation);
   b3Body_SetBullet(b->id, d->bullet);
   b3Body_SetGravityScale(b->id, d->gravity_scale);
   b3Body_SetLinearDamping(b->id, d->linear_damping);
@@ -2045,7 +2039,7 @@ static bool create_compound(App *app, Phys3dBody *b, Phys3dShape *shape,
     return false;
   }
   b3ShapeDef def_copy = *def;
-  shape->id = b3CreateCompoundShape(b->id, &def_copy, compound);
+  shape->id = b3CreateBakedCompoundShape(b->id, &def_copy, compound);
   shape->compound_data = compound;
   return true;
 }
@@ -2114,6 +2108,8 @@ static const char *joint_kind_name(int kind) {
     return "weld";
   case LUB_PHYS3D_JOINT_TYPE_WHEEL:
     return "wheel";
+  case LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK:
+    return "motion_lock";
   default:
     return "unknown";
   }
@@ -2123,6 +2119,8 @@ static int joint_type_from_b3(b3JointType type) {
   switch (type) {
   case b3_parallelJoint:
     return LUB_PHYS3D_JOINT_TYPE_PARALLEL;
+  case b3_motionLockJoint:
+    return LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK;
   case b3_distanceJoint:
     return LUB_PHYS3D_JOINT_TYPE_DISTANCE;
   case b3_filterJoint:
@@ -2262,6 +2260,12 @@ static void joint_apply_runtime(Phys3dJoint *j, const P3JointDesc *d) {
     b3ParallelJoint_SetSpringDampingRatio(j->id, d->damping_ratio);
     b3ParallelJoint_SetMaxTorque(j->id, d->max_torque);
     break;
+  case LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK:
+    b3MotionLockJoint_EnableLinearLock(j->id, 0, d->lock_linear_x);
+    b3MotionLockJoint_EnableLinearLock(j->id, 1, d->lock_linear_y);
+    b3MotionLockJoint_EnableLinearLock(j->id, 2, d->lock_linear_z);
+    b3MotionLockJoint_EnableAngularLock(j->id, d->lock_angular_xy);
+    break;
   case LUB_PHYS3D_JOINT_TYPE_PRISMATIC:
     b3PrismaticJoint_EnableSpring(j->id, d->enable_spring);
     b3PrismaticJoint_SetSpringHertz(j->id, d->hertz);
@@ -2380,6 +2384,16 @@ static bool joint_create(App *app, Phys3dWorld *w, Phys3dJoint *j,
     j->id = b3CreateParallelJoint(w->id, &def);
     break;
   }
+  case LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK: {
+    b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+    joint_def_apply_base(&def.base, j, d, a, b, frames);
+    def.lockLinearX = d->lock_linear_x;
+    def.lockLinearY = d->lock_linear_y;
+    def.lockLinearZ = d->lock_linear_z;
+    def.lockAngularXY = d->lock_angular_xy;
+    j->id = b3CreateMotionLockJoint(w->id, &def);
+    break;
+  }
   case LUB_PHYS3D_JOINT_TYPE_PRISMATIC: {
     b3PrismaticJointDef def = b3DefaultPrismaticJointDef();
     joint_def_apply_base(&def.base, j, d, a, b, frames);
@@ -2459,7 +2473,7 @@ static LubStatus p3_joint(LubContext *ctx, LubHandle world, LubStr key,
   if (!desc)
     return lub_api_fail(app, "phys3d_joint: desc required");
   if (desc->type < LUB_PHYS3D_JOINT_TYPE_DISTANCE ||
-      desc->type > LUB_PHYS3D_JOINT_TYPE_WHEEL)
+      desc->type > LUB_PHYS3D_JOINT_TYPE_MOTION_LOCK)
     return lub_api_fail(app, "phys3d_joint: unknown joint type %d",
                         (int)desc->type);
   Phys3dBody *a = joint_body(app, w, desc->body_a, "a");
@@ -3059,8 +3073,8 @@ static bool apply_body_command(Phys3dWorld *w, const Phys3dCommand *cmd) {
   }
   switch (cmd->kind) {
   case PHYS3D_COMMAND_ADD_FORCE: {
-    b3Pos point = cmd->has_point ? b3ToPos(cmd->point)
-                                 : b3Body_GetWorldCenterOfMass(b->id);
+    b3Pos point =
+        cmd->has_point ? b3ToPos(cmd->point) : b3Body_GetWorldCenter(b->id);
     b3Body_ApplyForce(b->id, cmd->vector, point, cmd->wake);
     return true;
   }
@@ -3068,8 +3082,8 @@ static bool apply_body_command(Phys3dWorld *w, const Phys3dCommand *cmd) {
     b3Body_ApplyForceToCenter(b->id, cmd->vector, cmd->wake);
     return true;
   case PHYS3D_COMMAND_ADD_IMPULSE: {
-    b3Pos point = cmd->has_point ? b3ToPos(cmd->point)
-                                 : b3Body_GetWorldCenterOfMass(b->id);
+    b3Pos point =
+        cmd->has_point ? b3ToPos(cmd->point) : b3Body_GetWorldCenter(b->id);
     b3Body_ApplyLinearImpulse(b->id, cmd->vector, point, cmd->wake);
     return true;
   }
@@ -3266,7 +3280,7 @@ static void snapshot_fill_manifold(Phys3dContactSnapshot *dst,
     // The manifold anchor is relative to the body center of mass (in world
     // orientation), so the world point is built from the center of mass of body
     // A.
-    b3Pos com = b3Body_GetWorldCenterOfMass(b3Shape_GetBody(shape_id_a));
+    b3Pos com = b3Body_GetWorldCenter(b3Shape_GetBody(shape_id_a));
     b3Vec3 anchor = manifold->points[0].anchorA;
     dst->x = (float)(com.x + anchor.x);
     dst->y = (float)(com.y + anchor.y);
@@ -3523,7 +3537,7 @@ static LubStatus p3_mass(LubContext *ctx, LubHandle body, P3MassData *out) {
     return LUB_NOT_FOUND;
   b3MassData md = b3Body_GetMassData(b->id);
   out->mass = md.mass;
-  out->center = lub_pos(b3Body_GetWorldCenterOfMass(b->id));
+  out->center = lub_pos(b3Body_GetWorldCenter(b->id));
   out->local_center = lub_vec3(md.center);
   out->xx = md.inertia.cx.x;
   out->yy = md.inertia.cy.y;
@@ -3540,7 +3554,7 @@ static LubStatus p3_center(LubContext *ctx, LubHandle body, LubVec3d *out) {
   Phys3dBody *b = query_body(app, body);
   if (!b)
     return LUB_NOT_FOUND;
-  *out = lub_pos(b3Body_GetWorldCenterOfMass(b->id));
+  *out = lub_pos(b3Body_GetWorldCenter(b->id));
   return LUB_OK;
 }
 
@@ -3960,7 +3974,7 @@ static LubStatus p3_body_contacts(LubContext *ctx, LubHandle body,
     out[i].point_count = manifold ? manifold->pointCount : 0;
     if (manifold && manifold->pointCount > 0 && B3_IS_NON_NULL(c->shapeIdA) &&
         b3Shape_IsValid(c->shapeIdA)) {
-      b3Pos com = b3Body_GetWorldCenterOfMass(b3Shape_GetBody(c->shapeIdA));
+      b3Pos com = b3Body_GetWorldCenter(b3Shape_GetBody(c->shapeIdA));
       b3Vec3 anchor = manifold->points[0].anchorA;
       out[i].has_point = true;
       out[i].point =
@@ -4441,7 +4455,7 @@ static LubStatus p3_profile(LubContext *ctx, LubHandle world, P3Profile *out) {
   out->solve_impulses = p.solveImpulses;
   out->integrate_positions = p.integratePositions;
   out->relax_impulses = p.relaxImpulses;
-  out->apply_restitution = p.applyRestitution;
+  out->restitution = p.restitution;
   out->store_impulses = p.storeImpulses;
   out->split_islands = p.splitIslands;
   out->transforms = p.transforms;
@@ -4474,7 +4488,7 @@ static LubStatus p3_counters(LubContext *ctx, LubHandle world,
   out->tree_height = c.treeHeight;
   out->sat_call_count = c.satCallCount;
   out->sat_cache_hit_count = c.satCacheHitCount;
-  out->byte_count = c.byteCount;
+  out->byte_count = (int32_t)c.byteCount;
   out->task_count = c.taskCount;
   out->awake_contact_count = c.awakeContactCount;
   out->recycled_contact_count = c.recycledContactCount;
@@ -4483,7 +4497,7 @@ static LubStatus p3_counters(LubContext *ctx, LubHandle world,
   out->root_iterations = c.rootIterations;
   for (int i = 0; i < 24; ++i)
     out->color_counts[i] = c.colorCounts[i];
-  _Static_assert(P3_MANIFOLD_COUNT_BUCKETS == B3_CONTACT_MANIFOLD_COUNT_BUCKETS,
+  _Static_assert(P3_MANIFOLD_COUNT_BUCKETS == B3_MAX_MANIFOLDS,
                  "manifold bucket count must match box3d");
   for (int i = 0; i < P3_MANIFOLD_COUNT_BUCKETS; ++i)
     out->manifold_counts[i] = c.manifoldCounts[i];
