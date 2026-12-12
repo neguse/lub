@@ -141,4 +141,52 @@ public class SelfHostDefiniteAssignmentTests
         Assert.True(referenceReports == selfReports,
             $"Roslyn CS0165={referenceReports}, self-host CS0165={selfReports}\n{string.Join("\n", self.Errors)}");
     }
+
+    // An out parameter is assigned before the body returns (CS0177) and before it is read (CS0269)
+    [Theory]
+    [InlineData("public static bool F(bool c, int k, out int r) { r = 1; return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { if (c) { r = 1; return true; } return false; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { if (c) r = 1; else r = 2; return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { Use(r); r = 1; return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { r = r + 1; return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { return TryGet(out r); }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { return c && TryGet(out r); }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { while (true) { } }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { r = k; while (c) { if (k > 0) return true; } return false; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { (r, var z) = (1, 2); return z > 0; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { System.Func<int> f = () => { return 1; }; r = f(); return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) { switch (k) { case 1: r = 1; return true; default: return false; } }")]
+    [InlineData("public static bool F(bool c, int k, out int r, out int q) { r = 1; return true; }")]
+    [InlineData("public static bool F(bool c, int k, out int r) => TryGet(out r);")]
+    [InlineData("public static bool F(bool c, int k, out int r) => c;")]
+    [InlineData("public static void F(bool c, int k, out int r) { }")]
+    [InlineData("public static void F(bool c, int k, out int r) { r = 1; }")]
+    [InlineData("public static void F(bool c, int k, out int r) { if (c) r = 1; }")]
+    [InlineData("public static void F(bool c, int k, out int r) { if (c) return; r = 1; }")]
+    [InlineData("public static void F(bool c, int k, out int r) { if (c) { r = 2; return; } r = 1; }")]
+    [InlineData("public static void F(bool c, int k, out int r) => Use(k);")]
+    [InlineData("public static void F(bool c, int k, out int r) => r = k;")]
+    [InlineData("public static void F(bool c, int k, out string r) { r = \"\"; }")]
+    [InlineData("public static void F(bool c, int k, out string r) { Take(r); r = \"\"; }")]
+    public void OutParameters_MatchReference(string method)
+    {
+        var source = """
+            public static class P
+            {
+                static void Use(int v) { }
+                static void Take(string s) { }
+                static bool TryGet(out int v) { v = 1; return true; }
+                METHOD
+            }
+            """.Replace("METHOD", method);
+        var roslyn = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("t",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source)], TcsLibrary.References,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+        string[] codes = ["CS0177", "CS0269"];
+        string reference = string.Join(" ", codes.Where(c => roslyn.GetDiagnostics().Any(d => d.Id == c)));
+        var self = Checker.Check([source]);
+        string selfHost = string.Join(" ", codes.Where(c => self.Errors.Any(e => e.Contains(c))));
+        Assert.True(reference == selfHost, $"Roslyn [{reference}], self-host [{selfHost}]\n{string.Join("\n", self.Errors)}");
+    }
 }

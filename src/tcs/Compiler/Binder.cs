@@ -127,6 +127,8 @@ public sealed class BoundBody
     public TypeSym? Place;
     // For statements that give a value: the name CS0161 shows for the body ("" for a body that gives none)
     public string Giving = "";
+    // The out parameters of the member (null: none): the body assigns each before it returns
+    public List<LocalSym>? Outs;
 
     public BoundBody(Node member)
     {
@@ -139,6 +141,8 @@ public sealed class Binder
     // The Specializer binds closed copies of bodies that were checked as written: it binds without the checks
     public bool Checks = true;
     private readonly List<BoundBody> _bodies = new List<BoundBody>();
+    // The out parameters of the member being bound (null: none)
+    private List<LocalSym>? _outs;
     private readonly Compilation _c;
     private readonly Declarer _d;
     private TypeDeclSym? _type;
@@ -224,8 +228,16 @@ public sealed class Binder
                 }
             }
             if (bound == null) continue;
-            flow.Body(bound);
-            if (body.Giving != "" && flow.EndReachable) Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
+            flow.Body(bound, body.Outs);
+            if (!flow.EndReachable) continue;
+            if (body.Giving != "") Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
+            if (body.Outs != null)
+            {
+                foreach (var o in body.Outs)
+                {
+                    if (!flow.AssignedAtEnd(o)) Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.Member);
+                }
+            }
         }
         _bodies.Clear();
     }
@@ -273,6 +285,7 @@ public sealed class Binder
         var body = new BoundBody(member);
         body.Statements = statements;
         body.Giving = giving;
+        body.Outs = _outs;
         _bodies.Add(body);
     }
 
@@ -285,7 +298,7 @@ public sealed class Binder
         if (bound == null) return true;
         // What the flow reports is dropped here: the body is checked as part of the body it is in
         var flow = new Flow(new Diagnostics());
-        flow.Body(bound);
+        flow.Body(bound, null);
         return flow.EndReachable;
     }
 
@@ -295,6 +308,7 @@ public sealed class Binder
         var body = new BoundBody(member);
         body.Expression = expression;
         body.Returns = returns;
+        body.Outs = _outs;
         _bodies.Add(body);
     }
 
@@ -369,6 +383,7 @@ public sealed class Binder
         _member = null;
         _static = true;
         _locals = new LocalScope(null);
+        _outs = null;
         _lambda = null;
         _depth = 0;
         _breakTarget = JumpTarget.None;
@@ -409,6 +424,7 @@ public sealed class Binder
         _member = member;
         _static = isStatic;
         _locals = new LocalScope(null);
+        _outs = null;
         _lambda = null;
         _depth = 0;
         _breakTarget = JumpTarget.None;
@@ -683,6 +699,13 @@ public sealed class Binder
             var ls = new LocalSym(p.Text, m.Params[i].Type);
             ls.IsParam = true;
             ls.IsOut = m.Params[i].IsOut;
+            if (ls.IsOut)
+            {
+                // An out parameter is not assigned where the body starts, and the body assigns it before it returns
+                Track(ls);
+                if (_outs == null) _outs = new List<LocalSym>();
+                _outs.Add(ls);
+            }
             p.Local = ls;
             DeclareLocal(ls, p);
             if (p.B != null)

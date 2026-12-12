@@ -73,6 +73,8 @@ public sealed class FlowState
 // The flow analysis of one body, on the bound tree the builder gives (before any lowering): it follows control through the statements and the expressions
 // in the order they are evaluated, with a FlowState at each point, and reports what C# decides from that state.
 // - CS0165: a local that is not assigned where it is declared (LocalSym.Tracked: no initializer, the variable of a pattern, `out var`) is read at a point where it is not assigned.
+// - CS0269: an out parameter is read at a point where it is not assigned.
+// - CS0177: a return is reached at a point where an out parameter is not assigned. For the end of the body the binder reports it, from AssignedAtEnd.
 // - CS1643: control reaches the end of the body of a function value that gives a value.
 // - CS0163: control reaches the end of a switch section.
 // - Whether control reaches the end of the body (EndReachable): the binder reports CS0161 for a body that gives a value.
@@ -97,17 +99,26 @@ public sealed class Flow
     // Inside a function value made where control does not reach: every local counts as assigned there
     private int _unreached;
 
+    // The out parameters of the body being checked (null: none, and inside a function value)
+    private List<LocalSym>? _outs;
+    // The state at the end of the body Body checked last
+    private FlowState _end = new FlowState();
+
     // Whether control reaches the end of the body Body checked last
     public bool EndReachable;
+
+    // Whether a tracked local is assigned at the end of the body Body checked last
+    public bool AssignedAtEnd(LocalSym local) => !local.Tracked || _end.Has(local);
 
     public Flow(Diagnostics diags)
     {
         _diags = diags;
     }
 
-    // Checks one body. The same Flow checks any number of bodies, one after another
-    public void Body(BoundBlock body)
+    // Checks one body, of a member with these out parameters (null: none). The same Flow checks any number of bodies, one after another
+    public void Body(BoundBlock body, List<LocalSym>? outs)
     {
+        _outs = outs;
         _s = new FlowState();
         _breaks.Clear();
         _continues.Clear();
@@ -115,6 +126,7 @@ public sealed class Flow
         _reported.Clear();
         _unreached = 0;
         Block(body);
+        _end = _s;
         EndReachable = _s.Reachable;
     }
 
@@ -150,6 +162,13 @@ public sealed class Flow
         else if (s is BoundReturn ret)
         {
             if (ret.Value != null) Expr(ret.Value);
+            if (_outs != null && _s.Reachable)
+            {
+                foreach (var o in _outs)
+                {
+                    if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Origin);
+                }
+            }
             _s = FlowState.Dead();
         }
         else if (s is BoundWhile loop)
@@ -537,7 +556,8 @@ public sealed class Flow
         var local = read.Local;
         if (!local.Tracked || _unreached > 0 || _s.Has(local) || _reported.Contains(local)) return;
         _reported.Add(local);
-        Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
+        if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Origin);
+        else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
     }
 
     private void Report(string code, string message, IlPos? at)
@@ -553,6 +573,8 @@ public sealed class Flow
         var breaks = _breaks;
         var continues = _continues;
         var isLoop = _isLoop;
+        var outs = _outs;
+        _outs = null;
         _breaks = new List<FlowState?>();
         _continues = new List<FlowState?>();
         _isLoop = new List<bool>();
@@ -564,6 +586,7 @@ public sealed class Flow
         if (_s.Reachable && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
             Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Origin);
         if (unreached) _unreached--;
+        _outs = outs;
         _breaks = breaks;
         _continues = continues;
         _isLoop = isLoop;

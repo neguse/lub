@@ -42,7 +42,7 @@ public class FlowTests
     private static List<string> Unassigned(params BoundStat[] stats)
     {
         var diags = new Diagnostics();
-        new Flow(diags).Body(Block(stats));
+        new Flow(diags).Body(Block(stats), null);
         var names = new List<string>();
         foreach (var d in diags.Items)
         {
@@ -401,7 +401,7 @@ public class FlowTests
     private static bool EndReachable(params BoundStat[] stats)
     {
         var flow = new Flow(new Diagnostics());
-        flow.Body(Block(stats));
+        flow.Body(Block(stats), null);
         return flow.EndReachable;
     }
 
@@ -485,12 +485,42 @@ public class FlowTests
         Assert.False(EndReachable(new BoundNoMatch(null)));
     }
 
+    // ---- Out parameters ----
+
+    [Fact]
+    public void OutParameter_IsAssignedBeforeAReturn_AndBeforeItIsRead()
+    {
+        var r = Local("r", Int, true);
+        r.IsParam = true;
+        r.IsOut = true;
+        List<string> Check(params BoundStat[] stats)
+        {
+            var diags = new Diagnostics();
+            var flow = new Flow(diags);
+            flow.Body(Block(stats), [r]);
+            var codes = new List<string>();
+            foreach (var d in diags.Items) codes.Add(d.Code);
+            if (flow.EndReachable && !flow.AssignedAtEnd(r)) codes.Add("end");
+            return codes;
+        }
+        Assert.Equal(["CS0177"], Check(Return()));
+        Assert.Empty(Check(Do(Set(r)), Return()));
+        Assert.Equal(["CS0177"], Check(If(Read(c), Block(Do(Set(r)))), Return()));
+        Assert.Equal(["end"], Check());
+        Assert.Empty(Check(Do(Set(r))));
+        Assert.Equal(["end"], Check(If(Read(c), Block(Do(Set(r))))));
+        Assert.Equal(["CS0269"], Check(Do(Read(r)), Do(Set(r))));
+        // A return control does not reach, and the return of a function value, is not a return of the body
+        Assert.Empty(Check(Do(Set(r)), Return(), Return()));
+        Assert.Empty(Check(Do(new BoundLambda([], Block(Return()), TypeSym.ObjectType, null)), Do(Set(r))));
+    }
+
     // ---- Function values ----
 
     private static List<string> Codes(params BoundStat[] stats)
     {
         var diags = new Diagnostics();
-        new Flow(diags).Body(Block(stats));
+        new Flow(diags).Body(Block(stats), null);
         var codes = new List<string>();
         foreach (var d in diags.Items) codes.Add(d.Code);
         return codes;
