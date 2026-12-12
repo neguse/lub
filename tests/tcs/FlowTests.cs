@@ -104,6 +104,21 @@ public class FlowTests
     }
 
     [Fact]
+    public void MultiAssign_EvaluatesTheOperandsOfItsTargetsFirst_AndWritesThemLast()
+    {
+        var list = new BoundItems([], TypeSym.ListOf(Int), null);
+        // (x, list[x]) = (1, 2): the index is read before x is written
+        Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, null),
+            new BoundMultiAssign([Read(x), new BoundElement(list, Read(x), Int, null)], Block(), [Lit(1), Lit(2)], null)));
+        // (list[x = 1], y) = (x, 2): the right side is evaluated after the operands of the targets
+        Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundLocalDecl(y, null, Int, null),
+            new BoundMultiAssign([new BoundElement(list, Set(x), Int, null), Read(y)], Block(), [Read(x), Lit(2)], null)));
+        // (x, y) = (y, 1): the right side is evaluated before the targets are written
+        Assert.Equal(["y"], Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundLocalDecl(y, null, Int, null),
+            new BoundMultiAssign([Read(x), Read(y)], Block(), [Read(y), Lit(1)], null)));
+    }
+
+    [Fact]
     public void MultiAssign_AssignsItsTargets()
     {
         Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundLocalDecl(y, null, Int, null),

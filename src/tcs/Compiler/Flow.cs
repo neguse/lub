@@ -204,13 +204,11 @@ public sealed class Flow
         else if (s is BoundContinue) Jump(_continues, true);
         else if (s is BoundMultiAssign multi)
         {
+            // The operands of the targets are evaluated before the right side, and the targets are written after it
+            foreach (var t in multi.Targets) Place(t);
             Block(multi.Before);
             foreach (var v in multi.Values) Expr(v);
-            foreach (var t in multi.Targets)
-            {
-                Place(t);
-                Written(t);
-            }
+            foreach (var t in multi.Targets) Written(t);
         }
         else if (s is BoundBreakScope breaks)
         {
