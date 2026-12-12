@@ -3628,7 +3628,7 @@ public sealed class Binder
         }
         if (x.Kind == TypeKind.Void) return false;
         if (x.Kind == TypeKind.Null) return del.Ret.IsNullable;
-        return ImplicitKind(lambda.A != null && lambda.A.HasConst ? lambda.A : null, x, del.Ret) >= 0;
+        return ImplicitKind(_trialBody != null && _trialBody.HasConst ? _trialBody : null, x, del.Ret) >= 0;
     }
 
     private static bool IsStatementExpression(Node e)
@@ -3645,14 +3645,46 @@ public sealed class Binder
         return false;
     }
 
-    // Trial-bind the lambda body to find its return type (diagnostics and binding results are discarded)
+    // The expression body of the lambda the last trial bound (null for a block body): what LambdaFits reads the constant of
+    private Node? _trialBody;
+
+    // Trial-bind the lambda body to find its return type. The trial binds a copy, so the lambda stays as written and its diagnostics are discarded:
+    // the binding that converts the lambda to its delegate type binds every expression of the body
     private TypeSym? InferLambdaReturn(Node lambda, List<TypeSym> ps)
     {
         int save = _c.Diags.Items.Count;
         var del = TypeSym.Delegate(ps, TypeSym.ErrorType);
-        var t = BindLambdaInfer(lambda, del, true);
+        var trial = lambda.CloneTree();
+        // A lambda that was bound before has the conversions the binder put in its body: the copy has what they convert, to be bound again
+        if (lambda.Type != null && lambda.Type.Kind == TypeKind.Delegate) DropConversions(trial);
+        var t = BindLambdaInfer(trial, del, true);
+        _trialBody = trial.A;
         _c.Diags.Truncate(save);
         return t;
+    }
+
+    private static Node? WithoutConversion(Node? n)
+    {
+        while (n != null && n.Kind == NodeKind.Conv) n = n.A;
+        if (n != null) DropConversions(n);
+        return n;
+    }
+
+    private static void DropConversions(Node n)
+    {
+        n.A = WithoutConversion(n.A);
+        n.B = WithoutConversion(n.B);
+        n.C = WithoutConversion(n.C);
+        n.D = WithoutConversion(n.D);
+        DropConversions(n.List);
+        DropConversions(n.List2);
+        DropConversions(n.List3);
+    }
+
+    private static void DropConversions(List<Node>? list)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++) list[i] = WithoutConversion(list[i])!;
     }
 
     private Symbol? ResolveExtension(List<Symbol> cands, Node call, Node receiver, Node at)
