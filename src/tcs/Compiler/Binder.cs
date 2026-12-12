@@ -112,8 +112,31 @@ enum JumpTarget
     OutsideLambda,
 }
 
+// A body the binder bound with no error, kept until everything is bound: the builder reads what the binding of other members writes
+// (the default value of a parameter a call omits)
+public sealed class BoundBody
+{
+    // What the builder looks through for the writes of a local (BoundBuilder)
+    public Node Member;
+    // The statements of the body, or the one expression that is it
+    public List<Node>? Statements;
+    public Node? Expression;
+    // For an expression: whether the body gives its value (false: the expression is a statement)
+    public bool Returns;
+    // For an expression that is not in a body (an initial value): the type of where the value goes
+    public TypeSym? Place;
+
+    public BoundBody(Node member)
+    {
+        Member = member;
+    }
+}
+
 public sealed class Binder
 {
+    // The Specializer binds closed copies of bodies that were checked as written: it binds without the checks
+    public bool Checks = true;
+    private readonly List<BoundBody> _bodies = new List<BoundBody>();
     private readonly Compilation _c;
     private readonly Declarer _d;
     private TypeDeclSym? _type;
@@ -171,6 +194,64 @@ public sealed class Binder
         {
             if (t.IsRef && !t.IsEnum) BindRefDefaults(t);
         }
+        CheckFlow();
+    }
+
+    // ---- Flow ----
+
+    // The flow analysis (Flow.cs) of every body that has a bound tree: one the binder reported no error in, and that the builder builds.
+    // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what the builder refuses), and gets its flow diagnostics when that is fixed
+    private void CheckFlow()
+    {
+        var flow = new Flow(_c.Diags);
+        foreach (var body in _bodies)
+        {
+            var builder = new BoundBuilder(body.Member);
+            BoundBlock? bound = null;
+            if (body.Expression == null) bound = builder.Body(body.Statements);
+            else if (body.Place == null) bound = builder.ExpressionBody(body.Expression, body.Returns);
+            else
+            {
+                var value = builder.Value(body.Expression, body.Place);
+                if (value != null)
+                {
+                    var stats = new List<BoundStat>();
+                    stats.Add(new BoundReturn(value, value.Origin));
+                    bound = new BoundBlock(stats);
+                }
+            }
+            if (bound != null) flow.Body(bound);
+        }
+        _bodies.Clear();
+    }
+
+    // Whether the body being bound, which had `errors` errors reported before it, gets its flow checked
+    private bool FlowChecked(int errors) => Checks && _c.Diags.ErrorCount == errors;
+
+    private void CheckStatements(Node member, List<Node>? statements, int errors)
+    {
+        if (!FlowChecked(errors)) return;
+        var body = new BoundBody(member);
+        body.Statements = statements;
+        _bodies.Add(body);
+    }
+
+    private void CheckExpression(Node member, Node expression, bool returns, int errors)
+    {
+        if (!FlowChecked(errors)) return;
+        var body = new BoundBody(member);
+        body.Expression = expression;
+        body.Returns = returns;
+        _bodies.Add(body);
+    }
+
+    private void CheckInitializer(Node member, Node expression, TypeSym place, int errors)
+    {
+        if (!FlowChecked(errors)) return;
+        var body = new BoundBody(member);
+        body.Expression = expression;
+        body.Place = place;
+        _bodies.Add(body);
     }
 
     private void BindRefDefaults(TypeDeclSym t)
@@ -243,8 +324,9 @@ public sealed class Binder
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         // The export reads the return type of the entry point from the unit
         unit.Type = _returnType;
+        int errors = _c.Diags.ErrorCount;
         foreach (var st in unit.List2!) BindStatement(st);
-        new DefiniteAssignment(_c.Diags).AnalyzeStatements(unit.List2!);
+        CheckStatements(unit, unit.List2, errors);
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
@@ -386,6 +468,7 @@ public sealed class Binder
         {
             var decl = m.Decl;
             if (decl == null) continue;
+            int errors = _c.Diags.ErrorCount;
             switch (m.Kind)
             {
                 case SymKind.Field:
@@ -395,7 +478,7 @@ public sealed class Binder
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
                         decl.A = BindInitializer(decl.A, m.Type);
                         _instanceFieldInit = false;
-                        CheckDefiniteAssignment(decl.A);
+                        CheckInitializer(decl, decl.A, m.Type, errors);
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
@@ -413,9 +496,10 @@ public sealed class Binder
                     {
                         EnterType(t, m, m.IsStatic);
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
+                        errors = _c.Diags.ErrorCount;
                         decl.D = BindInitializer(decl.D, m.Type);
                         _instanceFieldInit = false;
-                        CheckDefiniteAssignment(decl.D);
+                        CheckInitializer(decl, decl.D, m.Type, errors);
                     }
                     break;
                 case SymKind.Method:
@@ -444,6 +528,7 @@ public sealed class Binder
             var decl = ctor.Decl!;
             if (decl.Kind != NodeKind.Ctor) continue;
             EnterType(t, ctor, false);
+            int errors = _c.Diags.ErrorCount;
             DeclareParams(decl, ctor);
             if (decl.D != null)
             {
@@ -458,23 +543,16 @@ public sealed class Binder
             {
                 _returnType = TypeSym.VoidType;
                 BindBlock(decl.B);
-                CheckDefiniteAssignment(decl.B);
+                CheckStatements(decl, decl.B.List, errors);
             }
             else if (decl.C != null)
             {
                 _returnType = TypeSym.VoidType;
                 decl.C = BindExprStatementExpr(decl.C);
-                CheckDefiniteAssignment(decl.C);
+                CheckExpression(decl, decl.C, false, errors);
             }
             else RequireBody(decl, ctor, t.Name);
         }
-    }
-
-    // Definite assignment (CS0165). Scanned after binding the body (lambdas inside are checked too)
-    private void CheckDefiniteAssignment(Node? body)
-    {
-        if (body == null) return;
-        new DefiniteAssignment(_c.Diags).AnalyzeBody(body);
     }
 
     private Node BindInitializer(Node init, TypeSym type)
@@ -491,18 +569,19 @@ public sealed class Binder
         _inReadonlyAccessor = acc.Has(Mods.Readonly);
         PushScope();
         if (value != null) DeclareLocal(value, acc);
+        int errors = _c.Diags.ErrorCount;
         if (acc.A != null)
         {
             BindBlock(acc.A);
             if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(acc.A))
                 Error("CS0161", "'" + (_member != null ? _member.Name + ".get" : "get") + "': not all code paths return a value", acc);
-            CheckDefiniteAssignment(acc.A);
+            CheckStatements(acc, acc.A.List, errors);
         }
         else if (acc.B != null)
         {
             if (ret.Kind == TypeKind.Void) acc.B = BindExprStatementExpr(acc.B);
             else acc.B = BindValue(acc.B, ret);
-            CheckDefiniteAssignment(acc.B);
+            CheckExpression(acc, acc.B, ret.Kind != TypeKind.Void, errors);
         }
         PopScope();
         _inInitAccessor = false;
@@ -616,6 +695,7 @@ public sealed class Binder
 
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
     {
+        int errors = _c.Diags.ErrorCount;
         DeclareParams(decl, m);
         _returnType = ret;
         if (decl.B != null)
@@ -623,13 +703,13 @@ public sealed class Binder
             BindBlock(decl.B);
             if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(decl.B))
                 Error("CS0161", "'" + (_type != null ? _type.Name + "." : "") + m.Name + "': not all code paths return a value", decl);
-            CheckDefiniteAssignment(decl.B);
+            CheckStatements(decl, decl.B.List, errors);
         }
         else if (decl.C != null)
         {
             if (ret.Kind == TypeKind.Void) decl.C = BindExprStatementExpr(decl.C);
             else decl.C = BindValue(decl.C, ret);
-            CheckDefiniteAssignment(decl.C);
+            CheckExpression(decl, decl.C, ret.Kind != TypeKind.Void, errors);
         }
         else if (!_type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
     }
@@ -992,7 +1072,7 @@ public sealed class Binder
                 else if (v.A.HasConst) l.ConstVal = v.A.Const;
                 else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
             }
-            // Locals without an initializer are tracked by definite assignment analysis (DefiniteAssignment). structs and tuples can be assigned per field, so they are not tracked
+            // Locals without an initializer are tracked by the flow analysis (Flow). structs and tuples can be assigned per field, so they are not tracked
             if (v.A == null && !l.IsConst && !(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
             v.Local = l;
             DeclareLocal(l, v);

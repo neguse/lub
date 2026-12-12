@@ -878,24 +878,6 @@ public sealed class BoundBuilder
         return new BoundPropertyPattern(target, members, origin);
     }
 
-    // The statements of a switch section, without the break that ends it. A block in a section is its statements
-    private bool SectionStats(List<Node> statements, bool ends, List<BoundStat> acc)
-    {
-        for (int i = 0; i < statements.Count; i++)
-        {
-            var stmt = statements[i];
-            bool last = ends && i == statements.Count - 1;
-            if (last && stmt.Kind == NodeKind.Break) continue;
-            if (stmt.Kind == NodeKind.Block)
-            {
-                if (stmt.List != null && !SectionStats(stmt.List, last, acc)) return false;
-                continue;
-            }
-            if (!Stat(stmt, acc)) return false;
-        }
-        return true;
-    }
-
     private bool Switch(Node sw, IlPos origin, List<BoundStat> acc)
     {
         var input = DecisionInput(sw.A!);
@@ -926,7 +908,13 @@ public sealed class BoundBuilder
                     }
                 }
                 var body = new List<BoundStat>();
-                if (section.List2 != null && !SectionStats(section.List2, true, body)) return false;
+                if (section.List2 != null)
+                {
+                    foreach (var stmt in section.List2)
+                    {
+                        if (!Stat(stmt, body)) return false;
+                    }
+                }
                 sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body)));
             }
         }
@@ -1426,6 +1414,11 @@ public sealed class BoundBuilder
             if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundLiteral(c, type, origin);
         }
         return NoExpr("const of type " + s.Type.Name);
+    }
+
+    private static bool IsFoldedBool(Node e)
+    {
+        return e.HasConst && e.Const != null && e.Const.Kind == ConstKind.Bool && e.Type != null && e.Type.Kind == TypeKind.Bool;
     }
 
     private static bool IsConstant(Symbol? s)
@@ -2463,6 +2456,8 @@ public sealed class BoundBuilder
             operands.Add(bin.B);
             return UserOperator(bin.Sym, operands, bin.Type, origin);
         }
+        // A bool the binder folded (a comparison of constants, && and || of constants) is its value: what is reachable is decided from it
+        if (IsFoldedBool(bin)) return new BoundLiteral(bin.Const!, bin.Type, origin);
         // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the remainder at run time faults on it (il-spec §5)
         if (bin.Text == "%" && bin.HasConst && bin.Const != null && bin.Const.Kind == ConstKind.Int && bin.Type.Kind == TypeKind.Int) return new BoundLiteral(bin.Const, bin.Type, origin);
         bool equality = bin.Text == "==" || bin.Text == "!=";
@@ -2889,6 +2884,7 @@ public sealed class BoundBuilder
             operands.Add(u.A!);
             return UserOperator(u.Sym, operands, u.Type, origin);
         }
+        if (IsFoldedBool(u)) return new BoundLiteral(u.Const!, u.Type!, origin);
         // int.MinValue is written as the negation of a literal that is not an int
         if (u.Text == "-" && u.HasConst && u.Const != null && u.Const.Kind == ConstKind.Int && u.Const.I == -2147483647 - 1 && u.Type != null && u.Type.Kind == TypeKind.Int) return new BoundLiteral(u.Const, u.Type, origin);
         var t = u.A!.Type;
@@ -3212,6 +3208,8 @@ public sealed class BoundBuilder
         {
             node.IlOrigin = new IlPos(node.File.Path, node.File.LineOf(node.Pos));
             node.IlOrigin.Col = node.File.ColumnOf(node.Pos);
+            node.IlOrigin.Source = node.File;
+            node.IlOrigin.Pos = node.Pos;
         }
         return node.IlOrigin;
     }
