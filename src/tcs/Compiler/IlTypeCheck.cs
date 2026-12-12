@@ -337,8 +337,12 @@ internal sealed class IlPlaceWalk
     // The type a return gives its value to: of the method, of the closure, or of the IlIife. null where a return has no value
     public IlType? Returns;
 
+    // The walk of one child, made once: IlNodes.Each gives it each child of a node
+    private readonly System.Action<object> _walk;
+
     public IlPlaceWalk(ExportResult program, bool operands, List<string> found)
     {
+        _walk = x => Walk(x);
         _operands = operands;
         _found = found;
         foreach (var c in program.Classes) _classes[c.Name] = c;
@@ -377,7 +381,7 @@ internal sealed class IlPlaceWalk
         var outer = Returns;
         if (node is IlClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
         if (node is IlIife iife) Returns = iife.Ty;
-        foreach (var child in IlNodes.Children(node)) Walk(child);
+        IlNodes.Each(node, _walk);
         Returns = outer;
     }
 
