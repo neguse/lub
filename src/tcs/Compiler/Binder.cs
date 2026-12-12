@@ -201,8 +201,9 @@ public sealed class Binder
 
     // ---- Flow ----
 
-    // The flow analysis (Flow.cs) of every body that has a bound tree: one the binder reported no error in, and that the builder builds.
-    // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what the builder refuses), and gets its flow diagnostics when that is fixed
+    // The flow analysis (Flow.cs) of every body that has a bound tree: one the binder reported no C# error in, and that the builder builds.
+    // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what the builder refuses), and gets its flow diagnostics when that is fixed.
+    // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
     private void CheckFlow()
     {
         var flow = new Flow(_c.Diags);
@@ -229,24 +230,35 @@ public sealed class Binder
         _bodies.Clear();
     }
 
-    // Whether the body being bound, which had `errors` errors reported before it, gets its flow checked
-    private bool FlowChecked(int errors) => Checks && _c.Diags.ErrorCount == errors;
+    // Whether the body being bound gets its flow checked
+    private bool FlowChecked(int mark) => Checks && BoundAsCSharp(mark);
+
+    // Whether no C# error was reported since `mark` (the number of diagnostics before the body was bound): the body is bound as C# binds it
+    private bool BoundAsCSharp(int mark)
+    {
+        var items = _c.Diags.Items;
+        for (int i = mark; i < items.Count; i++)
+        {
+            if (items[i].IsError && items[i].Code.StartsWith("CS")) return false;
+        }
+        return true;
+    }
 
     // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
-    private void CheckStatements(Node member, List<Node>? statements, int errors, string giving)
+    private void CheckStatements(Node member, List<Node>? statements, int mark, string giving)
     {
-        if (!FlowChecked(errors)) return;
+        if (!FlowChecked(mark)) return;
         var body = new BoundBody(member);
         body.Statements = statements;
         body.Giving = giving;
         _bodies.Add(body);
     }
 
-    // Whether control reaches the end of the block body of a lambda, which had `errors` errors reported before it was bound.
+    // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
     // A body with no bound tree (see CheckFlow) counts as one whose end is reached
-    private bool EndReachable(Node block, int errors)
+    private bool EndReachable(Node block, int mark)
     {
-        if (_c.Diags.ErrorCount != errors) return true;
+        if (!BoundAsCSharp(mark)) return true;
         var bound = new BoundBuilder(null).Body(block.List);
         if (bound == null) return true;
         // What the flow reports is dropped here: the body is checked as part of the body it is in
@@ -255,18 +267,18 @@ public sealed class Binder
         return flow.EndReachable;
     }
 
-    private void CheckExpression(Node member, Node expression, bool returns, int errors)
+    private void CheckExpression(Node member, Node expression, bool returns, int mark)
     {
-        if (!FlowChecked(errors)) return;
+        if (!FlowChecked(mark)) return;
         var body = new BoundBody(member);
         body.Expression = expression;
         body.Returns = returns;
         _bodies.Add(body);
     }
 
-    private void CheckInitializer(Node member, Node expression, TypeSym place, int errors)
+    private void CheckInitializer(Node member, Node expression, TypeSym place, int mark)
     {
-        if (!FlowChecked(errors)) return;
+        if (!FlowChecked(mark)) return;
         var body = new BoundBody(member);
         body.Expression = expression;
         body.Place = place;
@@ -343,9 +355,9 @@ public sealed class Binder
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         // The export reads the return type of the entry point from the unit
         unit.Type = _returnType;
-        int errors = _c.Diags.ErrorCount;
+        int mark = _c.Diags.Items.Count;
         foreach (var st in unit.List2!) BindStatement(st);
-        CheckStatements(unit, unit.List2, errors, "");
+        CheckStatements(unit, unit.List2, mark, "");
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
@@ -487,7 +499,7 @@ public sealed class Binder
         {
             var decl = m.Decl;
             if (decl == null) continue;
-            int errors = _c.Diags.ErrorCount;
+            int mark = _c.Diags.Items.Count;
             switch (m.Kind)
             {
                 case SymKind.Field:
@@ -497,7 +509,7 @@ public sealed class Binder
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
                         decl.A = BindInitializer(decl.A, m.Type);
                         _instanceFieldInit = false;
-                        CheckInitializer(decl, decl.A, m.Type, errors);
+                        CheckInitializer(decl, decl.A, m.Type, mark);
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
@@ -515,10 +527,10 @@ public sealed class Binder
                     {
                         EnterType(t, m, m.IsStatic);
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
-                        errors = _c.Diags.ErrorCount;
+                        mark = _c.Diags.Items.Count;
                         decl.D = BindInitializer(decl.D, m.Type);
                         _instanceFieldInit = false;
-                        CheckInitializer(decl, decl.D, m.Type, errors);
+                        CheckInitializer(decl, decl.D, m.Type, mark);
                     }
                     break;
                 case SymKind.Method:
@@ -547,7 +559,7 @@ public sealed class Binder
             var decl = ctor.Decl!;
             if (decl.Kind != NodeKind.Ctor) continue;
             EnterType(t, ctor, false);
-            int errors = _c.Diags.ErrorCount;
+            int mark = _c.Diags.Items.Count;
             DeclareParams(decl, ctor);
             if (decl.D != null)
             {
@@ -562,13 +574,13 @@ public sealed class Binder
             {
                 _returnType = TypeSym.VoidType;
                 BindBlock(decl.B);
-                CheckStatements(decl, decl.B.List, errors, "");
+                CheckStatements(decl, decl.B.List, mark, "");
             }
             else if (decl.C != null)
             {
                 _returnType = TypeSym.VoidType;
                 decl.C = BindExprStatementExpr(decl.C);
-                CheckExpression(decl, decl.C, false, errors);
+                CheckExpression(decl, decl.C, false, mark);
             }
             else RequireBody(decl, ctor, t.Name);
         }
@@ -588,17 +600,17 @@ public sealed class Binder
         _inReadonlyAccessor = acc.Has(Mods.Readonly);
         PushScope();
         if (value != null) DeclareLocal(value, acc);
-        int errors = _c.Diags.ErrorCount;
+        int mark = _c.Diags.Items.Count;
         if (acc.A != null)
         {
             BindBlock(acc.A);
-            CheckStatements(acc, acc.A.List, errors, ret.Kind != TypeKind.Void && !ret.IsError ? (_member != null ? _member.Name + ".get" : "get") : "");
+            CheckStatements(acc, acc.A.List, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_member != null ? _member.Name + ".get" : "get") : "");
         }
         else if (acc.B != null)
         {
             if (ret.Kind == TypeKind.Void) acc.B = BindExprStatementExpr(acc.B);
             else acc.B = BindValue(acc.B, ret);
-            CheckExpression(acc, acc.B, ret.Kind != TypeKind.Void, errors);
+            CheckExpression(acc, acc.B, ret.Kind != TypeKind.Void, mark);
         }
         PopScope();
         _inInitAccessor = false;
@@ -712,19 +724,19 @@ public sealed class Binder
 
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
     {
-        int errors = _c.Diags.ErrorCount;
+        int mark = _c.Diags.Items.Count;
         DeclareParams(decl, m);
         _returnType = ret;
         if (decl.B != null)
         {
             BindBlock(decl.B);
-            CheckStatements(decl, decl.B.List, errors, ret.Kind != TypeKind.Void && !ret.IsError ? (_type != null ? _type.Name + "." : "") + m.Name : "");
+            CheckStatements(decl, decl.B.List, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_type != null ? _type.Name + "." : "") + m.Name : "");
         }
         else if (decl.C != null)
         {
             if (ret.Kind == TypeKind.Void) decl.C = BindExprStatementExpr(decl.C);
             else decl.C = BindValue(decl.C, ret);
-            CheckExpression(decl, decl.C, ret.Kind != TypeKind.Void, errors);
+            CheckExpression(decl, decl.C, ret.Kind != TypeKind.Void, mark);
         }
         else if (!_type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
     }
@@ -4018,7 +4030,7 @@ public sealed class Binder
         }
         else if (e.B != null)
         {
-            int errors = _c.Diags.ErrorCount;
+            int mark = _c.Diags.Items.Count;
             BindBlock(e.B);
             if (infer)
             {
@@ -4034,7 +4046,7 @@ public sealed class Binder
                     }
                 }
                 // A body with no return statement and an unreachable end never hands back control, so it fits every return type and stays null
-                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(e.B, errors))) result = TypeSym.VoidType;
+                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(e.B, mark))) result = TypeSym.VoidType;
             }
         }
         PopScope();
