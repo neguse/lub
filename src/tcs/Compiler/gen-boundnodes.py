@@ -37,11 +37,12 @@ for m in re.finditer(r'^public record (\w+)\((.*)\) : BoundExpr;', src, re.M):
             continue
         elif 'Bound' in typ and not typ.endswith('Op') and not typ.endswith('Kind'):
             raise SystemExit(f'unknown child type {typ} {fname} in {name}')
-    if children:
-        records.append((name, name[len('Bound'):].lower() + 'Node', children))
+    # A record with no operand is tested in its place too: the tests run in the order of the records, and a body is mostly made of
+    # the ones declared first (a literal, a local). A node of one is answered by the first tests instead of failing the test of every record
+    records.append((name, name[len('Bound'):].lower() + 'Node', children))
 first = True
 for name, v, children in records:
-    lines.append(f'        {"if" if first else "else if"} (node is {name} {v})')
+    lines.append(f'        {"if" if first else "else if"} (node is {name}{" " + v if children else ""})')
     first = False
     lines.append('        {')
     for typ, fname in children:
@@ -55,13 +56,17 @@ for name, v, children in records:
 lines.append('        return r;')
 lines.append('    }')
 lines.append('')
-lines.append('    /// <summary>The expression with each child expression replaced by what f gives for it, in the order they are evaluated.</summary>')
+lines.append('    /// <summary>The expression with each child expression replaced by what f gives for it, in the order they are evaluated. The expression itself when f gives every child back.</summary>')
 lines.append('    public static BoundExpr MapOperands(BoundExpr node, System.Func<BoundExpr, BoundExpr> f)')
 lines.append('    {')
 for name, v, children in records:
+    if not children:
+        lines.append(f'        if (node is {name}) return node;')
+        continue
     lines.append(f'        if (node is {name} {v})')
     lines.append('        {')
     sets = []
+    same = []
     for typ, fname in children:
         local = 'new' + fname
         if typ == 'BoundExpr':
@@ -69,12 +74,31 @@ for name, v, children in records:
         elif typ == 'BoundExpr?':
             lines.append(f'            var {local} = {v}.{fname} != null ? f({v}.{fname}) : null;')
         else:
-            lines.append(f'            var {local} = new List<BoundExpr>();')
-            lines.append(f'            foreach (var x in {v}.{fname}) {local}.Add(f(x));')
+            lines.append(f'            var {local} = Map({v}.{fname}, f);')
         sets.append(f'{fname} = {local}')
+        same.append(f'{local} == {v}.{fname}')
+    lines.append(f'            if ({" && ".join(same)}) return node;')
     lines.append(f'            return {v} with {{ {", ".join(sets)} }};')
     lines.append('        }')
 lines.append('        return node;')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>The list with each expression replaced by what f gives for it. The list itself when f gives every expression back.</summary>')
+lines.append('    public static List<BoundExpr> Map(List<BoundExpr> list, System.Func<BoundExpr, BoundExpr> f)')
+lines.append('    {')
+lines.append('        List<BoundExpr>? r = null;')
+lines.append('        for (int i = 0; i < list.Count; i++)')
+lines.append('        {')
+lines.append('            var x = f(list[i]);')
+lines.append('            if (r == null)')
+lines.append('            {')
+lines.append('                if (x == list[i]) continue;')
+lines.append('                r = new List<BoundExpr>();')
+lines.append('                for (int j = 0; j < i; j++) r.Add(list[j]);')
+lines.append('            }')
+lines.append('            r.Add(x);')
+lines.append('        }')
+lines.append('        return r != null ? r : list;')
 lines.append('    }')
 lines.append('}')
 text = '\n'.join(lines) + '\n'

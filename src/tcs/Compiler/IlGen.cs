@@ -142,6 +142,7 @@ public sealed class IlGen
 
     private IlExpr Untyped(BoundExpr e)
     {
+        // The nodes a body is mostly made of come first
         if (e is BoundLiteral lit)
         {
             if (lit.Value.Kind == ConstKind.Null) return IlLiterals.Null();
@@ -149,16 +150,37 @@ public sealed class IlGen
             if (lit.Type.Kind == TypeKind.Enum) return new IlLit(IlLitKind.Int, lit.Value.I, 0f, "", IlTypes.Type(lit.Type), null);
             return IlLiterals.Of(lit.Value);
         }
-        if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundLocal local) return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         if (e is BoundThis me) return new IlVar("self", IlTypes.Type(me.Type), null);
+        if (e is BoundField field) return new IlField(Expr(field.Recv), N(field.Field), null, null);
+        if (e is BoundCall call)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in call.Args) args.Add(Expr(a));
+            // A generic method takes, after its own arguments, what it needs to know of each type argument: its default value, or for a struct how to make and copy one
+            if (call.TypeArgs != null)
+            {
+                foreach (var t in call.TypeArgs) args.Add(TypeArgDefaultValue(t));
+            }
+            if (call.Recv == null) return StaticCall(call.Method.Owner!, CallName(call.Method), args, null, null);
+            // A method of a struct is a function of the type that takes the struct first (il-spec §10)
+            if (IlTypes.IsUserStruct(call.Recv.Type))
+            {
+                var all = new List<IlExpr>();
+                all.Add(Expr(call.Recv));
+                foreach (var a in args) all.Add(a);
+                return StaticCall(call.Method.Owner!, N(call.Method), all, null, null);
+            }
+            return new IlInvoke(Expr(call.Recv), N(call.Method), args, null, null);
+        }
+        if (e is BoundBinary binary) return Binary(binary);
         if (e is BoundNonNull check)
         {
             var value = Expr(check.E);
             return new IlNonNull(value, value.Ty, value.Origin);
         }
+        if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
-        if (e is BoundField field) return new IlField(Expr(field.Recv), N(field.Field), null, null);
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
         if (e is BoundProperty shared && shared.Recv == null) return StaticCall(shared.Property.Owner!, "get_" + N(shared.Property), StaticArgs(shared), null, null);
         if (e is BoundProperty get) return PropGet(Expr(get.Recv!), N(get.Property), StructOwner(get));
@@ -199,26 +221,6 @@ public sealed class IlGen
                 case ">": return IlTyping.Bin(IlBinOp.Gt, first, second, null);
             }
             return IlTyping.Bin(IlBinOp.Ge, first, second, null);
-        }
-        if (e is BoundCall call)
-        {
-            var args = new List<IlExpr>();
-            foreach (var a in call.Args) args.Add(Expr(a));
-            // A generic method takes, after its own arguments, what it needs to know of each type argument: its default value, or for a struct how to make and copy one
-            if (call.TypeArgs != null)
-            {
-                foreach (var t in call.TypeArgs) args.Add(TypeArgDefaultValue(t));
-            }
-            if (call.Recv == null) return StaticCall(call.Method.Owner!, CallName(call.Method), args, null, null);
-            // A method of a struct is a function of the type that takes the struct first (il-spec §10)
-            if (IlTypes.IsUserStruct(call.Recv.Type))
-            {
-                var all = new List<IlExpr>();
-                all.Add(Expr(call.Recv));
-                foreach (var a in args) all.Add(a);
-                return StaticCall(call.Method.Owner!, N(call.Method), all, null, null);
-            }
-            return new IlInvoke(Expr(call.Recv), N(call.Method), args, null, null);
         }
         if (e is BoundInvoke invoke)
         {
@@ -341,7 +343,12 @@ public sealed class IlGen
             if (none && (Lifted(lifted.Op) == IlLiftedOp.Eq || Lifted(lifted.Op) == IlLiftedOp.Ne)) return IlTyping.Bin(Lifted(lifted.Op) == IlLiftedOp.Eq ? IlBinOp.Eq : IlBinOp.Ne, Expr(lifted.L), Expr(lifted.R), null);
             return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
         }
-        var bin = (BoundBinary)e;
+        // Every node is one of the above: the cast faults on any other
+        return Binary((BoundBinary)e);
+    }
+
+    private IlExpr Binary(BoundBinary bin)
+    {
         var l = Expr(bin.L);
         var r = Expr(bin.R);
         // `l ?? r` on a `T?` reads r only when l has no value
