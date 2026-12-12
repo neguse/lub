@@ -277,7 +277,7 @@ public class FlowTests
 
     private static BoundCase Case(int v, BoundExpr? when = null) => new BoundCase(new BoundConstantPattern((BoundLiteral)Lit(v), null), null, when);
 
-    private static BoundSwitchSection Section(BoundCase[] cases, bool isDefault, params BoundStat[] body) => new([.. cases], isDefault, Block(body));
+    private static BoundSwitchSection Section(BoundCase[] cases, bool isDefault, params BoundStat[] body) => new([.. cases], isDefault, Block(body), null);
 
     [Fact]
     public void Switch_LeavesByItsBreaks_AndWithNoDefaultByNoSection()
@@ -400,6 +400,20 @@ public class FlowTests
         Assert.True(EndReachable(new BoundSwitch(Lit(2), [Section([Case(1)], false, Return())], null)));
         Assert.False(EndReachable(new BoundSwitch(Lit(3), [Section([Case(1)], false, breaks), Section([], true, Return())], null)));
         Assert.True(EndReachable(new BoundSwitch(Lit(1), [Section([Case(1, Read(c))], false, Return())], null)));
+    }
+
+    [Fact]
+    public void SwitchSection_MustNotReachItsEnd()
+    {
+        var breaks = new BoundBreak(null);
+        Assert.Equal(["CS0163"], Codes(new BoundSwitch(Read(n), [Section([Case(1)], false, Do(Read(n))), Section([Case(2)], false, breaks)], null)));
+        Assert.Equal(["CS0163"], Codes(new BoundSwitch(Read(n), [Section([Case(1)], false, If(Read(c), Block(breaks)))], null)));
+        Assert.Equal(["CS0163"], Codes(new BoundSwitch(Read(n), [Section([Case(1)], false, new BoundWhile(Lit(true), Block(breaks), null, null))], null)));
+        Assert.Empty(Codes(new BoundSwitch(Read(n), [Section([Case(1)], false, If(Read(c), Block(breaks), Block(Return())))], null)));
+        Assert.Empty(Codes(new BoundSwitch(Read(n), [Section([Case(1)], false, new BoundWhile(Lit(true), Block(), null, null))], null)));
+        // A section control does not reach does not reach its end
+        Assert.Empty(Codes(Return(), new BoundSwitch(Read(n), [Section([Case(1)], false, Do(Read(n)))], null)));
+        Assert.Empty(Codes(new BoundSwitch(Lit(2), [Section([Case(1)], false, Do(Read(n)))], null)));
     }
 
     [Fact]

@@ -1,8 +1,8 @@
 namespace TinyCs.Tests;
 
 /// <summary>
-/// Checks that the flow analysis decides what control reaches as Roslyn does: the end of a body that gives a value (CS0161) and the end of the body of a function value
-/// that gives one (CS1643).
+/// Checks that the flow analysis decides what control reaches as Roslyn does: the end of a body that gives a value (CS0161), the end of the body of a function value
+/// that gives one (CS1643), and the end of a switch section (CS0163; Roslyn names the last section CS8070).
 /// Runs the same body through both and compares which of them is reported.
 /// </summary>
 public class SelfHostReachabilityTests
@@ -23,9 +23,9 @@ public class SelfHostReachabilityTests
     private static string Codes(IEnumerable<string> ids)
     {
         var found = new List<string>();
-        foreach (var id in new[] { "CS0161", "CS1643" })
+        foreach (var id in new[] { "CS0161", "CS1643", "CS0163" })
         {
-            if (ids.Any(x => x == id)) found.Add(id);
+            if (ids.Any(x => x == id || id == "CS0163" && x == "CS8070")) found.Add(id);
         }
         return string.Join(" ", found);
     }
@@ -78,6 +78,19 @@ public class SelfHostReachabilityTests
     [InlineData("switch (1) { case 1: break; default: return 1; }")]
     [InlineData("const int one = 1; switch (one) { case 1: return 1; }")]
     [InlineData("switch (1) { case 1 when c: return 1; }")]
+    // The end of a switch section
+    [InlineData("switch (k) { case 1: Use(1); case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: Use(1); break; case 2: Use(2); } return 0;")]
+    [InlineData("switch (k) { case 1: if (c) break; else return 1; case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: if (c) break; case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: while (true) { } case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: while (true) { break; } case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: for (;;) { } case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: { return 1; } case 2: { break; } } return 0;")]
+    [InlineData("switch (k) { case 1: switch (c) { case true: return 1; default: return 2; } case 2: return 2; } return 0;")]
+    [InlineData("switch (k) { case 1: return 1; ; case 2: return 2; } return 0;")]
+    [InlineData("while (c) { switch (k) { case 1: continue; case 2: break; } } return 0;")]
+    [InlineData("return 0; switch (k) { case 1: Use(1); case 2: break; }")]
     // The body of a function value
     [InlineData("System.Func<int> f = () => { }; return 0;")]
     [InlineData("System.Func<int> f = () => { return 1; }; return 0;")]

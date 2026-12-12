@@ -1409,21 +1409,12 @@ public sealed class Binder
             {
                 if (label.Kind == NodeKind.CaseLabel && label.B != null) label.B = BindCondition(label.B);
             }
-            if (sec.List2 != null)
-            {
-                BindStatements(sec.List2);
-                if (sec.List2.Count > 0)
-                {
-                    var last = sec.List2[sec.List2.Count - 1];
-                    if (!EndsFlow(last)) Error("CS0163", "Control cannot fall through from one case label to another", sec);
-                }
-            }
+            if (sec.List2 != null) BindStatements(sec.List2);
             PopScope();
         }
         _breakTarget = saveBreak;
     }
 
-    // Whether the last statement transfers control out (check for fall-through in switch sections)
     // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), a readonly field that cannot be written here,
     // or the `this` of a readonly member (the `this` node, or the field that is read through an implicit `this`).
     // null when it is one: local, parameter, writable this, field of a struct variable, class field, array element
@@ -1477,26 +1468,6 @@ public sealed class Binder
             if (m.IsStatic || m.IsConst || m.Kind == SymKind.EnumMember) return false;
         }
         return true;
-    }
-
-    private static bool EndsFlow(Node s)
-    {
-        switch (s.Kind)
-        {
-            case NodeKind.Break:
-            case NodeKind.Continue:
-            case NodeKind.Return:
-            case NodeKind.Unsupported:
-                return true;
-            case NodeKind.Block:
-                if (s.List == null || s.List.Count == 0) return false;
-                return EndsFlow(s.List[s.List.Count - 1]);
-            case NodeKind.If:
-                return s.C != null && EndsFlow(s.B!) && EndsFlow(s.C);
-            case NodeKind.While:
-                return s.A!.HasConst && s.A.Const!.Kind == ConstKind.Bool && s.A.Const.B;
-        }
-        return false;
     }
 
     // Expression statements: only assignments, calls, ++ / --, and new are allowed

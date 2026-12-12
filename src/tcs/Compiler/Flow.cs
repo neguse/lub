@@ -74,6 +74,7 @@ public sealed class FlowState
 // in the order they are evaluated, with a FlowState at each point, and reports what C# decides from that state.
 // - CS0165: a local declared without an initializer (LocalSym.Tracked) is read at a point where it is not assigned.
 // - CS1643: control reaches the end of the body of a function value that gives a value.
+// - CS0163: control reaches the end of a switch section.
 // - Whether control reaches the end of the body (EndReachable): the binder reports CS0161 for a body that gives a value.
 // What control reaches is decided as C# decides it (§13.2): from the statements and from conditions that are constants, not from what a condition computes.
 //
@@ -251,6 +252,7 @@ public sealed class Flow
                 }
             }
             Block(section.Body);
+            if (_s.Reachable) Report("CS0163", "Control cannot fall through from one case label to another", section.Origin);
         }
         var left = PopTarget();
         _s = always ? FlowState.Dead() : entry;
@@ -508,8 +510,12 @@ public sealed class Flow
         var local = read.Local;
         if (!local.Tracked || _unreached > 0 || _s.Has(local) || _reported.Contains(local)) return;
         _reported.Add(local);
-        var at = read.Origin;
-        _diags.Error("CS0165", "Use of unassigned local variable '" + local.Name + "'", at != null ? at.Source : null, at != null ? at.Pos : 0);
+        Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
+    }
+
+    private void Report(string code, string message, IlPos? at)
+    {
+        _diags.Error(code, message, at != null ? at.Source : null, at != null ? at.Pos : 0);
     }
 
     // The body of a function value: it starts with the state where the value is made, its jumps stay in it, and what it assigns is not assigned outside.
@@ -529,10 +535,7 @@ public sealed class Flow
         Block(made.Body);
         var gives = made.Type.Ret;
         if (_s.Reachable && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
-        {
-            var at = made.Origin;
-            _diags.Error("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", at != null ? at.Source : null, at != null ? at.Pos : 0);
-        }
+            Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Origin);
         if (unreached) _unreached--;
         _breaks = breaks;
         _continues = continues;

@@ -915,7 +915,7 @@ public sealed class BoundBuilder
                         if (!Stat(stmt, body)) return false;
                     }
                 }
-                sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body)));
+                sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body), Origin(section)));
             }
         }
         acc.Add(new BoundSwitch(input, sections, origin));
