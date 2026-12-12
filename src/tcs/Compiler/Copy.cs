@@ -34,34 +34,103 @@ public sealed class Copy
         return Block(body);
     }
 
+    // Each part of the tree is the part itself when nothing in it is copied: a body mostly has no copy point, and is not built again
+
     private BoundBlock Block(BoundBlock block)
     {
-        var acc = new List<BoundStat>();
-        foreach (var s in block.Stats) acc.Add(Stat(s));
-        return new BoundBlock(acc);
+        List<BoundStat>? acc = null;
+        for (int i = 0; i < block.Stats.Count; i++)
+        {
+            var s = Stat(block.Stats[i]);
+            if (acc == null)
+            {
+                if (s == block.Stats[i]) continue;
+                acc = new List<BoundStat>();
+                for (int j = 0; j < i; j++) acc.Add(block.Stats[j]);
+            }
+            acc.Add(s);
+        }
+        return acc != null ? new BoundBlock(acc) : block;
+    }
+
+    // Whether a is the block b itself. A block is a record, which `==` compares by what it has
+    private static bool Same(BoundBlock? a, BoundBlock? b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        return a.Stats == b.Stats;
     }
 
     private BoundStat Stat(BoundStat s)
     {
-        if (s is BoundLocalDecl decl) return decl.Init == null ? decl : decl with { Init = Copied(Expr(decl.Init)) };
+        if (s is BoundLocalDecl decl)
+        {
+            if (decl.Init == null) return decl;
+            var init = Copied(Expr(decl.Init));
+            return init == decl.Init ? decl : decl with { Init = init };
+        }
         if (s is BoundExprStat stat)
         {
-            if (stat.E is BoundAssign assign) return stat with { E = Assign(assign) };
-            return stat with { E = Expr(stat.E) };
+            BoundExpr e;
+            if (stat.E is BoundAssign assign) e = Assign(assign);
+            else e = Expr(stat.E);
+            return e == stat.E ? stat : stat with { E = e };
         }
-        if (s is BoundIf branch) return branch with { Cond = Expr(branch.Cond), Then = Block(branch.Then), Else = branch.Else != null ? Block(branch.Else) : null };
-        if (s is BoundWhile loop) return loop with { Cond = Expr(loop.Cond), Body = Block(loop.Body), Step = loop.Step != null ? Block(loop.Step) : null };
-        if (s is BoundDoWhile repeat) return repeat with { Body = Block(repeat.Body), Cond = Expr(repeat.Cond) };
-        if (s is BoundCount count) return count with { Start = Expr(count.Start), Limit = Expr(count.Limit), Body = Block(count.Body) };
-        if (s is BoundScope scope) return scope with { Body = Block(scope.Body) };
-        if (s is BoundBreakScope breaks) return breaks with { Body = Block(breaks.Body) };
+        if (s is BoundIf branch)
+        {
+            var cond = Expr(branch.Cond);
+            var then = Block(branch.Then);
+            var otherwise = branch.Else != null ? Block(branch.Else) : null;
+            if (cond == branch.Cond && Same(then, branch.Then) && Same(otherwise, branch.Else)) return branch;
+            return branch with { Cond = cond, Then = then, Else = otherwise };
+        }
+        if (s is BoundWhile loop)
+        {
+            var cond = Expr(loop.Cond);
+            var body = Block(loop.Body);
+            var step = loop.Step != null ? Block(loop.Step) : null;
+            if (cond == loop.Cond && Same(body, loop.Body) && Same(step, loop.Step)) return loop;
+            return loop with { Cond = cond, Body = body, Step = step };
+        }
+        if (s is BoundDoWhile repeat)
+        {
+            var body = Block(repeat.Body);
+            var cond = Expr(repeat.Cond);
+            if (Same(body, repeat.Body) && cond == repeat.Cond) return repeat;
+            return repeat with { Body = body, Cond = cond };
+        }
+        if (s is BoundCount count)
+        {
+            var start = Expr(count.Start);
+            var limit = Expr(count.Limit);
+            var body = Block(count.Body);
+            if (start == count.Start && limit == count.Limit && Same(body, count.Body)) return count;
+            return count with { Start = start, Limit = limit, Body = body };
+        }
+        if (s is BoundScope scope)
+        {
+            var body = Block(scope.Body);
+            return Same(body, scope.Body) ? scope : scope with { Body = body };
+        }
+        if (s is BoundBreakScope breaks)
+        {
+            var body = Block(breaks.Body);
+            return Same(body, breaks.Body) ? breaks : breaks with { Body = body };
+        }
         if (s is BoundForeach each)
         {
             var locals = new List<LocalSym>();
             locals.Add(each.Local);
-            return each with { Collection = Expr(each.Collection), Body = Entered(locals, Block(each.Body), each.Origin) };
+            var collection = Expr(each.Collection);
+            var body = Entered(locals, Block(each.Body), each.Origin);
+            if (collection == each.Collection && Same(body, each.Body)) return each;
+            return each with { Collection = collection, Body = body };
         }
-        if (s is BoundReturn ret) return ret.Value == null ? ret : ret with { Value = Copied(Expr(ret.Value)) };
+        if (s is BoundReturn ret)
+        {
+            if (ret.Value == null) return ret;
+            var value = Copied(Expr(ret.Value));
+            return value == ret.Value ? ret : ret with { Value = value };
+        }
         return s;
     }
 
@@ -87,10 +156,12 @@ public sealed class Copy
         var target = Expr(assign.Target);
         var value = Expr(assign.Value);
         // What is read only to find a fault is dropped, and a call that writes places gives its values to the places itself
-        if (target is BoundDiscard || value is BoundOutCall) return assign with { Target = target, Value = value };
-        value = Copied(value);
-        if (Stores(target) && target.Type.Kind == TypeKind.TypeParam && !IsFresh(value)) value = new BoundCopy(value, value.Type, value.Origin);
-        return assign with { Target = target, Value = value };
+        if (!(target is BoundDiscard || value is BoundOutCall))
+        {
+            value = Copied(value);
+            if (Stores(target) && target.Type.Kind == TypeKind.TypeParam && !IsFresh(value)) value = new BoundCopy(value, value.Type, value.Origin);
+        }
+        return target == assign.Target && value == assign.Value ? assign : assign with { Target = target, Value = value };
     }
 
     // A place inside an object or a collection, or of a type: what is stored there is read later by others
@@ -101,18 +172,62 @@ public sealed class Copy
 
     private BoundExpr Expr(BoundExpr e)
     {
-        if (e is BoundLambda function) return function with { Body = Entered(function.Params, Block(function.Body), function.Origin) };
+        // The nodes a body is mostly made of come first. A node with no operand has no copy point in it
+        if (e is BoundLocal || e is BoundLiteral || e is BoundThis) return e;
+        if (e is BoundLambda function)
+        {
+            var body = Entered(function.Params, Block(function.Body), function.Origin);
+            return Same(body, function.Body) ? function : function with { Body = body };
+        }
         if (e is BoundAssign assign) return Assign(assign);
         var mapped = BoundNodes.MapOperands(e, x => Expr(x));
-        if (mapped is BoundCall call) return call with { Recv = call.Recv != null ? Receiver(call.Recv) : null, Args = Passed(call.Args) };
-        if (mapped is BoundProperty property) return property.Recv == null ? property : property with { Recv = Receiver(property.Recv) };
-        if (mapped is BoundNew made) return made with { Args = Passed(made.Args) };
-        if (mapped is BoundInvoke invoke) return invoke with { Args = Passed(invoke.Args) };
-        if (mapped is BoundBuiltinCall builtin) return builtin with { Args = Passed(builtin.Args) };
-        if (mapped is BoundItems items) return items with { Items = Passed(items.Items) };
-        if (mapped is BoundTuple tuple) return tuple with { Items = Passed(tuple.Items) };
-        if (mapped is BoundRecord record) return record with { Values = Passed(record.Values) };
-        if (mapped is BoundHostOperator computed) return computed with { Operands = Passed(computed.Operands) };
+        if (mapped is BoundCall call)
+        {
+            var recv = call.Recv != null ? Receiver(call.Recv) : null;
+            var args = Passed(call.Args);
+            return recv == call.Recv && args == call.Args ? call : call with { Recv = recv, Args = args };
+        }
+        if (mapped is BoundProperty property)
+        {
+            if (property.Recv == null) return property;
+            var recv = Receiver(property.Recv);
+            return recv == property.Recv ? property : property with { Recv = recv };
+        }
+        if (mapped is BoundNew made)
+        {
+            var args = Passed(made.Args);
+            return args == made.Args ? made : made with { Args = args };
+        }
+        if (mapped is BoundInvoke invoke)
+        {
+            var args = Passed(invoke.Args);
+            return args == invoke.Args ? invoke : invoke with { Args = args };
+        }
+        if (mapped is BoundBuiltinCall builtin)
+        {
+            var args = Passed(builtin.Args);
+            return args == builtin.Args ? builtin : builtin with { Args = args };
+        }
+        if (mapped is BoundItems items)
+        {
+            var passed = Passed(items.Items);
+            return passed == items.Items ? items : items with { Items = passed };
+        }
+        if (mapped is BoundTuple tuple)
+        {
+            var passed = Passed(tuple.Items);
+            return passed == tuple.Items ? tuple : tuple with { Items = passed };
+        }
+        if (mapped is BoundRecord record)
+        {
+            var passed = Passed(record.Values);
+            return passed == record.Values ? record : record with { Values = passed };
+        }
+        if (mapped is BoundHostOperator computed)
+        {
+            var passed = Passed(computed.Operands);
+            return passed == computed.Operands ? computed : computed with { Operands = passed };
+        }
         if (mapped is BoundEntries entries)
         {
             // The values of the pairs go into the Dictionary (the keys are not structs that are copied)
@@ -131,9 +246,19 @@ public sealed class Copy
 
     private static List<BoundExpr> Passed(List<BoundExpr> values)
     {
-        var r = new List<BoundExpr>();
-        foreach (var v in values) r.Add(Copied(v));
-        return r;
+        List<BoundExpr>? r = null;
+        for (int i = 0; i < values.Count; i++)
+        {
+            var v = Copied(values[i]);
+            if (r == null)
+            {
+                if (v == values[i]) continue;
+                r = new List<BoundExpr>();
+                for (int j = 0; j < i; j++) r.Add(values[j]);
+            }
+            r.Add(v);
+        }
+        return r != null ? r : values;
     }
 
     // The receiver of a method or of an accessor of a struct: the variable itself, or a copy of a value
