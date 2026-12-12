@@ -1019,8 +1019,7 @@ public class BoundOrderDifferentialTests
     [Fact]
     public void EveryKindOfBody_IsInTheOrderOfCoreClr()
     {
-        // The call of the operator, in Add, is the one thing the bound tree lacks here
-        Assert.Equal(["user operator"], Unbound(Kinds));
+        Assert.Empty(Unbound(Kinds));
         Backends.AssertFaultParity(Kinds, "P");
     }
 }
