@@ -36,6 +36,13 @@ for m in re.finditer(r'^public enum (\w+)\s*\{(.*?)\}', src, re.M | re.S):
     enums[m.group(1)] = [x.strip() for x in body.replace('\n', ' ').split(',') if x.strip()]
 
 NODE = {'IlExpr', 'IlStat', 'IlBlock', 'IlTableEntry'}
+# The records a body is mostly made of. Children tests these first, in this order, and then the others in the order they are declared:
+# a node is found by testing one record after another, and most nodes are one of these
+COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall', 'IlParen']
+
+
+def common_first(names):
+    return [n for n in COMMON if n in names] + [n for n in names if n not in COMMON]
 
 
 def base(t):
@@ -102,7 +109,8 @@ lines.append('    public static List<object> Children(object node)')
 lines.append('    {')
 lines.append('        var r = new List<object>();')
 first = True
-for name, fields in records:
+for name in common_first([n for n, _ in records]):
+    fields = dict(records)[name]
     if name in ('IlArm', 'IlOverride'):
         continue
     code = children_code(fields)
@@ -114,6 +122,29 @@ for name, fields in records:
     lines.extend(code)
     lines.append('        }')
 lines.append('        return r;')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>Gives each child of a node to f, in the order of Children. A walk of every node uses this: it makes no list for a node.</summary>')
+lines.append('    public static void Each(object node, System.Action<object> f)')
+lines.append('    {')
+first = True
+for name in common_first([n for n, _ in records]):
+    fields = dict(records)[name]
+    if name in ('IlArm', 'IlOverride'):
+        continue
+    code = [c.replace('r.Add(', 'f(') for c in children_code(fields)]
+    kw = 'if' if first else 'else if'
+    first = False
+    if not code:
+        lines.append(f'        {kw} (node is {name})')
+        lines.append('        {')
+        lines.append('        }')
+        continue
+    lines.append(f'        {kw} (node is {name} n{name})')
+    lines.append('        {')
+    lines.append(f'            var n = n{name};')
+    lines.extend(code)
+    lines.append('        }')
 lines.append('    }')
 lines.append('')
 lines.append('    /// <summary>The record name of a node (GetType().Name in C#).</summary>')
@@ -240,7 +271,7 @@ typed.append('    // An expression that holds statements (an IIFE, a closure) gi
 typed.append('    public static List<IlExpr> Children(IlExpr e)')
 typed.append('    {')
 typed.append('        var r = new List<IlExpr>();')
-for name in exprs:
+for name in common_first(exprs):
     if holds_statements(name):
         continue
     code = []
@@ -257,6 +288,9 @@ for name in exprs:
         elif b == 'List<IlOverride>':
             code.append(f'            foreach (var x in n.{f}) r.Add(x.Value);')
     if not code:
+        # One of the common records with no child expression is answered by its test too
+        if name in COMMON:
+            typed.append(f'        if (e is {name}) return r;')
         continue
     typed.append(f'        if (e is {name} n{name})')
     typed.append('        {')

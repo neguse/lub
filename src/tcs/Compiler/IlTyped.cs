@@ -127,6 +127,15 @@ public static class IlTyped
     public static List<IlExpr> Children(IlExpr e)
     {
         var r = new List<IlExpr>();
+        if (e is IlVar) return r;
+        if (e is IlLit) return r;
+        if (e is IlBin nIlBin)
+        {
+            var n = nIlBin;
+            r.Add(n.L);
+            r.Add(n.R);
+            return r;
+        }
         if (e is IlField nIlField)
         {
             var n = nIlField;
@@ -136,6 +145,31 @@ public static class IlTyped
         if (e is IlNonNull nIlNonNull)
         {
             var n = nIlNonNull;
+            r.Add(n.E);
+            return r;
+        }
+        if (e is IlInvoke nIlInvoke)
+        {
+            var n = nIlInvoke;
+            r.Add(n.Recv);
+            foreach (var x in n.Args) r.Add(x);
+            return r;
+        }
+        if (e is IlCall nIlCall)
+        {
+            var n = nIlCall;
+            foreach (var x in n.Args) r.Add(x);
+            return r;
+        }
+        if (e is IlStaticCall nIlStaticCall)
+        {
+            var n = nIlStaticCall;
+            foreach (var x in n.Args) r.Add(x);
+            return r;
+        }
+        if (e is IlParen nIlParen)
+        {
+            var n = nIlParen;
             r.Add(n.E);
             return r;
         }
@@ -152,22 +186,9 @@ public static class IlTyped
             r.Add(n.E);
             return r;
         }
-        if (e is IlBin nIlBin)
-        {
-            var n = nIlBin;
-            r.Add(n.L);
-            r.Add(n.R);
-            return r;
-        }
         if (e is IlUn nIlUn)
         {
             var n = nIlUn;
-            r.Add(n.E);
-            return r;
-        }
-        if (e is IlParen nIlParen)
-        {
-            var n = nIlParen;
             r.Add(n.E);
             return r;
         }
@@ -177,18 +198,6 @@ public static class IlTyped
             r.Add(n.Cond);
             r.Add(n.T);
             r.Add(n.F);
-            return r;
-        }
-        if (e is IlCall nIlCall)
-        {
-            var n = nIlCall;
-            foreach (var x in n.Args) r.Add(x);
-            return r;
-        }
-        if (e is IlStaticCall nIlStaticCall)
-        {
-            var n = nIlStaticCall;
-            foreach (var x in n.Args) r.Add(x);
             return r;
         }
         if (e is IlHostCall nIlHostCall)
@@ -201,13 +210,6 @@ public static class IlTyped
         {
             var n = nIlDynCall;
             r.Add(n.Callee);
-            foreach (var x in n.Args) r.Add(x);
-            return r;
-        }
-        if (e is IlInvoke nIlInvoke)
-        {
-            var n = nIlInvoke;
-            r.Add(n.Recv);
             foreach (var x in n.Args) r.Add(x);
             return r;
         }
