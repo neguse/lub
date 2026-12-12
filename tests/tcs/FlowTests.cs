@@ -456,6 +456,11 @@ public class FlowTests
         Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([], true, Return())], null)));
         Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return())], null)));
         Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([], true, breaks)], null)));
+        // A case whose pattern matches every input, with no `when`, is a default: `case var q`, `case int q` on an int
+        var q = Local("q", Int, true);
+        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([new BoundCase(new BoundAnyPattern(null), q, null)], false, Return())], null)));
+        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([new BoundCase(new BoundTypePattern(Int, null), q, null)], false, Return())], null)));
+        Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([new BoundCase(new BoundTypePattern(Int, null), q, Read(c))], false, Return())], null)));
         // A break of a loop in a section is not a break of the switch
         Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([], true, new BoundWhile(Read(c), Block(breaks), null, null), Return())], null)));
         // On a constant: the section of that constant always runs, and the others are not reached

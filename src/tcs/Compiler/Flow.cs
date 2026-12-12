@@ -262,7 +262,7 @@ public sealed class Flow
             var before = _s;
             foreach (var c in section.Cases)
             {
-                if (c.Pattern is BoundAnyPattern && c.Local == null && c.When == null) always = true;
+                if (c.When == null && AlwaysMatches(c.Pattern, choice.Input.Type)) always = true;
                 _s = before.Copy();
                 Matched(c);
                 start = start == null ? _s : FlowState.Join(start, _s);
