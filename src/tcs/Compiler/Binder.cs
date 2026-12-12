@@ -125,6 +125,8 @@ public sealed class BoundBody
     public bool Returns;
     // For an expression that is not in a body (an initial value): the type of where the value goes
     public TypeSym? Place;
+    // For statements that give a value: the name CS0161 shows for the body ("" for a body that gives none)
+    public string Giving = "";
 
     public BoundBody(Node member)
     {
@@ -220,7 +222,9 @@ public sealed class Binder
                     bound = new BoundBlock(stats);
                 }
             }
-            if (bound != null) flow.Body(bound);
+            if (bound == null) continue;
+            flow.Body(bound);
+            if (body.Giving != "" && flow.EndReachable) Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
         }
         _bodies.Clear();
     }
@@ -228,12 +232,27 @@ public sealed class Binder
     // Whether the body being bound, which had `errors` errors reported before it, gets its flow checked
     private bool FlowChecked(int errors) => Checks && _c.Diags.ErrorCount == errors;
 
-    private void CheckStatements(Node member, List<Node>? statements, int errors)
+    // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
+    private void CheckStatements(Node member, List<Node>? statements, int errors, string giving)
     {
         if (!FlowChecked(errors)) return;
         var body = new BoundBody(member);
         body.Statements = statements;
+        body.Giving = giving;
         _bodies.Add(body);
+    }
+
+    // Whether control reaches the end of the block body of a lambda, which had `errors` errors reported before it was bound.
+    // A body with no bound tree (see CheckFlow) counts as one whose end is reached
+    private bool EndReachable(Node block, int errors)
+    {
+        if (_c.Diags.ErrorCount != errors) return true;
+        var bound = new BoundBuilder(null).Body(block.List);
+        if (bound == null) return true;
+        // What the flow reports is dropped here: the body is checked as part of the body it is in
+        var flow = new Flow(new Diagnostics());
+        flow.Body(bound);
+        return flow.EndReachable;
     }
 
     private void CheckExpression(Node member, Node expression, bool returns, int errors)
@@ -326,7 +345,7 @@ public sealed class Binder
         unit.Type = _returnType;
         int errors = _c.Diags.ErrorCount;
         foreach (var st in unit.List2!) BindStatement(st);
-        CheckStatements(unit, unit.List2, errors);
+        CheckStatements(unit, unit.List2, errors, "");
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
@@ -543,7 +562,7 @@ public sealed class Binder
             {
                 _returnType = TypeSym.VoidType;
                 BindBlock(decl.B);
-                CheckStatements(decl, decl.B.List, errors);
+                CheckStatements(decl, decl.B.List, errors, "");
             }
             else if (decl.C != null)
             {
@@ -573,9 +592,7 @@ public sealed class Binder
         if (acc.A != null)
         {
             BindBlock(acc.A);
-            if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(acc.A))
-                Error("CS0161", "'" + (_member != null ? _member.Name + ".get" : "get") + "': not all code paths return a value", acc);
-            CheckStatements(acc, acc.A.List, errors);
+            CheckStatements(acc, acc.A.List, errors, ret.Kind != TypeKind.Void && !ret.IsError ? (_member != null ? _member.Name + ".get" : "get") : "");
         }
         else if (acc.B != null)
         {
@@ -701,9 +718,7 @@ public sealed class Binder
         if (decl.B != null)
         {
             BindBlock(decl.B);
-            if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(decl.B))
-                Error("CS0161", "'" + (_type != null ? _type.Name + "." : "") + m.Name + "': not all code paths return a value", decl);
-            CheckStatements(decl, decl.B.List, errors);
+            CheckStatements(decl, decl.B.List, errors, ret.Kind != TypeKind.Void && !ret.IsError ? (_type != null ? _type.Name + "." : "") + m.Name : "");
         }
         else if (decl.C != null)
         {
@@ -1450,117 +1465,6 @@ public sealed class Binder
             if (m.IsStatic || m.IsConst || m.Kind == SymKind.EnumMember) return false;
         }
         return true;
-    }
-
-    // ---- Reachability (C# §13.2) ----
-
-    private static bool IsConstBool(Node? e, bool value) =>
-        e != null && e.HasConst && e.Const != null && e.Const.Kind == ConstKind.Bool && e.Const.B == value;
-
-    // Whether the end of statement s is reachable when s is reached (checked on the bound tree; constant conditions use their folded values)
-    private static bool CanComplete(Node s)
-    {
-        switch (s.Kind)
-        {
-            case NodeKind.Return:
-            case NodeKind.Break:
-            case NodeKind.Continue:
-            case NodeKind.Unsupported:
-                return false;
-            case NodeKind.Block:
-                if (s.List != null)
-                {
-                    foreach (var st in s.List)
-                    {
-                        if (!CanComplete(st)) return false;
-                    }
-                }
-                return true;
-            case NodeKind.If:
-                {
-                    bool thenEnd = !IsConstBool(s.A, false) && CanComplete(s.B!);
-                    bool elseReach = !IsConstBool(s.A, true);
-                    if (s.C == null) return thenEnd || elseReach;
-                    return thenEnd || elseReach && CanComplete(s.C);
-                }
-            case NodeKind.While:
-                return !IsConstBool(s.A, true) || BreaksOut(s.B);
-            case NodeKind.DoWhile:
-                if (BreaksOut(s.B)) return true;
-                return !IsConstBool(s.A, true) && (CanComplete(s.B!) || ContinuesIn(s.B));
-            case NodeKind.For:
-                if (s.A == null || IsConstBool(s.A, true)) return BreaksOut(s.B);
-                return true;
-            case NodeKind.Switch:
-                {
-                    bool hasDefault = false;
-                    bool anyBreak = false;
-                    if (s.List != null)
-                    {
-                        foreach (var sec in s.List)
-                        {
-                            if (sec.List != null)
-                            {
-                                foreach (var label in sec.List)
-                                {
-                                    if (label.Kind == NodeKind.DefaultLabel) hasDefault = true;
-                                    else if (label.A != null && label.A.Kind == NodeKind.PatDiscard && label.B == null) hasDefault = true;
-                                }
-                            }
-                            if (sec.List2 != null)
-                            {
-                                foreach (var st in sec.List2)
-                                {
-                                    if (BreaksOut(st)) anyBreak = true;
-                                }
-                            }
-                        }
-                    }
-                    return !hasDefault || anyBreak;
-                }
-        }
-        return true;
-    }
-
-    // Whether s contains a break that exits the loop / switch enclosing s (inner loops / switches and lambdas are not checked)
-    private static bool BreaksOut(Node? s) => ContainsJump(s, NodeKind.Break);
-
-    private static bool ContinuesIn(Node? s) => ContainsJump(s, NodeKind.Continue);
-
-    private static bool ContainsJump(Node? s, NodeKind jump)
-    {
-        if (s == null) return false;
-        if (s.Kind == jump) return true;
-        switch (s.Kind)
-        {
-            case NodeKind.While:
-            case NodeKind.DoWhile:
-            case NodeKind.For:
-            case NodeKind.Foreach:
-            case NodeKind.Lambda:
-                return false;
-            case NodeKind.Switch:
-                // continue inside a switch goes out to the outer loop
-                if (jump == NodeKind.Break) return false;
-                break;
-        }
-        if (s.Kind != NodeKind.Block && s.Kind != NodeKind.If && s.Kind != NodeKind.Switch && s.Kind != NodeKind.SwitchSection) return false;
-        if (ContainsJump(s.B, jump) || ContainsJump(s.C, jump)) return true;
-        if (s.List != null)
-        {
-            foreach (var x in s.List)
-            {
-                if (ContainsJump(x, jump)) return true;
-            }
-        }
-        if (s.List2 != null)
-        {
-            foreach (var x in s.List2)
-            {
-                if (ContainsJump(x, jump)) return true;
-            }
-        }
-        return false;
     }
 
     private static bool EndsFlow(Node s)
@@ -4114,9 +4018,8 @@ public sealed class Binder
         }
         else if (e.B != null)
         {
+            int errors = _c.Diags.ErrorCount;
             BindBlock(e.B);
-            if (!infer && del.Ret != null && del.Ret.Kind != TypeKind.Void && !del.Ret.IsError && CanComplete(e.B))
-                Error("CS1643", "Not all code paths return a value in lambda expression of type '" + del.Display() + "'", e);
             if (infer)
             {
                 bool returnsValue = false;
@@ -4131,7 +4034,7 @@ public sealed class Binder
                     }
                 }
                 // A body with no return statement and an unreachable end never hands back control, so it fits every return type and stays null
-                if (!returnsValue && (frame.Returns.Count > 0 || CanComplete(e.B))) result = TypeSym.VoidType;
+                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(e.B, errors))) result = TypeSym.VoidType;
             }
         }
         PopScope();

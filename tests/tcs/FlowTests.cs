@@ -333,7 +333,109 @@ public class FlowTests
         Assert.False(AssignedAfter(new BoundBreakScope(Block(If(Read(c), Block(new BoundBreak(null))), Do(Set(x))), null)));
     }
 
+    // ---- What control reaches ----
+
+    private static bool EndReachable(params BoundStat[] stats)
+    {
+        var flow = new Flow(new Diagnostics());
+        flow.Body(Block(stats));
+        return flow.EndReachable;
+    }
+
+    [Fact]
+    public void End_IsReachedUnlessEveryPathJumps()
+    {
+        Assert.True(EndReachable());
+        Assert.False(EndReachable(Return()));
+        Assert.True(EndReachable(If(Read(c), Block(Return()))));
+        Assert.False(EndReachable(If(Read(c), Block(Return()), Block(Return()))));
+        // What follows a return is not reached, and does not make the end reached
+        Assert.False(EndReachable(Return(), Do(Read(n))));
+    }
+
+    [Fact]
+    public void OnlyAConditionThatIsAConstantAsAWhole_DecidesWhatIsReached()
+    {
+        Assert.False(EndReachable(If(Lit(true), Block(Return()))));
+        Assert.True(EndReachable(If(Lit(false), Block(Return()))));
+        Assert.False(EndReachable(If(Lit(false), Block(), Block(Return()))));
+        // `c || true` is not a constant: control reaches the code after the if, where every local counts as assigned
+        Assert.True(EndReachable(If(Or(Read(c), Lit(true)), Block(Return()))));
+        Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, null), If(Or(Read(c), Lit(true)), Block(Return())), Do(Read(x))));
+        Assert.True(EndReachable(new BoundWhile(Or(Read(c), Lit(true)), Block(), null, null)));
+    }
+
+    [Fact]
+    public void Loop_EndsWhenItsConditionCanBeFalseOrABreakIsReached()
+    {
+        var breaks = new BoundBreak(null);
+        Assert.True(EndReachable(new BoundWhile(Read(c), Block(Return()), null, null)));
+        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(), null, null)));
+        Assert.True(EndReachable(new BoundWhile(Lit(true), Block(If(Read(c), Block(breaks))), null, null)));
+        // A break control does not reach does not end the loop
+        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(Return(), breaks), null, null)));
+        // A break of an inner loop, and one in a function value, is not a break of this loop
+        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(new BoundWhile(Read(c), Block(breaks), null, null)), null, null)));
+        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(Do(new BoundLambda([], Block(new BoundWhile(Lit(true), Block(breaks), null, null)), TypeSym.ObjectType, null))), null, null)));
+        Assert.False(EndReachable(new BoundDoWhile(Block(), Lit(true), null)));
+        Assert.False(EndReachable(new BoundDoWhile(Block(Return()), Read(c), null)));
+        // do { if (c) continue; return; } while (c): the continue reaches the test
+        Assert.True(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(null))), Return()), Read(c), null)));
+        Assert.False(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(null))), Return()), Lit(true), null)));
+        Assert.True(EndReachable(new BoundCount(Local("i", Int, false), Lit(0), Read(n), false, Block(Return()), null)));
+        Assert.True(EndReachable(new BoundForeach(Local("item", Int, false), new BoundItems([], TypeSym.ListOf(Int), null), Block(Return()), null)));
+    }
+
+    [Fact]
+    public void Switch_EndsWhenNoSectionMayRunOrABreakIsReached()
+    {
+        var breaks = new BoundBreak(null);
+        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([], true, Return())], null)));
+        Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return())], null)));
+        Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([], true, breaks)], null)));
+        // A break of a loop in a section is not a break of the switch
+        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([], true, new BoundWhile(Read(c), Block(breaks), null, null), Return())], null)));
+        // On a constant: the section of that constant always runs, and the others are not reached
+        Assert.False(EndReachable(new BoundSwitch(Lit(1), [Section([Case(1)], false, Return())], null)));
+        Assert.True(EndReachable(new BoundSwitch(Lit(2), [Section([Case(1)], false, Return())], null)));
+        Assert.False(EndReachable(new BoundSwitch(Lit(3), [Section([Case(1)], false, breaks), Section([], true, Return())], null)));
+        Assert.True(EndReachable(new BoundSwitch(Lit(1), [Section([Case(1, Read(c))], false, Return())], null)));
+    }
+
+    [Fact]
+    public void NoMatch_IsNotLeft()
+    {
+        Assert.False(EndReachable(new BoundNoMatch(null)));
+    }
+
     // ---- Function values ----
+
+    private static List<string> Codes(params BoundStat[] stats)
+    {
+        var diags = new Diagnostics();
+        new Flow(diags).Body(Block(stats));
+        var codes = new List<string>();
+        foreach (var d in diags.Items) codes.Add(d.Code);
+        return codes;
+    }
+
+    [Fact]
+    public void Lambda_ThatGivesAValue_MustNotReachItsEnd()
+    {
+        var gives = new TypeSym(TypeKind.Delegate, "Func");
+        gives.Args = [];
+        gives.Ret = Int;
+        var givesNone = new TypeSym(TypeKind.Delegate, "Action");
+        givesNone.Args = [];
+        givesNone.Ret = TypeSym.VoidType;
+        Assert.Equal(["CS1643"], Codes(Do(new BoundLambda([], Block(), gives, null))));
+        Assert.Empty(Codes(Do(new BoundLambda([], Block(new BoundReturn(Lit(1), null)), gives, null))));
+        Assert.Empty(Codes(Do(new BoundLambda([], Block(), givesNone, null))));
+        Assert.Empty(Codes(Do(new BoundLambda([], Block(new BoundWhile(Lit(true), Block(), null, null)), gives, null))));
+        // The body is a body of its own: control reaches its start also where control does not reach the value, and the end of its body is not an end of the body around it
+        Assert.Equal(["CS1643"], Codes(Return(), Do(new BoundLambda([], Block(), gives, null))));
+        Assert.True(EndReachable(Do(new BoundLambda([], Block(Return()), givesNone, null))));
+    }
 
     [Fact]
     public void Lambda_StartsWithTheStateWhereItIsMade_AndAssignsNothingOutside()
