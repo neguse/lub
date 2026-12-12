@@ -11,9 +11,11 @@ public sealed class IlOrderCheck
     // The instance methods of structs, as "S.M": the first argument of a call of one is the variable the struct is in, not a value
     private readonly Dictionary<string, bool> _onVariable = new Dictionary<string, bool>();
     private readonly Dictionary<string, bool> _records = new Dictionary<string, bool>();
-    // The variables in scope where the walk is (innermost scope last): their names, and the number of each (two variables of one name are two numbers)
-    private readonly List<List<string>> _names = new List<List<string>>();
-    private readonly List<List<int>> _ids = new List<List<int>>();
+    // The variables in scope where the walk is, in the order they are declared (those of the innermost scope last): their names, and the number of each
+    // (two variables of one name are two numbers). _scopes has, for each scope that is open, how many variables were in scope where it starts
+    private readonly List<string> _names = new List<string>();
+    private readonly List<int> _ids = new List<int>();
+    private readonly List<int> _scopes = new List<int>();
     // For each variable, by its number: how many function values deep it is declared
     private readonly List<int> _declaredAt = new List<int>();
     // The names no scope of the body declares (its parameters, `self`): the variable of one is -1 - its index here
@@ -22,13 +24,18 @@ public sealed class IlOrderCheck
     private int _depth;
     // The variables of the body being checked that a function value other than the one that declares them writes: a call can change one
     private List<int> _written = new List<int>();
-    // The first walk of a body finds _written, and the second checks the nodes
+    // A walk either finds _written or checks the nodes
     private bool _checking;
+    // The function values the walk met
+    private int _functions;
     private string _where = "";
+    // The walk of one child, made once: IlNodes.Each gives it each child of a node
+    private readonly System.Action<object> _walk;
     private List<string> _found = new List<string>();
 
     private IlOrderCheck(ExportResult program)
     {
+        _walk = x => Walk(x);
         foreach (var s in program.Structs)
         {
             foreach (var m in s.Methods)
@@ -78,6 +85,14 @@ public sealed class IlOrderCheck
         _found = found;
         _written = new List<int>();
         _outer = new List<string>();
+        // Only a function value writes a variable it does not declare: a body with none has no such variable, and one walk checks it
+        int before = found.Count;
+        _functions = 0;
+        _checking = true;
+        Start(body);
+        if (_functions == 0) return;
+        // The body has function values: what the walk found did not know the variables they write. Find them, and check again
+        while (found.Count > before) found.RemoveAt(found.Count - 1);
         _checking = false;
         Start(body);
         _checking = true;
@@ -89,6 +104,7 @@ public sealed class IlOrderCheck
     {
         _names.Clear();
         _ids.Clear();
+        _scopes.Clear();
         _declaredAt.Clear();
         _depth = 0;
         Enter();
@@ -97,33 +113,34 @@ public sealed class IlOrderCheck
 
     private void Enter()
     {
-        _names.Add(new List<string>());
-        _ids.Add(new List<int>());
+        _scopes.Add(_names.Count);
     }
 
     private void Leave()
     {
-        _names.RemoveAt(_names.Count - 1);
-        _ids.RemoveAt(_ids.Count - 1);
+        int start = _scopes[_scopes.Count - 1];
+        _scopes.RemoveAt(_scopes.Count - 1);
+        while (_names.Count > start)
+        {
+            _names.RemoveAt(_names.Count - 1);
+            _ids.RemoveAt(_ids.Count - 1);
+        }
     }
 
     private void Declare(string name)
     {
-        _names[_names.Count - 1].Add(name);
-        _ids[_ids.Count - 1].Add(_declaredAt.Count);
+        _names.Add(name);
+        _ids.Add(_declaredAt.Count);
         _declaredAt.Add(_depth);
     }
 
     // The variable a name is where the walk is
     private int Variable(string name)
     {
+        // The last one declared is the one in sight
         for (int i = _names.Count - 1; i >= 0; i--)
         {
-            // The last one declared in a scope is the one in sight
-            for (int j = _names[i].Count - 1; j >= 0; j--)
-            {
-                if (_names[i][j] == name) return _ids[i][j];
-            }
+            if (_names[i] == name) return _ids[i];
         }
         int at = _outer.IndexOf(name);
         if (at < 0)
@@ -161,6 +178,8 @@ public sealed class IlOrderCheck
     // The scopes are those of IlCaptures: a block is one, a loop declares its variable in its body, and a local is declared after its initial value
     private void Walk(object node)
     {
+        // A variable and a literal have no operand, declare nothing and write nothing
+        if (node is IlVar || node is IlLit) return;
         if (_checking)
         {
             string? broken = Rule(node);
@@ -191,6 +210,7 @@ public sealed class IlOrderCheck
                 }
                 return;
             case IlClosure closure:
+                _functions++;
                 _depth++;
                 Enter();
                 foreach (var p in closure.Params) Declare(p);
@@ -222,7 +242,7 @@ public sealed class IlOrderCheck
                 Leave();
                 return;
         }
-        foreach (var child in IlNodes.Children(node)) Walk(child);
+        IlNodes.Each(node, _walk);
     }
 
     /// <summary>node が決まりに合わない所の説明。合えば null。</summary>
@@ -231,13 +251,18 @@ public sealed class IlOrderCheck
         var ops = Operands(node);
         if (ops == null) return null;
         int acting = 0;
-        int changing = 0;
         foreach (var x in ops)
         {
             if (Acts(x)) acting++;
-            else if (!IsFixed(x)) changing++;
         }
-        if (acting > 0 && acting + changing > 1) return "operands depend on the order they are evaluated in";
+        // With no operand that acts, the node has nothing more to hold: whether the others change is not asked
+        if (acting == 0) return null;
+        int changing = 0;
+        foreach (var x in ops)
+        {
+            if (!Acts(x) && !IsFixed(x)) changing++;
+        }
+        if (acting + changing > 1) return "operands depend on the order they are evaluated in";
         // The check of a receiver is the node's own and comes after the arguments: none of them acts
         List<IlExpr>? after = null;
         if (node is IlInvoke invoke && invoke.Recv is IlNonNull) after = invoke.Args;
@@ -256,19 +281,23 @@ public sealed class IlOrderCheck
     // evaluates an operand only when it needs it: `&&`, `||`, `??`, a conditional, the default of a `T?`). An operand that is a place gives the operands that find the place
     private List<IlExpr>? Operands(object node)
     {
-        var r = new List<IlExpr>();
+        // The list is made only for a node that has operands to give: most nodes have none
+        List<IlExpr> r;
         switch (node)
         {
             case IlBin bin:
                 if (bin.Op == IlBinOp.And || bin.Op == IlBinOp.Or || bin.Op == IlBinOp.Coalesce) return null;
+                r = new List<IlExpr>();
                 r.Add(bin.L);
                 r.Add(bin.R);
                 return r;
             case IlLiftedBin lifted:
+                r = new List<IlExpr>();
                 r.Add(lifted.L);
                 r.Add(lifted.R);
                 return r;
             case IlIndex index:
+                r = new List<IlExpr>();
                 r.Add(index.Recv);
                 r.Add(index.Idx);
                 return r;
@@ -280,14 +309,17 @@ public sealed class IlOrderCheck
             case IlHostCall host: return host.Args;
             case IlNewObj made: return made.Args;
             case IlInvoke invoke:
+                r = new List<IlExpr>();
                 r.Add(Unchecked(invoke.Recv));
                 foreach (var a in invoke.Args) r.Add(a);
                 return r;
             case IlDynCall dyn:
+                r = new List<IlExpr>();
                 r.Add(Unchecked(dyn.Callee));
                 foreach (var a in dyn.Args) r.Add(a);
                 return r;
             case IlTable table:
+                r = new List<IlExpr>();
                 foreach (var entry in table.Entries)
                 {
                     if (entry.Key != null) r.Add(entry.Key);
@@ -295,10 +327,12 @@ public sealed class IlOrderCheck
                 }
                 return r;
             case IlWith with:
+                r = new List<IlExpr>();
                 r.Add(Unchecked(with.Src));
                 foreach (var o in with.Overrides) r.Add(o.Value);
                 return r;
             case IlAssign assign:
+                r = new List<IlExpr>();
                 PlaceOperands(assign.Target, r);
                 r.Add(assign.Value);
                 return r;
@@ -361,6 +395,10 @@ public sealed class IlOrderCheck
         {
             case IlLit:
             case IlVar:
+                return false;
+            // The nodes a body is mostly made of, read without a list of their children. A field read and an operator do nothing themselves
+            case IlField field: return Acts(field.Recv);
+            case IlBin bin: return Acts(bin.L) || Acts(bin.R);
             case IlClosure:
             case IlMethodGroup:
             case IlStructDescriptor:
@@ -446,7 +484,7 @@ public sealed class IlOrderCheck
             case IlMethodGroup:
             case IlStructDescriptor:
                 return true;
-            case IlVar v: return !_written.Contains(Variable(v.Name));
+            case IlVar v: return _written.Count == 0 || !_written.Contains(Variable(v.Name));
             // A field of a struct is part of the value of the struct; a field of an object is a variable anything can write
             case IlField field: return IsStruct(field.Recv.Ty) && IsFixed(field.Recv);
             // == on two records of the same type reads their fields
