@@ -230,6 +230,20 @@ public sealed class Binder
         _bodies.Clear();
     }
 
+    // The local a declaration declares. The body of a lambda is bound more than once (once to try a delegate type, and again for the one chosen),
+    // and a name bound the first time is not always bound again (a member access keeps a receiver that is bound): the declaration keeps the symbol
+    // it made first, so that every name that refers to the local has the same one
+    private static LocalSym LocalOf(Node declaration, string name, TypeSym type)
+    {
+        var l = declaration.Local;
+        if (l == null) return new LocalSym(name, type);
+        l.Type = type;
+        l.IsConst = false;
+        l.ConstVal = null;
+        l.Tracked = false;
+        return l;
+    }
+
     // Whether the body being bound gets its flow checked
     private bool FlowChecked(int mark) => Checks && BoundAsCSharp(mark);
 
@@ -1091,7 +1105,7 @@ public sealed class Binder
                 t = declared;
                 if (v.A != null) v.A = BindInitializer(v.A, t);
             }
-            var l = new LocalSym(v.Text, t);
+            var l = LocalOf(v, v.Text, t);
             if (s.Has(Mods.Const))
             {
                 l.IsConst = true;
@@ -1120,7 +1134,7 @@ public sealed class Binder
             {
                 var nm = s.Item(i);
                 var lt = i < t.Args.Count ? t.Args[i] : TypeSym.ErrorType;
-                var l = new LocalSym(nm.Text, lt);
+                var l = LocalOf(nm, nm.Text, lt);
                 nm.Local = l;
                 nm.Sym = TupleElement(t, "Item" + (i + 1));
                 DeclareLocal(l, nm);
@@ -1139,7 +1153,7 @@ public sealed class Binder
         {
             var nm = s.Item(i);
             var lt = i < ps.Count ? ps[i].Type.Subst(t.Args, null) : TypeSym.ErrorType;
-            var l = new LocalSym(nm.Text, lt);
+            var l = LocalOf(nm, nm.Text, lt);
             nm.Local = l;
             if (i < ps.Count) nm.Sym = t.Decl!.Lookup(ps[i].Name)![0];
             DeclareLocal(l, nm);
@@ -1216,7 +1230,7 @@ public sealed class Binder
                     bool isVar = tgt.A!.Kind == NodeKind.TypeName && tgt.A.Text == "var" && tgt.A.List == null && tgt.A.A == null;
                     var lt = isVar ? et : _d.ResolveType(tgt.A, _scope!);
                     if (!isVar && !IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
-                    var l = new LocalSym(tgt.Text, lt);
+                    var l = LocalOf(tgt, tgt.Text, lt);
                     tgt.Local = l;
                     tgt.Type = lt;
                     DeclareLocal(l, tgt);
@@ -1341,7 +1355,7 @@ public sealed class Binder
                     }
                 }
                 else lt = i == 0 && ct.Kind == TypeKind.Dict ? ct.Arg(0) : ct.Kind == TypeKind.Dict ? ct.Arg(1) : TypeSym.ErrorType;
-                var l = new LocalSym(nm.Text, lt);
+                var l = LocalOf(nm, nm.Text, lt);
                 nm.Local = l;
                 DeclareLocal(l, nm);
             }
@@ -1358,7 +1372,7 @@ public sealed class Binder
                 if (!IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
                 else if (!TypeSym.Same(elem, vt) && !elem.IsError && !vt.IsError) s.D = ElementConversion(s, elem, vt);
             }
-            var l = new LocalSym(s.Text, vt);
+            var l = LocalOf(s, s.Text, vt);
             s.Local = l;
             DeclareLocal(l, s);
         }
@@ -3340,7 +3354,7 @@ public sealed class Binder
             }
             if (a.Kind == NodeKind.PatDecl)
             {
-                var l = new LocalSym(a.Text, a.Type ?? TypeSym.ErrorType);
+                var l = LocalOf(a, a.Text, a.Type ?? TypeSym.ErrorType);
                 a.Local = l;
                 DeclareLocal(l, a);
             }
@@ -3740,7 +3754,7 @@ public sealed class Binder
                 if (a.Kind == NodeKind.PatDecl)
                 {
                     var lt = a.Type ?? pt;
-                    var l = new LocalSym(a.Text, lt);
+                    var l = LocalOf(a, a.Text, lt);
                     a.Local = l;
                     a.Type = lt;
                     DeclareLocal(l, a);
@@ -3974,7 +3988,7 @@ public sealed class Binder
                 if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
-            var l = new LocalSym(p.Text, pt);
+            var l = LocalOf(p, p.Text, pt);
             l.IsParam = true;
             p.Local = l;
             DeclareLocal(l, p);
@@ -5695,7 +5709,7 @@ public sealed class Binder
                 return p;
             case NodeKind.PatVar:
                 {
-                    var l = new LocalSym(p.Text, input);
+                    var l = LocalOf(p, p.Text, input);
                     p.Local = l;
                     DeclareLocal(l, p);
                     p.Type = input;
@@ -5721,7 +5735,7 @@ public sealed class Binder
                     p.Type = t;
                     CheckNullableTestType(p.A!, t, false);
                     CheckTypeTest(input, t, p);
-                    var l = new LocalSym(p.Text, t);
+                    var l = LocalOf(p, p.Text, t);
                     p.Local = l;
                     DeclareLocal(l, p);
                     return p;
@@ -5807,7 +5821,7 @@ public sealed class Binder
                     if (p.Text != "")
                     {
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
-                        var l = new LocalSym(p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
+                        var l = LocalOf(p, p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
                         p.Local = l;
                         DeclareLocal(l, p);
                     }
