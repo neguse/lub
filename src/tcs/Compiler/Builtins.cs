@@ -246,7 +246,7 @@ public static class Builtins
         Add(d, "int.static", P(Method("Parse", "Int.Parse", I, true), "s", S));
         Add(d, "float.static", P(Method("Parse", "Float.Parse", F, true), "s", S));
         Add(d, "Environment", P(Method("GetEnvironmentVariable", "Environment.GetEnvironmentVariable", S, true), "variable", S));
-        // GC.Collect(): collects at this point. Only in the body of the entry method (SemanticChecks; il-spec §13)
+        // GC.Collect(): collects at this point. Only in the body of the entry method (the binder reports any other place; il-spec §13)
         Add(d, "GC", Method("Collect", "GC.Collect", V, true));
         Add(d, "int.static", Const("MaxValue", "Int.MaxValue", I, ConstValue.OfInt(2147483647)));
         Add(d, "int.static", Const("MinValue", "Int.MinValue", I, ConstValue.OfInt(-2147483647 - 1)));

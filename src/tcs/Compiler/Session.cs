@@ -175,7 +175,6 @@ public sealed class Session
                 return false;
             case PhaseBind:
                 new Binder(_c!, _declarer!).BindAll();
-                new SemanticChecks(_c!).CheckAll();
                 // When there is syntax or API outside the subset, C# errors in declaration and binding may be side effects of it
                 // (calls to skipped local functions, calls with params that are not expanded, etc.). Subset diagnostics are reported first
                 if (HasSubsetError(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _bindMark);
