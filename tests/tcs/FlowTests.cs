@@ -317,11 +317,59 @@ public class FlowTests
     }
 
     [Fact]
+    public void Switch_Section_StartsWhereItsCasesMeet()
+    {
+        var breaks = new BoundBreak(null);
+        var q = Local("q", Int, true);
+        var typed = new BoundCase(new BoundTypePattern(Int, null), q, null);
+        var decl = new BoundLocalDecl(q, null, Int, null);
+        var o = Local("o", TypeSym.ObjectType, false);
+        // The variable of a case has the input in its section
+        Assert.Empty(Unassigned(decl, new BoundSwitch(Read(o), [Section([typed], false, Do(Read(q)), breaks)], null)));
+        // Another case, or the default, comes without it
+        Assert.Equal(["q"], Unassigned(decl, new BoundSwitch(Read(o), [Section([typed, Case(2)], false, Do(Read(q)), breaks)], null)));
+        Assert.Equal(["q"], Unassigned(decl, new BoundSwitch(Read(o), [Section([typed], true, Do(Read(q)), breaks)], null)));
+        Assert.Equal(["q"], Unassigned(decl, new BoundSwitch(Read(o), [Section([typed], false, breaks)], null), Do(Read(q))));
+        // What a `when` assigns when it is true is assigned in the section, when every case assigns it
+        Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundSwitch(Read(n), [Section([Case(1, And(Read(c), SetIs(x)))], false, Do(Read(x)), breaks)], null)));
+        Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundSwitch(Read(n), [Section([Case(1, SetIs(x)), Case(2)], false, Do(Read(x)), breaks)], null)));
+        Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, null), new BoundSwitch(Read(n), [Section([Case(1, Or(Read(c), SetIs(x)))], false, Do(Read(x)), breaks)], null)));
+        // The variable is assigned in the `when` of its case
+        var reads = new BoundCase(new BoundTypePattern(Int, null), q, new BoundBinary(BoundBinaryOp.IntGt, Read(q), Lit(0), Bool, null));
+        Assert.Empty(Unassigned(decl, new BoundSwitch(Read(o), [Section([reads], false, breaks)], null)));
+    }
+
+    [Fact]
+    public void Is_AssignsItsVariableWhenThePatternMatched()
+    {
+        var q = Local("q", Int, true);
+        var o = Local("o", TypeSym.ObjectType, false);
+        var decl = new BoundLocalDecl(q, null, Int, null);
+        var test = new BoundIs(Read(o), new BoundTypePattern(Int, null), q, Bool, null);
+        Assert.Empty(Unassigned(decl, If(test, Block(Do(Read(q))))));
+        Assert.Equal(["q"], Unassigned(decl, If(test, Block(), Block(Do(Read(q))))));
+        Assert.Equal(["q"], Unassigned(decl, If(test, Block()), Do(Read(q))));
+        Assert.Equal(["q"], Unassigned(decl, Do(test), Do(Read(q))));
+        Assert.Empty(Unassigned(decl, If(Not(test), Block(Return())), Do(Read(q))));
+        Assert.Empty(Unassigned(decl, Do(new BoundConditional(test, Read(q), Lit(0), Int, null))));
+        Assert.Empty(Unassigned(decl, If(And(test, new BoundBinary(BoundBinaryOp.IntGt, Read(q), Lit(0), Bool, null)), Block())));
+        // A pattern that matches every input is never false: `n is var q`, `n is int q` on an int
+        Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundAnyPattern(null), q, Bool, null)), Do(Read(q))));
+        Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundTypePattern(Int, null), q, Bool, null)), Do(Read(q))));
+        var maybe = Local("m", TypeSym.NullableOf(Int), false);
+        Assert.Equal(["q"], Unassigned(decl, Do(new BoundIs(Read(maybe), new BoundTypePattern(Int, null), q, Bool, null)), Do(Read(q))));
+    }
+
+    [Fact]
     public void SwitchValue_JoinsItsArms()
     {
         var any = new BoundCase(new BoundAnyPattern(null), null, null);
         Assert.True(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Set(x))], Int, null))));
         Assert.False(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Lit(2))], Int, null))));
+        // The value of an arm is evaluated when its case matched: its variable has the input
+        var q = Local("q", Int, true);
+        var typed = new BoundCase(new BoundTypePattern(Int, null), q, null);
+        Assert.Empty(Unassigned(new BoundLocalDecl(q, null, Int, null), Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(typed, Read(q)), new BoundSwitchArm(any, Lit(2))], Int, null))));
         // The value of an arm is evaluated when its `when` is true
         Assert.True(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1, And(Read(c), SetIs(x))), Read(x)), new BoundSwitchArm(any, Set(x))], Int, null))));
     }

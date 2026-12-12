@@ -72,7 +72,7 @@ public sealed class FlowState
 
 // The flow analysis of one body, on the bound tree the builder gives (before any lowering): it follows control through the statements and the expressions
 // in the order they are evaluated, with a FlowState at each point, and reports what C# decides from that state.
-// - CS0165: a local declared without an initializer (LocalSym.Tracked) is read at a point where it is not assigned.
+// - CS0165: a local that is not assigned where it is declared (LocalSym.Tracked: no initializer, the variable of a pattern, `out var`) is read at a point where it is not assigned.
 // - CS1643: control reaches the end of the body of a function value that gives a value.
 // - CS0163: control reaches the end of a switch section.
 // - Whether control reaches the end of the body (EndReachable): the binder reports CS0161 for a body that gives a value.
@@ -240,23 +240,44 @@ public sealed class Flow
                 else if (match == 2) always = true;
             }
             if (section.Default) always = true;
+            // The body starts where the ways into the section meet: each case that matched (its variable assigned, its `when` true), and the default
+            var start = section.Default ? _s.Copy() : null;
+            var before = _s;
             foreach (var c in section.Cases)
             {
                 if (c.Pattern is BoundAnyPattern && c.Local == null && c.When == null) always = true;
-                if (c.When != null)
-                {
-                    // A `when` is evaluated only on the way through its case
-                    var before = _s;
-                    Cond(c.When);
-                    _s = before;
-                }
+                _s = before.Copy();
+                Matched(c);
+                start = start == null ? _s : FlowState.Join(start, _s);
             }
+            _s = start ?? before;
             Block(section.Body);
             if (_s.Reachable) Report("CS0163", "Control cannot fall through from one case label to another", section.Origin);
         }
         var left = PopTarget();
         _s = always ? FlowState.Dead() : entry;
         if (left != null) _s = FlowState.Join(_s, left);
+    }
+
+    // Whether a pattern matches every input of the type: `var x` and `_`, a value type on an input of that type, and `{ }` on an input of a value type that is not a `T?`
+    private static bool AlwaysMatches(BoundPattern pattern, TypeSym input)
+    {
+        if (pattern is BoundAnyPattern) return true;
+        bool value = input.IsValueType && !input.IsNullable;
+        if (pattern is BoundTypePattern type) return value && TypeSym.Same(type.Target, input);
+        if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || TypeSym.Same(property.Target, input));
+        return false;
+    }
+
+    // The state after a case matched: its variable has the input, and its `when` was true
+    private void Matched(BoundCase c)
+    {
+        if (c.Local != null) Assign(c.Local);
+        if (c.When != null)
+        {
+            Cond(c.When);
+            _s = _whenTrue;
+        }
     }
 
     // The value of an expression C# takes as a constant where it decides what is reachable: a literal, or a const local. Null for any other expression
@@ -387,6 +408,14 @@ public sealed class Flow
             t = FlowState.Join(leftTrue, _whenTrue);
             f = _whenFalse;
         }
+        else if (e is BoundIs test)
+        {
+            // The variable of the pattern has the input when the pattern matched
+            Expr(test.Input);
+            t = _s.Copy();
+            if (test.Local != null && test.Local.Tracked) t.Assign(test.Local);
+            f = AlwaysMatches(test.Pattern, test.Input.Type) ? _s.Never() : _s.Copy();
+        }
         else
         {
             Expr(e);
@@ -467,9 +496,9 @@ public sealed class Flow
             Lambda(made);
             return;
         }
-        if (e is BoundIs test)
+        if (e is BoundIs)
         {
-            Expr(test.Input);
+            Cond(e);
             return;
         }
         if (e is BoundSwitchValue value)
@@ -552,11 +581,7 @@ public sealed class Flow
         foreach (var arm in choice.Arms)
         {
             _s = entry.Copy();
-            if (arm.Case.When != null)
-            {
-                Cond(arm.Case.When);
-                _s = _whenTrue;
-            }
+            Matched(arm.Case);
             Expr(arm.Value);
             result = result == null ? _s : FlowState.Join(result, _s);
         }

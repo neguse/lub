@@ -230,6 +230,14 @@ public sealed class Binder
         _bodies.Clear();
     }
 
+    // A local that is not assigned where it is declared (no initializer, the variable of a pattern, `out var`) is tracked by the flow analysis (Flow).
+    // A struct or a tuple can be assigned member by member, so it is not tracked
+    private static void Track(LocalSym l)
+    {
+        var t = l.Type;
+        if (!(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
+    }
+
     // The local a declaration declares. The body of a lambda is bound more than once (once to try a delegate type, and again for the one chosen),
     // and a name bound the first time is not always bound again (a member access keeps a receiver that is bound): the declaration keeps the symbol
     // it made first, so that every name that refers to the local has the same one
@@ -1113,8 +1121,7 @@ public sealed class Binder
                 else if (v.A.HasConst) l.ConstVal = v.A.Const;
                 else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
             }
-            // Locals without an initializer are tracked by the flow analysis (Flow). structs and tuples can be assigned per field, so they are not tracked
-            if (v.A == null && !l.IsConst && !(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
+            if (v.A == null && !l.IsConst) Track(l);
             v.Local = l;
             DeclareLocal(l, v);
         }
@@ -3355,6 +3362,7 @@ public sealed class Binder
             if (a.Kind == NodeKind.PatDecl)
             {
                 var l = LocalOf(a, a.Text, a.Type ?? TypeSym.ErrorType);
+                Track(l);
                 a.Local = l;
                 DeclareLocal(l, a);
             }
@@ -3755,6 +3763,7 @@ public sealed class Binder
                 {
                     var lt = a.Type ?? pt;
                     var l = LocalOf(a, a.Text, lt);
+                    Track(l);
                     a.Local = l;
                     a.Type = lt;
                     DeclareLocal(l, a);
@@ -5710,6 +5719,7 @@ public sealed class Binder
             case NodeKind.PatVar:
                 {
                     var l = LocalOf(p, p.Text, input);
+                    Track(l);
                     p.Local = l;
                     DeclareLocal(l, p);
                     p.Type = input;
@@ -5736,6 +5746,7 @@ public sealed class Binder
                     CheckNullableTestType(p.A!, t, false);
                     CheckTypeTest(input, t, p);
                     var l = LocalOf(p, p.Text, t);
+                    Track(l);
                     p.Local = l;
                     DeclareLocal(l, p);
                     return p;
@@ -5822,6 +5833,7 @@ public sealed class Binder
                     {
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
                         var l = LocalOf(p, p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
+                        Track(l);
                         p.Local = l;
                         DeclareLocal(l, p);
                     }

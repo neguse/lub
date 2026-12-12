@@ -11,8 +11,11 @@ public class SelfHostDefiniteAssignmentTests
         {
             static bool C() => true;
             static void Use(int v) { }
+            static void Take(string s) { }
+            static int Count(System.Func<object, bool> f) => 0;
+            static int CountOf<T>(T first, System.Func<T, bool> f) => 0;
             static bool TryGet(out int v) { v = 1; return true; }
-            public static void F(bool c, int k)
+            public static void F(bool c, int k, object o)
             {
                 BODY
             }
@@ -73,6 +76,55 @@ public class SelfHostDefiniteAssignmentTests
     [InlineData("int x; bool t = true && !false; if (t) x = 1; Use(x);")]
     [InlineData("int x; string s = nameof(x); x = 1; Use(x);")]
     [InlineData("int x; System.Func<string> f = () => nameof(x); x = 1; Use(x);")]
+    // The variable of a pattern is assigned where the pattern matched
+    [InlineData("if (o is string q) Take(q);")]
+    [InlineData("bool b = o is string q; if (b) Take(q);")]
+    [InlineData("if (!(o is string q)) return; Take(q);")]
+    [InlineData("if (!(o is string q)) Take(q);")]
+    [InlineData("if (o is string q && q != \"\") Take(q);")]
+    [InlineData("if (o is string q || c) Take(q);")]
+    [InlineData("if (c && o is string q) { } else Take(q);")]
+    [InlineData("int n = o is string q ? 1 : 0; Take(q);")]
+    [InlineData("Take(o is string q ? q : \"\");")]
+    [InlineData("while (!(o is string q)) { o = \"\"; } Take(q);")]
+    [InlineData("bool b = k is var q; Use(q);")]
+    [InlineData("if (k is var q) { } Use(q);")]
+    [InlineData("if (o is string q) { } Take(q);")]
+    [InlineData("if (k is int q) { } Use(q);")]
+    [InlineData("bool b = k is int q; Use(q);")]
+    [InlineData("if (k is { } q) { } Use(q);")]
+    [InlineData("int? m = k; if (m is int q) { } Use(q);")]
+    [InlineData("int? m = k; if (m is { } q) { } Use(q);")]
+    [InlineData("if (o is var q) { } Use(q == null ? 0 : 1);")]
+    [InlineData("if (o is { } q) { } Use(q == null ? 0 : 1);")]
+    [InlineData("System.Action a = () => { if (o is string q) Take(q); };")]
+    [InlineData("Use(Count(z => z is string q && q != \"\"));")]
+    [InlineData("Use(CountOf(o, z => z is string q && q != \"\"));")]
+    [InlineData("Use(CountOf(o, z => { if (z is string q) return q != \"\"; return false; }));")]
+    [InlineData("Use(CountOf(o, z => { bool b = z is string q; return b && q != \"\"; }));")]
+    [InlineData("Use(CountOf(k, z => TryGet(out var v) && v > z));")]
+    [InlineData("Use(CountOf(k, z => { int v; v = z; return v > 0; }));")]
+    [InlineData("switch (o) { case string q: Take(q); break; }")]
+    [InlineData("switch (o) { case string q when q != \"\": Take(q); break; }")]
+    [InlineData("int n = o switch { string q => 1, _ => 0 }; Use(n);")]
+    [InlineData("Take(o switch { string q when q != \"\" => q, _ => \"\" });")]
+    // A section starts where the ways into it meet: each case with its `when` true
+    [InlineData("int x; switch (k) { case 1 when TryGet(out x): Use(x); break; }")]
+    [InlineData("int x; switch (k) { case 1 when c && TryGet(out x): Use(x); break; }")]
+    [InlineData("int x; switch (k) { case 1 when c || TryGet(out x): Use(x); break; }")]
+    [InlineData("int x; switch (k) { case 1 when TryGet(out x): case 2: Use(x); break; }")]
+    [InlineData("int x; switch (k) { case 1 when TryGet(out x): case 2 when TryGet(out x): Use(x); break; }")]
+    [InlineData("int x; switch (k) { case 1 when TryGet(out x): break; default: break; } Use(x);")]
+    [InlineData("int x; int n = k switch { 1 when TryGet(out x) => x, _ => 0 }; Use(n);")]
+    // `out var` is assigned after the call
+    [InlineData("if (TryGet(out var x)) Use(x);")]
+    [InlineData("if (TryGet(out var x)) { } Use(x);")]
+    [InlineData("if (c && TryGet(out var x)) { } Use(x);")]
+    [InlineData("if (c && TryGet(out var x)) Use(x);")]
+    [InlineData("if (c || TryGet(out var x)) Use(x);")]
+    [InlineData("bool b = c && TryGet(out var x); Use(x);")]
+    [InlineData("int n = c ? (TryGet(out var x) ? x : 0) : 1; Use(x);")]
+    [InlineData("TryGet(out var x); Use(x);")]
     public void MatchesReference(string body)
     {
         var source = Template.Replace("BODY", body);
