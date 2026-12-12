@@ -15,6 +15,9 @@ public sealed class IlPos
     public int Line;
     // 1-based column (UTF-8 bytes; 0 if unknown)
     public int Col;
+    // The source and the byte offset in it, for a diagnostic about what is written there (null for a position that is not of a syntax node)
+    public SourceFile? Source;
+    public int Pos;
 
     public IlPos(string file, int line)
     {

@@ -112,8 +112,37 @@ enum JumpTarget
     OutsideLambda,
 }
 
+// A body the binder bound with no error, kept until everything is bound: the builder reads what the binding of other members writes
+// (the default value of a parameter a call omits)
+public sealed class BoundBody
+{
+    // What the builder looks through for the writes of a local (BoundBuilder)
+    public Node Member;
+    // The statements of the body, or the one expression that is it
+    public List<Node>? Statements;
+    public Node? Expression;
+    // For an expression: whether the body gives its value (false: the expression is a statement)
+    public bool Returns;
+    // For an expression that is not in a body (an initial value): the type of where the value goes
+    public TypeSym? Place;
+    // For statements that give a value: the name CS0161 shows for the body ("" for a body that gives none)
+    public string Giving = "";
+    // The out parameters of the member (null: none): the body assigns each before it returns
+    public List<LocalSym>? Outs;
+
+    public BoundBody(Node member)
+    {
+        Member = member;
+    }
+}
+
 public sealed class Binder
 {
+    // The Specializer binds closed copies of bodies that were checked as written: it binds without the checks
+    public bool Checks = true;
+    private readonly List<BoundBody> _bodies = new List<BoundBody>();
+    // The out parameters of the member being bound (null: none)
+    private List<LocalSym>? _outs;
     private readonly Compilation _c;
     private readonly Declarer _d;
     private TypeDeclSym? _type;
@@ -156,6 +185,15 @@ public sealed class Binder
         {
             if (t.IsEnum) BindEnum(t);
         }
+        // A const field is bound when it is first read. Binding them all first keeps that from happening inside a trial binding, which drops what it reports
+        foreach (var t in _c.Types)
+        {
+            if (t.IsRef || t.IsEnum) continue;
+            foreach (var m in t.Members)
+            {
+                if (m.Kind == SymKind.Field && m.IsConst && m.Decl != null) ConstOfField(m);
+            }
+        }
         foreach (var t in _c.Types)
         {
             if (t.IsRef || t.IsEnum) continue;
@@ -171,6 +209,126 @@ public sealed class Binder
         {
             if (t.IsRef && !t.IsEnum) BindRefDefaults(t);
         }
+        CheckFlow();
+        CheckProgram();
+    }
+
+    // ---- Flow ----
+
+    // The flow analysis (Flow.cs) of every body that has a bound tree: one the binder reported no C# error in, and that the builder builds.
+    // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what the builder refuses), and gets its flow diagnostics when that is fixed.
+    // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
+    private void CheckFlow()
+    {
+        var flow = new Flow(_c.Diags);
+        foreach (var body in _bodies)
+        {
+            var builder = new BoundBuilder(body.Member);
+            BoundBlock? bound = null;
+            if (body.Expression == null) bound = builder.Body(body.Statements);
+            else if (body.Place == null) bound = builder.ExpressionBody(body.Expression, body.Returns);
+            else
+            {
+                var value = builder.Value(body.Expression, body.Place);
+                if (value != null)
+                {
+                    var stats = new List<BoundStat>();
+                    stats.Add(new BoundReturn(value, value.Origin));
+                    bound = new BoundBlock(stats);
+                }
+            }
+            if (bound == null) continue;
+            flow.Body(bound, body.Outs);
+            if (!flow.EndReachable) continue;
+            if (body.Giving != "") Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
+            if (body.Outs != null)
+            {
+                foreach (var o in body.Outs)
+                {
+                    if (!flow.AssignedAtEnd(o)) Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.Member);
+                }
+            }
+        }
+        _bodies.Clear();
+    }
+
+    // A local that is not assigned where it is declared (no initializer, the variable of a pattern, `out var`) is tracked by the flow analysis (Flow).
+    // A struct or a tuple can be assigned member by member, so it is not tracked
+    private static void Track(LocalSym l)
+    {
+        var t = l.Type;
+        if (!(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
+    }
+
+    // The local a declaration declares. The body of a lambda is bound more than once (once to try a delegate type, and again for the one chosen),
+    // and a name bound the first time is not always bound again (a member access keeps a receiver that is bound): the declaration keeps the symbol
+    // it made first, so that every name that refers to the local has the same one
+    private static LocalSym LocalOf(Node declaration, string name, TypeSym type)
+    {
+        var l = declaration.Local;
+        if (l == null) return new LocalSym(name, type);
+        l.Type = type;
+        l.IsConst = false;
+        l.ConstVal = null;
+        l.Tracked = false;
+        return l;
+    }
+
+    // Whether the body being bound gets its flow checked
+    private bool FlowChecked(int mark) => Checks && BoundAsCSharp(mark);
+
+    // Whether no C# error was reported since `mark` (the number of diagnostics before the body was bound): the body is bound as C# binds it
+    private bool BoundAsCSharp(int mark)
+    {
+        var items = _c.Diags.Items;
+        for (int i = mark; i < items.Count; i++)
+        {
+            if (items[i].IsError && items[i].Code.StartsWith("CS")) return false;
+        }
+        return true;
+    }
+
+    // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
+    private void CheckStatements(Node member, List<Node>? statements, int mark, string giving)
+    {
+        if (!FlowChecked(mark)) return;
+        var body = new BoundBody(member);
+        body.Statements = statements;
+        body.Giving = giving;
+        body.Outs = _outs;
+        _bodies.Add(body);
+    }
+
+    // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
+    // A body with no bound tree (see CheckFlow) counts as one whose end is reached
+    private bool EndReachable(Node block, int mark)
+    {
+        if (!BoundAsCSharp(mark)) return true;
+        var bound = new BoundBuilder(null).Body(block.List);
+        if (bound == null) return true;
+        // What the flow reports is dropped here: the body is checked as part of the body it is in
+        var flow = new Flow(new Diagnostics());
+        flow.Body(bound, null);
+        return flow.EndReachable;
+    }
+
+    private void CheckExpression(Node member, Node expression, bool returns, int mark)
+    {
+        if (!FlowChecked(mark)) return;
+        var body = new BoundBody(member);
+        body.Expression = expression;
+        body.Returns = returns;
+        body.Outs = _outs;
+        _bodies.Add(body);
+    }
+
+    private void CheckInitializer(Node member, Node expression, TypeSym place, int mark)
+    {
+        if (!FlowChecked(mark)) return;
+        var body = new BoundBody(member);
+        body.Expression = expression;
+        body.Place = place;
+        _bodies.Add(body);
     }
 
     private void BindRefDefaults(TypeDeclSym t)
@@ -235,6 +393,7 @@ public sealed class Binder
         _member = null;
         _static = true;
         _locals = new LocalScope(null);
+        _outs = null;
         _lambda = null;
         _depth = 0;
         _breakTarget = JumpTarget.None;
@@ -243,8 +402,9 @@ public sealed class Binder
         _returnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         // The export reads the return type of the entry point from the unit
         unit.Type = _returnType;
+        int mark = _c.Diags.Items.Count;
         foreach (var st in unit.List2!) BindStatement(st);
-        new DefiniteAssignment(_c.Diags).AnalyzeStatements(unit.List2!);
+        CheckStatements(unit, unit.List2, mark, "");
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
@@ -274,6 +434,7 @@ public sealed class Binder
         _member = member;
         _static = isStatic;
         _locals = new LocalScope(null);
+        _outs = null;
         _lambda = null;
         _depth = 0;
         _breakTarget = JumpTarget.None;
@@ -386,6 +547,7 @@ public sealed class Binder
         {
             var decl = m.Decl;
             if (decl == null) continue;
+            int mark = _c.Diags.Items.Count;
             switch (m.Kind)
             {
                 case SymKind.Field:
@@ -395,7 +557,7 @@ public sealed class Binder
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
                         decl.A = BindInitializer(decl.A, m.Type);
                         _instanceFieldInit = false;
-                        CheckDefiniteAssignment(decl.A);
+                        CheckInitializer(decl, decl.A, m.Type, mark);
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
@@ -413,9 +575,10 @@ public sealed class Binder
                     {
                         EnterType(t, m, m.IsStatic);
                         _instanceFieldInit = !m.IsStatic && !t.IsRecord;
+                        mark = _c.Diags.Items.Count;
                         decl.D = BindInitializer(decl.D, m.Type);
                         _instanceFieldInit = false;
-                        CheckDefiniteAssignment(decl.D);
+                        CheckInitializer(decl, decl.D, m.Type, mark);
                     }
                     break;
                 case SymKind.Method:
@@ -433,7 +596,10 @@ public sealed class Binder
                 var pn = t.Decl.A.Item(i);
                 if (pn.B != null)
                 {
+                    // The default value of a positional parameter is bound without the checks
+                    _quiet++;
                     pn.B = BindValue(pn.B, t.RecordParams[i].Type);
+                    _quiet--;
                     CheckParameterDefault(pn);
                     t.RecordParams[i].Default = pn.B;
                 }
@@ -444,6 +610,7 @@ public sealed class Binder
             var decl = ctor.Decl!;
             if (decl.Kind != NodeKind.Ctor) continue;
             EnterType(t, ctor, false);
+            int mark = _c.Diags.Items.Count;
             DeclareParams(decl, ctor);
             if (decl.D != null)
             {
@@ -458,23 +625,16 @@ public sealed class Binder
             {
                 _returnType = TypeSym.VoidType;
                 BindBlock(decl.B);
-                CheckDefiniteAssignment(decl.B);
+                CheckStatements(decl, decl.B.List, mark, "");
             }
             else if (decl.C != null)
             {
                 _returnType = TypeSym.VoidType;
                 decl.C = BindExprStatementExpr(decl.C);
-                CheckDefiniteAssignment(decl.C);
+                CheckExpression(decl, decl.C, false, mark);
             }
             else RequireBody(decl, ctor, t.Name);
         }
-    }
-
-    // Definite assignment (CS0165). Scanned after binding the body (lambdas inside are checked too)
-    private void CheckDefiniteAssignment(Node? body)
-    {
-        if (body == null) return;
-        new DefiniteAssignment(_c.Diags).AnalyzeBody(body);
     }
 
     private Node BindInitializer(Node init, TypeSym type)
@@ -491,18 +651,17 @@ public sealed class Binder
         _inReadonlyAccessor = acc.Has(Mods.Readonly);
         PushScope();
         if (value != null) DeclareLocal(value, acc);
+        int mark = _c.Diags.Items.Count;
         if (acc.A != null)
         {
             BindBlock(acc.A);
-            if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(acc.A))
-                Error("CS0161", "'" + (_member != null ? _member.Name + ".get" : "get") + "': not all code paths return a value", acc);
-            CheckDefiniteAssignment(acc.A);
+            CheckStatements(acc, acc.A.List, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_member != null ? _member.Name + ".get" : "get") : "");
         }
         else if (acc.B != null)
         {
             if (ret.Kind == TypeKind.Void) acc.B = BindExprStatementExpr(acc.B);
             else acc.B = BindValue(acc.B, ret);
-            CheckDefiniteAssignment(acc.B);
+            CheckExpression(acc, acc.B, ret.Kind != TypeKind.Void, mark);
         }
         PopScope();
         _inInitAccessor = false;
@@ -553,6 +712,13 @@ public sealed class Binder
             var ls = new LocalSym(p.Text, m.Params[i].Type);
             ls.IsParam = true;
             ls.IsOut = m.Params[i].IsOut;
+            if (ls.IsOut)
+            {
+                // An out parameter is not assigned where the body starts, and the body assigns it before it returns
+                Track(ls);
+                if (_outs == null) _outs = new List<LocalSym>();
+                _outs.Add(ls);
+            }
             p.Local = ls;
             DeclareLocal(ls, p);
             if (p.B != null)
@@ -616,20 +782,19 @@ public sealed class Binder
 
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
     {
+        int mark = _c.Diags.Items.Count;
         DeclareParams(decl, m);
         _returnType = ret;
         if (decl.B != null)
         {
             BindBlock(decl.B);
-            if (ret.Kind != TypeKind.Void && !ret.IsError && CanComplete(decl.B))
-                Error("CS0161", "'" + (_type != null ? _type.Name + "." : "") + m.Name + "': not all code paths return a value", decl);
-            CheckDefiniteAssignment(decl.B);
+            CheckStatements(decl, decl.B.List, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_type != null ? _type.Name + "." : "") + m.Name : "");
         }
         else if (decl.C != null)
         {
             if (ret.Kind == TypeKind.Void) decl.C = BindExprStatementExpr(decl.C);
             else decl.C = BindValue(decl.C, ret);
-            CheckDefiniteAssignment(decl.C);
+            CheckExpression(decl, decl.C, ret.Kind != TypeKind.Void, mark);
         }
         else if (!_type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
     }
@@ -713,6 +878,7 @@ public sealed class Binder
 
     private void DeclareLocal(LocalSym l, Node at)
     {
+        if (Checking(at)) CheckDoubleLocal(l, at);
         if (l.Name == "_") return;
         CheckClash(l.Name, at);
         // Avoid names IL refers to by their bare name (LocalNames.IsReserved) and global type names (IL refers to types by name).
@@ -951,6 +1117,7 @@ public sealed class Binder
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
+            int mark = _found.Count;
             TypeSym t;
             if (declared == null)
             {
@@ -984,7 +1151,7 @@ public sealed class Binder
                 t = declared;
                 if (v.A != null) v.A = BindInitializer(v.A, t);
             }
-            var l = new LocalSym(v.Text, t);
+            var l = LocalOf(v, v.Text, t);
             if (s.Has(Mods.Const))
             {
                 l.IsConst = true;
@@ -992,10 +1159,12 @@ public sealed class Binder
                 else if (v.A.HasConst) l.ConstVal = v.A.Const;
                 else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
             }
-            // Locals without an initializer are tracked by definite assignment analysis (DefiniteAssignment). structs and tuples can be assigned per field, so they are not tracked
-            if (v.A == null && !l.IsConst && !(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
+            if (v.A == null && !l.IsConst) Track(l);
             v.Local = l;
+            // The declarator is written before its initializer
+            _declMark = mark;
             DeclareLocal(l, v);
+            _declMark = -1;
         }
     }
 
@@ -1013,7 +1182,7 @@ public sealed class Binder
             {
                 var nm = s.Item(i);
                 var lt = i < t.Args.Count ? t.Args[i] : TypeSym.ErrorType;
-                var l = new LocalSym(nm.Text, lt);
+                var l = LocalOf(nm, nm.Text, lt);
                 nm.Local = l;
                 nm.Sym = TupleElement(t, "Item" + (i + 1));
                 DeclareLocal(l, nm);
@@ -1032,7 +1201,7 @@ public sealed class Binder
         {
             var nm = s.Item(i);
             var lt = i < ps.Count ? ps[i].Type.Subst(t.Args, null) : TypeSym.ErrorType;
-            var l = new LocalSym(nm.Text, lt);
+            var l = LocalOf(nm, nm.Text, lt);
             nm.Local = l;
             if (i < ps.Count) nm.Sym = t.Decl!.Lookup(ps[i].Name)![0];
             DeclareLocal(l, nm);
@@ -1068,13 +1237,14 @@ public sealed class Binder
         }
         else if (!vt.IsError) Unsupported("deconstruction of " + vt.Display(), targets);
         if (elems != null && elems.Count != targets.Count) Error("CS8132", "Cannot deconstruct into " + targets.Count + " variables", targets);
+        targets.Type = vt;
+        if (Checking(targets)) CheckDouble(targets);
         for (int i = 0; i < targets.Count; i++)
         {
             var tgt = targets.Item(i);
             var et = elems != null && i < elems.Count ? elems[i] : TypeSym.ErrorType;
             BindDeconstructTarget(tgt, et);
         }
-        targets.Type = vt;
     }
 
     // Type of a deconstruction target (the declared type for a declaration, the expression type for an expression, null for var)
@@ -1103,13 +1273,14 @@ public sealed class Binder
         {
             case NodeKind.PatDiscard:
                 tgt.Type = et;
+                if (Checking(tgt)) CheckDouble(tgt);
                 return;
             case NodeKind.PatDecl:
                 {
                     bool isVar = tgt.A!.Kind == NodeKind.TypeName && tgt.A.Text == "var" && tgt.A.List == null && tgt.A.A == null;
                     var lt = isVar ? et : _d.ResolveType(tgt.A, _scope!);
                     if (!isVar && !IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
-                    var l = new LocalSym(tgt.Text, lt);
+                    var l = LocalOf(tgt, tgt.Text, lt);
                     tgt.Local = l;
                     tgt.Type = lt;
                     DeclareLocal(l, tgt);
@@ -1124,8 +1295,9 @@ public sealed class Binder
                         if (!et.IsError) Unsupported("nested deconstruction of " + et.Display(), tgt);
                         return;
                     }
-                    for (int i = 0; i < tgt.Count; i++) BindDeconstructTarget(tgt.Item(i), et.Args[i]);
                     tgt.Type = et;
+                    if (Checking(tgt)) CheckDouble(tgt);
+                    for (int i = 0; i < tgt.Count; i++) BindDeconstructTarget(tgt.Item(i), et.Args[i]);
                     return;
                 }
         }
@@ -1169,6 +1341,7 @@ public sealed class Binder
 
     private void BindForeach(Node s)
     {
+        int mark = _found.Count;
         BindExpr(s.B!, null);
         var ct = s.B!.Type!;
         TypeSym elem = TypeSym.ErrorType;
@@ -1234,7 +1407,7 @@ public sealed class Binder
                     }
                 }
                 else lt = i == 0 && ct.Kind == TypeKind.Dict ? ct.Arg(0) : ct.Kind == TypeKind.Dict ? ct.Arg(1) : TypeSym.ErrorType;
-                var l = new LocalSym(nm.Text, lt);
+                var l = LocalOf(nm, nm.Text, lt);
                 nm.Local = l;
                 DeclareLocal(l, nm);
             }
@@ -1251,9 +1424,12 @@ public sealed class Binder
                 if (!IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
                 else if (!TypeSym.Same(elem, vt) && !elem.IsError && !vt.IsError) s.D = ElementConversion(s, elem, vt);
             }
-            var l = new LocalSym(s.Text, vt);
+            var l = LocalOf(s, s.Text, vt);
             s.Local = l;
+            // The variable is written before the collection
+            _declMark = mark;
             DeclareLocal(l, s);
+            _declMark = -1;
         }
         // The collection is outside the loop: only a break or continue in the body jumps to it
         var saveBreak = _breakTarget;
@@ -1280,6 +1456,7 @@ public sealed class Binder
         cast.End = s.End;
         cast.B = item;
         ConvertExplicitly(cast, vt);
+        if (Checking(cast)) CheckCast(cast);
         return cast;
     }
 
@@ -1296,27 +1473,20 @@ public sealed class Binder
             PushScope();
             foreach (var label in sec.List!)
             {
-                if (label.Kind == NodeKind.CaseLabel) label.A = BindPattern(label.A!, gt);
+                if (label.Kind != NodeKind.CaseLabel) continue;
+                label.A = BindPattern(label.A!, gt);
+                CheckPattern(label.A, gt);
             }
             foreach (var label in sec.List!)
             {
                 if (label.Kind == NodeKind.CaseLabel && label.B != null) label.B = BindCondition(label.B);
             }
-            if (sec.List2 != null)
-            {
-                BindStatements(sec.List2);
-                if (sec.List2.Count > 0)
-                {
-                    var last = sec.List2[sec.List2.Count - 1];
-                    if (!EndsFlow(last)) Error("CS0163", "Control cannot fall through from one case label to another", sec);
-                }
-            }
+            if (sec.List2 != null) BindStatements(sec.List2);
             PopScope();
         }
         _breakTarget = saveBreak;
     }
 
-    // Whether the last statement transfers control out (check for fall-through in switch sections)
     // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), a readonly field that cannot be written here,
     // or the `this` of a readonly member (the `this` node, or the field that is read through an implicit `this`).
     // null when it is one: local, parameter, writable this, field of a struct variable, class field, array element
@@ -1372,137 +1542,6 @@ public sealed class Binder
         return true;
     }
 
-    // ---- Reachability (C# §13.2) ----
-
-    private static bool IsConstBool(Node? e, bool value) =>
-        e != null && e.HasConst && e.Const != null && e.Const.Kind == ConstKind.Bool && e.Const.B == value;
-
-    // Whether the end of statement s is reachable when s is reached (checked on the bound tree; constant conditions use their folded values)
-    private static bool CanComplete(Node s)
-    {
-        switch (s.Kind)
-        {
-            case NodeKind.Return:
-            case NodeKind.Break:
-            case NodeKind.Continue:
-            case NodeKind.Unsupported:
-                return false;
-            case NodeKind.Block:
-                if (s.List != null)
-                {
-                    foreach (var st in s.List)
-                    {
-                        if (!CanComplete(st)) return false;
-                    }
-                }
-                return true;
-            case NodeKind.If:
-                {
-                    bool thenEnd = !IsConstBool(s.A, false) && CanComplete(s.B!);
-                    bool elseReach = !IsConstBool(s.A, true);
-                    if (s.C == null) return thenEnd || elseReach;
-                    return thenEnd || elseReach && CanComplete(s.C);
-                }
-            case NodeKind.While:
-                return !IsConstBool(s.A, true) || BreaksOut(s.B);
-            case NodeKind.DoWhile:
-                if (BreaksOut(s.B)) return true;
-                return !IsConstBool(s.A, true) && (CanComplete(s.B!) || ContinuesIn(s.B));
-            case NodeKind.For:
-                if (s.A == null || IsConstBool(s.A, true)) return BreaksOut(s.B);
-                return true;
-            case NodeKind.Switch:
-                {
-                    bool hasDefault = false;
-                    bool anyBreak = false;
-                    if (s.List != null)
-                    {
-                        foreach (var sec in s.List)
-                        {
-                            if (sec.List != null)
-                            {
-                                foreach (var label in sec.List)
-                                {
-                                    if (label.Kind == NodeKind.DefaultLabel) hasDefault = true;
-                                    else if (label.A != null && label.A.Kind == NodeKind.PatDiscard && label.B == null) hasDefault = true;
-                                }
-                            }
-                            if (sec.List2 != null)
-                            {
-                                foreach (var st in sec.List2)
-                                {
-                                    if (BreaksOut(st)) anyBreak = true;
-                                }
-                            }
-                        }
-                    }
-                    return !hasDefault || anyBreak;
-                }
-        }
-        return true;
-    }
-
-    // Whether s contains a break that exits the loop / switch enclosing s (inner loops / switches and lambdas are not checked)
-    private static bool BreaksOut(Node? s) => ContainsJump(s, NodeKind.Break);
-
-    private static bool ContinuesIn(Node? s) => ContainsJump(s, NodeKind.Continue);
-
-    private static bool ContainsJump(Node? s, NodeKind jump)
-    {
-        if (s == null) return false;
-        if (s.Kind == jump) return true;
-        switch (s.Kind)
-        {
-            case NodeKind.While:
-            case NodeKind.DoWhile:
-            case NodeKind.For:
-            case NodeKind.Foreach:
-            case NodeKind.Lambda:
-                return false;
-            case NodeKind.Switch:
-                // continue inside a switch goes out to the outer loop
-                if (jump == NodeKind.Break) return false;
-                break;
-        }
-        if (s.Kind != NodeKind.Block && s.Kind != NodeKind.If && s.Kind != NodeKind.Switch && s.Kind != NodeKind.SwitchSection) return false;
-        if (ContainsJump(s.B, jump) || ContainsJump(s.C, jump)) return true;
-        if (s.List != null)
-        {
-            foreach (var x in s.List)
-            {
-                if (ContainsJump(x, jump)) return true;
-            }
-        }
-        if (s.List2 != null)
-        {
-            foreach (var x in s.List2)
-            {
-                if (ContainsJump(x, jump)) return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool EndsFlow(Node s)
-    {
-        switch (s.Kind)
-        {
-            case NodeKind.Break:
-            case NodeKind.Continue:
-            case NodeKind.Return:
-            case NodeKind.Unsupported:
-                return true;
-            case NodeKind.Block:
-                if (s.List == null || s.List.Count == 0) return false;
-                return EndsFlow(s.List[s.List.Count - 1]);
-            case NodeKind.If:
-                return s.C != null && EndsFlow(s.B!) && EndsFlow(s.C);
-            case NodeKind.While:
-                return s.A!.HasConst && s.A.Const!.Kind == ConstKind.Bool && s.A.Const.B;
-        }
-        return false;
-    }
-
     // Expression statements: only assignments, calls, ++ / --, and new are allowed
     private Node BindExprStatementExpr(Node e)
     {
@@ -1534,14 +1573,6 @@ public sealed class Binder
         return Coerce(e, target);
     }
 
-    // If already bound, only convert; if not, bind and then convert (rebinding is exponentially slow in nesting depth)
-    private Node BindOrCoerce(Node e, TypeSym to)
-    {
-        if (e.Type == null) return BindValue(e, to);
-        if (e.Type.Kind == TypeKind.Lambda && to.Kind == TypeKind.Delegate) return Coerce(e, to);
-        return Coerce(e, to);
-    }
-
     private static Node MakeConv(Node e, TypeSym to, int kind)
     {
         var c = new Node(NodeKind.Conv, e.File, e.Pos);
@@ -1555,6 +1586,8 @@ public sealed class Binder
     // Implicit conversion. Reports a diagnostic if it cannot convert
     private Node Coerce(Node e, TypeSym to)
     {
+        bool text = _textValue;
+        _textValue = false;
         var from = e.Type!;
         if (from.IsError || to.IsError) return e;
         if (to.Kind == TypeKind.Delegate && (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup))
@@ -1604,16 +1637,13 @@ public sealed class Binder
                 var c = MakeConv(e, to, ConvKind.Identity);
                 c.HasConst = true;
                 c.Const = folded;
+                if (Checking(c)) CheckConverted(c, text);
                 return c;
             }
         }
-        if (kind == ConvKind.Identity && from.Kind == to.Kind && from.Kind != TypeKind.Null && from.Kind != TypeKind.Nullable && to.Kind != TypeKind.Nullable)
-        {
-            // Only the type changes (reference conversion to an interface etc.)
-            var c = MakeConv(e, to, kind);
-            return c;
-        }
-        return MakeConv(e, to, kind);
+        var conv = MakeConv(e, to, kind);
+        if (Checking(conv)) CheckConverted(conv, text);
+        return conv;
     }
 
     private ConstValue? FoldConversion(ConstValue v, TypeSym from, TypeSym to)
@@ -1773,8 +1803,49 @@ public sealed class Binder
         return false;
     }
 
-    // Bind and set Type. expected is the type for target-typed expressions (lambda, null, new(), etc.)
+    // Bind and set Type. expected is the type for target-typed expressions (lambda, null, new(), etc.).
+    // What the subset leaves out of the construct is reported once it is bound
     private void BindExpr(Node e, TypeSym? expected)
+    {
+        int mark = _found.Count;
+        BindKind(e, expected);
+        if (!Checking(e)) return;
+        int parts = _found.Count;
+        CheckKind(e);
+        // What is found about a construct goes before what was found about its parts
+        if (parts > mark && _found.Count > parts) MoveFound(parts, mark);
+    }
+
+    private void CheckKind(Node e)
+    {
+        switch (e.Kind)
+        {
+            case NodeKind.IntLit: CheckIntLit(e); break;
+            case NodeKind.Call: CheckCall(e); break;
+            case NodeKind.New: CheckNew(e); break;
+            case NodeKind.NewArray: CheckCollectionNull(e); break;
+            case NodeKind.Unary: CheckUnary(e); break;
+            case NodeKind.PreIncDec:
+            case NodeKind.PostIncDec:
+                CheckIncDec(e);
+                break;
+            case NodeKind.Binary: CheckBinary(e); break;
+            case NodeKind.Assign: CheckAssign(e); break;
+            case NodeKind.Cast: CheckCast(e); break;
+            case NodeKind.As: CheckAs(e); break;
+            case NodeKind.Is: CheckPattern(e.B!, e.A!.Type); break;
+            case NodeKind.SwitchExpr:
+                foreach (var arm in e.List!) CheckPattern(arm.A!, e.A!.Type);
+                break;
+            // A conversion is checked where it is made (Coerce) and a lambda where it gets its delegate type (BindLambda)
+            case NodeKind.Conv:
+            case NodeKind.Lambda:
+                return;
+        }
+        CheckBound(e);
+    }
+
+    private void BindKind(Node e, TypeSym? expected)
     {
         switch (e.Kind)
         {
@@ -1853,9 +1924,12 @@ public sealed class Binder
                 {
                     // Constant expressions inside unchecked(...) do not treat overflow as an error (checked(...) restores it)
                     bool saveUnchecked = _unchecked;
+                    bool saveChecked = _checkedOps;
                     _unchecked = e.Value == 0;
+                    _checkedOps = e.Value == 1;
                     BindExpr(e.A!, expected);
                     _unchecked = saveUnchecked;
+                    _checkedOps = saveChecked;
                 }
                 e.Type = e.A!.Type;
                 e.HasConst = e.A.HasConst;
@@ -2894,6 +2968,7 @@ public sealed class Binder
             return;
         }
         var callee = e.A!;
+        bool receiverBound = false;
         if (callee.Kind == NodeKind.Member && callee.Text == "Invoke" && callee.List == null)
         {
             // d.Invoke(x) and d?.Invoke(x) are delegate invocations
@@ -2904,8 +2979,15 @@ public sealed class Binder
                 e.A = callee.A;
                 callee = e.A;
             }
+            // Invoke is a member of something else: binding the member binds its receiver a second time
+            else receiverBound = true;
         }
-        if (callee.Type == null) BindExpr(callee, null);
+        if (callee.Type == null)
+        {
+            if (receiverBound) _quiet++;
+            BindExpr(callee, null);
+            if (receiverBound) _quiet--;
+        }
         // list.Count(pred): for a member that cannot be called (a property), look for an extension method
         if (callee.Kind == NodeKind.Member && (callee.Info == RefKind.Field || callee.Info == RefKind.Property) && callee.Type != null && callee.Type.Kind != TypeKind.Delegate
             && _c.Extensions.TryGetValue(callee.Text, out var extCands))
@@ -2950,6 +3032,8 @@ public sealed class Binder
                 var explicitArgs = callee.List != null ? TypeArgsOf(callee) : null;
                 _explicitTypeArgs = explicitArgs;
                 int diagMark = _c.Diags.Items.Count;
+                int foundMark = _found.Count;
+                int mainMark = _mainRefs.Count;
                 m = ResolveCall(cands, e, recvType, callee);
                 if (m != null && m.Builtin != "") e.Info = CallKind.Builtin;
                 // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too)
@@ -2964,6 +3048,9 @@ public sealed class Binder
                     && _c.Extensions.TryGetValue(callee.Text, out var fallback) && AnyVisibleExtension(fallback))
                 {
                     _c.Diags.Truncate(diagMark);
+                    // The arguments are bound again: what the first binding noted about them goes with its diagnostics
+                    while (_found.Count > foundMark) _found.RemoveAt(_found.Count - 1);
+                    while (_mainRefs.Count > mainMark) _mainRefs.RemoveAt(_mainRefs.Count - 1);
                     callee.Cands = fallback;
                     callee.ExtGroup = true;
                     _explicitTypeArgs = explicitArgs;
@@ -3016,6 +3103,7 @@ public sealed class Binder
                 if (i < ps.Count) arg.A = BindValue(arg.A!, ps[i]);
                 else BindExpr(arg.A!, null);
                 arg.Type = arg.A!.Type;
+                if (Checking(arg)) CheckDouble(arg);
             }
             e.Type = ct.Ret;
             // d?.Invoke(): a ?. chain (a value-type return value becomes T?)
@@ -3373,7 +3461,8 @@ public sealed class Binder
             }
             if (a.Kind == NodeKind.PatDecl)
             {
-                var l = new LocalSym(a.Text, a.Type ?? TypeSym.ErrorType);
+                var l = LocalOf(a, a.Text, a.Type ?? TypeSym.ErrorType);
+                Track(l);
                 a.Local = l;
                 DeclareLocal(l, a);
             }
@@ -3616,7 +3705,7 @@ public sealed class Binder
         }
         if (x.Kind == TypeKind.Void) return false;
         if (x.Kind == TypeKind.Null) return del.Ret.IsNullable;
-        return ImplicitKind(lambda.A != null && lambda.A.HasConst ? lambda.A : null, x, del.Ret) >= 0;
+        return ImplicitKind(_trialBody != null && _trialBody.HasConst ? _trialBody : null, x, del.Ret) >= 0;
     }
 
     private static bool IsStatementExpression(Node e)
@@ -3633,14 +3722,48 @@ public sealed class Binder
         return false;
     }
 
-    // Trial-bind the lambda body to find its return type (diagnostics and binding results are discarded)
+    // The expression body of the lambda the last trial bound (null for a block body): what LambdaFits reads the constant of
+    private Node? _trialBody;
+
+    // Trial-bind the lambda body to find its return type. The trial binds a copy, so the lambda stays as written and its diagnostics are discarded:
+    // the binding that converts the lambda to its delegate type binds every expression of the body
     private TypeSym? InferLambdaReturn(Node lambda, List<TypeSym> ps)
     {
         int save = _c.Diags.Items.Count;
         var del = TypeSym.Delegate(ps, TypeSym.ErrorType);
-        var t = BindLambdaInfer(lambda, del, true);
+        var trial = lambda.CloneTree();
+        // A lambda that was bound before has the conversions the binder put in its body: the copy has what they convert, to be bound again
+        if (lambda.Type != null && lambda.Type.Kind == TypeKind.Delegate) DropConversions(trial);
+        _quiet++;
+        var t = BindLambdaInfer(trial, del, true);
+        _quiet--;
+        _trialBody = trial.A;
         _c.Diags.Truncate(save);
         return t;
+    }
+
+    private static Node? WithoutConversion(Node? n)
+    {
+        while (n != null && n.Kind == NodeKind.Conv) n = n.A;
+        if (n != null) DropConversions(n);
+        return n;
+    }
+
+    private static void DropConversions(Node n)
+    {
+        n.A = WithoutConversion(n.A);
+        n.B = WithoutConversion(n.B);
+        n.C = WithoutConversion(n.C);
+        n.D = WithoutConversion(n.D);
+        DropConversions(n.List);
+        DropConversions(n.List2);
+        DropConversions(n.List3);
+    }
+
+    private static void DropConversions(List<Node>? list)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++) list[i] = WithoutConversion(list[i])!;
     }
 
     private Symbol? ResolveExtension(List<Symbol> cands, Node call, Node receiver, Node at)
@@ -3773,7 +3896,8 @@ public sealed class Binder
                 if (a.Kind == NodeKind.PatDecl)
                 {
                     var lt = a.Type ?? pt;
-                    var l = new LocalSym(a.Text, lt);
+                    var l = LocalOf(a, a.Text, lt);
+                    Track(l);
                     a.Local = l;
                     a.Type = lt;
                     DeclareLocal(l, a);
@@ -3781,12 +3905,20 @@ public sealed class Binder
                 else if (a.Kind == NodeKind.PatDiscard)
                 {
                     a.Type = pt;
+                    if (Checking(a)) CheckDouble(a);
                 }
                 arg.Type = pt;
+                if (Checking(arg)) CheckDouble(arg);
                 continue;
             }
-            arg.A = BindOrCoerce(a, pt);
+            // An argument that is bound already is only converted (rebinding is exponentially slow in nesting depth)
+            if (a.Type == null) BindExpr(a, pt);
+            // Console.WriteLine writes its arguments as text
+            _textValue = m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write";
+            arg.A = Coerce(a, pt);
+            _textValue = false;
             arg.Type = pt;
+            if (Checking(arg)) CheckDouble(arg);
         }
     }
 
@@ -3959,8 +4091,14 @@ public sealed class Binder
         else if (found.Builtin != "") Unsupported("method group of a library method", e);
         // Instance method values (bound closures) are not mapped
         else if (!found.IsStatic && found.Kind == SymKind.Method) Error("TCS1001", "unsupported syntax: InstanceMethodGroup", e);
+        // The name of a method has its symbol from here on: what CheckBound looks at is looked at again
         e.Sym = found;
         var c = MakeConv(e, del, ConvKind.MethodGroup);
+        if (Checking(e))
+        {
+            CheckBound(e);
+            CheckDouble(c);
+        }
         return c;
     }
 
@@ -3970,6 +4108,7 @@ public sealed class Binder
     {
         BindLambdaInfer(e, del, false);
         e.Type = del;
+        if (Checking(e)) CheckBound(e);
     }
 
     // If del's Ret is ErrorType and infer is set, infer and return the return type.
@@ -4007,7 +4146,7 @@ public sealed class Binder
                 if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
-            var l = new LocalSym(p.Text, pt);
+            var l = LocalOf(p, p.Text, pt);
             l.IsParam = true;
             p.Local = l;
             DeclareLocal(l, p);
@@ -4034,9 +4173,8 @@ public sealed class Binder
         }
         else if (e.B != null)
         {
+            int mark = _c.Diags.Items.Count;
             BindBlock(e.B);
-            if (!infer && del.Ret != null && del.Ret.Kind != TypeKind.Void && !del.Ret.IsError && CanComplete(e.B))
-                Error("CS1643", "Not all code paths return a value in lambda expression of type '" + del.Display() + "'", e);
             if (infer)
             {
                 bool returnsValue = false;
@@ -4051,7 +4189,7 @@ public sealed class Binder
                     }
                 }
                 // A body with no return statement and an unreachable end never hands back control, so it fits every return type and stays null
-                if (!returnsValue && (frame.Returns.Count > 0 || CanComplete(e.B))) result = TypeSym.VoidType;
+                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(e.B, mark))) result = TypeSym.VoidType;
             }
         }
         PopScope();
@@ -4344,6 +4482,7 @@ public sealed class Binder
                     item.Sym = member;
                     var mt = member.Type.Subst(t.Args, null);
                     item.Type = mt;
+                    if (Checking(item)) CheckDouble(item);
                     if (item.A!.Kind == NodeKind.ObjectInit || item.A.Kind == NodeKind.CollectionInit)
                     {
                         // Nested initializer: initializes the existing member's object / collection
@@ -4424,11 +4563,13 @@ public sealed class Binder
             {
                 BindExpr(e.C.List[0], null);
                 elem = e.C.List[0].Type!;
+                _boundElement = e.C.List[0];
             }
         }
         e.Type = TypeSym.ArrayOf(elem);
         if (e.B != null) e.B = BindValue(e.B, TypeSym.IntType);
         if (e.C != null) BindArrayElements(e.C, elem);
+        _boundElement = null;
         if (e.B != null && e.B.HasConst && e.B.Const!.Kind == ConstKind.Int && e.B.Const.I < 0)
             Error("CS0248", "Cannot create an array with a negative size", e.B);
         else if (e.B != null && e.C != null)
@@ -4437,7 +4578,6 @@ public sealed class Binder
             if (!e.B.HasConst) Error("CS0150", "A constant value is expected", e.B);
             else if (e.B.Const!.Kind == ConstKind.Int && e.B.Const.I != e.C.Count) Error("CS0847", "An array initializer of length '" + e.B.Const.I + "' is expected", e.C);
         }
-        // The warning for null elements (TCS1003) is in SemanticChecks.CheckCollectionNull
     }
 
     private Node BindArrayInit(Node init, TypeSym t)
@@ -4459,6 +4599,9 @@ public sealed class Binder
         return init;
     }
 
+    // The first element of `new[] { ... }`, which BindNewArray bound to find the element type: BindArrayElements binds it a second time
+    private Node? _boundElement;
+
     private void BindArrayElements(Node init, TypeSym elem)
     {
         if (init.List == null) return;
@@ -4471,9 +4614,13 @@ public sealed class Binder
                 BindArrayElements(x, elem);
                 continue;
             }
+            bool again = x == _boundElement;
+            if (again) _quiet++;
             init.List[i] = BindValue(x, elem);
+            if (again) _quiet--;
         }
         init.Type = TypeSym.ArrayOf(elem);
+        if (Checking(init)) CheckDouble(init);
     }
 
     // Whether out-of-subset syntax (TCS1001) has already been reported at e's position (a skipped expression remains as a null literal)
@@ -5468,7 +5615,10 @@ public sealed class Binder
     private void BindCast(Node e)
     {
         var to = _d.ResolveType(e.A!, _scope!);
+        int mark = _found.Count;
         BindExpr(e.B!, to);
+        // A uint operand of a cast to int or to an enum is read as its bits
+        if ((to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && Subset.IsUInt(e.B!.Type)) WithdrawUIntRange(mark);
         ConvertExplicitly(e, to);
     }
 
@@ -5729,7 +5879,8 @@ public sealed class Binder
                 return p;
             case NodeKind.PatVar:
                 {
-                    var l = new LocalSym(p.Text, input);
+                    var l = LocalOf(p, p.Text, input);
+                    Track(l);
                     p.Local = l;
                     DeclareLocal(l, p);
                     p.Type = input;
@@ -5755,7 +5906,8 @@ public sealed class Binder
                     p.Type = t;
                     CheckNullableTestType(p.A!, t, false);
                     CheckTypeTest(input, t, p);
-                    var l = new LocalSym(p.Text, t);
+                    var l = LocalOf(p, p.Text, t);
+                    Track(l);
                     p.Local = l;
                     DeclareLocal(l, p);
                     return p;
@@ -5841,7 +5993,8 @@ public sealed class Binder
                     if (p.Text != "")
                     {
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
-                        var l = new LocalSym(p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
+                        var l = LocalOf(p, p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
+                        Track(l);
                         p.Local = l;
                         DeclareLocal(l, p);
                     }
@@ -5896,7 +6049,7 @@ public sealed class Binder
         if (input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t)) return;
         if (input.Kind == TypeKind.Struct || input.IsValueType && !TypeSym.Same(input, t) && input.Kind != TypeKind.Nullable)
         {
-            // Interface type tests are reported by SemanticChecks (InterfaceTypeTest)
+            // Interface type tests are reported as InterfaceTypeTest
             if (!TypeSym.Same(input, t) && t.Kind != TypeKind.Interface) Error("CS8121", "An expression of type '" + input.Display() + "' cannot be handled by a pattern of type '" + t.Display() + "'", at);
         }
     }
@@ -5933,5 +6086,765 @@ public sealed class Binder
             arm.C = Coerce(arm.C!, result);
         }
         e.Type = result;
+    }
+
+    // ---- What the subset leaves out ----
+    // The binder looks at a construct for what the subset leaves out where it binds it, from what it just decided about it (its type, its symbol, its operands).
+    // The facts about types are in Subset.cs. What it finds is added to the diagnostics when binding ends (CheckProgram), after the diagnostics of binding itself,
+    // in the order the constructs are written: a construct before its parts. What depends on the rest of the program is decided then:
+    // an `out` argument (a lambda further on may capture the local), a string.CompareOrdinal call (the comparison it is an operand of is bound after it),
+    // a local that holds a double (reported once on a line), and a reference to a Main that collects.
+
+    // Binding whose diagnostics are dropped (a trial), or that binds an expression a second time: the checks are for the binding that stays
+    private int _quiet;
+    // Inside checked(...)
+    private bool _checkedOps;
+    // The next conversion converts a value that is written as text (an argument of Console.WriteLine)
+    private bool _textValue;
+    private readonly List<Finding> _found = new List<Finding>();
+    // CheckProgram is adding the findings to the diagnostics: what is decided then is reported there
+    private bool _deciding;
+    // References to methods named Main, and the methods whose body calls GC.Collect()
+    private readonly List<Node> _mainRefs = new List<Node>();
+    private readonly List<Node> _collecting = new List<Node>();
+    // string.CompareOrdinal calls that are operands of a comparison with 0
+    private readonly List<Node> _comparedWithZero = new List<Node>();
+    // Locals that hold a double: each is looked at once, where it is declared
+    private readonly HashSet<LocalSym> _doubleLocals = new HashSet<LocalSym>();
+    // Where the finding about the local being declared goes: before what was found in the initializer bound before it (-1: at the end)
+    private int _declMark = -1;
+
+    // The checks are for user sources: --ref declarations and the libraries shipped with tcs are not checked
+    private bool Checking(Node at) => Checks && _quiet == 0 && !at.File.IsRef && !at.File.IsLibrary;
+
+    private void Found(Diagnostic d)
+    {
+        if (_deciding)
+        {
+            _c.Diags.Items.Add(d);
+            if (d.IsError) _c.Diags.ErrorCount++;
+        }
+        else _found.Add(new Finding(d, null, null, d.File!, d.Pos));
+    }
+
+    private void Report(string name, Node at) => Found(new Diagnostic("TCS1001", "unsupported syntax: " + name, at.File, at.Pos, true));
+
+    // Moves the findings from index from to the end before the finding at index to
+    private void MoveFound(int from, int to)
+    {
+        var moved = new List<Finding>();
+        for (int i = from; i < _found.Count; i++) moved.Add(_found[i]);
+        while (_found.Count > from) _found.RemoveAt(_found.Count - 1);
+        for (int i = 0; i < moved.Count; i++) _found.Insert(to + i, moved[i]);
+    }
+
+    private static Node Unwrap(Node e)
+    {
+        while ((e.Kind == NodeKind.Paren || e.Kind == NodeKind.Conv) && e.A != null) e = e.A;
+        return e;
+    }
+
+    private static bool IsZero(Node e)
+    {
+        return e.HasConst && e.Const != null && e.Const.Kind == ConstKind.Int && e.Const.I == 0;
+    }
+
+    // An expression the binder has given a type: its type holds no double, and a reference to a method named Main is noted
+    private void CheckBound(Node e)
+    {
+        CheckDouble(e);
+        if ((e.Kind == NodeKind.Name || e.Kind == NodeKind.Member || e.Kind == NodeKind.Call) && e.Sym != null && e.Sym.Kind == SymKind.Method
+            && e.Sym.Builtin == "" && e.Sym.Name == "Main")
+            _mainRefs.Add(e);
+    }
+
+    // A type that is written is reported where it is written (the Declarer); here, a type the binder gave: a type that holds a double but is not double itself
+    private void CheckDouble(Node n)
+    {
+        // A local that holds a double is reported where it is declared (DeclareLocal)
+        if (n.Local != null && !n.Local.IsParam && Subset.HoldsDouble(n.Local.Type)) return;
+        bool held = n.Type != null && n.Type.Kind != TypeKind.Double && Subset.HoldsDouble(n.Type);
+        if (n.TypeArgs != null)
+        {
+            foreach (var a in n.TypeArgs)
+            {
+                if (Subset.HoldsDouble(a)) held = true;
+            }
+        }
+        if (held) Report("DoubleType (numbers are int and float)", n);
+    }
+
+    // A local that holds a double, where it is declared. Whether its line already has the report of a double type (the declaration with its type written)
+    // is known when binding ends
+    private void CheckDoubleLocal(LocalSym l, Node at)
+    {
+        if (l.IsParam || !Subset.HoldsDouble(l.Type) || !_doubleLocals.Add(l)) return;
+        var f = new Finding(null, null, at, at.File, at.Pos);
+        if (_declMark >= 0 && _declMark < _found.Count) _found.Insert(_declMark, f);
+        else _found.Add(f);
+    }
+
+    private bool DoubleReportedOnLineOf(Node n)
+    {
+        int line = n.File.LineOf(n.Pos);
+        foreach (var d in _c.Diags.Items)
+        {
+            if (d.File == n.File && d.Line == line && d.Message.StartsWith("unsupported syntax: DoubleType")) return true;
+        }
+        return false;
+    }
+
+    // ---- Checks: operators ----
+
+    private void CheckBinary(Node n)
+    {
+        string op = n.Text;
+        if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=")
+        {
+            var l = Unwrap(n.A!);
+            var r = Unwrap(n.B!);
+            if (l.Kind == NodeKind.Call && IsZero(n.B!)) _comparedWithZero.Add(l);
+            if (r.Kind == NodeKind.Call && IsZero(n.A!)) _comparedWithZero.Add(r);
+        }
+        if (_checkedOps && IsCheckedArithmetic(n)) Report("CheckedOperation", n);
+        if (op == "+" && n.Type != null && n.Type.Kind == TypeKind.String)
+        {
+            CheckTextOperand(n.A!);
+            CheckTextOperand(n.B!);
+        }
+        CheckEquality(n);
+        // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
+        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(n.Type)) Report("UIntArithmetic", n);
+    }
+
+    // checked detects overflow only for i32 + - * / % and unary - (other checked operations are left out)
+    private static bool IsCheckedArithmetic(Node bin)
+    {
+        var op = bin.Text;
+        if (op != "+" && op != "-" && op != "*" && op != "/" && op != "%") return false;
+        if (bin.Sym != null && bin.Sym.Builtin == "" && bin.Sym.Kind == SymKind.Method) return false;
+        var t = bin.Type;
+        if (t == null || !IlTypes.IsIntegral(t)) return false;
+        return t.Kind != TypeKind.Int;
+    }
+
+    // == / != on delegates (except comparison with null), and comparison of Utf8Bytes with null (Utf8Bytes is a struct)
+    private void CheckEquality(Node bin)
+    {
+        if (bin.Text != "==" && bin.Text != "!=") return;
+        var l = Unwrap(bin.A!);
+        var r = Unwrap(bin.B!);
+        bool lNull = l.Kind == NodeKind.NullLit || l.Kind == NodeKind.DefaultLit && l.A == null;
+        bool rNull = r.Kind == NodeKind.NullLit || r.Kind == NodeKind.DefaultLit && r.A == null;
+        if ((IsDelegateValue(bin.A!) || IsDelegateValue(bin.B!)) && !lNull && !rNull) Report("DelegateEquality", bin);
+        if ((lNull && r.Type != null && r.Type.Kind == TypeKind.Utf8Bytes) || (rNull && l.Type != null && l.Type.Kind == TypeKind.Utf8Bytes))
+            Found(new Diagnostic("CS0019", "Operator '" + bin.Text + "' cannot be applied to operands of type 'Utf8Bytes' and '<null>'", bin.File, bin.Pos, true));
+    }
+
+    private static bool IsDelegateValue(Node e)
+    {
+        return e.Type != null && e.Type.Kind == TypeKind.Delegate || (e.Kind == NodeKind.Conv && e.A != null && e.A.Type != null && e.A.Type.Kind == TypeKind.Delegate);
+    }
+
+    private void CheckUnary(Node n)
+    {
+        if (n.Text == "~" && Subset.IsUInt(n.Type)) Report("UIntArithmetic", n);
+        if (_checkedOps && n.Text == "-" && n.Type != null && (n.Type.Kind != TypeKind.Int) && IlTypes.IsIntegral(n.Type) && n.Sym == null) Report("CheckedOperation", n);
+    }
+
+    private void CheckIncDec(Node n)
+    {
+        if (_checkedOps && IlTypes.IsIntegral(n.A!.Type)) Report("CheckedOperation", n);
+        // ++ / -- and compound assignment on byte do not wrap to 0..255
+        if (Subset.IsByte(n.A!.Type)) Report("ByteNarrowing", n);
+        if (Subset.IsUInt(n.A!.Type)) Report("UIntArithmetic", n);
+    }
+
+    private void CheckAssign(Node n)
+    {
+        CheckCollectionNull(n);
+        if (_checkedOps && n.Text != "=" && n.Text != "??=" && IlTypes.IsIntegral(n.A!.Type) && n.Text != "&=" && n.Text != "|=" && n.Text != "^=") Report("CheckedOperation", n);
+        if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(n.A!.Type)) Report("ByteNarrowing", n);
+        if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(n.A!.Type)) Report("UIntArithmetic", n);
+    }
+
+    // A uint constant of 2^31 or more does not fit in i32. The operand of a cast to int or to an enum is taken as two's-complement bits (BindCast withdraws the report),
+    // and so are the values of the members of an enum
+    private void CheckIntLit(Node n)
+    {
+        if (Subset.IsUInt(n.Type) && n.HasConst && n.Const != null && n.Const.I < 0 && n.Info != 1 && !(_type != null && _type.Decl.Value == DeclKinds.Enum))
+            Report("UIntRange", n);
+    }
+
+    private void WithdrawUIntRange(int mark)
+    {
+        for (int i = _found.Count - 1; i >= mark; i--)
+        {
+            var d = _found[i].Diag;
+            if (d != null && d.Message == "unsupported syntax: UIntRange") _found.RemoveAt(i);
+        }
+    }
+
+    // ---- Checks: conversions ----
+
+    // A cast, after the conversion is decided
+    private void CheckCast(Node n)
+    {
+        var src = n.B != null ? Unwrap(n.B).Type : null;
+        if (_checkedOps && Subset.IsCheckedConversion(src, n.Type)) Report("CheckedOperation", n);
+        if (src != null && n.Type != null && n.B!.Kind != NodeKind.Conv && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(n.Type)) Report("StructBoxing", n);
+        CheckGenericTypeTest(src, n.Type, n, "UnverifiableCast");
+        CheckRefTypeTest(src, n.Type, n, true);
+    }
+
+    // A conversion is written where what it converts is: what is found about it goes before what was found about that expression
+    private void CheckConverted(Node conv, bool text)
+    {
+        int before = _found.Count;
+        CheckConversion(conv, text);
+        if (_found.Count == before) return;
+        var e = conv.A!;
+        int last = before - 1;
+        while (last >= 0 && !Within(_found[last], e)) last--;
+        if (last < 0) return;
+        int first = last;
+        while (first > 0 && Within(_found[first - 1], e)) first--;
+        MoveFound(before, first);
+    }
+
+    private static bool Within(Finding f, Node e) => f.File == e.File && f.Pos >= e.Pos && f.Pos <= e.End;
+
+    // An implicit conversion the binder made. One that puts a struct into object / interface is left out (except, for a struct that overrides ToString, where the value is written as text),
+    // and so is one that puts a value type other than int / float / bool (char, byte, enum, etc.) into object (except where the value is written as text)
+    private void CheckConversion(Node conv, bool text)
+    {
+        CheckDouble(conv);
+        var src = conv.A!.Type;
+        if (src == null || conv.Type == null) return;
+        if (!Subset.IsReferenceTarget(conv.Type)) return;
+        if (Subset.IsBoxedStruct(src))
+        {
+            if (!(!IlTypes.IsNullableValueType(src) && IlTypes.HasToStringOverride(src) && text)) Report("StructBoxing", conv.A);
+            return;
+        }
+        var u = IlTypes.UnwrapNullable(src);
+        if (!u.IsValueType || u.Kind == TypeKind.Int || u.Kind == TypeKind.Float || u.Kind == TypeKind.Bool) return;
+        if (text) return;
+        Report("ValueBoxing(" + u.FullDisplay() + ")", conv.A);
+    }
+
+    // A value written as text (an operand of string + and an argument of Console.WriteLine): a struct without ToString is boxing, and a type that has no text is left out
+    private void CheckTextOperand(Node e)
+    {
+        var x = Unwrap(e);
+        var t = x.Type;
+        if (t == null) return;
+        var u = IlTypes.UnwrapNullable(t);
+        // The text of a KeyValuePair (C# writes [key, value]) is not implemented
+        if (u.Kind == TypeKind.KeyValuePair)
+        {
+            Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+            return;
+        }
+        if (Subset.IsBoxedStruct(t) && (IlTypes.IsNullableValueType(t) || !IlTypes.HasToStringOverride(u)))
+        {
+            if (!(e.Kind == NodeKind.Conv && Subset.IsReferenceTarget(e.Type!))) Report("StructBoxing", x);
+            return;
+        }
+        // Rune is only written as the value itself (Rune? is excluded)
+        if (u.Kind == TypeKind.Rune && IlTypes.IsNullableValueType(t)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+        // Types that have no text (class / interface without ToString, collections, delegates)
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlTypes.HasToStringOverride(u)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+        if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
+            Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+    }
+
+    // ---- Checks: type tests ----
+
+    private void CheckAs(Node n)
+    {
+        CheckInterfaceTypeTest(n.A!.Type, n.Type, n);
+        CheckGenericTypeTest(n.A.Type, n.Type, n, "UnverifiableTypeTest");
+        CheckRefTypeTest(n.A.Type, n.Type, n, false);
+    }
+
+    // The pattern of an `is`, of a case label or of a switch expression arm, bound for an input of the type input
+    private void CheckPattern(Node p, TypeSym? input)
+    {
+        if (!Checking(p)) return;
+        CheckPatternTypes(p);
+        CheckTypeTestPattern(p, input);
+        CheckBoxedValuePattern(p, input, null);
+    }
+
+    // Every pattern has the type of its input
+    private void CheckPatternTypes(Node? p)
+    {
+        if (p == null) return;
+        CheckDouble(p);
+        switch (p.Kind)
+        {
+            case NodeKind.PatNot:
+                CheckPatternTypes(p.A);
+                return;
+            case NodeKind.PatAnd:
+            case NodeKind.PatOr:
+                CheckPatternTypes(p.A);
+                CheckPatternTypes(p.B);
+                return;
+            case NodeKind.PatProp:
+                if (p.List != null)
+                {
+                    foreach (var sub in p.List)
+                    {
+                        CheckDouble(sub);
+                        CheckPatternTypes(sub.A);
+                    }
+                }
+                return;
+        }
+    }
+
+    private void CheckTypeTestPattern(Node? p, TypeSym? input)
+    {
+        if (p == null) return;
+        switch (p.Kind)
+        {
+            case NodeKind.PatType:
+            case NodeKind.PatDecl:
+                CheckInterfaceTypeTest(input, p.Type, p);
+                CheckGenericTypeTest(input, p.Type, p, "UnverifiableTypeTest");
+                CheckRefTypeTest(input, p.Type, p, false);
+                return;
+            case NodeKind.PatProp:
+                if (p.A != null)
+                {
+                    CheckInterfaceTypeTest(input, p.Type, p);
+                    CheckGenericTypeTest(input, p.Type, p, "UnverifiableTypeTest");
+                    CheckRefTypeTest(input, p.Type, p, false);
+                }
+                if (p.List != null)
+                {
+                    foreach (var sub in p.List) CheckTypeTestPattern(sub.A, sub.Type);
+                }
+                return;
+            case NodeKind.PatAnd:
+            case NodeKind.PatOr:
+                CheckTypeTestPattern(p.A, input);
+                CheckTypeTestPattern(p.B, input);
+                return;
+            case NodeKind.PatNot:
+                CheckTypeTestPattern(p.A, input);
+                return;
+        }
+    }
+
+    // Type tests on numbers (int / float) stored in object, and forms that read number and bool values stored in object with a pattern (`o is int`, `o is int x`, `o is 5`,
+    // `b is bool z`, `b is true`, `o is bool and true`). IL does not distinguish int and float in object (both are number), the C backend does not support them,
+    // and the VM cannot extract the value. Extract the value with a cast (`(int)o`). `o is bool` and string patterns are not covered.
+    // boxed is that type, on the right side of an `and` after the left side has confirmed that the object value is a bool
+    private void CheckBoxedValuePattern(Node? p, TypeSym? input, TypeSym? boxed)
+    {
+        if (p == null || input == null) return;
+        bool fromObject = input.Kind == TypeKind.Object;
+        switch (p.Kind)
+        {
+            case NodeKind.PatType:
+                if (fromObject && IsNumberType(p.Type)) Report("BoxedValuePattern(" + p.Type!.FullDisplay() + ")", p);
+                return;
+            case NodeKind.PatDecl:
+                if (fromObject && (IsNumberType(p.Type) || IsBoolType(p.Type))) Report("BoxedValuePattern(" + p.Type!.FullDisplay() + ")", p);
+                else if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", p);
+                return;
+            case NodeKind.PatProp:
+                if (fromObject && (IsNumberType(p.Type) || (IsBoolType(p.Type) && (p.Text != "" || (p.List != null && p.List.Count > 0)))))
+                    Report("BoxedValuePattern(" + p.Type!.FullDisplay() + ")", p);
+                return;
+            case NodeKind.PatConst:
+                if (fromObject && p.A != null && (IsNumberType(p.A.Type) || IsBoolType(p.A.Type))) Report("BoxedValuePattern(" + p.A.Type!.FullDisplay() + ")", p);
+                else if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", p);
+                return;
+            case NodeKind.PatVar:
+            case NodeKind.PatRel:
+                if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", p);
+                return;
+            case NodeKind.PatAnd:
+                {
+                    CheckBoxedValuePattern(p.A, input, boxed);
+                    bool typeTest = p.A != null && (p.A.Kind == NodeKind.PatType || p.A.Kind == NodeKind.PatDecl);
+                    // Type tests on numbers were already reported on the left. For bool, it is reported when the right pattern reads the value
+                    var narrowed = boxed;
+                    if (narrowed == null && fromObject && typeTest && IsBoolType(p.A!.Type)) narrowed = p.A.Type;
+                    CheckBoxedValuePattern(p.B, typeTest ? p.A!.Type : input, narrowed);
+                    return;
+                }
+            case NodeKind.PatOr:
+                CheckBoxedValuePattern(p.A, input, boxed);
+                CheckBoxedValuePattern(p.B, input, boxed);
+                return;
+            case NodeKind.PatNot:
+                CheckBoxedValuePattern(p.A, input, boxed);
+                return;
+        }
+    }
+
+    private static bool IsNumberType(TypeSym? t) => t != null && t.IsNumeric;
+
+    private static bool IsBoolType(TypeSym? t) => t != null && t.Kind == TypeKind.Bool;
+
+    // An interface check on a class is decided by its implementation list. Interfaces not in the list (host, generic) and inputs without a list (not reference types) are left out
+    private void CheckInterfaceTypeTest(TypeSym? input, TypeSym? type, Node at)
+    {
+        if (type == null || type.Kind != TypeKind.Interface) return;
+        bool refInput = input != null && (input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface || input.Kind == TypeKind.Object || input.Kind == TypeKind.String
+            || input.Kind == TypeKind.TypeParam && IsClassConstrained(input));
+        bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
+        // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
+        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) Report("RefInterfaceTypeTest(" + type.FullDisplay() + ")", at);
+        else if (!refInput || generic || type.Decl == null) Report("InterfaceTypeTest", at);
+    }
+
+    // Type tests and casts to non-generic --ref classes (and interfaces for casts). tcs check and tcs c reject them, and the tcs VM decides by the type table.
+    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
+    private void CheckRefTypeTest(TypeSym? input, TypeSym? type, Node at, bool cast)
+    {
+        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef || type.Decl.TypeParams.Count > 0) return;
+        if (type.Kind != TypeKind.Class && !(cast && type.Kind == TypeKind.Interface)) return;
+        bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
+            || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
+        if (!runtime || Subset.ImplicitReference(input, type)) return;
+        Report((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", at);
+    }
+
+    // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound
+    private bool IsClassConstrained(TypeSym tp)
+    {
+        Node? holder = _type != null ? _type.Decl : null;
+        if (tp.IsMethodParam) holder = _member != null && _member.Decl != null && _member.Decl.Kind == NodeKind.Method ? _member.Decl : null;
+        if (holder == null || holder.List2 == null || tp.Index >= holder.List2.Count) return false;
+        return (holder.List2[tp.Index].Value & 1) != 0;
+    }
+
+    // Type checks / casts to generic classes are left out.
+    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
+    private void CheckGenericTypeTest(TypeSym? input, TypeSym? type, Node at, string name)
+    {
+        if (type == null || type.Kind != TypeKind.Class || type.Decl == null) return;
+        if (type.Args == null || type.Args.Count == 0) return;
+        if (input == null) return;
+        bool runtime = input.Kind == TypeKind.TypeParam || input.Kind == TypeKind.Object || input.Kind == TypeKind.Interface || input.Kind == TypeKind.Class;
+        if (!runtime || TypeSym.Same(input, type)) return;
+        if (input.Decl != null && type.Decl != null && input.Decl != type.Decl)
+        {
+            TypeDeclSym? cur = input.Decl;
+            while (cur != null)
+            {
+                if (cur == type.Decl) return;
+                cur = cur.BaseClass;
+            }
+        }
+        // Generic --ref types have no runtime type representation
+        if (name == "UnverifiableTypeTest" && type.Decl != null && type.Decl.IsRef) Report("TypeTestWithoutRuntimeType", at);
+        else Report(name + "(" + type.FullDisplay() + ")", at);
+    }
+
+    // ---- Checks: creation ----
+
+    private void CheckNew(Node n)
+    {
+        CheckDictionaryKey(n);
+        var created = n.Type;
+        if (created != null && created.Decl != null && created.Args != null)
+        {
+            var constraints = created.Decl.TypeParamConstraints;
+            for (int i = 0; i < created.Args.Count && i < constraints.Count; i++)
+            {
+                if (Subset.IsStructForInterface(created.Args[i], constraints[i])) Report("StructInterfaceConstraint(" + created.Args[i].FullDisplay() + ")", n);
+            }
+        }
+        CheckCollectionNull(n);
+    }
+
+    // Dictionary and HashSet with keys compared by value (struct, tuple, record, etc.) or with float keys are left out
+    private void CheckDictionaryKey(Node creation)
+    {
+        var t = creation.Type;
+        if (t == null) return;
+        if (t.Kind == TypeKind.HashSet)
+        {
+            var e = t.Elem;
+            if (Subset.HasValueEquality(e) || e.Kind == TypeKind.Float || e.Kind == TypeKind.Double) Report("UnsupportedHashSetElement(" + e.FullDisplay() + ")", creation);
+            return;
+        }
+        if (t.Kind != TypeKind.Dict) return;
+        var k = t.Arg(0);
+        if (Subset.HasValueEquality(k)) Report("ValueEqualityDictionaryKey(" + k.FullDisplay() + ")", creation);
+        // float keys are unsupported, like HashSet<float> elements (the C backend does not support them, and the VM does not support NaN keys and enumeration)
+        else if (k.Kind == TypeKind.Float || k.Kind == TypeKind.Double) Report("UnsupportedDictionaryKey(" + k.FullDisplay() + ")", creation);
+    }
+
+    // Warns about null Dictionary values, null array elements, and arrays created with a length whose element default is null (TCS1003)
+    private void CheckCollectionNull(Node n)
+    {
+        const string dictMessage = "Dictionary<K,V> cannot store null values";
+        switch (n.Kind)
+        {
+            case NodeKind.New:
+                if (n.Type != null && n.Type.Kind == TypeKind.Dict && n.B != null && n.B.List != null)
+                {
+                    foreach (var item in n.B.List)
+                    {
+                        Node? value = null;
+                        if (item.Kind == NodeKind.ArrayInit && item.List != null && item.List.Count == 2) value = item.List[1];
+                        else if (item.Kind == NodeKind.IndexInit) value = item.B;
+                        if (value != null && IsNilLiteralOrDefault(value))
+                        {
+                            CollectionNull(dictMessage, n);
+                            return;
+                        }
+                    }
+                }
+                return;
+            case NodeKind.Call:
+                if (n.Sym != null && n.Sym.Name == "Add" && n.Sym.BuiltinOwner == "Dictionary" && n.Count >= 2 && n.Item(1).A != null && IsNilLiteralOrDefault(n.Item(1).A!))
+                    CollectionNull(dictMessage, n);
+                return;
+            case NodeKind.Assign:
+                if (n.Text != "=" || n.A == null || n.A.Kind != NodeKind.Index || n.B == null || !IsNilLiteralOrDefault(n.B)) return;
+                var recv = n.A.A != null ? n.A.A.Type : null;
+                if (recv == null) return;
+                if (recv.Kind == TypeKind.Dict) CollectionNull(dictMessage, n);
+                else if (recv.Kind == TypeKind.Array) CollectionNull(recv.Display() + " cannot store null elements", n);
+                return;
+            case NodeKind.NewArray:
+                if (n.Type == null || n.Type.Kind != TypeKind.Array) return;
+                if (n.C != null)
+                {
+                    if (HasNilElement(n.C)) CollectionNull(n.Type.Display() + " cannot store null elements", n);
+                    return;
+                }
+                if (n.B == null || n.B.HasConst && n.B.Const != null && n.B.Const.Kind == ConstKind.Int && n.B.Const.I == 0) return;
+                if (!Subset.CanDefaultToNil(n.Type.Elem)) return;
+                CollectionNull(n.Type.Display() + " created by size would start with null elements, which an array cannot store", n);
+                return;
+        }
+    }
+
+    private void CollectionNull(string message, Node at)
+    {
+        Found(new Diagnostic("TCS1003", "unsupported collection null: " + message, at.File, at.Pos, false));
+    }
+
+    private static bool HasNilElement(Node init)
+    {
+        if (init.List == null) return false;
+        foreach (var e in init.List)
+        {
+            if (IsNilLiteralOrDefault(e)) return true;
+        }
+        return false;
+    }
+
+    // null, or the default of a type that becomes nil (judged by the type before conversion; default(int) is not null even when converted to int? / object)
+    private static bool IsNilLiteralOrDefault(Node e)
+    {
+        while ((e.Kind == NodeKind.Paren || e.Kind == NodeKind.Conv) && e.A != null) e = e.A;
+        while (e.Kind == NodeKind.Cast && e.B != null)
+        {
+            e = e.B;
+            while ((e.Kind == NodeKind.Paren || e.Kind == NodeKind.Conv) && e.A != null) e = e.A;
+        }
+        if (e.Kind == NodeKind.NullLit) return true;
+        if (e.Kind != NodeKind.DefaultLit) return false;
+        return e.Type != null && Subset.CanDefaultToNil(e.Type);
+    }
+
+    // ---- Checks: calls ----
+
+    // A call, after overload resolution chose its method and converted its arguments
+    private void CheckCall(Node call)
+    {
+        CheckCollectionNull(call);
+        var m = call.Sym;
+        if (m == null) return;
+        // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
+        // the only place where every reference the running code holds is a local of one known function (il-spec §13)
+        if (m.Builtin == "GC.Collect")
+        {
+            Node? method = _member != null && _member.Decl != null && _member.Decl.Kind == NodeKind.Method ? _member.Decl : null;
+            bool topLevel = method == null && _type == null;
+            bool main = method != null && method.Text == "Main" && method.Has(Mods.Static);
+            if (_lambda != null || !(topLevel || main)) Report("GcCollectOutsideMain", call);
+            else if (method != null && !_collecting.Contains(method)) _collecting.Add(method);
+        }
+        bool later = m.Builtin == "String.CompareOrdinal";
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef && call.List != null)
+        {
+            foreach (var a in call.List)
+            {
+                if (a.Has(Mods.Out) && a.A != null) later = true;
+            }
+        }
+        if (later) _found.Add(new Finding(null, call, null, call.File, call.Pos));
+        // `?.ToString()` on Rune? is outside the subset
+        if (m.Builtin == "Rune.ToString" && call.A != null && call.A.Kind == NodeKind.Member && call.A.Value == 1) Report("UnsupportedToString(System.Text.Rune)", call);
+        // Console.WriteLine writes its arguments as text
+        if ((m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write") && call.List != null)
+        {
+            foreach (var a in call.List)
+            {
+                if (a.A != null) CheckTextOperand(a.A);
+            }
+        }
+        // string.Join elements must be of a type that has a text
+        if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.List != null && call.List.Count == 2)
+        {
+            var values = Unwrap(call.List[1].A!).Type;
+            var elem = values != null ? IlBuiltins.JoinElement(values) : null;
+            // A type parameter is decided when the method is closed (the builder gives String.JoinOther to the backends)
+            if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
+                Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
+        }
+        // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)
+        if ((m.Builtin == "List.Contains" || m.Builtin == "List.IndexOf" || m.Builtin == "List.Remove") && call.A != null && call.A.Kind == NodeKind.Member && call.A.A != null)
+        {
+            var lt = call.A.A.Type;
+            if (lt != null && lt.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(lt.Elem))
+                Found(new Diagnostic("TCS1002", "unsupported API: System.Collections.Generic.List<T>." + m.Name, call.A.File, call.A.Pos, true));
+        }
+        // Calls that pass a struct to a type argument with an interface constraint are left out
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.TypeParams != null && call.TypeArgs != null && m.TypeParamConstraints != null)
+        {
+            for (int i = 0; i < call.TypeArgs.Count && i < m.TypeParamConstraints.Count; i++)
+            {
+                if (Subset.IsStructForInterface(call.TypeArgs[i], m.TypeParamConstraints[i])) Report("StructInterfaceConstraint(" + call.TypeArgs[i].FullDisplay() + ")", call.A != null ? call.A : call);
+            }
+        }
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) Report("MethodOverload", call.A != null ? call.A : call);
+    }
+
+    // What a call is checked for when binding ends
+    private void CheckCallLater(Node call)
+    {
+        var m = call.Sym!;
+        // out of a user-defined method accepts only new variables from `out var` / `out _` and already-declared locals that are not captured by a lambda.
+        // Multi-return writes to the targets after the call finishes, so targets visible from inside the call (fields, array elements, parameters, captured variables) would look different from C#
+        // Passing the same local to two outs is left out, because inside the call the two parameters become aliases
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef && call.List != null)
+        {
+            var outLocals = new List<LocalSym>();
+            foreach (var a in call.List)
+            {
+                if (!a.Has(Mods.Out) || a.A == null) continue;
+                var x = a.A;
+                bool ok = x.Kind == NodeKind.PatDecl || x.Kind == NodeKind.PatDiscard || (x.Kind == NodeKind.Name && x.Text == "_" && x.Local == null && x.Sym == null)
+                    || (x.Kind == NodeKind.Name && x.Local != null && !x.Local.IsParam && !x.Local.Captured);
+                if (!ok) Report("OutArgumentNotDeclaration", a);
+                else if (x.Kind == NodeKind.Name && x.Local != null)
+                {
+                    if (outLocals.Contains(x.Local)) Report("OutArgumentDuplicate", a);
+                    else outLocals.Add(x.Local);
+                }
+            }
+        }
+        // Only the sign of string.CompareOrdinal's value is guaranteed, so it can only be used as an operand of a comparison with 0
+        if (m.Builtin == "String.CompareOrdinal" && !_comparedWithZero.Contains(call)) Report("CompareOrdinalValue", call);
+    }
+
+    // ---- Checks: declarations and the whole program ----
+
+    // What is decided about the whole program once it is bound
+    private void CheckProgram()
+    {
+        if (!Checks) return;
+        _deciding = true;
+        foreach (var f in _found)
+        {
+            if (f.Diag != null) Found(f.Diag);
+            else if (f.Call != null) CheckCallLater(f.Call);
+            else if (!DoubleReportedOnLineOf(f.Local!)) Report("DoubleType (numbers are int and float)", f.Local!);
+        }
+        foreach (var t in _c.Types)
+        {
+            if (t.IsRef || t.Decl.File.IsLibrary) continue;
+            CheckTypeDeclaration(t);
+        }
+        // A Main that collects runs with no caller below it: a caller would hold references the collection does not know
+        foreach (var r in _mainRefs)
+        {
+            if (r.Sym != null && r.Sym.Decl != null && _collecting.Contains(r.Sym.Decl)) Report("CallToCollectingMain", r);
+        }
+    }
+
+    // The type syntax in the base list that refers to decl (the type declaration if there is none)
+    private static Node BaseTypeNode(TypeDeclSym t, TypeDeclSym decl)
+    {
+        if (t.Decl.List3 != null)
+        {
+            foreach (var b in t.Decl.List3)
+            {
+                if (b.Text == decl.Name || b.Text.EndsWith("." + decl.Name)) return b;
+            }
+        }
+        return t.Decl;
+    }
+
+    private void CheckTypeDeclaration(TypeDeclSym t)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            // If a user type implements a host (--ref) interface, calls by the host name (snake_case) do not reach the implementation
+            if (i.Decl != null && i.Decl.IsRef) Report("RefInterfaceImplementation(" + i.FullDisplay() + ")", BaseTypeNode(t, i.Decl));
+        }
+        if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
+        // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report("Utf8BytesInRecord", t.Decl);
+        foreach (var m in t.Members)
+        {
+            if (m.Kind == SymKind.Method && m.Decl != null && m.Decl.Kind == NodeKind.Method && Subset.IsCollidingOverload(t, m)) Report("MethodOverload", m.Decl);
+        }
+    }
+
+    // Whether the interface members are implemented (CS0535)
+    private void CheckInterfaceMembers(TypeDeclSym t)
+    {
+        foreach (var iface in IlTypes.AllInterfaces(t))
+        {
+            var d = iface.Decl!;
+            if (d.IsRef) continue;
+            foreach (var member in d.Members)
+            {
+                if (member.IsStatic) continue;
+                bool found = false;
+                foreach (var cand in t.Members)
+                {
+                    if (cand.Name != member.Name || cand.IsStatic) continue;
+                    if (member.Kind == SymKind.Property && cand.Kind == SymKind.Property) found = true;
+                    if (member.Kind == SymKind.Method && cand.Kind == SymKind.Method && Subset.SameParams(cand, member, iface)) found = true;
+                }
+                if (found) continue;
+                var shown = member.Kind == SymKind.Method ? d.Name + "." + member.Name + "(" + Subset.ParamList(member, iface) + ")" : d.Name + "." + member.Name;
+                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
+            }
+        }
+    }
+}
+
+// What a check found: a diagnostic, or what is decided when binding ends (a call, the declaration of a local that holds a double). File and Pos are where it is written
+sealed class Finding
+{
+    public Diagnostic? Diag;
+    public Node? Call;
+    public Node? Local;
+    public SourceFile File;
+    public int Pos;
+
+    public Finding(Diagnostic? diag, Node? call, Node? local, SourceFile file, int pos)
+    {
+        Diag = diag;
+        Call = call;
+        Local = local;
+        File = file;
+        Pos = pos;
     }
 }

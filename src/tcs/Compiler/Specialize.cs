@@ -238,7 +238,9 @@ public sealed class Specializer
         }
         var d = new Declarer(c);
         d.DeclareAll();
-        new Binder(c, d).BindAll();
+        var binder = new Binder(c, d);
+        binder.Checks = false;
+        binder.BindAll();
         foreach (var u in c.Units) SetMirror(u);
         _bound = c;
         _deconstructed = new List<Node>();

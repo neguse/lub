@@ -75,7 +75,8 @@ public sealed class LowerPatterns
                 var one = Case(c, input, stats);
                 cond = cond == null ? one : new BoundBinary(BoundBinaryOp.BoolOr, cond, one, TypeSym.BoolType, one.Origin);
             }
-            var body = Block(section.Body);
+            // The break that ends a section leaves the chain of ifs by reaching the end of its branch
+            var body = Block(WithoutLastBreak(section.Body));
             if (LeavesByBreak(body)) breaks = true;
             if (section.Default) otherwise = body;
             if (cond == null) continue;
@@ -102,6 +103,15 @@ public sealed class LowerPatterns
             rest = new BoundBlock(one);
         }
         return new BoundIf(conds[0], bodies[0], rest, origin);
+    }
+
+    private static BoundBlock WithoutLastBreak(BoundBlock body)
+    {
+        int n = body.Stats.Count;
+        if (n == 0 || !(body.Stats[n - 1] is BoundBreak)) return body;
+        var stats = new List<BoundStat>();
+        for (int i = 0; i < n - 1; i++) stats.Add(body.Stats[i]);
+        return new BoundBlock(stats);
     }
 
     // Whether a break in the block leaves the block: one that no loop and no scope of breaks inside it takes

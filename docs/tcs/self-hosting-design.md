@@ -39,10 +39,10 @@ tcs/
     Builtins.cs          BCL と TinySystem の member の表
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
     Compliance.cs        構文だけで決まる準拠検査 (TCS1001)
-    SemanticChecks.cs    型の決まった木の上の準拠検査
-    Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数、到達可能性
-    DefiniteAssignment.cs  確実な代入 (CS0165)
+    Binder.cs            名前の解決、変換、overload 解決、型推論、lambda、pattern、定数。束縛した所で、型で決まる準拠検査もする
+    Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
     Bound.cs、BoundBuild.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、束縛済みの syntax tree からの組み立て。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
+    Flow.cs              bound tree の上の flow analysis。制御が届くかと、local が代入済みかを評価の順にたどり、body の終わり (CS0161、CS1643)、switch の section の終わり (CS0163)、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction) と `??=` もここで文に開く
     Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
@@ -112,8 +112,17 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.4 束縛と検査
 
-- binder は method の本体ごとに名前の解決、変換、overload 解決、generic の型推論、lambda、pattern、定数を束縛し、到達可能性 (CS0161、CS1643、CS0163) を見る。確実な代入 (CS0165) は束縛した後の本体を走査して判定する
-- 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、TCS1003、型を見る TCS1001) は `SemanticChecks.cs` と Declarer / Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+- binder は method の本体ごとに名前の解決、変換、overload 解決、generic の型推論、lambda、pattern、定数を束縛する
+- flow analysis (`Flow.cs`) は、body の bound tree (`BoundBuild.cs` が返す、lowering の前の木) の上で走る。状態は 2 つの事実である: その地点に制御が届くか (C# §13.2。全体が定数の条件だけが決める) と、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4)。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
+  - 診断: body の終わりに届く (値を返す member は CS0161、値を返す lambda は CS1643)、switch の section の終わりに届く (CS0163)、代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)
+  - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後で bound tree にして flow に渡す。binder が C# の error を出した body と、`BoundBuild.cs` が断る body は bound tree を持たないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ検査し、単相化した copy は検査しない
+  - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) も、その block の bound tree の flow に聞く
+  - 制御が届くかと代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
+- 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、TCS1003、型を見る TCS1001) は Declarer と Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+  - binder は、式を束縛した所 (式の束縛の出口、変換を作る所、lambda が delegate の型を得る所、local の宣言、pattern の根) で、いま決めた型、symbol、operand から subset に無いものを見つける。型の決まった木を別に歩く pass は無い。型と symbol についての事実は `Subset.cs` の述語である
+  - 文脈は束縛する所に渡る: `checked(...)` の中、text として書かれる値への変換、int / enum への cast の uint の operand
+  - program の残りに依るものは、束縛が終わったときに決める: `out` 引数 (後ろの lambda が local を capture しうる)、`string.CompareOrdinal` の値の使い道、GC.Collect() を呼ぶ Main への参照、型の宣言 (interface の実装、record の Utf8Bytes、overload の名前の衝突)
+  - 診断を捨てる束縛 (overload 解決が lambda を試す束縛。lambda の複製の上で行う) では検査しない。単相化した copy も、書かれた形で検査済みなので検査しない
 
 ### 5.5 IL
 
@@ -184,6 +193,8 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | CS0454、CS0701 | 型引数の制約の形 (制約の循環、sealed な型を制約に使う) |
 | CS1961 | variance (in / out) の妥当性 |
 | CS8125 | tuple の要素の名前 (`Item2` を別の位置に使う) |
+| CS0165、CS0170、CS0171、CS0177、CS0269 | struct と tuple の変数の確実な代入 (member ごとに代入できる。local、out parameter、constructor の中の field) |
+| CS0162 | 制御が届かない code の warning |
 
 ## 10. 配布
 

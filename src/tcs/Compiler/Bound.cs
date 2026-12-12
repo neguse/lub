@@ -271,8 +271,8 @@ public record BoundSwitchArm(BoundCase Case, BoundExpr Value);
 // One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIs; Local has its value before the first case is tested
 public record BoundCase(BoundPattern Pattern, LocalSym? Local, BoundExpr? When);
 // The cases of a section in order, and the statements that run when one of them matches. The section with Default also runs when no case of any section matches.
-// A break in Body that no loop of Body takes leaves the switch (the break that ends a section is not in Body)
-public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body);
+// A break in Body that no loop of Body takes leaves the switch. Control does not reach the end of Body: a section ends with a jump (its last break, a return, a continue)
+public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body, IlPos? Origin);
 
 public interface BoundPattern
 {

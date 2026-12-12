@@ -1160,4 +1160,60 @@ public class SubsetDiagnosticTests
             """, "T.Test()");
         Assert.Equal("[  5|5  |  5| 05", result);
     }
+
+    // Overload resolution binds the body of a lambda in a trial before the binding that stays. What the subset leaves out of the body is reported by that one, once:
+    // also under a conversion the trial made, and in a constant the body is the first to read
+    [Theory]
+    [InlineData("F(x => { object o = b & b; return o != null; })", "BitwiseAndExpression")]
+    [InlineData("F(x => (u + u) > 1.5f)", "UIntArithmetic")]
+    [InlineData("F(x => x + (int)Later.Mask > 1.5f)", "UIntRange")]
+    [InlineData("F(x => { object o = q; return o != null; })", "StructBoxing")]
+    [InlineData("F(x => string.CompareOrdinal(s, s) + x > 0)", "CompareOrdinalValue")]
+    public void LambdaBoundByTrial_ReportsOnce(string expression, string kind)
+    {
+        var result = Checker.Check(["""
+            using System;
+            public struct Q { public int X; }
+            public class T
+            {
+                static bool F(Func<int, bool> f) => f(1);
+                public static bool Test(bool b, uint u, Q q, string s)
+                {
+                    return EXPRESSION;
+                }
+            }
+            public class Later
+            {
+                public const uint Mask = 0x80000000;
+            }
+            """.Replace("EXPRESSION", expression)]);
+
+        Assert.Equal(1, result.Errors.Count(e => e.Contains(kind)));
+    }
+
+    // What is left out of a construct is reported before what is left out of its parts
+    [Fact]
+    public void Checks_AreReportedFromAConstructToItsParts()
+    {
+        var result = Checker.Check(["""
+            using System;
+            public interface IShape { }
+            public struct S : IShape { public int V; }
+            public class T
+            {
+                static void Use(object o) { }
+                public static void Test(S s, uint u)
+                {
+                    Console.WriteLine(s as IShape);
+                    Use(u + u);
+                }
+            }
+            """]);
+
+        Assert.Equal(4, result.Errors.Count);
+        Assert.Contains("UnsupportedToString(IShape)", result.Errors[0]);
+        Assert.Contains("InterfaceTypeTest", result.Errors[1]);
+        Assert.Contains("ValueBoxing(uint)", result.Errors[2]);
+        Assert.Contains("UIntArithmetic", result.Errors[3]);
+    }
 }
