@@ -58,11 +58,11 @@ public record IlVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 public record IlField(IlExpr Recv, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // The reference E, checked: faults when E is null, and is E otherwise.
-// A place or a call that follows a reference takes its receiver through this node unless the receiver cannot be null (Compiler/IlNullChecks.cs)
+// A place or a call that follows a reference takes its receiver through this node unless the receiver cannot be null (the order pass puts it, Compiler/Order.cs; the IL check requires it, Compiler/IlTypeCheck.cs)
 public record IlNonNull(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Element place: recv[idx]. PlusOne means a List / array index (idx stays 0-based as in C#; out of range faults), false means a Dictionary key.
-// Unchecked (an array whose elements may be null) is not read by the VM and C backends (the builder uses it to decide whether the expression may be re-read)
+// Unchecked says the collection is one whose elements may be null; the VM and C backends do not read it
 public record IlIndex(IlExpr Recv, IlExpr Idx, bool PlusOne, bool Unchecked, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Length (List.Count / string.Length / array.Length)

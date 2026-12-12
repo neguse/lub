@@ -492,7 +492,9 @@ public sealed class Session
                 }
                 else
                 {
-                    result.Export = new IlExporter(exported).Export();
+                    var exporter = new IlExporter(exported);
+                    result.Export = exporter.Export();
+                    ReportRefused(c, exporter);
                     // Binding errors in the monomorphized tree (for investigation; bindings missed in copies)
                     if (exported != c)
                     {
@@ -522,39 +524,34 @@ public sealed class Session
         _declarer = null;
     }
 
-    // Runs the same building as IL write-out and adds its errors to the result diagnostics. true if there are errors.
-    // Bodies and expressions that cannot be built (TCS1001) come in file and position order, followed by entry class errors and internal build errors
+    // What has no IL because the bound tree has no node for it is unsupported syntax (TCS1001), at the position of what was refused.
+    // A program that has an error that stops every backend is not reported again: that error says why its bodies have no IL.
+    // A closed copy of a generic body is refused where the generic body is, so the same refusal is reported once
+    private static void ReportRefused(Compilation c, IlExporter exporter)
+    {
+        foreach (var d in c.Diags.Items)
+        {
+            if (d.IsError && !VmAccepted.Is(d.ToString())) return;
+        }
+        var seen = new List<string>();
+        foreach (var r in exporter.Refused)
+        {
+            var d = new Diagnostic("TCS1001", "unsupported syntax: " + r.What, r.File, r.Pos, true);
+            string text = d.ToString();
+            if (seen.Contains(text)) continue;
+            seen.Add(text);
+            c.Diags.Error(d.Code, d.Message, d.File, d.Pos);
+        }
+    }
+
+    // Runs the same building as IL write-out and adds its errors to the result diagnostics. true if there are errors:
+    // what the build refused (TCS1001, in c.Diags), then entry class errors and internal build errors
     private bool CheckIl(Compilation c, CompileResult result)
     {
         var exporter = new IlExporter(c);
         var export = exporter.Export();
-        var nodes = new List<Node>();
-        foreach (var n in exporter.UnsupportedBodies)
-        {
-            if (!nodes.Contains(n)) nodes.Add(n);
-        }
-        // Insertion sort (equal positions stay in recorded order)
-        for (int i = 1; i < nodes.Count; i++)
-        {
-            var x = nodes[i];
-            int j = i - 1;
-            while (j >= 0 && (nodes[j].File.Id > x.File.Id || nodes[j].File.Id == x.File.Id && nodes[j].Pos > x.Pos))
-            {
-                nodes[j + 1] = nodes[j];
-                j--;
-            }
-            nodes[j + 1] = x;
-        }
+        ReportRefused(c, exporter);
         var errors = new List<Diagnostic>();
-        var seen = new List<string>();
-        foreach (var n in nodes)
-        {
-            var d = new Diagnostic("TCS1001", "unsupported syntax: " + n.Kind, n.File, n.Pos, true);
-            string text = d.ToString();
-            if (seen.Contains(text)) continue;
-            seen.Add(text);
-            errors.Add(d);
-        }
         var entryErrors = new List<string>();
         if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
         foreach (var e in entryErrors) errors.Add(Diagnostic.Plain(e));

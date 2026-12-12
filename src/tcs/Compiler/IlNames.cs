@@ -248,4 +248,15 @@ public static class IlNames
         }
         return t.Name;
     }
+
+    // The name String.FormatEnum and String.JoinEnum use for an enum type: the name of its entry in the module's enum metadata (IlExport).
+    // null for a type that is not an enum of a supported underlying type
+    public static string? EnumTypeRef(TypeSym t)
+    {
+        if (t.Kind != TypeKind.Enum || t.Decl == null) return null;
+        var b = IlTypes.EnumUnderlying(t);
+        if (b == null) return null;
+        if (b.Kind != TypeKind.UInt && b.Kind != TypeKind.Byte && b.Kind != TypeKind.Short && b.Kind != TypeKind.Int) return null;
+        return t.Decl.IsRef ? IlTypes.Display(t.Decl.SelfType()) : t.Decl.IlName;
+    }
 }

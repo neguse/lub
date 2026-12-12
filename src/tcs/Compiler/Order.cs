@@ -495,7 +495,14 @@ public sealed class Order
         if (compound.Operator != null) written = new BoundCall(null, compound.Operator, ops, null, compound.Type, compound.Origin);
         else if (compound.Type.Kind == TypeKind.Nullable) written = new BoundLifted(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
         else written = new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
-        return new BoundAssign(target, written, compound.Type, compound.Origin);
+        return new BoundAssign(target, SetValue(target, written, acc), compound.Type, compound.Origin);
+    }
+
+    // The value written to a place that was read first. The write of a property is a call of its set accessor on the receiver the read has checked,
+    // and a call on a checked receiver has no argument that acts (the check is the call's own, after its arguments): a value that acts goes to a temporary
+    private BoundExpr SetValue(BoundExpr target, BoundExpr value, List<BoundStat> acc)
+    {
+        return target is BoundProperty set && set.Recv is BoundNonNull && Acts(value) ? Pin(value, acc) : value;
     }
 
     // A place that is evaluated twice (read, then written): its operands are evaluated once, into temporaries unless they are stable
@@ -544,7 +551,7 @@ public sealed class Order
             inner.Add(new BoundExprStat(new BoundAssign(held, value, compound.Type, origin), origin));
             value = held;
         }
-        inner.Add(new BoundExprStat(new BoundAssign(target, value, compound.Type, origin), origin));
+        inner.Add(new BoundExprStat(new BoundAssign(target, SetValue(target, value, inner), compound.Type, origin), origin));
         acc.Add(new BoundIf(none, new BoundBlock(inner), null, origin));
         return used ? held : null;
     }
@@ -1102,6 +1109,12 @@ public sealed class Order
         if (e is BoundCall call && call.Recv is BoundNonNull) checkedArgs = call.Args;
         if (e is BoundInvoke invoke && invoke.Callee is BoundNonNull) checkedArgs = invoke.Args;
         if (e is BoundBuiltinCall object0 && object0.Recv is BoundNonNull && object0.Recv.Type.Kind == TypeKind.Random) checkedArgs = object0.Args;
+        // The write of a property is a call of its set accessor with the value
+        if (e is BoundAssign write && write.Target is BoundProperty set && set.Recv is BoundNonNull)
+        {
+            checkedArgs = new List<BoundExpr>();
+            checkedArgs.Add(write.Value);
+        }
         if (checkedArgs != null)
         {
             foreach (var a in checkedArgs)

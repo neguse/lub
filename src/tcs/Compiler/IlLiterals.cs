@@ -134,8 +134,6 @@ public static class IlLiterals
 
     public static bool IsNull(IlExpr? e) => e is IlLit l && l.Kind == IlLitKind.Null;
 
-    public static bool IsString(IlExpr? e) => e is IlLit l && l.Kind == IlLitKind.String;
-
     // Display for diagnostics (null, true / false, decimal numbers, quoted and escaped strings)
     public static string Display(IlLit lit)
     {

@@ -60,7 +60,7 @@ public class InterfaceTests
 
     // The build of the IL that the backends read stops at CS0529, before monomorphization expands I<I<...<int>...>> without end
     [Fact]
-    public void InheritanceCycle_StopsTheIlBuild()
+    public void InheritanceCycle_StopsTheBuildOfTheIl()
     {
         var job = Tcs.TcsCompile.Il(specialize: true);
         job.Inputs.Source("", "public interface I<T> : I<I<T>> { } public class B : I<int> { } public static class P { public static bool F() => new B() != null; }");

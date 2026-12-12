@@ -873,7 +873,7 @@ public sealed class Declarer
 
     // `readonly` on a method, a property or an accessor says that the member does not change `this`, so C# takes it once, on an instance member of a struct that could change it:
     // a constructor, an operator and a member outside a struct do not take the modifier (CS0106) and a static member has no `this` (CS8657).
-    // Binder and IlBuild read these modifiers as that promise, so a misplaced one must not get past here.
+    // Binder and the order pass read these modifiers as that promise, so a misplaced one must not get past here.
     // Host declarations from --ref are not checked
     private void CheckReadonlyPlacement(TypeDeclSym t, Node m, Symbol s)
     {

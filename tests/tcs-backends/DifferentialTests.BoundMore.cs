@@ -90,19 +90,6 @@ public class BoundMoreDifferentialTests
         }
         """;
 
-    private static void AssertBound(Func<string, string> program, string body)
-    {
-        Assert.Equal(Unbound(program("")), Unbound(program(body)));
-    }
-
-    // The bodies of the program as the backends read it (generics specialized, with the library) that IlBuild built
-    private static List<string> Unbound(string source)
-    {
-        var export = IlExport.Export([source], specializeGenerics: true);
-        Assert.Empty(export.Diagnostics);
-        return export.UnboundBodies;
-    }
-
     // `T?`: the lifted operators, ??, ??=, GetValueOrDefault, the text of a value that may be none
     [Theory]
     [InlineData("Console.WriteLine(some + x); Console.WriteLine(some + nil); Console.WriteLine(some * T(2) - nil); Console.WriteLine(-some); Console.WriteLine(some / 3); Console.WriteLine(nil % 3);")]
@@ -117,7 +104,6 @@ public class BoundMoreDifferentialTests
     [InlineData("V? mv = new V(1, 2); V? nv = null; Console.WriteLine(mv.Value.Sum); Console.WriteLine(nv.HasValue); var w = mv.Value; w.X = 9; Console.WriteLine(mv.Value.X); mv = MakeV(3); Console.WriteLine(mv.Value.X); b.Maybe = mv; Console.WriteLine(b.Maybe.HasValue);")]
     public void ANullableValue_IsWhatCoreClrGives(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -134,7 +120,6 @@ public class BoundMoreDifferentialTests
     [InlineData("Console.WriteLine((char)(x + 60)); Console.WriteLine((int)'a' + x); char ch = 'b'; ch++; Console.WriteLine(ch); Console.WriteLine(ch > 'a'); Console.WriteLine(\"\" + ch + 'z'); foreach (var r in \"aé\".EnumerateRunes()) Console.WriteLine(r.Value); for (char k = 'a'; k < 'd'; k++) Console.WriteLine(k);")]
     public void NumbersAndText_AreWhatCoreClrGives(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -143,7 +128,6 @@ public class BoundMoreDifferentialTests
     [InlineData("var v = new V(1, 2) + new V(3, 4) * T(2); Console.WriteLine(v); v += MakeV(1); Console.WriteLine(\"\" + v + (-v)); b.P = v; b.P += b.P * 2; B(b).P += MakeV(T(5)); var w = (b.P += v) + v; Console.WriteLine(w);")]
     public void AnOperatorOfTheProgram_IsACall(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -159,7 +143,6 @@ public class BoundMoreDifferentialTests
     [InlineData("string s = null; Console.WriteLine(s?.Trim()); s = \" q \"; Console.WriteLine(s?.Trim()); Console.WriteLine(none?.Name ?? \"nil\"); Console.WriteLine(b?.Name.Trim() ?? \"nil\"); x = G(T(1), none?.Get() ?? T(2)) + G(b?.Get() ?? T(3), T(4)); Console.WriteLine(some?.CompareTo(T(4)));")]
     public void InitializersAndConditionalAccess_AreInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -176,7 +159,6 @@ public class BoundMoreDifferentialTests
     [InlineData("Console.WriteLine(Color.Blue is >= Color.Green); Console.WriteLine(1.5f is > 1f and < 2f); Console.WriteLine('c' is >= 'a' and <= 'z'); float? f = 0f / 0f; Console.WriteLine(f is float.NaN); f = null; Console.WriteLine(f is float.NaN); switch (Color.Green) { case Color.Red: x = 1; break; case >= Color.Blue: x = 2; break; default: x = 3; break; }")]
     public void APattern_MatchesWhatCoreClrMatches(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -189,7 +171,6 @@ public class BoundMoreDifferentialTests
     [InlineData("int[] arr = new int[2]; int k = 0; (arr[k], k) = (5, 1); Console.WriteLine(arr[0] * 10 + k); (x, b.F) = (b.F, x); (b.P.X, b.P.Y) = (T(1), T(2)); var (m, n2) = (b.P, T(3)); m.X = 0; Console.WriteLine(m.X + b.P.X);")]
     public void ADeconstruction_IsInTheOrderOfCoreClr(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -203,7 +184,6 @@ public class BoundMoreDifferentialTests
     [InlineData("Console.WriteLine(new Sq(3).Named() + \"s\".Named() + none.Named() + b.Next.Named()); Console.WriteLine(new Sq(3).AreaTwice() + Util.AreaTwice(new Circ { R = 1 }));")]
     public void GenericBodies_RunAsOnCoreClr(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertParity(Program(body), "P");
     }
 
@@ -232,7 +212,6 @@ public class BoundMoreDifferentialTests
     [InlineData("var l = new List<int> { 1 }; (l[T(7)], x) = (T(1), T(2));")]
     public void TheirFault_IsWhereCoreClrFaults(string body)
     {
-        AssertBound(Program, body);
         Backends.AssertFaultParity(Program(body), "P");
     }
 }

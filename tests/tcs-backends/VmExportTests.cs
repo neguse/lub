@@ -4,15 +4,15 @@ namespace TinyCs.Backends.Tests;
 public class VmExportTests
 {
     [Fact]
-    public void Exported_StopsWithTheReasonWhenABodyCouldNotBeBuilt()
+    public void Exported_StopsWithTheReasonWhenTheIlBreaksARule()
     {
         var result = new Tcs.CompileResult { Export = new Tcs.ExportResult() };
-        result.Export.InternalErrors.Add("IlBuild: builtin X.Y (Call at A.cs:9)");
+        result.Export.InternalErrors.Add("order: two operands of BoundCall act");
         var diagnostics = new List<Tcs.Diagnostic>();
 
         var exported = TcsVm.VmEmitter.Exported(result, diagnostics);
 
         Assert.Null(exported);
-        Assert.Equal(["internal: IlBuild: builtin X.Y (Call at A.cs:9)"], diagnostics.Select(d => d.ToString()));
+        Assert.Equal(["internal: order: two operands of BoundCall act"], diagnostics.Select(d => d.ToString()));
     }
 }

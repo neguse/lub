@@ -1,7 +1,7 @@
 """Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
 Writes the children of IL nodes (Children) and the text for diagnostics (Dump) in the order of the record members (excluding Origin).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
-Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty), its position (Origin) or its child expressions replaced.
+Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty) or its position (Origin) replaced, and the child expressions of an expression.
 Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)
        python3 -I Compiler/gen-ilnodes.py --check (writes nothing; fails when the generated files are not what Il.cs gives)"""
 import os
@@ -36,6 +36,13 @@ for m in re.finditer(r'^public enum (\w+)\s*\{(.*?)\}', src, re.M | re.S):
     enums[m.group(1)] = [x.strip() for x in body.replace('\n', ' ').split(',') if x.strip()]
 
 NODE = {'IlExpr', 'IlStat', 'IlBlock', 'IlTableEntry'}
+# The records a body is mostly made of. Children tests these first, in this order, and then the others in the order they are declared:
+# a node is found by testing one record after another, and most nodes are one of these
+COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall', 'IlParen']
+
+
+def common_first(names):
+    return [n for n in COMMON if n in names] + [n for n in names if n not in COMMON]
 
 
 def base(t):
@@ -102,7 +109,8 @@ lines.append('    public static List<object> Children(object node)')
 lines.append('    {')
 lines.append('        var r = new List<object>();')
 first = True
-for name, fields in records:
+for name in common_first([n for n, _ in records]):
+    fields = dict(records)[name]
     if name in ('IlArm', 'IlOverride'):
         continue
     code = children_code(fields)
@@ -114,6 +122,29 @@ for name, fields in records:
     lines.extend(code)
     lines.append('        }')
 lines.append('        return r;')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>Gives each child of a node to f, in the order of Children. A walk of every node uses this: it makes no list for a node.</summary>')
+lines.append('    public static void Each(object node, System.Action<object> f)')
+lines.append('    {')
+first = True
+for name in common_first([n for n, _ in records]):
+    fields = dict(records)[name]
+    if name in ('IlArm', 'IlOverride'):
+        continue
+    code = [c.replace('r.Add(', 'f(') for c in children_code(fields)]
+    kw = 'if' if first else 'else if'
+    first = False
+    if not code:
+        lines.append(f'        {kw} (node is {name})')
+        lines.append('        {')
+        lines.append('        }')
+        continue
+    lines.append(f'        {kw} (node is {name} n{name})')
+    lines.append('        {')
+    lines.append(f'            var n = n{name};')
+    lines.extend(code)
+    lines.append('        }')
 lines.append('    }')
 lines.append('')
 lines.append('    /// <summary>The record name of a node (GetType().Name in C#).</summary>')
@@ -195,48 +226,11 @@ lines.append('}')
 outputs = {'IlNodes.cs': '\n'.join(lines) + '\n'}
 
 fields_of = dict(records)
-EXPR_HOLDERS = ('IlExpr', 'List<IlExpr>', 'List<IlTableEntry>', 'List<IlOverride>')
 STAT_HOLDERS = ('IlBlock', 'IlStat', 'List<IlStat>', 'List<IlArm>')
 
 
 def holds_statements(name):
     return any(base(t) in STAT_HOLDERS for t, _ in fields_of[name])
-
-
-def map_fields(name):
-    """The lines that build the copy of n with every child mapped, or None when the record has no child."""
-    code = []
-    sets = []
-    for typ, f in fields_of[name]:
-        b = base(typ)
-        v = 'c' + f
-        opt = typ.endswith('?')
-        if b == 'IlExpr':
-            code.append(f'            var {v} = n.{f} != null ? m.Expr(n.{f}) : null;' if opt else f'            var {v} = m.Expr(n.{f});')
-        elif b == 'IlBlock':
-            code.append(f'            var {v} = n.{f} != null ? MapBlock(n.{f}, m) : null;' if opt else f'            var {v} = MapBlock(n.{f}, m);')
-        elif b == 'List<IlStat>':
-            code.append(f'            var {v} = m.Stats(n.{f});')
-        elif b == 'List<IlExpr>':
-            code.append(f'            var {v} = MapList(n.{f}, m);')
-        elif b == 'List<IlTableEntry>':
-            code.append(f'            var {v} = new List<IlTableEntry>();')
-            code.append(f'            foreach (var x in n.{f})\n            {{\n                var key = x.Key != null ? m.Expr(x.Key) : null;\n                {v}.Add(x with {{ Key = key, Value = m.Expr(x.Value) }});\n            }}')
-        elif b == 'List<IlOverride>':
-            code.append(f'            var {v} = new List<IlOverride>();')
-            code.append(f'            foreach (var x in n.{f}) {v}.Add(x with {{ Value = m.Expr(x.Value) }});')
-        elif b == 'List<IlArm>':
-            code.append(f'            var {v} = new List<IlArm>();')
-            code.append(f'            foreach (var x in n.{f})\n            {{\n                var cond = m.Expr(x.Cond);\n                {v}.Add(new IlArm(cond, MapBlock(x.Body, m)));\n            }}')
-        else:
-            continue
-        sets.append(f'{f} = {v}')
-    if not code:
-        return None
-    code.insert(0, '            int before = m.Changes();')
-    code.append('            if (m.Changes() == before) return n;')
-    code.append(f'            return n with {{ {", ".join(sets)} }};')
-    return code
 
 
 typed = []
@@ -245,7 +239,7 @@ typed.append('using System.Collections.Generic;')
 typed.append('')
 typed.append('namespace Tcs;')
 typed.append('')
-typed.append('// Copies of a node with one thing replaced (the records are immutable)')
+typed.append('// Copies of a node with its type or its position replaced (the records are immutable), and the child expressions of an expression')
 typed.append('public static class IlTyped')
 typed.append('{')
 typed.append('    // The expression with its type set')
@@ -277,7 +271,7 @@ typed.append('    // An expression that holds statements (an IIFE, a closure) gi
 typed.append('    public static List<IlExpr> Children(IlExpr e)')
 typed.append('    {')
 typed.append('        var r = new List<IlExpr>();')
-for name in exprs:
+for name in common_first(exprs):
     if holds_statements(name):
         continue
     code = []
@@ -294,6 +288,9 @@ for name in exprs:
         elif b == 'List<IlOverride>':
             code.append(f'            foreach (var x in n.{f}) r.Add(x.Value);')
     if not code:
+        # One of the common records with no child expression is answered by its test too
+        if name in COMMON:
+            typed.append(f'        if (e is {name}) return r;')
         continue
     typed.append(f'        if (e is {name} n{name})')
     typed.append('        {')
@@ -303,113 +300,6 @@ for name in exprs:
     typed.append('        }')
 typed.append('        return r;')
 typed.append('    }')
-typed.append('')
-typed.append('    // The expression with its child expressions replaced by k (as many and in the same order as Children gives)')
-typed.append('    public static IlExpr WithChildren(IlExpr e, List<IlExpr> k)')
-typed.append('    {')
-for name in exprs:
-    if holds_statements(name):
-        continue
-    code = []
-    sets = []
-    for typ, f in fields_of[name]:
-        b = base(typ)
-        v = 'c' + f
-        if b == 'IlExpr' and typ.endswith('?'):
-            code.append(f'            IlExpr? {v} = null;')
-            code.append(f'            if (n.{f} != null)\n            {{\n                {v} = k[at];\n                at++;\n            }}')
-        elif b == 'IlExpr':
-            code.append(f'            var {v} = k[at];')
-            code.append('            at++;')
-        elif b == 'List<IlExpr>':
-            code.append(f'            var {v} = new List<IlExpr>();')
-            code.append(f'            for (int i = 0; i < n.{f}.Count; i++)\n            {{\n                {v}.Add(k[at]);\n                at++;\n            }}')
-        elif b == 'List<IlTableEntry>':
-            code.append(f'            var {v} = new List<IlTableEntry>();')
-            code.append(f'            foreach (var x in n.{f})\n            {{\n                IlExpr? key = null;\n                if (x.Key != null)\n                {{\n                    key = k[at];\n                    at++;\n                }}\n                {v}.Add(x with {{ Key = key, Value = k[at] }});\n                at++;\n            }}')
-        elif b == 'List<IlOverride>':
-            code.append(f'            var {v} = new List<IlOverride>();')
-            code.append(f'            foreach (var x in n.{f})\n            {{\n                {v}.Add(x with {{ Value = k[at] }});\n                at++;\n            }}')
-        else:
-            continue
-        sets.append(f'{f} = {v}')
-    if not code:
-        continue
-    typed.append(f'        if (e is {name} n{name})')
-    typed.append('        {')
-    typed.append(f'            var n = n{name};')
-    typed.append('            int at = 0;')
-    typed.extend(code)
-    typed.append(f'            return n with {{ {", ".join(sets)} }};')
-    typed.append('        }')
-typed.append('        return e;')
-typed.append('    }')
-typed.append('')
-typed.append('    // The expression with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it.')
-typed.append('    // Unlike WithChildren, this reaches into an expression that holds statements (an IIFE, a closure).')
-typed.append('    // When m changed nothing (m.Changes() did not grow), this is e itself: a tree that stays the same is not copied')
-typed.append('    public static IlExpr MapChildren(IlExpr e, IlMap m)')
-typed.append('    {')
-for name in exprs:
-    lines = map_fields(name)
-    if lines is None:
-        continue
-    typed.append(f'        if (e is {name} n{name})')
-    typed.append('        {')
-    typed.append(f'            var n = n{name};')
-    typed.extend(lines)
-    typed.append('        }')
-typed.append('        return e;')
-typed.append('    }')
-typed.append('')
-typed.append('    // The statement with each child expression replaced by m.Expr of it and each list of statements by m.Stats of it')
-typed.append('    public static IlStat MapChildren(IlStat s, IlMap m)')
-typed.append('    {')
-for name in stats:
-    lines = map_fields(name)
-    if lines is None:
-        continue
-    typed.append(f'        if (s is {name} n{name})')
-    typed.append('        {')
-    typed.append(f'            var n = n{name};')
-    typed.extend(lines)
-    typed.append('        }')
-typed.append('        return s;')
-typed.append('    }')
-typed.append('')
-typed.append('    public static IlBlock MapBlock(IlBlock b, IlMap m)')
-typed.append('    {')
-typed.append('        int before = m.Changes();')
-typed.append('        var stats = m.Stats(b.Stats);')
-typed.append('        return m.Changes() == before ? b : new IlBlock(stats);')
-typed.append('    }')
-typed.append('')
-typed.append('    // The list with each expression replaced by m.Expr of it; the list itself when m changed none')
-typed.append('    public static List<IlExpr> MapList(List<IlExpr> list, IlMap m)')
-typed.append('    {')
-typed.append('        List<IlExpr>? r = null;')
-typed.append('        for (int i = 0; i < list.Count; i++)')
-typed.append('        {')
-typed.append('            int before = m.Changes();')
-typed.append('            var x = m.Expr(list[i]);')
-typed.append('            if (r == null && m.Changes() != before)')
-typed.append('            {')
-typed.append('                r = new List<IlExpr>();')
-typed.append('                for (int j = 0; j < i; j++) r.Add(list[j]);')
-typed.append('            }')
-typed.append('            if (r != null) r.Add(x);')
-typed.append('        }')
-typed.append('        return r != null ? r : list;')
-typed.append('    }')
-typed.append('}')
-typed.append('')
-typed.append('// What MapChildren puts in place of the children of a node')
-typed.append('public interface IlMap')
-typed.append('{')
-typed.append('    IlExpr Expr(IlExpr e);')
-typed.append('    List<IlStat> Stats(List<IlStat> stats);')
-typed.append('    // A count that grows every time Expr or Stats gives something other than what it was given')
-typed.append('    int Changes();')
 typed.append('}')
 outputs['IlTyped.cs'] = '\n'.join(typed) + '\n'
 

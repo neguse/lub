@@ -4,7 +4,7 @@ namespace Tcs;
 
 /// <summary>export した IL が IL の決まりに合うことの検査。backend は、これを通った IL だけを受け取る。
 /// 値の式と local はすべて型を持つ (型を持たなくてよい式は、行き先が型を決める null の literal と、それを包む括弧だけ。local の型は宣言か初期値が持つ)。
-/// 演算は、その演算が受ける型の operand を持つ。</summary>
+/// 演算は、その演算が受ける型の operand を持つ。operand を評価する順に依らないことは IlOrderCheck が確かめる。</summary>
 public static class IlTypeCheck
 {
     /// <summary>決まりに合わない所の説明。全部が合えば空。型の無い式があるときは、それだけを返す (operand の決まりは型を読むため)。</summary>
@@ -13,6 +13,7 @@ public static class IlTypeCheck
         var found = Untyped(program);
         if (found.Count > 0) return found;
         WalkProgram(program, true, found);
+        IlOrderCheck.Check(program, found);
         return found;
     }
 
@@ -108,13 +109,46 @@ public static class IlTypeCheck
         return Show(value.Ty) + " goes to a place of " + Show(place);
     }
 
+    // ---- Where a null is looked for ----
+    // A place or a call that follows a reference takes its receiver through IlNonNull, where the order pass (Compiler/Order.cs) put it, unless the receiver cannot be null.
+    // No backend looks for the null itself
+
+    // Whether the receiver e of a field needs a check before it is followed: a reference (a class) that is not an expression known to be never null
+    private static bool NeedsCheck(IlExpr e)
+    {
+        return FollowsReference(e.Ty) && !CannotBeNull(e);
+    }
+
+    /// <summary>呼び出しの受け手 (IlInvoke の Recv、IlDynCall の Callee) と、組み込みが呼ぶ関数の値 e に検査が要るか。どれも参照である。</summary>
+    public static bool CallNeedsCheck(IlExpr e)
+    {
+        return !CannotBeNull(e);
+    }
+
+    // A value whose fields are behind a reference
+    private static bool FollowsReference(IlType? t)
+    {
+        if (t == null) return false;
+        if (t.Kind == IlTypeKind.Nullable && !t.IsNullableValue) t = t.Elem;
+        return t.Kind == IlTypeKind.Class;
+    }
+
+    // An expression whose value is never null: a checked one, a new object, a function made here, and the receiver of the running method
+    private static bool CannotBeNull(IlExpr e)
+    {
+        if (e is IlNonNull || e is IlNewObj || e is IlClosure || e is IlMethodGroup) return true;
+        if (e is IlVar v) return v.Name == "self";
+        if (e is IlParen p) return CannotBeNull(p.E);
+        return false;
+    }
+
     // The operands the other nodes take
     internal static string? NodeRule(object node)
     {
         switch (node)
         {
             case IlCall call: return IlBuiltins.Rule(call);
-            case IlField field: return IlNullChecks.NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
+            case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
             case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
             case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
@@ -148,11 +182,11 @@ public static class IlTypeCheck
                 return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
             case IlDynCall dyn:
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
-                return IlNullChecks.CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
-            case IlInvoke invoke: return IlNullChecks.CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
+                return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
+            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
             case IlWith with:
                 if (!IsKind(with.Src.Ty, IlTypeKind.Class) && !IsKind(with.Src.Ty, IlTypeKind.Struct)) return "with of " + Show(with.Src.Ty);
-                return IlNullChecks.NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
+                return NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
             case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
@@ -303,8 +337,12 @@ internal sealed class IlPlaceWalk
     // The type a return gives its value to: of the method, of the closure, or of the IlIife. null where a return has no value
     public IlType? Returns;
 
+    // The walk of one child, made once: IlNodes.Each gives it each child of a node
+    private readonly System.Action<object> _walk;
+
     public IlPlaceWalk(ExportResult program, bool operands, List<string> found)
     {
+        _walk = x => Walk(x);
         _operands = operands;
         _found = found;
         foreach (var c in program.Classes) _classes[c.Name] = c;
@@ -343,7 +381,7 @@ internal sealed class IlPlaceWalk
         var outer = Returns;
         if (node is IlClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
         if (node is IlIife iife) Returns = iife.Ty;
-        foreach (var child in IlNodes.Children(node)) Walk(child);
+        IlNodes.Each(node, _walk);
         Returns = outer;
     }
 

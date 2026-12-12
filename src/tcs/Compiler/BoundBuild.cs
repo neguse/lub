@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // Bound syntax tree → bound tree, for one body. This is the one place that reads what the Binder wrote on the syntax nodes.
-// A body with something this builder does not turn into a bound node gives null and the reason (Unsupported): that body is built by IlBuild.
-// What is left to refuse is what no backend runs either (a form the binder accepts and the compile then reports), so a body of a program that compiles has a bound tree.
+// A body with something this builder does not turn into a bound node gives null, and what it refused with where it is written (Refused): that body has no IL.
+// What is left to refuse is what no backend runs (a form the binder accepts and the compile then reports).
 //
 // Where the meaning of a construct is steps on a value held once, the builder writes those steps (a BoundSequence over a temporary `__tcs_bN`):
 // an object with an initializer (the object, then each member in order), `a?.b` (a, then the test, then `.b` on what was held),
@@ -12,37 +12,55 @@ namespace Tcs;
 // because the order of its parts is not the order of statements: the order pass opens it.
 public sealed class BoundBuilder
 {
-    // Why the body has no bound tree, or "" when it has one
-    public string Unsupported = "";
+    // What the builder refused, when it gave null: for each statement of the body (or for the expression that is the body), the first thing it has no bound node for
+    public readonly List<Refusal> Refused = new List<Refusal>();
 
     // The member the body is of: what a numeric for looks through for a write to its limit
     private readonly Node? _member;
+
+    // The statement or expression being built: where a refusal is reported
+    private Node? _at;
+    // Whether the statement being built has a refusal already (what follows the first one in a statement is a consequence of it)
+    private bool _refused;
 
     public BoundBuilder(Node? member)
     {
         _member = member;
     }
 
+    // Each statement of the body is built, also after one was refused: every statement that has no bound tree is reported
     public BoundBlock? Body(List<Node>? statements)
     {
-        Unsupported = "";
         var stats = new List<BoundStat>();
         if (statements != null)
         {
             foreach (var s in statements)
             {
-                if (!Stat(s, stats)) return null;
+                int before = Refused.Count;
+                _refused = false;
+                _at = s;
+                // A form the builder tried and then built in another way is not a refusal
+                if (!Stat(s, stats)) No("statement " + s.Kind);
+                else
+                {
+                    while (Refused.Count > before) Refused.RemoveAt(Refused.Count - 1);
+                }
             }
         }
-        return new BoundBlock(stats);
+        return Refused.Count == 0 ? new BoundBlock(stats) : null;
     }
 
     // The body of a member written as one expression (`=> e`): the return of its value, or for a member that gives none the expression as a statement
     public BoundBlock? ExpressionBody(Node expr, bool returns)
     {
-        Unsupported = "";
+        _at = expr;
         var stats = new List<BoundStat>();
-        if (!ExpressionStats(expr, returns ? null : TypeSym.VoidType, IlBuild.Origin(expr), stats)) return null;
+        if (!ExpressionStats(expr, returns ? null : TypeSym.VoidType, Origin(expr), stats))
+        {
+            No("expression " + expr.Kind);
+            return null;
+        }
+        Refused.Clear();
         return new BoundBlock(stats);
     }
 
@@ -50,11 +68,11 @@ public sealed class BoundBuilder
     // place is the type of where the value goes (null when it is not known: a null literal has no type of its own)
     public BoundExpr? Value(Node expr, TypeSym? place)
     {
-        Unsupported = "";
+        _at = expr;
         if (expr.Kind == NodeKind.NullLit)
         {
             if (place == null || !IsReference(place) && !IsNullable(place)) return NoExpr("null for " + (place != null ? place.Name : "?"));
-            return new BoundLiteral(new ConstValue(ConstKind.Null), place, IlBuild.Origin(expr));
+            return new BoundLiteral(new ConstValue(ConstKind.Null), place, Origin(expr));
         }
         var outer = _declared;
         _declared = new List<BoundStat>();
@@ -62,6 +80,8 @@ public sealed class BoundBuilder
         // A local declared by an expression that is not in a body has no body to be a local of
         if (value != null && _declared.Count > 0) value = NoExpr("declaration outside a body");
         _declared = outer;
+        if (value == null) No("expression " + expr.Kind);
+        else Refused.Clear();
         return value;
     }
 
@@ -89,7 +109,8 @@ public sealed class BoundBuilder
 
     private bool No(string what)
     {
-        if (Unsupported == "") Unsupported = what;
+        if (!_refused && _at != null) Refused.Add(new Refusal(what, _at.File, _at.Pos));
+        _refused = true;
         return false;
     }
 
@@ -137,7 +158,16 @@ public sealed class BoundBuilder
 
     private bool Statement(Node stmt, List<BoundStat> acc)
     {
-        var origin = IlBuild.Origin(stmt);
+        var outer = _at;
+        _at = stmt;
+        bool ok = StatementAt(stmt, acc);
+        _at = outer;
+        return ok;
+    }
+
+    private bool StatementAt(Node stmt, List<BoundStat> acc)
+    {
+        var origin = Origin(stmt);
         switch (stmt.Kind)
         {
             case NodeKind.Empty:
@@ -182,7 +212,7 @@ public sealed class BoundBuilder
                             init = Expr(v.A);
                             if (init == null) return false;
                         }
-                        acc.Add(new BoundLocalDecl(v.Local, init, IlBuild.LocalDisplayType(stmt, v.Local.Type), origin));
+                        acc.Add(new BoundLocalDecl(v.Local, init, LocalDisplayType(stmt, v.Local.Type), origin));
                     }
                     return true;
                 }
@@ -237,7 +267,7 @@ public sealed class BoundBuilder
     // An expression as a statement: an assignment, `++` and `--`, a call, a `new`
     private bool ExprStat(Node e, IlPos origin, List<BoundStat> acc)
     {
-        var at = IlBuild.Origin(e);
+        var at = Origin(e);
         BoundExpr? built;
         // `a?.M();`: the call runs when a is not null, and what it gives is dropped
         if (e.Kind == NodeKind.Call && e.CondTop && e.CondChain) return Chain(e, at, acc) != null;
@@ -256,10 +286,10 @@ public sealed class BoundBuilder
         return true;
     }
 
-    // `for (init; cond; step) body`: a counting loop when IlBuild.IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
+    // `for (init; cond; step) body`: a counting loop when IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
     private bool For(Node f, IlPos origin, List<BoundStat> acc)
     {
-        if (IlBuild.IsNumericFor(f, _member)) return Count(f, origin, acc);
+        if (IsNumericFor(f, _member)) return Count(f, origin, acc);
         Node? declaration = null;
         if (f.List != null && f.List.Count == 1 && f.List[0].Kind == NodeKind.LocalDecl) declaration = f.List[0];
         var loop = declaration != null ? new List<BoundStat>() : acc;
@@ -303,11 +333,11 @@ public sealed class BoundBuilder
         return true;
     }
 
-    // A numeric for over an int: the variable, its start and its limit are where IlBuild.IsNumericFor found them
+    // A numeric for over an int: the variable, its start and its limit are where IsNumericFor found them
     private bool Count(Node f, IlPos origin, List<BoundStat> acc)
     {
         var decl = f.List![0].List![0];
-        var compare = IlBuild.StripConv(f.A!);
+        var compare = StripConv(f.A!);
         var local = decl.Local!;
         // The variable is an int, a char or an enum of ints: a number the loop adds one to
         if (!IsPlain(local.Type) || !IsInteger(local.Type) && local.Type.Kind != TypeKind.Enum) return No("for over " + local.Type.Name);
@@ -330,8 +360,8 @@ public sealed class BoundBuilder
     {
         if (f.List != null && f.List.Count > 0) return ForeachDeconstruct(f, origin, acc);
         // `foreach (var r in s.EnumerateRunes())`: each character of the string
-        var runes = IlBuild.StripConv(f.B!);
-        if (runes.Kind == NodeKind.Call && runes.A != null && runes.A.Kind == NodeKind.Member && runes.A.Text == "EnumerateRunes" && runes.A.A != null && IlBuild.NaturalType(runes.A.A).Kind == TypeKind.String)
+        var runes = StripConv(f.B!);
+        if (runes.Kind == NodeKind.Call && runes.A != null && runes.A.Kind == NodeKind.Member && runes.A.Text == "EnumerateRunes" && runes.A.A != null && NaturalType(runes.A.A).Kind == TypeKind.String)
         {
             if (f.D != null || f.Local == null || f.Local.Type.Kind != TypeKind.Rune) return No("foreach over the runes of a string");
             var text = Expr(runes.A.A);
@@ -384,13 +414,13 @@ public sealed class BoundBuilder
     // `foreach (T x in collection)` where T is not the type of the elements: each element is converted to T where the body starts
     private bool ForeachConverted(Node f, IlPos origin, List<BoundStat> acc)
     {
-        var ct = IlBuild.NaturalType(f.B!);
+        var ct = NaturalType(f.B!);
         bool part = IlTypes.IsDictCollection(ct) && IsPlain(ct);
         bool list = IsCollection(ct) && (ct.Kind == TypeKind.List || ct.Kind == TypeKind.Array || ct.Kind == TypeKind.Queue || ct.Kind == TypeKind.HashSet);
         if (!part && !list || f.Local == null || f.D!.B == null) return No("foreach with a conversion over " + ct.Name);
         var element = ct.Kind == TypeKind.ValueCollection ? ct.Arg(1) : ct.Elem;
         // The binder wrote the conversion as an expression on a local that stands for the element
-        var item = IlBuild.StripConv(f.D.B).Local;
+        var item = StripConv(f.D.B).Local;
         if (item == null || !SameType(item.Type, element)) return No("foreach with a conversion");
         item.IlName = "__tcs_b" + _temps;
         _temps++;
@@ -412,7 +442,7 @@ public sealed class BoundBuilder
     // `foreach (var (a, b) in list)`: each element goes to a temporary, and its members to the variables where the body starts
     private bool ForeachDeconstruct(Node f, IlPos origin, List<BoundStat> acc)
     {
-        var ct = IlBuild.NaturalType(f.B!);
+        var ct = NaturalType(f.B!);
         if (!IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array || f.D != null) return No("foreach deconstruction over " + ct.Name);
         var collection = Expr(f.B!);
         if (collection == null) return false;
@@ -467,7 +497,7 @@ public sealed class BoundBuilder
     // A value is evaluated into a temporary of before; a declared variable is declared in decls
     private bool DeconstructInto(Node target, Node right, List<BoundExpr> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, IlPos origin)
     {
-        var t = IlBuild.StripConv(target);
+        var t = StripConv(target);
         var rhs = right;
         while (rhs.Kind == NodeKind.Paren && rhs.A != null) rhs = rhs.A;
         if (t.Kind == NodeKind.DeconstructAssign || t.Kind == NodeKind.Tuple)
@@ -508,7 +538,7 @@ public sealed class BoundBuilder
         if (members == null || members.Count != n) return No("deconstruction of " + holder.Type.Name);
         for (int i = 0; i < n; i++)
         {
-            var t = IlBuild.StripConv(TupleElement(list.List![i]));
+            var t = StripConv(TupleElement(list.List![i]));
             var member = Member(holder, members[i], origin);
             if (t.Kind == NodeKind.DeconstructAssign || t.Kind == NodeKind.Tuple)
             {
@@ -608,7 +638,7 @@ public sealed class BoundBuilder
         var recv = Expr(x.A);
         if (recv == null) return null;
         if (!SameType(recv.Type, dt)) return NoExpr("keys or values of " + recv.Type.Name);
-        return new BoundBuiltinMember(recv, s, t, IlBuild.Origin(x));
+        return new BoundBuiltinMember(recv, s, t, Origin(x));
     }
 
     // ---- Decisions over one input: is, switch ----
@@ -618,7 +648,7 @@ public sealed class BoundBuilder
     {
         var built = Expr(input);
         if (built == null) return null;
-        if (!SameType(IlBuild.NaturalType(input), built.Type)) return NoExpr("pattern on a converted input");
+        if (!SameType(NaturalType(input), built.Type)) return NoExpr("pattern on a converted input");
         return built;
     }
 
@@ -644,7 +674,7 @@ public sealed class BoundBuilder
         if (p.Kind == NodeKind.PatDecl)
         {
             if (p.Type == null || !IsTested(input, p.Type)) return NoCase("pattern " + (p.Type != null ? p.Type.Name : "?") + " on " + input.Name);
-            pattern = new BoundTypePattern(p.Type, IlBuild.Origin(p));
+            pattern = new BoundTypePattern(p.Type, Origin(p));
             if (named)
             {
                 if (!SameType(p.Local!.Type, p.Type)) return NoCase("pattern variable");
@@ -656,7 +686,7 @@ public sealed class BoundBuilder
         // `var x` takes the input as it is
         else if (p.Kind == NodeKind.PatVar)
         {
-            pattern = new BoundAnyPattern(IlBuild.Origin(p));
+            pattern = new BoundAnyPattern(Origin(p));
             if (named)
             {
                 if (!SameType(p.Local!.Type, input)) return NoCase("pattern variable");
@@ -686,7 +716,7 @@ public sealed class BoundBuilder
         return new BoundCase(pattern, local, condition);
     }
 
-    // Whether an input of this type has a test in the IL for being of the type target (what IlBuild.TypeCheck gives one for):
+    // Whether an input of this type has a test in the IL for being of the type target (what IlGen gives one for):
     // a class or an interface that is not generic (whatever the input: a backend says which inputs it tests); a value type, for an input of that type or a `T?` of it;
     // a string, a bool, a number or an enum, for an object that may hold one; a collection, for an input of that same type (it is one when it is not null)
     private static bool IsTested(TypeSym input, TypeSym target)
@@ -725,7 +755,7 @@ public sealed class BoundBuilder
     // A pattern on an input of the type given. A pattern has a variable only in the root position (Case)
     private BoundPattern? Pattern(Node p, TypeSym input)
     {
-        var origin = IlBuild.Origin(p);
+        var origin = Origin(p);
         switch (p.Kind)
         {
             case NodeKind.PatDiscard:
@@ -783,7 +813,7 @@ public sealed class BoundBuilder
     // The constant of a constant or relational pattern, of the type of the input (of T for a `T?` input; a string for an object input). null has the type of the input
     private BoundLiteral? PatternConstant(Node value, TypeSym input)
     {
-        var origin = IlBuild.Origin(value);
+        var origin = Origin(value);
         var c = value.HasConst ? value.Const : null;
         var x = value;
         while ((x.Kind == NodeKind.Paren || x.Kind == NodeKind.Conv || x.Kind == NodeKind.Cast) && (x.Kind == NodeKind.Cast ? x.B : x.A) != null) x = x.Kind == NodeKind.Cast ? x.B! : x.A!;
@@ -817,7 +847,7 @@ public sealed class BoundBuilder
     // each member is a field or a property with a get accessor of the type the pattern tests
     private BoundPattern? Property(Node p, TypeSym input)
     {
-        var origin = IlBuild.Origin(p);
+        var origin = Origin(p);
         TypeSym? target = p.A != null ? p.Type : null;
         var holder = target != null ? target : IsNullable(input) ? input.Elem : input;
         // A member of a built-in type (the Count of a List) is read as a field: the backends say which of them they have
@@ -1052,12 +1082,6 @@ public sealed class BoundBuilder
         return "";
     }
 
-    // A type whose values are references that == compares by identity (a record class compares its fields, and a string its text)
-    private static bool IsIdentity(TypeSym t)
-    {
-        return t.Kind == TypeKind.Object || t.Kind == TypeKind.TypeParam || IsObject(t) && !(t.Decl != null && t.Decl.IsRecord);
-    }
-
     private static bool IsObject(TypeSym? t)
     {
         return t != null && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IsPlain(t);
@@ -1096,12 +1120,6 @@ public sealed class BoundBuilder
     private static bool IsFunction(TypeSym? t)
     {
         return t != null && t.Kind == TypeKind.Delegate && IsPlain(t);
-    }
-
-    // A type whose values go to an object in a box (the binder stops the box of any other value)
-    private static bool IsBoxed(TypeSym? t)
-    {
-        return t != null && (t.Kind == TypeKind.Int || t.Kind == TypeKind.Float || t.Kind == TypeKind.Bool);
     }
 
     // ---- Expressions ----
@@ -1144,9 +1162,9 @@ public sealed class BoundBuilder
         while (true)
         {
             path.Add(n);
-            if (IsLink(n) && (n.A == null || !IlBuild.StripConv(n.A).CondChain)) break;
+            if (IsLink(n) && (n.A == null || !StripConv(n.A).CondChain)) break;
             Node? next = n.Kind == NodeKind.Member || n.Kind == NodeKind.Call || n.Kind == NodeKind.Index || n.Kind == NodeKind.Conv ? n.A : null;
-            if (next == null || !(next.CondChain || next.Kind == NodeKind.Conv && IlBuild.StripConv(next).CondChain)) break;
+            if (next == null || !(next.CondChain || next.Kind == NodeKind.Conv && StripConv(next).CondChain)) break;
             n = next;
         }
         return path;
@@ -1260,7 +1278,16 @@ public sealed class BoundBuilder
 
     private BoundExpr? Expr(Node e)
     {
-        var origin = IlBuild.Origin(e);
+        var outer = _at;
+        _at = e;
+        var built = ExprAt(e);
+        _at = outer;
+        return built;
+    }
+
+    private BoundExpr? ExprAt(Node e)
+    {
+        var origin = Origin(e);
         if (_held != null && e == _held) return _heldValue;
         if (e.CondTop && e.CondChain && e != _chain) return Chain(e, origin, null);
         switch (e.Kind)
@@ -1325,7 +1352,7 @@ public sealed class BoundBuilder
             case NodeKind.As:
                 {
                     var to = e.Type;
-                    // `as` to a class is not in the IL IlBuild makes: only an interface is tried here
+                    // `as` to a class is not in the language (support-matrix): only an interface is tried here
                     if (to == null || !IsObject(to) || to.Kind != TypeKind.Interface || e.A == null) return NoExpr("as " + (to != null ? to.Name : "?"));
                     var tried = Expr(e.A);
                     if (tried == null) return null;
@@ -1381,7 +1408,7 @@ public sealed class BoundBuilder
     {
         if (s == null || s.IsConst || s.Owner == null || s.Owner.IsInterface) return false;
         if (s.Kind == SymKind.Field) return true;
-        return s.Kind == SymKind.Property && !IlBuild.IsCustomProperty(s);
+        return s.Kind == SymKind.Property && !IlTypes.IsCustomProperty(s);
     }
 
     // A const field is its value: an int, a float, a bool or a string
@@ -1420,7 +1447,7 @@ public sealed class BoundBuilder
     // A property whose accessors are methods of a class or an interface the program declares
     private static bool IsAccessed(Symbol? s)
     {
-        if (s == null || s.Kind != SymKind.Property || s.IsConst || s.Builtin != "" || !IlBuild.IsCustomProperty(s)) return false;
+        if (s == null || s.Kind != SymKind.Property || s.IsConst || s.Builtin != "" || !IlTypes.IsCustomProperty(s)) return false;
         return s.Owner != null;
     }
 
@@ -1580,7 +1607,7 @@ public sealed class BoundBuilder
     private BoundExpr? OutPlace(Node arg, TypeSym type)
     {
         var x = arg.A!;
-        var origin = IlBuild.Origin(x);
+        var origin = Origin(x);
         if (!arg.Has(Mods.Out) || arg.Has(Mods.Ref) || arg.Has(Mods.In)) return NoExpr("out, ref or in argument");
         if (!IsPlain(type)) return NoExpr("out argument of type " + type.Name);
         if (x.Kind == NodeKind.PatDiscard || x.Kind == NodeKind.PatDecl && x.Text == "_") return new BoundDiscard(type, origin);
@@ -1636,7 +1663,7 @@ public sealed class BoundBuilder
                 return null;
             }
             // The default value of a parameter whose type has a type parameter in it is the default value of the type it has here
-            var arg = a != null ? Given(a.A!, type) : p.Type.ContainsTypeParam() ? DefaultOf(type, IlBuild.Origin(call)) : DefaultValue(p.Default!, type);
+            var arg = a != null ? Given(a.A!, type) : p.Type.ContainsTypeParam() ? DefaultOf(type, Origin(call)) : DefaultValue(p.Default!, type);
             if (arg == null) return null;
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
             if (!SameType(arg.Type, type))
@@ -1654,7 +1681,7 @@ public sealed class BoundBuilder
     {
         var x = value;
         while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
-        if (x.Kind == NodeKind.NullLit && (IsReference(place) || IsNullable(place))) return new BoundLiteral(new ConstValue(ConstKind.Null), place, IlBuild.Origin(value));
+        if (x.Kind == NodeKind.NullLit && (IsReference(place) || IsNullable(place))) return new BoundLiteral(new ConstValue(ConstKind.Null), place, Origin(value));
         return Expr(value);
     }
 
@@ -1689,7 +1716,7 @@ public sealed class BoundBuilder
     // The default value of a parameter, where a call omits the argument
     private BoundExpr? DefaultValue(Node value, TypeSym type)
     {
-        if (value.Kind == NodeKind.NullLit && (IsReference(type) || IsNullable(type))) return new BoundLiteral(new ConstValue(ConstKind.Null), type, IlBuild.Origin(value));
+        if (value.Kind == NodeKind.NullLit && (IsReference(type) || IsNullable(type))) return new BoundLiteral(new ConstValue(ConstKind.Null), type, Origin(value));
         // C# takes only a constant, a default value or a new value of a struct as a default: it is built where the call is, as an argument written there would be
         return Expr(value);
     }
@@ -1700,7 +1727,7 @@ public sealed class BoundBuilder
         if ((call.Info != CallKind.Builtin && call.Info != CallKind.Method) || m.Kind != SymKind.Method || call.Text == "with") return NoExpr("call");
         if (LinkedCall(call)) return NoExpr("conditional call");
         var callee = call.A!;
-        if (IlBuild.OutBuiltinCallee(m) != "") return OutBuiltinCall(call, m, origin);
+        if (IlBuiltins.OutCallee(m) != "") return OutBuiltinCall(call, m, origin);
         if (m.IsStatic) return StaticBuiltinCall(call, m, origin);
         if (callee.Kind != NodeKind.Member || Linked(callee) || callee.A == null || callee.A.Info == RefKind.Type) return NoExpr("call receiver");
         var rt = callee.A.Type;
@@ -1771,7 +1798,7 @@ public sealed class BoundBuilder
                     return new BoundBuiltinCall(on, m, given, null, call.Type, origin);
                 }
         }
-        if (IlBuild.BoundBuiltinCallee(m) == "") return NoExpr("builtin " + m.Builtin);
+        if (IlBuiltins.Callee(m) == "") return NoExpr("builtin " + m.Builtin);
         if (rt == null || !IsPlain(rt) || BuiltinOwner(rt) == "" || m.BuiltinOwner != BuiltinOwner(rt)) return NoExpr("builtin " + m.Builtin + " on " + (rt != null ? rt.Name : "?"));
         if (call.Type == null || (call.Type.Kind != TypeKind.Void && !IsPlain(call.Type))) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
         if (call.Type.Kind != TypeKind.Void && !SameType(call.Type, m.Type.Subst(rt.Args, null))) return NoExpr("call of type " + call.Type.Name);
@@ -1779,7 +1806,7 @@ public sealed class BoundBuilder
         if (recv == null) return null;
         var args = Args(call, m.Params, rt.Args, null, 0, null);
         if (args == null) return null;
-        CheckFunctions(args, IlBuild.BoundBuiltinCallee(m), 1);
+        CheckFunctions(args, IlBuiltins.Callee(m), 1);
         // A char argument of a string method is the string of that one character
         if (m.Builtin.StartsWith("String.") && m.Builtin.EndsWith("Char"))
         {
@@ -1833,9 +1860,9 @@ public sealed class BoundBuilder
             if (printed.Count > 1) return NoExpr("builtin " + m.Builtin);
             return new BoundBuiltinCall(null, m, printed, null, call.Type, origin);
         }
-        if (IlBuild.IsJoin(m) && call.Count == 2) return Join(call, m, facade, origin);
-        string runtime = facade != null ? facade.Name + "." + m.Name : IlBuild.BoundBuiltinCallee(m);
-        if (runtime == "" && !IlBuild.IsJoin(m)) return NoExpr("builtin " + m.Builtin);
+        if (IlBuiltins.IsJoin(m) && call.Count == 2) return Join(call, m, facade, origin);
+        string runtime = facade != null ? facade.Name + "." + m.Name : IlBuiltins.Callee(m);
+        if (runtime == "" && !IlBuiltins.IsJoin(m)) return NoExpr("builtin " + m.Builtin);
         var args = Args(call, m.Params, null, call.TypeArgs, 0, null);
         if (args == null) return null;
         CheckFunctions(args, runtime, 0);
@@ -1856,7 +1883,7 @@ public sealed class BoundBuilder
     {
         var inner = Unboxed(arg);
         var t = inner.Type;
-        if (t == null || !SameType(IlBuild.NaturalType(inner), t)) return NoExpr("print of a converted value");
+        if (t == null || !SameType(NaturalType(inner), t)) return NoExpr("print of a converted value");
         if (!IsPlain(t)) return NoExpr("print of " + t.Name);
         var value = Expr(inner);
         if (value == null) return null;
@@ -1982,18 +2009,18 @@ public sealed class BoundBuilder
             if (count != 1 || t.Kind != TypeKind.List || !IsCollection(t)) return NoExpr("new of " + t.Name);
             var a = creation.List![0];
             if (a.Flags != 0 || a.A == null) return NoExpr("new of " + t.Name);
-            var st = IlBuild.NaturalType(a.A);
+            var st = NaturalType(a.A);
             BoundExpr? source;
             if (IlTypes.IsDictCollection(st))
             {
                 if (!SameType(st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1), t.Elem)) return NoExpr("new of " + t.Name + " from " + st.Name);
-                source = Expr(IlBuild.StripConv(a.A));
+                source = Expr(StripConv(a.A));
                 if (source != null && !SameType(source.Type, st)) return NoExpr("new of " + t.Name + " from " + source.Type.Name);
             }
             else
             {
                 if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || !SameType(st.Elem, t.Elem)) return NoExpr("new of " + t.Name + " from " + st.Name);
-                source = Expr(IlBuild.StripConv(a.A));
+                source = Expr(StripConv(a.A));
                 if (source != null && !SameType(source.Type, st)) return NoExpr("new of " + t.Name + " from " + source.Type.Name);
             }
             if (source == null) return null;
@@ -2077,7 +2104,7 @@ public sealed class BoundBuilder
         foreach (var e in init.List)
         {
             var s = e.Sym;
-            var origin = IlBuild.Origin(e);
+            var origin = Origin(e);
             if (e.Kind != NodeKind.MemberInit || e.A == null || s == null || s.IsStatic || s.Builtin != "" || owner.Decl == null || s.Owner != owner.Decl) return No("initializer of " + owner.Name);
             var type = owner.Args != null && owner.Args.Count > 0 ? s.Type.Subst(owner.Args, null) : s.Type;
             if (!IsPlain(type)) return No("initializer member of type " + type.Name);
@@ -2328,8 +2355,8 @@ public sealed class BoundBuilder
         if (LinkedCall(call) || callee.Kind == NodeKind.Member && Linked(callee)) return NoExpr("conditional call");
         var ft = callee.Type;
         if (ft == null || !IsFunction(ft)) return NoExpr("call of a delegate of type " + (ft != null ? ft.Name : "?"));
-        // A property with an accessor named without a receiver is not called this way by IlBuild
-        if (callee.Kind == NodeKind.Name && callee.Sym != null && callee.Sym.Kind == SymKind.Property && IlBuild.IsCustomProperty(callee.Sym)) return NoExpr("call of a delegate property");
+        // A property with an accessor, named without a receiver, has no bound node as the callee
+        if (callee.Kind == NodeKind.Name && callee.Sym != null && callee.Sym.Kind == SymKind.Property && IlTypes.IsCustomProperty(callee.Sym)) return NoExpr("call of a delegate property");
         if (call.Type == null || !SameType(call.Type, ft.Ret!) || call.Type.Kind != TypeKind.Void && !IsPlain(call.Type)) return NoExpr("call of type " + (call.Type != null ? call.Type.Name : "?"));
         int count = call.List != null ? call.List.Count : 0;
         if (count != ft.Args!.Count) return NoExpr("call arguments");
@@ -2615,7 +2642,7 @@ public sealed class BoundBuilder
         if (op.Owner == null || op.Owner.TypeParams.Count == 0) return null;
         foreach (var o in operands)
         {
-            var t = IlTypes.UnwrapNullable(IlBuild.NaturalType(o));
+            var t = IlTypes.UnwrapNullable(NaturalType(o));
             if (t.Decl == op.Owner && t.Args != null) return t.Args;
         }
         return op.Owner.SelfType().Args;
@@ -2632,7 +2659,7 @@ public sealed class BoundBuilder
     {
         operand = Unboxed(operand);
         var t = operand.Type;
-        if (t == null || !SameType(IlBuild.NaturalType(operand), t)) return NoExpr(what + "a converted operand");
+        if (t == null || !SameType(NaturalType(operand), t)) return NoExpr(what + "a converted operand");
         if (!IsPlain(t)) return NoExpr(what + t.Name);
         var value = Expr(operand);
         if (value == null) return null;
@@ -2666,8 +2693,8 @@ public sealed class BoundBuilder
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
-            case TypeKind.Enum: kind = IlBuild.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
-            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlBuild.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
+            case TypeKind.Enum: kind = IlNames.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
+            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlNames.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
             case TypeKind.Object:
             case TypeKind.TypeParam:
                 kind = BoundConversionKind.HeldToText;
@@ -2726,10 +2753,10 @@ public sealed class BoundBuilder
     {
         operand = Unboxed(operand);
         var t = operand.Type;
-        if (t == null || !IsPlain(t) || !SameType(IlBuild.NaturalType(operand), t)) return NoExpr(what + " of " + (t != null ? t.Name : "?"));
+        if (t == null || !IsPlain(t) || !SameType(NaturalType(operand), t)) return NoExpr(what + " of " + (t != null ? t.Name : "?"));
         var held = IlTypes.UnwrapNullable(t);
-        bool named = held.Kind == TypeKind.Enum && IlBuild.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
-        if (!named && !IlBuild.IsNumberFormat(t, format)) return NoExpr(what + " " + format + " of " + t.Name);
+        bool named = held.Kind == TypeKind.Enum && IlNames.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
+        if (!named && IlBuiltins.NumberFormatSpec(t, format) == null) return NoExpr(what + " " + format + " of " + t.Name);
         var value = Expr(operand);
         if (value == null) return null;
         if (!SameType(value.Type, t)) return NoExpr(what + " of " + value.Type.Name);
@@ -2759,7 +2786,7 @@ public sealed class BoundBuilder
                     var written = Unboxed(content.A);
                     var ht = written.Type != null ? IlTypes.UnwrapNullable(written.Type) : null;
                     // A bool, a string, a char, a Rune and a type that declares ToString() have one text: a format changes nothing
-                    bool formatted = content.Text != "" && ht != null && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || IlBuild.HasToStringOverride(ht));
+                    bool formatted = content.Text != "" && ht != null && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || IlTypes.HasToStringOverride(ht));
                     part = formatted ? Formatted(written, content.Text, origin, "interpolation format") : Text(written, origin, "interpolation of ");
                     if (part == null) return null;
                     if (formatted || written.Type != null && written.Type.Kind != TypeKind.String) text = true;
@@ -2904,7 +2931,7 @@ public sealed class BoundBuilder
             if (!IsPlain(to)) return NoExpr(what);
             if (SameType(from, to)) return Expr(conv.A);
             // An integer constant where a float is expected is the float the binder folded
-            if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && IsFloat(IlTypes.UnwrapNullable(to)) && IsInteger(IlTypes.UnwrapNullable(IlBuild.NaturalType(conv.A))))
+            if (conv.HasConst && conv.Const != null && conv.Const.Kind == ConstKind.Float && IsFloat(IlTypes.UnwrapNullable(to)) && IsInteger(IlTypes.UnwrapNullable(NaturalType(conv.A))))
             {
                 BoundExpr folded = new BoundLiteral(conv.Const, IlTypes.UnwrapNullable(to), origin);
                 return IsNullable(to) ? new BoundConversion(BoundConversionKind.ToNullable, folded, to, origin) : folded;
@@ -3175,6 +3202,193 @@ public sealed class BoundBuilder
         if (IsNullable(t)) one = new BoundConversion(BoundConversionKind.ToNullable, one, TypeSym.NullableOf(one.Type), origin);
         return new BoundCompoundAssign(op, target, one, null, old, t, origin);
     }
+
+    // ---- What is read off the syntax ----
+
+    // Syntax position (the same node gets the same IlPos)
+    private static IlPos Origin(Node node)
+    {
+        if (node.IlOrigin == null)
+        {
+            node.IlOrigin = new IlPos(node.File.Path, node.File.LineOf(node.Pos));
+            node.IlOrigin.Col = node.File.ColumnOf(node.Pos);
+        }
+        return node.IlOrigin;
+    }
+
+    // The natural type before conversion (Roslyn's GetTypeInfo(expr).Type). The type of the expression inside the Binder's Conv
+    private static TypeSym NaturalType(Node e)
+    {
+        while (e.Kind == NodeKind.Conv && e.A != null) e = e.A;
+        return e.Type ?? TypeSym.ErrorType;
+    }
+
+    private static Node StripConv(Node e)
+    {
+        while (e.Kind == NodeKind.Conv && e.A != null) e = e.A;
+        return e;
+    }
+
+    private static Node WithoutParens(Node e)
+    {
+        while (e.Kind == NodeKind.Paren) e = e.A!;
+        return e;
+    }
+
+    // A reference-type local declared with var gets a nullable annotation in a #nullable enable context (as Roslyn displays it)
+    private static TypeSym LocalDisplayType(Node decl, TypeSym t)
+    {
+        bool isVar = decl.A != null && decl.A.Kind == NodeKind.TypeName && decl.A.Text == "var" && decl.A.A == null && decl.A.List == null;
+        if (!isVar) return t;
+        // A var in a disabled context has no annotation (the annotation of the initializer's type is dropped too)
+        if (!decl.File.NullableEnabled || t.Oblivious) return t.WithoutAnnotation();
+        if (t.Annotated) return t;
+        if (t.IsValueType && !(t.Kind == TypeKind.TypeParam && !t.IsStructParam) || t.IsError || t.Kind == TypeKind.Null) return t;
+        return t.WithAnnotation();
+    }
+
+    // Whether a for is a numeric for: `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) whose limit does not change and whose body neither writes nor captures i.
+    // member is the root of the body the for is in (the limit is looked for in all of it). The variable is the one declarator, its start the initializer, and the limit the right side of the condition
+    private static bool IsNumericFor(Node forStmt, Node? member)
+    {
+        if (forStmt.List == null || forStmt.List.Count != 1 || forStmt.List[0].Kind != NodeKind.LocalDecl) return false;
+        var declNode = forStmt.List[0];
+        if (declNode.List == null || declNode.List.Count != 1) return false;
+        var decl = declNode.List[0];
+        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
+        if (decl.A == null || decl.Local == null || !IncrementsAsInt32(decl.Local.Type)) return false;
+        var varName = decl.Text;
+        var condNode = forStmt.A != null ? StripConv(forStmt.A) : null;
+        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return false;
+        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
+        if (!IsIntValueType(condNode.A!.Type) || !IsIntValueType(condNode.B!.Type)) return false;
+        var condLeft = StripConv(condNode.A!);
+        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return false;
+        if (forStmt.Count2 != 1) return false;
+        var inc = forStmt.List2![0];
+        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
+            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && StripConv(inc.B!).Kind == NodeKind.IntLit && SourceText(StripConv(inc.B!)) == "1");
+        if (!isIncByOne) return false;
+        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
+        var incTarget = StripConv(inc.A!);
+        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName || incTarget.Local != decl.Local) return false;
+        if (!IsLoopInvariantBound(condNode.B!, member)) return false;
+        if (IsAssignedWithin(forStmt.B!, varName)) return false;
+        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return false;
+        return true;
+    }
+
+    // Types whose `++` is the 32 bit signed addition with nothing after it (int, char, an enum of int; T? is not included)
+    private static bool IncrementsAsInt32(TypeSym? t)
+    {
+        if (t == null) return false;
+        if (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char) return true;
+        var underlying = t.Kind == TypeKind.Enum ? IlTypes.EnumUnderlying(t) : null;
+        return underlying != null && underlying.Kind == TypeKind.Int;
+    }
+
+    // Types whose IL value is an int (int, char, enum; T? is not included)
+    private static bool IsIntValueType(TypeSym? t)
+    {
+        return t != null && (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char || t.Kind == TypeKind.Enum);
+    }
+
+    private static string SourceText(Node n)
+    {
+        return n.File.Slice(n.Pos, n.End);
+    }
+
+    // Whether the upper bound of a for stays unchanged during the for: a constant, or a local variable that nothing writes to.
+    // A local variable can also be written from another lambda that captured it, so even for a for inside a lambda the whole member body (including lambdas) is examined
+    private static bool IsLoopInvariantBound(Node bound, Node? member)
+    {
+        var b = StripConv(bound);
+        switch (b.Kind)
+        {
+            case NodeKind.IntLit:
+            case NodeKind.CharLit:
+                return true;
+        }
+        if (b.Kind != NodeKind.Name || b.Info != RefKind.Local || member == null) return false;
+        return !IsAssignedWithin(member, b.Text);
+    }
+
+    // Whether name (an identifier with that spelling) is written in scope (the target of an assignment or a deconstructing assignment, ++ / --, a ref / out / in argument)
+    private static bool IsAssignedWithin(Node scope, string name)
+    {
+        switch (scope.Kind)
+        {
+            case NodeKind.Assign:
+            case NodeKind.PostIncDec:
+            case NodeKind.PreIncDec:
+                if (IsNameTarget(scope.A!, name)) return true;
+                break;
+            case NodeKind.DeconstructAssign:
+                // The list of deconstruction targets (a nested deconstruction is seen as a child DeconstructAssign)
+                if (scope.List == null) break;
+                foreach (var target in scope.List)
+                {
+                    if (IsNameTarget(target, name)) return true;
+                }
+                break;
+            case NodeKind.Arg:
+                if ((scope.Has(Mods.Ref) || scope.Has(Mods.Out) || scope.Has(Mods.In)) && scope.A != null && IsNameTarget(scope.A, name)) return true;
+                break;
+        }
+        return AnyChild(scope, c => IsAssignedWithin(c, name));
+    }
+
+    // Whether the write target is the variable name (also when parenthesized as `(name)`)
+    private static bool IsNameTarget(Node target, string name)
+    {
+        var t = WithoutParens(StripConv(target));
+        return t.Kind == NodeKind.Name && t.Text == name;
+    }
+
+    // Whether a lambda in scope contains name (an identifier with that spelling)
+    private static bool IsCapturedByLambdaWithin(Node scope, string name)
+    {
+        if (scope.Kind == NodeKind.Lambda) return ContainsIdentifier(scope, name);
+        return AnyChild(scope, c => IsCapturedByLambdaWithin(c, name));
+    }
+
+    private static bool ContainsIdentifier(Node n, string name)
+    {
+        if ((n.Kind == NodeKind.Name || n.Kind == NodeKind.Member || n.Kind == NodeKind.TypeName) && n.Text == name) return true;
+        return AnyChild(n, c => ContainsIdentifier(c, name));
+    }
+
+    private static bool AnyChild(Node n, System.Func<Node, bool> f)
+    {
+        if (n.A != null && f(n.A)) return true;
+        if (n.B != null && f(n.B)) return true;
+        if (n.C != null && f(n.C)) return true;
+        if (n.D != null && f(n.D)) return true;
+        if (n.List != null)
+        {
+            foreach (var x in n.List)
+            {
+                if (f(x)) return true;
+            }
+        }
+        if (n.List2 != null)
+        {
+            foreach (var x in n.List2)
+            {
+                if (f(x)) return true;
+            }
+        }
+        if (n.List3 != null)
+        {
+            foreach (var x in n.List3)
+            {
+                if (f(x)) return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- Forward declarations ----
 }
 
 // The member of a value a deconstruction reads (an element of a tuple, a positional member of a record), with the type it has in that value
@@ -3187,5 +3401,20 @@ public sealed class BoundPart
     {
         Sym = sym;
         Type = type;
+    }
+}
+
+// What the builder has no bound node for, and where it is written
+public sealed class Refusal
+{
+    public string What;
+    public SourceFile File;
+    public int Pos;
+
+    public Refusal(string what, SourceFile file, int pos)
+    {
+        What = what;
+        File = file;
+        Pos = pos;
     }
 }

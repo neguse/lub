@@ -483,7 +483,7 @@ public class VmReloadCaseTests
 
     // Editing a body that cannot become IL (sizeof) is an error, and the last successful build is kept (the next edit is a diff from that build)
     [Fact]
-    public void Session_IlBuildError_KeepsTheLastGoodBuild()
+    public void Session_UnbuildableBody_KeepsTheLastGoodBuild()
     {
         if (!Backends.VmEnabled) return;
         var session = new TinyCs.Vm.VmSession(null, ["Game.*"], []);
