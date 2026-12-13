@@ -358,7 +358,7 @@ public partial class TinyCsComplianceAnalyzerTests
     }
 
     [Fact]
-    public async Task OverloadNameCollision_ReportsMethodOverload()
+    public async Task SameNameFromTwoInterfaces_IsAllowed()
     {
         var diagnostics = await AnalyzeAsync("""
             public interface IA { void F(int a); }
@@ -370,7 +370,7 @@ public partial class TinyCsComplianceAnalyzerTests
             }
             """);
 
-        Assert.Contains(diagnostics, d => d.Id == TinyCsDiagnosticIds.UnsupportedSyntax
+        Assert.DoesNotContain(diagnostics, d => d.Id == TinyCsDiagnosticIds.UnsupportedSyntax
             && d.GetMessage().Contains("MethodOverload"));
     }
 

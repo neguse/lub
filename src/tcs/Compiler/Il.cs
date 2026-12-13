@@ -211,8 +211,8 @@ public record IlNewDict(IlType KeyType, IlType ValueType, List<IlPair> Pairs, Il
 // A new value of a type the host declares (a data class or a struct of a --ref module), with each member of Members set to its value
 public record IlNewRecord(IlType ObjectType, List<IlOverride> Members, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Fixed-length array `new T[n]`. Elements are T's default value (Default: its IL for value types, the IlNewObj zero value for structs, null for reference types)
-public record IlNewArray(IlType ElementType, IlExpr Length, IlExpr? Default, IlType? Ty, IlPos? Origin) : IlExpr;
+// Fixed-length array `new T[n]`. Its elements are the default value of T (zero, the zero value of a struct, null)
+public record IlNewArray(IlType ElementType, IlExpr Length, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Creation of an empty Queue / HashSet. Type is the type's display name (element type for the C backend)
 public record IlNewQueue(IlType Type, IlType? Ty, IlPos? Origin) : IlExpr;

@@ -299,18 +299,28 @@ internal sealed class TcsBindingGen
     {
         foreach (var m in c.Methods)
         {
-            if (m.IsStatic && m.Name == "OnFrame") return true;
+            if (m.IsStatic && m.CsName == "OnFrame") return true;
         }
         return false;
     }
 
     private static ExMethod? StaticMethod(ExClass c, string name)
     {
+        // The host names a hook by its C# name (tcs_entry_<Class>_<method>), so it must be the only method of that name
+        ExMethod? found = null;
+        int named = 0;
         foreach (var m in c.Methods)
         {
-            if (m.IsStatic && m.Name == name) return m;
+            if (m.CsName != name) continue;
+            named++;
+            if (m.IsStatic && found == null) found = m;
         }
-        return null;
+        if (found != null && named > 1)
+        {
+            GenError.Report(c.Name + "." + name + " has overloads; an entry must be the only method of its name");
+            return null;
+        }
+        return found;
     }
 
     // Entry point called by src/tcs_host.c.
@@ -399,9 +409,10 @@ internal sealed class TcsBindingGen
             GenError.Report(entry.Name + ".OnError must be static Lub.ErrorAction (string) to be an entry");
             return;
         }
+        // The C function of OnError(string) (TcsC.Names.Method)
         Line("static int32_t tcs_game_on_error(const char *message) {");
         Line("  tcs_gc_call_depth++;");
-        Line("  int32_t action = (int32_t)tcs_m_" + entry.Name + "_OnError(tcs_string_new((const unsigned char *)message, strlen(message)));");
+        Line("  int32_t action = (int32_t)tcs_m_" + entry.Name + "_OnError__string(tcs_string_new((const unsigned char *)message, strlen(message)));");
         Line("  tcs_gc_call_depth--;");
         Line("  tcs_lib_gc();");
         Line("  return action;\n}");

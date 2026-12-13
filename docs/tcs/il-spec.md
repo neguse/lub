@@ -168,7 +168,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   渡し、変異は捨てられる (C# と同じ)。rvalue の struct の field (auto-property を含む
   property の結果の `.Inner`) と、宣言した型の constructor の外の readonly field も値で、copy を渡す。backend は place のアドレス渡し
   (C: `Tcs_S *self`) で copy を省いてよい
-- explicit ctor は `IlStaticCall("S", "ctor", args)` (複数あれば `ctor__float` の形): zero 値 → field initializer →
+- explicit ctor は `IlStaticCall("S", "ctor", args)` (名前は parameter の型を持つ: `ctor(float)`): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
@@ -179,7 +179,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
   (backend が要素の型から決める)。record struct の `with` は IlWith (値 copy + 上書き)
-- `new S[n]` / `new int[n]` の要素は default 値 (IlNewArray.Default。struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
+- `new S[n]` / `new int[n]` の要素は default 値 (struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string
 
@@ -260,7 +260,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   `String.JoinString` / `JoinInt` / `JoinFloat` / `JoinBool` / `JoinChar` (sep, values) は List か配列 (Dictionary の Keys / Values は List) の要素を連結と同じ文字列にしてつなぐ。char は 1 byte の文字、byte / short / uint と名前を書かない enum は `JoinInt`。enum は上の `String.JoinEnum`。
   `String.JoinArgs(sep, a, b, ...)` は引数に並べた string をつなぐ。
   null の separator と null の要素は空文字列。結果が INT32_MAX byte を超えると fault する (`string-length-overflow`)。
-  文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は `String.JoinOther(sep, values, type)` になり、どの backend も変換を止める。
+  文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は、instantiate がその instance を同じ TCS1001 にする。
   つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
 - List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない

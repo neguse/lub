@@ -42,13 +42,13 @@ public class DictValueKeyDifferentialTests
                  })
         {
             var ex = Assert.Throws<InvalidOperationException>(run);
-            Assert.Contains("(11,17): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
+            Assert.Contains("(11,21): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
                 ex.Message);
-            Assert.Contains("(14,17): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(S)",
+            Assert.Contains("(14,21): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(S)",
                 ex.Message);
-            Assert.Contains("(17,32): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(R)",
+            Assert.Contains("(17,9): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(R)",
                 ex.Message);
-            Assert.Contains("(21,17): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
+            Assert.Contains("(21,21): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
                 ex.Message);
         }
     }

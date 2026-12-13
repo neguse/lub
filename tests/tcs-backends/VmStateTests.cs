@@ -353,7 +353,7 @@ public class VmStateTests
         var v2 = Lambdas(conv, after, "");
         var reloaded = Backends.RunVmReload([v1], [v2], "Game");
         Assert.Equal(3, reloaded.ExitCode);
-        Assert.Contains("live closure runs Game.Setup<lambda0:", reloaded.Stderr);
+        Assert.Contains("live closure runs Game.Setup()<lambda0:", reloaded.Stderr);
         var (_, code, _, stderr) = Backends.RunVmState([v1], [v2], "Game", 1, 1);
         Assert.Equal(1, code);
         // The cell of the captured variable can be what is missing: its type has the variable's type in its name
@@ -387,7 +387,7 @@ public class VmStateTests
         Assert.Contains("this version has no type Temp", first.Stderr);
         var second = Backends.RunVmState([v1], [noFunc], "Game", 1, 2);
         Assert.Equal(1, second.ExitCode);
-        Assert.True(second.Stderr.Contains("this version has no function Game.Setup<lambda0:"), second.Stderr);
+        Assert.True(second.Stderr.Contains("this version has no function Game.Setup()<lambda0:"), second.Stderr);
     }
 
     [Fact]

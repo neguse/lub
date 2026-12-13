@@ -361,12 +361,17 @@ public sealed class Declarer
 
     // The tuple types of 8 or more elements that were reported (a type is resolved more than once)
     private readonly HashSet<Node> _tupleArityReported = new HashSet<Node>();
+    // The types of a Dictionary or a HashSet that were refused for their key
+    private readonly HashSet<Node> _keyReported = new HashSet<Node>();
 
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
         _typeDepth++;
         var t = ResolveTypeCore(n, scope);
         _typeDepth--;
+        // A Dictionary or a HashSet is refused where its type is written: no value of it can be made, and no backend has the type
+        var key = n.File.IsRef || n.File.IsLibrary ? null : Subset.KeyRefusal(t);
+        if (key != null && _keyReported.Add(n)) _c.Error("TCS1001", "unsupported syntax: " + key, n);
         // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
         if (n.Kind == NodeKind.TypeName && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(n.File, n.Pos, _typeDepth, null, t));
         return t;
@@ -1403,25 +1408,6 @@ public sealed class Declarer
 
     private void AssignIlNames(TypeDeclSym t)
     {
-        // If there are several methods with the same name, distinguish them by signature
-        foreach (var m in t.Members)
-        {
-            if (m.Kind != SymKind.Method) continue;
-            var same = t.Lookup(m.Name)!;
-            int methods = 0;
-            foreach (var o in same)
-            {
-                if (o.Kind == SymKind.Method) methods++;
-            }
-            m.IlName = methods > 1 ? m.Name + "__" + Signature(m) : m.Name;
-        }
-        // Constructor (struct new is the function that creates the default value, so the constructor is ctor)
-        string ctorBase = t.IsStruct ? "ctor" : "new";
-        if (t.Ctors.Count == 1) t.Ctors[0].IlName = ctorBase;
-        else
-        {
-            foreach (var c in t.Ctors) c.IlName = ctorBase + "__" + Signature(c);
-        }
         if (t.IsStruct)
         {
             bool immutable = t.Decl.Has(Mods.Readonly);

@@ -1456,11 +1456,24 @@ TvmStatus tvm_load_module(TvmVm *vm, const uint8_t *bytes, size_t size) {
   return TVM_OK;
 }
 
+bool tvm_names(const char *text, const char *name) {
+  size_t n = strlen(name), len = strlen(text);
+  if (strncmp(text, name, n) != 0)
+    return false;
+  /* The text of a method is its C# name and its parameter types in
+     parentheses. A lambda of the method has more after them */
+  return text[n] == '\0' || (text[n] == '(' && text[len - 1] == ')');
+}
+
 int32_t tvm_find(TvmVm *vm, const char *name) {
-  for (uint32_t i = 0; i < vm->nfuncs; i++)
+  int32_t found = -1;
+  for (uint32_t i = 0; i < vm->nfuncs; i++) {
     if (strcmp(vm->funcs[i].name, name) == 0)
       return (int32_t)i;
-  return -1;
+    if (tvm_names(vm->funcs[i].name, name))
+      found = found == -1 ? (int32_t)i : -2;
+  }
+  return found < 0 ? -1 : found;
 }
 
 int32_t tvm_entry(TvmVm *vm) { return vm->entry; }

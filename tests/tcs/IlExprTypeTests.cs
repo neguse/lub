@@ -11,7 +11,7 @@ public class IlExprTypeTests
             using System.Collections.Generic;
             """ + "\n" + declarations + "\npublic class Holder { public int Field; public static int G(int v) { return v; } public static " + returnType + " F(" + parameters + ") { return " + expr + "; } }"]);
         Assert.Empty(program.Diagnostics);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!;
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!;
         return IlShape.Returned(body);
     }
 

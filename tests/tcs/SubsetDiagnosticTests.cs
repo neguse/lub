@@ -415,27 +415,29 @@ public class SubsetDiagnosticTests
         Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
-    // A method that implements an interface method takes the interface method's name. Implementing two methods with the same name from different
-    // interfaces gives them the same IL name
+    // A method is its name and its parameter types: two methods of one name from two interfaces, and a member spelled like a name with types,
+    // are different members (what they do is compared with .NET in tests/tcs-backends, MethodIdentityDifferentialTests)
     [Fact]
-    public void ImplementingSameNameFromTwoInterfaces_IsMethodOverload()
+    public void ImplementingSameNameFromTwoInterfaces_IsAccepted()
     {
         var result = Checker.Check(["""
             public interface IA { void F(int a); }
             public interface IB { void F(string s); }
-            public class T : IA, IB
+            public interface IH<T> { void H(T x); }
+            public class T : IA, IB, IH<int>, IH<string>
             {
                 public void F(int a) { }
                 public void F(string s) { }
+                public void H(int x) { }
+                public void H(string x) { }
             }
             """]);
 
-        AssertUnsupportedError(result, "MethodOverload");
+        Assert.Empty(result.Errors);
     }
 
-    // A member spelled the same as an overload name (`F__int`) gets the same IL name
     [Fact]
-    public void OverloadNameCollidingWithMember_IsMethodOverload()
+    public void MemberSpelledLikeAnOverload_IsAccepted()
     {
         var result = Checker.Check(["""
             public class T
@@ -446,7 +448,77 @@ public class SubsetDiagnosticTests
             }
             """]);
 
+        Assert.Empty(result.Errors);
+    }
+
+    // The methods of a `--ref` interface are called by their C# names, so two methods that implement its overloads would be one name
+    [Fact]
+    public void ImplementingOverloadsOfARefInterface_IsMethodOverload()
+    {
+        var result = Checker.Check(["""
+            public class T : Host.IRun
+            {
+                public void F(int a) { }
+                public void F(string s) { }
+            }
+            """], referenceSources: ["namespace Host { public interface IRun { void F(int a); void F(string s); } }"]);
+
         AssertUnsupportedError(result, "MethodOverload");
+    }
+
+    // A Dictionary or a HashSet whose key no backend has is refused where its type is written (not only where one is made),
+    // and where a generic is closed with such a key
+    [Theory]
+    [InlineData("static int F(Dictionary<Func<int>, int> d) { return d.Count; }", "UnsupportedDictionaryKey(System.Func<int>)")]
+    [InlineData("static int F(Dictionary<object, int> d) { return d.Count; }", "UnsupportedDictionaryKey(object)")]
+    [InlineData("static int F(Dictionary<int?, int> d) { return d.Count; }", "UnsupportedDictionaryKey(int?)")]
+    [InlineData("static int F(HashSet<V> h) { int n = 0; foreach (var x in h) n += x.X; return n; }", "UnsupportedHashSetElement(V)")]
+    [InlineData("static int F(List<HashSet<float>> l) { return l.Count; }", "UnsupportedHashSetElement(float)")]
+    [InlineData("static int G<T>(List<T> l) { var seen = new HashSet<T>(); foreach (var x in l) seen.Add(x); return seen.Count; } static int F() { return G(new List<V>()); }", "UnsupportedHashSetElement(V)")]
+    [InlineData("static int G<T>(List<T> l) { var d = new Dictionary<T, int>(); return d.Count; } static int F() { return G(new List<int?>()); }", "UnsupportedDictionaryKey(int?)")]
+    public void KeyNoBackendHas_IsRefusedWhereItsTypeIsWritten(string members, string kind)
+    {
+        var result = Checker.Check(["using System; using System.Collections.Generic; public struct V { public int X; } public static class P { " + members + " }"]);
+
+        AssertUnsupportedError(result, kind);
+    }
+
+    [Theory]
+    [InlineData("static int F(Dictionary<string, int> d, HashSet<int> h, Dictionary<P.K, bool> e, HashSet<C?> c, Dictionary<I, int> i, HashSet<bool> b, Dictionary<uint, int> u) { return d.Count + h.Count; }")]
+    [InlineData("static int G<T>(List<T> l) { var seen = new HashSet<T>(); foreach (var x in l) seen.Add(x); return seen.Count; } static int F() { return G(new List<int>()) + G(new List<string>()); }")]
+    public void KeyTheBackendsHave_IsAccepted(string members)
+    {
+        var result = Checker.Check(["using System; using System.Collections.Generic; public interface I { } public class C : I { } public static class P { public enum K { A } " + members + " }"]);
+
+        Assert.Empty(result.Errors);
+    }
+
+    // string.Join of the elements of a type parameter: an instance whose elements have no text is refused where the generic is written
+    [Fact]
+    public void JoinOfElementsWithoutText_IsRefusedForThatInstance()
+    {
+        var result = Checker.Check(["""
+            using System.Collections.Generic;
+            public static class P
+            {
+                static string J<T>(List<T> xs) { return string.Join(",", xs); }
+                public static string Ints() { return J(new List<int> { 1 }); }
+                public static string Nullables() { return J(new List<int?> { 1 }); }
+            }
+            """]);
+
+        AssertUnsupportedError(result, "UnsupportedToString(int?)");
+        Assert.Single(result.Errors);
+    }
+
+    // A property pattern reads the number of elements of a collection; another member of a built-in type is not one a pattern reads
+    [Fact]
+    public void PropertyPatternOnACollection_ReadsItsCount()
+    {
+        var accepted = Checker.Check(["using System.Collections.Generic; public static class P { static bool F(List<int> l, int[] a, Dictionary<string, int> d) { return l is { Count: 0 } && a is { Length: > 1 } && d is { Count: 2 }; } }"]);
+        Assert.Empty(accepted.Errors);
+        var refused = Checker.Check(["using System.Collections.Generic; public static class P { static bool F(Dictionary<string, int> d) { return d is { Keys: null }; } }"]);
+        Assert.False(refused.Success);
     }
 
     // Host (`--ref`) members do not get types in their names (snake_case), so overloads get the same key.

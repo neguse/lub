@@ -57,10 +57,10 @@ public class DictFloatKeyDifferentialTests
                  })
         {
             var ex = Assert.Throws<InvalidOperationException>(run);
-            // One per creation point (new and initializer). `Dictionary<float, int> maybe = d;` (line 33), which only declares the type, does not count
-            foreach (var at in new[] { "(10,21)", "(25,24)", "(26,25)", "(30,25)", "(35,21)" })
+            // One where the type is written: in each `new`, and in `Dictionary<float, int> maybe = d;` (line 33), which only declares the type
+            foreach (var at in new[] { "(10,25)", "(25,28)", "(26,29)", "(30,29)", "(33,13)", "(35,25)" })
                 Assert.Contains($"{at}: error TCS1001: unsupported syntax: UnsupportedDictionaryKey(float)", ex.Message);
-            Assert.Equal(5, ex.Message.Split("UnsupportedDictionaryKey(float)").Length - 1);
+            Assert.Equal(6, ex.Message.Split("UnsupportedDictionaryKey(float)").Length - 1);
         }
     }
 }

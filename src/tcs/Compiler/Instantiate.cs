@@ -270,7 +270,7 @@ public sealed class Instances
             t.RecordParams = new List<ParamSym>();
             foreach (var p in open.RecordParams) t.RecordParams.Add(Param(p, closedArgs, null));
         }
-        foreach (var m in open.Members) t.AddMember(Member(m, t, MemberName(m), closedArgs, null));
+        foreach (var m in open.Members) t.AddMember(Member(m, t, m.Name, closedArgs, null));
         foreach (var ctor in open.Ctors) t.AddCtor(Member(ctor, t, name, closedArgs, null));
         // The closed generic methods of the interfaces the type implements are made in it too
         int known = _interfaceMethods.Count;
@@ -287,19 +287,6 @@ public sealed class Instances
     private static bool IsValueTuple(TypeDeclSym t)
     {
         return t.IsStruct && t.File.IsLibrary && t.FullName.StartsWith("System.ValueTuple");
-    }
-
-    // The name a member of a closed type has. Two methods of one name in a generic type can have the same parameter types once the type is closed,
-    // so each has the name its overload has in the generic type
-    private static string MemberName(Symbol m)
-    {
-        if (m.Kind != SymKind.Method || m.Owner == null) return m.Name;
-        int same = 0;
-        foreach (var x in m.Owner.Members)
-        {
-            if (x.Kind == SymKind.Method && x.Name == m.Name) same++;
-        }
-        return same < 2 ? m.Name : IlNames.MethodName(m);
     }
 
     private ParamSym Param(ParamSym p, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
@@ -381,20 +368,13 @@ public sealed class Instances
             Error = "C generic specialization exceeds 256 closed classes";
             return null;
         }
-        var name = IlNames.MethodName(generic) + "_of_" + IlNames.ClosedToken(argsKey);
-        return Add(generic, owner, key, name, closedArgs);
+        return Add(generic, owner, key, closedArgs);
     }
 
-    private Symbol? Add(Symbol generic, TypeDeclSym owner, string key, string name, List<TypeSym> closedArgs)
+    // The symbol of a closed generic method. Its name in the symbol table is not the name of a member the program can write (`<`), and its text in the IL comes from IlNames.MethodName
+    private Symbol? Add(Symbol generic, TypeDeclSym owner, string key, List<TypeSym> closedArgs)
     {
-        var taken = Key(Self(owner)) + "::" + name;
-        if (owner.Lookup(name) != null || _taken.Contains(taken))
-        {
-            Error = "C specialization name conflicts with " + owner.Name + "." + name;
-            return null;
-        }
-        _taken.Add(taken);
-        var s = Member(generic, owner, name, null, closedArgs);
+        var s = Member(generic, owner, generic.Name + "<" + ArgsKey(closedArgs) + ">", null, closedArgs);
         s.MethodArgs = closedArgs;
         _methods[key] = s;
         owner.AddMember(s);
@@ -432,7 +412,7 @@ public sealed class Instances
         if (impl == null) return;
         string key = Key(Self(type)) + "::" + IlNames.MethodName(impl) + "<" + ArgsKey(declared.MethodArgs!) + ">";
         if (_methods.ContainsKey(key)) return;
-        Add(impl, type, key, declared.Name, declared.MethodArgs!);
+        Add(impl, type, key, declared.MethodArgs!);
     }
 
     // The generic method of an interface that a method of a class implements (the method itself when there is none)
@@ -569,6 +549,12 @@ public sealed class Instantiator : TempSource
         TypeSym? r;
         if (_substituted.TryGetValue(t, out r)) return r;
         r = _instances.Apply(t, _typeArgs, _methodArgs);
+        // A Dictionary or a HashSet of a type parameter: the key of this instance (the type as written was checked where it is written)
+        if (t.ContainsTypeParam())
+        {
+            var key = Subset.KeyRefusalIn(r);
+            if (key != null) No(key, null);
+        }
         _substituted[t] = r;
         return r;
     }
@@ -1026,6 +1012,13 @@ public sealed class Instantiator : TempSource
             var recv = builtin.Recv != null ? Expr(builtin.Recv) : null;
             var args = Exprs(builtin.Args);
             var t = Type(builtin.Type);
+            // string.Join of a List or an array of a type parameter: the elements of this instance must be of a type that has a text (the check of the generic body could not tell)
+            if ((builtin.Method.Builtin == "String.Join" || builtin.Method.Builtin == "String.JoinAny") && args.Count == 2 && builtin.Args[1].Type.ContainsTypeParam())
+            {
+                var elem = IlBuiltins.JoinElement(args[1].Type);
+                if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
+                    No("UnsupportedToString(" + elem.FullDisplay() + ")", builtin.Origin);
+            }
             return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Origin);
         }
         if (e is BoundUnary unary)

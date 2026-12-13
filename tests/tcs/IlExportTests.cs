@@ -38,13 +38,13 @@ public class IlExportTests
             f => { Assert.Equal(("Count", "int", true), (f.Name, f.Type.Text, f.IsStatic)); });
 
         Assert.All(player.Methods, m => Assert.NotNull(m.Body));
-        var move = player.Methods.Single(m => m.Name == "Move");
+        var move = player.Methods.Single(m => m.CsName == "Move");
         var assign = Assert.IsType<IlAssign>(
             Assert.Single(move.Body!.Stats));
         var target = Assert.IsType<IlField>(assign.Target);
         Assert.Equal("X", target.Field.Name);
 
-        var twice = player.Methods.Single(m => m.Name == "Twice");
+        var twice = player.Methods.Single(m => m.CsName == "Twice");
         Assert.IsType<IlReturn>(Assert.Single(twice.Body!.Stats));
     }
 
@@ -148,7 +148,7 @@ public class IlExportTests
         var k = result.Classes[0];
         var dt = k.Fields.Single(f => f.Name == "Dt");
         Assert.IsType<IlBin>(IlShape.Returned(dt.Init!));
-        var make = k.Methods.Single(m => m.Name == "Make");
+        var make = k.Methods.Single(m => m.CsName == "Make");
         Assert.Equal("float[]", make.ReturnType.Text);
         Assert.Equal("int", Assert.Single(make.ParameterTypes).Text);
         var local = Assert.IsType<IlLocal>(make.Body!.Stats[0]);
@@ -184,10 +184,10 @@ public class IlExportTests
         Assert.Equal("speed", Assert.Single(timer.Ctors[0].Parameters));
         Assert.Equal("float", Assert.Single(timer.Ctors[0].ParameterTypes).Text);
         Assert.NotNull(timer.Ctors[0].Body);
-        var getter = timer.Methods.Single(m => m.Name == "get_Speed");
+        var getter = timer.Methods.Single(m => m.CsName == "get_Speed");
         Assert.IsType<IlReturn>(Assert.Single(getter.Body!.Stats));
         Assert.Equal("float", getter.ReturnType.Text);
-        var setter = timer.Methods.Single(m => m.Name == "set_Speed");
+        var setter = timer.Methods.Single(m => m.CsName == "set_Speed");
         Assert.Equal("value", Assert.Single(setter.Parameters));
         Assert.IsType<IlAssign>(Assert.Single(setter.Body!.Stats));
     }
@@ -212,7 +212,7 @@ public class IlExportTests
         var top = result.Classes.Single(c => c.Name == result.TopLevelClass);
         Assert.True(top.Methods.Single().Body!.Stats.Count >= 2);
         var add = result.Classes.Single(c => c.Name != result.TopLevelClass).Methods
-            .Single(m => m.Name == "__add");
+            .Single(m => m.Name.StartsWith("__add("));
         Assert.True(add.IsStatic);
         Assert.NotNull(add.Body);
         Assert.Equal(2, add.ParameterTypes.Count);
@@ -235,13 +235,13 @@ public class IlExportTests
             }
             """]);
         var cls = result.Classes.Single();
-        Assert.Equal(["__mul__Vec__Vec", "__mul__Vec__float", "__unm"],
+        Assert.Equal(["__mul(Vec,Vec)", "__mul(Vec,float)", "__unm(Vec)"],
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
-        var scale = cls.Methods.Single(m => m.Name == "Scale");
+        var scale = cls.Methods.Single(m => m.CsName == "Scale");
         var mul = Assert.IsType<IlStaticCall>(IlShape.Returned(scale.Body!));
-        Assert.Equal("Vec.__mul__Vec__float", mul.Callee.Owner + "." + mul.Callee.Name);
+        Assert.Equal("Vec.__mul(Vec,float)", mul.Callee.Owner + "." + mul.Callee.Name);
         var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
-        Assert.Equal("Vec.__unm", neg.Callee.Owner + "." + neg.Callee.Name);
+        Assert.Equal("Vec.__unm(Vec)", neg.Callee.Owner + "." + neg.Callee.Name);
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public class IlExportTests
         Assert.Collection(pt.Ctors[0].Body!.Stats,
             s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name),
             s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name));
-        Assert.Contains(pt.Methods, m => m.Name == "Sum" && m.Body != null);
+        Assert.Contains(pt.Methods, m => m.CsName == "Sum" && m.Body != null);
     }
 
     // struct / record struct put fields (including auto properties / positional ones) +
@@ -294,7 +294,7 @@ public class IlExportTests
         Assert.False(counter.IsRecord);
         Assert.Equal(["N", "Step", "Tag"], counter.Fields.Select(f => f.Name));
         Assert.NotNull(counter.Fields[1].Init);
-        Assert.Equal(["get_Clamped", "set_Clamped", "get_Doubled", "Inc"],
+        Assert.Equal(["get_Clamped", "set_Clamped", "get_Doubled", "Inc()"],
             counter.Methods.Select(m => m.Name));
         Assert.All(counter.Methods, m => Assert.False(m.IsStatic));
         Assert.All(counter.Methods, m => Assert.NotNull(m.Body));
@@ -309,7 +309,7 @@ public class IlExportTests
         Assert.Collection(point.Ctors[0].Body!.Stats,
             s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name),
             s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name));
-        Assert.Contains(point.Methods, m => m.Name == "Manhattan");
+        Assert.Contains(point.Methods, m => m.CsName == "Manhattan");
 
         // Changing a positional field of a record struct propagates to the owner class's hash
         var ownerHash = Assert.Single(result.Classes, c => c.Name == "Owner").LayoutHash;

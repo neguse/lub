@@ -33,12 +33,12 @@ public class DictValueKeyTests
         Assert.Equal(4, result.Errors.Count);
         Assert.All(result.Errors, e => Assert.Contains(
             "error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(", e));
-        Assert.StartsWith("(10,17)", result.Errors[0]);
+        Assert.StartsWith("(10,21)", result.Errors[0]);
         Assert.EndsWith("ValueEqualityDictionaryKey(K)", result.Errors[0]);
-        Assert.StartsWith("(11,32)", result.Errors[1]);
+        Assert.StartsWith("(11,9)", result.Errors[1]);
         Assert.EndsWith("ValueEqualityDictionaryKey(R)", result.Errors[1]);
         Assert.EndsWith("ValueEqualityDictionaryKey(S?)", result.Errors[2]);
-        Assert.StartsWith("(13,17)", result.Errors[3]);
+        Assert.StartsWith("(13,21)", result.Errors[3]);
         Assert.EndsWith("ValueEqualityDictionaryKey(S)", result.Errors[3]);
     }
 
@@ -54,7 +54,7 @@ public class DictValueKeyTests
                 ConsoleCapture.Run(() => Tcs.Program.Main(["check", input]));
             Assert.Equal(1, exitCode);
             Assert.Contains(
-                "input.cs(10,17): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
+                "input.cs(10,21): error TCS1001: unsupported syntax: ValueEqualityDictionaryKey(K)",
                 stderr);
         }
         finally

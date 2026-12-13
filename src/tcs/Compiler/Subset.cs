@@ -125,6 +125,36 @@ public static class Subset
     }
 
     // Keys compared by value (struct, tuple, record, etc.): a Dictionary or a HashSet of them is left out
+    /// <summary>Dictionary か HashSet の型 t が、対象外の key (要素) を持つときの診断の名前。持たなければ null。
+    /// key になれるのは整数の型、bool、string、record でない class、interface で、値で比べる型、`T?`、float、delegate、object はなれない。型 parameter は閉じた型で見る。</summary>
+    public static string? KeyRefusal(TypeSym t)
+    {
+        if (t.Kind != TypeKind.HashSet && t.Kind != TypeKind.Dict || t.Args == null || t.Args.Count == 0) return null;
+        var k = t.Arg(0).WithoutAnnotation();
+        if (k.Kind == TypeKind.TypeParam) return null;
+        bool held = HasValueEquality(k);
+        bool other = IlTypes.IsNullableValueType(k) || k.Kind == TypeKind.Float || k.Kind == TypeKind.Double || k.Kind == TypeKind.Delegate || k.Kind == TypeKind.Object;
+        if (t.Kind == TypeKind.HashSet) return held || other ? "UnsupportedHashSetElement(" + t.Arg(0).FullDisplay() + ")" : null;
+        if (held) return "ValueEqualityDictionaryKey(" + t.Arg(0).FullDisplay() + ")";
+        return other ? "UnsupportedDictionaryKey(" + t.Arg(0).FullDisplay() + ")" : null;
+    }
+
+    /// <summary>型 t か、その中に書かれた型 (要素、型引数、戻り値) の KeyRefusal。無ければ null。</summary>
+    public static string? KeyRefusalIn(TypeSym t)
+    {
+        var why = KeyRefusal(t);
+        if (why != null) return why;
+        if (t.Args != null)
+        {
+            foreach (var a in t.Args)
+            {
+                why = KeyRefusalIn(a);
+                if (why != null) return why;
+            }
+        }
+        return t.Ret != null ? KeyRefusalIn(t.Ret) : null;
+    }
+
     public static bool HasValueEquality(TypeSym t)
     {
         var u = IlTypes.UnwrapNullable(t);

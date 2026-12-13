@@ -266,7 +266,7 @@ public class LocalRenameTests
         var result = IlExport.Export([QualifiedOperatorSource]);
         Assert.Empty(result.Diagnostics);
         var owner = result.Classes.Single(c => c.Name == "A_V");
-        var parameters = owner.Methods.Single(m => m.Name == "SumParameters");
+        var parameters = owner.Methods.Single(m => m.CsName == "SumParameters");
         Assert.Equal("A_V__", parameters.Parameters[1]);
         Assert.Equal("A_V_", parameters.Parameters[2]);
     }

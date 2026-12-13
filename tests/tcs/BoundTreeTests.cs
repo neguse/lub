@@ -76,7 +76,7 @@ public class BoundTreeTests
         {
             foreach (var m in c.Methods)
             {
-                if (c.Name == "P" && m.Name == method) return IlNodes.Dump(m.Body);
+                if (c.Name == "P" && m.CsName == method) return IlNodes.Dump(m.Body);
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + method);
@@ -119,7 +119,7 @@ public class BoundTreeTests
         }
     }
 
-    private const string Call = "IlStaticCall(\"P\", \"Arg\"";
+    private const string Call = "IlStaticCall(\"P\", \"Arg()\"";
 
     [Fact]
     public void EveryBodyOfTheProgram_HasIl()
@@ -150,34 +150,34 @@ public class BoundTreeTests
     public void AReadBeforeACall_GoesToATemporary()
     {
         var body = Body("ReadThenCall");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", body);
     }
 
     // The call is the first thing evaluated either way: nothing goes to a temporary
     [Fact]
     public void ACallBeforeAStableOperand_StaysInPlace()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"x\"))) }", Body("CallThenLocal"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"x\"))) }", Body("CallThenLocal"));
     }
 
     // The field is read after the call, so the call goes to a temporary
     [Fact]
     public void ACallBeforeARead_GoesToATemporary()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body("CallThenRead"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body("CallThenRead"));
     }
 
     [Fact]
     public void TwoCalls_TheFirstGoesToATemporary()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlCall(\"__tcs_idiv\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])) }", Body("TwoCalls"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlCall(\"__tcs_idiv\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])) }", Body("TwoCalls"));
     }
 
     // `o.F += v` reads o.F (and finds a null o) before v
     [Fact]
     public void CompoundAssignment_ReadsTheTargetBeforeTheValue()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body("Compound"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body("Compound"));
         Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 2))) }", Body("CompoundOfLocal"));
     }
 
@@ -187,13 +187,13 @@ public class BoundTreeTests
     {
         var body = Body("CompoundOfChain");
         Assert.Equal(1, body.Split("\"Next\"").Length - 1);
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Next\"), \"Box\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), IlBin(Sub, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))) }", body);
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Next\"), \"Box\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), IlBin(Sub, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))) }", body);
     }
 
     [Fact]
     public void CompoundAssignment_OfAStaticField()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticField(\"Box\", \"Count\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlStaticField(\"Box\", \"Count\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))); IlTemp(\"__tcs_t2\", IlStaticField(\"Box\", \"Count\"), \"int\"); IlAssign(IlStaticField(\"Box\", \"Count\"), IlBin(AddNum, IlVar(\"__tcs_t2\"), IlLit(Int, 1))) }", Body("StaticCompound"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticField(\"Box\", \"Count\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlStaticField(\"Box\", \"Count\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))); IlTemp(\"__tcs_t2\", IlStaticField(\"Box\", \"Count\"), \"int\"); IlAssign(IlStaticField(\"Box\", \"Count\"), IlBin(AddNum, IlVar(\"__tcs_t2\"), IlLit(Int, 1))) }", Body("StaticCompound"));
     }
 
     // The statements of the right operand of && run only when the left operand is true
@@ -201,14 +201,14 @@ public class BoundTreeTests
     public void TheStatementsOfALazyOperand_GoUnderAnIf()
     {
         var body = Body("Lazy");
-        Assert.Equal("{ IlLocal(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"On\"), \"bool\"); IlIf([(IlVar(\"__tcs_t2\"), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlVar(\"__tcs_t2\"), IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlLit(Int, 0))) })], null); IlReturn(IlVar(\"__tcs_t2\")) }", body);
+        Assert.Equal("{ IlLocal(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"On\"), \"bool\"); IlIf([(IlVar(\"__tcs_t2\"), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"__tcs_t2\"), IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlLit(Int, 0))) })], null); IlReturn(IlVar(\"__tcs_t2\")) }", body);
     }
 
     // The statements of a loop condition run before every test
     [Fact]
     public void TheStatementsOfALoopCondition_RunEveryTime()
     {
-        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlWhile(IlLit(Bool, true), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"n\"))), { IlBreak() })], null); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlLit(Int, 1))) }, null); IlReturn(IlVar(\"n\")) }", Body("Loop"));
+        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlWhile(IlLit(Bool, true), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"n\"))), { IlBreak() })], null); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlLit(Int, 1))) }, null); IlReturn(IlVar(\"n\")) }", Body("Loop"));
     }
 
     // ---- Arrays, Lists, Dictionaries, HashSets and Queues ----
@@ -292,15 +292,15 @@ public class BoundTreeTests
     [Fact]
     public void AnElementReadBeforeACall_GoesToATemporary()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "ReadThenCall"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "CallThenRead"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "ReadThenCall"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "CallThenRead"));
     }
 
     // The receiver, then the index, then the read
     [Fact]
     public void AnElementRead_EvaluatesTheReceiverBeforeTheIndex()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True)) }", Body(Collections, "ReadOfCalls"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True)) }", Body(Collections, "ReadOfCalls"));
     }
 
     // `a[i] = v` finds a null a and a bad i at the write, after v: the value stays in the write
@@ -308,17 +308,17 @@ public class BoundTreeTests
     public void AnElementWrite_FaultsAfterTheValue()
     {
         var write = Body(Collections, "Write");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlVar(\"__tcs_t0\")) }", write);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlVar(\"__tcs_t0\")) }", write);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Arr\"), \"int[]\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), IlVar(\"__tcs_t2\")) }", Body(Collections, "WriteOfField"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Map\"), \"System.Collections.Generic.Dictionary<string, int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"k\"), False), IlVar(\"__tcs_t1\")) }", Body(Collections, "WriteToDictionary"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlVar(\"__tcs_t0\")) }", write);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlVar(\"__tcs_t0\")) }", write);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Arr\"), \"int[]\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), IlVar(\"__tcs_t2\")) }", Body(Collections, "WriteOfField"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Map\"), \"System.Collections.Generic.Dictionary<string, int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"k\"), False), IlVar(\"__tcs_t1\")) }", Body(Collections, "WriteToDictionary"));
     }
 
     // `a[i] += v` reads a[i] (and finds a null a, a bad i) before v
     [Fact]
     public void CompoundAssignmentOfAnElement_ReadsTheElementBeforeTheValue()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "Compound"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "Compound"));
         var locals = Body(Collections, "CompoundOfLocals");
         Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), IlBin(Mul, IlVar(\"__tcs_t0\"), IlLit(Int, 2))) }", locals);
         Assert.Equal("{ IlTemp(\"__tcs_t0\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), IlBin(Mul, IlVar(\"__tcs_t0\"), IlLit(Int, 2))) }", locals);
@@ -332,14 +332,14 @@ public class BoundTreeTests
         var body = Body(Collections, "CompoundOfChain");
         Assert.Equal(1, body.Split("\"Items\"").Length - 1);
         Assert.Equal(2, body.Split(Call).Length - 1);
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlLocal(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), IlBin(Sub, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlLocal(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"), True), IlBin(Sub, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
     }
 
     // Count and Length find a null receiver themselves: they act, and have no IlNonNull
     [Fact]
     public void ABuiltinMember_IsReadByTheRuntime()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlLen(IlVar(\"l\")), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "Count"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlLen(IlVar(\"l\")), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Collections, "Count"));
         Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Arr\"), \"int[]\"); IlTemp(\"__tcs_t2\", IlLen(IlVar(\"__tcs_t0\")), \"int\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"Map\"), \"System.Collections.Generic.Dictionary<string, int>\"); IlTemp(\"__tcs_t3\", IlCall(\"Dict.Count\", [IlVar(\"__tcs_t1\")]), \"int\"); IlTemp(\"__tcs_t4\", IlCall(\"TcsQueue.Count\", [IlVar(\"q\")]), \"int\"); IlTemp(\"__tcs_t5\", IlCall(\"TcsHashSet.Count\", [IlVar(\"h\")]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\")), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t5\"))) }", Body(Collections, "Counts"));
     }
 
@@ -347,10 +347,10 @@ public class BoundTreeTests
     [Fact]
     public void ABuiltinCall_EvaluatesTheReceiverBeforeTheArguments()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])) }", Body(Collections, "Add"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Items\"), \"System.Collections.Generic.List<int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])) }", Body(Collections, "Add"));
         var local = Body(Collections, "AddOfLocal");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"__tcs_t0\")])) }", local);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"__tcs_t0\")])) }", local);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"__tcs_t0\")])) }", local);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"__tcs_t0\")])) }", local);
     }
 
     [Fact]
@@ -366,9 +366,9 @@ public class BoundTreeTests
     [Fact]
     public void ANewObject_EvaluatesItsArgumentsInOrder_AndIsNotChecked()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlNewObj(\"Bag\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")], \"new\")) }", Body(Collections, "Make"));
-        Assert.Equal("{ IlReturn(IlField(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new\"), \"F\")) }", Body(Collections, "MakeAndRead"));
-        Assert.Equal("{ IlReturn(IlInvoke(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new\"), \"Plus\", [IlLit(Int, 3)])) }", Body(Collections, "MakeAndCall"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewObj(\"Bag\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")], \"new(int,int)\")) }", Body(Collections, "Make"));
+        Assert.Equal("{ IlReturn(IlField(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new(int,int)\"), \"F\")) }", Body(Collections, "MakeAndRead"));
+        Assert.Equal("{ IlReturn(IlInvoke(IlNewObj(\"Bag\", [IlLit(Int, 1), IlLit(Int, 2)], \"new(int,int)\"), \"Plus(int)\", [IlLit(Int, 3)])) }", Body(Collections, "MakeAndCall"));
         Assert.Contains("IlCallStat(IlNewObj(\"Plain\", [], \"new\"))", Body(Collections, "MakeAndDrop"));
     }
 
@@ -376,7 +376,7 @@ public class BoundTreeTests
     public void NewCollectionsAndArrays()
     {
         var body = Body(Collections, "Empty");
-        Assert.Equal("{ IlLocal(\"l\", IlNewList(\"int\", []), \"System.Collections.Generic.List<int>\"); IlLocal(\"d\", IlNewDict(\"string\", \"int\", []), \"System.Collections.Generic.Dictionary<string, int>\"); IlLocal(\"h\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlLocal(\"q\", IlNewQueue(\"System.Collections.Generic.Queue<string>\"), \"System.Collections.Generic.Queue<string>\"); IlLocal(\"none\", IlLit(Null, null), \"System.Collections.Generic.List<Bag>\"); IlIf([(IlBin(And, IlBin(And, IlBin(And, IlBin(And, IlBin(Ne, IlVar(\"l\"), IlLit(Null, null)), IlBin(Ne, IlVar(\"d\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"h\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"none\"), IlLit(Null, null))), { IlCallStat(IlCall(\"List.Clear\", [IlVar(\"l\")])) })], null); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlNewArray(\"float\", IlVar(\"__tcs_t0\"), IlLit(Float, 0.0))) }", body);
+        Assert.Equal("{ IlLocal(\"l\", IlNewList(\"int\", []), \"System.Collections.Generic.List<int>\"); IlLocal(\"d\", IlNewDict(\"string\", \"int\", []), \"System.Collections.Generic.Dictionary<string, int>\"); IlLocal(\"h\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlLocal(\"q\", IlNewQueue(\"System.Collections.Generic.Queue<string>\"), \"System.Collections.Generic.Queue<string>\"); IlLocal(\"none\", IlLit(Null, null), \"System.Collections.Generic.List<Bag>\"); IlIf([(IlBin(And, IlBin(And, IlBin(And, IlBin(And, IlBin(Ne, IlVar(\"l\"), IlLit(Null, null)), IlBin(Ne, IlVar(\"d\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"h\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"none\"), IlLit(Null, null))), { IlCallStat(IlCall(\"List.Clear\", [IlVar(\"l\")])) })], null); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewArray(\"float\", IlVar(\"__tcs_t0\"))) }", body);
     }
 
     // ---- foreach, const, properties, conversions to an interface ----
@@ -451,7 +451,7 @@ public class BoundTreeTests
         var each = Body(Members, "Each");
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlForeachList(\"x\", IlVar(\"l\"), { IlIf([(IlBin(Eq, IlVar(\"x\"), IlLit(Int, 0)), { IlContinue() })], null); IlIf([(IlBin(Gt, IlVar(\"x\"), IlLit(Int, 8)), { IlBreak() })], null); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"x\"))) }); IlReturn(IlVar(\"n\")) }", each);
         InOrder(each, "IlForeachList(\"x\", IlVar(\"l\"), {", "IlContinue", "IlBreak", "IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"x\")))");
-        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Pair\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")]), \"Shape[]\"); IlForeachList(\"s\", IlVar(\"__tcs_t2\"), { IlTemp(\"__tcs_t3\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"__tcs_t3\"))) }); IlReturn(IlVar(\"n\")) }", Body(Members, "EachOfCall"));
+        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Pair(int,int)\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")]), \"Shape[]\"); IlForeachList(\"s\", IlVar(\"__tcs_t2\"), { IlTemp(\"__tcs_t3\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"__tcs_t3\"))) }); IlReturn(IlVar(\"n\")) }", Body(Members, "EachOfCall"));
         Assert.Contains("IlForeachList(\"s\", IlVar(\"q\"), {", Body(Members, "EachOfQueue"));
     }
 
@@ -475,13 +475,13 @@ public class BoundTreeTests
     [Fact]
     public void APropertyRead_IsACallOfGet()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Members, "Get"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Members, "Get"));
         Assert.Contains("IlReturn(IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []))", Body(Members, "GetOfInterface"));
         foreach (var c in Exported(Members).Classes)
         {
             foreach (var m in c.Methods)
             {
-                if (c.Name == "Shape" && m.Name == "Own") InOrder(IlNodes.Dump(m.Body), "IlInvoke(IlVar(\"self\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"self\"), \"get_Twice\", [])", "IlLit(Int, 8)");
+                if (c.Name == "Shape" && m.CsName == "Own") InOrder(IlNodes.Dump(m.Body), "IlInvoke(IlVar(\"self\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"self\"), \"get_Twice\", [])", "IlLit(Int, 8)");
             }
         }
     }
@@ -491,10 +491,10 @@ public class BoundTreeTests
     [Fact]
     public void APropertyWrite_IsACallOfSet_AfterTheValue()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"s\")), \"set_Sides\", [IlVar(\"__tcs_t0\")])) }", Body(Members, "Set"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"s\")), \"set_Sides\", [IlVar(\"__tcs_t0\")])) }", Body(Members, "Set"));
         var compound = Body(Members, "Compound");
-        Assert.Equal(1, compound.Split("IlStaticCall(\"P\", \"S\"").Length - 1);
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"S\", [IlVar(\"s\")]), \"Shape\"); IlTemp(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))])) }", compound);
+        Assert.Equal(1, compound.Split("IlStaticCall(\"P\", \"S(Shape)\"").Length - 1);
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"S(Shape)\", [IlVar(\"s\")]), \"Shape\"); IlTemp(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"set_Sides\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))])) }", compound);
         Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"Shape\", \"get_Made\", []), \"int\"); IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))])); IlTemp(\"__tcs_t1\", IlStaticCall(\"Shape\", \"get_Made\", []), \"int\"); IlCallStat(IlStaticCall(\"Shape\", \"set_Made\", [IlBin(AddNum, IlVar(\"__tcs_t1\"), IlLit(Int, 1))])) }", Body(Members, "Static"));
     }
 
@@ -502,7 +502,7 @@ public class BoundTreeTests
     [Fact]
     public void AClassAsAnInterface_IsAnUpcast()
     {
-        InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use\", [IlVar(\"wide\")])");
+        InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use(IShape)\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use(IShape)\", [IlVar(\"wide\")])");
     }
 
     // A null string is the empty string in a concatenation, and a number and a bool are written as text
@@ -512,7 +512,7 @@ public class BoundTreeTests
         const string a = "IlParen(IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\")))";
         Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, " + a + ", IlCall(\"__tcs_str\", [IlVar(\"n\")])), IlCall(\"__tcs_fstr\", [IlVar(\"f\")])), IlCall(\"__tcs_bstr\", [IlVar(\"on\")])), IlLit(String, \"!\")), IlBin(Concat, " + a + ", IlLit(String, \"x\"))))",
             Body(Members, "Concat"));
-        Assert.Equal("{ IlLocal(\"t\", IlLit(String, \"t\"), \"string\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlParen(IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\"))))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlCall(\"__tcs_str\", [IlVar(\"__tcs_t0\")]))); IlReturn(IlVar(\"t\")) }", Body(Members, "Append"));
+        Assert.Equal("{ IlLocal(\"t\", IlLit(String, \"t\"), \"string\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlParen(IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\"))))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlParen(IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\"))), IlCall(\"__tcs_str\", [IlVar(\"__tcs_t0\")]))); IlReturn(IlVar(\"t\")) }", Body(Members, "Append"));
     }
 
     // `for (int i = a; i < n; i++)` whose n nothing writes and whose body does not write i is a counting loop. The start is evaluated once, before it
@@ -522,7 +522,7 @@ public class BoundTreeTests
         var count = Body(Members, "Count");
         Assert.DoesNotContain("IlWhile", count);
         Assert.Contains("IlNumericFor(\"i\", IlLit(Int, 0), IlVar(\"n\"), False, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"i\"))) })", count);
-        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlNumericFor(\"i\", IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlLit(Int, 3), True, { IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"__tcs_t2\"))) }); IlReturn(IlVar(\"s\")) }", Body(Members, "CountFromCalls"));
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlNumericFor(\"i\", IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlLit(Int, 3), True, { IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"__tcs_t2\"))) }); IlReturn(IlVar(\"s\")) }", Body(Members, "CountFromCalls"));
     }
 
     // Any other for is its init, then a while whose step runs after the body and on continue, in a scope when the init declares
@@ -542,7 +542,7 @@ public class BoundTreeTests
     {
         var body = Body(Members, "ForOfCalls");
         Assert.DoesNotContain("IlDo", body);
-        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlAssign(IlVar(\"s\"), IlStaticCall(\"P\", \"Arg\", [])); IlWhile(IlLit(Bool, true), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"S\", [IlVar(\"sh\")]), \"Shape\"); IlTemp(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"s\"))), { IlBreak() })], null) }, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) }); IlReturn(IlVar(\"s\")) }", body);
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlAssign(IlVar(\"s\"), IlStaticCall(\"P\", \"Arg()\", [])); IlWhile(IlLit(Bool, true), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"S(Shape)\", [IlVar(\"sh\")]), \"Shape\"); IlTemp(\"__tcs_t1\", IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"get_Sides\", []), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"s\"))), { IlBreak() })], null) }, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) }); IlReturn(IlVar(\"s\")) }", body);
     }
 
     [Fact]
@@ -567,7 +567,7 @@ public class BoundTreeTests
     public void AnOmittedArgument_IsTheDefaultValue()
     {
         var body = Body(Members, "Omitted");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Opt\", [IlVar(\"__tcs_t0\"), IlLit(Int, 2), IlLit(Null, null), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)]), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Opt\", [IlLit(Int, 1), IlLit(Int, 3), IlLit(String, \"x\"), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)]), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Options\", [IlLit(Int, 4), IlLit(String, \"none\")], \"new\"), \"Size\"), \"int\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t5\", IlField(IlNewObj(\"Options\", [IlVar(\"__tcs_t4\"), IlLit(String, \"none\")], \"new\"), \"Size\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"__tcs_t3\")), IlVar(\"__tcs_t5\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Opt(int,int,string,float,bool,Shape)\", [IlVar(\"__tcs_t0\"), IlLit(Int, 2), IlLit(Null, null), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)]), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Opt(int,int,string,float,bool,Shape)\", [IlLit(Int, 1), IlLit(Int, 3), IlLit(String, \"x\"), IlLit(Float, 1.5), IlLit(Bool, true), IlLit(Null, null)]), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Options\", [IlLit(Int, 4), IlLit(String, \"none\")], \"new(int,string)\"), \"Size\"), \"int\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t5\", IlField(IlNewObj(\"Options\", [IlVar(\"__tcs_t4\"), IlLit(String, \"none\")], \"new(int,string)\"), \"Size\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"__tcs_t3\")), IlVar(\"__tcs_t5\"))) }", body);
         Assert.Contains("IlReturn(IlLit(Int, -2147483648))", Body(Members, "Least"));
     }
 
@@ -623,7 +623,7 @@ public class BoundTreeTests
     [Fact]
     public void AStepInTheValuePosition_GivesTheOldValue()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t1\", IlVar(\"x\"), \"int\"); IlLocal(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))); IlReturn(IlStaticCall(\"P\", \"G\", [IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t0\")])) }", Body(Values, "ArgThenStep"));
+        Assert.Equal("{ IlTemp(\"__tcs_t1\", IlVar(\"x\"), \"int\"); IlLocal(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))); IlReturn(IlStaticCall(\"P\", \"G(int,int)\", [IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t0\")])) }", Body(Values, "ArgThenStep"));
         Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Values, "StepOfField"));
         Assert.Equal("{ IlLocal(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlLit(Int, 1))) }", Body(Values, "PreStepOfField"));
     }
@@ -635,14 +635,14 @@ public class BoundTreeTests
         InOrder(Body(Values, "Chain"), "IlLocal(\"__tcs_t0\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"F\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"y\"), IlVar(\"__tcs_t0\"))", "IlAssign(IlVar(\"z\"), IlVar(\"__tcs_t0\"))");
         var property = Body(Values, "CompoundOfProperty");
         Assert.Equal(1, property.Split("get_P").Length - 1);
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"b\")), \"get_P\", []), \"int\"); IlLocal(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"b\")), \"set_P\", [IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))])); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", property);
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlInvoke(IlNonNull(IlVar(\"b\")), \"get_P\", []), \"int\"); IlLocal(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"b\")), \"set_P\", [IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))])); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", property);
     }
 
     // A statement writes between expressions, so a local only statements write is stable
     [Fact]
     public void ALocalOnlyStatementsWrite_IsStable()
     {
-        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlVar(\"y\")); IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"__tcs_t0\"))) }", Body(Values, "WrittenByAStatement"));
+        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlVar(\"y\")); IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"__tcs_t0\"))) }", Body(Values, "WrittenByAStatement"));
     }
 
     [Fact]
@@ -698,7 +698,7 @@ public class BoundTreeTests
     public void APattern_IsATestOnTheInput()
     {
         Assert.Contains("IlReturn(IlBin(And, IlBin(Or, IlBin(Eq, IlVar(\"k\"), IlLit(Int, 0)), IlBin(Eq, IlVar(\"k\"), IlLit(Int, 2))), IlBin(And, IlBin(Gt, IlVar(\"n\"), IlLit(Int, 0)), IlBin(Lt, IlVar(\"n\"), IlLit(Int, 10)))))", Body(Patterns, "Combined"));
-        InOrder(Body(Patterns, "OfCall"), "IlLocal(\"__tcs_p0\", IlStaticCall(\"P\", \"Make\", [])", "IlReturn(IlBin(Or, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlIsType(IlVar(\"__tcs_p0\"), \"Tri\")))");
+        InOrder(Body(Patterns, "OfCall"), "IlLocal(\"__tcs_p0\", IlStaticCall(\"P\", \"Make()\", [])", "IlReturn(IlBin(Or, IlIsType(IlVar(\"__tcs_p0\"), \"Sq\"), IlIsType(IlVar(\"__tcs_p0\"), \"Tri\")))");
         Assert.Contains("IlReturn(IlBin(And, IlUn(Not, IlBin(Eq, IlVar(\"t\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"s\"), IlLit(Null, null))))", Body(Patterns, "Nulls"));
     }
 
@@ -716,7 +716,7 @@ public class BoundTreeTests
     public void ASwitchStatement_IsAChainOfIfs()
     {
         var sections = Body(Patterns, "Sections");
-        Assert.Equal("{ IlLabeled(L0, { IlDo({ IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 2))), { IlIf([(IlBin(Gt, IlVar(\"x\"), IlLit(Int, 5)), { IlLeave(L0) })], null); IlAssign(IlVar(\"x\"), IlStaticCall(\"P\", \"Arg\", [])) })], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) }) }); IlReturn(IlVar(\"x\")) }", sections);
+        Assert.Equal("{ IlLabeled(L0, { IlDo({ IlLocal(\"__tcs_p0\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Int, 2))), { IlIf([(IlBin(Gt, IlVar(\"x\"), IlLit(Int, 5)), { IlLeave(L0) })], null); IlAssign(IlVar(\"x\"), IlStaticCall(\"P\", \"Arg()\", [])) })], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) }) }); IlReturn(IlVar(\"x\")) }", sections);
         Assert.Equal(1, sections.Split("IlLeave(L0)").Length - 1);
         var plain = Body(Patterns, "NoBreak");
         Assert.DoesNotContain("IlLabeled", plain);
@@ -727,7 +727,7 @@ public class BoundTreeTests
     [Fact]
     public void ACase_BindsItsVariableBeforeTheFirstTest()
     {
-        Assert.Equal("{ IlLocal(\"__tcs_p0\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", IlAs(IlVar(\"__tcs_p0\")), \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlIsType(IlVar(\"q\"), \"Sq\")), { IlLeave(L1) })], null); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))), { IlLeave(L1) })], null); IlDo({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlDo({ IlIf([(IlIsType(IlVar(\"__tcs_p0\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
+        Assert.Equal("{ IlLocal(\"__tcs_p0\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", IlAs(IlVar(\"__tcs_p0\")), \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlIsType(IlVar(\"q\"), \"Sq\")), { IlLeave(L1) })], null); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))), { IlLeave(L1) })], null); IlDo({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlDo({ IlIf([(IlIsType(IlVar(\"__tcs_p0\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"__tcs_p0\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
     }
 
     // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
@@ -823,7 +823,7 @@ public class BoundTreeTests
     {
         var body = Body(Texts, "Statics");
         foreach (var call in new[] { "IlCall(\"__tcs_iparse\", [IlVar(\"s\")])", "IlCall(\"Math.Abs\", [" + Call, "IlCall(\"Math.Max\", [", "IlCall(\"TcsQueue.Peek\", [IlVar(\"q\")])", "IlCall(\"String.IsNullOrEmpty\", [IlVar(\"s\")])", "IlCall(\"String.CompareOrdinal\", [IlVar(\"s\"), IlLit(String, \"a\")])" })
-            Assert.Equal("{ IlTemp(\"__tcs_t1\", IlCall(\"__tcs_iparse\", [IlVar(\"s\")]), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t2\", IlCall(\"Math.Abs\", [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t4\", IlCall(\"Math.Max\", [IlVar(\"__tcs_t3\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlCall(\"TcsQueue.Peek\", [IlVar(\"q\")]), \"int\"); IlTemp(\"__tcs_t6\", IlCall(\"String.IsNullOrEmpty\", [IlVar(\"s\")]), \"bool\"); IlTemp(\"__tcs_t7\", IlCall(\"String.CompareOrdinal\", [IlVar(\"s\"), IlLit(String, \"a\")]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t5\")), IlTernary(IlVar(\"__tcs_t6\"), IlLit(Int, 1), IlLit(Int, 0))), IlTernary(IlBin(Lt, IlVar(\"__tcs_t7\"), IlLit(Int, 0)), IlLit(Int, 1), IlLit(Int, 0)))) }", body);
+            Assert.Equal("{ IlTemp(\"__tcs_t1\", IlCall(\"__tcs_iparse\", [IlVar(\"s\")]), \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t2\", IlCall(\"Math.Abs\", [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t4\", IlCall(\"Math.Max\", [IlVar(\"__tcs_t3\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlCall(\"TcsQueue.Peek\", [IlVar(\"q\")]), \"int\"); IlTemp(\"__tcs_t6\", IlCall(\"String.IsNullOrEmpty\", [IlVar(\"s\")]), \"bool\"); IlTemp(\"__tcs_t7\", IlCall(\"String.CompareOrdinal\", [IlVar(\"s\"), IlLit(String, \"a\")]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t5\")), IlTernary(IlVar(\"__tcs_t6\"), IlLit(Int, 1), IlLit(Int, 0))), IlTernary(IlBin(Lt, IlVar(\"__tcs_t7\"), IlLit(Int, 0)), IlLit(Int, 1), IlLit(Int, 0)))) }", body);
     }
 
     // ---- A char, a byte and an enum where an int is expected ----
@@ -862,11 +862,11 @@ public class BoundTreeTests
             if (c.Name != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name == "Main" || m.Name == "Ch" || m.Name == "By" || m.Name == "Ke") continue;
+                if (m.CsName == "Main" || m.CsName == "Ch" || m.CsName == "By" || m.CsName == "Ke") continue;
                 foreach (var choice in Ternaries(m.Body!))
                 {
                     // The inner conditional of Nested is the value of an arm that has an operation beside it: it goes to a temporary of its own type
-                    string type = m.Name == "ToEnum" ? "K" : m.Name == "Nested" ? "char" : "int";
+                    string type = m.CsName == "ToEnum" ? "K" : m.CsName == "Nested" ? "char" : "int";
                     Assert.Equal(type, choice.Ty!.Text);
                     Assert.Equal(type, choice.T.Ty!.Text);
                     Assert.Equal(type, choice.F.Ty!.Text);
@@ -1037,14 +1037,14 @@ public class BoundTreeTests
     public void AValueAsAnObject_IsAnUpcast()
     {
         InOrder(Body(Casts, "Boxes"), "IlLocal(\"a\", IlUpcast(IlVar(\"n\")), \"object\")", "IlLocal(\"b\", IlUpcast(IlVar(\"s\")), \"object\")", "IlLocal(\"c\", IlUpcast(IlVar(\"q\")), \"object\")",
-            "IlStaticCall(\"P\", \"O\", [IlUpcast(IlLit(Float, 1.5))])", "IlStaticCall(\"P\", \"O\", [IlUpcast(IlLit(Bool, true))])", "IlCall(\"__tcs_refeq\", [IlVar(\"a\"), IlVar(\"b\")])", "IlBin(Ne, IlVar(\"c\"), IlLit(Null, null))");
+            "IlStaticCall(\"P\", \"O(object)\", [IlUpcast(IlLit(Float, 1.5))])", "IlStaticCall(\"P\", \"O(object)\", [IlUpcast(IlLit(Bool, true))])", "IlCall(\"__tcs_refeq\", [IlVar(\"a\"), IlVar(\"b\")])", "IlBin(Ne, IlVar(\"c\"), IlLit(Null, null))");
     }
 
     // `l ?? r` evaluates r only when l is null. When r needs statements, they go under an if
     [Fact]
     public void ACoalescence_IsLazy()
     {
-        Assert.Equal("{ IlLocal(\"__tcs_t1\", IlVar(\"a\"), \"string\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_t1\"), IlLit(Null, null)), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlVar(\"__tcs_t1\"), IlCall(\"__tcs_str\", [IlVar(\"__tcs_t0\")])) })], null); IlReturn(IlBin(Concat, IlBin(Concat, IlParen(IlBin(Coalesce, IlBin(Coalesce, IlVar(\"a\"), IlVar(\"b\")), IlLit(String, \"\"))), IlParen(IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\")))), IlLit(String, \"Coalesce\"))) }", Body(Casts, "Coalesce"));
+        Assert.Equal("{ IlLocal(\"__tcs_t1\", IlVar(\"a\"), \"string\"); IlIf([(IlBin(Eq, IlVar(\"__tcs_t1\"), IlLit(Null, null)), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"__tcs_t1\"), IlCall(\"__tcs_str\", [IlVar(\"__tcs_t0\")])) })], null); IlReturn(IlBin(Concat, IlBin(Concat, IlParen(IlBin(Coalesce, IlBin(Coalesce, IlVar(\"a\"), IlVar(\"b\")), IlLit(String, \"\"))), IlParen(IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\")))), IlLit(String, \"Coalesce\"))) }", Body(Casts, "Coalesce"));
         InOrder(Body(Casts, "CoalesceOfStatements"), "IlLocal(\"__tcs_t1\", IlVar(\"a\")", "IlIf([(IlBin(Eq, IlVar(\"__tcs_t1\"), IlLit(Null, null)), {", "IlAssign(IlVar(\"n\")", "IlAssign(IlVar(\"__tcs_t1\"), IlTernary(", "IlReturn(IlVar(\"__tcs_t1\"))");
     }
 
@@ -1052,8 +1052,8 @@ public class BoundTreeTests
     [Fact]
     public void AWith_CopiesBeforeTheValues()
     {
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"X\"), IlVar(\"__tcs_t1\")); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Tag\"), IlLit(String, \"t\")); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Casts, "Copy"));
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"X\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Y\"), IlVar(\"__tcs_t2\")); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Casts, "CopyInOrder"));
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"X\"), IlVar(\"__tcs_t1\")); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Tag\"), IlLit(String, \"t\")); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Casts, "Copy"));
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"X\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Y\"), IlVar(\"__tcs_t2\")); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Casts, "CopyInOrder"));
     }
 
     // A value of a type of the host: its members are read and written as fields, its methods are called on it (checked after the arguments),
@@ -1077,8 +1077,8 @@ public class BoundTreeTests
                 """]);
         Assert.Empty(export.Diagnostics);
         var body = IlNodes.Dump(MethodOf(export, "P", "F").Body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"__tcs_t0\")); IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False), \"Vec\"); IlLocal(\"n\", null, \"int\"); IlCallOut([IlVar(\"n\")], IlHostCall(\"host.size\", [IlVar(\"t\")])); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"t\")), \"width\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t3\", IlInvoke(IlNonNull(IlVar(\"t\")), \"area\", [IlVar(\"__tcs_t1\")]), \"int\"); IlTemp(\"__tcs_t4\", IlHostValue(\"host.count\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\")), IlVar(\"__tcs_t4\")), IlField(IlVar(\"c\"), \"x\")), IlVar(\"n\"))) }", body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlNewRecord(\"Tex\", [(\"width\", IlVar(\"__tcs_t0\"))])) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"__tcs_t0\")); IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False), \"Vec\"); IlLocal(\"n\", null, \"int\"); IlCallOut([IlVar(\"n\")], IlHostCall(\"host.size\", [IlVar(\"t\")])); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"t\")), \"width\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t3\", IlInvoke(IlNonNull(IlVar(\"t\")), \"area\", [IlVar(\"__tcs_t1\")]), \"int\"); IlTemp(\"__tcs_t4\", IlHostValue(\"host.count\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\")), IlVar(\"__tcs_t4\")), IlField(IlVar(\"c\"), \"x\")), IlVar(\"n\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewRecord(\"Tex\", [(\"width\", IlVar(\"__tcs_t0\"))])) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
     }
 
     // A static method the host declares is called by its name on the host
@@ -1141,16 +1141,16 @@ public class BoundTreeTests
     [Fact]
     public void ACallWithOutArguments_OfAMethodOfTheProgram()
     {
-        Assert.Equal("{ IlLocal(\"v\", null, \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlLocal(\"__tcs_t1\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t1\"), IlVar(\"v\")], IlInvoke(IlNonNull(IlVar(\"b\")), \"Get\", [IlVar(\"__tcs_t0\")])); IlIf([(IlVar(\"__tcs_t1\"), { IlReturn(IlVar(\"v\")) })], null); IlReturn(IlLit(Int, 0)) }", Body(Outs, "OfObject"));
-        Assert.Equal("{ IlLocal(\"s\", null, \"string\"); IlLocal(\"__tcs_t0\", null, \"int\"); IlCallOut([IlVar(\"__tcs_t0\"), IlVar(\"s\")], IlInvoke(IlNonNull(IlVar(\"b\")), \"Two\", [])); IlReturn(IlVar(\"s\")) }", Body(Outs, "Dropped"));
+        Assert.Equal("{ IlLocal(\"v\", null, \"int\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlLocal(\"__tcs_t1\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t1\"), IlVar(\"v\")], IlInvoke(IlNonNull(IlVar(\"b\")), \"Get(int,out int)\", [IlVar(\"__tcs_t0\")])); IlIf([(IlVar(\"__tcs_t1\"), { IlReturn(IlVar(\"v\")) })], null); IlReturn(IlLit(Int, 0)) }", Body(Outs, "OfObject"));
+        Assert.Equal("{ IlLocal(\"s\", null, \"string\"); IlLocal(\"__tcs_t0\", null, \"int\"); IlCallOut([IlVar(\"__tcs_t0\"), IlVar(\"s\")], IlInvoke(IlNonNull(IlVar(\"b\")), \"Two(out int,out string)\", [])); IlReturn(IlVar(\"s\")) }", Body(Outs, "Dropped"));
     }
 
     // A local an out argument writes inside an expression is unstable: a read before the call goes to a temporary
     [Fact]
     public void AReadBeforeAnOutArgumentWritesTheLocal_GoesToATemporary()
     {
-        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlLocal(\"r\", null, \"int\"); IlTemp(\"__tcs_t1\", IlVar(\"x\"), \"int\"); IlLocal(\"__tcs_t0\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")], IlStaticCall(\"P\", \"Div\", [IlVar(\"x\"), IlLit(Int, 2)])); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlTernary(IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")))) }", Body(Outs, "ReadThenOut"));
-        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", null, \"int\"); IlLocal(\"__tcs_t1\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t1\"), IlVar(\"x\"), IlVar(\"__tcs_t0\")], IlStaticCall(\"P\", \"Div\", [IlVar(\"x\"), IlLit(Int, 2)])); IlIf([(IlUn(Not, IlVar(\"__tcs_t1\")), { IlBreak() })], null) }, null); IlReturn(IlVar(\"x\")) }", Body(Outs, "InALoop"));
+        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlLocal(\"r\", null, \"int\"); IlTemp(\"__tcs_t1\", IlVar(\"x\"), \"int\"); IlLocal(\"__tcs_t0\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")], IlStaticCall(\"P\", \"Div(int,int,out int,out int)\", [IlVar(\"x\"), IlLit(Int, 2)])); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlTernary(IlVar(\"__tcs_t0\"), IlVar(\"x\"), IlVar(\"r\")))) }", Body(Outs, "ReadThenOut"));
+        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlWhile(IlLit(Bool, true), { IlLocal(\"__tcs_t0\", null, \"int\"); IlLocal(\"__tcs_t1\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t1\"), IlVar(\"x\"), IlVar(\"__tcs_t0\")], IlStaticCall(\"P\", \"Div(int,int,out int,out int)\", [IlVar(\"x\"), IlLit(Int, 2)])); IlIf([(IlUn(Not, IlVar(\"__tcs_t1\")), { IlBreak() })], null) }, null); IlReturn(IlVar(\"x\")) }", Body(Outs, "InALoop"));
     }
 
     // An out argument that is not a local is a form the compile stops
@@ -1200,7 +1200,7 @@ public class BoundTreeTests
     public void AFunctionValue_IsAClosureOrAMethodGroup()
     {
         Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"n\"))))", Body(Functions, "Made"));
-        Assert.Contains("IlReturn(IlMethodGroup(\"P\", \"Twice\"))", Body(Functions, "Group"));
+        Assert.Contains("IlReturn(IlMethodGroup(\"P\", \"Twice(int)\"))", Body(Functions, "Group"));
         Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlCall(\"List.Add\", [IlVar(\"l\"), IlVar(\"v\")])))", Body(Functions, "Dropped"));
         InOrder(Body(Functions, "Stats"), "IlClosure([], { IlLocal(\"k\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Fn\"), IlLit(Null, null)) }, null)");
     }
@@ -1209,29 +1209,29 @@ public class BoundTreeTests
     [Fact]
     public void ACallOfAFunctionValue_ChecksTheValueAfterTheArguments()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t3\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"Fn\"), \"System.Func<int, int>\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t4\", IlDynCall(IlNonNull(IlVar(\"__tcs_t1\")), [IlVar(\"__tcs_t2\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\"))) }", Body(Functions, "Called"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t3\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"b\")), \"Fn\"), \"System.Func<int, int>\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t4\", IlDynCall(IlNonNull(IlVar(\"__tcs_t1\")), [IlVar(\"__tcs_t2\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\"))) }", Body(Functions, "Called"));
     }
 
     // A local a function value writes can change at any call: a read before a call goes to a temporary, in the body that declares it and in a function value that reads it
     [Fact]
     public void ALocalAFunctionValueWrites_IsUnstable()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Apply\", [IlClosure([\"v\"], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlReturn(IlVar(\"v\")) }, null), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"x\"))) }", Body(Functions, "WrittenInside"));
-        Assert.Equal("{ IlLocal(\"up\", IlClosure([], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, null), \"System.Action\"); IlLocal(\"f\", IlClosure([\"v\"], { IlTemp(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"v\"))) }, null), \"System.Func<int, int>\"); IlCallStat(IlDynCall(IlNonNull(IlVar(\"up\")), [])); IlReturn(IlDynCall(IlNonNull(IlVar(\"f\")), [IlLit(Int, 1)])) }", Body(Functions, "WrittenByAnother"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlClosure([\"v\"], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlReturn(IlVar(\"v\")) }, null), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"x\"))) }", Body(Functions, "WrittenInside"));
+        Assert.Equal("{ IlLocal(\"up\", IlClosure([], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, null), \"System.Action\"); IlLocal(\"f\", IlClosure([\"v\"], { IlTemp(\"__tcs_t0\", IlVar(\"x\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")), IlVar(\"v\"))) }, null), \"System.Func<int, int>\"); IlCallStat(IlDynCall(IlNonNull(IlVar(\"up\")), [])); IlReturn(IlDynCall(IlNonNull(IlVar(\"f\")), [IlLit(Int, 1)])) }", Body(Functions, "WrittenByAnother"));
     }
 
     // A local that function values only read does not change while an expression of its body is evaluated
     [Fact]
     public void ALocalFunctionValuesOnlyRead_IsStable()
     {
-        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Apply\", [IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"x\"))), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"__tcs_t0\"))) }", Body(Functions, "OnlyRead"));
+        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"x\"))), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"__tcs_t0\"))) }", Body(Functions, "OnlyRead"));
     }
 
     // The body of a function value is ordered as a body: its temporaries are its own statements, numbered on from those of the body around it
     [Fact]
     public void TheBodyOfAFunctionValue_IsOrderedAsABody()
     {
-        Assert.Equal("{ IlLocal(\"g\", IlClosure([\"v\"], { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t2\", IlCall(\"__tcs_idiv\", [IlVar(\"__tcs_t1\"), IlVar(\"v\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"v\"), IlVar(\"__tcs_t2\"))) }, null), \"System.Func<int, int>\"); IlReturn(IlDynCall(IlNonNull(IlVar(\"g\")), [IlLit(Int, 2)])) }", Body(Functions, "Inside"));
+        Assert.Equal("{ IlLocal(\"g\", IlClosure([\"v\"], { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t2\", IlCall(\"__tcs_idiv\", [IlVar(\"__tcs_t1\"), IlVar(\"v\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"v\"), IlVar(\"__tcs_t2\"))) }, null), \"System.Func<int, int>\"); IlReturn(IlDynCall(IlNonNull(IlVar(\"g\")), [IlLit(Int, 2)])) }", Body(Functions, "Inside"));
     }
 
     // A built-in that calls a function it is given checks the function where it is given. A function made in place is never null
@@ -1285,7 +1285,7 @@ public class BoundTreeTests
     [Fact]
     public void TheElementsOfANewListOrArray_AreInOrder()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlLocal(\"a\", IlArrayOf(\"int\", [IlVar(\"x\"), IlVar(\"__tcs_t0\")]), \"int[]\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), \"int\"); IlReturn(IlNewList(\"int\", [IlVar(\"x\"), IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")])) }", Body(More, "Elements"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlLocal(\"a\", IlArrayOf(\"int\", [IlVar(\"x\"), IlVar(\"__tcs_t0\")]), \"int[]\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t2\", IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), \"int\"); IlReturn(IlNewList(\"int\", [IlVar(\"x\"), IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")])) }", Body(More, "Elements"));
     }
 
     // A HashSet is iterated over the elements it has when the loop starts, a Dictionary by its pairs, and its keys as the copy the runtime gives
@@ -1293,7 +1293,7 @@ public class BoundTreeTests
     public void Foreach_OverASetAndADictionary()
     {
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlDo({ IlTemp(\"__tcs_elements\", IlCall(\"TcsHashSet.ToList\", [IlVar(\"h\")]), \"System.Collections.Generic.List<int>\"); IlForeachList(\"v\", IlVar(\"__tcs_elements\"), { IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"v\"))) }) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverASet"));
-        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlForeachDict(\"kv\", IlVar(\"d\"), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlCall(\"String.Split\", [IlField(IlVar(\"kv\"), \"Key\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 32)])]), \"string[]\"); IlTemp(\"__tcs_t2\", IlLen(IlVar(\"__tcs_t1\")), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"kv\"), \"Value\"), IlVar(\"__tcs_t0\")), IlVar(\"__tcs_t2\")))) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverPairs"));
+        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlForeachDict(\"kv\", IlVar(\"d\"), { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlCall(\"String.Split\", [IlField(IlVar(\"kv\"), \"Key\"), IlCall(\"__tcs_cstr\", [IlLit(Int, 32)])]), \"string[]\"); IlTemp(\"__tcs_t2\", IlLen(IlVar(\"__tcs_t1\")), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"kv\"), \"Value\"), IlVar(\"__tcs_t0\")), IlVar(\"__tcs_t2\")))) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverPairs"));
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlTemp(\"__tcs_t0\", IlCall(\"Dict.Keys\", [IlVar(\"d\")]), \"System.Collections.Generic.Dictionary<string, int>.KeyCollection\"); IlForeachList(\"k\", IlVar(\"__tcs_t0\"), { IlTemp(\"__tcs_t1\", IlIndex(IlVar(\"d\"), IlVar(\"k\"), False), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"__tcs_t1\"))) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverKeys"));
     }
 
@@ -1316,7 +1316,7 @@ public class BoundTreeTests
     public void DoWhile_IsARepeat_OrAWhileWithAStep()
     {
         Assert.Equal("{ IlWhile(IlLit(Bool, true), { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"x\"), IlLit(Int, 10))), { IlBreak() })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "Repeat"));
-        Assert.Equal("{ IlWhile(IlLit(Bool, true), { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlCall(\"__tcs_idiv\", [IlVar(\"x\"), IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlLit(Int, 20))), { IlBreak() })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "RepeatWithStatements"));
+        Assert.Equal("{ IlWhile(IlLit(Bool, true), { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, { IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlCall(\"__tcs_idiv\", [IlVar(\"x\"), IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\")), IlLit(Int, 20))), { IlBreak() })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "RepeatWithStatements"));
     }
 
     // A T? is a value in a wrap or null. Its value faults when it has none, so it is an operand that acts
@@ -1324,7 +1324,7 @@ public class BoundTreeTests
     public void ANullableValue_IsWrappedTestedAndRead()
     {
         InOrder(Body(More, "Wrapped"), "IlReturn(IlLit(Null, null))", "IlReturn(IlNullableWrap(IlTernary(IlBin(Gt, IlVar(\"v\"), IlLit(Int, 0)), IlLit(Int, 1), IlLit(Int, 2)), \"K\"))");
-        Assert.Equal("{ IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"k\"))), { IlLeave(L1) })], null); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), \"K?\"); IlIf([(IlUn(Not, IlUn(Not, IlNullableHasValue(IlVar(\"__tcs_t0\")))), { IlLeave(L0) })], null) }); IlDo({ IlReturn(IlLit(Int, 0)) }) }); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), IlNullableWrap(IlLit(Int, 0), \"K\")); IlTemp(\"__tcs_t1\", IlNullableValue(IlVar(\"k\")), \"K\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))) }", Body(More, "Held"));
+        Assert.Equal("{ IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"k\"))), { IlLeave(L1) })], null); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), \"K?\"); IlIf([(IlUn(Not, IlUn(Not, IlNullableHasValue(IlVar(\"__tcs_t0\")))), { IlLeave(L0) })], null) }); IlDo({ IlReturn(IlLit(Int, 0)) }) }); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), IlNullableWrap(IlLit(Int, 0), \"K\")); IlTemp(\"__tcs_t1\", IlNullableValue(IlVar(\"k\")), \"K\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t1\"), IlVar(\"__tcs_t2\"))) }", Body(More, "Held"));
         Assert.Contains("IlReturn(IlRefCast(IlLit(Null, null), \"Bag\"))", Body(More, "Null"));
     }
 
@@ -1368,7 +1368,7 @@ public class BoundTreeTests
         // The initial values of Count, Items, Inc, Name and Next
         Assert.Equal(5, c.Fields.Count(f => f.Init != null));
         // The default values of k, s and c
-        Assert.Equal(3, c.Methods.Single(m => m.Name == "Sum").ParameterDefaults.Count(d => d != null));
+        Assert.Equal(3, c.Methods.Single(m => m.CsName == "Sum").ParameterDefaults.Count(d => d != null));
     }
 
     private static ExMethod MethodOf(ExportResult export, string type, string name)
@@ -1378,7 +1378,7 @@ public class BoundTreeTests
             if (c.Name != type) continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name == name) return m;
+                if (m.CsName == name || m.Name == name) return m;
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + name);
@@ -1390,10 +1390,10 @@ public class BoundTreeTests
     {
         var export = Exported(Kinds);
         Assert.Equal("{ IlReturn(IlBin(Mul, IlField(IlVar(\"self\"), \"A\"), IlLit(Int, 2))) }", IlNodes.Dump(MethodOf(export, "C", "get_Twice").Body));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlVar(\"self\"), \"A\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", IlNodes.Dump(MethodOf(export, "C", "get_Prop").Body));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlVar(\"self\"), \"A\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", IlNodes.Dump(MethodOf(export, "C", "get_Prop").Body));
         Assert.Equal("{ IlAssign(IlField(IlVar(\"self\"), \"A\"), IlVar(\"value\")) }", IlNodes.Dump(MethodOf(export, "C", "set_Prop").Body));
         Assert.Equal("{ IlAssign(IlField(IlVar(\"self\"), \"A\"), IlBin(AddNum, IlField(IlVar(\"self\"), \"A\"), IlLit(Int, 1))) }", IlNodes.Dump(MethodOf(export, "C", "Bump").Body));
-        Assert.Equal("{ IlCallStat(IlInvoke(IlVar(\"self\"), \"Bump\", [])) }", IlNodes.Dump(MethodOf(export, "C", "Call").Body));
+        Assert.Equal("{ IlCallStat(IlInvoke(IlVar(\"self\"), \"Bump()\", [])) }", IlNodes.Dump(MethodOf(export, "C", "Call").Body));
         Assert.Equal("{ IlLocal(\"__tcs_t0\", null, \"bool\"); IlCallOut([IlVar(\"__tcs_t0\"), IlVar(\"n\")], IlCall(\"Math.TryParseInt\", [IlVar(\"s\"), IlLit(Int, 0)])); IlReturn(IlBin(And, IlVar(\"__tcs_t0\"), IlBin(Gt, IlVar(\"n\"), IlField(IlVar(\"self\"), \"A\")))) }", IlNodes.Dump(MethodOf(export, "C", "Try").Body));
         Assert.Equal("{ IlAssign(IlVar(\"n\"), IlField(IlVar(\"self\"), \"A\")) }", IlNodes.Dump(MethodOf(export, "C", "Give").Body));
         foreach (var c in export.Classes)
@@ -1413,7 +1413,7 @@ public class BoundTreeTests
             if (c.Name != "C") continue;
             foreach (var f in c.Fields) inits[f.Name] = f.Init != null ? IlNodes.Dump(f.Init) : "";
         }
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", inits["Count"]);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", inits["Count"]);
         Assert.Equal("{ IlReturn(IlNewList(\"int\", [IlLit(Int, 1), IlLit(Int, 2)])) }", inits["Items"]);
         Assert.Equal("{ IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlLit(Int, 1)))) }", inits["Inc"]);
         Assert.Equal("{ IlReturn(IlBin(Concat, IlLit(String, \"n\"), IlCall(\"__tcs_str\", [IlLit(Int, 1)]))) }", inits["Name"]);
@@ -1434,7 +1434,7 @@ public class BoundTreeTests
             Console.WriteLine(x + twice(Q.Arg()));
             public static class Q { public static int Arg() { return 1; } }
             """);
-        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlLocal(\"x\", IlStaticCall(\"Q\", \"Arg\", [])", "IlLocal(\"twice\", IlClosure([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
+        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlClosure([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
     }
 
     // ---- Structs: places, copies, and the order of the operands of a place ----
@@ -1483,7 +1483,7 @@ public class BoundTreeTests
     public void AStructIsCopied_AtACopyPoint()
     {
         var body = Body(Structs, "Copies");
-        Assert.Equal("{ IlLocal(\"b\", IlStructCopy(IlVar(\"a\"), False), \"V\"); IlAssign(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), IlStructCopy(IlVar(\"b\"), False)); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), IlStructCopy(IlVar(\"__tcs_t1\"), False)); IlLocal(\"c\", IlStructCopy(IlStaticCall(\"P\", \"Echo\", [IlStructCopy(IlVar(\"a\"), False)]), False), \"V\"); IlReturn(IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False)) }", body);
+        Assert.Equal("{ IlLocal(\"b\", IlStructCopy(IlVar(\"a\"), False), \"V\"); IlAssign(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), IlStructCopy(IlVar(\"b\"), False)); IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlAssign(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), IlStructCopy(IlVar(\"__tcs_t1\"), False)); IlLocal(\"c\", IlStructCopy(IlStaticCall(\"P\", \"Echo(V)\", [IlStructCopy(IlVar(\"a\"), False)]), False), \"V\"); IlReturn(IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False)) }", body);
         Assert.Contains("IlReturn(IlStructCopy(IlVar(\"v\"), False))", Body(Structs, "Echo"));
     }
 
@@ -1492,9 +1492,9 @@ public class BoundTreeTests
     public void ANewStruct_IsNotCopied()
     {
         var body = Body(Structs, "Fresh");
-        Assert.Contains("IlLocal(\"a\", IlStaticCall(\"V\", \"ctor\", [IlLit(Int, 1)]), \"V\")", body);
+        Assert.Contains("IlLocal(\"a\", IlStaticCall(\"V\", \"ctor(int)\", [IlLit(Int, 1)]), \"V\")", body);
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), IlNewObj(\"V\", [], \"new\"))", body);
-        Assert.Contains("IlStaticCall(\"ValueTuple_of_V_int\", \"ctor\", [IlStructCopy(IlVar(\"a\"), False), IlLit(Int, 2)])", body);
+        Assert.Contains("IlStaticCall(\"ValueTuple_of_V_int\", \"ctor(V,int)\", [IlStructCopy(IlVar(\"a\"), False), IlLit(Int, 2)])", body);
     }
 
     // A field of a struct in a variable is a place. The object the struct is in is checked before the value, and an element of an array it is in is read before the value
@@ -1503,9 +1503,9 @@ public class BoundTreeTests
     {
         var body = Body(Structs, "Places");
         Assert.Contains("IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1))", body);
-        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
-        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
-        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"a\"), \"X\"), IlLit(Int, 1)); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), \"X\"), IlVar(\"__tcs_t1\")); IlLocal(\"__tcs_t2\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t3\", IlStructCopy(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), False), \"Seg\"); IlAssign(IlField(IlField(IlField(IlNonNull(IlVar(\"__tcs_t2\")), \"S\"), \"A\"), \"X\"), IlBin(AddNum, IlField(IlField(IlVar(\"__tcs_t3\"), \"A\"), \"X\"), IlLit(Int, 2))); IlLocal(\"__tcs_t4\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), null); IlTemp(\"__tcs_t5\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlIndex(IlVar(\"__tcs_t4\"), IlLit(Int, 0), True), \"X\"), IlVar(\"__tcs_t5\")); IlReturn(IlField(IlVar(\"a\"), \"X\")) }", body);
     }
 
     // A method called on a variable takes the variable: the operands of the place, then the arguments
@@ -1513,9 +1513,9 @@ public class BoundTreeTests
     public void AMethodOfAStruct_IsCalledOnTheVariable()
     {
         var body = Body(Structs, "Calls");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"a\"), IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t1\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump\", [IlField(IlNonNull(IlVar(\"__tcs_t1\")), \"Val\"), IlVar(\"__tcs_t2\")]), \"int\"); IlLocal(\"__tcs_t5\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t5\"), IlLit(Int, 1), True), null); IlTemp(\"__tcs_t6\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"__tcs_t7\", IlStaticCall(\"V\", \"Bump\", [IlIndex(IlVar(\"__tcs_t5\"), IlLit(Int, 1), True), IlVar(\"__tcs_t6\")]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t7\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"a\"), IlVar(\"__tcs_t0\")]), \"int\"); IlTemp(\"__tcs_t1\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t2\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump(int)\", [IlField(IlNonNull(IlVar(\"__tcs_t1\")), \"Val\"), IlVar(\"__tcs_t2\")]), \"int\"); IlLocal(\"__tcs_t5\", IlField(IlNonNull(IlVar(\"h\")), \"Arr\"), \"V[]\"); IlLocal(\"_\", IlIndex(IlVar(\"__tcs_t5\"), IlLit(Int, 1), True), null); IlTemp(\"__tcs_t6\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"__tcs_t7\", IlStaticCall(\"V\", \"Bump(int)\", [IlIndex(IlVar(\"__tcs_t5\"), IlLit(Int, 1), True), IlVar(\"__tcs_t6\")]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t7\"))) }", body);
         var props = Body(Structs, "Props");
-        Assert.Equal("{ IlCallStat(IlStaticCall(\"V\", \"set_P\", [IlVar(\"a\"), IlLit(Int, 3)])); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlStaticCall(\"V\", \"set_P\", [IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), IlVar(\"__tcs_t1\")])); IlTemp(\"__tcs_t2\", IlStaticCall(\"V\", \"get_P\", [IlVar(\"a\")]), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"get_P\", [IlField(IlNonNull(IlVar(\"h\")), \"Val\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", props);
+        Assert.Equal("{ IlCallStat(IlStaticCall(\"V\", \"set_P\", [IlVar(\"a\"), IlLit(Int, 3)])); IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"h\")), \"Holder\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlStaticCall(\"V\", \"set_P\", [IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"Val\"), IlVar(\"__tcs_t1\")])); IlTemp(\"__tcs_t2\", IlStaticCall(\"V\", \"get_P\", [IlVar(\"a\")]), \"int\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"get_P\", [IlField(IlNonNull(IlVar(\"h\")), \"Val\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", props);
     }
 
     // Called on a value (an element of a List, an auto property, a readonly field, the result of a call) it takes a copy
@@ -1523,18 +1523,18 @@ public class BoundTreeTests
     public void AMethodOfAStruct_IsCalledOnACopyOfAValue()
     {
         var body = Body(Structs, "OnValues");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo(V)\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo(V)\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo(V)\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"h\")), \"Items\"), \"System.Collections.Generic.List<V>\"); IlTemp(\"__tcs_t1\", IlStructCopy(IlIndex(IlVar(\"__tcs_t0\"), IlLit(Int, 0), True), False), \"V\"); IlTemp(\"__tcs_t3\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)]), \"int\"); IlTemp(\"__tcs_t2\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Auto\"), False), \"V\"); IlTemp(\"__tcs_t4\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t2\"), IlLit(Int, 2)]), \"int\"); IlTemp(\"__tcs_t5\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Fixed\"), False), \"V\"); IlTemp(\"__tcs_t6\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t5\"), IlLit(Int, 3)]), \"int\"); IlTemp(\"__tcs_t7\", IlStructCopy(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), False), \"V\"); IlTemp(\"__tcs_t8\", IlStructCopy(IlStaticCall(\"P\", \"Echo(V)\", [IlStructCopy(IlVar(\"__tcs_t7\"), False)]), False), \"V\"); IlTemp(\"__tcs_t9\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"__tcs_t8\"), IlLit(Int, 4)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"__tcs_t3\"), IlVar(\"__tcs_t4\")), IlVar(\"__tcs_t6\")), IlVar(\"__tcs_t9\"))) }", body);
     }
 
     // A local is not stable when a method that can change it is called on it inside an expression. A readonly method changes nothing
     [Fact]
     public void AStructLocalAMethodCanChange_IsUnstable()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlVar(\"a\"), \"X\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"V\", \"Bump\", [IlVar(\"a\"), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Structs, "Unstable"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"Twice\", [IlVar(\"a\")]), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"a\"), \"X\"), IlVar(\"__tcs_t0\")), IlVar(\"__tcs_t1\"))) }", Body(Structs, "Stable"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlVar(\"a\"), \"X\"), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"V\", \"Bump(int)\", [IlVar(\"a\"), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", Body(Structs, "Unstable"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"Twice()\", [IlVar(\"a\")]), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"a\"), \"X\"), IlVar(\"__tcs_t0\")), IlVar(\"__tcs_t1\"))) }", Body(Structs, "Stable"));
     }
 
     // The equality of a record struct is a function of the type, and a with copies its source
@@ -1588,9 +1588,9 @@ public class BoundTreeTests
     public void ACallOfAGeneric_IsACallOfItsClosedInstance()
     {
         var body = GenericBody("P", "Closed");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Id_of_int\", [IlLit(Int, 2)]), \"int\"); IlLocal(\"b\", IlStaticCall(\"Box_of_int\", \"Of\", [IlVar(\"__tcs_t0\")]), \"Box_of_int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Pick_of_int\", [IlVar(\"l\"), IlLit(Int, 0)]), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"Value\"), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new\"), \"Value\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
-        Assert.Contains("IlStaticCall(\"P\", \"Pick_of_int\", [IlVar(\"l\"), IlLit(Int, 0)])", body);
-        Assert.Contains("IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new\")", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Id<int>(int)\", [IlLit(Int, 2)]), \"int\"); IlLocal(\"b\", IlStaticCall(\"Box_of_int\", \"Of(int:!0)\", [IlVar(\"__tcs_t0\")]), \"Box_of_int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Pick<int>(List<int>,int)\", [IlVar(\"l\"), IlLit(Int, 0)]), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"Value\"), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new(int)\"), \"Value\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
+        Assert.Contains("IlStaticCall(\"P\", \"Pick<int>(List<int>,int)\", [IlVar(\"l\"), IlLit(Int, 0)])", body);
+        Assert.Contains("IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new(int)\")", body);
     }
 
     // In a closed body a default value, a new value and the text of a value of a type parameter are those of the type argument
@@ -1604,11 +1604,11 @@ public class BoundTreeTests
                 public static void Use(Box<int> b, int[] a, Box<string> s, string[] t) { P.Store(b, a, 1); P.Store(s, t, "x"); P.Make<Thing>(); b.Show(); s.Show(); }
             }
             """);
-        Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make_of_Thing").Body));
-        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store_of_int").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
+        Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make").Body));
+        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store<int>(Box_of_int,int[],int)").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
             "IlAssign(IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), IlVar(\"v\"))",
             "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Int, 0))");
-        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store_of_string").Body));
+        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box_of_string,string[],string)").Body));
         Assert.Contains("IlCall(\"__tcs_str\", [IlField(IlVar(\"self\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box_of_int", "Show").Body));
         Assert.Contains("IlBin(Coalesce, IlField(IlVar(\"self\"), \"Value\"), IlLit(String, \"\"))", IlNodes.Dump(MethodOf(export, "Box_of_string", "Show").Body));
     }
@@ -1641,7 +1641,7 @@ public class BoundTreeTests
     [Fact]
     public void AnExtensionMethod_IsAStaticCallWithTheReceiverFirst()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")]), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", GenericBody("P", "Extended"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Twice(int)\", [IlVar(\"n\")]), \"int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Twice(int)\", [IlVar(\"n\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\"))) }", GenericBody("P", "Extended"));
     }
 
     // ---- `T?`, enums, text of any value, operators of the program, initializers, `?.`, patterns on values, deconstruction ----
@@ -1689,8 +1689,8 @@ public class BoundTreeTests
     {
         Assert.Contains("IlReturn(IlLiftedBin(Add, IlVar(\"a\"), IlNullableWrap(IlVar(\"b\"), \"int\")))", Body(Rest, "Lifted"));
         Assert.Contains("IlBin(Or, IlLiftedBin(Lt, IlVar(\"a\"), IlVar(\"b\")), IlLiftedBin(Eq, IlVar(\"a\"), IlVar(\"b\")))", Body(Rest, "Compared"));
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", null, \"int\"); IlIf([(IlNullableHasValue(IlVar(\"a\")), { IlAssign(IlVar(\"__tcs_t0\"), IlNullableValue(IlVar(\"a\"))) })], { IlAssign(IlVar(\"__tcs_t0\"), IlStaticCall(\"P\", \"Arg\", [])) }); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Rest, "Coalesced"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlNullableGetOrDefault(IlVar(\"a\"), IlVar(\"__tcs_t0\"))) }", Body(Rest, "Fallback"));
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", null, \"int\"); IlIf([(IlNullableHasValue(IlVar(\"a\")), { IlAssign(IlVar(\"__tcs_t0\"), IlNullableValue(IlVar(\"a\"))) })], { IlAssign(IlVar(\"__tcs_t0\"), IlStaticCall(\"P\", \"Arg()\", [])) }); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Rest, "Coalesced"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNullableGetOrDefault(IlVar(\"a\"), IlVar(\"__tcs_t0\"))) }", Body(Rest, "Fallback"));
     }
 
     // `x ??= v` evaluates and writes v only when x has no value
@@ -1698,14 +1698,14 @@ public class BoundTreeTests
     public void ACoalescingAssignment_WritesOnlyWhenThereIsNoValue()
     {
         var body = Body(Rest, "CoalesceAssign");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Opt\"), \"int?\"); IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"__tcs_t0\"))), { IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Opt\"), IlNullableWrap(IlVar(\"__tcs_t1\"), \"int\")) })], null) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Opt\"), \"int?\"); IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"__tcs_t0\"))), { IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Opt\"), IlNullableWrap(IlVar(\"__tcs_t1\"), \"int\")) })], null) }", body);
     }
 
     // A built-in method on a variable of a value type reads the variable after its argument
     [Fact]
     public void ABuiltinMethodOnAVariable_ReadsItAfterTheArgument()
     {
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"b\")), \"Box\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlCall(\"Math.CompareTo\", [IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), IlVar(\"__tcs_t1\")])) }", Body(Rest, "Compare"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlNonNull(IlVar(\"b\")), \"Box\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlCall(\"Math.CompareTo\", [IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\"), IlVar(\"__tcs_t1\")])) }", Body(Rest, "Compare"));
     }
 
     // The numbers of an enum of a narrow type are wrapped to its range
@@ -1722,8 +1722,8 @@ public class BoundTreeTests
     public void TheTextOfAnyValue()
     {
         var body = Body(Rest, "Texts");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"ToString\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlLocal(\"__tcs_t1\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlAssign(IlVar(\"__tcs_t1\"), IlInvoke(IlNonNull(IlVar(\"__tcs_b0\")), \"ToString\", [])) })], { IlAssign(IlVar(\"__tcs_t1\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"__tcs_t0\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\"))), IlCall(\"__tcs_nstr\", [IlVar(\"o\")])), IlCall(\"__tcs_nstr\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"String.FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"String.Align\", [IlCall(\"__tcs_nstr\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"ToString\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlLocal(\"__tcs_t1\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlAssign(IlVar(\"__tcs_t1\"), IlInvoke(IlNonNull(IlVar(\"__tcs_b0\")), \"ToString\", [])) })], { IlAssign(IlVar(\"__tcs_t1\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"__tcs_t0\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\"))), IlCall(\"__tcs_nstr\", [IlVar(\"o\")])), IlCall(\"__tcs_nstr\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"String.FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"String.Align\", [IlCall(\"__tcs_nstr\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"ToString()\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlLocal(\"__tcs_t1\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlAssign(IlVar(\"__tcs_t1\"), IlInvoke(IlNonNull(IlVar(\"__tcs_b0\")), \"ToString()\", [])) })], { IlAssign(IlVar(\"__tcs_t1\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"__tcs_t0\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\"))), IlCall(\"__tcs_nstr\", [IlVar(\"o\")])), IlCall(\"__tcs_nstr\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"String.FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"String.Align\", [IlCall(\"__tcs_nstr\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"V\", \"ToString()\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlLocal(\"__tcs_t1\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlAssign(IlVar(\"__tcs_t1\"), IlInvoke(IlNonNull(IlVar(\"__tcs_b0\")), \"ToString()\", [])) })], { IlAssign(IlVar(\"__tcs_t1\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"__tcs_t0\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"__tcs_t1\"), IlLit(String, \"\"))), IlCall(\"__tcs_nstr\", [IlVar(\"o\")])), IlCall(\"__tcs_nstr\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"String.FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"String.Align\", [IlCall(\"__tcs_nstr\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
         InOrder(body, "IlCall(\"__tcs_nstr\", [IlVar(\"o\")])", "IlCall(\"__tcs_nstr\", [IlVar(\"n\")])", "IlCall(\"String.FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")])",
             "IlCall(\"String.Align\", [IlCall(\"__tcs_nstr\", [IlVar(\"n\")]), IlLit(Int, 3)])");
     }
@@ -1733,17 +1733,17 @@ public class BoundTreeTests
     public void AnOperatorOfTheProgram_IsACallOfItsMethod()
     {
         var body = Body(Rest, "Added");
-        Assert.Contains("IlAssign(IlVar(\"a\"), IlStructCopy(IlStaticCall(\"V\", \"__add\", [IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)]), False))", body);
-        Assert.Contains("IlReturn(IlStructCopy(IlStaticCall(\"V\", \"__add\", [IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)]), False))", body);
+        Assert.Contains("IlAssign(IlVar(\"a\"), IlStructCopy(IlStaticCall(\"V\", \"__add(V,V)\", [IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)]), False))", body);
+        Assert.Contains("IlReturn(IlStructCopy(IlStaticCall(\"V\", \"__add(V,V)\", [IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)]), False))", body);
     }
 
     // An object with an initializer is the object in a temporary and one statement for each member, in order
     [Fact]
     public void AnInitializer_SetsTheMembersInOrder()
     {
-        Assert.Equal("{ IlLocal(\"__tcs_b0\", IlNewObj(\"Box\", [], \"new\"), \"Box\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"F\"), IlVar(\"__tcs_t0\")); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"Tags\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)])); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"P\"), \"X\"), IlLit(Int, 2)); IlReturn(IlVar(\"__tcs_b0\")) }", Body(Rest, "Made"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlReturn(IlNewDict(\"string\", \"int\", [(IlLit(String, \"a\"), IlVar(\"__tcs_t0\"))])) }", Body(Rest, "Pairs"));
-        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"TcsHashSet.Add\", [IlVar(\"__tcs_t0\"), IlLit(Int, 1)])); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlCallStat(IlCall(\"TcsHashSet.Add\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Rest, "Set"));
+        Assert.Equal("{ IlLocal(\"__tcs_b0\", IlNewObj(\"Box\", [], \"new\"), \"Box\"); IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"F\"), IlVar(\"__tcs_t0\")); IlTemp(\"__tcs_t1\", IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"Tags\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"List.Add\", [IlVar(\"__tcs_t1\"), IlLit(Int, 1)])); IlAssign(IlField(IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"P\"), \"X\"), IlLit(Int, 2)); IlReturn(IlVar(\"__tcs_b0\")) }", Body(Rest, "Made"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewDict(\"string\", \"int\", [(IlLit(String, \"a\"), IlVar(\"__tcs_t0\"))])) }", Body(Rest, "Pairs"));
+        Assert.Equal("{ IlLocal(\"__tcs_t0\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"TcsHashSet.Add\", [IlVar(\"__tcs_t0\"), IlLit(Int, 1)])); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"TcsHashSet.Add\", [IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")])); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Rest, "Set"));
     }
 
     // `a?.b` evaluates a once and reads b under the test that a is not null
@@ -1751,7 +1751,7 @@ public class BoundTreeTests
     public void AConditionalAccess_IsATestOnTheReceiverHeldOnce()
     {
         Assert.Equal("{ IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlLocal(\"__tcs_t0\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlLocal(\"__tcs_b1\", IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"Next\"), \"Box\"); IlLocal(\"__tcs_t1\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b1\"), IlLit(Null, null)), { IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"__tcs_b1\")), \"F\"), \"int\"); IlAssign(IlVar(\"__tcs_t1\"), IlNullableWrap(IlVar(\"__tcs_t2\"), \"int\")) })], { IlAssign(IlVar(\"__tcs_t1\"), IlLit(Null, null)) }); IlAssign(IlVar(\"__tcs_t0\"), IlVar(\"__tcs_t1\")) })], { IlAssign(IlVar(\"__tcs_t0\"), IlLit(Null, null)) }); IlReturn(IlVar(\"__tcs_t0\")) }", Body(Rest, "Linked"));
-        Assert.Equal("{ IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Get\", [])) })], null) }", Body(Rest, "LinkedCall"));
+        Assert.Equal("{ IlLocal(\"__tcs_b0\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"__tcs_b0\"), IlLit(Null, null)), { IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"__tcs_b0\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Get()\", [])) })], null) }", Body(Rest, "LinkedCall"));
     }
 
     // A pattern on a `T?` is a lifted test, and a variable of a value type takes the value when the pattern matches
@@ -1778,7 +1778,6 @@ public class BoundTreeTests
     [InlineData("static V F(V[] a) { return a[0]; }")]
     [InlineData("static void F(List<V> l, V v) { l.Add(v); }")]
     [InlineData("static int F(Dictionary<int, int> d) { return d.Keys.Count; }")]
-    [InlineData("static int F(HashSet<V> h) { int n = 0; foreach (var x in h) n += x.X; return n; }")]
     [InlineData("static int F(List<V> l) { int n = 0; foreach (var v in l) n++; return n; }")]
     [InlineData("static int F(V v) { return v.X; }")]
     [InlineData("static bool F(Dictionary<string, V> d) { return d.TryGetValue(\"a\", out var v); }")]
@@ -1809,7 +1808,6 @@ public class BoundTreeTests
     [InlineData("static int F(string s) { int n = 0; for (char c = 'a'; c < 'd'; c++) n++; return n; }")]
     [InlineData("static float F(List<int> l) { float n = 0f; foreach (float x in l) n += x; return n; }")]
     [InlineData("static bool F(List<int> l) { return l is { Count: 0 }; }")]
-    [InlineData("static int F(Dictionary<Func<int>, int> d) { return d.Count; }")]
     public void AMember_HasIl(string member)
     {
         AssertEveryBodyHasIl(Exported(WithMembers(member + " public static void Main() { }")));

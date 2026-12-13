@@ -343,7 +343,7 @@ public sealed class CEmitter
 
     private void RequireId(string name)
     {
-        if (!Names.IsId(name)) Fail.Internal("identifier is not supported by the C backend: " + name);
+        if (Names.Id(name) == CFail.Unsupported) Fail.Internal("identifier is not supported by the C backend: " + name);
     }
 
     private void ValidateProgram()
@@ -433,7 +433,7 @@ public sealed class CEmitter
         if (entry == "")
         {
             if (error != "") Fail.Internal(error);
-            else if (_digestF32) Fail.Report("--digest-f32 requires a static void Main() entry point");
+            else if (_digestF32) Fail.Limit("--digest-f32 requires a static void Main() entry point");
             return null;
         }
         foreach (var c in _program.Classes)
@@ -441,7 +441,7 @@ public sealed class CEmitter
             if (c.Name != entry) continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name == "Main" && m.IsStatic && m.Parameters.Count == 0) return new EntryPoint(c, m);
+                if (m.Name == "Main()" && m.IsStatic) return new EntryPoint(c, m);
             }
         }
         return null;
@@ -788,7 +788,7 @@ public sealed class CEmitter
                     var receiverType = TypeOf(field.Recv);
                     if (receiverType.Kind != CTypeKind.Ref)
                     {
-                        Fail.Report("field receiver is not a class reference");
+                        Fail.Internal("field receiver is not a class reference");
                         return;
                     }
                     // Evaluate the receiver before the value (C's `=` does not define the evaluation order of its sides)
@@ -1326,7 +1326,7 @@ public sealed class CEmitter
             case IlParen paren: return "(" + RenderExpr(paren.E) + ")";
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
-            case IlStaticCall call: return RenderUserCall(Named(call));
+            case IlStaticCall call: return RenderUserCall(call);
             case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Callee.Full), call.Args);
             case IlHostValue value: return RenderForeignValue(HostValue(value.Value.Full), out CType hostRendered);
             case IlDynCall dynCall: return RenderDynCall(dynCall);
@@ -1407,7 +1407,7 @@ public sealed class CEmitter
             return RenderStructPlace(field.Recv) + "." + Names.Field(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
         {
-            Fail.Report("field receiver is not a class reference");
+            Fail.Internal("field receiver is not a class reference");
             return "";
         }
         FieldInChain(receiver.Name!, field.Field.Name);
@@ -1709,14 +1709,8 @@ public sealed class CEmitter
         if (callee == "__tcs_nstr") return RenderNullableToString(call.Args[0]);
         if (callee == "List.Add") return RenderListAdd(call);
         if (IsIntrinsicCallee(call.Callee)) return RenderIntrinsic(call);
-        Fail.Report("unsupported intrinsic or callee: " + call.Callee);
+        Fail.Internal("unsupported intrinsic or callee: " + call.Callee);
         return "";
-    }
-
-    // The same call written by name, which is the form the functions for the program's functions take
-    private static IlCall Named(IlStaticCall call)
-    {
-        return new IlCall(call.Callee.Owner + "." + call.Callee.Name, call.Args, call.Ty, call.Origin);
     }
 
     // digest consumes f32 bits directly, so strip IL's f32 stringification (__tcs_fstr) and
@@ -1779,12 +1773,16 @@ public sealed class CEmitter
             LayoutRef(listType.Element!) + "); })";
     }
 
-    private string RenderUserCall(IlCall call)
+    private string RenderUserCall(IlStaticCall call)
     {
-        if (TryStructCallee(call.Callee, out var st, out var member))
-            return RenderStructCall(st, member, call.Args);
-        var cls = ParseUserCallee(call.Callee, out string method);
-        if (Fail.Failed) return "";
+        string cls = call.Callee.Owner;
+        string method = call.Callee.Name;
+        if (_facts.Structs.TryGetValue(cls, out var st)) return RenderStructCall(st, method, call.Args);
+        if (!_classes.ContainsKey(cls))
+        {
+            Fail.Internal("unknown call target class: " + call.Callee.Full);
+            return "";
+        }
         var fact = _facts.Method(cls, method);
         if (!fact.IsStatic && call.Args.Count >= 1)
         {
@@ -1878,37 +1876,6 @@ public sealed class CEmitter
             foreach (var outArgument in outArguments) arguments.Add(outArgument);
         }
         return function + "(" + string.Join(", ", arguments) + ")";
-    }
-
-    // A (Class, Method) pair: returns Class, with Method as out
-    private string ParseUserCallee(string callee, out string method)
-    {
-        method = "";
-        var u = new Utf8Bytes(callee);
-        int dot = -1;
-        int lastDot = -1;
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.')
-            {
-                if (dot < 0) dot = i;
-                lastDot = i;
-            }
-        }
-        if (dot <= 0 || dot != lastDot || dot == u.Length - 1)
-        {
-            Fail.Report("unsupported intrinsic or callee: " + callee);
-            return "";
-        }
-        var cls = ContractFacts.Sub(callee, 0, dot);
-        method = ContractFacts.Sub(callee, dot + 1, u.Length);
-        if (!_classes.ContainsKey(cls))
-        {
-            Fail.Internal("unknown call target class: " + callee);
-            method = "";
-            return "";
-        }
-        return cls;
     }
 
     // ==== CEmitter.Statements.cs ====
@@ -2520,7 +2487,7 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         if (!_facts.IsDictKey(type.KeyType!))
         {
-            Fail.Report($"Dictionary key type not supported: {type.KeyType!.Display()}");
+            Fail.Internal($"Dictionary key type not supported: {type.KeyType!.Display()}");
             return "";
         }
         var dictTemp = Temp("dict");
@@ -2633,9 +2600,9 @@ public sealed class CEmitter
         MethodFact? fact = null;
         if (call is IlStaticCall userCall)
         {
-            if (TryStructCallee(userCall.Callee.Owner + "." + userCall.Callee.Name, out var st, out var member))
+            if (_facts.Structs.TryGetValue(userCall.Callee.Owner, out var st))
             {
-                if (member != "ctor" && member != "op_Equality") fact = _facts.Method(st.Name, member);
+                if (userCall.Callee.Kind == IlRefKind.Method || userCall.Callee.Kind == IlRefKind.Getter || userCall.Callee.Kind == IlRefKind.Setter) fact = _facts.Method(st.Name, userCall.Callee.Name);
             }
             else if (_classes.ContainsKey(userCall.Callee.Owner)) fact = _facts.Method(userCall.Callee.Owner, userCall.Callee.Name);
         }
@@ -2726,7 +2693,7 @@ public sealed class CEmitter
         return _intrinsicNames;
     }
 
-    // Calls through the facade (`using TinySystem;`) arrive as "TinySystem.X.Y"
+    // The functions of Utf8Bytes and Random are named under "TinySystem." in the IL (a user class can be named Utf8 or Random)
     private static string NormalizeCallee(string callee)
     {
         if (callee.StartsWith("TinySystem.")) return Strings.From(callee, Strings.ByteLength("TinySystem."));
@@ -2975,9 +2942,6 @@ public sealed class CEmitter
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
                     return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
-            case "JoinOther":
-                Fail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
-                return "";
             default:
                 Fail.Internal($"unsupported String member: {name}");
                 return "";
@@ -3974,32 +3938,6 @@ public sealed class CEmitter
         _structStaticOwnerList = list;
     }
 
-    private bool TryStructCallee(string callee, out ExStruct st,
-        out string member)
-    {
-        st = new ExStruct();
-        member = "";
-        var u = new Utf8Bytes(callee);
-        int dot = -1;
-        int lastDot = -1;
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.')
-            {
-                if (dot < 0) dot = i;
-                lastDot = i;
-            }
-        }
-        if (dot <= 0 || dot != lastDot || dot == u.Length - 1)
-            return false;
-        ExStruct? found;
-        if (!_facts.Structs.TryGetValue(ContractFacts.Sub(callee, 0, dot), out found))
-            return false;
-        st = found;
-        member = Strings.From(callee, dot + 1);
-        return true;
-    }
-
     private void ValidateStructs()
     {
         foreach (var st in StructInfos)
@@ -4750,7 +4688,7 @@ public sealed class CEmitter
                 }
                 // --vm-host: interface methods implemented by a VM class run in the VM (X-4)
                 string? vm = null;
-                if (_classes[cls.Name].IsInterface) vm = VmhDispatchBranch(fact, method.Name);
+                if (_classes[cls.Name].IsInterface) vm = VmhDispatchBranch(fact, method.CsName);
                 if (vm != null)
                     Line("default: " + vm + " tcs_fault(TCS_FAULT_DISPATCH);");
                 else
@@ -4984,28 +4922,22 @@ public sealed class CEmitter
             while (cur != owner)
             {
                 string link = cur!;
-                if (HasInstanceMethodNamed(_classes[link], name))
+                bool found = false;
+                foreach (var m in _classes[link].Methods)
                 {
-                    var fact = _facts.Method(link, name);
+                    if (m.CsName != name || m.IsStatic || found) continue;
+                    var fact = _facts.Method(link, m.Name);
                     if (CType.Same(fact.ReturnType, returnType) && SameParameterTypes(fact.Parameters, parameters))
                     {
-                        result.Add(new ForeignOverrider(target.Name, link));
-                        break;
+                        result.Add(new ForeignOverrider(target.Name, link, m.Name));
+                        found = true;
                     }
                 }
+                if (found) break;
                 cur = _classes[link].BaseName;
             }
         }
         return result;
-    }
-
-    private static bool HasInstanceMethodNamed(ExClass cls, string name)
-    {
-        foreach (var m in cls.Methods)
-        {
-            if (m.Name == name && !m.IsStatic) return true;
-        }
-        return false;
     }
 
     private string ForeignDispatcherSignature(ExForeignMethod method)
@@ -5035,7 +4967,7 @@ public sealed class CEmitter
             foreach (var o in overriders)
             {
                 Line("case " + Names.TypeId(o.Target) + ": " + ForeignDispatchReturn(isVoid, ForeignDispatchCall(
-                    Names.Method(o.Impl, ShortName(method)), "(" + Names.Class(o.Impl) + " *)v_self", args)));
+                    Names.Method(o.Impl, o.Method), "(" + Names.Class(o.Impl) + " *)v_self", args)));
             }
             Line("default: " + ForeignDispatchReturn(isVoid, ForeignDispatchCall(HostName(method.Name), "v_self", args)));
             Line("}");
@@ -5403,7 +5335,13 @@ public sealed class CEmitter
                     continue;
                 bool returns = !CType.Same(fact.ReturnType, CType.Void);
                 Line(fact.ReturnType.CName);
-                Line("tcs_entry_" + Names.Id(cls.Name) + "_" + Names.Id(method.Name) + "(" + ParameterList(fact) + ")");
+                // A host names an entry by the C# name of the method when the class has one method of that name, and by the text of the method otherwise
+                int named = 0;
+                foreach (var other in cls.Methods)
+                {
+                    if (other.CsName == method.CsName) named++;
+                }
+                Line("tcs_entry_" + Names.Id(cls.Name) + "_" + Names.Id(named == 1 ? method.CsName : method.Name) + "(" + ParameterList(fact) + ")");
                 Line("{");
                 _indent++;
                 Line("tcs_gc_call_depth++;");
@@ -5485,13 +5423,14 @@ public sealed class CEmitter
     }
 
     // Whether there is a method named name (anyInstance to also count instance methods)
-    private static bool VmhHasMethod(ExClass cls, string name, bool anyInstance)
+    // The text of the method of cls a VM module calls by its C# name ("" when there is none)
+    private static string VmhMethod(ExClass cls, string name, bool anyInstance)
     {
         foreach (var m in cls.Methods)
         {
-            if (m.Name == name && (anyInstance || m.IsStatic)) return true;
+            if (m.CsName == name && (anyInstance || m.IsStatic)) return m.Name;
         }
-        return false;
+        return "";
     }
 
     // Reason it cannot be registered (null if it can). Interface methods call the dispatcher, so they cannot have out
@@ -5520,12 +5459,13 @@ public sealed class CEmitter
         foreach (var h in surface)
         {
             var cls = VmhHostClass(h);
-            if (cls == null || !VmhHasMethod(cls, h.Method, false)) continue;
-            foreach (var p in _facts.Method(cls.Name, h.Method).Parameters)
+            string text = cls == null ? "" : VmhMethod(cls, h.Method, false);
+            if (cls == null || text == "") continue;
+            foreach (var p in _facts.Method(cls.Name, text).Parameters)
             {
                 if (p.Type.Kind == CTypeKind.Closure) VmhWrapper(p.Type);
             }
-            var rt = _facts.Method(cls.Name, h.Method).ReturnType;
+            var rt = _facts.Method(cls.Name, text).ReturnType;
             if (rt.Kind == CTypeKind.Closure && VmhCallable(rt))
                 VmhInvoker(rt);
         }
@@ -5534,8 +5474,9 @@ public sealed class CEmitter
             var cls = VmhHostClass(h);
             // Interface method (X-4): the VM calls a method of a --ref interface. It calls this module's dispatcher
             bool iface = cls != null && cls.IsInterface;
-            if (cls == null || !VmhHasMethod(cls, h.Method, iface)) continue;
-            var fact = _facts.Method(cls.Name, h.Method);
+            string text = cls == null ? "" : VmhMethod(cls, h.Method, iface);
+            if (cls == null || text == "") continue;
+            var fact = _facts.Method(cls.Name, text);
             string? why = VmhWhy(fact, iface);
             if (why != null)
             {
@@ -5586,8 +5527,8 @@ public sealed class CEmitter
             Line("tcs_gc_call_depth++;");
             string args = string.Join(", ", argParts);
             string call = iface
-                ? Names.Dispatch(cls.Name, h.Method) + "((" + Names.Class(cls.Name) + " *)tcs_nonnull(a[0].p)" + (args != "" ? ", " + args : "") + ")"
-                : Names.Method(cls.Name, h.Method) + "(" + args + ")";
+                ? Names.Dispatch(cls.Name, text) + "((" + Names.Class(cls.Name) + " *)tcs_nonnull(a[0].p)" + (args != "" ? ", " + args : "") + ")"
+                : Names.Method(cls.Name, text) + "(" + args + ")";
             // A returned string is copied to a VM string before the frame boundary (where the nursery moves)
             switch (fact.ReturnType.Kind)
             {
@@ -6407,11 +6348,14 @@ public sealed class ForeignOverrider
 {
     public string Target;
     public string Impl;
+    // The text of the implementing method in Impl
+    public string Method;
 
-    public ForeignOverrider(string target, string impl)
+    public ForeignOverrider(string target, string impl, string method)
     {
         Target = target;
         Impl = impl;
+        Method = method;
     }
 }
 
@@ -6507,7 +6451,7 @@ public static class TypeTable
         bool onReload = false;
         foreach (var m in cls.Methods)
         {
-            if (m.Name == "OnReload" && !m.IsStatic) onReload = true;
+            if (m.Name == "OnReload()" && !m.IsStatic) onReload = true;
         }
         var entry = new TypeTableEntry(Class, cls.Name);
         entry.LayoutHash = ParseLayoutHash(cls.LayoutHash, fail);

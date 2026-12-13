@@ -146,7 +146,7 @@ public static class VmEmitter
             // The same goes for --ref stub classes (host data classes have no inheritance either)
             if (!c.IsInterface && c.BaseName != null)
             {
-                fail.Report("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
+                fail.Limit("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
                 return m;
             }
         }
@@ -179,7 +179,7 @@ public static class VmEmitter
         var entry = IlEntry.Find(program, entryClass, out string entryError);
         if (entry == "" && entryClass != "")
         {
-            fail.Report(entryError);
+            fail.Limit(entryError);
             return m;
         }
         foreach (var c in classes)
@@ -187,10 +187,10 @@ public static class VmEmitter
             if (c.Name != entry) continue;
             foreach (var x in c.Methods)
             {
-                if (x.Name != "Main" || !x.IsStatic || x.Parameters.Count != 0) continue;
+                if (x.Name != "Main()" || !x.IsStatic) continue;
                 var mc = c;
                 var main = x;
-                m.Entry = m.Request(mc.Name + ".Main", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
+                m.Entry = m.Request(mc.Name + ".Main()", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
             }
         }
         foreach (var export in exports)
@@ -217,13 +217,13 @@ public static class VmEmitter
             }
             if (cls == null)
             {
-                fail.Report("no class for export " + export);
+                fail.Limit("no class for export " + export);
                 return m;
             }
             string mname = ContractFacts.Sub(export, dot + 1, u.Length);
             foreach (var x in cls.Methods)
             {
-                if (!x.IsStatic || !(mname == "*" || x.Name == mname)) continue;
+                if (!x.IsStatic || !(mname == "*" || x.CsName == mname || x.Name == mname)) continue;
                 var ec = cls;
                 var method = x;
                 m.Request(ec.Name + "." + method.Name, def => new FunctionCompiler(m, def, ec.Name).CompileMethod(method));
@@ -248,8 +248,8 @@ public static class VmEmitter
         {
             foreach (var x in c.Methods)
             {
-                if (x.Name != "OnReload" || x.Parameters.Count != 0) continue;
-                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == c.Name + ".Main")) continue;
+                if (x.Name != "OnReload()") continue;
+                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == c.Name + ".Main()")) continue;
                 var rc = c;
                 var method = x;
                 m.Request(rc.Name + "." + method.Name, def => new FunctionCompiler(m, def, rc.Name).CompileMethod(method));

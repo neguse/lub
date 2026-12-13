@@ -647,7 +647,7 @@ static void run_hooks(Reload *rl) {
   char name[512];
   for (size_t i = 0; i < vm->nreload_roots; i++) {
     TvmObject *o = (TvmObject *)vm->reload_roots[i];
-    snprintf(name, sizeof name, "%s.OnReload", TVM_TYPE(o)->name);
+    snprintf(name, sizeof name, "%s.OnReload()", TVM_TYPE(o)->name);
     int32_t f = tvm_find(vm, name);
     if (f < 0 || vm->funcs[f].nparams != 1 || vm->funcs[f].nret != 0)
       continue;
@@ -660,7 +660,7 @@ static void run_hooks(Reload *rl) {
     const char *entry = vm->funcs[vm->entry].name;
     const char *dot = strrchr(entry, '.');
     if (dot) {
-      snprintf(name, sizeof name, "%.*s.OnReload", (int)(dot - entry), entry);
+      snprintf(name, sizeof name, "%.*s.OnReload()", (int)(dot - entry), entry);
       int32_t f = tvm_find(vm, name);
       if (f >= 0 && vm->funcs[f].nparams == 0 && vm->funcs[f].nret == 0)
         call_warn(rl, f, NULL, 0, NULL, 0);

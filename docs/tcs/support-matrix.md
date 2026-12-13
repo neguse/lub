@@ -113,9 +113,9 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `decimal` (Decimal) | **-** | |
 | `char` (Char) | **Y** | 整数 code unit (byte)。literal は ASCII のみ (非 ASCII は TCS1001 `NonAsciiCharLiteral`、string literal で書く)。`(char)x` の x が 0〜255 の外なら tcs VM と C は fault する (C の文言は `char.ConvertFromUtf32` を案内する。.NET は UTF-16 の code unit を作る)。cast を通らずに範囲を出た値 (`c++`) は文字列化の地点で fault する。算術 / 比較 / switch / pattern は int と同じ、文字列化 (連結・補間・`ToString`・`WriteLine`) は 1 byte の string。`Char.*` は §13b |
 | `byte` (Byte) | **P** | `Utf8Bytes` の添字 `u[i]` の結果を受ける型で、i32 と同じ表現。tcs VM と C は 0〜255 に丸めないので、丸めが起きる `(byte)x` (範囲内の定数は可) と `byte` への `++` / `--` / 複合代入は TCS1001 `ByteNarrowing` で止める |
-| `sbyte` (SByte) | **-** | |
-| `short` (Int16) | **-** | |
-| `ushort` (UInt16) | **-** | |
+| `sbyte` (SByte) | **P** | enum の基底型と、その値を受ける変数のための型。tcs VM と C は i32 と同じ表現で持ち、8 / 16 bit への丸めをしない: 範囲を出る `++` / 複合代入 / cast の結果は .NET と違う (診断は無い) |
+| `short` (Int16) | **P** | sbyte と同じ |
+| `ushort` (UInt16) | **P** | sbyte と同じ |
 | `uint` (UInt32) | **P** | i32 と同じ表現。外部 API facade 用。値は 0〜2^31-1 に限る。2^31 以上の定数は TCS1001 `UIntRange` (int と enum への cast の operand と、enum の member の値は 2 の補数の bit として受ける: `unchecked((int)0xFFFFFFFF)`)。結果がその範囲を出うる演算 (`+` `-` `*` `<<` `~`、`++` `--`、`+=` `-=` `*=` `<<=`) は TCS1001 `UIntArithmetic`。比較、`&` `|` `^` `>>` `/` `%`、変換は使える |
 | `ulong` (UInt64) | **-** | |
 | `nint` (IntPtr) | **P** | 外部 API facade 用 |
@@ -201,13 +201,13 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 式本体メンバー (`=>`, C# 6) | **Y** | |
 | インスタンスメソッド | **Y** | |
 | 静的メソッド | **Y** | |
-| メソッドの overload | **Y** | IL の名前に引数の型を付ける (`Sum__List_T__Func_T_int`、§28)。interface の method を実装する method は interface の method の名前 (interface 経由の呼び出しと同じ名前)。別の interface から同じ名前の method を実装して名前がぶつかる場合と、`--ref` の型の overload は TCS1001 `MethodOverload` |
-| コンストラクタ | **Y** | 複数書ける。IL の名前は class が `new`、struct が `ctor` で、method の overload と同じ規則で、2 つ以上ある型の引数のある constructor に引数の型を付ける (`C.new__int`、`S.ctor__float__float`)。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
+| メソッドの overload | **Y** | IL の名前は C# の名前と引数の型 (`Sum(List<T>,Func<T,int>)`、§28) で、overload の数に依らない。interface の method を実装する method は interface の method の名前 (interface 経由の呼び出しと同じ名前)。別の interface の同じ名前の method (`IA.F(int)` と `IB.F(string)`、`IHandle<int>` と `IHandle<string>`) は別の method として実装できる。`--ref` の型の overload の呼び出しと、`--ref` の interface の overload の実装は TCS1001 `MethodOverload` (host は C# の名前で呼ぶ) |
+| コンストラクタ | **Y** | 複数書ける。IL の名前は class が `new`、struct が `ctor` で、method と同じく引数の型を持つ (`C.new(int)`、`S.ctor(float,float)`)。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
 | 静的コンストラクタ | **-** | |
 | デストラクタ / ファイナライザ | **N/A** | |
 | イベント | **-** | |
 | インデクサ (`this[int]`) | **-** | |
-| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.__add` / `V.__sub` / `V.__mul` / `V.__div` / `V.__mod` / `V.__unm`、同じ operator の複数 overload は `V.__mul__V__V` `V.__mul__V__float` のように parameter の型を付ける) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
+| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.__add` / `V.__sub` / `V.__mul` / `V.__div` / `V.__mod` / `V.__unm` に parameter の型を付けた名前: `V.__mul(V,V)`、`V.__mul(V,float)`) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
 | 暗黙/明示変換演算子 | **-** | TCS1001 |
 | ローカル関数 (C# 7) | **-** | unsupported 診断あり |
 | 静的ローカル関数 (C# 8) | **-** | unsupported 診断あり |
@@ -367,7 +367,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 破棄パターン `_` | 7 | **Y** | `_ when 条件` は条件付きの arm |
 | 宣言パターン `is int i` | 7 | **Y** | if / ternary / 複合条件 / lambda / switch で束縛。struct は入力 (`S?` は中の値) の copy を束縛。入力が object で型が数か bool のもの (`o is int i`) は TCS1001 `BoxedValuePattern(T)` (型パターンの行) |
 | `var` パターン `is var v` | 7 | **-** | |
-| プロパティパターン `is { Name: "x" }` | 8 | **Y** | 型を書かない `{ }` も null を除く。`o is I { W: 1 }` のように型を書くと、型の検査の後に member をその型として読む。`T?` は値の有無を見て中の値の member を読む (`p is Pt { X: 2 }` のように型を書いたときも同じ)。照合が常に一致する (値型の入力の `{ }`、同じ型の型 pattern) ときも is の左辺の式は 1 回評価し、中の member (`{ P: { } }` の P) は照合がその値を要らないので読まない (C# と同じ)。変数を付けた形 (`o is Rect { W: 2 } r`、`case { W: 2 } r:`) は、is の右辺と switch 式 / 文の arm と case の根のパターンで、一致した入力を変数に束縛する (型を書けばその型の値、値型の `T?` の入力なら中の値、struct は copy)。`and` / `or` / `not` の中と property パターンの中の、変数を付けた property パターンは TCS1001 |
+| プロパティパターン `is { Name: "x" }` | 8 | **Y** | 型を書かない `{ }` も null を除く。List / 配列 / Dictionary / HashSet / Queue は要素の数 (`l is { Count: 0 }`、`a is { Length: > 1 }`) を読める。`o is I { W: 1 }` のように型を書くと、型の検査の後に member をその型として読む。`T?` は値の有無を見て中の値の member を読む (`p is Pt { X: 2 }` のように型を書いたときも同じ)。照合が常に一致する (値型の入力の `{ }`、同じ型の型 pattern) ときも is の左辺の式は 1 回評価し、中の member (`{ P: { } }` の P) は照合がその値を要らないので読まない (C# と同じ)。変数を付けた形 (`o is Rect { W: 2 } r`、`case { W: 2 } r:`) は、is の右辺と switch 式 / 文の arm と case の根のパターンで、一致した入力を変数に束縛する (型を書けばその型の値、値型の `T?` の入力なら中の値、struct は copy)。`and` / `or` / `not` の中と property パターンの中の、変数を付けた property パターンは TCS1001 |
 | 位置パターン `is (1, 2)` | 8 | **-** | |
 | タプルパターン `(a, b) is (1, 2)` | 8 | **-** | TCS1001 `TuplePattern` |
 | 関係パターン `is > 0` | 9 | **Y** | |
@@ -718,8 +718,8 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 型 | 状態 | 備考 |
 |----|:----:|------|
 | `List<T>` | **Y** | 要素は null を持てる (§17) |
-| `Dictionary<TKey, TValue>` | **Y** | null 値は TCS1003 の警告 (§18)。値で比べる key (struct / record) は TCS1001 で build を止める |
-| `HashSet<T>` | **Y** | 値で比べる要素 (struct / record) と float は TCS1001 (§17c) |
+| `Dictionary<TKey, TValue>` | **Y** | null 値は TCS1003 の警告 (§18)。値で比べる key (struct / record)、`T?`、float、delegate、object の key は TCS1001 で build を止める |
+| `HashSet<T>` | **Y** | 値で比べる要素 (struct / record)、`T?`、float、delegate、object は TCS1001 (§17c) |
 | `Queue<T>` | **Y** | §17b |
 | `Stack<T>` | **-** | |
 | `LinkedList<T>` | **-** | |
@@ -798,8 +798,7 @@ C は連続 buffer と先頭の添字で、先頭の空きが半分以上あれ�
 ## 17c. HashSet\<T\> メンバー
 
 要素は int / enum / char / string / class (同一性) / null。.NET の HashSet と同じ構造で、列挙の順は slot の順 (Remove した slot は次の Add が最後に空いたものから使う) なので 3 経路で同じ順になる。
-値で比べる要素 (struct / record struct / struct の `T?` / record class) は Dictionary の key と同じく対応外で、float と double も対応外 (作る地点が TCS1001 `UnsupportedHashSetElement(T)`)。
-`bool` の要素は tcs VM では動くが C backend が止める (`HashSet element type not supported`)。`int?` の要素は tcs VM (`struct keys are not in the VM yet`) と C backend の両方が止める。要素の型が型 parameter の HashSet は対象外 (Dictionary の key と同じ)。
+要素になれるのは整数の型 (int / uint / char / byte / enum など)、bool、string、record でない class、interface。値で比べる要素 (struct / record struct / record class)、`T?` (`int?` も)、float と double、delegate、object は Dictionary の key と同じく対応外で、型を書いた地点 (field、引数、local、`new`、ほかの型の型引数) が TCS1001 `UnsupportedHashSetElement(T)` になる。要素の型が型 parameter の HashSet は、generic を閉じた instance ごとに同じ検査をする (Dictionary の key と同じ)。
 C backend の class の要素の hash は address で、若い object を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す。
 
 | メンバー | 状態 | 備考 |
@@ -833,16 +832,16 @@ tcs VM と C は null の値を持ち、`Count`、`ContainsKey`、`TryGetValue`�
 
 float と double の key の Dictionary は対応外。
 .NET (`EqualityComparer<float>.Default`) は NaN どうしを同じ key とみなすが、C backend は float の key を持たず、VM は NaN の key と列挙を持たない。
-HashSet の float の要素 (`UnsupportedHashSetElement(float)`) と同じく、作る地点 (`new Dictionary<float, V>()`、target-typed `new()`) を TCS1001 `UnsupportedDictionaryKey(float)` とし、`tcs vm` / `tcs c` は build を止める (analyzer は warning)。
-key 型が型 parameter の dict (generic method の中で作るもの) は対象外。
+HashSet の float の要素 (`UnsupportedHashSetElement(float)`) と同じく、型を書いた地点 (`Dictionary<float, V>` と書いた field、引数、local、`new`) を TCS1001 `UnsupportedDictionaryKey(float)` とし、`tcs vm` / `tcs c` は build を止める (analyzer は warning)。`T?` (`int?`)、delegate、object の key も同じ診断で対応外 (どの backend も持たない)。
+key 型が型 parameter の dict (generic method の中で作るもの) は、閉じた instance の key が対応外なら、その generic の中の型の地点を同じ診断にする。
 
 user の class の key は参照で比べる (.NET の `EqualityComparer<K>.Default` と同じ。class は Equals / GetHashCode を override できない)。
 C backend の class の key の hash は address で、若い key を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す (HashSet の class の要素と同じ)。
 
 値で比べる key (struct / record struct / struct の `T?` / record class) の Dictionary は対応外。
 .NET (`EqualityComparer<K>.Default`) は等しい値の key を同じ key とみなす。
-作る地点 (`new Dictionary<K, V>()`、target-typed `new()`) を TCS1001 `ValueEqualityDictionaryKey(K)` とし、`tcs vm` / `tcs c` は build を止める (analyzer は warning)。
-key 型が型 parameter の dict (generic method の中で作るもの) は対象外。
+型を書いた地点を TCS1001 `ValueEqualityDictionaryKey(K)` とし、`tcs vm` / `tcs c` は build を止める (analyzer は warning)。
+key 型が型 parameter の dict は、閉じた instance ごとに同じ検査をする。
 
 C backend の `Dictionary<string, V>` のハッシュは seed を持たない FNV-1a で、chain の長さに上限が無い。
 列挙の順はハッシュに依らず挿入順 (上の規則)。
@@ -1035,9 +1034,9 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 
 | C# | IL の名前 | 規則 |
 |----|-----|------|
-| user の field / property / method `BeginPass`, `hp`, `_maxHp`, `XMLValue` | `BeginPass`, `hp`, `_maxHp`, `XMLValue` | C# の識別子のまま。IL の名前 (tcs2c の C 名 `tcs_entry_<Class>_<Method>` の元) も同じ |
+| user の field / property `hp`, `_maxHp`, `XMLValue` | `hp`, `_maxHp`, `XMLValue` | C# の識別子のまま |
 | user の enum メンバ `BigValue`, `RGBA8` | `BigValue`, `RGBA8` | C# の識別子のまま |
-| method の overload `Show()`, `Show(int)`, `Total<T>(List<T>, Func<T, float>)` | `Show`, `Show__int`, `Total__List_T__Func_T_float` | 同じ型に同名の method が複数あるときだけ、引数の型を `__` でつないで付ける (ref / out は `ref_` 等を前置、`int[]` は `int_arr`、`int?` は `int_opt`)。引数の無い overload は C# の名前のまま。interface の method を実装する method は interface の method の名前 |
+| method `BeginPass()`, `Show(int)`, `Take(out int, int[])`, `Total<T>(List<T>, Func<T, float>)` を `int` で閉じたもの | `BeginPass()`, `Show(int)`, `Take(out int,int[])`, `Total<int>(List<int>,Func<int,float>)` | C# の名前と引数の型。overload の数に依らない (overload を足しても元の method の名前は変わらない)。宣言した型は IL の型の名前、参照型の `?` は付けない。interface の method を実装する method は interface の method の名前。host は C# の名前で引ける: tcs VM は `tvm_find(vm, "Game.Show")` (その名前の method が 1 つのとき)、C の `--lib` は `tcs_entry_<Class>_<Method>` (class にその名前の method が 1 つのとき。overload は引数の型を付けた C の名前) |
 | 入れ子の型 `Outer.Inner`、namespace の中の `Game.Outer.Inner` | `Outer_Inner`、`Game_Outer_Inner` | 外側の型と namespace の名前を `_` でつなぐ。型名の `_` は TCS1001 なので、別の型と同じ名前にならない |
 | ユーザ型と同名のローカル束縛 `V` | `V_` | `_` を後置。同じ member body に `V_` があれば `V__` のように足す |
 | custom property `Width` | `get_Width` / `set_Width` | accessor 名の接頭辞に C# の名前 |
@@ -1051,7 +1050,7 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 | `const` field (enum メンバ以外) | 値を inline | C# の意味論どおり |
 | BCL / TinySystem のメンバ (`List.Add`, `Math.Min`) | runtime の名前のまま | source に宣言の無い symbol は写さない |
 
-user の member は C# の識別子のまま IL の名前になるので、同じ型の中で名前が衝突することは無い。overload に型を付けた名前が他の member と同じ綴りになる場合 (`F(int)` の `F__int` と method `F__int`) は MethodOverload (TCS1001)。
+user の field と property は C# の識別子のまま、method は C# の名前と引数の型が IL の名前になるので、同じ型の中で名前が衝突することは無い (識別子は `(` を持てない)。C の識別子は、method の名前の後に `__` と引数の型を置く (`tcs_m_Game_Show__int`。型の中の `,` `<` `>` `[]` などは `Z` と 1 文字で書く: `tcs_m_Game_Take__intZcListZlintZg`)。
 
 user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。`--ref` の型は対象外。
 

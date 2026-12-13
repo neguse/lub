@@ -167,7 +167,6 @@ public static class IlNodes
         {
             var n = nIlNewArray;
             if (n.Length != null) r.Add(n.Length);
-            if (n.Default != null) r.Add(n.Default);
         }
         else if (node is IlNewQueue nIlNewQueue)
         {
@@ -488,7 +487,6 @@ public static class IlNodes
         {
             var n = nIlNewArray;
             if (n.Length != null) f(n.Length);
-            if (n.Default != null) f(n.Default);
         }
         else if (node is IlNewQueue)
         {
@@ -832,7 +830,7 @@ public static class IlNodes
         if (node is IlNewArray nIlNewArray)
         {
             var n = nIlNewArray;
-            return "IlNewArray(" + TypeStr(n.ElementType) + ", " + Dump(n.Length) + ", " + Dump(n.Default) + ")";
+            return "IlNewArray(" + TypeStr(n.ElementType) + ", " + Dump(n.Length) + ")";
         }
         if (node is IlNewQueue nIlNewQueue)
         {

@@ -413,7 +413,6 @@ internal sealed class IlPlaceWalk
                 Place(dict.ValueType, pair.Value, node);
             }
         }
-        if (node is IlNewArray array) Place(array.ElementType, array.Default, node);
         if (node is IlNullableWrap wrap) Place(wrap.Type, wrap.E, node);
         if (node is IlNullableGetOrDefault orDefault) Place(orDefault.Ty, orDefault.Default, node);
         if (node is IlWith with && with.Src.Ty != null)

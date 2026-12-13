@@ -17,7 +17,7 @@ public static class IlEntry
             if (requested != "" && c.Name != requested) continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name != "Main" || !m.IsStatic || m.Parameters.Count != 0 || m.ReturnType.Kind != IlTypeKind.Void) continue;
+                if (m.Name != "Main()" || !m.IsStatic || m.Parameters.Count != 0 || m.ReturnType.Kind != IlTypeKind.Void) continue;
                 found = c.Name;
                 count++;
             }

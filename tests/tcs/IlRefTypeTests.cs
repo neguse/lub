@@ -56,7 +56,7 @@ public class IlRefTypeTests
 
     private static IlType LocalType(ExportResult result, string name)
     {
-        var main = result.Classes.Single(c => c.Name == "App_P").Methods.Single(m => m.Name == "Main");
+        var main = result.Classes.Single(c => c.Name == "App_P").Methods.Single(m => m.CsName == "Main");
         return main.Body!.Stats.OfType<IlLocal>().Single(l => l.Name == name).Type!;
     }
 

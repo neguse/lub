@@ -492,12 +492,6 @@ public static class Enumerable
     public static int Max<TValue>(this Dictionary<int, TValue>.KeyCollection keys) =>
         new List<int>(keys).Max();
 
-    public static float Min<TValue>(this Dictionary<float, TValue>.KeyCollection keys) =>
-        new List<float>(keys).Min();
-
-    public static float Max<TValue>(this Dictionary<float, TValue>.KeyCollection keys) =>
-        new List<float>(keys).Max();
-
     public static string? Min<TValue>(this Dictionary<string, TValue>.KeyCollection keys) =>
         new List<string>(keys).Min();
 

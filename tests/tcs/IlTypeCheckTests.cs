@@ -162,7 +162,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLocal(\"a\", IlNullableWrap(IlLit(Int, 0", body);
         // An int compared with `default` is a comparison of two ints
         Assert.Contains("IlBin(Eq, IlVar(\"x\"), IlLit(Int, 0", body);
@@ -177,7 +177,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.DoesNotContain("IlBin(Eq, IlVar(\"n\")", body);
     }
 
@@ -253,7 +253,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLocal(\"a\", IlUpcast(IlLit(Int, 5", body);
         Assert.Contains("IlLocal(\"e\", IlUpcast(IlVar(\"q\")", body);
         Assert.Contains("IlUpcast(IlLit(String", body);
@@ -293,7 +293,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
         Assert.Contains("IlAs(IlVar(\"s\"))", body);
     }
@@ -468,12 +468,6 @@ public class IlTypeCheckTests
         program = ProgramDeclaring(new IlLocal("x", pairs, dict, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
-
-        var array = IlType.Of1(IlTypeKind.Array, "object[]", ObjectType);
-        var created = new IlNewArray(ObjectType, IlLiterals.Int(2), IlLiterals.Int(0), array, null);
-        program = ProgramDeclaring(new IlLocal("x", created, array, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
     }
 
     // An omitted argument is the default value with the conversion to the type of the parameter
@@ -494,7 +488,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLit(Float, 2", body);
         Assert.Contains("IlLit(Float, 4", body);
         Assert.DoesNotContain("IlLit(Int", body);
@@ -587,7 +581,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlNullableWrap(IlStructCopy(", body);
         Assert.DoesNotContain("IlStructCopy(IlNullableWrap(", body);
 
@@ -626,7 +620,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(AddNum, IlVar(\"f\"), IlLit(Float, 1", body);
         Assert.Contains("IlBin(Mul, IlVar(\"f\"), IlLit(Float, 2", body);
         Assert.Contains("IlCall(\"__tcs_fmod\", [IlNumericConvert(IlVar(\"n\")", body);
@@ -678,7 +672,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"x\"))", body);
         Assert.Contains("IlCall(\"__tcs_str\", [IlVar(\"n\")])", body);
         Assert.Contains("IlBin(Eq, IlUpcast(IlVar(\"a\")), IlUpcast(IlVar(\"b\")))", body);
@@ -745,7 +739,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.DoesNotContain("IlRefCast", body);
     }
 
@@ -762,14 +756,14 @@ public class IlTypeCheckTests
 
     // What the checks of the IL do not let through is a bug of the compiler when an emitter meets it, and is reported as one
     [Fact]
-    public void AnEmitterFailure_IsARefusalOrAnInternalError()
+    public void AnEmitterFailure_IsALimitOfTheOutputOrAnInternalError()
     {
         var refused = new TcsC.CFail();
-        refused.Report("too many types");
+        refused.Limit("too many types");
         Assert.Equal("too many types", refused.Error);
         var broken = new TcsC.CFail();
         broken.Internal("unknown name x");
-        broken.Report("too many types");
+        broken.Limit("too many types");
         Assert.Equal("internal: unknown name x", broken.Error);
     }
 }

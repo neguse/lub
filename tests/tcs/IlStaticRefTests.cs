@@ -14,7 +14,7 @@ public class IlStaticRefTests
 
     private static IlExpr Returned(ExportResult program)
     {
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!;
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!;
         return IlShape.Returned(body);
     }
 
@@ -93,13 +93,13 @@ public class IlStaticRefTests
         """;
 
     [Theory]
-    [InlineData("int", "Game.Tools.Twice(3)", "Game_Tools", "Twice", 1)]
+    [InlineData("int", "Game.Tools.Twice(3)", "Game_Tools", "Twice(int)", 1)]
     [InlineData("int", "Game.Tools.Stored", "Game_Tools", "get_Stored", 0)]
-    [InlineData("int", "new Game.Point(1).Plus(2)", "Game_Point", "Plus", 2)]
+    [InlineData("int", "new Game.Point(1).Plus(2)", "Game_Point", "Plus(int)", 2)]
     [InlineData("int", "new Game.Point(1).Size", "Game_Point", "get_Size", 1)]
-    [InlineData("Game.Point", "new Game.Point(1)", "Game_Point", "ctor", 1)]
+    [InlineData("Game.Point", "new Game.Point(1)", "Game_Point", "ctor(int)", 1)]
     // A user type named like a built-in owner is still the user's
-    [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit", 1)]
+    [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit(int)", 1)]
     public void CallOfAFunctionOfTheProgramNamesItsOwnerAndMethod(string type, string expr, string owner, string method, int args)
     {
         var e = Returned(Program(type, expr, Functions));
@@ -111,12 +111,12 @@ public class IlStaticRefTests
     }
 
     [Theory]
-    [InlineData("Game_Tools", "Both", "Game_Tools", "Twice")]
-    [InlineData("Char", "Own", "Char", "IsDigit")]
+    [InlineData("Game_Tools", "Both", "Game_Tools", "Twice(int)")]
+    [InlineData("Char", "Own", "Char", "IsDigit(int)")]
     public void CallWithoutTheTypeNameIsTheSameNode(string cls, string from, string owner, string method)
     {
         var program = Program("int", "0", Functions);
-        var body = program.Classes.Single(c => c.Name == cls).Methods.Single(m => m.Name == from).Body!;
+        var body = program.Classes.Single(c => c.Name == cls).Methods.Single(m => m.CsName == from).Body!;
         IlExpr e = IlShape.Returned(body);
         if (e is IlBin sum) e = sum.L;
         var call = Assert.IsType<IlStaticCall>(e);
@@ -154,7 +154,7 @@ public class IlStaticRefTests
     public void StaticFieldWithoutTheTypeNameIsTheSameNodeAsReadAndAsTarget()
     {
         var program = Program("int", "0", Fields);
-        var body = program.Classes.Single(c => c.Name == "Game_Counter").Methods.Single(m => m.Name == "Own").Body!;
+        var body = program.Classes.Single(c => c.Name == "Game_Counter").Methods.Single(m => m.CsName == "Own").Body!;
         var assign = body.Stats.OfType<IlAssign>().Single();
         Assert.Equal("Count", Assert.IsType<IlStaticField>(assign.Target).Field.Name);
         Assert.Equal("Game_Counter", Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Field.Owner);

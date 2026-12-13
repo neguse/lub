@@ -107,8 +107,12 @@ public static class IlNames
         return new IlRef(kind, null, null, owner, name);
     }
 
-    // The name of a user-type method. Only when the same type has several methods with the same name
-    // are the parameter types appended, joined with `__`. A method implementing an interface method uses the interface method's name
+    // The text of a method in its type: its name and the text of its parameter types (`Add(int,List<Node>)`). It follows from the declaration of the method alone
+    // (not from what else the type declares), and two methods of one type never have the same text: an identifier has no `(`.
+    // A method that implements an interface method has the text of that method: the two are one slot of the type.
+    // A closed generic method has its type arguments after the name (`Map<int,string>(List<int>)`).
+    // A member of a closed type whose parameter types name a type parameter has the types as declared after the closed ones (`Put(int:!0)`),
+    // because another member can have the same closed types (`Put(T)` and `Put(int)` of `Box<int>`)
     public static string MethodName(Symbol m)
     {
         if (m.Kind != SymKind.Method) return m.Name;
@@ -116,48 +120,81 @@ public static class IlNames
         return m.MethodText;
     }
 
+    // The name a method has in C# (a closed generic method: the name of the generic method)
+    public static string CsName(Symbol m)
+    {
+        return m.MethodArgs != null && m.Open != null ? m.Open.Name : m.Name;
+    }
+
     private static string NameOfMethod(Symbol m)
     {
         if (m.Owner != null && m.Owner.IsRef) return m.IlName;
-        var implemented = ImplementedInterfaceMethod(m);
+        if (m.Owner == null) return m.Name;
+        var implemented = ImplementedInterfaceMethod(m, out bool closes);
         // Methods of a --ref interface use the C# name (not the host name; tcs check stops at RefInterfaceImplementation, and the tcs VM and C call by the C# name)
-        if (implemented != null) return implemented.Owner != null && implemented.Owner.IsRef ? implemented.Name : MethodName(implemented);
-        var owner = m.Owner;
-        if (owner == null) return m.Name;
-        int same = 0;
-        // A generic method has no IL of its own (its closed instances have, each under its own name): it is not one of the overloads of a method that is not generic
-        foreach (var x in owner.Members)
-        {
-            if (x.Kind == SymKind.Method && x.Name == m.Name && (m.TypeParams != null || x.TypeParams == null)) same++;
-        }
-        if (same < 2) return m.Name;
+        if (implemented != null && implemented.Owner != null && implemented.Owner.IsRef) return implemented.Name;
+        // The method of a generic interface, as the type names the interface (`IHandle<int>`): the text the member has in the closed interface
+        if (implemented != null && closes) return implemented.Name + "(" + Closed(Signature(m, null), Signature(implemented, implemented.Owner!.TypeParams)) + ")";
+        if (implemented != null) return MethodName(implemented);
         var parts = new List<string>();
-        parts.Add(m.Name);
-        if (m.Params != null)
+        if (m.MethodArgs != null && m.Open != null)
         {
-            foreach (var p in m.Params)
+            parts.Add(m.Open.Name);
+            parts.Add("<");
+            for (int i = 0; i < m.MethodArgs.Count; i++)
             {
-                parts.Add("__");
-                if (p.IsOut) parts.Add("out_");
-                parts.Add(TypeToken(p.Type));
+                if (i > 0) parts.Add(",");
+                parts.Add(TypeText(m.MethodArgs[i], null, null));
             }
+            parts.Add(">");
         }
+        else parts.Add(m.Name);
+        string closed = Signature(m, null);
+        parts.Add("(");
+        parts.Add(m.MethodArgs == null && m.Open != null && m.Open.Owner != null ? Closed(closed, Signature(m.Open, m.Open.Owner.TypeParams)) : closed);
+        parts.Add(")");
         return string.Join("", parts);
     }
 
-    // The interface method that an instance method implements (from the interfaces of the declaring type)
-    private static Symbol? ImplementedInterfaceMethod(Symbol m)
+    // The parameter types of a member of a closed type: the closed types, and the types as declared when they name a type parameter
+    private static string Closed(string closed, string declared)
     {
+        return declared == closed ? closed : closed + ":" + declared;
+    }
+
+    // The interface method that an instance method implements (from the interfaces of the declaring type)
+    // closes: the type names the interface with type arguments, and the method found is the member of the generic interface
+    private static Symbol? ImplementedInterfaceMethod(Symbol m, out bool closes)
+    {
+        closes = false;
         if (m.IsStatic || m.Owner == null || m.Owner.IsInterface) return null;
         var ifaces = new List<TypeSym>();
         CollectAllInterfaces(m.Owner, ifaces);
+        // A member of a closed type implements what its member of the generic type implements: two members can have the same parameter types once closed
+        if (m.Open != null && m.MethodArgs == null && m.Owner.Open != null)
+        {
+            var declared = ImplementedInterfaceMethod(m.Open, out bool ignored);
+            if (declared == null || declared.Owner == null) return null;
+            foreach (var iface in ifaces)
+            {
+                var decl = iface.Decl!;
+                if (decl != declared.Owner && decl.Open != declared.Owner || declared.Slot >= decl.Members.Count) continue;
+                var cand = decl.Members[declared.Slot];
+                if (cand.Kind != SymKind.Method || cand.Name != m.Name || !SameSignature(m, cand, iface)) continue;
+                closes = decl.TypeParams.Count > 0 && iface.Args != null && iface.Args.Count > 0;
+                return cand;
+            }
+            return null;
+        }
         foreach (var iface in ifaces)
         {
             var decl = iface.Decl!;
             foreach (var cand in decl.Members)
             {
                 if (cand.Kind != SymKind.Method || cand.Name != m.Name || (cand.TypeParams != null) != (m.TypeParams != null)) continue;
-                if (SameSignature(m, cand, iface)) return cand;
+                if (!SameSignature(m, cand, iface)) continue;
+                closes = decl.TypeParams.Count > 0 && iface.Args != null && iface.Args.Count > 0;
+                return cand;
             }
         }
         return null;
@@ -171,7 +208,7 @@ public static class IlNames
             bool seen = false;
             foreach (var x in into)
             {
-                if (x.Decl == i.Decl) seen = true;
+                if (TypeSym.Same(x, i)) seen = true;
             }
             if (seen) continue;
             into.Add(i);
@@ -190,22 +227,72 @@ public static class IlNames
         return true;
     }
 
-    // The name of a user-type constructor. `new` for a class, `ctor` for a struct. For a type with several constructors,
-    // those with parameters get the parameter types appended by the same rule as method overloads (`new__int__float`)
+    // The text of the parameter types of a method or a constructor: `int,out string`. A type parameter of the method is its position (`!!0`),
+    // and so is one of the type (ofType: their names, `!0`), so that the text does not depend on how they are named
+    private static string Signature(Symbol m, List<string>? ofType)
+    {
+        var parts = new List<string>();
+        if (m.Params != null)
+        {
+            for (int i = 0; i < m.Params.Count; i++)
+            {
+                if (i > 0) parts.Add(",");
+                if (m.Params[i].IsOut) parts.Add("out ");
+                parts.Add(TypeText(m.Params[i].Type, m.TypeParams, ofType));
+            }
+        }
+        return string.Join("", parts);
+    }
+
+    // The text of a type in the text of a method: two types have the same text only when C# takes them for the same parameter type.
+    // A type the program declares is the name of its export entry, and `?` on a reference type is left out (it does not make another type)
+    public static string TypeText(TypeSym t, List<string>? own, List<string>? ofType)
+    {
+        switch (t.Kind)
+        {
+            case TypeKind.Nullable:
+                return IlTypes.IsNullableValueType(t) ? TypeText(t.Elem, own, ofType) + "?" : TypeText(t.Elem, own, ofType);
+            case TypeKind.Array: return TypeText(t.Elem, own, ofType) + "[]";
+            case TypeKind.Tuple: return "(" + TypeTexts(t.Args!, own, ofType) + ")";
+            case TypeKind.Delegate:
+                if (t.Ret!.Kind == TypeKind.Void) return t.Args!.Count == 0 ? "Action" : "Action<" + TypeTexts(t.Args, own, ofType) + ">";
+                return "Func<" + (t.Args!.Count == 0 ? "" : TypeTexts(t.Args, own, ofType) + ",") + TypeText(t.Ret, own, ofType) + ">";
+            case TypeKind.KeyCollection: return "Dictionary<" + TypeTexts(t.Args!, own, ofType) + ">.Keys";
+            case TypeKind.ValueCollection: return "Dictionary<" + TypeTexts(t.Args!, own, ofType) + ">.Values";
+            case TypeKind.TypeParam:
+                if (own != null)
+                {
+                    for (int i = 0; i < own.Count; i++)
+                    {
+                        if (own[i] == t.Name) return "!!" + i;
+                    }
+                }
+                if (ofType != null)
+                {
+                    for (int i = 0; i < ofType.Count; i++)
+                    {
+                        if (ofType[i] == t.Name) return "!" + i;
+                    }
+                }
+                return t.Name;
+        }
+        string name = t.Decl != null ? t.Decl.IlName : t.Name;
+        if (t.Args != null && t.Args.Count > 0) return name + "<" + TypeTexts(t.Args, own, ofType) + ">";
+        return name;
+    }
+
+    private static string TypeTexts(List<TypeSym> types, List<string>? own, List<string>? ofType)
+    {
+        var parts = new List<string>();
+        foreach (var a in types) parts.Add(TypeText(a, own, ofType));
+        return string.Join(",", parts);
+    }
+
+    // The text of a constructor the type declares: `new` for a class and `ctor` for a struct, and the text of its parameter types (`new(int,float)`).
+    // The constructor a type has without declaring one, and the positional constructor of a record, are `new` and `ctor` alone (IlNames.New, IlNames.StructCtor)
     public static string CtorName(Symbol ctor)
     {
-        var owner = ctor.Owner!;
-        var name = owner.IsStruct ? "ctor" : "new";
-        int explicitCtors = 0;
-        foreach (var c in owner.Ctors)
-        {
-            if (!c.IsPositional) explicitCtors++;
-        }
-        if (explicitCtors < 2 || ctor.ParamCount == 0) return name;
-        var parts = new List<string>();
-        parts.Add(name);
-        foreach (var p in ctor.Params!) parts.Add("__" + TypeToken(p.Type));
-        return string.Join("", parts);
+        return (ctor.Owner!.IsStruct ? "ctor" : "new") + "(" + Signature(ctor, null) + ")";
     }
 
     // The base of an operator name (binary + - * / % and unary -). null otherwise
@@ -227,24 +314,13 @@ public static class IlNames
         return null;
     }
 
-    // The operator name. If the same type has several operators with the same base name, the parameter types are appended by the same rule as method overloads (`__mul__Vec__float`)
+    // The text of an operator a type declares: the base name and the text of its parameter types (`__mul(Vec,float)`). null for an operator that has no base name
     // sym is the operator as a member of its type (of a closed type: with the closed parameter types)
     public static string? OperatorName(Symbol sym)
     {
         var mm = BaseOperatorName(sym);
         if (mm == null) return null;
-        var owner = sym.Owner;
-        if (owner == null) return mm;
-        int overloads = 0;
-        foreach (var m in owner.Members)
-        {
-            if (m.Kind == SymKind.Method && m.Operator != "" && BaseOperatorName(m) == mm) overloads++;
-        }
-        if (overloads == 1 || sym.Params == null) return mm;
-        var parts = new List<string>();
-        parts.Add(mm);
-        foreach (var p in sym.Params) parts.Add("__" + TypeToken(p.Type));
-        return string.Join("", parts);
+        return mm + "(" + Signature(sym, null) + ")";
     }
 
     // The name of a closed generic type or method: the name of the generic, `_of_`, and the type arguments joined with `_` (`Box_of_int`, `Pair_of_int_Box_of_string`).
@@ -261,95 +337,6 @@ public static class IlNames
             parts.Add(Strings.IsAsciiLetterOrDigit(c) || c == '_' ? u.Slice(i, 1).ToString() : "_");
         }
         return string.Join("", parts);
-    }
-
-    // Type token: in the display string (a nested type includes the outer type's name), `[]` becomes `_arr`, `?` becomes `_opt`, and each run of non-alphanumeric characters becomes a single `_`
-    public static string TypeToken(TypeSym type)
-    {
-        var text = TokenDisplay(type).Replace("[]", "_arr").Replace("?", "_opt");
-        var u = new Utf8Bytes(text);
-        var parts = new List<string>();
-        bool lastUnderscore = false;
-        for (int i = 0; i < u.Length; i++)
-        {
-            int c = u[i];
-            if (Strings.IsAsciiLetterOrDigit(c))
-            {
-                parts.Add(u.Slice(i, 1).ToString());
-                lastUnderscore = false;
-            }
-            else if (parts.Count > 0 && !lastUnderscore)
-            {
-                parts.Add("_");
-                lastUnderscore = true;
-            }
-        }
-        if (lastUnderscore) parts.RemoveAt(parts.Count - 1);
-        return string.Join("", parts);
-    }
-
-    // Same form as Roslyn's display (NameAndContainingTypes, including type parameters, keywords for special types)
-    public static string TokenDisplay(TypeSym t)
-    {
-        switch (t.Kind)
-        {
-            case TypeKind.Nullable: return TokenDisplay(t.Elem) + "?";
-            case TypeKind.Array: return TokenDisplay(t.Elem) + "[]";
-            case TypeKind.Tuple:
-                {
-                    var parts = new List<string>();
-                    foreach (var a in t.Args!) parts.Add(TokenDisplay(a));
-                    return "(" + string.Join(", ", parts) + ")";
-                }
-            case TypeKind.Delegate:
-                {
-                    var parts = new List<string>();
-                    foreach (var a in t.Args!) parts.Add(TokenDisplay(a));
-                    if (t.Ret!.Kind == TypeKind.Void)
-                    {
-                        if (parts.Count == 0) return "Action";
-                        return "Action<" + string.Join(", ", parts) + ">";
-                    }
-                    parts.Add(TokenDisplay(t.Ret));
-                    return "Func<" + string.Join(", ", parts) + ">";
-                }
-            // Dictionary's Keys / Values are nested types (Dictionary<TKey, TValue>.KeyCollection)
-            case TypeKind.KeyCollection:
-                return "Dictionary<" + TokenDisplay(t.Arg(0)) + ", " + TokenDisplay(t.Arg(1)) + ">.KeyCollection";
-            case TypeKind.ValueCollection:
-                return "Dictionary<" + TokenDisplay(t.Arg(0)) + ", " + TokenDisplay(t.Arg(1)) + ">.ValueCollection";
-            case TypeKind.Class:
-            case TypeKind.Struct:
-            case TypeKind.Interface:
-            case TypeKind.Enum:
-                if (t.Decl != null)
-                {
-                    var name = t.Decl.Name;
-                    var outer = t.Decl.Outer;
-                    while (outer != null)
-                    {
-                        name = outer.Name + "." + name;
-                        outer = outer.Outer;
-                    }
-                    if (t.Args != null && t.Args.Count > 0)
-                    {
-                        var parts = new List<string>();
-                        foreach (var a in t.Args) parts.Add(TokenDisplay(a));
-                        return name + "<" + string.Join(", ", parts) + ">";
-                    }
-                    if (t.Decl.TypeParams.Count > 0)
-                        return name + "<" + string.Join(", ", t.Decl.TypeParams) + ">";
-                    return name;
-                }
-                break;
-        }
-        if (t.Args != null && t.Args.Count > 0)
-        {
-            var parts = new List<string>();
-            foreach (var a in t.Args) parts.Add(TokenDisplay(a));
-            return t.Name + "<" + string.Join(", ", parts) + ">";
-        }
-        return t.Name;
     }
 
     // The name String.FormatEnum and String.JoinEnum use for an enum type: the name of its entry in the module's enum metadata (IlExport).

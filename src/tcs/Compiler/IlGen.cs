@@ -405,9 +405,9 @@ public sealed class IlGen
         var recv = call.Recv != null ? Expr(call.Recv) : null;
         if (call.Facade != null)
         {
-            string name = call.Facade.Name + "." + m.Name;
-            if (name == "TinySystem.List.Sort") return SortCall(name, call.Args[0].Type, args);
-            if (name == "TinySystem.String.Join") return Join(call.Args.Count == 2 ? call.Args[1].Type : null, args);
+            string name = IlBuiltins.Canonical(call.Facade.Name + "." + m.Name);
+            if (name == "List.Sort") return SortCall(name, call.Args[0].Type, args);
+            if (name == "String.Join") return Join(call.Args.Count == 2 ? call.Args[1].Type : null, args);
             return new IlCall(name, args, null, null);
         }
         switch (m.Builtin)
@@ -711,7 +711,7 @@ public sealed class IlGen
     // The IL of `new T[len]` (elem is T), from the IL of the length
     private IlExpr NewArray(TypeSym elem, IlExpr len)
     {
-        return new IlNewArray(IlTypes.Type(elem), len, DefaultIl(elem), null, null);
+        return new IlNewArray(IlTypes.Type(elem), len, null, null);
     }
 
     // The IL of a cast of value (of the checked type srcType) to target, for what is left when the numeric and the enum casts are done: a cast between references, and of a value to object
@@ -1047,7 +1047,8 @@ public sealed class IlGen
         if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);
         var kind = elem != null ? IlBuiltins.JoinKind(elem) : null;
         if (kind != null) return new IlCall("String.Join" + kind, args, null, null);
-        return new IlCall("String.JoinOther", Three(args[0], args[1], IlLiterals.Str(IlTypes.Display(elem ?? values))), null, null);
+        // The binder and the instantiation refuse elements that have no text, so this is not reached: no runtime function has this name, and the check of the IL says so
+        return new IlCall("String.Join", args, null, null);
     }
 
     private static List<IlExpr> Three(IlExpr a, IlExpr b, IlExpr c)

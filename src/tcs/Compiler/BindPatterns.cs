@@ -617,6 +617,12 @@ public sealed class PatternBinder
         return null;
     }
 
+    // The number of elements of a collection, as a member a pattern can read
+    private static bool IsCount(string builtin)
+    {
+        return builtin == "List.Count" || builtin == "Array.Length" || builtin == "Dict.Count" || builtin == "HashSet.Count" || builtin == "Queue.Count";
+    }
+
     // A property pattern `T { A: p, B: q }` or `{ A: p }` on an object, a struct or a `T?` of a struct:
     // each member is a field or a property with a get accessor of the type the pattern tests
     private BoundPattern Property(Pat p, TypeSym input)
@@ -625,7 +631,7 @@ public sealed class PatternBinder
         var origin = BinderState.Origin(syntax);
         TypeSym? target = p.Typed ? p.Type : null;
         var holder = target != null ? target : IsNullable(input) ? input.Elem : input;
-        // A member of a built-in type (the Count of a List) is read as a field: the backends say which of them they have
+        // A member of a built-in type is one the runtime reads (the Count of a List, the Length of an array)
         bool builtin = target == null && (IsCollection(input) || input.Kind == TypeKind.String);
         // `{ }` with no member is the test that the input is not null: any input has it
         bool own = target != null && target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target));
@@ -640,6 +646,7 @@ public sealed class PatternBinder
             {
                 var s = sub.Found.Sym;
                 if (sub.Syntax.Text == "" || s == null || s.IsStatic || (s.Builtin != "") != builtin || sub.Syntax.A == null || !IsPlain(sub.Type)) return NoPattern("property pattern member", syntax);
+                if (builtin && !(IsCount(s.Builtin) && s.BuiltinOwner == BoundTypes.BuiltinOwner(input) && sub.Type.Kind == TypeKind.Int)) return NoPattern("property pattern member " + sub.Syntax.Text + " of " + input.Name, syntax);
                 bool element = builtin || holder.Kind == TypeKind.Tuple && s.Kind == SymKind.Field && s.Owner == null;
                 if (!element && (s.Owner == null || s.Owner != holder.Decl)) return NoPattern("property pattern member of another type", syntax);
                 bool accessed = sub.Found.Kind == RefKind.Property && IsAccessed(s);

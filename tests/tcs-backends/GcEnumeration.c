@@ -383,7 +383,7 @@ static void h_apply(const HOp *op) {
     for (i = 0; i < H_DICT_KEYS; i++)
       fresh->dict_val[i] = -1;
     fresh->serial = ++h_sh.serial;
-    fresh->real = tcs_m_G_New(fresh->serial);
+    fresh->real = tcs_m_G_New__int(fresh->serial);
     h_sh.slot[op->x] = id;
     break;
   }
@@ -397,63 +397,63 @@ static void h_apply(const HOp *op) {
   case OP_STORE:
     if (h_is_old(real) && value != NULL && !h_is_old(value))
       h_cov_old_young++;
-    tcs_m_G_SetA(real, value);
+    tcs_m_G_SetA__NodeZcNode(real, value);
     node->a = y;
     break;
   case OP_LOAD: {
-    Tcs_Node *loaded = tcs_m_G_GetA(value);
+    Tcs_Node *loaded = tcs_m_G_GetA__Node(value);
     if (loaded != h_real(h_sh.nodes[y].a))
       h_fail("load read a pointer the shadow does not know", y);
     h_sh.slot[op->x] = h_sh.nodes[y].a;
     break;
   }
   case OP_NEWLIST:
-    tcs_m_G_NewList(real);
+    tcs_m_G_NewList__Node(real);
     node->has_list = 1;
     node->list_len = 0;
     break;
   case OP_LISTADD:
     if (h_is_old(real->f_L) && value != NULL && !h_is_old(value))
       h_cov_old_young++;
-    tcs_m_G_ListAdd(real, value);
+    tcs_m_G_ListAdd__NodeZcNode(real, value);
     node->list_items[node->list_len++] = y;
     break;
   case OP_LISTREMOVE:
-    tcs_m_G_ListRemoveFirst(real);
+    tcs_m_G_ListRemoveFirst__Node(real);
     node->list_len--;
     for (i = 0; i < node->list_len; i++)
       node->list_items[i] = node->list_items[i + 1];
     break;
   case OP_NEWILIST:
-    tcs_m_G_NewIntList(real);
+    tcs_m_G_NewIntList__Node(real);
     node->has_ilist = 1;
     node->ilist_len = 0;
     break;
   case OP_ILISTADD:
-    tcs_m_G_IntListAdd(real, node->ilist_len + 1);
+    tcs_m_G_IntListAdd__NodeZcint(real, node->ilist_len + 1);
     node->ilist_len++;
     break;
   case OP_NEWDICT:
-    tcs_m_G_NewDict(real);
+    tcs_m_G_NewDict__Node(real);
     node->has_dict = 1;
     break;
   case OP_DICTPUT:
     if (h_is_old(real->f_D) && value != NULL && !h_is_old(value))
       h_cov_old_young++;
-    tcs_m_G_DictPut(real, op->k, value);
+    tcs_m_G_DictPut__NodeZcintZcNode(real, op->k, value);
     node->dict_has[op->k] = 1;
     node->dict_val[op->k] = y;
     break;
   case OP_DICTREMOVE:
     h_cover_remove(real->f_D, op->k);
-    tcs_m_G_DictRemove(real, op->k);
+    tcs_m_G_DictRemove__NodeZcint(real, op->k);
     node->dict_has[op->k] = 0;
     node->dict_val[op->k] = -1;
     break;
   case OP_DICTGROW:
     if (h_is_old(real->f_D))
       h_cov_grow_old++;
-    tcs_m_G_DictGrow(real);
+    tcs_m_G_DictGrow__Node(real);
     node->grown = 1;
     break;
   default:

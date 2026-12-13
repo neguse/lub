@@ -318,7 +318,7 @@ public sealed class FunctionCompiler
         _f.CodeLo = _lo;
         _f.CodeHi = _hi;
         _f.HasCode = true;
-        if (_f.Regs.Count > 0xFFFF) _m.Fail.Report(_f.Name + ": too many registers");
+        if (_f.Regs.Count > 0xFFFF) _m.Fail.Limit(_f.Name + ": too many registers");
     }
 
     private bool EndsFlow()
@@ -430,7 +430,7 @@ public sealed class FunctionCompiler
         if (_pending.Count > 0) FlushPending();
         if (a < 0 || a > 0xFFFF || b < 0 || b > 0xFFFF || c < 0 || c > 0xFFFF || x < 0 || x > 0xFF)
         {
-            _m.Fail.Report(_f.Name + ": operand out of range");
+            _m.Fail.Limit(_f.Name + ": operand out of range");
             return;
         }
         _lo.Add((int)op | a << 8 | (b & 0xFF) << 24);
@@ -457,7 +457,7 @@ public sealed class FunctionCompiler
         int off = target - (at + 1);
         if (off < -(1 << 23) || off >= 1 << 23)
         {
-            _m.Fail.Report(_f.Name + ": jump too far");
+            _m.Fail.Limit(_f.Name + ": jump too far");
             return;
         }
         _hi[at] = (_hi[at] & 0xFF) | (off & 0xFFFFFF) << 8;
@@ -1382,28 +1382,10 @@ public sealed class FunctionCompiler
         return VType.Null;
     }
 
-    // The same call written by name, which is the form the functions for the program's functions take
-    private static IlCall Named(IlStaticCall c)
-    {
-        return new IlCall(c.Callee.Owner + "." + c.Callee.Name, c.Args, c.Ty, c.Origin);
-    }
-
-    private string StaticMethod(string callee, out ExMethod method)
+    private string StaticMethod(string cls, string name, out ExMethod method)
     {
         method = new ExMethod();
-        var u = new Utf8Bytes(callee);
-        var dot = -1;
-        for (var i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') dot = i;
-        }
-        if (dot < 0)
-        {
-            _m.Fail.Internal($"{_f.Name}: call '{callee}' is not in the VM yet");
-            return "";
-        }
-        var cls = ContractFacts.Sub(callee, 0, dot);
-        var name = Strings.From(callee, dot + 1);
+        string callee = cls + "." + name;
         if (!_m.Classes.TryGetValue(cls, out ExClass? info))
         {
             _m.Fail.Internal($"{_f.Name}: call '{callee}' is not in the VM yet");
@@ -1554,6 +1536,21 @@ public sealed class FunctionCompiler
             Emit(Pick(Op.BOX_I32, v.Type.PKind), boxed.Reg, v.Reg, _m.TypeIndex(box));
             return boxed;
         }
+        if (to.Tag == VT.Object && v.Type.Tag == VT.Nullable && v.Type.Inner!.Tag == VT.Prim)
+        {
+            // A `T?` as an object is the box of its value, or null when it has none
+            var inner = v.Type.Inner!;
+            var boxed = Temp(to);
+            var none = new Label();
+            var end = new Label();
+            Jump(Op.JF, none, v.Regs[0]);
+            Emit(Pick(Op.BOX_I32, inner.PKind), boxed.Reg, v.Regs[1], _m.TypeIndex(VType.OfBox(inner.PKind)));
+            Jump(Op.JMP, end);
+            Mark(none);
+            Emit(Op.LDNULL, boxed.Reg);
+            Mark(end);
+            return boxed;
+        }
         if (to.IsRef && v.Type.IsRef)
         {
             var t = Temp(to);
@@ -1565,7 +1562,7 @@ public sealed class FunctionCompiler
                 Emit(Op.ASCAST, t.Reg, v.Reg, _m.TypeIndex(to));
             return t;
         }
-        _m.Fail.Report(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
+        _m.Fail.Internal(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
         return BadVal();
     }
 
@@ -1699,7 +1696,7 @@ public sealed class FunctionCompiler
             return HostCall(hostValue.Value.Full, getter, new List<IlExpr>(), dest);
         }
         if (e is IlStaticCall scl)
-            return UserCall(Named(scl), dest);
+            return UserCall(scl, dest);
         if (e is IlInvoke inv)
             return Invoke(inv, dest);
         if (e is IlDynCall dc)
@@ -2054,7 +2051,7 @@ public sealed class FunctionCompiler
             ExMethod? ts = null;
             foreach (var m in _m.Classes[t.Name].Methods)
             {
-                if (m.Name == "ToString" && !m.IsStatic)
+                if (m.Name == "ToString()" && !m.IsStatic)
                 {
                     ts = m;
                     break;
@@ -2330,9 +2327,6 @@ public sealed class FunctionCompiler
 
     private Val Call(IlCall c, Val? dest, bool discard)
     {
-        // TinySystem.Dict.X / TinySystem.Math.X are the same as Dict.X / Math.X
-        if (c.Callee.StartsWith("TinySystem.Dict.") || c.Callee.StartsWith("TinySystem.Math."))
-            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, c.Ty, c.Origin), dest, discard);
         if (c.Callee == "__tcs_irem" || c.Callee == "__tcs_idiv" || c.Callee == "__tcs_cadd" || c.Callee == "__tcs_csub"
             || c.Callee == "__tcs_cmul")
         {
@@ -2456,21 +2450,21 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>A call of a function of the program (never a built-in): a member or a constructor of a struct, or a method of a class.</summary>
-    private Val UserCall(IlCall c, Val? dest)
+    private Val UserCall(IlStaticCall c, Val? dest)
     {
-        if (c.Callee.EndsWith(".op_Equality") && c.Args.Count >= 2)
+        if (c.Callee.Kind == IlRefKind.Equality && c.Args.Count >= 2)
         {
             var et = TypeOf(c.Args[0]);
             if (et.IsAggregate) return ValueEq(c.Args[0], c.Args[1], et, dest);
         }
-        string? sm = StructMember(c.Callee, out ExMethod? smMethod, out ExCtor? smCtor);
+        string? sm = StructMember(c.Callee.Owner, c.Callee.Name, out ExMethod? smMethod, out ExCtor? smCtor);
         if (sm != null)
         {
             if (smCtor != null)
                 return StructCtorCall(c, sm, smCtor, dest);
             return StructCall(c, sm, smMethod!, null, dest);
         }
-        string cls = StaticMethod(c.Callee, out ExMethod method);
+        string cls = StaticMethod(c.Callee.Owner, c.Callee.Name, out ExMethod method);
         var index = RequestMethod(cls, method);
         if (!method.IsStatic)
         {
@@ -2522,19 +2516,10 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private string? StructMember(string callee, out ExMethod? method, out ExCtor? ctor)
+    private string? StructMember(string st, string name, out ExMethod? method, out ExCtor? ctor)
     {
         method = null;
         ctor = null;
-        var u = new Utf8Bytes(callee);
-        int dot = -1;
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') dot = i;
-        }
-        if (dot < 0) return null;
-        string st = Strings.Prefix(callee, dot);
-        string name = Strings.From(callee, dot + 1);
         if (!_m.Structs.TryGetValue(st, out ExStruct? info)) return null;
         foreach (var k in info.Ctors)
         {
@@ -2555,7 +2540,7 @@ public sealed class FunctionCompiler
         return null;
     }
 
-    private Val StructCtorCall(IlCall c, string st, ExCtor ctor, Val? dest)
+    private Val StructCtorCall(IlStaticCall c, string st, ExCtor ctor, Val? dest)
     {
         var info = _m.Structs[st];
         var inits = new List<ExField>();
@@ -2926,7 +2911,7 @@ public sealed class FunctionCompiler
     {
         int index;
         ExMethod method;
-        string? memberStruct = StructMember(g.Method.Owner + "." + g.Method.Name, out ExMethod? memberMethod, out ExCtor? memberCtor);
+        string? memberStruct = StructMember(g.Method.Owner, g.Method.Name, out ExMethod? memberMethod, out ExCtor? memberCtor);
         if (memberStruct != null && memberMethod != null && memberMethod.IsStatic)
         {
             // Static method of a struct (a struct's statics are free functions, same as a class's)
@@ -2938,7 +2923,7 @@ public sealed class FunctionCompiler
         }
         else
         {
-            string cls = StaticMethod(g.Method.Owner + "." + g.Method.Name, out ExMethod m0);
+            string cls = StaticMethod(g.Method.Owner, g.Method.Name, out ExMethod m0);
             method = m0;
             index = RequestMethod(cls, method);
         }
@@ -3198,9 +3183,6 @@ public sealed class FunctionCompiler
 
     private static string LibName(string callee)
     {
-        if (callee.StartsWith("TinySystem.Math.") || callee.StartsWith("TinySystem.List.") || callee.StartsWith("TinySystem.String.")
-            || callee.StartsWith("TinySystem.Dict."))
-            return Strings.From(callee, 11);
         if (callee.StartsWith("MathF.")) return "Math." + Strings.From(callee, 6);
         return callee;
     }
@@ -3362,11 +3344,6 @@ public sealed class FunctionCompiler
         }
         if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
             c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
-        if (lname == "String.JoinOther")
-        {
-            _m.Fail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
-            return null;
-        }
         // The runtime takes the kind of the values as a number (TCS_VALUE_* in runtime/fmt)
         if (c.Args.Count == 2 && (lname == "String.JoinInt" || lname == "String.JoinFloat" || lname == "String.JoinBool" || lname == "String.JoinChar"))
         {
@@ -4014,11 +3991,11 @@ public sealed class FunctionCompiler
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
             {
-                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method.Name, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
+                var iinfo = OutCall(ict.Name, inv.Method.Name);
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
-                    call0 = new IlStaticCall(IlNames.Named(IlRefKind.Method, ict.Name, inv.Method.Name), P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
+                    call0 = new IlStaticCall(inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
                 }
             }
         }
@@ -4065,8 +4042,8 @@ public sealed class FunctionCompiler
         }
         if (call0 is IlStaticCall userCall)
         {
-            var call = Named(userCall);
-            var info = OutCall(call);
+            var call = userCall;
+            var info = OutCall(call.Callee.Owner, call.Callee.Name);
             if (info != null)
             {
                 // [ret?, out...] = call
@@ -4151,17 +4128,8 @@ public sealed class FunctionCompiler
         return found;
     }
 
-    private OutInfo? OutCall(IlCall call)
+    private OutInfo? OutCall(string cls, string name)
     {
-        var u = new Utf8Bytes(call.Callee);
-        var dot = -1;
-        for (var k = 0; k < u.Length; k++)
-        {
-            if (u[k] == '.') dot = k;
-        }
-        if (dot < 0) return null;
-        var cls = u.Slice(0, dot).ToString();
-        var name = u.Slice(dot + 1, u.Length - dot - 1).ToString();
         ExMethod? method = null;
         var isStruct = false;
         if (_m.Classes.TryGetValue(cls, out ExClass? ci))
@@ -4199,7 +4167,7 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>Call of a function with outs: returns a value with the leaves of the return value followed by the leaves of the outs.</summary>
-    private Val CallWithOuts(IlCall call, OutInfo info)
+    private Val CallWithOuts(IlStaticCall call, OutInfo info)
     {
         var all = new List<VType>();
         if (info.Ret.Tag != VT.Void) all.Add(info.Ret);
@@ -4252,7 +4220,7 @@ public sealed class FunctionCompiler
 
     /// <summary>Call of a struct member (il-spec §10): `S.M(recv, args)`. Instance members pass self by value and
     /// write the returned self back to recv's location (when recv is a variable, field, or element). extraRets is for the outs.</summary>
-    private Val StructCall(IlCall call, string st, ExMethod method, List<VType>? extraRets = null, Val? dest = null)
+    private Val StructCall(IlStaticCall call, string st, ExMethod method, List<VType>? extraRets = null, Val? dest = null)
     {
         var index = _m.Request(st + "." + method.Name, def => new FunctionCompiler(_m, def, st).CompileStructMethod(method));
         var types = new List<VType>();

@@ -29,7 +29,10 @@ public sealed class ExField
 
 public sealed class ExMethod
 {
+    // The text of the method in its type (IlNames.MethodName: `Add(int,int)`)
     public string Name = "";
+    // The name the method has in C# (`Add`). A host names a method by it
+    public string CsName = "";
     public bool IsStatic;
     public List<string> Parameters = new List<string>();
     public IlBlock? Body;
@@ -347,7 +350,8 @@ public sealed class IlExporter
         {
             Enter(null, null);
             var main = new ExMethod();
-            main.Name = "Main";
+            main.Name = "Main()";
+            main.CsName = "Main";
             main.IsStatic = true;
             main.Body = Lowered(_c.Bodies.TopLevel);
             main.ReturnType = _c.Bodies.TopLevelReturn != null ? IlTypes.Type(_c.Bodies.TopLevelReturn) : IlType.Void;
@@ -1071,6 +1075,7 @@ public sealed class IlExporter
             {
                 var g = new ExMethod();
                 g.Name = "get_" + member.Name;
+                g.CsName = g.Name;
                 g.ReturnType = type;
                 g.IsAbstract = true;
                 r.Add(g);
@@ -1079,6 +1084,7 @@ public sealed class IlExporter
             {
                 var s = new ExMethod();
                 s.Name = "set_" + member.Name;
+                s.CsName = s.Name;
                 s.Parameters.Add("value");
                 s.ParameterTypes.Add(type);
                 s.IsAbstract = true;
@@ -1092,6 +1098,7 @@ public sealed class IlExporter
         {
             var m = new ExMethod();
             m.Name = IlNames.MethodName(member);
+            m.CsName = IlNames.CsName(member);
             m.IsStatic = member.IsStatic;
             m.ReturnType = IlTypes.Type(member.Type);
             m.IsAbstract = member.IsStatic ? !member.HasBody : true;
@@ -1159,6 +1166,7 @@ public sealed class IlExporter
                         done.Add("get_" + p.Name);
                         var g = new ExMethod();
                         g.Name = "get_" + p.Name;
+                        g.CsName = g.Name;
                         g.ReturnType = type;
                         var body = new List<IlStat>();
                         body.Add(new IlReturn(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
@@ -1170,6 +1178,7 @@ public sealed class IlExporter
                         done.Add("set_" + p.Name);
                         var s = new ExMethod();
                         s.Name = "set_" + p.Name;
+                        s.CsName = s.Name;
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
@@ -1196,6 +1205,7 @@ public sealed class IlExporter
                 if (isGet ? !declared.HasGetter : !hasSet) continue;
                 var x = new ExMethod();
                 x.Name = (isGet ? "get_" : "set_") + declared.Name;
+                x.CsName = x.Name;
                 x.IsStatic = isStatic;
                 if (!isGet)
                 {
@@ -1214,6 +1224,7 @@ public sealed class IlExporter
             if (declared.Kind != SymKind.Property || !declared.IsExpressionBodied) continue;
             var x = new ExMethod();
             x.Name = "get_" + declared.Name;
+            x.CsName = x.Name;
             x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
             var prop = In(t, declared)!;
             x.ReturnType = IlTypes.Type(prop.Type);
@@ -1230,6 +1241,7 @@ public sealed class IlExporter
             if (meta == null) continue;
             var x = new ExMethod();
             x.Name = meta;
+            x.CsName = x.Name;
             x.IsStatic = true;
             x.Parameters = ParameterNames(declared);
             x.ReturnType = IlTypes.Type(op.Type);
@@ -1278,6 +1290,7 @@ public sealed class IlExporter
         var declared = Bodies.Declared(sym);
         var x = new ExMethod();
         x.Name = IlNames.MethodName(sym);
+        x.CsName = IlNames.CsName(sym);
         x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
         x.Parameters = ParameterNames(declared);
         if (declared.Params != null)

@@ -254,7 +254,6 @@ public static class IlTyped
         {
             var n = nIlNewArray;
             r.Add(n.Length);
-            if (n.Default != null) r.Add(n.Default);
             return r;
         }
         if (e is IlNumericConvert nIlNumericConvert)
