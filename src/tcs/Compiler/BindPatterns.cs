@@ -70,7 +70,7 @@ public sealed class PatternBinder
     public Operand Is(Node e, int mark)
     {
         var origin = BinderState.Origin(e);
-        var input = _b.Exprs.Bind(e.A!, null);
+        var input = _b.Exprs.Synthesize(e.A!);
         var it = input.Type;
         var p = Pattern(e.B!, it, e.Value == 1, false);
         if (_b.Checks.Checking(e)) _b.Checks.Is(e, mark, p, it);
@@ -97,7 +97,7 @@ public sealed class PatternBinder
     public Operand SwitchValue(Node e, TypeSym? expected, int mark)
     {
         var origin = BinderState.Origin(e);
-        var input = _b.Exprs.Bind(e.A!, null);
+        var input = _b.Exprs.Synthesize(e.A!);
         var it = input.Type;
         var inputType = DecisionInput(input, e.A!);
         TypeSym? result = null;

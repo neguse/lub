@@ -23,7 +23,7 @@ public sealed class Lvalues
     /// <summary>代入先の式 left を bind し、書けない代入先なら診断を出す。</summary>
     public Operand Target(Node left)
     {
-        var op = _b.Exprs.Bind(left, null);
+        var op = _b.Exprs.Synthesize(left);
         CheckAssignable(left, op);
         return op;
     }

@@ -367,14 +367,14 @@ public sealed class AccessBinder
                 break;
             case TypeKind.String:
                 Error("TCS1002", "unsupported API: string.this[]" + Lookup.StringApiHint("this[]"), e);
-                _b.Exprs.Bind(idx, null);
+                _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:
-                _b.Exprs.Bind(idx, null);
+                _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             default:
                 Error("CS0021", "Cannot apply indexing with [] to an expression of type '" + rt.Display() + "'", e);
-                _b.Exprs.Bind(idx, null);
+                _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
         }
         // The receiver is evaluated, and for `?[` held, before the index

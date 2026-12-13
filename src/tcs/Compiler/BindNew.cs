@@ -123,7 +123,7 @@ public sealed class NewBinder
                 if (n == 0) kind = KindList;
                 else if (n == 1)
                 {
-                    single = _b.Exprs.Bind(e.Item(0).A!, null);
+                    single = _b.Exprs.Synthesize(e.Item(0).A!);
                     var st = single.Type;
                     if (st.Kind == TypeKind.Int)
                     {
@@ -373,7 +373,7 @@ public sealed class NewBinder
                     if (member == null || member.Kind != SymKind.Field && member.Kind != SymKind.Property)
                     {
                         if (!t.IsError) Error("CS0117", "'" + t.Display() + "' does not contain a definition for '" + item.Text + "'", item);
-                        _b.Exprs.Bind(item.A!, null);
+                        _b.Exprs.Synthesize(item.A!);
                         continue;
                     }
                     if (member.IsStatic) Error("CS1914", "Static field or property '" + member.Name + "' cannot be assigned in an object initializer", item);
@@ -431,7 +431,7 @@ public sealed class NewBinder
                     }
                     if (item.Count != 1)
                     {
-                        foreach (var arg in item.List!) _b.Exprs.Bind(arg, null);
+                        foreach (var arg in item.List!) _b.Exprs.Synthesize(arg);
                         Error("CS1501", "No overload for method 'Add' takes " + item.Count + " arguments", item);
                         continue;
                     }
@@ -644,7 +644,7 @@ public sealed class NewBinder
             elem = TypeSym.ErrorType;
             if (e.C != null && e.C.List != null && e.C.List.Count > 0)
             {
-                first = _b.Exprs.Bind(e.C.List[0], null);
+                first = _b.Exprs.Synthesize(e.C.List[0]);
                 elem = first.Type;
                 inferred = true;
             }
@@ -753,7 +753,7 @@ public sealed class NewBinder
             else if (!expected.IsError) _b.Unsupported("collection expression of type " + expected.Display(), e);
             if (e.List != null)
             {
-                foreach (var x in e.List) _b.Exprs.Bind(x, null);
+                foreach (var x in e.List) _b.Exprs.Synthesize(x);
             }
             return No("expression " + e.Kind, expected ?? TypeSym.ErrorType, origin);
         }

@@ -53,6 +53,8 @@ public sealed class Session
     // Keep the bound declarations (type and member symbols, syntax trees) in Declarations. Used by the tool that reads API descriptions (lub-gen)
     public bool KeepDeclarations;
     public Compilation? Declarations;
+    // The binder that bound them (kept with them)
+    public Binder? Binder;
 
     private const int PhaseIdle = 0;
     private const int PhaseParse = 1;
@@ -129,6 +131,7 @@ public sealed class Session
         _c = null;
         _declarer = null;
         Declarations = null;
+        Binder = null;
         ParsedFiles = 0;
     }
 
@@ -158,7 +161,9 @@ public sealed class Session
                 _phase = PhaseBind;
                 return false;
             case PhaseBind:
-                new Binder(_c!, _declarer!).BindAll();
+                var binder = new Binder(_c!, _declarer!);
+                binder.BindAll();
+                if (KeepDeclarations) Binder = binder;
                 // When there is syntax or API outside the subset, C# errors in declaration and binding may be side effects of it
                 // (calls to skipped local functions, calls with params that are not expanded, etc.). Subset diagnostics are reported first
                 if (HasSubsetError(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _bindMark);

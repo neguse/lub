@@ -95,6 +95,26 @@ public sealed class Binder
         }
     }
 
+    /// <summary>member m の body の中 (その型、その parameter が見える所) を bind する状態にして、binder の部品を返す。部品を 1 つずつ呼んで確かめるための入口。</summary>
+    public BinderState Enter(Symbol m)
+    {
+        EnterType(m.Owner!, m, m.IsStatic);
+        BeginBody(m.Decl);
+        _b.ReturnType = m.Type;
+        var decl = m.Decl;
+        if (decl != null && decl.List != null && m.Params != null && (m.Kind == SymKind.Method || m.Kind == SymKind.Ctor))
+        {
+            for (int i = 0; i < decl.List.Count && i < m.Params.Count; i++)
+            {
+                var local = new LocalSym(m.Params[i].Name, m.Params[i].Type);
+                local.IsParam = true;
+                local.IsOut = m.Params[i].IsOut;
+                _b.DeclareLocal(local, decl.List[i]);
+            }
+        }
+        return _b;
+    }
+
     // ---- Bodies ----
 
     // Starts a body: member is the syntax of the member it is of

@@ -219,7 +219,7 @@ public sealed class StatementBinder
         {
             if (lambda.Infer)
             {
-                if (s.A != null) value = _b.Exprs.Bind(s.A, null);
+                if (s.A != null) value = _b.Exprs.Synthesize(s.A);
                 lambda.Returns.Add(s.A != null ? value.Type : null);
             }
             else if (s.A == null)
@@ -228,7 +228,7 @@ public sealed class StatementBinder
             else if (lambda.Ret == null || lambda.Ret.Kind == TypeKind.Void)
             {
                 _b.Exprs.CheckStatementExpression(s.A);
-                value = _b.Exprs.Bind(s.A, null);
+                value = _b.Exprs.Synthesize(s.A);
             }
             else value = _b.Exprs.Check(s.A, lambda.Ret);
         }
@@ -239,7 +239,7 @@ public sealed class StatementBinder
         else if (_b.ReturnType.Kind == TypeKind.Void)
         {
             Error("CS0127", "Since the method returns void, a return keyword must not be followed by an object expression", s);
-            value = _b.Exprs.Bind(s.A, null);
+            value = _b.Exprs.Synthesize(s.A);
         }
         else value = _b.Exprs.Check(s.A, _b.ReturnType);
         acc.Add(new BoundReturn(s.A != null ? _b.Val(value, s.A) : null, origin));
@@ -271,7 +271,7 @@ public sealed class StatementBinder
                     {
                         Error("CS0820", "Cannot initialize an implicitly-typed variable with an array initializer", v);
                     }
-                    init = _b.Exprs.Bind(v.A, null);
+                    init = _b.Exprs.Synthesize(v.A);
                     t = init.Type;
                     if (t.Kind == TypeKind.Null || t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup || t.Kind == TypeKind.Void)
                     {
@@ -330,7 +330,7 @@ public sealed class StatementBinder
     // var (a, b) = expr: split into the record's positional parameters
     private void DeconstructDecl(Node s)
     {
-        var value = _b.Exprs.Bind(s.A!, null);
+        var value = _b.Exprs.Synthesize(s.A!);
         var t = value.Type;
         if (t.Kind == TypeKind.Tuple)
         {
@@ -405,7 +405,7 @@ public sealed class StatementBinder
         }
         else
         {
-            whole = _b.Exprs.Bind(right, null);
+            whole = _b.Exprs.Synthesize(right);
             vt = whole.Type;
         }
         int afterValue = _b.Temps.Count;
@@ -879,7 +879,7 @@ public sealed class StatementBinder
     {
         int mark = _b.Checks.Mark();
         int first = _b.Temps.Count;
-        var coll = _b.Exprs.Bind(s.B!, null);
+        var coll = _b.Exprs.Synthesize(s.B!);
         var ct = coll.Type;
         TypeSym elem = TypeSym.ErrorType;
         // What the loop reads from: a List (also the runes of a string), an array (also the keys or the values of a Dictionary), a Dictionary, a HashSet, a Queue
@@ -1168,7 +1168,7 @@ public sealed class StatementBinder
 
     private void Switch(Node s, IlPos origin, List<BoundStat> acc)
     {
-        var input = _b.Exprs.Bind(s.A!, null);
+        var input = _b.Exprs.Synthesize(s.A!);
         var gt = input.Type;
         if (gt.Kind == TypeKind.Lambda || gt.Kind == TypeKind.MethodGroup) Error("CS8119", "The switch expression must be a value", s.A!);
         var inputType = _b.Pats.DecisionInput(input, s.A!);

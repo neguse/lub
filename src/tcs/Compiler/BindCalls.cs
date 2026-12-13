@@ -65,7 +65,7 @@ public sealed class CallBinder
         {
             foreach (var a in e.List)
             {
-                if (a.A != null && a.A.Kind != NodeKind.PatDecl && a.A.Kind != NodeKind.PatDiscard) _b.Exprs.Bind(a.A, null);
+                if (a.A != null && a.A.Kind != NodeKind.PatDecl && a.A.Kind != NodeKind.PatDiscard) _b.Exprs.Synthesize(a.A);
             }
         }
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, TypeSym.ErrorType);
@@ -244,7 +244,7 @@ public sealed class CallBinder
         {
             var saveNameof = _b.Nameof;
             _b.Nameof = true;
-            named = _b.Exprs.Bind(arg, null);
+            named = _b.Exprs.Synthesize(arg);
             _b.Nameof = saveNameof;
         }
         // The argument is only named: what binding it made is not part of the body
@@ -325,7 +325,7 @@ public sealed class CallBinder
     // `src with { M = v, ... }` on a record class or a struct: each member is a field (an auto property is its field)
     private Operand With(Node e, IlPos origin, int mark)
     {
-        var src = _b.Exprs.Bind(e.A!, null);
+        var src = _b.Exprs.Synthesize(e.A!);
         var t = src.Type;
         if (!t.IsError && (t.Decl == null || !t.Decl.IsRecord && !t.Decl.IsStruct))
             Error("CS8858", "The receiver type '" + t.Display() + "' is not a valid record type and is not a struct type", e);
@@ -418,7 +418,7 @@ public sealed class CallBinder
                 continue;
             }
             int first = _b.Temps.Count;
-            args.Ops.Add(_b.Exprs.Bind(a, null));
+            args.Ops.Add(_b.Exprs.Synthesize(a));
             NoteTemps(args, i, first);
         }
     }
@@ -430,7 +430,7 @@ public sealed class CallBinder
         {
             var a = args.Value(i);
             bool bound = i < args.Ops.Count && (args.Ops[i].IsBound || args.Ops[i].Type != null);
-            if (!bound && a.Kind != NodeKind.PatDecl && a.Kind != NodeKind.PatDiscard && a.Kind != NodeKind.Lambda) _b.Exprs.Bind(a, null);
+            if (!bound && a.Kind != NodeKind.PatDecl && a.Kind != NodeKind.PatDiscard && a.Kind != NodeKind.Lambda) _b.Exprs.Synthesize(a);
             if (a.Kind == NodeKind.PatDecl)
             {
                 TypeSym? declared = i < args.Ops.Count ? args.Ops[i].Type : null;
@@ -633,7 +633,7 @@ public sealed class CallBinder
         for (int i = 0; i < n; i++)
         {
             var arg = e.Item(i);
-            var value = i < ps.Count ? _b.Exprs.Check(arg.A!, ps[i]) : _b.Exprs.Bind(arg.A!, null);
+            var value = i < ps.Count ? _b.Exprs.Check(arg.A!, ps[i]) : _b.Exprs.Synthesize(arg.A!);
             given.Add(value);
             if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
         }

@@ -401,7 +401,7 @@ public sealed class ExprBinder
         for (int i = 0; i < e.Count; i++)
         {
             int first = _b.Temps.Count;
-            var item = target ? Check(e.Item(i), expected!.Args![i]) : Bind(e.Item(i), null);
+            var item = target ? Check(e.Item(i), expected!.Args![i]) : Synthesize(e.Item(i));
             if (temps != null)
             {
                 temps.Add(first);
@@ -456,7 +456,7 @@ public sealed class ExprBinder
                 }
                 else
                 {
-                    var hole = Bind(part.A!, null);
+                    var hole = Synthesize(part.A!);
                     CheckStringifiable(hole.Type, part.A!);
                     // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
                     if (part.B != null && !(part.B.Kind == NodeKind.IntLit || part.B.Kind == NodeKind.Unary && part.B.Text == "-" && part.B.A != null && part.B.A.Kind == NodeKind.IntLit))
@@ -663,7 +663,7 @@ public sealed class ExprBinder
     private Operand As(Node e, int mark)
     {
         var origin = BinderState.Origin(e);
-        var operand = Bind(e.A!, null);
+        var operand = Synthesize(e.A!);
         var to = _d.ResolveType(e.B!, _b.Scope!);
         if (!(to.IsError || operand.Type.IsError))
         {
@@ -759,7 +759,7 @@ public sealed class ExprBinder
             int at = stats.Count;
             if (infer)
             {
-                var value = Bind(e.A, null);
+                var value = Synthesize(e.A);
                 result = value.Type;
                 trialConst = value.Const;
             }
