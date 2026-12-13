@@ -15,6 +15,7 @@ public class IlShapeDifferentialTests
             public List<int> Items = new List<int>();
             public int[] Arr = new int[2];
             public bool On;
+            public HashSet<int>? Maybe;
             public bool Flag(int n) { Console.WriteLine("Flag" + n); return On; }
         }
         public class Made
@@ -60,6 +61,8 @@ public class IlShapeDifferentialTests
     [InlineData("var l = new List<int> { T(1), b.F, T(2) }; var a = new int[] { T(3), b.Next.F, T(4) }; x = l[1] + a[1];")]
     [InlineData("var d = new Dictionary<int, string> { { T(1), \"a\" + T(2) }, { T(3), \"b\" } }; x = d.Count; Console.WriteLine(d[1] + d[3]);")]
     [InlineData("var s = new HashSet<int> { T(1), b.F, T(1), T(2) }; x = s.Count; foreach (var v in s) Console.WriteLine(v);")]
+    // A loop over a set that a field of an annotated type has
+    [InlineData("b.Maybe = new HashSet<int> { T(1), T(2) }; foreach (var v in b.Maybe) x += T(v) * 10; foreach (var v in b.Next.Maybe ?? b.Maybe) x += v;")]
     // The initial value of a field runs when the object is made, in the order of the fields
     [InlineData("T(1); var m = new Made(); T(2); x = m.Xs[0] + m.Map[30] + m.Set.Count + m.Twice(3) + m.Thrice(1) + m.Sum;")]
     // A switch that a break leaves in the middle
@@ -89,6 +92,7 @@ public class IlShapeDifferentialTests
     [InlineData("var a = new int[] { T(1), b.Arr[T(5)], T(2) };")]
     [InlineData("var d = new Dictionary<int, int> { { T(1), T(2) }, { T(1), T(3) } };")]
     [InlineData("var s = new HashSet<int> { T(1), none.F, T(2) };")]
+    [InlineData("T(1); foreach (var v in b.Maybe) x += T(v);")]
     [InlineData("switch (T(1)) { case 1: if (none.F > 0) break; x = 1; break; default: break; }")]
     [InlineData("if (Yes(1) && none.Flag(2) || No(3)) x = 1;")]
     [InlineData("if (No(1) || (Yes(2) && none.F > T(3))) x = 1;")]

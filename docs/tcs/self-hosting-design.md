@@ -54,7 +54,7 @@ tcs/
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
     Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
     Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
-    Il.cs                IL の型。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
+    Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、名前の text は IlNames.cs が symbol から作る。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
