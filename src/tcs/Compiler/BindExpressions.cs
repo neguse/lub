@@ -79,73 +79,72 @@ public sealed class ExprBinder
 
     private Operand BindAt(Node e, TypeSym? expected, IlPos? origin)
     {
-        int mark = _b.Checks.Mark();
         var outer = _b.At;
         _b.At = e;
         _b.ExprDepth++;
-        var op = BindKind(e, expected, mark, origin);
+        var op = BindKind(e, expected, origin);
         _b.ExprDepth--;
         _b.At = outer;
         return op;
     }
 
     // What the subset leaves out of an expression is looked for once it is bound: by the part that binds it when that needs what binding found, and else here
-    private Operand Bound(Node e, int mark, Operand op)
+    private Operand Bound(Node e, Operand op)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, mark, op.Type, e.Kind == NodeKind.Name && op.E is BoundLocal l ? l.Local : null);
+        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, op.Type, e.Kind == NodeKind.Name && op.E is BoundLocal l ? l.Local : null);
         return op;
     }
 
     // at is the position of e when the caller has it already (the outermost expression of a chain)
-    private Operand BindKind(Node e, TypeSym? expected, int mark, IlPos? at)
+    private Operand BindKind(Node e, TypeSym? expected, IlPos? at)
     {
         switch (e.Kind)
         {
-            case NodeKind.Name: return Bound(e, mark, _b.Access.Name(e, BinderState.Origin(e)));
-            case NodeKind.Member: return Bound(e, mark, _b.Access.Member(e, at != null ? at : BinderState.Origin(e)));
-            case NodeKind.Call: return _b.Calls.Call(e, at != null ? at : BinderState.Origin(e), mark);
-            case NodeKind.Index: return Bound(e, mark, _b.Access.Index(e, at != null ? at : BinderState.Origin(e)));
-            case NodeKind.IntLit: return IntLit(e, mark);
+            case NodeKind.Name: return Bound(e, _b.Access.Name(e, BinderState.Origin(e)));
+            case NodeKind.Member: return Bound(e, _b.Access.Member(e, at != null ? at : BinderState.Origin(e)));
+            case NodeKind.Call: return _b.Calls.Call(e, at != null ? at : BinderState.Origin(e));
+            case NodeKind.Index: return Bound(e, _b.Access.Index(e, at != null ? at : BinderState.Origin(e)));
+            case NodeKind.IntLit: return IntLit(e);
             case NodeKind.FloatLit:
                 {
                     var c = Constants.FloatLiteral(_b, e);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.FloatType, BinderState.Origin(e)), TypeSym.FloatType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.FloatType, BinderState.Origin(e)), TypeSym.FloatType, c));
                 }
             case NodeKind.StringLit:
                 {
                     var c = ConstValue.OfString(e.Text);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.StringType, BinderState.Origin(e)), TypeSym.StringType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.StringType, BinderState.Origin(e)), TypeSym.StringType, c));
                 }
             case NodeKind.CharLit:
                 {
                     var c = ConstValue.OfInt(e.Value);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.CharType, BinderState.Origin(e)), TypeSym.CharType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.CharType, BinderState.Origin(e)), TypeSym.CharType, c));
                 }
             case NodeKind.BoolLit:
                 {
                     var c = ConstValue.OfBool(e.Value != 0);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.BoolType, BinderState.Origin(e)), TypeSym.BoolType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.BoolType, BinderState.Origin(e)), TypeSym.BoolType, c));
                 }
             case NodeKind.NullLit:
                 {
                     var c = new ConstValue(ConstKind.Null);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.NullType, BinderState.Origin(e)), TypeSym.NullType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.NullType, BinderState.Origin(e)), TypeSym.NullType, c));
                 }
-            case NodeKind.DefaultLit: return Bound(e, mark, Default(e, expected));
-            case NodeKind.InterpString: return Bound(e, mark, Interpolation(e));
-            case NodeKind.New: return _b.News.New(e, expected, mark);
-            case NodeKind.NewArray: return _b.News.NewArray(e, expected, mark);
-            case NodeKind.CollectionExpr: return Bound(e, mark, _b.News.CollectionExpression(e, expected));
-            case NodeKind.Unary: return _b.Ops.Unary(e, mark);
+            case NodeKind.DefaultLit: return Bound(e, Default(e, expected));
+            case NodeKind.InterpString: return Bound(e, Interpolation(e));
+            case NodeKind.New: return _b.News.New(e, expected);
+            case NodeKind.NewArray: return _b.News.NewArray(e, expected);
+            case NodeKind.CollectionExpr: return Bound(e, _b.News.CollectionExpression(e, expected));
+            case NodeKind.Unary: return _b.Ops.Unary(e);
             case NodeKind.PreIncDec:
             case NodeKind.PostIncDec:
-                return _b.Ops.Step(e, mark);
-            case NodeKind.Binary: return _b.Ops.Binary(e, expected, mark);
-            case NodeKind.Assign: return _b.Ops.Assign(e, mark);
-            case NodeKind.Conditional: return Bound(e, mark, BindConditional(e, expected));
-            case NodeKind.Is: return _b.Pats.Is(e, mark);
-            case NodeKind.As: return As(e, mark);
-            case NodeKind.Cast: return Cast(e, mark);
+                return _b.Ops.Step(e);
+            case NodeKind.Binary: return _b.Ops.Binary(e, expected);
+            case NodeKind.Assign: return _b.Ops.Assign(e);
+            case NodeKind.Conditional: return Bound(e, BindConditional(e, expected));
+            case NodeKind.Is: return _b.Pats.Is(e);
+            case NodeKind.As: return As(e);
+            case NodeKind.Cast: return Cast(e);
             case NodeKind.Lambda:
                 // A lambda is looked at where it gets its function type (BindLambda)
                 if (expected != null && expected.Kind == TypeKind.Delegate) return BindLambda(e, expected);
@@ -156,23 +155,23 @@ public sealed class ExprBinder
                     if (_b.Static || _b.Type == null)
                     {
                         Error("CS0026", "Keyword 'this' is not valid in a static property, static method, or static field initializer", e);
-                        return Bound(e, mark, _b.Bad(TypeSym.ErrorType, origin));
+                        return Bound(e, _b.Bad(TypeSym.ErrorType, origin));
                     }
                     if (_b.InstanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
                     _b.Lookup.CheckThisInLambda(e);
                     var type = _b.Type.SelfType();
-                    if (!IsObject(type) && !IsStruct(type)) return Bound(e, mark, _b.Refused1("this of type " + type.Name, type, origin));
-                    return Bound(e, mark, new Operand(new BoundThis(type, origin), type, null));
+                    if (!IsObject(type) && !IsStruct(type)) return Bound(e, _b.Refused1("this of type " + type.Name, type, origin));
+                    return Bound(e, new Operand(new BoundThis(type, origin), type, null));
                 }
-            case NodeKind.SwitchExpr: return _b.Pats.SwitchValue(e, expected, mark);
+            case NodeKind.SwitchExpr: return _b.Pats.SwitchValue(e, expected);
             case NodeKind.Paren:
                 {
                     var inner = Bind(e.A!, expected);
                     // The parentheses keep a name from being read as what it names
                     if (inner.E is BoundNonValue) inner = new Operand(new BoundInert(inner.Type, inner.E.Origin), inner.Type, inner.Const);
-                    return Bound(e, mark, inner);
+                    return Bound(e, inner);
                 }
-            case NodeKind.Tuple: return Bound(e, mark, Tuple(e, expected));
+            case NodeKind.Tuple: return Bound(e, Tuple(e, expected));
             case NodeKind.Checked:
                 {
                     // Constant expressions inside unchecked(...) do not treat overflow as an error (checked(...) restores it).
@@ -184,19 +183,19 @@ public sealed class ExprBinder
                     var inner = Bind(e.A!, expected);
                     _b.Unchecked = saveUnchecked;
                     _b.CheckedOps = saveChecked;
-                    return Bound(e, mark, inner);
+                    return Bound(e, inner);
                 }
             case NodeKind.Typeof:
-                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
             case NodeKind.ArrayInit:
                 Error("CS0622", "Can only use array initializer expressions to assign to array types", e);
-                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
             // What the parser could not read, or read and refused: it reported it
             case NodeKind.Unsupported:
-                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
         }
         Error("CS1525", "Invalid expression term", e);
-        return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+        return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
     }
 
     // ---- `?.` chains ----
@@ -322,7 +321,7 @@ public sealed class ExprBinder
     // Whether the integer literal bound last is 2147483648: under a unary minus it is int.MinValue
     public bool ExactMin;
 
-    private Operand IntLit(Node e, int mark)
+    private Operand IntLit(Node e)
     {
         TypeSym type;
         bool exactMin;
@@ -332,7 +331,7 @@ public sealed class ExprBinder
         if (_b.Checks.Checking(e))
         {
             _b.Checks.IntLiteral(e, type, c, exactMin);
-            _b.Checks.Bound(e, mark, type, null);
+            _b.Checks.Bound(e, type, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
         return new Operand(new BoundLiteral(c, type, origin), type, c);
@@ -632,7 +631,7 @@ public sealed class ExprBinder
 
     // ---- Casts ----
 
-    private Operand Cast(Node e, int mark)
+    private Operand Cast(Node e)
     {
         var origin = BinderState.Origin(e);
         var to = _d.ResolveType(e.A!, _b.Scope!);
@@ -641,11 +640,11 @@ public sealed class ExprBinder
         // A uint operand of a cast to int or to an enum is read as its bits
         if ((to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && Subset.IsUInt(operand.Type)) _b.Checks.WithdrawUIntRange(found);
         var result = _b.Conv.Cast(e, operand, e.B!, to, origin);
-        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, mark, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && !TypeSym.Same(operand.Type, to));
+        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && !TypeSym.Same(operand.Type, to));
         return result;
     }
 
-    private Operand As(Node e, int mark)
+    private Operand As(Node e)
     {
         var origin = BinderState.Origin(e);
         var operand = Synthesize(e.A!);
@@ -655,7 +654,7 @@ public sealed class ExprBinder
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
             else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), e);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.As(e, mark, operand.Type, to);
+        if (_b.Checks.Checking(e)) _b.Checks.As(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
         if (!IsObject(to) || to.Kind != TypeKind.Interface) return new Operand(_b.Refused1("as " + to.Name, to, origin).E, to, null);
         return new Operand(new BoundConversion(BoundConversionKind.As, _b.Val(operand, e.A!), to, origin), to, null);
@@ -675,7 +674,7 @@ public sealed class ExprBinder
         BindLambdaInfer(e, del, false, origin);
         var parameters = _lambdaParams;
         var stats = _lambdaStats;
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, _b.Checks.Mark(), del, null);
+        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, del, null);
         // `x => body` and `(x, y) => { ... }`: the parameters and the result are those of the type of function value
         if (!IsFunction(del)) return new Operand(_b.Refused1("lambda of type " + del.Name, del, origin).E, del, null);
         if (parameters == null || parameters.Count != del.Args!.Count) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);

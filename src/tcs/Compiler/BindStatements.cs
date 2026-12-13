@@ -268,7 +268,6 @@ public sealed class StatementBinder
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
-            int mark = _b.Checks.Mark();
             TypeSym t;
             Operand init = new Operand();
             if (declared == null)
@@ -313,9 +312,7 @@ public sealed class StatementBinder
             }
             if (v.A == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
-            _b.Checks.DeclMark = mark;
             _b.Declare(v, l);
-            _b.Checks.DeclMark = -1;
             if (!IsPlain(l.Type))
             {
                 _b.Refuse("local of type " + l.Type.Name);
@@ -412,9 +409,8 @@ public sealed class StatementBinder
             }
             elements = new List<Operand>();
             elementTemps = new List<int>();
-            int mark = _b.Checks.Mark();
             vt = _b.Exprs.TupleElements(written, expected, elements, elementTemps);
-            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, mark, vt, null);
+            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, vt, null);
         }
         else
         {
@@ -890,7 +886,6 @@ public sealed class StatementBinder
 
     private void Foreach(Node s, IlPos origin, List<BoundStat> acc)
     {
-        int mark = _b.Checks.Mark();
         int first = _b.Temps.Count;
         var coll = _b.Exprs.Synthesize(s.B!);
         var ct = coll.Type;
@@ -994,9 +989,7 @@ public sealed class StatementBinder
             }
             local = new LocalSym(s.Text, vt);
             // The variable is written before the collection
-            _b.Checks.DeclMark = mark;
             _b.Declare(s, local);
-            _b.Checks.DeclMark = -1;
         }
         // The collection is outside the loop: only a break or continue in the body jumps to it
         var saveBreak = _b.BreakTarget;
