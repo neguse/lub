@@ -94,7 +94,7 @@ def compiler(*names):
 # source → AST → symbol table → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
-    "shared": (compiler("Text.cs", "Strings.cs"), []),
+    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
     "symbols": (compiler("Types.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
