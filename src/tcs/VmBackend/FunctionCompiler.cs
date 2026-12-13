@@ -2872,7 +2872,9 @@ public sealed class FunctionCompiler
             }
         }
         // The name is the body the closure is written in, its number in that body, and a fingerprint of its own body (the key reload uses to map live closures to lambdas in the new version. tcsvm_reload.c)
-        var print = VBytes.Sha256Hex8(IlNodes.Dump(c));
+        var hasher = new Hasher(ModuleBuilder.Version);
+        hasher.Bytes(new Utf8Bytes(IlNodes.Dump(c)));
+        var print = VBytes.Hex8(hasher.Finish().A);
         var lambdaName = (_body != "" ? _body : _f.Name) + "<lambda" + c.Ordinal + ":" + print + ">";
         string file = _f.File;
         int line = _lastLine;
