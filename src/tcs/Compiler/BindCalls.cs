@@ -23,7 +23,7 @@ public sealed class CallBinder
 
     private Operand No(string what, TypeSym type, IlPos origin)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
     }
 
@@ -263,14 +263,10 @@ public sealed class CallBinder
             var d = _c.Diags.Items[i];
             if (d.Code == "TCS1002") continue;
             kept.Add(d);
-            if (d.IsError && d.Code.StartsWith("CS")) bindError = true;
+            if (d.IsError && !d.IsRefusal) bindError = true;
         }
         _c.Diags.Truncate(save);
-        foreach (var d in kept)
-        {
-            _c.Diags.Items.Add(d);
-            if (d.IsError) _c.Diags.ErrorCount++;
-        }
+        foreach (var d in kept) _c.Diags.Add(d);
         if (!bindError)
         {
             var group = named.IsBound ? BinderState.Methods(named.E) : null;
@@ -589,7 +585,7 @@ public sealed class CallBinder
                 var zero = DefaultFor(type, origin);
                 if (zero == null)
                 {
-                    _b.Refuse("default of " + type.Name);
+                    _b.Refuse("default of " + type.Name, type);
                     return null;
                 }
                 arg = zero;

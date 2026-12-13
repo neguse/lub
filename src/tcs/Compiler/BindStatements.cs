@@ -60,10 +60,21 @@ public sealed class StatementBinder
         _b.PushScope();
         if (b.List != null)
         {
+            DeclareRefusedFunctions(b.List);
             foreach (var st in b.List) Statement(st, stats);
         }
         _b.PopScope();
         return new BoundBlock(stats);
+    }
+
+    /// <summary>block の文 statements のうち、parser が断った local function の名前を、block 全体で見える ErrorType の local として宣言する。
+    /// その名前を使う所は、断った宣言が理由で bind できないので、何も報告しない。</summary>
+    public void DeclareRefusedFunctions(List<Node> statements)
+    {
+        foreach (var s in statements)
+        {
+            if (s.Kind == NodeKind.Unsupported && s.A != null && s.A.Kind == NodeKind.Method) _b.DeclareLocal(new LocalSym(s.A.Text, TypeSym.ErrorType), s);
+        }
     }
 
     // An embedded statement (the body of an if or of a loop) has its own scope
@@ -88,6 +99,7 @@ public sealed class StatementBinder
             _b.PushScope();
             if (s.List != null)
             {
+                DeclareRefusedFunctions(s.List);
                 foreach (var st in s.List) Statement(st, acc);
             }
             _b.PopScope();
@@ -113,8 +125,9 @@ public sealed class StatementBinder
         {
             case NodeKind.Empty:
                 return;
+            // The parser refused the statement
             case NodeKind.Unsupported:
-                _b.Refuse("statement " + s.Kind);
+                _b.Fail("statement " + s.Kind);
                 if (s.A != null && s.A.Kind == NodeKind.Method) _b.Decls.UnsupportedLocalFunction(s.A);
                 return;
             case NodeKind.LocalDecl:

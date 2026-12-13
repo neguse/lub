@@ -460,7 +460,7 @@ public sealed class Parser
         }
         if (IsKw("delegate"))
         {
-            Unsupported(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), Cur.Pos);
             Advance();
             d.Value = DeclKinds.Class;
             d.Text = "";
@@ -710,7 +710,7 @@ public sealed class Parser
         }
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))
         {
-            Unsupported(Refusal.Syntax("ConversionOperatorDeclaration", Reason.Semantic), pos);
+            Unsupported(Refusal.Declaration("ConversionOperatorDeclaration", Reason.Semantic), pos);
             Advance();
             Type();
             var dummy = NAt(NodeKind.OperatorDecl, pos);
@@ -721,7 +721,7 @@ public sealed class Parser
         if (mods != 0 && (mods & Mods.Event) != 0)
         {
             // Runtime: a delegate is one closure, with no multicast
-            Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
+            Unsupported(Refusal.Declaration("EventDeclaration", Reason.Runtime), pos);
             // Field form (`event D E;`, `event D E = x;`) or the form with an add / remove block
             while (!IsP(";") && !IsP("}") && Cur.Kind != TokenKind.End)
             {
@@ -769,7 +769,7 @@ public sealed class Parser
         if (IsKw("this") && IsPAt(1, "["))
         {
             bool structOwner = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
-            Unsupported(Refusal.Syntax(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), Cur.Pos);
             Advance();
             SkipBalanced("[", "]");
             if (IsP("{")) SkipBalanced("{", "}");
@@ -792,7 +792,7 @@ public sealed class Parser
         }
         if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
         {
-            Unsupported(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
+            Unsupported(Refusal.Declaration("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
             string iface = name;
             while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
             {
@@ -1100,7 +1100,7 @@ public sealed class Parser
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
                 // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
-                if (!speculative) Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), Cur.Pos);
+                if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), Cur.Pos);
                 alias = N(NodeKind.TypeName);
                 alias.Text = Advance().Text;
                 Done(alias);
@@ -1752,6 +1752,7 @@ public sealed class Parser
             // local function
             Unsupported(Refusal.Syntax("LocalFunctionStatement", Reason.Semantic), namePos);
             var dummy = N(NodeKind.Method);
+            dummy.Text = name;
             dummy.A = d.A;
             dummy.List2 = localTypeParams;
             ParamList(dummy);
@@ -2272,7 +2273,7 @@ public sealed class Parser
         if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in")))
         {
             Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), Cur.Pos);
-            var q = N(NodeKind.NullLit);
+            var q = N(NodeKind.Unsupported);
             int depth = 0;
             while (Cur.Kind != TokenKind.End)
             {
@@ -2296,7 +2297,7 @@ public sealed class Parser
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
             // A name qualified with a using alias (`S::Socket.Create()`, outside the subset)
-            Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), Cur.Pos);
             Advance();
             Advance();
         }
@@ -2345,7 +2346,7 @@ public sealed class Parser
                 }
         }
         Error("CS1525", "Invalid expression term '" + t.Text + "'");
-        var err = N(NodeKind.NullLit);
+        var err = N(NodeKind.Unsupported);
         if (Cur.Kind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
         return Done(err);
     }
@@ -2488,7 +2489,7 @@ public sealed class Parser
                     // A ref expression (`ref x`, `ref a[0]`) comes along with a ref type (RefType), so it is left to the ref return and ref local diagnostics
                     // Runtime: sizeof and stackalloc are of pointers, throw of exceptions. Semantic: no anonymous methods (lambdas are)
                     if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), Cur.Pos);
-                    var n = N(NodeKind.NullLit);
+                    var n = N(NodeKind.Unsupported);
                     Advance();
                     if (k == "ref")
                     {
@@ -2517,7 +2518,7 @@ public sealed class Parser
             return Done(n);
         }
         Error("CS1525", "Invalid expression term '" + k + "'");
-        var err = N(NodeKind.NullLit);
+        var err = N(NodeKind.Unsupported);
         Advance();
         return Done(err);
     }
@@ -2586,7 +2587,11 @@ public sealed class Parser
             na.B = Expression();
             if (IsP(","))
             {
-                Unsupported(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), Cur.Pos);
+                // new T[n, m]: the element type is the multidimensional array type, which is refused where it is resolved (at the comma)
+                var md = N(NodeKind.ArrayType);
+                md.A = na.A;
+                md.Value = 2;
+                na.A = Done(md);
                 while (!IsP("]") && Cur.Kind != TokenKind.End) Advance();
             }
             Expect("]");
@@ -2606,9 +2611,8 @@ public sealed class Parser
         if (type.Kind == NodeKind.ArrayType)
         {
             var na = NAt(NodeKind.NewArray, n.Pos);
-            // new T[,] { ... } (multidimensional array)
-            if (type.Value == 2) Unsupported(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), type.Pos);
-            na.A = type.A;
+            // new T[,] { ... }: the element type is the multidimensional array type, which is refused where it is resolved
+            na.A = type.Value == 2 ? type : type.A;
             na.C = ArrayInitializer();
             return Done(na);
         }
@@ -3284,14 +3288,14 @@ public sealed class Parser
             if (Accept(")")) return inner;
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
-            Unsupported(Refusal.Syntax("TuplePattern", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), Cur.Pos);
             var c = N(NodeKind.PatDiscard);
             SkipBalanced("(", ")");
             return Done(c);
         }
         if (IsP("["))
         {
-            Unsupported(Refusal.Syntax("ListPattern", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), Cur.Pos);
             SkipBalanced("[", "]");
             return Done(N(NodeKind.PatDiscard));
         }

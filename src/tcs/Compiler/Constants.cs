@@ -171,7 +171,7 @@ public static class Constants
             // Reject decimal and double literals (tcs numbers are i32 and f32)
             // Runtime: numbers are i32 and f32
             if (last == 'm' || last == 'M') b.C.Refuse(Refusal.Syntax("DecimalLiteral", Reason.Runtime), e);
-            else b.C.Refuse(Refusal.Syntax("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), e);
+            else b.C.Refuse(Refusal.Declaration("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), e);
         }
         float v = 0f;
         if (!float.TryParse(digits, out v)) b.Error("CS1013", "Invalid number", e);

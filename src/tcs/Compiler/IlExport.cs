@@ -224,8 +224,7 @@ public sealed class IlExporter
     private readonly List<int> _emitted = new List<int>();
     // Struct type (display name) → (name, type) of instance fields. Used to expand into structs for the layout hash
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
-    // What has no IL because the bound tree has no node for it (in statement blocks, expression bodies, initial values, default values, base arguments, top-level statements).
-    // The compile reports each as TCS1001 (Session)
+    // What has no closed form for the type arguments of an instance. The compile reports each (Session)
     public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
     public IlExporter(Compilation c)
@@ -752,7 +751,7 @@ public sealed class IlExporter
 
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null), and what it refused is in Refused
+    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBlock? bound)
     {
         if (bound == null || _openOnly) return null;
@@ -774,17 +773,10 @@ public sealed class IlExporter
         return new IlGen().Block(new Copy(_function).Body(ordered));
     }
 
-    // The bodies whose refusals are in Refused already (the body of a generic declaration is taken once for each of its instances)
-    private readonly HashSet<BoundBody> _refused = new HashSet<BoundBody>();
-
     // The IL of a body the binder bound
     private IlBlock? Lowered(BoundBody? body)
     {
         if (body == null) return null;
-        if (body.Block == null && body.Refused != null && _refused.Add(body))
-        {
-            foreach (var r in body.Refused) Refused.Add(r);
-        }
         _temps = body.Temps;
         return Ordered(body.Block);
     }

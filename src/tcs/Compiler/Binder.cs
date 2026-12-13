@@ -23,8 +23,11 @@ sealed class FlowBody
 // The body being bound, kept while another one is bound in the middle of it (the value of a const or of an enum member that is read before its turn)
 sealed class OuterBody
 {
-    public List<Diagnostic>? Refused;
+    public List<BodyRefusal>? Refused;
+    public Node? Statement;
     public bool RefusedHere;
+    public int Refusals;
+    public int BodyRefusals;
     public Node? At;
     public List<LocalSym> Temps = new List<LocalSym>();
     public List<BoundStat>? Declared;
@@ -42,6 +45,8 @@ public sealed class Binder
     private readonly Declarer _d;
     private readonly BinderState _b;
     private readonly List<FlowBody> _flows = new List<FlowBody>();
+    // What the binder refused in the bodies of the program (not of --ref declarations, whose bodies are not output)
+    private readonly List<BodyRefusal> _refused = new List<BodyRefusal>();
 
     public Binder(Compilation c, Declarer d)
     {
@@ -87,6 +92,7 @@ public sealed class Binder
         }
         CheckFlow();
         _b.Checks.Program();
+        ReportRefused();
         // The names of the locals in the IL (a local that shares a name with a type or a global is renamed)
         var reserved = LocalNames.ReservedTypeNames(_c);
         for (int i = 0; i < _c.Units.Count; i++)
@@ -121,7 +127,9 @@ public sealed class Binder
     private void BeginBody(Node? member)
     {
         _b.Refused = null;
+        _b.Statement = null;
         _b.RefusedHere = false;
+        _b.BodyRefusals = _b.Refusals;
         _b.At = null;
         _b.Temps.Clear();
         _b.Declared = null;
@@ -130,11 +138,35 @@ public sealed class Binder
         _b.Exprs.Reset();
     }
 
-    // The body that was bound: it has a bound tree when nothing in it was refused
+    // The body that was bound: it has a bound tree when nothing in it was refused, and what was refused is reported
     private BoundBody EndBody(BoundBlock block)
     {
-        var refused = _b.Refused != null && _b.Refused.Count > 0 ? _b.Refused : null;
-        return new BoundBody(refused == null ? block : null, _b.Temps.Count, refused);
+        if (_b.Refused != null && _b.MemberSyntax != null && !_b.MemberSyntax.File.IsRef)
+        {
+            foreach (var r in _b.Refused) _refused.Add(r);
+        }
+        return new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count);
+    }
+
+    // A refusal of the binder says that its statement has no bound node, so no output can have it. It is reported unless the statement has another error
+    // that stops every output, which says so already: C#'s error, or a refusal of the same form where the syntax was read, declared or checked (those decide the same rows the binder does)
+    private void ReportRefused()
+    {
+        var unexplained = new List<Diagnostic>();
+        foreach (var r in _refused)
+        {
+            if (!HasErrorIn(r.Statement)) unexplained.Add(r.Diagnostic);
+        }
+        foreach (var d in unexplained) _c.Diags.Add(d);
+    }
+
+    private bool HasErrorIn(Node statement)
+    {
+        foreach (var d in _c.Diags.Items)
+        {
+            if (d.Stops(Outputs.Vm) && d.Stops(Outputs.C) && d.File == statement.File && d.Pos >= statement.Pos && d.Pos < statement.End) return true;
+        }
+        return false;
     }
 
     // The statements of a body. Each statement of the body is bound, also after one was refused: every statement that has no bound tree is reported
@@ -144,9 +176,11 @@ public sealed class Binder
         var stats = new List<BoundStat>();
         if (statements != null)
         {
+            _b.Stmts.DeclareRefusedFunctions(statements);
             foreach (var s in statements)
             {
                 _b.RefusedHere = false;
+                _b.Statement = s;
                 _b.Stmts.Statement(s, stats);
             }
         }
@@ -167,6 +201,7 @@ public sealed class Binder
     {
         BeginBody(member);
         _b.At = expr;
+        _b.Statement = expr;
         var origin = BinderState.Origin(expr);
         var stats = new List<BoundStat>();
         if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(expr, origin, stats);
@@ -195,6 +230,7 @@ public sealed class Binder
     {
         BeginBody(member);
         _b.At = expr;
+        _b.Statement = expr;
         var outerReads = _b.Reads;
         _b.Reads = new List<Symbol>();
         if (quiet) _b.Quiet++;
@@ -248,15 +284,7 @@ public sealed class Binder
     }
 
     /// <summary>診断の mark 番目から後に、C# の error が出ていないか (body を C# と同じに bind できた)。</summary>
-    public bool BoundAsCSharp(int mark)
-    {
-        var items = _c.Diags.Items;
-        for (int i = mark; i < items.Count; i++)
-        {
-            if (items[i].IsError && items[i].Code.StartsWith("CS")) return false;
-        }
-        return true;
-    }
+    public bool BoundAsCSharp(int mark) => !_c.Diags.CSharpErrorSince(mark);
 
     // The flow of the body is analysed when it was bound with no C# error since mark (the number of diagnostics before it was bound).
     // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
@@ -442,7 +470,10 @@ public sealed class Binder
     {
         var outer = new OuterBody();
         outer.Refused = _b.Refused;
+        outer.Statement = _b.Statement;
         outer.RefusedHere = _b.RefusedHere;
+        outer.Refusals = _b.Refusals;
+        outer.BodyRefusals = _b.BodyRefusals;
         outer.At = _b.At;
         var temps = outer.Temps;
         outer.Temps = _b.Temps;
@@ -456,7 +487,10 @@ public sealed class Binder
     private void Restore(OuterBody outer)
     {
         _b.Refused = outer.Refused;
+        _b.Statement = outer.Statement;
         _b.RefusedHere = outer.RefusedHere;
+        _b.Refusals = outer.Refusals;
+        _b.BodyRefusals = outer.BodyRefusals;
         _b.At = outer.At;
         _b.Temps = outer.Temps;
         _b.Declared = outer.Declared;

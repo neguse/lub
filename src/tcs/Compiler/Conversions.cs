@@ -219,7 +219,9 @@ public sealed class Conversions
         bool text = _b.TextValue;
         _b.TextValue = false;
         var from = e.Type;
-        if (from.IsError || to.IsError) return e;
+        if (from.IsError) return e;
+        // A value that goes to a place whose type is an error has no node: the error was reported where the type was decided
+        if (to.IsError) return build ? _b.Bad(to, e.E.Origin) : e;
         if (to.Kind == TypeKind.Delegate && (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup))
         {
             if (from.Kind == TypeKind.Lambda)
@@ -345,7 +347,9 @@ public sealed class Conversions
 
     private BoundExpr No(string what, TypeSym type, Operand e, Node at)
     {
-        _b.Refuse(what, at);
+        // A conversion from or to a type that has an error is so because of that error
+        if (type.ContainsError() || e.Type.ContainsError()) _b.Fail(what);
+        else _b.Refuse(what, at);
         return new BoundBad(type, e.E.Origin);
     }
 

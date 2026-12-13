@@ -191,6 +191,9 @@ public sealed class ExprBinder
             case NodeKind.ArrayInit:
                 Error("CS0622", "Can only use array initializer expressions to assign to array types", e);
                 return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+            // What the parser could not read, or read and refused: it reported it
+            case NodeKind.Unsupported:
+                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
         }
         Error("CS1525", "Invalid expression term", e);
         return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
@@ -286,6 +289,7 @@ public sealed class ExprBinder
             if (built is BoundConversion taken && taken.Kind == BoundConversionKind.FromNullable && taken.E is BoundCompoundAssign) built = taken.E;
         }
         else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec || e.Kind == NodeKind.Call || e.Kind == NodeKind.New) built = _b.Val(op, e);
+        else if (e.Kind == NodeKind.Unsupported) return;
         else
         {
             _b.Refuse("expression statement " + e.Kind, e);
@@ -308,30 +312,9 @@ public sealed class ExprBinder
             case NodeKind.Unsupported:
                 break;
             default:
-                if (ReportedAt(e)) break;
                 Error("CS0201", "Only assignment, call, increment, decrement, and new object expressions can be used as a statement", e);
                 break;
         }
-    }
-
-    // Whether out-of-subset syntax (TCS1001) has already been reported at e's position (a skipped expression remains as a null literal)
-    public bool ReportedAt(Node e)
-    {
-        foreach (var d in _c.Diags.Items)
-        {
-            if (d.File == e.File && d.Pos == e.Pos && d.Code == "TCS1001") return true;
-        }
-        return false;
-    }
-
-    // Whether what has already been reported as out-of-subset syntax (TCS1001) in file
-    public bool Reported(SourceFile file, string what)
-    {
-        foreach (var d in _c.Diags.Items)
-        {
-            if (d.File == file && d.Code == "TCS1001" && d.Message.Contains(what)) return true;
-        }
-        return false;
     }
 
     // ---- Literals ----
@@ -369,7 +352,7 @@ public sealed class ExprBinder
         var value = DefaultFor(t, origin);
         if (value == null)
         {
-            _b.Refuse("default of " + t.Name);
+            _b.Refuse("default of " + t.Name, t);
             value = new BoundBad(t, origin);
         }
         return new Operand(value, t, Constants.DefaultConst(t));

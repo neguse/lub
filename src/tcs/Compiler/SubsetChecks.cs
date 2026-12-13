@@ -75,11 +75,7 @@ public sealed class SubsetChecks
 
     private void Found(Diagnostic d)
     {
-        if (_deciding)
-        {
-            _c.Diags.Items.Add(d);
-            if (d.IsError) _c.Diags.ErrorCount++;
-        }
+        if (_deciding) _c.Diags.Add(d);
         else _found.Add(new Finding(d, null, null, d.File!, d.Pos));
     }
 
@@ -845,11 +841,13 @@ public sealed class SubsetChecks
             if (d.IsRef) continue;
             foreach (var member in d.Members)
             {
-                if (member.IsStatic) continue;
+                // A member with a default implementation needs none (it is refused where it is written)
+                if (member.IsStatic || member.Decl != null && Compliance.IsDefaultImplementation(member.Decl)) continue;
                 bool found = false;
                 foreach (var cand in t.Members)
                 {
-                    if (cand.Name != member.Name || cand.IsStatic) continue;
+                    // An explicit implementation (`void I.M()`, refused where it is written) implements the member too
+                    if (cand.Name != member.Name && cand.Name != d.Name + "." + member.Name || cand.IsStatic) continue;
                     if (member.Kind == SymKind.Property && cand.Kind == SymKind.Property) found = true;
                     if (member.Kind == SymKind.Method && cand.Kind == SymKind.Method && Subset.SameParams(cand, member, iface)) found = true;
                 }

@@ -43,7 +43,7 @@ public sealed class NewBinder
 
     private Operand No(string what, TypeSym type, IlPos origin)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
     }
 
@@ -663,6 +663,7 @@ public sealed class NewBinder
             else if (length.Const.Kind == ConstKind.Int && length.Const.I != e.C.Count) Error("CS0847", "An array initializer of length '" + length.Const.I + "' is expected", e.C);
         }
         if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, mark, type, e.B != null ? length.Const : null);
+        if (elem.IsError) return _b.Bad(TypeSym.ErrorType, origin);
         if (e.C != null)
         {
             if (e.B != null || !IsCollection(type)) return No("array initializer", type, origin);
@@ -678,16 +679,15 @@ public sealed class NewBinder
     public Operand ArrayInitializer(Node init, TypeSym t)
     {
         var origin = BinderState.Origin(init);
-        if (t.Kind != TypeKind.Array && _b.Exprs.Reported(init.File, "MultiDimensionalArray"))
+        if (t.IsError)
         {
-            var inner = ArrayElements(init, t, false, new Operand());
-            var nested = TypeSym.ArrayOf(t);
-            if (!IsCollection(nested)) return No("array initializer", nested, origin);
-            return new Operand(ArrayItems(init, inner, nested, origin), nested, null);
+            // The elements of an array whose type is an error (a multidimensional array) are bound for what they report
+            ArrayElements(init, t, false, new Operand());
+            return _b.Bad(TypeSym.ErrorType, origin);
         }
         if (t.Kind != TypeKind.Array)
         {
-            if (!t.IsError) Error("CS0622", "Can only use array initializer expressions to assign to array types", init);
+            Error("CS0622", "Can only use array initializer expressions to assign to array types", init);
             return _b.Bad(TypeSym.ErrorType, origin);
         }
         var elements = ArrayElements(init, t.Elem, false, new Operand());
@@ -709,17 +709,10 @@ public sealed class NewBinder
         if (init.List == null) return elements;
         for (int i = 0; i < init.List.Count; i++)
         {
-            // For a multidimensional array initializer (`{{0, 1}, {2, 3}}`; multidimensional arrays are outside the subset and already reported at the type), only the element values are checked
+            // An element written `{ ... }` is one of a multidimensional array, whose type is an error: its elements are bound for what they report
             var x = init.List[i];
-            if (x.Kind == NodeKind.ArrayInit && elem.Kind != TypeKind.Array && _b.Exprs.Reported(x.File, "MultiDimensionalArray"))
-            {
-                var inner = ArrayElements(x, elem, false, new Operand());
-                var nested = TypeSym.ArrayOf(elem);
-                var origin = BinderState.Origin(x);
-                elements.Add(IsCollection(nested) ? new Operand(ArrayItems(x, inner, nested, origin), nested, null) : No("array initializer", nested, origin));
-                continue;
-            }
-            if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
+            if (x.Kind == NodeKind.ArrayInit && elem.IsError) elements.Add(ArrayInitializer(x, elem));
+            else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }
         if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, TypeSym.ArrayOf(elem));

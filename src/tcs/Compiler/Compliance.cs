@@ -48,14 +48,6 @@ public sealed class Compliance
         _diags.Refuse(r, at.File, at.Pos);
     }
 
-    // Diagnostics known only at the output stage (reported at the type output stage). Reported only when there are no other errors
-    public List<Diagnostic> Deferred = new List<Diagnostic>();
-
-    private void ReportDeferred(Refusal r, Node at)
-    {
-        Deferred.Add(Diagnostic.Of(r, at.File, at.Pos));
-    }
-
     // ---- Declarations ----
 
     private void Declaration(Node n, Node? owner, bool inGeneric)
@@ -103,7 +95,7 @@ public sealed class Compliance
         else if (n.Text.Contains("_")) Report(Refusal.Syntax("UnderscoreTypeName(" + n.Text + ")", Reason.Runtime), n);
         else if (n.Text == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), n);
         else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report(Refusal.Syntax("RuntimeGlobalIdentifier(" + n.Text + ")", Reason.Runtime), n);
-        if (inGeneric) Report(Refusal.Syntax("NestedTypeInGenericType", Reason.Semantic), n);
+        if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);
         if (n.Has(Mods.Abstract) && (n.Value == DeclKinds.Class || n.Value == DeclKinds.RecordClass)) Report(Refusal.Syntax("AbstractClass", Reason.Semantic), n);
         // Parameters of delegate declarations (out can only be written in method declarations)
         if (n.Has(Mods.Delegate))
@@ -147,7 +139,7 @@ public sealed class Compliance
         // Reject interface fields
         if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
         // A record class body may contain only methods, operators, static fields and auto properties, and types
-        if (owner.Value == DeclKinds.RecordClass && !IsRecordClassMember(m)) ReportDeferred(Refusal.Syntax("member: " + RoslynMemberKind(m), Reason.Semantic), m);
+        if (owner.Value == DeclKinds.RecordClass && !IsRecordClassMember(m)) Report(Refusal.Syntax("member: " + RoslynMemberKind(m), Reason.Semantic), m);
         Attributes(m.D);
         switch (m.Kind)
         {
@@ -165,8 +157,7 @@ public sealed class Compliance
             case NodeKind.Property:
                 MemberName(m.Text, m);
                 // Reject interface members with an implementation (default implementations)
-                if (owner.Value == DeclKinds.Interface && (!IsAutoAccessor(m.B) || !IsAutoAccessor(m.C) || m.D != null && m.D.Kind != NodeKind.Attribute))
-                    Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
+                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
                 if (m.Has(Mods.Static) && inGeneric && IsAutoAccessor(m.B) && IsAutoAccessor(m.C)) Report(Refusal.Syntax("GenericStaticField", Reason.Runtime), m);
                 if (m.B != null) Walk(m.B);
                 if (m.C != null) Walk(m.C);
@@ -174,7 +165,7 @@ public sealed class Compliance
                 return;
             case NodeKind.Method:
                 MemberName(m.Text, m);
-                if (owner.Value == DeclKinds.Interface && (m.B != null || m.C != null)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
+                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
                 Params(m, true);
                 Body(m);
                 return;
@@ -184,8 +175,8 @@ public sealed class Compliance
                 Body(m);
                 return;
             case NodeKind.OperatorDecl:
-                if (owner.Value == DeclKinds.Interface) Report(Refusal.Syntax("InterfaceOperatorDeclaration", Reason.Semantic), m);
-                else if (!IsSupportedOperator(m.Text, m.Count)) Report(Refusal.Syntax("OperatorDeclaration(" + m.Text + ")", Reason.Semantic), m);
+                if (owner.Value == DeclKinds.Interface) Report(Refusal.Declaration("InterfaceOperatorDeclaration", Reason.Semantic), m);
+                else if (!IsSupportedOperator(m.Text, m.Count)) Report(Refusal.Declaration("OperatorDeclaration(" + m.Text + ")", Reason.Semantic), m);
                 Params(m, true);
                 Body(m);
                 return;
@@ -221,6 +212,14 @@ public sealed class Compliance
     }
 
     private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;
+
+    /// <summary>interface の method か property の宣言 m が本体を持つ (既定の実装)。実装する型はそれを実装しなくてよい。</summary>
+    public static bool IsDefaultImplementation(Node m)
+    {
+        if (m.Kind == NodeKind.Method) return m.B != null || m.C != null;
+        if (m.Kind == NodeKind.Property) return !IsAutoAccessor(m.B) || !IsAutoAccessor(m.C) || m.D != null && m.D.Kind != NodeKind.Attribute;
+        return false;
+    }
 
     // `public override string ToString()` (sealed is an inheritance keyword, so it is not allowed)
     private static bool IsToStringOverride(Node m) =>
