@@ -892,7 +892,9 @@ public sealed class IlExporter
             }
         }
         else text = NormalizedText(t.File, declared.InitPos, declared.InitEnd);
-        return Hash64(kind + text);
+        var h = new Hasher(HashFormat);
+        h.Bytes(new Utf8Bytes(kind + text));
+        return h.Finish().Key();
     }
 
     // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length
@@ -909,74 +911,40 @@ public sealed class IlExporter
         return string.Join("", parts);
     }
 
-    // FNV-1a (two 32-bit halves; cryptographic strength is not needed). int arithmetic wraps at 32 bits (the C backend has no uint)
-    private const int FnvOffset = -2128831035;
-    private const int FnvPrime = 16777619;
-
-    public static string Hash64(string s)
-    {
-        var u = new Utf8Bytes(s);
-        int a = FnvOffset;
-        int b = FnvOffset;
-        for (int i = 0; i < u.Length; i++)
-        {
-            a = (a ^ u[i]) * FnvPrime;
-            b = (b ^ u[u.Length - 1 - i]) * FnvPrime;
-        }
-        return Hex8(a) + Hex8(b);
-    }
-
-    private static string Hex8(int v)
-    {
-        const string digits = "0123456789abcdef";
-        var d = new Utf8Bytes(digits);
-        var parts = new List<string>();
-        for (int shift = 28; shift >= 0; shift -= 4)
-        {
-            int nibble = (v >> shift) & 15;
-            parts.Add(d.Slice(nibble, 1).ToString());
-        }
-        return string.Join("", parts);
-    }
+    // The seed of the hashes the export makes (Hasher): the version of what they hash. Change it when that changes
+    private const int HashFormat = 1;
 
     // ---- Layout hash (il-spec §14) ----
 
-    // FNV-1a of the sequence of (name, type) of instance fields. Fields of struct type are expanded transitively into their inner layout
+    // Hash of the sequence of (name, type) of instance fields. Fields of struct type are expanded transitively into their inner layout.
+    // The layout hash of the C type table is 32 bits: the first word of the hash
     private string LayoutHash(List<ExField> fields)
     {
-        int h = FnvOffset;
+        var h = new Hasher(HashFormat);
         foreach (var f in fields)
         {
             if (f.IsStatic) continue;
-            h = HashText(h, f.Name + ":");
-            h = HashType(h, f.Type.Text, new List<string>());
-            h = (h ^ ';') * FnvPrime;
+            HashField(h, f, new List<string>());
         }
-        return Hex8(h);
+        return Strings.Prefix(h.Finish().Key(), 8);
     }
 
-    private static int HashText(int h, string s)
+    private void HashField(Hasher h, ExField f, List<string> expanding)
     {
-        var u = new Utf8Bytes(s);
-        for (int i = 0; i < u.Length; i++) h = (h ^ u[i]) * FnvPrime;
-        return h;
-    }
-
-    private int HashType(int h, string type, List<string> expanding)
-    {
+        h.Bytes(new Utf8Bytes(f.Name));
+        h.Byte(':');
+        string type = f.Type.Text;
         List<ExField>? layout;
-        if (!_structLayouts.TryGetValue(type, out layout) || expanding.Contains(type)) return HashText(h, type);
-        expanding.Add(type);
-        h = (h ^ '{') * FnvPrime;
-        foreach (var f in layout)
+        if (!_structLayouts.TryGetValue(type, out layout) || expanding.Contains(type)) h.Bytes(new Utf8Bytes(type));
+        else
         {
-            h = HashText(h, f.Name + ":");
-            h = HashType(h, f.Type.Text, expanding);
-            h = (h ^ ';') * FnvPrime;
+            expanding.Add(type);
+            h.Byte('{');
+            foreach (var inner in layout) HashField(h, inner, expanding);
+            h.Byte('}');
+            expanding.Remove(type);
         }
-        h = (h ^ '}') * FnvPrime;
-        expanding.Remove(type);
-        return h;
+        h.Byte(';');
     }
 
     // ---- Types ----

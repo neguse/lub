@@ -14,7 +14,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   .Fields: (Name, Type, IsStatic, Init)  auto property は field として
 //            現れる。Init は初期値を返す body (文の並びで、最後が値の IlReturn。無ければ null → default 値)
 //   .LayoutHash                  — migration metadata (il-spec §14)。
-//                                  instance field の (名前:型;) 列の FNV-1a。
+//                                  instance field の (名前:型;) 列の Hasher (Compiler/Hash.cs) の hash の先頭 32 bit。
 //                                  struct 型 field は内部レイアウトへ再帰展開
 //                                  (struct 内部変更が owner の hash に伝播)
 //   .LazyStatics                 — static の初期化を始めでなく、static を初めて読み書きする時に
