@@ -85,7 +85,6 @@ public static class IlBuiltins
         Add(table, "String.JoinEnum", "string seq stringlit");
         Add(table, "String.JoinFloat", "string seq");
         Add(table, "String.JoinInt", "string seq");
-        Add(table, "String.JoinOther", "string seq string");
         Add(table, "String.JoinString", "string seq");
         Add(table, "String.Replace", "string string string");
         Add(table, "String.Split", "string ? string");
@@ -147,8 +146,8 @@ public static class IlBuiltins
         table[callee] = signature;
     }
 
-    // A call through the facade (`using TinySystem;`) has the same callee under "TinySystem."
-    private static string Normalize(string callee)
+    /// <summary>facade (`TinySystem.Math.Sin`) の method の runtime の関数の名前。型の名前で呼ぶもの (`Math.Sin`) と同じ関数なので、IL には facade の名前は現れない。</summary>
+    public static string Canonical(string callee)
     {
         if (callee.StartsWith("TinySystem.Math.") || callee.StartsWith("TinySystem.List.") || callee.StartsWith("TinySystem.Dict.") || callee.StartsWith("TinySystem.String."))
             return Strings.From(callee, Strings.ByteLength("TinySystem."));
@@ -156,12 +155,12 @@ public static class IlBuiltins
     }
 
     /// <summary>callee がこの一覧にあるか。</summary>
-    public static bool Has(string callee) => Table().ContainsKey(Normalize(callee));
+    public static bool Has(string callee) => Table().ContainsKey(callee);
 
     /// <summary>呼び出しが一覧の形に合わない所の説明。合えば null。</summary>
     public static string? Rule(IlCall call)
     {
-        string name = Normalize(call.Callee);
+        string name = call.Callee;
         if (!Table().ContainsKey(name)) return "callee " + call.Callee + " is not a built-in";
         string signature = Table()[name];
         var words = signature == "" ? new List<string>() : new List<string>(signature.Split(' '));
@@ -206,7 +205,7 @@ public static class IlBuiltins
     /// <summary>組み込み callee の index 番目の引数 (受け手があれば受け手が 0 番目) が、呼ばれる関数 (`fn`) か。</summary>
     public static bool TakesFunction(string callee, int index)
     {
-        string name = Normalize(callee);
+        string name = callee;
         if (!Table().ContainsKey(name)) return false;
         string signature = Table()[name];
         if (signature == "") return false;

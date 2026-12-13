@@ -146,7 +146,7 @@ public static class VmEmitter
             // The same goes for --ref stub classes (host data classes have no inheritance either)
             if (!c.IsInterface && c.BaseName != null)
             {
-                fail.Report("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
+                fail.Limit("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
                 return m;
             }
         }
@@ -179,7 +179,7 @@ public static class VmEmitter
         var entry = IlEntry.Find(program, entryClass, out string entryError);
         if (entry == "" && entryClass != "")
         {
-            fail.Report(entryError);
+            fail.Limit(entryError);
             return m;
         }
         foreach (var c in classes)
@@ -217,7 +217,7 @@ public static class VmEmitter
             }
             if (cls == null)
             {
-                fail.Report("no class for export " + export);
+                fail.Limit("no class for export " + export);
                 return m;
             }
             string mname = ContractFacts.Sub(export, dot + 1, u.Length);

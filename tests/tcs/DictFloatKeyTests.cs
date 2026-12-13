@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// Dictionary with float keys is outside the subset (TCS1001 UnsupportedDictionaryKey(float)). As with HashSet<float>, it is stopped where it is created
+// Dictionary with float keys is outside the subset (TCS1001 UnsupportedDictionaryKey(float)). As with HashSet<float>, it is stopped where its type is written
 [Collection(ConsoleCollection.Name)]
 public class DictFloatKeyTests
 {
@@ -32,8 +32,8 @@ public class DictFloatKeyTests
             var errors = stderr.Split('\n').Where(l => l.Contains("error ")).Select(l => l.Trim()).ToList();
             Assert.Equal(
             [
-                "input.cs(6,17): error TCS1001: unsupported syntax: UnsupportedDictionaryKey(float)",
-                "input.cs(7,39): error TCS1001: unsupported syntax: UnsupportedDictionaryKey(float)",
+                "input.cs(6,21): error TCS1001: unsupported syntax: UnsupportedDictionaryKey(float)",
+                "input.cs(7,9): error TCS1001: unsupported syntax: UnsupportedDictionaryKey(float)",
             ], errors.Select(e => e[(e.LastIndexOf('/') + 1)..]).ToList());
         }
         finally

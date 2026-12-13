@@ -573,7 +573,6 @@ public sealed class SubsetChecks
     public void New(Node n, int mark, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
     {
         int parts = _found.Count;
-        DictionaryKey(n, created);
         if (created.Decl != null && created.Args != null)
         {
             var constraints = created.Decl.TypeParamConstraints;
@@ -599,22 +598,6 @@ public sealed class SubsetChecks
         }
         Double(n, created, null, typeArgs);
         Settle(mark, parts);
-    }
-
-    // Dictionary and HashSet with keys compared by value (struct, tuple, record, etc.) or with float keys are left out
-    private void DictionaryKey(Node creation, TypeSym t)
-    {
-        if (t.Kind == TypeKind.HashSet)
-        {
-            var e = t.Elem;
-            if (Subset.HasValueEquality(e) || e.Kind == TypeKind.Float || e.Kind == TypeKind.Double) Report("UnsupportedHashSetElement(" + e.FullDisplay() + ")", creation);
-            return;
-        }
-        if (t.Kind != TypeKind.Dict) return;
-        var k = t.Arg(0);
-        if (Subset.HasValueEquality(k)) Report("ValueEqualityDictionaryKey(" + k.FullDisplay() + ")", creation);
-        // float keys are unsupported, like HashSet<float> elements (the C backend does not support them, and the VM does not support NaN keys and enumeration)
-        else if (k.Kind == TypeKind.Float || k.Kind == TypeKind.Double) Report("UnsupportedDictionaryKey(" + k.FullDisplay() + ")", creation);
     }
 
     /// <summary>配列の `new`。type は配列の型、length は長さが定数のときの値。null の要素と、default が null の要素の配列を長さで作る形を警告する (TCS1003)。</summary>
@@ -746,7 +729,7 @@ public sealed class SubsetChecks
         {
             var values = args.Raw[1].Type;
             var elem = values != null ? IlBuiltins.JoinElement(values) : null;
-            // A type parameter is decided when the method is closed (the builder gives String.JoinOther to the backends)
+            // A type parameter is decided when the method is closed (Instantiate.cs checks each instance)
             if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
                 Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
         }

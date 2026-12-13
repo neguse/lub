@@ -200,9 +200,12 @@ public sealed class ContractFacts
         {
             case IlTypeKind.Void: return CType.Void;
             // char is an integer code unit (il-spec §3), and byte is the result of indexing Utf8Bytes
+            // Every integer type runs as one 32 bit integer (the checks keep the values each type can hold in it)
             case IlTypeKind.Int:
             case IlTypeKind.Char:
             case IlTypeKind.Byte:
+            case IlTypeKind.UInt:
+            case IlTypeKind.Short:
                 return CType.I32;
             case IlTypeKind.Float: return CType.F32;
             case IlTypeKind.Bool: return CType.Bool;
@@ -246,7 +249,7 @@ public sealed class ContractFacts
                     var key = Map(t.Args[0]);
                     if (!IsDictKey(key))
                     {
-                        _fail.Report("Dictionary key type not supported: " + t.Text);
+                        _fail.Internal("Dictionary key type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.Dict(key, Map(t.Args[1]));
@@ -256,7 +259,7 @@ public sealed class ContractFacts
                     var element = Map(t.Elem);
                     if (!IsDictKey(element))
                     {
-                        _fail.Report("HashSet element type not supported: " + t.Text);
+                        _fail.Internal("HashSet element type not supported: " + t.Text);
                         return CType.Void;
                     }
                     return CType.HashSet(element);
@@ -266,8 +269,8 @@ public sealed class ContractFacts
             case IlTypeKind.List: return CType.List(Map(t.Elem));
             case IlTypeKind.KeyValuePair: return CType.Kvp(Map(t.Args[0]), Map(t.Args[1]));
         }
-        // What C does not have: uint and short, an interface of the host, and what is outside the subset
-        _fail.Report("unsupported IL type: " + t.Text);
+        // What C does not have: an interface of the host, and what is outside the subset
+        _fail.Internal("unsupported IL type: " + t.Text);
         return CType.Void;
     }
 

@@ -124,7 +124,6 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | 仮引数の省略時の値 (`ParameterDefaults`) | 仮引数の型 |
 | `IlTernary` の 2 つの枝 | `IlTernary` の `Ty` |
 | `IlNewList`、`IlArrayOf` の要素、`IlNewDict` の key と value | ElementType、KeyType と ValueType |
-| `IlNewArray` の Default | ElementType |
 | `IlNullableWrap` の E | Type |
 | `IlNullableGetOrDefault` の Default | `IlNullableGetOrDefault` の `Ty` |
 | `IlWith` の上書きの値、`IlNewRecord` の member の値 | その名前の field の型 |
@@ -167,7 +166,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlArrayOf(ElementType, Items) | Items の要素を持つ新しい配列 (`new T[] { ... }`) |
 | IlNewDict(KeyType, ValueType, Pairs) | 新しい Dictionary。Pairs の key と value の組を順に Add と同じに足す (同じ key が 2 度あれば fault。無ければ空の Dictionary) |
 | IlNewRecord(ObjectType, Members) | host が宣言した型 (`--ref` の data class か struct) の新しい値。Members は名前と値の組 (`name = v`) で、順に書く |
-| IlNewArray(ElementType, Length, Default) | 固定長配列生成 (§11)。Default は要素の default 値 (値型は IL、struct は IlNewObj の zero 値、参照型は null)。tcs VM と C は zero 初期化で、Default を読まない |
+| IlNewArray(ElementType, Length) | 固定長配列生成 (§11)。要素は ElementType の default 値 (zero、struct の zero 値、null) で、tcs VM と C は zero で初期化する |
 | IlNewQueue(Type) / IlNewHashSet(Type) | 空の Queue / HashSet の生成。Type は作る型 |
 | IlNumericConvert(Value, TargetType, Unbox) | 数の変換 (TargetType は int / float)。object の値からなら unbox で、実行時の型が違えば fault。Unbox はその印で、tcs VM と C は読まない (Value の型と TargetType から検査を作る) |
 | IlRefCast(Value, TargetType) | 参照の値の cast。tcs VM と C は TargetType から実行時の型の検査を作る |

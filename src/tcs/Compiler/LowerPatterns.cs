@@ -389,7 +389,8 @@ public sealed class LowerPatterns
         foreach (var m in p.Members)
         {
             if (Reads(m.Pattern, m.Type) == 0) continue;
-            BoundExpr value = m.Accessed ? new BoundProperty(holder, m.Member, null, m.Type, origin) : new BoundField(holder, m.Member, m.Type, origin);
+            BoundExpr value = m.Member.Builtin != "" ? new BoundBuiltinMember(holder, m.Member, m.Type, origin)
+                : m.Accessed ? new BoundProperty(holder, m.Member, null, m.Type, origin) : new BoundField(holder, m.Member, m.Type, origin);
             BoundExpr matched;
             if (Reads(m.Pattern, m.Type) <= 1) matched = Test(value, m.Pattern);
             else

@@ -549,6 +549,12 @@ public sealed class Instantiator : TempSource
         TypeSym? r;
         if (_substituted.TryGetValue(t, out r)) return r;
         r = _instances.Apply(t, _typeArgs, _methodArgs);
+        // A Dictionary or a HashSet of a type parameter: the key of this instance (the type as written was checked where it is written)
+        if (t.ContainsTypeParam())
+        {
+            var key = Subset.KeyRefusalIn(r);
+            if (key != null) No(key, null);
+        }
         _substituted[t] = r;
         return r;
     }
@@ -1006,6 +1012,13 @@ public sealed class Instantiator : TempSource
             var recv = builtin.Recv != null ? Expr(builtin.Recv) : null;
             var args = Exprs(builtin.Args);
             var t = Type(builtin.Type);
+            // string.Join of a List or an array of a type parameter: the elements of this instance must be of a type that has a text (the check of the generic body could not tell)
+            if ((builtin.Method.Builtin == "String.Join" || builtin.Method.Builtin == "String.JoinAny") && args.Count == 2 && builtin.Args[1].Type.ContainsTypeParam())
+            {
+                var elem = IlBuiltins.JoinElement(args[1].Type);
+                if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
+                    No("UnsupportedToString(" + elem.FullDisplay() + ")", builtin.Origin);
+            }
             return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Origin);
         }
         if (e is BoundUnary unary)

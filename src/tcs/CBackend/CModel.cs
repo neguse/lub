@@ -11,9 +11,10 @@ public sealed class CFail
 {
     public string Error = "";
 
-    // What the emitter refuses: a limit of the output (the number of types, of registers, the reach of a jump), an entry or an export that the program does not have,
-    // and the forms of a program that only one backend lacks
-    public void Report(string message)
+    // What an emitter cannot write for a program the compiler accepts: a limit of the output (the number of types, of functions, of registers, the reach of a jump,
+    // the depth of a struct), or an entry or an export the command names that the program does not have. It is about this output, not about the IL:
+    // every IL that passes the checks has C and VM code
+    public void Limit(string message)
     {
         if (Error == "") Error = message;
     }

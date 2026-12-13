@@ -80,8 +80,11 @@ public class IlBuiltinsTests
     [Fact]
     public void FacadeNameIsTheSameBuiltIn()
     {
-        Assert.Null(IlBuiltins.Rule(Call("TinySystem.Math.Sin", Float)));
-        Assert.Equal("argument 0 of TinySystem.Math.Sin is int, not float", IlBuiltins.Rule(Call("TinySystem.Math.Sin", IlLiterals.Int(1))));
+        // A call through the facade is a call of the same runtime function: the IL has one name for it
+        Assert.Equal("Math.Sin", IlBuiltins.Canonical("TinySystem.Math.Sin"));
+        Assert.Equal("TinySystem.Utf8.At", IlBuiltins.Canonical("TinySystem.Utf8.At"));
+        Assert.Null(IlBuiltins.Rule(Call("Math.Sin", Float)));
+        Assert.Equal("argument 0 of Math.Sin is int, not float", IlBuiltins.Rule(Call("Math.Sin", IlLiterals.Int(1))));
     }
 
     // The check runs the list on every IlCall

@@ -318,7 +318,7 @@ public sealed class FunctionCompiler
         _f.CodeLo = _lo;
         _f.CodeHi = _hi;
         _f.HasCode = true;
-        if (_f.Regs.Count > 0xFFFF) _m.Fail.Report(_f.Name + ": too many registers");
+        if (_f.Regs.Count > 0xFFFF) _m.Fail.Limit(_f.Name + ": too many registers");
     }
 
     private bool EndsFlow()
@@ -430,7 +430,7 @@ public sealed class FunctionCompiler
         if (_pending.Count > 0) FlushPending();
         if (a < 0 || a > 0xFFFF || b < 0 || b > 0xFFFF || c < 0 || c > 0xFFFF || x < 0 || x > 0xFF)
         {
-            _m.Fail.Report(_f.Name + ": operand out of range");
+            _m.Fail.Limit(_f.Name + ": operand out of range");
             return;
         }
         _lo.Add((int)op | a << 8 | (b & 0xFF) << 24);
@@ -457,7 +457,7 @@ public sealed class FunctionCompiler
         int off = target - (at + 1);
         if (off < -(1 << 23) || off >= 1 << 23)
         {
-            _m.Fail.Report(_f.Name + ": jump too far");
+            _m.Fail.Limit(_f.Name + ": jump too far");
             return;
         }
         _hi[at] = (_hi[at] & 0xFF) | (off & 0xFFFFFF) << 8;
@@ -1536,6 +1536,21 @@ public sealed class FunctionCompiler
             Emit(Pick(Op.BOX_I32, v.Type.PKind), boxed.Reg, v.Reg, _m.TypeIndex(box));
             return boxed;
         }
+        if (to.Tag == VT.Object && v.Type.Tag == VT.Nullable && v.Type.Inner!.Tag == VT.Prim)
+        {
+            // A `T?` as an object is the box of its value, or null when it has none
+            var inner = v.Type.Inner!;
+            var boxed = Temp(to);
+            var none = new Label();
+            var end = new Label();
+            Jump(Op.JF, none, v.Regs[0]);
+            Emit(Pick(Op.BOX_I32, inner.PKind), boxed.Reg, v.Regs[1], _m.TypeIndex(VType.OfBox(inner.PKind)));
+            Jump(Op.JMP, end);
+            Mark(none);
+            Emit(Op.LDNULL, boxed.Reg);
+            Mark(end);
+            return boxed;
+        }
         if (to.IsRef && v.Type.IsRef)
         {
             var t = Temp(to);
@@ -1547,7 +1562,7 @@ public sealed class FunctionCompiler
                 Emit(Op.ASCAST, t.Reg, v.Reg, _m.TypeIndex(to));
             return t;
         }
-        _m.Fail.Report(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
+        _m.Fail.Internal(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
         return BadVal();
     }
 
@@ -2312,9 +2327,6 @@ public sealed class FunctionCompiler
 
     private Val Call(IlCall c, Val? dest, bool discard)
     {
-        // TinySystem.Dict.X / TinySystem.Math.X are the same as Dict.X / Math.X
-        if (c.Callee.StartsWith("TinySystem.Dict.") || c.Callee.StartsWith("TinySystem.Math."))
-            return Call(new IlCall(Strings.From(c.Callee, Strings.ByteLength("TinySystem.")), c.Args, c.Ty, c.Origin), dest, discard);
         if (c.Callee == "__tcs_irem" || c.Callee == "__tcs_idiv" || c.Callee == "__tcs_cadd" || c.Callee == "__tcs_csub"
             || c.Callee == "__tcs_cmul")
         {
@@ -3171,9 +3183,6 @@ public sealed class FunctionCompiler
 
     private static string LibName(string callee)
     {
-        if (callee.StartsWith("TinySystem.Math.") || callee.StartsWith("TinySystem.List.") || callee.StartsWith("TinySystem.String.")
-            || callee.StartsWith("TinySystem.Dict."))
-            return Strings.From(callee, 11);
         if (callee.StartsWith("MathF.")) return "Math." + Strings.From(callee, 6);
         return callee;
     }
@@ -3335,11 +3344,6 @@ public sealed class FunctionCompiler
         }
         if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
             c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
-        if (lname == "String.JoinOther")
-        {
-            _m.Fail.Report("String.Join: elements of " + (c.Args.Count == 3 && IsStringLit(c.Args[2]) ? ((IlLit)c.Args[2]).S : "this type") + " cannot be stringified");
-            return null;
-        }
         // The runtime takes the kind of the values as a number (TCS_VALUE_* in runtime/fmt)
         if (c.Args.Count == 2 && (lname == "String.JoinInt" || lname == "String.JoinFloat" || lname == "String.JoinBool" || lname == "String.JoinChar"))
         {

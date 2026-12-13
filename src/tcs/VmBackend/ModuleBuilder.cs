@@ -341,7 +341,7 @@ public sealed class ModuleBuilder
         if (Fail.Failed) return;
         if (depth > 32)
         {
-            Fail.Report("struct nesting too deep");
+            Fail.Limit("struct nesting too deep");
             return;
         }
         switch (t.Tag)
@@ -408,7 +408,7 @@ public sealed class ModuleBuilder
         else if (owner.Tag == VT.Struct) fields = Structs[owner.Name].Fields;
         else
         {
-            Fail.Report("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
+            Fail.Internal("field '" + field + "' of " + owner.Display() + " is not in the VM yet");
             return VType.Void;
         }
         foreach (var f in fields)
@@ -436,7 +436,7 @@ public sealed class ModuleBuilder
         i = _types.Count;
         _types.Add(t);
         _typeIndex[t.Ident()] = i;
-        if (_types.Count > NoType) Fail.Report("too many types");
+        if (_types.Count > NoType) Fail.Limit("too many types");
         return i;
     }
 
@@ -455,7 +455,7 @@ public sealed class ModuleBuilder
         _typeIndex[t.Ident()] = i;
         if (_types.Count > NoType)
         {
-            Fail.Report("too many types");
+            Fail.Limit("too many types");
             return NoType;
         }
         // Inner types also go into the table (a recursive class stops because it already took its index above)
@@ -478,7 +478,7 @@ public sealed class ModuleBuilder
             case VT.Dict:
                 if (t.Key!.IsAggregate)
                 {
-                    Fail.Report(t.Display() + ": struct keys are not in the VM yet");
+                    Fail.Internal(t.Display() + ": struct keys are not in the VM yet");
                     return i;
                 }
                 TypeIndex(t.Key);
@@ -773,7 +773,7 @@ public sealed class ModuleBuilder
         i = Functions.Count;
         if (i > 0xFFFF)
         {
-            Fail.Report("too many functions");
+            Fail.Limit("too many functions");
             return 0;
         }
         var def = new FunctionDef(name);

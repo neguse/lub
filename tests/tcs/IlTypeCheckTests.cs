@@ -468,12 +468,6 @@ public class IlTypeCheckTests
         program = ProgramDeclaring(new IlLocal("x", pairs, dict, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
-
-        var array = IlType.Of1(IlTypeKind.Array, "object[]", ObjectType);
-        var created = new IlNewArray(ObjectType, IlLiterals.Int(2), IlLiterals.Int(0), array, null);
-        program = ProgramDeclaring(new IlLocal("x", created, array, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
     }
 
     // An omitted argument is the default value with the conversion to the type of the parameter
@@ -762,14 +756,14 @@ public class IlTypeCheckTests
 
     // What the checks of the IL do not let through is a bug of the compiler when an emitter meets it, and is reported as one
     [Fact]
-    public void AnEmitterFailure_IsARefusalOrAnInternalError()
+    public void AnEmitterFailure_IsALimitOfTheOutputOrAnInternalError()
     {
         var refused = new TcsC.CFail();
-        refused.Report("too many types");
+        refused.Limit("too many types");
         Assert.Equal("too many types", refused.Error);
         var broken = new TcsC.CFail();
         broken.Internal("unknown name x");
-        broken.Report("too many types");
+        broken.Limit("too many types");
         Assert.Equal("internal: unknown name x", broken.Error);
     }
 }

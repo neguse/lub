@@ -433,7 +433,7 @@ public sealed class CEmitter
         if (entry == "")
         {
             if (error != "") Fail.Internal(error);
-            else if (_digestF32) Fail.Report("--digest-f32 requires a static void Main() entry point");
+            else if (_digestF32) Fail.Limit("--digest-f32 requires a static void Main() entry point");
             return null;
         }
         foreach (var c in _program.Classes)
@@ -788,7 +788,7 @@ public sealed class CEmitter
                     var receiverType = TypeOf(field.Recv);
                     if (receiverType.Kind != CTypeKind.Ref)
                     {
-                        Fail.Report("field receiver is not a class reference");
+                        Fail.Internal("field receiver is not a class reference");
                         return;
                     }
                     // Evaluate the receiver before the value (C's `=` does not define the evaluation order of its sides)
@@ -1407,7 +1407,7 @@ public sealed class CEmitter
             return RenderStructPlace(field.Recv) + "." + Names.Field(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
         {
-            Fail.Report("field receiver is not a class reference");
+            Fail.Internal("field receiver is not a class reference");
             return "";
         }
         FieldInChain(receiver.Name!, field.Field.Name);
@@ -1709,7 +1709,7 @@ public sealed class CEmitter
         if (callee == "__tcs_nstr") return RenderNullableToString(call.Args[0]);
         if (callee == "List.Add") return RenderListAdd(call);
         if (IsIntrinsicCallee(call.Callee)) return RenderIntrinsic(call);
-        Fail.Report("unsupported intrinsic or callee: " + call.Callee);
+        Fail.Internal("unsupported intrinsic or callee: " + call.Callee);
         return "";
     }
 
@@ -2487,7 +2487,7 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         if (!_facts.IsDictKey(type.KeyType!))
         {
-            Fail.Report($"Dictionary key type not supported: {type.KeyType!.Display()}");
+            Fail.Internal($"Dictionary key type not supported: {type.KeyType!.Display()}");
             return "";
         }
         var dictTemp = Temp("dict");
@@ -2693,7 +2693,7 @@ public sealed class CEmitter
         return _intrinsicNames;
     }
 
-    // Calls through the facade (`using TinySystem;`) arrive as "TinySystem.X.Y"
+    // The functions of Utf8Bytes and Random are named under "TinySystem." in the IL (a user class can be named Utf8 or Random)
     private static string NormalizeCallee(string callee)
     {
         if (callee.StartsWith("TinySystem.")) return Strings.From(callee, Strings.ByteLength("TinySystem."));
@@ -2942,9 +2942,6 @@ public sealed class CEmitter
                     sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
                     return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
-            case "JoinOther":
-                Fail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
-                return "";
             default:
                 Fail.Internal($"unsupported String member: {name}");
                 return "";

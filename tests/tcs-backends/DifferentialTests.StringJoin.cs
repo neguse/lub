@@ -82,7 +82,7 @@ public class StringJoinDifferentialTests
         }
     }
 
-    // An element type that a generic method only gets when it is closed stops both backends with the same message
+    // An element type that a generic method only gets when it is closed is refused for that instance, where the generic joins (before either backend)
     [Fact]
     public void Join_UnstringifiedElementOfAClosedGeneric_StopsBothBackends()
     {
@@ -105,7 +105,7 @@ public class StringJoinDifferentialTests
                  })
         {
             var error = Assert.ThrowsAny<Exception>(run);
-            Assert.Contains("String.Join: elements of int? cannot be stringified", error.Message);
+            Assert.Contains("(5,38): error TCS1001: unsupported syntax: UnsupportedToString(int?)", error.Message);
         }
     }
 }
