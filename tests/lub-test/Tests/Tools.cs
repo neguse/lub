@@ -32,6 +32,8 @@ public static class Tools
         yield return new Test("tools.gen-ilnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-ilnodes.py", "--check"]));
         // The same for the file generated from the bound tree records (src/tcs/Compiler/Bound.cs). Regenerate with python3 -I src/tcs/Compiler/gen-boundnodes.py
         yield return new Test("tools.gen-boundnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-boundnodes.py", "--check"]));
+        // The shape of the compiler (src/tcs/shape.py): every predicate marked enforced holds, and every one that holds is marked enforced
+        yield return new Test("tools.tcs-shape", ["tools", "tcs"], run => run.Must("python3", ["-I", "src/tcs/shape.py", "--check"]));
         // The facade and the host of .NET execution
         yield return new Test("tools.dotnet-bindings", ["tools"], async run =>
         {
