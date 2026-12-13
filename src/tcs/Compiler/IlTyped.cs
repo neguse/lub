@@ -17,7 +17,6 @@ public static class IlTyped
         if (e is IlLen nIlLen) return nIlLen with { Ty = ty };
         if (e is IlBin nIlBin) return nIlBin with { Ty = ty };
         if (e is IlUn nIlUn) return nIlUn with { Ty = ty };
-        if (e is IlParen nIlParen) return nIlParen with { Ty = ty };
         if (e is IlTernary nIlTernary) return nIlTernary with { Ty = ty };
         if (e is IlCall nIlCall) return nIlCall with { Ty = ty };
         if (e is IlStaticField nIlStaticField) return nIlStaticField with { Ty = ty };
@@ -65,7 +64,6 @@ public static class IlTyped
         if (e is IlLen nIlLen) return nIlLen with { Origin = origin };
         if (e is IlBin nIlBin) return nIlBin with { Origin = origin };
         if (e is IlUn nIlUn) return nIlUn with { Origin = origin };
-        if (e is IlParen nIlParen) return nIlParen with { Origin = origin };
         if (e is IlTernary nIlTernary) return nIlTernary with { Origin = origin };
         if (e is IlCall nIlCall) return nIlCall with { Origin = origin };
         if (e is IlStaticField nIlStaticField) return nIlStaticField with { Origin = origin };
@@ -168,12 +166,6 @@ public static class IlTyped
         {
             var n = nIlStaticCall;
             foreach (var x in n.Args) r.Add(x);
-            return r;
-        }
-        if (e is IlParen nIlParen)
-        {
-            var n = nIlParen;
-            r.Add(n.E);
             return r;
         }
         if (e is IlIndex nIlIndex)

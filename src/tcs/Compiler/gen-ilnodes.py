@@ -39,7 +39,7 @@ for m in re.finditer(r'^public enum (\w+)\s*\{(.*?)\}', src, re.M | re.S):
 NODE = {'IlExpr', 'IlStat', 'IlBlock'}
 # The records a body is mostly made of. Children tests these first, in this order, and then the others in the order they are declared:
 # a node is found by testing one record after another, and most nodes are one of these
-COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall', 'IlParen']
+COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall']
 
 
 def common_first(names):

@@ -162,8 +162,6 @@ public enum IlUnOp
 
 public record IlUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
-public record IlParen(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
-
 // Conditional expression (cond ? t : f)
 public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlType? Ty, IlPos? Origin) : IlExpr;
 

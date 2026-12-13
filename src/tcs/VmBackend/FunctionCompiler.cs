@@ -544,12 +544,7 @@ public sealed class FunctionCompiler
     private int PendingRead(IlExpr e)
     {
         if (_pending.Count == 0) return -1;
-        while (true)
-        {
-            if (e is IlParen p) e = p.E;
-            else if (e is IlStructCopy copy) e = copy.E;
-            else break;
-        }
+        while (e is IlStructCopy copy) e = copy.E;
         return e is IlVar v ? PendingAt(v.Name) : -1;
     }
 
@@ -748,7 +743,6 @@ public sealed class FunctionCompiler
             string idx = ix.Idx is IlLit lit ? IlLiterals.Display(lit) : TraceLabel(ix.Idx);
             return recv == "" || idx == "" ? "" : recv + "[" + idx + "]";
         }
-        if (e is IlParen p) return TraceLabel(p.E);
         return "";
     }
 
@@ -1085,7 +1079,6 @@ public sealed class FunctionCompiler
     private void Assign(IlExpr target, IlExpr value)
     {
         var tgt = target;
-        while (tgt is IlParen p) tgt = p.E;
         if (tgt is IlVar v)
         {
             var vr = Lookup(v.Name);
@@ -1163,7 +1156,6 @@ public sealed class FunctionCompiler
 
     private Place PlaceOf(IlExpr e)
     {
-        if (e is IlParen p) return PlaceOf(p.E);
         if (e is IlVar v)
         {
             var vr = Lookup(v.Name);
@@ -1368,7 +1360,6 @@ public sealed class FunctionCompiler
             }
             return vr.Type;
         }
-        if (e is IlParen p) return TypeOf(p.E);
         _m.Fail.Internal($"{_f.Name}: expression {IlNodes.Name(e)} has no type");
         return VType.Int;
     }
@@ -1464,7 +1455,6 @@ public sealed class FunctionCompiler
     /// <summary>Evaluates as a value of type to. A null literal, lambda, or method group is built from type to.</summary>
     private Val ExprAs(IlExpr e, VType to, Val? dest = null)
     {
-        while (e is IlParen p) e = p.E;
         Val v;
         if (IlLiterals.IsNull(e) && to.Tag == VT.Nullable)
         {
@@ -1607,8 +1597,6 @@ public sealed class FunctionCompiler
         if (_m.Fail.Failed) return dest != null ? dest : BadVal();
         var refEq = RefEq(e);
         if (refEq != null) return Expr(refEq, dest, discard);
-        if (e is IlParen p)
-            return Expr(p.E, dest, discard);
         // Gives the reference as is, and faults when it is null
         if (e is IlNonNull check)
         {
@@ -2019,7 +2007,6 @@ public sealed class FunctionCompiler
     /// <summary>Stringification (il-spec §13): int is decimal, float uses runtime/fmt, bool is True / False, and a null string is the empty string.</summary>
     private Val ToStr(IlExpr e)
     {
-        while (e is IlParen p) e = p.E;
         if (e is IlCall c && (c.Callee == "__tcs_str" || c.Callee == "__tcs_fstr" || c.Callee == "__tcs_bstr" || c.Callee == "__tcs_nstr")
             && c.Args.Count == 1) e = c.Args[0];
         var t = TypeOf(e);
@@ -2172,11 +2159,6 @@ public sealed class FunctionCompiler
         if (refEq != null)
         {
             Cond(refEq, jumpIf, target);
-            return;
-        }
-        if (cond is IlParen p)
-        {
-            Cond(p.E, jumpIf, target);
             return;
         }
         if (cond is IlUn nu && nu.Op == IlUnOp.Not)
@@ -4245,7 +4227,6 @@ public sealed class FunctionCompiler
         var selfType = VType.OfStruct(st);
         var recvExpr = call.Args[0];
         // IlStructCopy is a call on a copy (implicit ToString, etc.). Not written back
-        while (recvExpr is IlParen pp) recvExpr = pp.E;
         Place? place = null;
         if (IsVariable(recvExpr)) place = PlaceOf(recvExpr);
         // In C#, a place receiver is passed by reference, so self's value is read after evaluating the arguments (if the arguments modify the element, the call uses the value after that)
@@ -4288,7 +4269,6 @@ public sealed class FunctionCompiler
     private bool IsVariable(IlExpr e0)
     {
         var e = e0;
-        while (e is IlParen p) e = p.E;
         if (e is IlVar v) return Lookup(v.Name) != null;
         if (e is IlStaticField) return true;
         if (e is IlField f) return TypeOf(f.Recv).Tag == VT.Class || (TypeOf(f.Recv).IsAggregate && IsVariable(f.Recv));

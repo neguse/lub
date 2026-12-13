@@ -76,9 +76,9 @@ entity (型、field、method、accessor、constructor) を指す node の field 
 ### 式 (IlExpr)
 
 式はどれも `Ty` (`IlType?`) を持つ。C# の式 1 つから作った IL の式には、その式の検査済みの型が入る。
-builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、括弧、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
+builder が自分で組み立てた式は、literal、文字列化の呼び出し、object の生成のように型が決まっているものと、二項・単項演算、struct の copy、nullable の操作、cast、型の検査、三項、添字、lifted の演算のように operand から型が決まるもの (`Compiler/IlTyping.cs`) が `Ty` を持つ。builder が宣言した一時の変数、`self`、field の参照は、宣言した型か、入れる値の型を持つ。
 呼び出しは返す値の型を持つ (値を返さなければ `void`。out で返る値の型は、受ける変数が持つ)。
-診断の無い program の IL で `Ty` が null なのは、`null` の literal と、それを包む括弧だけである。`null` は行き先 (代入先、引数、比較の相手) が型を決める。local (`IlLocal`) の型は、宣言の Type か、初期値の `Ty` が持つ (どちらも無いのは捨てる変数 `_` だけ)。この 2 つの条件は export のたびに検査し (`Compiler/IlTypeCheck.cs`)、外れた式と local は内部 error にする。
+診断の無い program の IL で `Ty` が null なのは、`null` の literal だけである。`null` は行き先 (代入先、引数、比較の相手) が型を決める。local (`IlLocal`) の型は、宣言の Type か、初期値の `Ty` が持つ (どちらも無いのは捨てる変数 `_` だけ)。この 2 つの条件は export のたびに検査し (`Compiler/IlTypeCheck.cs`)、外れた式と local は内部 error にする。
 
 同じ検査が、演算の operand の型も見る。backend はこれを通った IL だけを受け取り、同じことを検査し直さない。整数の型は int、char、byte、uint、short、ushort、sbyte、enum で、数値はそれに float を加えたもの。
 
@@ -153,7 +153,6 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlLen(E) | List.Count / 配列の Length |
 | IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr / Coalesce (参照の `??`、および連結の中で null の string を "" にする所)。整数の除算と剰余は IlCall("__tcs_idiv" / "__tcs_irem")、float→int cast は IlCall("__tcs_trunc") (0 方向 truncation)、`(char)x` は IlCall("__tcs_char") (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Coalesce は null の合体 (左が null でなければ左、null なら右を評価する。文字列の連結の operand の null を `""` にする `x Coalesce ""` など)。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
-| IlParen(E) | 括弧 (評価順は §4 で規定済み — 表示用) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
 | IlCall(Callee, Args) | 組み込みの呼び出し。callee の名前と受ける引数は `Compiler/IlBuiltins.cs` の一覧にあるものだけである (検査が見る)。主なもの (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字。List.Clear と Dict.Clear は receiver だけを引数に取り、runtime の clear になる), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
 | IlStaticCall(Callee, Args) | program が宣言した関数の呼び出し。Callee は method、accessor、struct の constructor、struct の等価 (`op_Equality`) への参照で、Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Name はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |

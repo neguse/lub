@@ -22,7 +22,7 @@ public class IlTypeCheckTests
     public void ExpressionWithoutATypeIsReportedWithItsPlace()
     {
         var inner = new IlVar("x", null, null);
-        var found = IlTypeCheck.Untyped(ProgramReturning(new IlParen(inner, IlType.Int, null)));
+        var found = IlTypeCheck.Untyped(ProgramReturning(new IlUn(IlUnOp.Neg, inner, IlType.Int, null)));
         var line = Assert.Single(found);
         Assert.StartsWith("Holder.F: IlVar has no type", line);
     }
@@ -31,7 +31,6 @@ public class IlTypeCheckTests
     public void NullTakesItsTypeFromItsPlace()
     {
         Assert.Empty(IlTypeCheck.Untyped(ProgramReturning(IlLiterals.Null())));
-        Assert.Empty(IlTypeCheck.Untyped(ProgramReturning(new IlParen(IlLiterals.Null(), null, null))));
         Assert.Empty(IlTypeCheck.Untyped(ProgramReturning(IlLiterals.Int(1))));
     }
 
@@ -99,7 +98,7 @@ public class IlTypeCheckTests
         var e = new IlType(IlTypeKind.Enum, "E");
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, IlLiterals.Float(1f), IlLiterals.Float(2f), IlType.Float))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlLiterals.Int(2), IlType.Int))));
-        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.BitOr, new IlParen(IlLiterals.Int(1), e, null), IlLiterals.Int(2), e))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.BitOr, new IlLit(IlLitKind.Int, 1, 0f, "", e, null), IlLiterals.Int(2), e))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.And, IlLiterals.Bool(true), IlLiterals.Bool(false), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(new IlUn(IlUnOp.ToFloat, IlLiterals.Int(1), IlType.Float, null))));
     }

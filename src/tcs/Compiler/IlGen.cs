@@ -375,7 +375,7 @@ public sealed class IlGen
         {
             var same = new IlStaticCall(bin.L.Type.Decl != null ? IlNames.Equality(bin.L.Type.Decl) : IlNames.Named(IlRefKind.Equality, bin.L.Type.Name, "op_Equality"), Two(l, r), IlType.Bool, null);
             if (bin.Op == BoundBinaryOp.ValueEq) return same;
-            return IlTyping.Paren(IlTyping.Un(IlUnOp.Not, same, null), null);
+            return IlTyping.Un(IlUnOp.Not, same, null);
         }
         if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, Text(bin.L, l), Text(bin.R, r), null);
         var op = IlOp(bin.Op);
@@ -386,7 +386,7 @@ public sealed class IlGen
         {
             var same = new IlCall("__tcs_refeq", Two(l, r), IlType.Bool, null);
             if (op == IlBinOp.Eq) return same;
-            return IlTyping.Paren(IlTyping.Un(IlUnOp.Not, same, null), null);
+            return IlTyping.Un(IlUnOp.Not, same, null);
         }
         return IlTyping.Bin(op, EqualityOperand(l, r), EqualityOperand(r, l), null);
     }
@@ -434,7 +434,6 @@ public sealed class IlGen
     private static IlExpr AsInteger(IlExpr e, IlType type)
     {
         if (e is IlTernary choice) return new IlTernary(choice.Cond, AsInteger(choice.T, type), AsInteger(choice.F, type), type, choice.Origin);
-        if (e is IlParen paren) return new IlParen(AsInteger(paren.E, type), type, paren.Origin);
         return IlTyped.With(e, type);
     }
 
@@ -556,7 +555,7 @@ public sealed class IlGen
         // `text ?? ""` is never null
         if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundLiteral right && right.Value.Kind == ConstKind.String) return il;
         if (operand is BoundSequence seq) return Text(seq.Value, il);
-        return IlTyping.Paren(IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null), null);
+        return IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null);
     }
 
     // The conversions that give the text of a value: a string that is never null
@@ -819,9 +818,9 @@ public sealed class IlGen
     // `value op k` (k is an int constant; op is BitAnd / Shl / Shr)
     private static IlExpr IntOp(IlBinOp op, IlExpr value, int k, bool lifted)
     {
-        if (!lifted) return IlTyping.Paren(IlTyping.Bin(op, value, IlLiterals.Int(k), null), null);
+        if (!lifted) return IlTyping.Bin(op, value, IlLiterals.Int(k), null);
         var lop = op == IlBinOp.BitAnd ? IlLiftedOp.BitAnd : op == IlBinOp.Shl ? IlLiftedOp.Shl : IlLiftedOp.Shr;
-        return IlTyping.Paren(IlTyping.LiftedBin(lop, value, IlTyping.NullableWrap(IlLiterals.Int(k), IlType.Int, null), null), null);
+        return IlTyping.LiftedBin(lop, value, IlTyping.NullableWrap(IlLiterals.Int(k), IlType.Int, null), null);
     }
 
     // Ordering comparison of a uint enum: flipping the sign bit of both sides and comparing as signed gives the unsigned order
@@ -834,14 +833,13 @@ public sealed class IlGen
     {
         var lit = IntLiteral(value);
         if (lit != null) return IlLiterals.Int(lit.I ^ int.MinValue);
-        return IlTyping.Paren(IlTyping.Bin(IlBinOp.BitXor, value, IlLiterals.Int(int.MinValue), null), null);
+        return IlTyping.Bin(IlBinOp.BitXor, value, IlLiterals.Int(int.MinValue), null);
     }
 
     // An int literal inside parentheses (a foldable value). null when it is not a literal
     private static IlLit? IntLiteral(IlExpr value)
     {
         var inner = value;
-        while (inner is IlParen p) inner = p.E;
         return inner is IlLit lit && lit.Kind == IlLitKind.Int ? lit : null;
     }
 

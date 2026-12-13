@@ -1130,8 +1130,6 @@ public sealed class CEmitter
             case IlClosure:
             case IlMethodGroup:
                 return true;
-            case IlParen p:
-                return IsInert(p.E);
             case IlUpcast up:
                 return IsInert(up.E);
             case IlNullableWrap w:
@@ -1323,7 +1321,6 @@ public sealed class CEmitter
             case IlLen length: return RenderLength(length);
             case IlBin binary: return RenderBinary(binary);
             case IlUn unary: return RenderUnary(unary);
-            case IlParen paren: return "(" + RenderExpr(paren.E) + ")";
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
             case IlStaticCall call: return RenderUserCall(call);
@@ -1374,7 +1371,6 @@ public sealed class CEmitter
         {
             case IlLit literal: return TypeOfLiteral(literal);
             case IlVar variable: return Resolve(variable.Name).Type;
-            case IlParen paren: return TypeOf(paren.E);
         }
         Fail.Internal("expression without a type: " + IlNodes.Name(expr));
         return CType.Void;
@@ -3859,8 +3855,6 @@ public sealed class CEmitter
                 "unsupported struct place receiver: " + receiverType.Display());
             return "";
         }
-        if (expr is IlParen paren)
-            return "(" + RenderStructPlace(paren.E) + ")";
         if (expr is IlNullableValue || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
