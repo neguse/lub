@@ -554,8 +554,8 @@ public class IlTypeCheckTests
         AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
         AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
         AssertOneNode(new IlNumericFor("i", one, floating, false, empty, null), "bounds of IlNumericFor are not integers (int, float)");
-        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, false, IlType.Int, null), IlType.Int, null), "index is float");
-        AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, false, IlType.Int, null), IlType.Int, null), "index of int");
+        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, IlType.Int, null), IlType.Int, null), "index is float");
+        AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, IlType.Int, null), IlType.Int, null), "index of int");
         AssertOneNode(new IlLocal("x", new IlLen(one, IlType.Int, null), IlType.Int, null), "length of int");
         AssertOneNode(new IlForeachList("v", one, empty, null), "IlForeachList over int");
         AssertOneNode(new IlForeachDict("v", one, empty, null), "IlForeachDict over int");
@@ -570,7 +570,7 @@ public class IlTypeCheckTests
         var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, int>");
         dict.Args.Add(IlType.String);
         dict.Args.Add(IlType.Int);
-        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("d", dict, null), IlLiterals.Int(1), false, false, IlType.Int, null), IlType.Int, null), "int goes to a place of string");
+        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("d", dict, null), IlLiterals.Int(1), false, IlType.Int, null), IlType.Int, null), "int goes to a place of string");
     }
 
     // A struct is copied as the struct: a value that goes to a `T?` is copied before it is wrapped
@@ -747,5 +747,29 @@ public class IlTypeCheckTests
         Assert.Empty(program.InternalErrors);
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
         Assert.DoesNotContain("IlRefCast", body);
+    }
+
+    // The built-in calls are the ones a method of a built-in type becomes: a name no method becomes is not one
+    [Theory]
+    [InlineData("List.Reverse")]
+    [InlineData("TcsQueue.ToList")]
+    public void ANameNoMethodBecomes_IsNotABuiltin(string callee)
+    {
+        var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
+        var call = new IlCall(callee, new List<IlExpr> { new IlVar("l", list, null) }, IlType.Void, null);
+        Assert.Equal("callee " + callee + " is not a built-in", IlBuiltins.Rule(call));
+    }
+
+    // What the checks of the IL do not let through is a bug of the compiler when an emitter meets it, and is reported as one
+    [Fact]
+    public void AnEmitterFailure_IsARefusalOrAnInternalError()
+    {
+        var refused = new TcsC.CFail();
+        refused.Report("too many types");
+        Assert.Equal("too many types", refused.Error);
+        var broken = new TcsC.CFail();
+        broken.Internal("unknown name x");
+        broken.Report("too many types");
+        Assert.Equal("internal: unknown name x", broken.Error);
     }
 }

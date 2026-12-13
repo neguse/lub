@@ -742,7 +742,7 @@ public static class IlNodes
         if (node is IlIndex nIlIndex)
         {
             var n = nIlIndex;
-            return "IlIndex(" + Dump(n.Recv) + ", " + Dump(n.Idx) + ", " + (n.PlusOne ? "True" : "False") + ", " + (n.Unchecked ? "True" : "False") + ")";
+            return "IlIndex(" + Dump(n.Recv) + ", " + Dump(n.Idx) + ", " + (n.PlusOne ? "True" : "False") + ")";
         }
         if (node is IlLen nIlLen)
         {

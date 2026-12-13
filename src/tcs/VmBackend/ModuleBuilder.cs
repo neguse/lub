@@ -268,19 +268,19 @@ public sealed class ModuleBuilder
                 {
                     ExClass? cls;
                     if (Classes.TryGetValue(t.Name, out cls)) return cls.IsInterface ? VType.OfIface(t.Name) : VType.OfClass(t.Name);
-                    Fail.Report("internal: no entry for the type " + t.Name);
+                    Fail.Internal("no entry for the type " + t.Name);
                     return VType.Void;
                 }
             // An interface of a --ref module (X-4): VM classes implement it and the C module calls it. Held as object inside the VM
             case IlTypeKind.HostInterface: return VType.OfHostIface(t.Name);
             case IlTypeKind.Struct:
                 if (Structs.ContainsKey(t.Name)) return VType.OfStruct(t.Name);
-                Fail.Report("internal: no entry for the type " + t.Name);
+                Fail.Internal("no entry for the type " + t.Name);
                 return VType.Void;
             // An enum is i32 (il-spec §2)
             case IlTypeKind.Enum:
                 if (_enums.ContainsKey(t.Name)) return VType.Int;
-                Fail.Report("internal: no entry for the type " + t.Name);
+                Fail.Internal("no entry for the type " + t.Name);
                 return VType.Void;
             case IlTypeKind.Array: return VType.OfArray(Map(t.Elem));
             // A nullable annotation on a reference type does not change the type
@@ -296,7 +296,7 @@ public sealed class ModuleBuilder
                     var dict = Map(t.Elem);
                     if (Fail.Failed) return VType.Void;
                     if (dict.Tag == VT.Dict) return VType.OfList(t.Kind == IlTypeKind.DictKeys ? dict.Key! : dict.Value!);
-                    Fail.Report("type '" + t.Text + "' is not in the VM yet");
+                    Fail.Internal("type '" + t.Text + "' is not in the VM yet");
                     return VType.Void;
                 }
         }
@@ -314,7 +314,7 @@ public sealed class ModuleBuilder
             case IlTypeKind.Queue: return VType.OfList(args[0]);
             case IlTypeKind.HashSet: return VType.OfDict(args[0], VType.Bool);
         }
-        Fail.Report("type '" + t.Text + "' is not in the VM yet");
+        Fail.Internal("type '" + t.Text + "' is not in the VM yet");
         return VType.Void;
     }
 
@@ -377,7 +377,7 @@ public sealed class ModuleBuilder
             list.Add(new Leaf(path, t));
             return;
         }
-        Fail.Report("no leaves for " + t.Display());
+        Fail.Internal("no leaves for " + t.Display());
     }
 
     /// <summary>Leaves of a class instance (instance fields expanded down to structs). A cell gives the leaves of the value inside.</summary>
@@ -415,7 +415,7 @@ public sealed class ModuleBuilder
         {
             if (f.Name == field && !f.IsStatic) return Map(f.Type);
         }
-        Fail.Report("no field '" + field + "' in " + owner.Display());
+        Fail.Internal("no field '" + field + "' in " + owner.Display());
         return VType.Void;
     }
 
@@ -425,7 +425,7 @@ public sealed class ModuleBuilder
         var name = enumName;
         if (!_enums.ContainsKey(name))
         {
-            Fail.Report("no enum " + enumName);
+            Fail.Internal("no enum " + enumName);
             return NoType;
         }
         var t = VType.OfEnum(name);
@@ -447,7 +447,7 @@ public sealed class ModuleBuilder
         if (_typeIndex.TryGetValue(t.Ident(), out i)) return i;
         if (!t.IsRef && !t.IsAggregate)
         {
-            Fail.Report("no type index for " + t.Display());
+            Fail.Internal("no type index for " + t.Display());
             return NoType;
         }
         i = _types.Count;
@@ -672,7 +672,7 @@ public sealed class ModuleBuilder
         }
         if (info == null)
         {
-            Fail.Report("no static '" + field + "' in " + cls);
+            Fail.Internal("no static '" + field + "' in " + cls);
             type = VType.Int;
             return 0;
         }
@@ -951,7 +951,7 @@ public sealed class ModuleBuilder
         {
             if (!f.HasCode)
             {
-                Fail.Report("function " + f.Name + " has no body");
+                Fail.Internal("function " + f.Name + " has no body");
                 return w;
             }
             VBytes.I32(w, Str(f.Name));
@@ -1039,7 +1039,7 @@ public sealed class ModuleBuilder
             r.Add(new NamedType("O", VType.Int));
             r.Add(new NamedType("Length", VType.Int));
         }
-        else Fail.Report("fields of " + t.Display());
+        else Fail.Internal("fields of " + t.Display());
         return r;
     }
 
@@ -1161,7 +1161,7 @@ public sealed class ModuleBuilder
             e.Fields = Fields(AggregateFields(t));
             return e;
         }
-        Fail.Report("no type entry for " + t.Display());
+        Fail.Internal("no type entry for " + t.Display());
         return new TypeTableEntry(TypeTable.Object, name);
     }
 

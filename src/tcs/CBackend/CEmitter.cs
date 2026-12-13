@@ -79,7 +79,7 @@ public sealed class CEmitter
                 string b = cls.BaseName;
                 if (!_classes.ContainsKey(b))
                 {
-                    Fail.Report("unknown base class: " + cls.Name + " : " + b);
+                    Fail.Internal("unknown base class: " + cls.Name + " : " + b);
                     return;
                 }
                 List<string>? list;
@@ -97,14 +97,14 @@ public sealed class CEmitter
         }
         _nextTypeId = 1;
         foreach (var root in roots) AssignTypeRange(root);
-        if (_typeRange.Count != _program.Classes.Count) Fail.Report("inheritance cycle detected");
+        if (_typeRange.Count != _program.Classes.Count) Fail.Internal("inheritance cycle detected");
     }
 
     private void AssignTypeRange(string name)
     {
         if (_typeRange.ContainsKey(name))
         {
-            Fail.Report("inheritance cycle at " + name);
+            Fail.Internal("inheritance cycle at " + name);
             return;
         }
         int first = _nextTypeId++;
@@ -173,7 +173,7 @@ public sealed class CEmitter
             }
             cur = _classes[cur].BaseName;
         }
-        Fail.Report("unknown field: " + cls + "." + name);
+        Fail.Internal("unknown field: " + cls + "." + name);
         return _facts.Field(cls, name);
     }
 
@@ -335,7 +335,7 @@ public sealed class CEmitter
         // The names and the types of the program are checked before they are written, so this is a type or a name the emitter made itself
         if (text.Contains(CFail.Unsupported))
         {
-            Fail.Report("internal: the C has a type or a name that C does not have");
+            Fail.Internal("the C has a type or a name that C does not have");
             return "";
         }
         return text;
@@ -343,14 +343,14 @@ public sealed class CEmitter
 
     private void RequireId(string name)
     {
-        if (!Names.IsId(name)) Fail.Report("identifier is not supported by the C backend: " + name);
+        if (!Names.IsId(name)) Fail.Internal("identifier is not supported by the C backend: " + name);
     }
 
     private void ValidateProgram()
     {
         if (_program.Diagnostics.Count > 0)
         {
-            Fail.Report("cannot emit a program with TinyC# diagnostics");
+            Fail.Internal("cannot emit a program with TinyC# diagnostics");
             return;
         }
         ValidateStructs();
@@ -369,13 +369,13 @@ public sealed class CEmitter
                 RequireId(method.Name);
                 if (methodNames.Contains(method.Name))
                 {
-                    Fail.Report("method overloads are not supported: " + cls.Name + "." + method.Name);
+                    Fail.Internal("method overloads are not supported: " + cls.Name + "." + method.Name);
                     return;
                 }
                 methodNames.Add(method.Name);
                 if (method.Body == null && !method.IsAbstract && !cls.IsInterface)
                 {
-                    Fail.Report("method has no IL body: " + cls.Name + "." + method.Name);
+                    Fail.Internal("method has no IL body: " + cls.Name + "." + method.Name);
                     return;
                 }
                 var fact = _facts.Method(cls.Name, method.Name);
@@ -398,7 +398,7 @@ public sealed class CEmitter
     {
         if (type.Kind == CTypeKind.Void && allowVoid) return;
         if (IsStorageType(type)) return;
-        Fail.Report("unsupported " + where + ": " + type.Display());
+        Fail.Internal("unsupported " + where + ": " + type.Display());
     }
 
     private static bool IsStorageType(CType type)
@@ -432,7 +432,7 @@ public sealed class CEmitter
         var entry = IlEntry.Find(_program, requested != null ? requested : "", out string error);
         if (entry == "")
         {
-            if (error != "") Fail.Report(error);
+            if (error != "") Fail.Internal(error);
             else if (_digestF32) Fail.Report("--digest-f32 requires a static void Main() entry point");
             return null;
         }
@@ -711,7 +711,7 @@ public sealed class CEmitter
             // The type comes from the contract (IlLocal.Type). C zero initialization = default value
             if (local.Type == null)
             {
-                Fail.Report("local has no initializer/type: " + _currentMethodFact.ClassName + "." + _currentMethod.Name + "." + local.Name);
+                Fail.Internal("local has no initializer/type: " + _currentMethodFact.ClassName + "." + _currentMethod.Name + "." + local.Name);
                 return;
             }
             var declared = _facts.Map(local.Type);
@@ -724,7 +724,7 @@ public sealed class CEmitter
         var type = declaredType != null ? declaredType : TypeOf(local.Init);
         if (type.Kind == CTypeKind.Void || type.Kind == CTypeKind.Null)
         {
-            Fail.Report("cannot infer storage type of local " + local.Name + ": " + type.Display());
+            Fail.Internal("cannot infer storage type of local " + local.Name + ": " + type.Display());
             return;
         }
         DeclareLocal(local.Name, type, RenderAt(local.Init, type));
@@ -833,7 +833,7 @@ public sealed class CEmitter
                     return;
                 }
         }
-        Fail.Report("unsupported assignment place: " + IlNodes.Name(assign.Target));
+        Fail.Internal("unsupported assignment place: " + IlNodes.Name(assign.Target));
     }
 
     private static string TrimEndText(string text)
@@ -939,7 +939,7 @@ public sealed class CEmitter
         int last = init.Stats.Count - 1;
         if (last < 0 || !(init.Stats[last] is IlReturn value) || value.Value == null)
         {
-            Fail.Report("an initial value does not end with its value");
+            Fail.Internal("an initial value does not end with its value");
             return;
         }
         if (last == 0)
@@ -996,7 +996,7 @@ public sealed class CEmitter
     {
         string? text;
         if (_runtime.TryGetValue(path, out text)) return text;
-        Fail.Report("missing runtime/" + path);
+        Fail.Internal("missing runtime/" + path);
         return "";
     }
 
@@ -1178,7 +1178,7 @@ public sealed class CEmitter
     {
         if (left.Kind != CTypeKind.I32 && left.Kind != CTypeKind.F32 || right.Kind != CTypeKind.I32 && right.Kind != CTypeKind.F32)
         {
-            Fail.Report(where + " operands are not numeric: " + left.Display() + ", " + right.Display());
+            Fail.Internal(where + " operands are not numeric: " + left.Display() + ", " + right.Display());
             return CType.I32;
         }
         return left.Kind == CTypeKind.F32 || right.Kind == CTypeKind.F32 ? CType.F32 : CType.I32;
@@ -1231,7 +1231,7 @@ public sealed class CEmitter
             return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + temp + " != NULL && TCS_GC_HEADER(" + temp + ")->type_id == TCS_TYPE_STRING ? (" + target.CName + ")" + temp + " : NULL; })";
         if (target.Kind != CTypeKind.Ref)
         {
-            Fail.Report("IlAs to " + target.Display());
+            Fail.Internal("IlAs to " + target.Display());
             return "";
         }
         string test = IsInterface(target.Name!)
@@ -1256,7 +1256,7 @@ public sealed class CEmitter
 
     private string Unsupported(object node)
     {
-        Fail.Report("unsupported IL node: " + IlNodes.Name(node));
+        Fail.Internal("unsupported IL node: " + IlNodes.Name(node));
         return "";
     }
 
@@ -1264,7 +1264,7 @@ public sealed class CEmitter
     {
         var v = TryResolve(name);
         if (v != null) return v;
-        Fail.Report("unbound IL variable: " + name);
+        Fail.Internal("unbound IL variable: " + name);
         return new Variable("0", CType.Void);
     }
 
@@ -1376,14 +1376,14 @@ public sealed class CEmitter
             case IlVar variable: return Resolve(variable.Name).Type;
             case IlParen paren: return TypeOf(paren.E);
         }
-        Fail.Report("expression without a type: " + IlNodes.Name(expr));
+        Fail.Internal("expression without a type: " + IlNodes.Name(expr));
         return CType.Void;
     }
 
     private CType TypeOfPlace(IlExpr expr)
     {
         if (expr is IlVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
-        Fail.Report("expression is not a place: " + IlNodes.Name(expr));
+        Fail.Internal("expression is not a place: " + IlNodes.Name(expr));
         return CType.Void;
     }
 
@@ -1400,7 +1400,7 @@ public sealed class CEmitter
                 return node + "->key_i";
             }
             if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
-            Fail.Report("unknown KeyValuePair member: " + field.Field.Name);
+            Fail.Internal("unknown KeyValuePair member: " + field.Field.Name);
             return "";
         }
         if (receiver.Kind == CTypeKind.StructVal)
@@ -1418,7 +1418,7 @@ public sealed class CEmitter
     private string StaticFieldOf(IlStaticField field, out CType type)
     {
         bool known = TryStaticField(field.Field.Owner, field.Field.Name, out string cName, out CType found);
-        if (!known) Fail.Report("unknown static field: " + field.Field.Owner + "." + field.Field.Name);
+        if (!known) Fail.Internal("unknown static field: " + field.Field.Owner + "." + field.Field.Name);
         type = found;
         return cName;
     }
@@ -1470,7 +1470,7 @@ public sealed class CEmitter
     {
         if (!index.PlusOne)
         {
-            Fail.Report("only 0-based array/List indexing is supported");
+            Fail.Internal("only 0-based array/List indexing is supported");
             return CType.Array(CType.Void);
         }
         return TypeOf(index.Recv);
@@ -1484,7 +1484,7 @@ public sealed class CEmitter
         else if (type.Kind == CTypeKind.List) helper = "tcs_list_length";
         else
         {
-            Fail.Report("length receiver is not an array/List");
+            Fail.Internal("length receiver is not an array/List");
             return "";
         }
         return helper + "(" + RenderExpr(length.E) + ")";
@@ -1577,7 +1577,7 @@ public sealed class CEmitter
             case IlBinOp.Shl: return "tcs_shl(" + left + ", " + right + ")";
             case IlBinOp.Shr: return "tcs_shr(" + left + ", " + right + ")";
         }
-        Fail.Report("unsupported binary operator: " + IlBinOpText(op));
+        Fail.Internal("unsupported binary operator: " + IlBinOpText(op));
         return "";
     }
 
@@ -1646,7 +1646,7 @@ public sealed class CEmitter
             return value.StartsWith("-") ? "(-(" + value + "))" : "(-" + value + ")";
         if (unary.Op == IlUnOp.Not && CType.Same(type, CType.Bool)) return "(!" + value + ")";
         if (unary.Op == IlUnOp.BitNot && CType.Same(type, CType.I32)) return "(~" + value + ")";
-        Fail.Report("invalid unary operator " + IlUnOpText(unary.Op) + " for " + type.Display());
+        Fail.Internal("invalid unary operator " + IlUnOpText(unary.Op) + " for " + type.Display());
         return "";
     }
 
@@ -1741,7 +1741,7 @@ public sealed class CEmitter
         else if (argument.Kind == CTypeKind.String) helper = "tcs_print_string";
         else
         {
-            Fail.Report("print does not support " + argument.Display());
+            Fail.Internal("print does not support " + argument.Display());
             return "";
         }
         var values = new List<TypedValue>();
@@ -1759,7 +1759,7 @@ public sealed class CEmitter
         else if (type.Kind == CTypeKind.String) helper = "tcs_string_tostring";
         else
         {
-            Fail.Report("tostring does not support " + type.Display());
+            Fail.Internal("tostring does not support " + type.Display());
             return "";
         }
         var values = new List<TypedValue>();
@@ -1823,7 +1823,7 @@ public sealed class CEmitter
             return "({ " + values[0].Type.CName + " " + closTemp + " = " + values[0].Value + "; " +
                 "((" + ClosureFnPtrType(closureType, "") + ")" + closTemp + "->fn)(" + string.Join(", ", callParts) + "); })";
         }
-        Fail.Report("call of a value that is not a delegate");
+        Fail.Internal("call of a value that is not a delegate");
         return "";
     }
 
@@ -1832,12 +1832,12 @@ public sealed class CEmitter
     {
         if (receiver == null && !fact.IsStatic)
         {
-            Fail.Report("call target is not static: " + fact.ClassName + "." + fact.Name);
+            Fail.Internal("call target is not static: " + fact.ClassName + "." + fact.Name);
             return CType.Void;
         }
         if (receiver != null && fact.IsStatic)
         {
-            Fail.Report("IlInvoke target is static: " + fact.ClassName + "." + fact.Name);
+            Fail.Internal("IlInvoke target is static: " + fact.ClassName + "." + fact.Name);
             return CType.Void;
         }
         return fact.ReturnType;
@@ -1904,7 +1904,7 @@ public sealed class CEmitter
         method = ContractFacts.Sub(callee, dot + 1, u.Length);
         if (!_classes.ContainsKey(cls))
         {
-            Fail.Report("unknown call target class: " + callee);
+            Fail.Internal("unknown call target class: " + callee);
             method = "";
             return "";
         }
@@ -1999,7 +1999,7 @@ public sealed class CEmitter
         if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List && sequenceType.Kind != CTypeKind.Queue
             || sequenceType.Element == null)
         {
-            Fail.Report("IlForeachList requires a typed array/List/Queue, got " +
+            Fail.Internal("IlForeachList requires a typed array/List/Queue, got " +
                 sequenceType.Display());
             return;
         }
@@ -2102,7 +2102,7 @@ public sealed class CEmitter
     {
         if (_continueTargets.Count == 0)
         {
-            Fail.Report("continue outside a loop");
+            Fail.Internal("continue outside a loop");
             return;
         }
         var target = _continueTargets[_continueTargets.Count - 1];
@@ -2221,7 +2221,7 @@ public sealed class CEmitter
         if (kind == CTypeKind.StructVal)
             return $"({{ {type.CName} eq_l = {left}; {type.CName} eq_r = {right}; " +
                 $"{Names.StructEq(type.Name!)}(&eq_l, &eq_r); }})";
-        Fail.Report($"equality is not supported for {type.Display()}");
+        Fail.Internal($"equality is not supported for {type.Display()}");
         return "";
     }
 
@@ -2239,7 +2239,7 @@ public sealed class CEmitter
         if (type.Kind == CTypeKind.I32 || type.Kind == CTypeKind.F32) return $"({left} < {right})";
         // null is the smallest (the .NET default comparer)
         if (type.Kind == CTypeKind.String) return $"(tcs_string_compare_ordinal({left}, {right}) < 0)";
-        Fail.Report($"ordering is not supported for {type.Display()}");
+        Fail.Internal($"ordering is not supported for {type.Display()}");
         return "";
     }
 
@@ -2275,7 +2275,7 @@ public sealed class CEmitter
             case "Contains":
                 return $"({{ {head}tcs_hashset_find({s}, {key}) >= 0; }})";
         }
-        Fail.Report($"unsupported HashSet member: {name}");
+        Fail.Internal($"unsupported HashSet member: {name}");
         return "";
     }
 
@@ -2322,7 +2322,7 @@ public sealed class CEmitter
                         $"if ({EqualExpr(elem, v, target)}) {{ {found} = true; break; }} }} {found}; }})";
                 }
             default:
-                Fail.Report($"unsupported Queue member: {name} ({type.Display()})");
+                Fail.Internal($"unsupported Queue member: {name} ({type.Display()})");
                 return "";
         }
     }
@@ -2420,7 +2420,7 @@ public sealed class CEmitter
                     return $"({{ {JoinParts(sb)}tcs_list_sort({s}, {start}, {natural}, NULL); }})";
                 }
             default:
-                Fail.Report($"unsupported List member: {name}");
+                Fail.Internal($"unsupported List member: {name}");
                 return "";
         }
     }
@@ -2492,7 +2492,7 @@ public sealed class CEmitter
                     break;
                 }
             default:
-                Fail.Report($"unknown comparator mode: {mode}");
+                Fail.Internal($"unknown comparator mode: {mode}");
                 return "";
         }
         body.Add("}\n\n");
@@ -2582,7 +2582,7 @@ public sealed class CEmitter
         }
         if (tryGet == null || foundVar == null || valueVar == null)
         {
-            Fail.Report(
+            Fail.Internal(
                 "only (found, value) built-in calls write places");
             return;
         }
@@ -2774,7 +2774,7 @@ public sealed class CEmitter
             else if (member == "ConvertFromUtf32") fn = "tcs_string_from_codepoint";
             else
             {
-                Fail.Report($"unsupported Char member: {member}");
+                Fail.Internal($"unsupported Char member: {member}");
                 return "";
             }
             return $"{fn}({RenderExpr(args[0])})";
@@ -2845,7 +2845,7 @@ public sealed class CEmitter
             return RenderStringOp(call, type);
         if (call.Callee.StartsWith("Math."))
             return RenderMathOp(call, type);
-        Fail.Report($"unsupported intrinsic: {call.Callee}");
+        Fail.Internal($"unsupported intrinsic: {call.Callee}");
         return "";
     }
 
@@ -2874,7 +2874,7 @@ public sealed class CEmitter
         }
         if (!ok)
         {
-            Fail.Report($"number format: spec is not one of {letters} with a precision");
+            Fail.Internal($"number format: spec is not one of {letters} with a precision");
             return "";
         }
         if (digits != "") precision = int.Parse(digits);
@@ -2979,7 +2979,7 @@ public sealed class CEmitter
                 Fail.Report("String.Join: elements of " + (args.Count == 3 && args[2] is IlLit other ? other.S : "this type") + " cannot be stringified");
                 return "";
             default:
-                Fail.Report($"unsupported String member: {name}");
+                Fail.Internal($"unsupported String member: {name}");
                 return "";
         }
     }
@@ -3079,7 +3079,7 @@ public sealed class CEmitter
                     return RenderArgumentsCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values);
                 }
             default:
-                Fail.Report($"unsupported Random member: {name}");
+                Fail.Internal($"unsupported Random member: {name}");
                 return "";
         }
     }
@@ -3154,7 +3154,7 @@ public sealed class CEmitter
                     return $"tcs_math_round({RenderExpr(args[0])})";
                 }
             default:
-                Fail.Report($"unsupported Math member: {name}");
+                Fail.Internal($"unsupported Math member: {name}");
                 return "";
         }
     }
@@ -3189,7 +3189,7 @@ public sealed class CEmitter
         var info = _facts.EnumInfo(typeName);
         if (info == null)
         {
-            Fail.Report($"String.FormatEnum: no enum {typeName}");
+            Fail.Internal($"String.FormatEnum: no enum {typeName}");
             return new EnumTableInfo("", "", false);
         }
         var key = "enum:" + typeName;
@@ -3254,7 +3254,7 @@ public sealed class CEmitter
     // The name of the next function lifted out of the current body (`tcs_closure0_of_tcs_m_Game_Run`)
     private string LiftedName(string kind)
     {
-        if (_body == "") Fail.Report("a " + kind + " is lifted outside a body");
+        if (_body == "") Fail.Internal("a " + kind + " is lifted outside a body");
         var name = "tcs_" + kind + _bodyLifted + "_of_" + _body;
         _bodyLifted++;
         return name;
@@ -3276,11 +3276,11 @@ public sealed class CEmitter
         var targetParams = target.Parameters!;
         if (closure.Params.Count != targetParams.Count)
         {
-            Fail.Report("closure arity mismatch with target type");
+            Fail.Internal("closure arity mismatch with target type");
             return "";
         }
         // The function is named by the body the closure is written in and its number there
-        if (_body == "") Fail.Report("a closure is lifted outside a body");
+        if (_body == "") Fail.Internal("a closure is lifted outside a body");
         var fnName = "tcs_closure" + closure.Ordinal + "_of_" + _body;
         var outerBody = _body;
         var outerLifted = _bodyLifted;
@@ -3393,7 +3393,7 @@ public sealed class CEmitter
         var fact = _facts.Method(cls, method);
         if (fact.Parameters.Count != target.Parameters!.Count)
         {
-            Fail.Report($"method group arity mismatch: {cls}.{method}");
+            Fail.Internal($"method group arity mismatch: {cls}.{method}");
             return "";
         }
         var key = $"{cls}.{method}";
@@ -3441,7 +3441,7 @@ public sealed class CEmitter
         var type = TypeOf(expr);
         if (type.Kind != CTypeKind.Nullable)
         {
-            Fail.Report($"{where}: operand is not Nullable<T> ({type.Display()})");
+            Fail.Internal($"{where}: operand is not Nullable<T> ({type.Display()})");
             // So that the caller can still read Element after an error
             return CType.Nullable(CType.I32);
         }
@@ -3487,7 +3487,7 @@ public sealed class CEmitter
             case CTypeKind.F32: helper = "tcs_string_f32"; break;
             case CTypeKind.Bool: helper = "tcs_string_bool"; break;
             default:
-                Fail.Report($"tostring does not support {type.Display()}");
+                Fail.Internal($"tostring does not support {type.Display()}");
                 return "";
         }
         return $"({{ {type.CName} {temp} = {RenderExpr(expr)}; " +
@@ -3584,7 +3584,7 @@ public sealed class CEmitter
             case IlLiftedOp.Shl: value = $"tcs_shl({xv}, {yv})"; break;
             case IlLiftedOp.Shr: value = $"tcs_shr({xv}, {yv})"; break;
             default:
-                Fail.Report($"unsupported lifted op: {lifted.Op}");
+                Fail.Internal($"unsupported lifted op: {lifted.Op}");
                 return "";
         }
         return $"({{ {sb}{result.CName} r = {{0}}; " +
@@ -3672,7 +3672,7 @@ public sealed class CEmitter
             case CTypeKind.F32: return "f";
             case CTypeKind.Bool: return "b";
         }
-        Fail.Report($"cannot box {scalar.Display()}");
+        Fail.Internal($"cannot box {scalar.Display()}");
         return "";
     }
 
@@ -3684,7 +3684,7 @@ public sealed class CEmitter
             case CTypeKind.F32: return "tcs_box_f32";
             case CTypeKind.Bool: return "tcs_box_bool";
         }
-        Fail.Report($"cannot box {scalar.Display()}");
+        Fail.Internal($"cannot box {scalar.Display()}");
         return "";
     }
 
@@ -3708,7 +3708,7 @@ public sealed class CEmitter
             return $"((void *){RenderExpr(value)})";
         if (type.IsNullable)
             return $"tcs_typed({RenderExpr(value)}, {RuntimeTypeId(type)})";
-        Fail.Report($"cannot box {type.Display()}");
+        Fail.Internal($"cannot box {type.Display()}");
         return "";
     }
 
@@ -3774,7 +3774,7 @@ public sealed class CEmitter
             }
             if (nextIndex < 0)
             {
-                Fail.Report("struct dependency cycle");
+                Fail.Internal("struct dependency cycle");
                 return;
             }
             var next = pending[nextIndex];
@@ -3891,7 +3891,7 @@ public sealed class CEmitter
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
                 // with CS1612, and IsStructPlace sends mutating methods to a copy)
                 return RenderField(field);
-            Fail.Report(
+            Fail.Internal(
                 "unsupported struct place receiver: " + receiverType.Display());
             return "";
         }
@@ -3901,7 +3901,7 @@ public sealed class CEmitter
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
-        Fail.Report(
+        Fail.Internal(
             "unsupported struct place: " + IlNodes.Name(expr));
         return "";
     }
@@ -3964,7 +3964,7 @@ public sealed class CEmitter
             owner.Methods = new List<ExMethod>();
             if (owners.ContainsKey(st.Name))
             {
-                Fail.Report("duplicate struct: " + st.Name);
+                Fail.Internal("duplicate struct: " + st.Name);
                 continue;
             }
             owners[st.Name] = owner;
@@ -4022,7 +4022,7 @@ public sealed class CEmitter
                 RequireId(method.Name);
                 if (method.Body == null)
                 {
-                    Fail.Report(
+                    Fail.Internal(
                         $"method has no IL body: {st.Name}.{method.Name}");
                     continue;
                 }
@@ -4039,7 +4039,7 @@ public sealed class CEmitter
                 if (c.Body == null) missingBody = true;
             }
             if (missingBody)
-                Fail.Report(
+                Fail.Internal(
                     $"constructor body is not IL-exportable: {st.Name}");
         }
     }
@@ -4055,7 +4055,7 @@ public sealed class CEmitter
         var list = new List<ParameterFact>();
         if (ctor.Parameters.Count != ctor.ParameterTypes.Count)
         {
-            Fail.Report($"ctor metadata mismatch: {st.Name}");
+            Fail.Internal($"ctor metadata mismatch: {st.Name}");
             return list;
         }
         for (int i = 0; i < ctor.Parameters.Count; i++)
@@ -4116,7 +4116,7 @@ public sealed class CEmitter
         var ctorBody = ctor.Body;
         if (ctorBody == null)
         {
-            Fail.Report($"constructor body is not IL-exportable: {st.Name}");
+            Fail.Internal($"constructor body is not IL-exportable: {st.Name}");
             return;
         }
         var type = CType.Struct(st.Name);
@@ -4222,7 +4222,7 @@ public sealed class CEmitter
         var outArguments = TakeOutArguments();
         if (args.Count < fact.Parameters.Count + 1)
         {
-            Fail.Report(
+            Fail.Internal(
                 $"struct method call is missing its receiver: {st.Name}.{member}");
             return "";
         }
@@ -4561,7 +4561,7 @@ public sealed class CEmitter
                 if (ctor != null && ctor.Body != null)
                     EmitStats(ctor.Body.Stats);
                 else if (ctor != null)
-                    Fail.Report(
+                    Fail.Internal(
                         $"constructor body is not IL-exportable: {cls.Name}");
                 PopScope();
                 _indent--;
@@ -4616,7 +4616,7 @@ public sealed class CEmitter
         if (ctor == null) return new List<ParameterFact>();
         if (ctor.Parameters.Count != ctor.ParameterTypes.Count)
         {
-            Fail.Report($"ctor metadata mismatch: {ctor.Name}");
+            Fail.Internal($"ctor metadata mismatch: {ctor.Name}");
             return new List<ParameterFact>();
         }
         return _facts.ParameterFacts(ctor.Parameters, ctor.ParameterTypes,
@@ -4637,7 +4637,7 @@ public sealed class CEmitter
             var dflt = parameters[i].Default;
             if (dflt == null)
             {
-                Fail.Report($"{where}: missing argument {parameters[i].Name}");
+                Fail.Internal($"{where}: missing argument {parameters[i].Name}");
                 return new List<IlExpr>();
             }
             result.Add(dflt);
@@ -4649,13 +4649,13 @@ public sealed class CEmitter
     {
         if (receiver.Kind != CTypeKind.Ref)
         {
-            Fail.Report("IlInvoke receiver is not a class reference");
+            Fail.Internal("IlInvoke receiver is not a class reference");
             return new MethodFact("", method, false, CType.Void, new List<ParameterFact>(), new ExMethod());
         }
         var declaring = FindDeclaringClass(receiver.Name!, method);
         if (declaring == null)
         {
-            Fail.Report(
+            Fail.Internal(
                 $"unknown method: {receiver.Name}.{method}");
             return new MethodFact(receiver.Name!, method, false, CType.Void, new List<ParameterFact>(), new ExMethod());
         }
@@ -4786,7 +4786,7 @@ public sealed class CEmitter
             // they never arrive here with args
             if (creation.Args.Count != 0)
             {
-                Fail.Report(
+                Fail.Internal(
                     "struct constructor is not supported by the C backend: " +
                     creation.Ctor.Owner);
                 return "";
@@ -4796,12 +4796,12 @@ public sealed class CEmitter
         ExClass? cls;
         if (!_classes.TryGetValue(creation.Ctor.Owner, out cls))
         {
-            Fail.Report($"unknown class: {creation.Ctor.Owner}");
+            Fail.Internal($"unknown class: {creation.Ctor.Owner}");
             return "";
         }
         if (cls.IsInterface)
         {
-            Fail.Report($"cannot instantiate interface: {cls.Name}");
+            Fail.Internal($"cannot instantiate interface: {cls.Name}");
             return "";
         }
         ExCtor? ctor = null;
@@ -4816,7 +4816,7 @@ public sealed class CEmitter
         }
         if (ctor == null && !(creation.Ctor.Name == "new" && cls.Ctors.Count == 0))
         {
-            Fail.Report($"unknown constructor: {cls.Name}.{creation.Ctor.Name}");
+            Fail.Internal($"unknown constructor: {cls.Name}.{creation.Ctor.Name}");
             return "";
         }
         var function = Names.New(CtorSymbol(cls, ctor));
@@ -4851,7 +4851,7 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         if (type.Element != null && !IsStorageType(type.Element))
         {
-            Fail.Report("unsupported List element type: " + type.Element.Display());
+            Fail.Internal("unsupported List element type: " + type.Element.Display());
             return "";
         }
         if (type.Kind != CTypeKind.List) return "";
@@ -5062,7 +5062,7 @@ public sealed class CEmitter
     {
         var method = ForeignMethod(name);
         if (method != null) return method;
-        Fail.Report("unknown host function: " + name);
+        Fail.Internal("unknown host function: " + name);
         return new ExForeignMethod();
     }
 
@@ -5072,7 +5072,7 @@ public sealed class CEmitter
         {
             if (v.Name == name) return v;
         }
-        Fail.Report("unknown host value: " + name);
+        Fail.Internal("unknown host value: " + name);
         return new ExForeignValue(name, IlType.Void);
     }
 
@@ -5112,7 +5112,7 @@ public sealed class CEmitter
         if (owner == null) return null;
         if (args.Count == 0)
         {
-            Fail.Report(method.Name + ": missing receiver");
+            Fail.Internal(method.Name + ": missing receiver");
             return null;
         }
         var tail = new List<IlExpr>();
@@ -5133,7 +5133,7 @@ public sealed class CEmitter
         {
             if (p.IsOut)
             {
-                Fail.Report("foreign out call requires assignment: " + method.Name);
+                Fail.Internal("foreign out call requires assignment: " + method.Name);
                 return "";
             }
         }
@@ -5166,13 +5166,13 @@ public sealed class CEmitter
         if (type.Kind == CTypeKind.StructVal) return RenderStructInitializer(table, type);
         if (type.Kind != CTypeKind.Ref)
         {
-            Fail.Report("object initializer of non-class type: " + type.Display());
+            Fail.Internal("object initializer of non-class type: " + type.Display());
             return "";
         }
         var cls = _classes[type.Name!];
         if (cls.Ctors.Count > 0)
         {
-            Fail.Report("object initializer needs a parameterless class: " + cls.Name);
+            Fail.Internal("object initializer needs a parameterless class: " + cls.Name);
             return "";
         }
         var name = Temp("object");
@@ -5250,7 +5250,7 @@ public sealed class CEmitter
                 }
                 else
                 {
-                    Fail.Report("foreign out target must be a local");
+                    Fail.Internal("foreign out target must be a local");
                     return true;
                 }
             }
@@ -5271,7 +5271,7 @@ public sealed class CEmitter
         }
         if (!(multi.Targets[0] is IlVar retTarget))
         {
-            Fail.Report("foreign return target must be a local");
+            Fail.Internal("foreign return target must be a local");
             return true;
         }
         if (retTarget.Name == "_" && TryResolve(retTarget.Name) == null)
@@ -5961,7 +5961,7 @@ public sealed class CEmitter
                 return type.Element!.Kind == CTypeKind.StructVal
                     ? "&" + Names.NullableLayout(type.Element.Name!) : "NULL";
         }
-        Fail.Report("type has no storage layout: " + type.Display());
+        Fail.Internal("type has no storage layout: " + type.Display());
         return "";
     }
 
@@ -6276,7 +6276,7 @@ public sealed class CEmitter
             }
             if (st == null)
             {
-                Fail.Report("type table: no fields for " + t.CName);
+                Fail.Internal("type table: no fields for " + t.CName);
                 return TypeTable.NoType;
             }
             info = st;
@@ -6539,7 +6539,7 @@ public static class TypeTable
             else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
             else
             {
-                fail.Report("invalid layout hash: " + hex);
+                fail.Internal("invalid layout hash: " + hex);
                 return 0;
             }
             value = value << 4 | d;

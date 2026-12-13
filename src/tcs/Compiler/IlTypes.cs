@@ -150,14 +150,6 @@ public static class IlTypes
         return null;
     }
 
-    // An array whose element default is null (the elements of `new T[n]` may be null; TCS1003)
-    public static bool HasNilableElements(TypeSym? t)
-    {
-        if (t == null || t.Kind != TypeKind.Array) return false;
-        var e = t.Elem;
-        return !e.IsValueType || e.Kind == TypeKind.Nullable;
-    }
-
     // Names spelled like a C# keyword are displayed with @ (`@event.C`)
     private static string EscapedName(string fullName)
     {

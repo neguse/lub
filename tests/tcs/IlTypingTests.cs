@@ -110,9 +110,9 @@ public class IlTypingTests
     public void IndexHasTheElementType()
     {
         var ints = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
-        Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), true, false, null)));
-        Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), true, false, null)));
-        Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), true, false, null)));
+        Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), true, null)));
+        Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), true, null)));
+        Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), true, null)));
     }
 
     [Fact]
