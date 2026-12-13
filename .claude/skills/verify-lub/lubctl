@@ -1,0 +1,464 @@
+#!/usr/bin/env bash
+# Drives the lub player and lider the way a user does, in a window on an X server of their own (Linux).
+# The commands and how to use them for a proof are in SKILL.md next to this file.
+#
+#   lubctl <session> <command> [args]
+#
+# A session is a directory that this script owns:
+#   evidence/  logs, screenshots, exit codes, commands.log, project.diff. cleanup keeps it
+#   run/       the X server, the pids, the display number. cleanup removes it
+#   project/   a copy of templates/game made by `new`. cleanup saves its diff from the template into evidence/, then removes it
+# Each session has its own Xvfb (Xvfb -displayfd picks a free display), so sessions can run side by side.
+# The app never reaches the desktop, the GPU or the speakers of the machine:
+# it draws with Mesa lavapipe, the same CPU Vulkan that the tests use, and its audio has no server to open.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/../../.." && pwd)"
+build="${LUB_BUILD:-$root/build-release-linux}"
+lub="$build/lub"
+lider_player="$root/lider/build/player/lider_player"
+template="$root/templates/game"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: lubctl <session> <command> [args]
+  doctor                         read-only: build, tools, and the state of this session
+  new                            copy templates/game to <session>/project and print its Game.csproj
+  start [--exe PATH] <lub args>  start lub in a window and wait until it draws (one app per session)
+  lider <Game.csproj>            start lider with that game and wait until the game is built
+  run [--exe PATH] <lub args>    run lub to its exit (--capture, check, export) and print the exit code
+  key <keysym>...                press keys in the app window (xdotool names: space, ctrl+s, F5, Escape)
+  type <text>                    type text into the app window
+  click <x> <y> [button]         click at a point of the app window (button 1 by default)
+  shot <name>                    save the app window to evidence/<name>.png
+  wait <regex> [count] [secs]    wait until the app log has count lines matching (default 1, 60 s)
+  note <text>                    add a line to evidence/commands.log (what you edited, and why)
+  stop                           close the app window (WM_DELETE_WINDOW) and print the exit code
+  cleanup                        stop all this session started, keep evidence/
+EOF
+  exit 2
+}
+
+[ $# -ge 2 ] || usage
+session="$(realpath -m "$1")"
+cmd="$2"
+shift 2
+ev="$session/evidence"
+run="$session/run"
+project="$session/project"
+
+die() {
+  echo "lubctl: $*" >&2
+  note "FAILED: $*"
+  exit 1
+}
+
+note() {
+  mkdir -p "$ev"
+  printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >>"$ev/commands.log"
+}
+
+lavapipe() {
+  ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | sort | head -1
+}
+
+tcs_cmd() {
+  if [ -n "${LUB_TCS:-}" ]; then
+    echo "$LUB_TCS"
+  elif [ -f "$root/build-tcs/tcs.dll" ]; then
+    echo "dotnet $root/build-tcs/tcs.dll"
+  fi
+}
+
+alive() {
+  [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null
+}
+
+display() {
+  echo ":$(tr -d '[:space:]' <"$run/display")"
+}
+
+# Starts the session's X server unless it runs already
+ensure_x() {
+  alive "$run/xvfb.pid" && return 0
+  mkdir -p "$run"
+  : >"$run/display"
+  setsid Xvfb -displayfd 3 -screen 0 1920x1080x24 -nolisten tcp 3>"$run/display" >"$run/xvfb.log" 2>&1 </dev/null &
+  echo $! >"$run/xvfb.pid"
+  for _ in $(seq 100); do
+    [ -s "$run/display" ] && return 0
+    alive "$run/xvfb.pid" || break
+    sleep 0.1
+  done
+  die "Xvfb did not start: $(cat "$run/xvfb.log")"
+}
+
+# Sets envs to the env command that every app of this script starts under
+set_envs() {
+  local icd tcs
+  icd="$(lavapipe)"
+  tcs="$(tcs_cmd)"
+  [ -n "$icd" ] || die "Mesa lavapipe is missing (/usr/share/vulkan/icd.d/lvp_icd*.json)"
+  [ -n "$tcs" ] || die "no tcs: run scripts/build-tcs-dotnet.sh, or set LUB_TCS"
+  # No PulseAudio server and an empty ALSA configuration: miniaudio falls back to its null backend, and the mixer still runs
+  envs=(env -u WAYLAND_DISPLAY "DISPLAY=$(display)" SDL_VIDEO_DRIVER=x11
+    "VK_ICD_FILENAMES=$icd" "VK_DRIVER_FILES=$icd" "SDL_ASSERT=${SDL_ASSERT:-abort}"
+    "LUB_TCS=$tcs" "LUB_CS_LIB=$root/cs-lib"
+    PULSE_SERVER=unix:/nonexistent ALSA_CONFIG_PATH=/dev/null)
+}
+
+# A new file in evidence/ for this name (lub.log, lub-2.log, ...): earlier evidence is never overwritten
+fresh() {
+  local name="$1" ext="$2" path n=2
+  path="$ev/$name.$ext"
+  while [ -e "$path" ]; do
+    path="$ev/$name-$n.$ext"
+    n=$((n + 1))
+  done
+  echo "$path"
+}
+
+# The directory lub is started in: that of the first .csproj or .tcsb (the game reads data/ relative to it), else the repo root (a sample name)
+entry_dir() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      *.csproj | *.tcsb)
+        dirname "$(realpath -m "$a")"
+        return
+        ;;
+    esac
+  done
+  echo "$root"
+}
+
+# Sets args to the lub arguments with the paths made absolute (the .csproj or .tcsb, and the values of -o and --capture), as lub starts in another directory
+set_args() {
+  local a prev=""
+  args=()
+  for a in "$@"; do
+    case "$prev:$a" in
+      -o:* | --capture:* | *:*.csproj | *:*.tcsb) args+=("$(realpath -m "$a")") ;;
+      *) args+=("$a") ;;
+    esac
+    prev="$a"
+  done
+}
+
+window_id() {
+  DISPLAY="$(display)" xdotool search --onlyvisible --name '^lub$' 2>/dev/null | head -1
+}
+
+app_log() {
+  [ -f "$run/app.log" ] || die "no app was started in this session"
+  cat "$run/app.log"
+}
+
+# Starts an app in a process group of its own, logging to evidence/<name>.log; a wrapper writes its exit code to run/app.exit
+start_app() {
+  local name="$1" cwd="$2" log
+  shift 2
+  alive "$run/app.pid" && die "an app is already running in this session (lubctl $session stop)"
+  ensure_x
+  mkdir -p "$ev"
+  log="$(fresh "$name" log)"
+  rm -f "$run/app.pid" "$run/app.exit"
+  echo "$log" >"$run/app.log"
+  set_envs
+  (
+    cd "$cwd"
+    setsid bash -c 'pid=$1 exit_file=$2; shift 2; "$@" </dev/null & echo $! >"$pid"; wait $!; echo $? >"$exit_file"' \
+      lubctl-app "$run/app.pid" "$run/app.exit" "${envs[@]}" "$@" >"$log" 2>&1 </dev/null &
+    echo $! >"$run/app.pgid"
+  )
+  note "started in $cwd: $*"
+  note "log: $log"
+}
+
+# Ready: the window is visible and the log has the line (the backend is up, so the first frame is drawn)
+wait_ready() {
+  local re="$1" secs="$2" log
+  log="$(app_log)"
+  for _ in $(seq $((secs * 5))); do
+    if [ -s "$run/app.exit" ]; then
+      tail -20 "$log" >&2
+      die "the app exited with $(cat "$run/app.exit") before it was ready (log: $log)"
+    fi
+    if grep -qE "$re" "$log" && [ -n "$(window_id)" ]; then
+      sleep 0.5
+      echo "ready: window $(window_id) on $(display), log $log"
+      note "ready: window $(window_id) on $(display)"
+      return 0
+    fi
+    # A first build with errors opens no window: lub waits until a fix is saved
+    if grep -qE '^tcs vm: .*: error ' "$log" && ! grep -qE '^backend selected: ' "$log"; then
+      grep -E '^tcs vm: .*: error ' "$log" >&2
+      die "the first build has errors, and lub waits for a fix to be saved (then lubctl $session wait '^backend selected: '), or lubctl $session cleanup"
+    fi
+    sleep 0.2
+  done
+  tail -20 "$log" >&2
+  die "not ready after $secs s (log: $log)"
+}
+
+need_window() {
+  alive "$run/app.pid" || die "no app is running in this session"
+  wid="$(window_id)"
+  [ -n "$wid" ] || die "the app has no visible window"
+}
+
+doctor() {
+  local fail=0 bin_time src
+  ok() { echo "ok    $*"; }
+  bad() {
+    echo "FAIL  $*"
+    fail=1
+  }
+  warn() { echo "warn  $*"; }
+  ok "repo $root at $(git -C "$root" rev-parse --short HEAD)$(git -C "$root" diff --quiet HEAD -- || echo ' (uncommitted changes)')"
+  # Freshness: the newest source of each binary against the binary (git checkout and edits make sources newer)
+  fresh_check() {
+    local bin="$1" label="$2" hint="$3"
+    shift 3
+    if [ ! -e "$bin" ]; then
+      bad "$label missing: $bin ($hint)"
+      return
+    fi
+    bin_time="$(stat -c %Y "$bin")"
+    src="$(cd "$root" && git ls-files --cached --others --exclude-standard -z -- "$@" | xargs -0 stat -c '%Y %n' 2>/dev/null | sort -n | tail -1)"
+    if [ -n "$src" ] && [ "${src%% *}" -gt "$bin_time" ]; then
+      bad "$label stale: ${src#* } is newer than $bin ($hint)"
+    else
+      ok "$label $bin"
+    fi
+  }
+  fresh_check "$lub" lub "scripts/build-release.sh" \
+    src/'*.c' src/'*.cpp' src/'*.h' src/'*.m' src/'*.inc' include cmake CMakeLists.txt third_party/CMakeLists.txt
+  if [ -n "${LUB_TCS:-}" ]; then
+    ok "tcs from LUB_TCS: $LUB_TCS"
+  else
+    fresh_check "$root/build-tcs/tcs.dll" tcs "scripts/build-tcs-dotnet.sh" src/tcs src/tcs-system
+  fi
+  if [ -x "$lider_player" ]; then
+    fresh_check "$lider_player" lider_player "lider/scripts/build-player.sh" lider/native
+    [ "$(stat -c %Y "$build/liblub_vm_player.a" 2>/dev/null || echo 0)" -le "$(stat -c %Y "$lider_player")" ] ||
+      bad "lider_player stale: the lub player library is newer (lider/scripts/build-player.sh)"
+  else
+    warn "lider_player missing (only the lider feature needs it: lider/scripts/build-player.sh)"
+  fi
+  [ -n "$(lavapipe)" ] && ok "lavapipe $(lavapipe)" || bad "Mesa lavapipe missing (vulkan-swrast on Arch, mesa-vulkan-drivers on Debian)"
+  local tool
+  for tool in Xvfb xdotool import python3 dotnet; do
+    command -v "$tool" >/dev/null && ok "$tool $(command -v "$tool")" || bad "$tool not on PATH"
+  done
+  if [ -d "$session" ]; then
+    if alive "$run/xvfb.pid"; then ok "session X server $(display) (pid $(cat "$run/xvfb.pid"))"; else echo "      session X server: not running"; fi
+    if alive "$run/app.pid"; then
+      if [ -n "$(window_id)" ]; then ok "app pid $(cat "$run/app.pid"), window $(window_id)"; else bad "app pid $(cat "$run/app.pid") has no visible window"; fi
+    elif [ -s "$run/app.exit" ]; then
+      echo "      app exited with $(cat "$run/app.exit")"
+    fi
+    [ -f "$run/app.log" ] && echo "      app log $(cat "$run/app.log") (last lines below)" && tail -5 "$(cat "$run/app.log")" | sed 's/^/        /'
+    echo "      evidence $ev"
+  else
+    echo "      session $session does not exist yet"
+  fi
+  return $fail
+}
+
+# Sends WM_DELETE_WINDOW, what a window manager sends when the user presses the close button (Xvfb has no window manager, and xdotool windowquit asks one)
+close_window() {
+  DISPLAY="$(display)" python3 -I -c '
+import ctypes, sys
+x = ctypes.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = ctypes.c_void_p
+x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x.XInternAtom.restype = ctypes.c_ulong
+x.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+x.XFlush.argtypes = [ctypes.c_void_p]
+x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+# XClientMessageEvent, padded to the size of XEvent
+class Event(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+                ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
+                ("format", ctypes.c_int), ("data", ctypes.c_long * 5), ("pad", ctypes.c_long * 12)]
+d = x.XOpenDisplay(None)
+window = int(sys.argv[1])
+event = Event(type=33, window=window, message_type=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+event.data[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
+x.XSendEvent(d, window, 0, 0, ctypes.byref(event))
+x.XFlush(d)
+x.XCloseDisplay(d)
+' "$1"
+}
+
+# The exit code goes to evidence/exit-code.txt, also when the app quit by itself before stop
+stop_app() {
+  [ -f "$run/app.pid" ] || die "no app was started in this session"
+  if alive "$run/app.pid"; then
+    local wid
+    wid="$(window_id)"
+    [ -n "$wid" ] || die "the app runs but has no visible window to close (lubctl $session cleanup kills it)"
+    close_window "$wid"
+  fi
+  for _ in $(seq 100); do
+    if [ -s "$run/app.exit" ]; then
+      local code
+      code="$(cat "$run/app.exit")"
+      cp "$run/app.exit" "$(fresh exit-code txt)"
+      rm -f "$run/app.pid"
+      echo "exit $code"
+      note "stopped: exit $code"
+      return 0
+    fi
+    sleep 0.1
+  done
+  die "the app did not exit within 10 s of closing its window (lubctl $session cleanup kills it)"
+}
+
+# Stops a process group this script started with setsid (the app with its tcs, or Xvfb), named by the file that holds its id
+kill_group() {
+  [ -f "$1" ] || return 0
+  local pgid
+  pgid="$(cat "$1")"
+  kill -TERM -- "-$pgid" 2>/dev/null || true
+  for _ in $(seq 50); do
+    kill -0 -- "-$pgid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$pgid" 2>/dev/null || true
+}
+
+case "$cmd" in
+  doctor)
+    [ $# -eq 0 ] || usage
+    doctor
+    ;;
+  new)
+    [ $# -eq 0 ] || usage
+    [ ! -e "$project" ] || die "$project exists already"
+    mkdir -p "$session"
+    cp -r "$template" "$project"
+    note "new: copied $template to $project"
+    echo "$project/Game.csproj"
+    ;;
+  start)
+    exe="$lub"
+    if [ "${1:-}" = --exe ]; then
+      exe="$(realpath -m "$2")"
+      shift 2
+    fi
+    [ -x "$exe" ] || die "$exe is not an executable (scripts/build-release.sh)"
+    set_args "$@"
+    start_app lub "$(entry_dir "$@")" "$exe" ${args[@]+"${args[@]}"}
+    wait_ready '^backend selected: ' 120
+    ;;
+  lider)
+    [ $# -eq 1 ] || usage
+    game="$(realpath -m "$1")"
+    [ -f "$game" ] || die "$game does not exist"
+    [ -x "$lider_player" ] || die "$lider_player is missing (lider/scripts/build-player.sh)"
+    mkdir -p "$run"
+    # lider itself as bytecode, as the release kit runs it (lub/bin/lider); a module of the session's own, so sessions do not share lider/src/.lub
+    LUB_TCS="$(tcs_cmd)" "$root/lider/scripts/build-module.sh" "$run/Lider.tcsb" >"$run/lider-module.log" 2>&1 ||
+      die "lider/scripts/build-module.sh failed: $(cat "$run/lider-module.log")"
+    export LIDER_GAME="$game" LIDER_HOME="$root/lider"
+    start_app lider "$(dirname "$game")" "$lider_player" "$run/Lider.tcsb"
+    wait_ready '^lider: build .* (module|error) ' 120
+    ;;
+  run)
+    exe="$lub"
+    if [ "${1:-}" = --exe ]; then
+      exe="$(realpath -m "$2")"
+      shift 2
+    fi
+    [ -x "$exe" ] || die "$exe is not an executable (scripts/build-release.sh)"
+    ensure_x
+    mkdir -p "$ev"
+    log="$(fresh run log)"
+    set_envs
+    set_args "$@"
+    note "run in $(entry_dir "$@"): $exe $*"
+    set +e
+    (cd "$(entry_dir "$@")" && "${envs[@]}" "$exe" ${args[@]+"${args[@]}"}) >"$log" 2>&1 </dev/null
+    code=$?
+    set -e
+    cat "$log"
+    echo "exit $code (log: $log)"
+    note "run: exit $code, log $log"
+    ;;
+  key)
+    [ $# -ge 1 ] || usage
+    need_window
+    DISPLAY="$(display)" xdotool windowfocus --sync "$wid" key --delay 50 "$@"
+    note "key: $*"
+    ;;
+  type)
+    [ $# -eq 1 ] || usage
+    need_window
+    DISPLAY="$(display)" xdotool windowfocus --sync "$wid" type --delay 30 "$1"
+    note "type: $1"
+    ;;
+  click)
+    [ $# -ge 2 ] || usage
+    need_window
+    DISPLAY="$(display)" xdotool mousemove --window "$wid" --sync "$1" "$2" click "${3:-1}"
+    note "click: $1 $2 button ${3:-1}"
+    ;;
+  shot)
+    [ $# -eq 1 ] && [[ "$1" != */* ]] || usage
+    need_window
+    path="$(fresh "$1" png)"
+    DISPLAY="$(display)" import -window "$wid" "$path"
+    note "shot: $path"
+    echo "$path"
+    ;;
+  wait)
+    [ $# -ge 1 ] || usage
+    re="$1"
+    count="${2:-1}"
+    secs="${3:-60}"
+    log="$(app_log)"
+    for _ in $(seq $((secs * 5))); do
+      if [ "$(grep -cE -- "$re" "$log")" -ge "$count" ]; then
+        grep -nE -- "$re" "$log"
+        note "wait: $count x /$re/ seen"
+        exit 0
+      fi
+      if [ -s "$run/app.exit" ]; then
+        tail -20 "$log" >&2
+        die "the app exited with $(cat "$run/app.exit") before $count x /$re/"
+      fi
+      sleep 0.2
+    done
+    tail -20 "$log" >&2
+    die "$count x /$re/ not seen in $secs s (log: $log)"
+    ;;
+  note)
+    [ $# -eq 1 ] || usage
+    note "note: $1"
+    ;;
+  stop)
+    [ $# -eq 0 ] || usage
+    stop_app
+    ;;
+  cleanup)
+    [ $# -eq 0 ] || usage
+    [ -d "$session" ] || exit 0
+    kill_group "$run/app.pgid"
+    kill_group "$run/xvfb.pid"
+    if [ -d "$project" ]; then
+      diff -ru --exclude=.lub "$template" "$project" >"$ev/project.diff" || true
+      rm -rf "$project"
+    fi
+    rm -rf "$run"
+    note "cleanup: processes stopped, run/ and project/ removed"
+    echo "evidence kept in $ev:"
+    ls -1 "$ev"
+    ;;
+  *)
+    usage
+    ;;
+esac
