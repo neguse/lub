@@ -49,7 +49,6 @@ public class IlTypingTests
     {
         Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.AddNum, Var(IlType.Int), Var(null), null)));
         Assert.Null(TypeOf(IlTyping.Un(IlUnOp.Neg, Var(null), null)));
-        Assert.Null(TypeOf(IlTyping.Paren(Var(null), null)));
     }
 
     [Fact]
@@ -60,12 +59,6 @@ public class IlTypingTests
         Assert.Equal("string", TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(null), IlLiterals.Str(""), null)));
         Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(IlType.Named("object")), IlLiterals.Str(""), null)));
         Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(IlType.Named("C")), Var(IlType.Named("D")), null)));
-    }
-
-    [Fact]
-    public void ParenHasTheTypeOfItsContent()
-    {
-        Assert.Equal("float", TypeOf(IlTyping.Paren(Var(IlType.Float), null)));
     }
 
     private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);

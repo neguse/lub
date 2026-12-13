@@ -5,11 +5,6 @@ namespace Tcs;
 // The type is null when an operand has none
 public static class IlTyping
 {
-    public static IlExpr Paren(IlExpr e, IlPos? origin)
-    {
-        return new IlParen(e, e.Ty, origin);
-    }
-
     public static IlExpr Bin(IlBinOp op, IlExpr l, IlExpr r, IlPos? origin)
     {
         return new IlBin(op, l, r, BinType(op, l.Ty, r.Ty), origin);

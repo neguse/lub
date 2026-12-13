@@ -130,12 +130,7 @@ public sealed class IlOrderCheck
     // The whole value of a statement: one operation whose operands do nothing, or an expression that does nothing. The copy of a struct is of the value the operation gives
     private void Whole(IlExpr e, object at)
     {
-        while (true)
-        {
-            if (e is IlParen p) e = p.E;
-            else if (e is IlStructCopy copy) e = copy.E;
-            else break;
-        }
+        while (e is IlStructCopy copy) e = copy.E;
         if (!IsOperation(e))
         {
             Operand(e, at);
@@ -217,8 +212,7 @@ public sealed class IlOrderCheck
     // The values that find a place: the object a field is in (its check is the place's own), the collection and the index of an element
     private void PlaceOperands(IlExpr place, object at)
     {
-        if (place is IlParen p) PlaceOperands(p.E, at);
-        else if (place is IlIndex index)
+        if (place is IlIndex index)
         {
             Operand(index.Recv, at);
             Operand(index.Idx, at);
@@ -239,7 +233,6 @@ public sealed class IlOrderCheck
     // A local, or a part of a struct that is in one
     private static bool IsLocal(IlExpr place)
     {
-        if (place is IlParen p) return IsLocal(p.E);
         if (place is IlVar) return true;
         return place is IlField field && IsStruct(field.Recv.Ty) && IsLocal(field.Recv);
     }
@@ -247,7 +240,6 @@ public sealed class IlOrderCheck
     // Whether e is a variable (il-spec §10): a local, a static field, a field of an object, an element of an array, and a field of a struct that is in one
     private static bool IsVariable(IlExpr e)
     {
-        if (e is IlParen p) return IsVariable(p.E);
         if (e is IlVar || e is IlStaticField) return true;
         if (e is IlIndex index) return index.PlusOne && index.Recv.Ty != null && Plain(index.Recv.Ty).Kind == IlTypeKind.Array;
         if (e is IlField field) return !IsStruct(field.Recv.Ty) || IsVariable(field.Recv);

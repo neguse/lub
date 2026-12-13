@@ -392,7 +392,6 @@ public sealed class IlExporter
     private static bool IsConstant(IlExpr e)
     {
         if (e is IlLit) return true;
-        if (e is IlParen p) return IsConstant(p.E);
         if (e is IlUn u) return IsConstant(u.E);
         if (e is IlBin b) return IsConstant(b.L) && IsConstant(b.R);
         return false;
