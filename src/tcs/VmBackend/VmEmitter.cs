@@ -14,27 +14,14 @@ public sealed class VmDescription
 
 public static class VmEmitter
 {
-    /// <summary>The diagnostics that stop the VM: all but the compliance errors it accepts (VmAccepted).</summary>
-    public static List<string> Diagnostics(List<string> diagnostics)
-    {
-        var r = new List<string>();
-        foreach (var d in diagnostics)
-        {
-            if (!VmAccepted.Is(d)) r.Add(d);
-        }
-        return r;
-    }
-
-    /// <summary>Extracts the IL that the VM accepts from the compile result. If there are blocking diagnostics, returns null and puts them in blocking.</summary>
+    /// <summary>Extracts the IL that the VM accepts from the compile result: the errors that do not block the VM do not stop it.
+    /// If there are blocking diagnostics, returns null and puts them in blocking.</summary>
     public static ExportResult? Exported(CompileResult result, List<Diagnostic> blocking)
     {
-        int errors = 0;
         int stop = 0;
         foreach (var d in result.Diagnostics)
         {
-            if (!d.IsError) continue;
-            errors++;
-            if (VmAccepted.Is(d.ToString())) continue;
+            if (!d.Stops(Outputs.Vm)) continue;
             blocking.Add(d);
             stop++;
         }
@@ -43,10 +30,9 @@ public static class VmEmitter
             if (stop == 0) blocking.Add(Diagnostic.Plain("export failed"));
             return null;
         }
-        var more = Diagnostics(result.Export.Diagnostics);
-        if (more.Count > 0)
+        if (result.Export.Diagnostics.Count > 0)
         {
-            foreach (var d in more) blocking.Add(Diagnostic.Plain(d));
+            foreach (var d in result.Export.Diagnostics) blocking.Add(Diagnostic.Plain(d));
             return null;
         }
         // A body that could not be turned into IL becomes null, and the VM can only say "no IL body" about the caller, so report the reason and location here and stop

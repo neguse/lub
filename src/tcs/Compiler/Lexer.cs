@@ -318,7 +318,8 @@ public sealed class Lexer
                 _condPos.RemoveAt(_condPos.Count - 1);
                 return;
         }
-        _diags.Error("TCS1001", "unsupported syntax: preprocessor directive '" + line + "'", _file, start);
+        // Semantic: the directive would have no effect, where C# changes diagnostics or positions with it
+        _diags.Refuse(Refusal.Syntax("preprocessor directive '" + line + "'", Reason.Semantic), _file, start);
     }
 
     // #if not closed at end of file
@@ -518,7 +519,8 @@ public sealed class Lexer
         {
             if (bytes[i] >= 0x80)
             {
-                _diags.Error("TCS1001", "unsupported syntax: NonAsciiIdentifier(" + text + ")", _file, start);
+                // Runtime: the C output writes identifiers into C identifiers, which are ASCII. The VM keeps names as UTF-8 text
+                _diags.Refuse(Refusal.Syntax("NonAsciiIdentifier(" + text + ")", Reason.Runtime, Outputs.C), _file, start);
                 break;
             }
         }
@@ -835,7 +837,8 @@ public sealed class Lexer
         }
         if (count == 0) _diags.Error("CS1011", "Empty character literal", _file, start);
         else if (count > 1) _diags.Error("CS1012", "Too many characters in character literal", _file, start);
-        else if (value < 0) _diags.Error("TCS1001", "unsupported syntax: NonAsciiCharLiteral", _file, start);
+        // Runtime: a char is one UTF-8 byte
+        else if (value < 0) _diags.Refuse(Refusal.Syntax("NonAsciiCharLiteral", Reason.Runtime), _file, start);
         var t = new Token(TokenKind.CharLit, start, _pos, "");
         t.Value = value < 0 ? 0 : value;
         return t;
@@ -959,7 +962,8 @@ public sealed class Lexer
     {
         if (v >= 0xD800 && v <= 0xDFFF)
         {
-            _diags.Error("TCS1001", "unsupported syntax: LoneSurrogateLiteral", _file, litStart);
+            // Runtime: strings are UTF-8, which has no encoding of a lone surrogate
+            _diags.Refuse(Refusal.Syntax("LoneSurrogateLiteral", Reason.Runtime), _file, litStart);
             return "";
         }
         if (v < 0 || v > 0x10FFFF)

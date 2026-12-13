@@ -345,7 +345,7 @@ public sealed class StatementBinder
         List<ParamSym>? ps = t.Decl != null ? t.Decl.RecordParams : null;
         if (ps == null)
         {
-            if (!t.IsError) _b.Unsupported("deconstruction of " + t.Display(), s);
+            if (!t.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + t.Display(), Reason.Semantic), s);
             ps = new List<ParamSym>();
         }
         if (ps.Count != s.Count && !t.IsError)
@@ -416,7 +416,7 @@ public sealed class StatementBinder
             elems = new List<TypeSym>();
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
-        else if (!vt.IsError) _b.Unsupported("deconstruction of " + vt.Display(), targets);
+        else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), targets);
         if (elems != null && elems.Count != targets.Count) Error("CS8132", "Cannot deconstruct into " + targets.Count + " variables", targets);
         if (_b.Checks.Checking(targets)) _b.Checks.DoubleType(targets, vt);
         var bound = new DeconstructTarget(targets);
@@ -490,7 +490,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != tgt.Count)
                     {
-                        if (!et.IsError) _b.Unsupported("nested deconstruction of " + et.Display(), tgt);
+                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), tgt);
                         return bound;
                     }
                     bound.Type = et;
@@ -915,7 +915,7 @@ public sealed class StatementBinder
                 over = TypeKind.Queue;
                 break;
             case TypeKind.String:
-                Error("TCS1002", "unsupported API: string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), s.B!);
+                _c.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), s.B!);
                 break;
             case TypeKind.Error:
                 break;
@@ -934,7 +934,7 @@ public sealed class StatementBinder
         {
             // foreach (var (k, v) in dict) and sequences of tuples
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
-            if (ct.Kind != TypeKind.Dict && !tupleElems) _b.Unsupported("foreach deconstruction", s);
+            if (ct.Kind != TypeKind.Dict && !tupleElems) _c.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), s);
             parts = new List<LocalSym>();
             for (int i = 0; i < s.List.Count; i++)
             {

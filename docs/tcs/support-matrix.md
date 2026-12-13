@@ -570,7 +570,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 数値と bool の他の static method (`float.IsNaN`、`float.IsInfinity`、`int.Max`、`float.Abs`、`bool.Parse` など) | **-** | | TCS1002。NaN は `x != x`、最大と絶対値は `Math.Max` / `Math.Abs` で書く。定数 (`int.MaxValue`、`float.NaN`、`float.PositiveInfinity`、`float.NegativeInfinity` など) は使える |
 | `Convert` | **-** | | |
 | `Environment` | **P** | `GetEnvironmentVariable(s)` (無ければ null) | 他メンバーは未対応 |
-| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。その場で回収する (il-spec §13) | 他メンバーは未対応 |
+| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。どちらも C の出力の回収が知る root の制約で、`tcs c` だけを止める (`tcs vm` は止めない)。その場で回収する (il-spec §13) | 他メンバーは未対応 |
 | `Array` | **-** | | List で代替。`Array.Sort` などの member (配列の `Length` 以外) は TCS1002 |
 | `Tuple` | **-** | | |
 | `ValueTuple` | **-** | タプルの構文で書く。型名を書くのは TCS1001 `ValueTupleName` | |
@@ -973,7 +973,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 |------|:----:|------|
 | C# コンパイルエラー報告 | **Y** | ソース位置付き |
 | 未対応構文の診断 | **Y** | TCS1001 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有 (`struct` / `record struct` / `partial` 型 / `lock` / `nameof` など) |
-| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。TCS1003 は warning で、`tcs check` だけが exit 1 にする。analyzer は warning のまま (`.editorconfig` で上書き可能) |
+| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。TCS1003 は warning で、`tcs check` だけが exit 1 にする。analyzer は warning のまま (`.editorconfig` で上書き可能) |
 | 未対応 BCL API の診断 | **Y** | TCS1002 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有。core API allowlist は完全シグネチャ単位で、member 外に加えて名前だけ一致する未実装 overload も検出する。完全修飾型qualifierはmemberとして重複診断しない |
 | collection null 保存の警告 | **Y** | TCS1003 / analyzer と `tcs check` で共有 |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
@@ -984,7 +984,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | 実行 trace | **Y** | `tcs vm --trace <path-prefix>` で対象ファイルの文と代入を記録する (prefix は path の segment 単位。README) |
 | watch モード | **Y** | `tcs vm --watch` でファイル監視、reload の batch か restart を標準出力に書く (README) |
 | 依存 lock / publish runtime 同梱 | **Y** | package pin + packages.lock.json + `tcs c` が埋め込む runtime の C |
-| 予約された綴りの識別子 | **Y** | `self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` は error (§28)。analyzer / `tcs check` は TCS1001 `ReservedIdentifier(self)` / `DoubleUnderscoreIdentifier(__x)` 等 |
+| 予約された綴りの識別子 | **Y** | `self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` は error (§28。非 ASCII は `tcs c` だけを止める)。analyzer / `tcs check` は TCS1001 `ReservedIdentifier(self)` / `DoubleUnderscoreIdentifier(__x)` 等 |
 
 ## 25. 許容される C# エラー (TinyC# 固有)
 
@@ -1052,13 +1052,13 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 
 user の field と property は C# の識別子のまま、method は C# の名前と引数の型が IL の名前になるので、同じ型の中で名前が衝突することは無い (識別子は `(` を持てない)。C の識別子は、method の名前の後に `__` と引数の型を置く (`tcs_m_Game_Show__int`。型の中の `,` `<` `>` `[]` などは `Z` と 1 文字で書く: `tcs_m_Game_Take__intZcListZlintZg`)。
 
-user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。`--ref` の型は対象外。
+user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。非 ASCII の識別子だけは、C の識別子にできないので `tcs c` だけを止め、`tcs vm` は止めない。`--ref` の型は対象外。
 
 | 識別子 | 診断 | 備考 |
 |----|-----|------|
 | `self` と同名の宣言 (member / 型 / local / parameter) | `ReservedIdentifier(self)` | IL は instance member の receiver を `self` と呼ぶ (§11) |
 | `__` で始まる識別子 (member / 型 / namespace / local / parameter) `__hp` | `DoubleUnderscoreIdentifier(__hp)` | IL が作る名前 (operator の `__add`、`__copy`、`__tcs_*` の intrinsic) の領域 |
-| 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する |
+| 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する。C の識別子は ASCII なので `tcs c` だけを止める。tcs VM は名前を UTF-8 の text で持つ |
 | constructor の IL の名前と同名の member `@new`, `ctor` | `ReservedClassKey(new)` | IL の constructor は class が `new`、struct が `ctor` (§2.3) |
 | 型名の `_` `My_Type` | `UnderscoreTypeName(My_Type)` | namespace の中の型の IL の名前は namespace 修飾名を `_` で結合した平らな名前 (`A.B.C` → `A_B_C`) なので、`_` を含む名前は別の修飾名と同じ名前になり得る |
 | namespace 名の `_` `A.B_C` | `UnderscoreNamespaceName(B_C)` | 同上 |

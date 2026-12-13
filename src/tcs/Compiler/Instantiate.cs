@@ -519,7 +519,7 @@ public sealed class Instantiator : TempSource
     // The statement being closed: where a refusal is reported
     private IlPos? _at;
     // What has no closed form for these type arguments, with where it is written
-    public readonly List<Refusal> Refused = new List<Refusal>();
+    public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
     // temps is how many temporaries the builder made in the open body
     public Instantiator(Instances instances, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int temps)
@@ -553,7 +553,8 @@ public sealed class Instantiator : TempSource
         if (t.ContainsTypeParam())
         {
             var key = Subset.KeyRefusalIn(r);
-            if (key != null) No(key, null);
+            // Runtime: no output has keys of value equality, float or delegate types
+            if (key != null) No(Refusal.Syntax(key, Reason.Runtime), null);
         }
         _substituted[t] = r;
         return r;
@@ -587,11 +588,11 @@ public sealed class Instantiator : TempSource
     }
 
     // Like the builder, a refusal is reported where the statement it is in starts
-    private void No(string what, IlPos? at)
+    private void No(Refusal r, IlPos? at)
     {
         if (_at != null && _at.Source != null) at = _at;
-        if (at != null && at.Source != null) Refused.Add(new Refusal(what, at.Source, at.Pos));
-        else if (_instances.Error == "") _instances.Error = "unsupported syntax: " + what;
+        if (at != null && at.Source != null) Refused.Add(Diagnostic.Of(r, at.Source, at.Pos));
+        else if (_instances.Error == "") _instances.Error = r.Message;
     }
 
     // ---- Members ----
@@ -791,7 +792,7 @@ public sealed class Instantiator : TempSource
     {
         if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
         // A variable of a reference type takes an object: a value of a value type is not one in the IL
-        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
+        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No(Refusal.Syntax("pattern variable of " + typed.Target.Name + " on " + input.Name, Reason.Semantic), typed.Origin);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
@@ -1017,7 +1018,7 @@ public sealed class Instantiator : TempSource
             {
                 var elem = IlBuiltins.JoinElement(args[1].Type);
                 if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
-                    No("UnsupportedToString(" + elem.FullDisplay() + ")", builtin.Origin);
+                    No(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), builtin.Origin);
             }
             return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Origin);
         }
@@ -1162,7 +1163,7 @@ public sealed class Instantiator : TempSource
             if (t == zero.Type) return e;
             var value = BoundTypes.DefaultFor(t, zero.Origin);
             if (value != null) return value;
-            No("default of " + t.Name, zero.Origin);
+            No(Refusal.Syntax("default of " + t.Name, Reason.Semantic), zero.Origin);
             return e;
         }
         if (e is BoundCopy own)
@@ -1257,7 +1258,7 @@ public sealed class Instantiator : TempSource
                 }
                 return new BoundNew(ctor, args, t, made.Origin);
             }
-            No("new of " + t.Name, made.Origin);
+            No(Refusal.Syntax("new of " + t.Name, Reason.Semantic), made.Origin);
             return made;
         }
         var ctorOf = made.Ctor;
@@ -1301,7 +1302,7 @@ public sealed class Instantiator : TempSource
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Origin);
             var text = Conversions.TextFor(value, conv.Origin, this);
             if (text != null) return text;
-            No("ToString() of " + vt.Name, conv.Origin);
+            No(Refusal.Syntax("ToString() of " + vt.Name, Reason.Semantic), conv.Origin);
             return conv;
         }
         var inner = Expr(conv.E);
@@ -1331,7 +1332,8 @@ public sealed class Instantiator : TempSource
                 break;
         }
         if (closed != null) return closed;
-        No("conversion from " + inner.Type.Name + " to " + t.Name, conv.Origin);
+        // Runtime: no output boxes a struct
+        No(Refusal.Syntax("conversion from " + inner.Type.Name + " to " + t.Name, Reason.Runtime), conv.Origin);
         return conv;
     }
 
@@ -1339,7 +1341,7 @@ public sealed class Instantiator : TempSource
     {
         var text = Conversions.TextFor(value, conv.Origin, this);
         if (text != null) return text;
-        No("text of " + value.Type.Name, conv.Origin);
+        No(Refusal.Syntax("text of " + value.Type.Name, Reason.Semantic), conv.Origin);
         return conv;
     }
 

@@ -90,7 +90,7 @@ public sealed class Lookup
         // args of top-level statements (command-line arguments are not mapped to the VM / C)
         if (_b.Type == null && name == "args" && e.List == null)
         {
-            Error("TCS1001", "unsupported syntax: TopLevelArgs", e);
+            _c.Refuse(Refusal.Syntax("TopLevelArgs", Reason.Runtime), e);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         // Type members (own and enclosing types)
@@ -132,7 +132,7 @@ public sealed class Lookup
         // An unqualified ToString() inside a type is object.ToString (stringifying a type that does not override ToString is outside the subset)
         if (name == "ToString" && e.List == null && _b.Type != null && !_b.Static)
         {
-            Error("TCS1001", "unsupported syntax: UnsupportedToString(" + _b.Type.SelfType().FullDisplay() + ")", e);
+            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + _b.Type.SelfType().FullDisplay() + ")", Reason.Semantic), e);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         // BCL types that exist in .NET but not in the subset (member references report TCS1002)
@@ -163,7 +163,7 @@ public sealed class Lookup
             case "bool": return new TypeSym(TypeKind.StaticRef, "bool.static");
             case "object": return new TypeSym(TypeKind.StaticRef, "object.static");
         }
-        Error("TCS1002", "unsupported API: " + name, at);
+        _c.Refuse(Refusal.Api(name, Reason.Runtime), at);
         return TypeSym.ErrorType;
     }
 
@@ -378,7 +378,7 @@ public sealed class Lookup
                     if (!c.IsBcl) continue;
                     string? owner = Builtins.BclMemberOwner(c.BclKey, name);
                     if (owner == null) continue;
-                    Error("TCS1002", "unsupported API: " + owner + "." + name, e);
+                    _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
                     return new Found(RefKind.Error, TypeSym.Bcl(""));
                 }
             }
@@ -410,7 +410,7 @@ public sealed class Lookup
                 // Stringifying a class / record / struct / interface that does not override ToString (C# writes the type name or the record's members)
                 if (rt.Kind != TypeKind.Enum)
                 {
-                    Error("TCS1001", "unsupported syntax: UnsupportedToString(" + rt.FullDisplay() + ")", e);
+                    _c.Refuse(Refusal.Syntax("UnsupportedToString(" + rt.FullDisplay() + ")", Reason.Semantic), e);
                     return Group(Builtins.Lookup(TypeSym.ObjectType, name, false)!, false);
                 }
                 var obj = Builtins.Lookup(TypeSym.ObjectType, name, false);
@@ -440,11 +440,11 @@ public sealed class Lookup
         if (!isStatic && _c.Extensions.TryGetValue(name, out var exts)) return Group(exts, true);
         if (rt.Kind == TypeKind.String && name == "Length")
         {
-            Error("TCS1002", "unsupported API: string.Length" + StringApiHint("Length"), e);
+            _c.Refuse(Refusal.Api("string.Length" + StringApiHint("Length"), Reason.Runtime), e);
             return new Found(RefKind.None, TypeSym.ErrorType);
         }
         string? bclOwner = BclOwnerOf(rt, isStatic, name);
-        if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), e);
+        if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), Reason.Runtime), e);
         else Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
         // For BCL members whose value type is known, keep the type so the following expression can be checked too (.Length of string.Empty etc.)
         return new Found(RefKind.Error, bclOwner == "string" && name == "Empty" ? TypeSym.StringType : TypeSym.ErrorType);
@@ -477,7 +477,7 @@ public sealed class Lookup
         {
             string? owner = Builtins.BclMemberOwner(rt.BclKey, name);
             if (owner == null) owner = BclCatalog.TypeDisplay(rt.BclKey);
-            if (owner != null) Error("TCS1002", "unsupported API: " + owner + "." + name, e);
+            if (owner != null) _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
             // The value is a BCL one too (passing it to a built-in call selects a different .NET overload)
             return new Found(RefKind.Error, TypeSym.Bcl(""));
         }

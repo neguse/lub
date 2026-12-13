@@ -102,7 +102,7 @@ LAYERS = {
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
-                        "SubsetChecks.cs", "Compliance.cs", "VmAccepted.cs", "EntryClass.cs"),
+                        "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": ([], ["shared", "symbols", "bound", "binder"]),
@@ -503,9 +503,11 @@ PREDICATES = [
     ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,
      lambda: find(layer("bound") + layer("flow") + layer("lowering") + layer("il"), r"\b(IlPos|SourceFile)\b")
      + test_named("ADiagnosticOfAReusedBody_IsAtTheCurrentPositionOfItsCode")),
-    ("refusal-rows", "表の断る行は理由と止める出力 (VM、C、両方) を持ち、C の出力だけが持てない形は tcs vm を止めない", False,
-     lambda: record_has(layer("binder"), "Refusal", ["Reason", "Blocks"]) + record_has(layer("shared"), "Diagnostic", ["Blocks"])
-     + find(ALL_CS, r"\bVmAccepted\b") + test_named("TcsCheck_ReportsEveryRefusal_AndVmFailsOnlyOnTheOnesThatBlockIt")),
+    # Refusal is shared: the lexer and the parser (which name only the shared layer) refuse forms too
+    ("refusal-rows", "表の断る行は理由と止める出力 (VM、C、両方) を持ち、C の出力だけが持てない形は tcs vm を止めない", True,
+     lambda: record_has(layer("shared"), "Refusal", ["Reason", "Blocks"]) + record_has(layer("shared"), "Diagnostic", ["Blocks"])
+     + find(ALL_CS, r"\bVmAccepted\b") + find(ALL_CS, r"(Error|Diagnostic)\(\s*\"TCS100[12]\"", strings=True)
+     + test_named("TcsCheck_ReportsEveryRefusal_AndVmFailsOnlyOnTheOnesThatBlockIt")),
     ("diagnostics-sorted", "診断は code と位置を持ち、(file、位置、code、message) の順に並び、重複は session が 1 度だけ除く", False,
      lambda: find(ALL_CS, r"\bDiagnostic\.Plain\(|\b(_tupleArityReported|_keyReported|DoubleReportedOnLineOf|Reported)\b")
      + test_named("Diagnostics_AreSortedByFileStartCodeAndMessage_AndDeduplicated")),

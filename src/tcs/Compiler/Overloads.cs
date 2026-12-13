@@ -183,8 +183,8 @@ public sealed class Overloads
             // Passing Dictionary Keys / Values to string.Join: if the element type cannot be stringified, report that diagnostic first
             var joinElem = cands.Count > 0 && cands[0].Builtin.StartsWith("String.Join") && n == 2 ? CollectionElement(args.Ops[1]) : null;
             if (joinElem != null && (joinElem.Kind == TypeKind.Class || joinElem.Kind == TypeKind.Struct || joinElem.Kind == TypeKind.Interface))
-                Error("TCS1001", "unsupported syntax: UnsupportedToString(" + joinElem.FullDisplay() + ")", args.Value(1));
-            else if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + cands[0].Name, at);
+                _c.Refuse(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), args.Value(1));
+            else if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), at);
             else if (!anyArity) Error("CS1501", "No overload for method '" + name + "' takes " + n + " arguments", at);
             else Error("CS1503", "Argument type mismatch for '" + name + "'", at);
             return null;
@@ -210,7 +210,7 @@ public sealed class Overloads
         if (AnyBclArg(args))
         {
             string? bclOwner = BclOverloadOwner(chosen, args);
-            if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + chosen.Name, at);
+            if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), at);
         }
         args.TypeArgs = inferred[best];
         return chosen;

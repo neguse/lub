@@ -427,7 +427,7 @@ public sealed class PatternBinder
         // Delegate types have no runtime type representation (VM and C closures do not carry the delegate type)
         if (t.Kind == TypeKind.Delegate || t.Decl != null && t.Decl.Decl.Has(Mods.Delegate))
         {
-            Error("TCS1001", "unsupported syntax: TypeTestWithoutRuntimeType", at);
+            _c.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
             return;
         }
         switch (t.Kind)
@@ -440,7 +440,7 @@ public sealed class PatternBinder
             case TypeKind.Bool:
                 break;
             default:
-                if (!TypeSym.Same(input, t) && !(input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t))) Error("TCS1001", "unsupported syntax: UnverifiableTypeTest(" + t.FullDisplay() + ")", at);
+                if (!TypeSym.Same(input, t) && !(input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t))) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), at);
                 break;
         }
         if (input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t)) return;

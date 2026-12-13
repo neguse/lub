@@ -250,7 +250,7 @@ public sealed class Conversions
         if (kind < 0)
         {
             // Conversion to a tuple with different element types (implicitly convertible in C#, but backends do not map it)
-            if (at.Kind != NodeKind.Tuple && IsTupleElementConvertible(from, to)) Error("TCS1001", "unsupported syntax: TupleConversion", at);
+            if (at.Kind != NodeKind.Tuple && IsTupleElementConvertible(from, to)) _c.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), at);
             else if (IsExplicitlyConvertible(from, to))
                 Error("CS0266", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'. An explicit conversion exists (are you missing a cast?)", at);
             else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
@@ -425,9 +425,9 @@ public sealed class Conversions
         if (from.IsNumeric && to.IsNumeric || from.Kind == TypeKind.Enum && to.IsIntegral || from.IsIntegral && to.Kind == TypeKind.Enum || from.Kind == TypeKind.Enum && to.Kind == TypeKind.Enum)
         {
             var v = operand.Const;
-            // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float)
+            // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float). Runtime: a byte is an i32 that does not wrap
             if (to.Kind == TypeKind.Byte && from.Kind == TypeKind.Float && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+                _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
             int kind = ExplicitSame;
             if (from.Kind == TypeKind.Float && to.IsIntegral) kind = ExplicitFloatToInt;
             else if (from.IsIntegral && to.Kind == TypeKind.Float) kind = ExplicitIntToFloat;
@@ -435,7 +435,7 @@ public sealed class Conversions
             else if (to.Kind == TypeKind.Byte)
             {
                 if (!(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                    Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+                    _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
             }
             if (v != null)
             {
@@ -452,12 +452,13 @@ public sealed class Conversions
         {
             bool known = to.Kind == TypeKind.Class || to.Kind == TypeKind.Interface
                 || from.Kind == TypeKind.Object && (to.Kind == TypeKind.Int || to.Kind == TypeKind.Float || to.Kind == TypeKind.Bool || to.Kind == TypeKind.String);
-            if (!known) Error("TCS1001", "unsupported syntax: UnverifiableCast(" + to.FullDisplay() + ")", cast);
+            // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type)
+            if (!known) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), cast);
             return CastNode(cast, operand, operand, at, to, null, origin);
         }
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);
         // Conversion from a number to byte? is not narrowed to 0..255
-        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
         else Error("CS0030", "Cannot convert type '" + from.Display() + "' to '" + to.Display() + "'", cast);
         return CastNode(cast, operand, operand, at, to, null, origin);
     }
@@ -603,10 +604,10 @@ public sealed class Conversions
         }
         // TinySystem.Text methods are intrinsics and have no function value
         if (found.Builtin != "" && (found.Builtin.StartsWith("Runes.") || found.Builtin.StartsWith("Utf8Bytes.") || found.BuiltinOwner == "Utf8Bytes"))
-            Error("TCS1001", "unsupported syntax: TextApiMethodGroup", at);
-        else if (found.Builtin != "") _b.Unsupported("method group of a library method", at);
+            _c.Refuse(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), at);
+        else if (found.Builtin != "") _c.Refuse(Refusal.Syntax("method group of a library method", Reason.Semantic), at);
         // Instance method values (bound closures) are not mapped
-        else if (!found.IsStatic && found.Kind == SymKind.Method) Error("TCS1001", "unsupported syntax: InstanceMethodGroup", at);
+        else if (!found.IsStatic && found.Kind == SymKind.Method) _c.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), at);
         _b.UseOfHost(named, found, null, 1);
         var origin = BinderState.Origin(at);
         BoundExpr? built = null;
