@@ -155,7 +155,7 @@ public static class IlTypes
     {
         if (t == null || t.Kind != TypeKind.Array) return false;
         var e = t.Elem;
-        return !e.IsValueType || e.Kind == TypeKind.TypeParam || e.Kind == TypeKind.Nullable;
+        return !e.IsValueType || e.Kind == TypeKind.Nullable;
     }
 
     // Names spelled like a C# keyword are displayed with @ (`@event.C`)

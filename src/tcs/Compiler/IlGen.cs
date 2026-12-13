@@ -545,7 +545,7 @@ public sealed class IlGen
         {
             // The integer types run as one integer, so the builder makes an int for any of them (a char literal, an enum member, arithmetic on bytes).
             // The expression still has its checked type: a place of that type takes it as it is
-            if (!built.Ty.IsInteger || type!.ContainsTypeParam()) return built;
+            if (!built.Ty.IsInteger) return built;
             var checkedType = IlTypes.ValueType(type!);
             return checkedType.IsInteger && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
         }
@@ -554,12 +554,11 @@ public sealed class IlGen
         return IlTyped.With(built, IlTypes.ValueType(type!));
     }
 
-    // The type of a value of this type, for an expression made here. Null when a value of this type has no IL type.
-    // A type taken from a symbol can still name a type parameter where the use site has its argument, so such a type is not used
+    // The type of a value of this type, for an expression made here. Null when a value of this type has no IL type
     private static IlType? ValueTypeOf(TypeSym? t)
     {
-        if (!HasValueType(t) || t!.ContainsTypeParam()) return null;
-        return IlTypes.ValueType(t);
+        if (!HasValueType(t)) return null;
+        return IlTypes.ValueType(t!);
     }
 
     // Whether an expression of this type is a value (a type name, a method group, a lambda before its target is known, and null are not)
@@ -691,13 +690,13 @@ public sealed class IlGen
     private static IlExpr ReferenceCast(IlExpr value, TypeSym srcType, TypeSym target)
     {
         // A downcast to a user class is an IlCast (a runtime check point for the C backend; upcasts and same-type casts pass through)
-        // The source type is a named type (object, interface, class, etc.; excluding type arguments and arrays; Roslyn's INamedTypeSymbol)
-        bool namedSource = srcType.Kind != TypeKind.TypeParam && srcType.Kind != TypeKind.Array && srcType.Kind != TypeKind.Null;
+        // The source type is a named type (object, interface, class, etc.; excluding arrays; Roslyn's INamedTypeSymbol)
+        bool namedSource = srcType.Kind != TypeKind.Array && srcType.Kind != TypeKind.Null;
         if (target.Kind == TypeKind.Class && target.Decl != null && namedSource && !TypeSym.Same(target, srcType) && !(srcType.Decl != null && IsDerivedFrom(srcType.Decl, target.Decl)))
             return new IlCast(value, IlTypes.EntryName(target.Decl), null, null);
         if (!IsReferenceType(target) && target.Kind != TypeKind.Bool && target.Kind != TypeKind.Nullable) return value;
         // (object)x of a value is the same box as the implicit conversion: nothing to check at run time
-        if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable && srcType.Kind != TypeKind.TypeParam)
+        if (target.Kind == TypeKind.Object && value.Ty != null && srcType.IsValueType && srcType.Kind != TypeKind.Nullable)
             return new IlUpcast(value, IlTypes.Type(target.WithoutAnnotation()), null);
         var castType = IlTypes.Type(target);
         // A cast of a value to its own type is the value. Between two integer types it is the same integer with the type of the cast
@@ -728,9 +727,9 @@ public sealed class IlGen
     // The IL of a value converted to the wider type `type` (an IlUpcast when the type of the IL is another one)
     private static IlExpr UpcastTo(TypeSym? type, IlExpr built)
     {
-        if (built.Ty == null || !HasValueType(type) || type!.ContainsTypeParam()) return built;
+        if (built.Ty == null || !HasValueType(type)) return built;
         if (built is IlClosure || built is IlMethodGroup) return built;
-        var target = WithoutAnnotation(IlTypes.ValueType(type));
+        var target = WithoutAnnotation(IlTypes.ValueType(type!));
         if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
         if (source.Kind == target.Kind && source.Text == target.Text) return built;
@@ -818,13 +817,12 @@ public sealed class IlGen
         return inner is IlLit lit && lit.Kind == IlLitKind.Int ? lit : null;
     }
 
-    // Whether it is a reference type (Roslyn's IsReferenceType; type arguments are not treated as reference types regardless of constraints)
+    // Whether it is a reference type (Roslyn's IsReferenceType)
     private static bool IsReferenceType(TypeSym? t)
     {
         if (t == null || t.IsValueType) return false;
         switch (t.Kind)
         {
-            case TypeKind.TypeParam:
             case TypeKind.Null:
             case TypeKind.Error:
             case TypeKind.Void:
@@ -1001,7 +999,7 @@ public sealed class IlGen
     private static bool IsRecordClass(TypeSym t) => t.Kind == TypeKind.Class && t.Decl != null && t.Decl.IsRecord;
 
     private static bool MayHoldRecord(TypeSym t) =>
-        t.Kind == TypeKind.Object || t.Kind == TypeKind.Interface || t.Kind == TypeKind.TypeParam;
+        t.Kind == TypeKind.Object || t.Kind == TypeKind.Interface;
 
     private static IlExpr WrapToResult(TypeSym resultType, IlExpr value)
     {
