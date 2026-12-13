@@ -61,6 +61,8 @@ public class IlShapeDifferentialTests
     [InlineData("var l = new List<int> { T(1), b.F, T(2) }; var a = new int[] { T(3), b.Next.F, T(4) }; x = l[1] + a[1];")]
     [InlineData("var d = new Dictionary<int, string> { { T(1), \"a\" + T(2) }, { T(3), \"b\" } }; x = d.Count; Console.WriteLine(d[1] + d[3]);")]
     [InlineData("var s = new HashSet<int> { T(1), b.F, T(1), T(2) }; x = s.Count; foreach (var v in s) Console.WriteLine(v);")]
+    // A function a built-in method calls is its last argument: it is checked by the call, after the arguments before it
+    [InlineData("var l = new List<int> { T(3), T(1), T(2) }; Func<int, Comparison<int>> by = k => (p, q) => (p - q) * k; l.Sort(by(T(-1))); x = l[0] * 100 + l.FindIndex(v => v == T(1)) * 10 + l.RemoveAll(v => v > T(1));")]
     // A loop over a set that a field of an annotated type has
     [InlineData("b.Maybe = new HashSet<int> { T(1), T(2) }; foreach (var v in b.Maybe) x += T(v) * 10; foreach (var v in b.Next.Maybe ?? b.Maybe) x += v;")]
     // The initial value of a field runs when the object is made, in the order of the fields

@@ -180,7 +180,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | サブセットの制約 | compiler での書き方 |
 |---|---|
 | 継承が無い | 構文木は種類の enum を持つ 1 つの `Node` class。IL のノードは interface (`IlExpr` / `IlStat`) とそれを実装する record で、走査は型 switch |
-| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
+| 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` の誤りは 2 種類である: backend が断るもの (`Report`。出力の上限 (型、関数、register の数、jump の届く範囲)、program に無い entry や export、片方の backend だけが持たない形) と、IL の検査 (`IlTypeCheck`、`IlOrderCheck`、組み込みの呼び出しの決まり) を通った IL では起きないはずのもの (`Internal`。`internal:` で始まる compiler の不具合)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
 | reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する |

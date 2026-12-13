@@ -748,7 +748,7 @@ public sealed class IlGen
     {
         if (IlTypes.IsUtf8Bytes(rt)) return new IlCall("TinySystem.Utf8.At", Two(recv, index), null, null);
         bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt);
-        return IlTyping.Index(recv, index, plusOne, IlTypes.HasNilableElements(rt), null);
+        return IlTyping.Index(recv, index, plusOne, null);
     }
 
 

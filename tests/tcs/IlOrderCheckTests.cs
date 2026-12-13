@@ -127,9 +127,9 @@ public class IlOrderCheckTests
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
         var inObject = new IlField(o, IlNames.Named(IlRefKind.Field, "", "P"), Pt, null);
         Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { inObject, A }, IlType.Int, null))));
-        var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), A, true, false, Pt, null);
+        var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), A, true, Pt, null);
         Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { element, A }, IlType.Int, null))));
-        var found = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, false, Pt, null);
+        var found = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, Pt, null);
         Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { found, A }, IlType.Int, null))));
     }
 
@@ -138,9 +138,9 @@ public class IlOrderCheckTests
     public void AWriteThatIsAnOperation_TakesAValueThatDoesNothing()
     {
         var arr = new IlVar("arr", IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int), null);
-        Assert.Empty(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), B, null)));
-        Assert.Single(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), Call("G"), null)));
-        Assert.Single(Found(new IlAssign(new IlIndex(arr, Call("F"), true, false, IlType.Int, null), B, null)));
+        Assert.Empty(Found(new IlAssign(new IlIndex(arr, A, true, IlType.Int, null), B, null)));
+        Assert.Single(Found(new IlAssign(new IlIndex(arr, A, true, IlType.Int, null), Call("G"), null)));
+        Assert.Single(Found(new IlAssign(new IlIndex(arr, Call("F"), true, IlType.Int, null), B, null)));
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
         Assert.Empty(Found(new IlAssign(new IlField(o, IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), A, null)));
         Assert.Single(Found(new IlAssign(new IlField(o, IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), Call("G"), null)));

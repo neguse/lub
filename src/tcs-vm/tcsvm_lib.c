@@ -915,23 +915,6 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return TVM_OK;
 }
 
-static TvmStatus list_reverse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  (void)r;
-  TvmList *l = (TvmList *)a[0].p;
-  NONNULL_ARG(l);
-  size_t es = TVM_TYPE(l)->elem_size;
-  char tmp[256];
-  if (es > sizeof tmp)
-    return tvm_fault(vm, TCS_FAULT_ELEMENT_SIZE);
-  for (int32_t i = 0, j = l->count - 1; i < j; i++, j--) {
-    memcpy(tmp, l->data + (size_t)i * es, es);
-    memcpy(l->data + (size_t)i * es, l->data + (size_t)j * es, es);
-    memcpy(l->data + (size_t)j * es, tmp, es);
-  }
-  l->version++;
-  return TVM_OK;
-}
-
 /* Sort without a comparison (.NET default order): int / float (moves NaN to the
  * front, then sorts the rest), string (ordinal) */
 static int cmp_i32(void *ctx, const void *a, const void *b, int *stop) {
@@ -1269,7 +1252,6 @@ const TvmIntrinsic tvm_intrinsics[] = {
     {"list.remove", "Le", "b", list_remove},
     {"list.findindex", "LF", "i", list_findindex},
     {"list.removeall", "LF", "i", list_removeall},
-    {"list.reverse", "L", "", list_reverse},
     {"list.sort0", "L", "", list_sort0},
     {"object.tostring", "o", "s", obj_tostring},
     {"dict.clear", "D", "", dict_clear},

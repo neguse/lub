@@ -11,9 +11,18 @@ public sealed class CFail
 {
     public string Error = "";
 
+    // What the emitter refuses: a limit of the output (the number of types, of registers, the reach of a jump), an entry or an export that the program does not have,
+    // and the forms of a program that only one backend lacks
     public void Report(string message)
     {
         if (Error == "") Error = message;
+    }
+
+    // An IL that the checks of the IL (IlTypeCheck, IlOrderCheck, the rules of the built-in calls) do not let through, or an entry the export does not have:
+    // a bug of the compiler, not something about the program
+    public void Internal(string message)
+    {
+        if (Error == "") Error = "internal: " + message;
     }
 
     public bool Failed => Error != "";

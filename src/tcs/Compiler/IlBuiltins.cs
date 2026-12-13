@@ -50,7 +50,6 @@ public static class IlBuiltins
         Add(table, "List.Remove", "list elem");
         Add(table, "List.RemoveAll", "list fn");
         Add(table, "List.RemoveAt", "list int");
-        Add(table, "List.Reverse", "list");
         Add(table, "List.Sort", "list ? fn");
         Add(table, "Math.Abs", "num");
         Add(table, "Math.Atan2", "float float");
@@ -106,7 +105,6 @@ public static class IlBuiltins
         Add(table, "TcsQueue.Dequeue", "queue");
         Add(table, "TcsQueue.Enqueue", "queue elem");
         Add(table, "TcsQueue.Peek", "queue");
-        Add(table, "TcsQueue.ToList", "queue");
         Add(table, "TinySystem.Random.Seed", "int");
         Add(table, "TinySystem.Random.Shared", "");
         Add(table, "TinySystem.Utf8.At", "utf8 int");
