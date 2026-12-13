@@ -12,7 +12,7 @@ public class IlExprTypeTests
             """ + "\n" + declarations + "\npublic class Holder { public int Field; public static int G(int v) { return v; } public static " + returnType + " F(" + parameters + ") { return " + expr + "; } }"]);
         Assert.Empty(program.Diagnostics);
         var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!;
-        return Assert.IsType<IlReturn>(body.Stats.Last()).Value!;
+        return IlShape.Returned(body);
     }
 
     [Theory]
@@ -101,7 +101,8 @@ public class IlExprTypeTests
         var typed = new List<string>();
         foreach (var m in program.Classes.Single(c => c.Name == "Holder").Methods) Collect(m.Body!, typed);
         Assert.Contains("IlIsPrimType:bool", typed);
-        Assert.Contains("IlCall:void", typed);
+        // The Add of an element of a set gives a bool, which is dropped
+        Assert.Contains("IlCall:bool", typed);
         Assert.Contains("IlInvoke:void", typed);
     }
 

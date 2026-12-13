@@ -6,6 +6,12 @@ namespace Tcs;
 /// 引数は空白で区切った語で書く。`?` の後ろの引数は省ける。`...` の後ろの語は 0 個以上の引数。`|` はどれか。</summary>
 public static class IlBuiltins
 {
+    /// <summary>IL が呼び出しでなく、受け手の値についての式になる組み込みの method か (`x.GetValueOrDefault()`)。</summary>
+    public static bool IsExpression(Symbol m)
+    {
+        return m.Builtin == "Nullable.GetValueOrDefault" || m.Builtin == "Nullable.GetValueOrDefaultValue";
+    }
+
     // int: an integer type. num: an integer type or float. text: what is written as text (int, float, bool, string, char).
     // seq: a List, an array, or the Keys or the Values of a Dictionary. fn: a delegate. any: any value.
     // elem: a place of the element type of the first argument. key, value: a place of the key type and of the value type of the first argument (a Dictionary).

@@ -26,6 +26,61 @@ public sealed class IlPos
     }
 }
 
+// What a labeled statement is left by: an IlLeave names the IlLabeled it leaves by this object
+public sealed class IlLabel
+{
+    // The number of the label in the text of the body it is in (given when the text is made)
+    public int Number = -1;
+}
+
+// What a reference to an entity names: a type, or a member of one in one of its roles
+public enum IlRefKind
+{
+    Type,
+    Field,
+    Method,
+    Getter,
+    Setter,
+    Constructor,
+    Equality,
+}
+
+// A reference to an entity (a type, a field, a method, an accessor, a constructor) as an IL node holds it: the symbols of the entity.
+// Owner and Name are the text of the reference, for what needs text (the text of the IL, a C identifier, the names of a module of the VM).
+// IlNames makes every reference, once for each entity, and it alone makes the text from the symbols
+public sealed class IlRef
+{
+    public readonly IlRefKind Kind;
+    // The type, or the type the member is a member of (null for a member of a built-in type)
+    public readonly TypeDeclSym? Type;
+    // The member: the field, the method, the property of an accessor, the constructor (null for a type, for the constructor a type has without declaring one, for the equality of a struct)
+    public readonly Symbol? Member;
+    // The name of the export entry of the type ("" for a member of a built-in type)
+    public readonly string Owner;
+    // The name of the member in its type (of a type: the name of its export entry)
+    public readonly string Name;
+    private string? _full;
+
+    public IlRef(IlRefKind kind, TypeDeclSym? type, Symbol? member, string owner, string name)
+    {
+        Kind = kind;
+        Type = type;
+        Member = member;
+        Owner = owner;
+        Name = name;
+    }
+
+    // Owner.Name: the name of the entry of a function or of a value of the host
+    public string Full
+    {
+        get
+        {
+            if (_full == null) _full = Owner + "." + Name;
+            return _full;
+        }
+    }
+}
+
 public interface IlExpr
 {
     // The checked type of the value. null on an expression the builder put together itself
@@ -57,8 +112,8 @@ public record IlLit(IlLitKind Kind, int I, float F, string S, IlType? Ty, IlPos?
 // Reference to a local / parameter / type name
 public record IlVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Place for reading and writing a field: recv.Name
-public record IlField(IlExpr Recv, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+// Place for reading and writing a field: recv.Field
+public record IlField(IlExpr Recv, IlRef Field, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // The reference E, checked: faults when E is null, and is E otherwise.
 // A place or a call that follows a reference takes its receiver through this node unless the receiver cannot be null (the order pass puts it, Compiler/Order.cs; the IL check requires it, Compiler/IlTypeCheck.cs)
@@ -117,37 +172,45 @@ public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlType? Ty, IlPos? Orig
 // callee is "Math.Min" / "List.Add" / "__tcs_idiv" / "__tcs_writeline" etc. (docs/tcs/il-reference.md)
 public record IlCall(string Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Static field of a type the program declares: Owner.Name. Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
-// and Name the name of its static field (ExField.Name). A place: it is read, and written as the target of an assignment
-public record IlStaticField(string Owner, string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+// Static field of a type the program declares (its entry is the ExField of that name in the ExClass / ExStruct of the owner).
+// A place: it is read, and written as the target of an assignment
+public record IlStaticField(IlRef Field, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Call of a function the program declares: Owner.Method(args). Owner is the name of the export entry of the type (ExClass.Name / ExStruct.Name)
-// and Method the name of its method (ExMethod.Name) or constructor (ExCtor.Name). A static method takes its arguments; a member of a struct takes the receiver first.
+// Call of a function the program declares: a method (its entry is the ExMethod of that name in the ExClass / ExStruct of the owner), an accessor,
+// the constructor of a struct (ExCtor), the equality of a struct. A static method takes its arguments; a member of a struct takes the receiver first.
 // The callee is never a built-in: a user type named like a built-in owner (Char, Random) calls the user's function
-public record IlStaticCall(string Owner, string Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlStaticCall(IlRef Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Call of a function of the host (a method of a --ref type): Name(args). Name is the name of the entry of the function (ExForeignMethod.Name).
+// Call of a function of the host (a method of a --ref type). The name of the entry of the function (ExForeignMethod.Name) is Callee.Full.
 // A static method takes its arguments; a method with a receiver takes the receiver first and goes to the host's own function
-public record IlHostCall(string Name, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlHostCall(IlRef Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Value of the host (a static field of a --ref type), read from the host each time. Name is the name of its entry (ExForeignValue.Name)
-public record IlHostValue(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
+// Value of the host (a static field of a --ref type), read from the host each time. The name of its entry (ExForeignValue.Name) is Value.Full
+public record IlHostValue(IlRef Value, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call of an expression callee: callee(args)
 public record IlDynCall(IlExpr Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Instance method call: recv.Method(args)
-public record IlInvoke(IlExpr Recv, string Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlInvoke(IlExpr Recv, IlRef Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Class creation: TypeName.Ctor(args)
-public record IlNewObj(string TypeName, List<IlExpr> Args, string Ctor, IlType? Ty, IlPos? Origin) : IlExpr;
+// Class creation: a new object of the type of Ctor, made by that constructor with args (the zero value, for a struct: its constructors are functions, IlStaticCall)
+public record IlNewObj(IlRef Ctor, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Entry of a table construction. [k]=v if there is a Key, name=v if there is a NameKey, an array entry if neither
-public record IlTableEntry(IlExpr? Key, IlExpr Value, string? NameKey);
+// A new List that has these elements, in this order (none: an empty List). ElementType is the type of an element
+public record IlNewList(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Table construction (List / Dictionary literals, option tables of reference types).
-// ElementType is the element type of an array / List literal (for the C backend)
-public record IlTable(List<IlTableEntry> Entries, IlType? ElementType, IlType? KeyType, bool IsArray, IlType? ObjectType, IlType? Ty, IlPos? Origin) : IlExpr;
+// A new array that has these elements (`new T[] { ... }`)
+public record IlArrayOf(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// One pair of a new Dictionary
+public record IlPair(IlExpr Key, IlExpr Value);
+
+// A new Dictionary that has these pairs (none: an empty Dictionary). Each pair is added as Add does: a key that is there already faults
+public record IlNewDict(IlType KeyType, IlType ValueType, List<IlPair> Pairs, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// A new value of a type the host declares (a data class or a struct of a --ref module), with each member of Members set to its value
+public record IlNewRecord(IlType ObjectType, List<IlOverride> Members, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Fixed-length array `new T[n]`. Elements are T's default value (Default: its IL for value types, the IlNewObj zero value for structs, null for reference types)
 public record IlNewArray(IlType ElementType, IlExpr Length, IlExpr? Default, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -180,15 +243,14 @@ public enum IlPrimType
 // Primitive type test of the value inside an object
 public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if
-public record IlIife(List<IlStat> Stats, IlType? Ty, IlPos? Origin) : IlExpr;
-
 // Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals.
+// Ordinal is the number of the closure among those of the body it is written in, in the order they are written (a closure inside it counts in its own body):
+// with the identity of that body, it is the identity of the function.
 // Free is the names of the variables it captures from outside (Compiler/IlCaptures.cs makes the closure with them)
-public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlClosure(int Ordinal, List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
-public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlMethodGroup(IlRef Method, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Copy point of a struct value (il-spec §10).
 // Nullable means E is a struct T?, and the inner struct is copied only when it has a value
@@ -247,10 +309,10 @@ public record IlLiftedBin(IlLiftedOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? 
 public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
-public record IlCast(IlExpr E, string TypeRef, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlCast(IlExpr E, IlRef Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Override entry of a with expression
-public record IlOverride(string Name, IlExpr Value);
+// A member and the value it is set to (of a with expression, of a new value of a host type)
+public record IlOverride(IlRef Member, IlExpr Value);
 
 // Record with expression (shallow copy and overrides). If Src is an IlStructCopy, it is already copied (with on a struct)
 public record IlWith(IlExpr Src, List<IlOverride> Overrides, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -262,6 +324,10 @@ public record IlBlock(List<IlStat> Stats);
 // Variable introduction. Type is the declared type (set even when there is an Init)
 public record IlLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
 
+// A temporary: a variable that has the value of Init and is read exactly once, by a statement after this one in the same block.
+// The order pass makes it for the value of an operation that is not the whole value of a statement
+public record IlTemp(string Name, IlExpr Init, IlType Type, IlPos? Origin) : IlStat;
+
 public record IlAssign(IlExpr Target, IlExpr Value, IlPos? Origin) : IlStat;
 
 public record IlCallStat(IlExpr Call, IlPos? Origin) : IlStat;
@@ -271,11 +337,9 @@ public record IlArm(IlExpr Cond, IlBlock Body);
 
 public record IlIf(List<IlArm> Arms, IlBlock? Else, IlPos? Origin) : IlStat;
 
-// while. Trailer is the increment from desugaring a for (after the continue label)
+// while. Trailer runs after the body and before the next test, also when the body continues (the increment of a for, the test of a loop that tests after its body).
+// A break in Trailer leaves the loop
 public record IlWhile(IlExpr Cond, IlBlock Body, IlBlock? Trailer, IlPos? Origin) : IlStat;
-
-// do-while (evaluates Cond after the body and repeats if true)
-public record IlRepeat(IlBlock Body, IlExpr Cond, IlPos? Origin) : IlStat;
 
 // Numeric for: sets the int Var to Start and, while Var < Limit (Var <= Limit when Inclusive), repeats, incrementing Var by 1 (wrapping) after the body.
 // Limit is evaluated only once, after Start. The builder creates it only when it knows that Limit does not change during the for and that the body neither writes to Var nor captures it
@@ -299,8 +363,12 @@ public record IlReturn(IlExpr? Value, IlPos? Origin) : IlStat;
 // Block scope (closes temp locals)
 public record IlDo(IlBlock Body, IlPos? Origin) : IlStat;
 
-// Break scope: an IlBreak in the body (not bound to a loop) exits here (early break in a switch statement)
-public record IlBreakScope(IlBlock Body, IlPos? Origin) : IlStat;
+// The statements of Body, which an IlLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
+public record IlLabeled(IlLabel Label, IlBlock Body, IlPos? Origin) : IlStat;
 
-// Multiple assignment: t1, t2 = v1, v2 (deconstruction, and the return value and out values of a call with out arguments). If Declare, the targets are declared as locals
-public record IlMultiAssign(List<IlExpr> Targets, List<IlExpr> Values, bool Declare, IlPos? Origin) : IlStat;
+// Goes to the end of the IlLabeled of Label, which is around it in the same body
+public record IlLeave(IlLabel Label, IlPos? Origin) : IlStat;
+
+// A call that also writes places (a call with out arguments): Call runs, and then Targets take what it gives.
+// Targets are the local for the value of the call (when it gives one) and then the local for each out parameter, in the order of the parameters
+public record IlCallOut(List<IlExpr> Targets, IlExpr Call, IlPos? Origin) : IlStat;

@@ -93,6 +93,9 @@ public sealed class Flow
     // For each enclosing statement a break or a continue jumps to (a loop, a switch): the states of the jumps to it met so far (null: none)
     private List<FlowState?> _breaks = new List<FlowState?>();
     private List<FlowState?> _continues = new List<FlowState?>();
+    // The labeled statements the walk is inside, and for each the state where a leave of it left (null when none has)
+    private List<IlLabel> _labels = new List<IlLabel>();
+    private List<FlowState?> _left = new List<FlowState?>();
     private List<bool> _isLoop = new List<bool>();
     // A local is reported once in a body
     private readonly HashSet<LocalSym> _reported = new HashSet<LocalSym>();
@@ -229,11 +232,21 @@ public sealed class Flow
             foreach (var v in multi.Values) Expr(v);
             foreach (var t in multi.Targets) Written(t);
         }
-        else if (s is BoundBreakScope breaks)
+        else if (s is BoundLabeled labeled)
         {
-            PushTarget(false);
-            Block(breaks.Body);
-            _s = JoinBreaks(PopTarget(), _s);
+            _labels.Add(labeled.Label);
+            _left.Add(null);
+            Block(labeled.Body);
+            int top = _labels.Count - 1;
+            _s = JoinBreaks(_left[top], _s);
+            _labels.RemoveAt(top);
+            _left.RemoveAt(top);
+        }
+        else if (s is BoundLeave leave)
+        {
+            int at = _labels.IndexOf(leave.Label);
+            if (at >= 0) _left[at] = _left[at] == null ? _s.Copy() : FlowState.Join(_left[at]!, _s);
+            _s = FlowState.Dead();
         }
         else if (s is BoundNoMatch) _s = FlowState.Dead();
     }

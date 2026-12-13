@@ -47,13 +47,15 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 - 式の operand は**厳密に左→右**で評価する。副作用は逐次で、backend が
   観測可能な並べ替えをしてはならない
-- IL は、operand を評価する順に依らない形で backend に渡る。1 つの node の operand のうち何かをする (program の code を走らせる、何かを書く、fault しうる) ものは高々 1 つで、そのとき他の operand は何もせず、その間に値も変わらない (literal、関数の値、その node を評価する間に書かれない変数とその struct の field、それらだけから作る値)。この形にするのは Compiler (`Compiler/Order.cs`) で、順に依る operand は一時の変数 (`__tcs_tN`) に左から順に置く。backend は node を 1 つずつ写し、順のための一時の変数を自分では作らない
-  何かをする式は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、値を作るだけではない `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlNewQueue`、`IlNewHashSet`、collection と host の object の `IlTable`、`IlWith`)、文を持つ式 (`IlIife`)、それらを operand に持つ式である。struct の zero 値の `IlNewObj`、tuple の `IlTable`、struct の `op_Equality` は値を作るだけなので入らない
-  必要な時だけ評価する operand を持つ node (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) は、この決まりの外にある (評価の順を node 自身が決める)。場所である operand (`IlAssign` の代入先、struct の instance method の受け手の変数) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる。受け手の null の検査 (§9) は node 自身のもので operand の後に来るので、検査つきの受け手 (`IlNonNull`) を持つ呼び出しの引数は何もしない
-  export のたびに検査し (`Compiler/IlOrderCheck.cs`)、外れた node は内部 error にする。bound tree から作らない IL (record の constructor など、export が組み立てる本体) も同じ検査を通る。この検査が「書かれる変数」と見るのは、その変数を宣言していない closure が書く変数である (呼び出しはどの closure も走らせうる)。式の中で struct の method が受け手の変数を書き換える場合は、order が bound tree の上で確かめる (`Order.Violation`)
+- IL は、operand を評価する順に依らない形で backend に渡る。何かをする node (program の code を走らせる、何かを書く、identity のある object を作る、fault しうる) を operation と呼ぶ。文は operation を高々 1 つ行い、式は何もしない。operation が現れるのは、文の値の全体としてだけである: local の初期値 (`IlLocal`、`IlTemp`)、local への代入の値 (`IlAssign`)、return の値 (`IlReturn`)、式文 (`IlCallStat`)、out を持つ呼び出し (`IlCallOut`)。object の field、要素、static field への代入は、文そのものが operation である。operation の operand と、ほかのすべての式 (if と loop の条件、loop の範囲、foreach の collection、operation である代入の値、引数) は何もしない
+  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、値を作るだけではない `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlArrayOf`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlNewRecord`、`IlWith`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、文字列を作る呼び出し (`__tcs_str` など)、closure は値を作るだけなので入らない
+  この形にするのは Compiler (`Compiler/Order.cs`) で、文の値の全体でない operation は、左から順に一時の変数 (`__tcs_tN`) に置く。1 度だけ読まれる一時の変数は `IlTemp` で、同じ block の後ろの文が読む。operation より左にあって、その operation が値を変えうる operand (literal、`self`、その間に書かれない local、一時の変数のどれでもないもの) は、operation より前に一時の変数に置く。backend は文を 1 つずつ写し、式の中で順を決めない
+  受け手の null の検査 (`IlNonNull`、§9) は、それを受ける operation 自身のもので、operand (何もしない) を読んだ後に来る。受け手は新しい object (`IlNewObj`) そのものでもよい: object を作ってから operation が走る。struct の instance method の受け手の変数 (場所) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる
+  必要な時だけ評価する operand (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) も何もしない。そこに operation がある C# の式は文になる: 条件の位置 (if と loop の条件) では、operand を 1 つずつ test して label の付いた文 (`IlLabeled`) を抜ける (`IlLeave`) 形にし、条件を値にしない。ほかの位置では、if が一時の変数に値を書く
+  export のたびに検査し (`Compiler/IlOrderCheck.cs`)、外れた所は内部 error にする。bound tree から作らない IL も同じ検査を通る
 - 演算ノードは型解決済み・単型。overload 解決・暗黙変換の挿入・定数畳み込みの可否判断は compiler の束縛の層で完了している
 - 短絡 `and` / `or` は bool のノード（右 operand は必要時のみ評価）。参照型の operand の `or` は null の合体で、左が null でなければ左、null なら右を評価する (`??` と文字列の連結の operand)。
-  条件式 `?:` は代入と初期化の位置では temp + if へ statement 化し、それ以外の式の位置では IlTernary (選んだ腕だけを評価) になる
+  条件式 `?:` は、腕が何もしなければ IlTernary (選んだ腕だけを評価)、腕に operation があれば if が一時の変数に値を書く文になる
 
 ## 5. i32 意味論
 
@@ -96,7 +98,8 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 ## 8. 制御フロー
 
-block / if / while / break / continue / return のみ（examples 決定 6）。
+block / if / while / break / continue / return と、label の付いた文 (`IlLabeled`) とそれを抜ける `IlLeave` のみ（examples 決定 6）。
+`IlLabeled` は文の並びで、中の `IlLeave` がその終わりへ進む (前へしか進まない)。switch 文の途中の break と、operation を持つ条件の短絡がこれになる。do-while は、body の後に test して抜ける `IlWhile` (条件は true、Trailer が test) である。
 goto は無い。例外機構は無い — try / throw はサブセット外（TCS1001 維持）で、
 実行時の異常は fault (§12) として扱う。
 
@@ -116,7 +119,7 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
 - null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みが呼ぶ関数の引数 (`IlBuiltins` の `fn`) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
-  検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。field の読みは受け手を読んだ直後に検査する。field への代入 (`o.F = v`) と呼び出しは値と引数の後なので、値や引数が何かをするときは、それを一時の変数 (`__tcs_tN`) に置いてから検査する。object の中の struct への代入 (`o.S.X = v`) は値の前なので、値が何かをするときは、検査した受け手を先に一時の変数に置く
+  検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。検査は、それを受ける operation の文で、operand を読んだ後に行う。field への代入 (`o.F = v`) と呼び出しは値と引数の後に検査する: 値と引数の operation は前の文で一時の変数 (`__tcs_tN`) に置いてあるので、検査はその後になる。object の中の struct への代入 (`o.S.X = v`) は値の前に検査する: 値に operation があるときは、検査 (`IlNonNull`) を値より前の文にする
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）
@@ -141,9 +144,8 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   独立した値（受けた側の変更は格納先に残らない）。custom property への代入は
   setter に copy を渡し、setter が `value` を変えても式の値は変わらない
 - 分岐で値を選ぶ式 (switch 式 / `?:` / `??` / `GetValueOrDefault(x)`) の値は
-  選んだ値そのもの (格納先の値でありうる) で、copy 地点で copy する。IIFE に
-  降りる式でも新しい値とは限らない。switch 式は arm の値を arm ごとに copy して
-  返す (新しく作った値の arm は copy しない)
+  選んだ値そのもの (格納先の値でありうる) で、copy 地点で copy する。switch 式は arm の値を arm ごとに copy して
+  一時の変数に置く (新しく作った値の arm は copy しない)
 - struct の `T?` の値 (`c ? h.F : null`、`h?.F`) も格納先の値でありうるので、
   copy 地点で値があれば中の struct を copy する (IlStructCopy の Nullable)。
   `T?` の値は `.Value` も含めて書き換えられない (CS1612) ので、`T?` の格納先
@@ -153,12 +155,12 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   copy せずに渡すため、呼び出し側では copy できない）。copy constructor
   (`new List<T>(source)`) は新しい List に要素の copy を入れる
 - static method の method group (IlMethodGroup) の struct parameter も、lambda と同じく受ける側で copy する。readonly struct と `T?` の parameter は copy しない。tcs VM の method group は関数を直接指す closure で struct を葉の register の値で渡し、C は値渡しの thunk なので、どちらも copy を足さない
-- out parameter は呼び出しごとの新しい変数で、呼び出しの正常な完了で値が渡る。自作メソッドの受け手は `out var` / `out _` と、呼び出しの中から見えない局所変数 (lambda に capture されない物) だけなので (TCS1001)、out を別名で観測する手段は無い。IL は method の out parameter を `ExMethod.OutParameters` に並べ (本文は parameter に代入する)、呼び出しを `IlMultiAssign` (受け手は [戻り値, out...]、値は out を除いた引数の呼び出し) で表す。tcs VM は戻り値の後ろの register で、C はポインタで写す
+- out parameter は呼び出しごとの新しい変数で、呼び出しの正常な完了で値が渡る。自作メソッドの受け手は `out var` / `out _` と、呼び出しの中から見えない局所変数 (lambda に capture されない物) だけなので (TCS1001)、out を別名で観測する手段は無い。IL は method の out parameter を `ExMethod.OutParameters` に並べ (本文は parameter に代入する)、呼び出しを `IlCallOut` (受け手は [戻り値, out...] の local、Call は out を除いた引数の呼び出し) で表す。tcs VM は戻り値の後ろの register で、C はポインタで写す
 - struct 配列の要素は互いに独立した place。連続メモリ配置は backend 表現の
   自由であり IL の意味論ではない
 - 値型の変数 (local / field / 配列の要素とその struct の field) を受け手にした組み込みの method (int / float の `CompareTo`、`T?` の `GetValueOrDefault(x)`) は、受け手の格納先を決めてから引数を評価し、その変数の今の値で呼ぶ (C# §12.6.6)。
   格納先の null の object と範囲外の添字は引数より先に fault する。
-  IL は受け手の値を引数とする `IlCall` で、引数は左から順に評価されるので、何かをする引数は先に一時の変数へ評価し、格納先を見つける値 (参照型の prefix と添字) もその前に一時の変数へ固定して、呼び出しの所で格納先を読む。配列の要素の中の格納先は、引数の前に要素を一度読み捨てて、範囲外の添字をそこで fault させる
+  IL は受け手の場所を最初の引数とする `IlCall` で、operation を持つ引数は前の文で一時の変数に置き、格納先を見つける値 (参照型の prefix と添字) もその前に一時の変数へ固定して、呼び出しの文で格納先を読む。配列の要素の中の格納先は、引数の前に要素を一度読み捨てて、範囲外の添字をそこで fault させる。`GetValueOrDefault` は呼び出しでなく値についての式 (`IlNullableGetOrDefault`) なので、fault しうる格納先の読みを前の文で一時の変数に置く
 - struct の instance member は静的ディスパッチの自由関数
   `IlStaticCall("S", "M", [receiver, args...])`。receiver が C# の「変数」(local /
   parameter / field / 配列要素 / this) なら place をそのまま渡し、変異は
@@ -301,6 +303,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
 - strict f32 (§6): tcsvm は `-ffp-contract=off -fno-fast-math` (MSVC は `/fp:precise`) で build する (runtime/math と同じ flag)
 - fault の検出は命令が持つ (§12): `DIV` / `REM` の除数 0 と `INT_MIN / -1`、`F2I` の NaN と範囲外、配列 / List の要素の読み書きの範囲外と null の受け手、`CAST` の失敗。呼び出しが slot stack を溢れさせたら資源 fault
 - 値型は葉の register の列で持ち、copy 地点 (§10) は register の move、heap との間は葉の load / store にする。型ごとの copy 関数は無い
+- 1 度だけ読まれる一時の変数 (`IlTemp`) には register を割り当てなくてよい。その operation を、読む所が値を欲しい register に直接書かせる。operation を走らせるのは、その文と読む文の間に他の命令も label も置かない場合に限る (docs/tcs/vm-design.md §7.3)
 - generic は閉じた型ごとに単相化した IL を読み (§3)、型引数を実行時に持たない
 - hot reload (§14) は heap と static を新しい版の型に移し、関数表の本文を差し替える (docs/tcs/hot-reload-design.md)
 
@@ -313,7 +316,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
   `-ffinite-math-only` / `-ffast-math` 一括指定は不可（NaN/Inf 意味論を
   壊すため）(§6)
 - bounds / null / 除算 check の生成。省略は観測等価を証明できる場合のみ
-- C は引数や演算子の両辺を評価する順を決めない。IL は operand を評価する順に依らない (§4) ので、C backend は node を C の式 1 つにそのまま写す。C の text に 2 回書く operand (`??` の左辺、型の test の入力、呼び出す closure) が何かをするときだけ、その値を変数に 1 度置く。代入 (`IlAssign`) は、場所を見つける値、代入する値、書き込み (範囲と null の検査を含む) の順に C の文にする
+- C は引数や演算子の両辺を評価する順を決めない。IL は operand を評価する順に依らない (§4) ので、C backend は文を C の文に、式を C の式 1 つにそのまま写す。一時の変数 (`IlTemp`) は C の local、`IlLabeled` は文の並びとその後ろの label、`IlLeave` は goto である。代入 (`IlAssign`) は、場所を見つける値、代入する値、書き込み (範囲と null の検査を含む) の順に C の文にする
 - object model（class 表現・struct 配列表現）は IL-native: class は type id 付きの C の struct、struct は C の値型、配列と List の要素は inline の連続配置 (`docs/tcs/object-model.md`)
 - fault の trap 実装（§12 の決定性を満たすこと）
 

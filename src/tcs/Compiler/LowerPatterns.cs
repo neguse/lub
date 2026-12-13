@@ -42,7 +42,6 @@ public sealed class LowerPatterns
         else if (s is BoundDoWhile repeat) acc.Add(repeat with { Body = Block(repeat.Body), Cond = Expr(repeat.Cond) });
         else if (s is BoundCount count) acc.Add(count with { Start = Expr(count.Start), Limit = Expr(count.Limit), Body = Block(count.Body) });
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
-        else if (s is BoundBreakScope breaks) acc.Add(breaks with { Body = Block(breaks.Body) });
         else if (s is BoundForeach each) acc.Add(each with { Collection = Expr(each.Collection), Body = Block(each.Body) });
         else if (s is BoundReturn ret) acc.Add(ret.Value == null ? ret : ret with { Value = Expr(ret.Value) });
         else if (s is BoundSwitch choice) Switch(choice, acc);
@@ -58,7 +57,7 @@ public sealed class LowerPatterns
     }
 
     // A switch statement: the input in a temporary, the variables of the cases, then one if for each section in order, and the default section as the last else.
-    // When a section has a break left (one that is not its end), the whole is a scope that the break leaves
+    // When a section has a break left (one that is not its end), the whole is a labeled statement that the break leaves
     private void Switch(BoundSwitch choice, List<BoundStat> acc)
     {
         var stats = new List<BoundStat>();
@@ -66,7 +65,7 @@ public sealed class LowerPatterns
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
-        bool breaks = false;
+        IlLabel? end = null;
         foreach (var section in choice.Sections)
         {
             BoundExpr? cond = null;
@@ -77,7 +76,11 @@ public sealed class LowerPatterns
             }
             // The break that ends a section leaves the chain of ifs by reaching the end of its branch
             var body = Block(WithoutLastBreak(section.Body));
-            if (LeavesByBreak(body)) breaks = true;
+            if (LeavesByBreak(body))
+            {
+                if (end == null) end = new IlLabel();
+                body = Leaving(body, end);
+            }
             if (section.Default) otherwise = body;
             if (cond == null) continue;
             conds.Add(cond);
@@ -85,7 +88,13 @@ public sealed class LowerPatterns
         }
         if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Origin));
         else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Origin));
-        if (breaks) acc.Add(new BoundBreakScope(new BoundBlock(stats), choice.Origin));
+        if (end != null)
+        {
+            // The temporaries and the variables of the cases are those of the switch
+            var scope = new List<BoundStat>();
+            scope.Add(new BoundScope(new BoundBlock(stats), choice.Origin));
+            acc.Add(new BoundLabeled(end, new BoundBlock(scope), choice.Origin));
+        }
         else
         {
             foreach (var st in stats) acc.Add(st);
@@ -114,7 +123,7 @@ public sealed class LowerPatterns
         return new BoundBlock(stats);
     }
 
-    // Whether a break in the block leaves the block: one that no loop and no scope of breaks inside it takes
+    // Whether a break in the block leaves the block: one that no loop inside it takes (a switch inside it has taken its own breaks already)
     private static bool LeavesByBreak(BoundBlock block)
     {
         foreach (var s in block.Stats)
@@ -122,8 +131,25 @@ public sealed class LowerPatterns
             if (s is BoundBreak) return true;
             if (s is BoundIf branch && (LeavesByBreak(branch.Then) || branch.Else != null && LeavesByBreak(branch.Else))) return true;
             if (s is BoundScope scope && LeavesByBreak(scope.Body)) return true;
+            if (s is BoundLabeled labeled && LeavesByBreak(labeled.Body)) return true;
         }
         return false;
+    }
+
+    // The block with each break that leaves it made a leave of `end`
+    private static BoundBlock Leaving(BoundBlock block, IlLabel end)
+    {
+        if (!LeavesByBreak(block)) return block;
+        var stats = new List<BoundStat>();
+        foreach (var s in block.Stats)
+        {
+            if (s is BoundBreak) stats.Add(new BoundLeave(end, s.Origin));
+            else if (s is BoundIf branch) stats.Add(branch with { Then = Leaving(branch.Then, end), Else = branch.Else != null ? Leaving(branch.Else, end) : null });
+            else if (s is BoundScope scope) stats.Add(scope with { Body = Leaving(scope.Body, end) });
+            else if (s is BoundLabeled labeled) stats.Add(labeled with { Body = Leaving(labeled.Body, end) });
+            else stats.Add(s);
+        }
+        return new BoundBlock(stats);
     }
 
     // ---- Expressions ----

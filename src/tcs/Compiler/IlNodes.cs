@@ -7,7 +7,7 @@ namespace Tcs;
 /// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>
 public static class IlNodes
 {
-    /// <summary>Children of a node (IL expressions and statements, IlBlock, IlTableEntry). For an if arm, the condition and the body; for a with override, the value.</summary>
+    /// <summary>Children of a node (IL expressions and statements, IlBlock). For an if arm, the condition and the body; for a pair, the key and the value; for a member that is set, the value.</summary>
     public static List<object> Children(object node)
     {
         var r = new List<object>();
@@ -139,16 +139,29 @@ public static class IlNodes
             var n = nIlNewObj;
             foreach (var x in n.Args) r.Add(x);
         }
-        else if (node is IlTableEntry nIlTableEntry)
+        else if (node is IlNewList nIlNewList)
         {
-            var n = nIlTableEntry;
-            if (n.Key != null) r.Add(n.Key);
-            if (n.Value != null) r.Add(n.Value);
+            var n = nIlNewList;
+            foreach (var x in n.Items) r.Add(x);
         }
-        else if (node is IlTable nIlTable)
+        else if (node is IlArrayOf nIlArrayOf)
         {
-            var n = nIlTable;
-            foreach (var x in n.Entries) r.Add(x);
+            var n = nIlArrayOf;
+            foreach (var x in n.Items) r.Add(x);
+        }
+        else if (node is IlNewDict nIlNewDict)
+        {
+            var n = nIlNewDict;
+            foreach (var x in n.Pairs)
+            {
+                r.Add(x.Key);
+                r.Add(x.Value);
+            }
+        }
+        else if (node is IlNewRecord nIlNewRecord)
+        {
+            var n = nIlNewRecord;
+            foreach (var x in n.Members) r.Add(x.Value);
         }
         else if (node is IlNewArray nIlNewArray)
         {
@@ -183,11 +196,6 @@ public static class IlNodes
         {
             var n = nIlIsPrimType;
             if (n.E != null) r.Add(n.E);
-        }
-        else if (node is IlIife nIlIife)
-        {
-            var n = nIlIife;
-            foreach (var x in n.Stats) r.Add(x);
         }
         else if (node is IlClosure nIlClosure)
         {
@@ -257,18 +265,17 @@ public static class IlNodes
             if (n.Src != null) r.Add(n.Src);
             foreach (var x in n.Overrides) r.Add(x.Value);
         }
+        else if (node is IlTemp nIlTemp)
+        {
+            var n = nIlTemp;
+            if (n.Init != null) r.Add(n.Init);
+        }
         else if (node is IlWhile nIlWhile)
         {
             var n = nIlWhile;
             if (n.Cond != null) r.Add(n.Cond);
             if (n.Body != null) r.Add(n.Body);
             if (n.Trailer != null) r.Add(n.Trailer);
-        }
-        else if (node is IlRepeat nIlRepeat)
-        {
-            var n = nIlRepeat;
-            if (n.Body != null) r.Add(n.Body);
-            if (n.Cond != null) r.Add(n.Cond);
         }
         else if (node is IlNumericFor nIlNumericFor)
         {
@@ -308,16 +315,20 @@ public static class IlNodes
             var n = nIlDo;
             if (n.Body != null) r.Add(n.Body);
         }
-        else if (node is IlBreakScope nIlBreakScope)
+        else if (node is IlLabeled nIlLabeled)
         {
-            var n = nIlBreakScope;
+            var n = nIlLabeled;
             if (n.Body != null) r.Add(n.Body);
         }
-        else if (node is IlMultiAssign nIlMultiAssign)
+        else if (node is IlLeave nIlLeave)
         {
-            var n = nIlMultiAssign;
+            var n = nIlLeave;
+        }
+        else if (node is IlCallOut nIlCallOut)
+        {
+            var n = nIlCallOut;
             foreach (var x in n.Targets) r.Add(x);
-            foreach (var x in n.Values) r.Add(x);
+            if (n.Call != null) r.Add(n.Call);
         }
         return r;
     }
@@ -449,16 +460,29 @@ public static class IlNodes
             var n = nIlNewObj;
             foreach (var x in n.Args) f(x);
         }
-        else if (node is IlTableEntry nIlTableEntry)
+        else if (node is IlNewList nIlNewList)
         {
-            var n = nIlTableEntry;
-            if (n.Key != null) f(n.Key);
-            if (n.Value != null) f(n.Value);
+            var n = nIlNewList;
+            foreach (var x in n.Items) f(x);
         }
-        else if (node is IlTable nIlTable)
+        else if (node is IlArrayOf nIlArrayOf)
         {
-            var n = nIlTable;
-            foreach (var x in n.Entries) f(x);
+            var n = nIlArrayOf;
+            foreach (var x in n.Items) f(x);
+        }
+        else if (node is IlNewDict nIlNewDict)
+        {
+            var n = nIlNewDict;
+            foreach (var x in n.Pairs)
+            {
+                f(x.Key);
+                f(x.Value);
+            }
+        }
+        else if (node is IlNewRecord nIlNewRecord)
+        {
+            var n = nIlNewRecord;
+            foreach (var x in n.Members) f(x.Value);
         }
         else if (node is IlNewArray nIlNewArray)
         {
@@ -491,11 +515,6 @@ public static class IlNodes
         {
             var n = nIlIsPrimType;
             if (n.E != null) f(n.E);
-        }
-        else if (node is IlIife nIlIife)
-        {
-            var n = nIlIife;
-            foreach (var x in n.Stats) f(x);
         }
         else if (node is IlClosure nIlClosure)
         {
@@ -564,18 +583,17 @@ public static class IlNodes
             if (n.Src != null) f(n.Src);
             foreach (var x in n.Overrides) f(x.Value);
         }
+        else if (node is IlTemp nIlTemp)
+        {
+            var n = nIlTemp;
+            if (n.Init != null) f(n.Init);
+        }
         else if (node is IlWhile nIlWhile)
         {
             var n = nIlWhile;
             if (n.Cond != null) f(n.Cond);
             if (n.Body != null) f(n.Body);
             if (n.Trailer != null) f(n.Trailer);
-        }
-        else if (node is IlRepeat nIlRepeat)
-        {
-            var n = nIlRepeat;
-            if (n.Body != null) f(n.Body);
-            if (n.Cond != null) f(n.Cond);
         }
         else if (node is IlNumericFor nIlNumericFor)
         {
@@ -613,16 +631,19 @@ public static class IlNodes
             var n = nIlDo;
             if (n.Body != null) f(n.Body);
         }
-        else if (node is IlBreakScope nIlBreakScope)
+        else if (node is IlLabeled nIlLabeled)
         {
-            var n = nIlBreakScope;
+            var n = nIlLabeled;
             if (n.Body != null) f(n.Body);
         }
-        else if (node is IlMultiAssign nIlMultiAssign)
+        else if (node is IlLeave)
         {
-            var n = nIlMultiAssign;
+        }
+        else if (node is IlCallOut nIlCallOut)
+        {
+            var n = nIlCallOut;
             foreach (var x in n.Targets) f(x);
-            foreach (var x in n.Values) f(x);
+            if (n.Call != null) f(n.Call);
         }
     }
 
@@ -647,8 +668,11 @@ public static class IlNodes
         if (node is IlDynCall) return "IlDynCall";
         if (node is IlInvoke) return "IlInvoke";
         if (node is IlNewObj) return "IlNewObj";
-        if (node is IlTableEntry) return "IlTableEntry";
-        if (node is IlTable) return "IlTable";
+        if (node is IlNewList) return "IlNewList";
+        if (node is IlArrayOf) return "IlArrayOf";
+        if (node is IlPair) return "IlPair";
+        if (node is IlNewDict) return "IlNewDict";
+        if (node is IlNewRecord) return "IlNewRecord";
         if (node is IlNewArray) return "IlNewArray";
         if (node is IlNewQueue) return "IlNewQueue";
         if (node is IlNewHashSet) return "IlNewHashSet";
@@ -656,7 +680,6 @@ public static class IlNodes
         if (node is IlRefCast) return "IlRefCast";
         if (node is IlIsType) return "IlIsType";
         if (node is IlIsPrimType) return "IlIsPrimType";
-        if (node is IlIife) return "IlIife";
         if (node is IlClosure) return "IlClosure";
         if (node is IlMethodGroup) return "IlMethodGroup";
         if (node is IlUpcast) return "IlUpcast";
@@ -673,12 +696,12 @@ public static class IlNodes
         if (node is IlWith) return "IlWith";
         if (node is IlBlock) return "IlBlock";
         if (node is IlLocal) return "IlLocal";
+        if (node is IlTemp) return "IlTemp";
         if (node is IlAssign) return "IlAssign";
         if (node is IlCallStat) return "IlCallStat";
         if (node is IlArm) return "IlArm";
         if (node is IlIf) return "IlIf";
         if (node is IlWhile) return "IlWhile";
-        if (node is IlRepeat) return "IlRepeat";
         if (node is IlNumericFor) return "IlNumericFor";
         if (node is IlForeachList) return "IlForeachList";
         if (node is IlForeachDict) return "IlForeachDict";
@@ -687,8 +710,9 @@ public static class IlNodes
         if (node is IlContinue) return "IlContinue";
         if (node is IlReturn) return "IlReturn";
         if (node is IlDo) return "IlDo";
-        if (node is IlBreakScope) return "IlBreakScope";
-        if (node is IlMultiAssign) return "IlMultiAssign";
+        if (node is IlLabeled) return "IlLabeled";
+        if (node is IlLeave) return "IlLeave";
+        if (node is IlCallOut) return "IlCallOut";
         return "?";
     }
 
@@ -708,7 +732,7 @@ public static class IlNodes
         if (node is IlField nIlField)
         {
             var n = nIlField;
-            return "IlField(" + Dump(n.Recv) + ", " + Str(n.Name) + ")";
+            return "IlField(" + Dump(n.Recv) + ", " + Str(n.Field.Name) + ")";
         }
         if (node is IlNonNull nIlNonNull)
         {
@@ -753,22 +777,22 @@ public static class IlNodes
         if (node is IlStaticField nIlStaticField)
         {
             var n = nIlStaticField;
-            return "IlStaticField(" + Str(n.Owner) + ", " + Str(n.Name) + ")";
+            return "IlStaticField(" + Str(n.Field.Owner) + ", " + Str(n.Field.Name) + ")";
         }
         if (node is IlStaticCall nIlStaticCall)
         {
             var n = nIlStaticCall;
-            return "IlStaticCall(" + Str(n.Owner) + ", " + Str(n.Method) + ", " + Nodes(n.Args) + ")";
+            return "IlStaticCall(" + Str(n.Callee.Owner) + ", " + Str(n.Callee.Name) + ", " + Nodes(n.Args) + ")";
         }
         if (node is IlHostCall nIlHostCall)
         {
             var n = nIlHostCall;
-            return "IlHostCall(" + Str(n.Name) + ", " + Nodes(n.Args) + ")";
+            return "IlHostCall(" + Str(n.Callee.Full) + ", " + Nodes(n.Args) + ")";
         }
         if (node is IlHostValue nIlHostValue)
         {
             var n = nIlHostValue;
-            return "IlHostValue(" + Str(n.Name) + ")";
+            return "IlHostValue(" + Str(n.Value.Full) + ")";
         }
         if (node is IlDynCall nIlDynCall)
         {
@@ -778,22 +802,32 @@ public static class IlNodes
         if (node is IlInvoke nIlInvoke)
         {
             var n = nIlInvoke;
-            return "IlInvoke(" + Dump(n.Recv) + ", " + Str(n.Method) + ", " + Nodes(n.Args) + ")";
+            return "IlInvoke(" + Dump(n.Recv) + ", " + Str(n.Method.Name) + ", " + Nodes(n.Args) + ")";
         }
         if (node is IlNewObj nIlNewObj)
         {
             var n = nIlNewObj;
-            return "IlNewObj(" + Str(n.TypeName) + ", " + Nodes(n.Args) + ", " + Str(n.Ctor) + ")";
+            return "IlNewObj(" + Str(n.Ctor.Owner) + ", " + Nodes(n.Args) + ", " + Str(n.Ctor.Name) + ")";
         }
-        if (node is IlTableEntry nIlTableEntry)
+        if (node is IlNewList nIlNewList)
         {
-            var n = nIlTableEntry;
-            return "IlTableEntry(" + Dump(n.Key) + ", " + Dump(n.Value) + ", " + Str(n.NameKey) + ")";
+            var n = nIlNewList;
+            return "IlNewList(" + TypeStr(n.ElementType) + ", " + Nodes(n.Items) + ")";
         }
-        if (node is IlTable nIlTable)
+        if (node is IlArrayOf nIlArrayOf)
         {
-            var n = nIlTable;
-            return "IlTable(" + Nodes(n.Entries) + ", " + TypeStr(n.ElementType) + ", " + TypeStr(n.KeyType) + ", " + (n.IsArray ? "True" : "False") + ", " + TypeStr(n.ObjectType) + ")";
+            var n = nIlArrayOf;
+            return "IlArrayOf(" + TypeStr(n.ElementType) + ", " + Nodes(n.Items) + ")";
+        }
+        if (node is IlNewDict nIlNewDict)
+        {
+            var n = nIlNewDict;
+            return "IlNewDict(" + TypeStr(n.KeyType) + ", " + TypeStr(n.ValueType) + ", " + Pairs(n.Pairs) + ")";
+        }
+        if (node is IlNewRecord nIlNewRecord)
+        {
+            var n = nIlNewRecord;
+            return "IlNewRecord(" + TypeStr(n.ObjectType) + ", " + Overrides(n.Members) + ")";
         }
         if (node is IlNewArray nIlNewArray)
         {
@@ -830,11 +864,6 @@ public static class IlNodes
             var n = nIlIsPrimType;
             return "IlIsPrimType(" + Dump(n.E) + ", " + IlPrimTypeName(n.Type) + ")";
         }
-        if (node is IlIife nIlIife)
-        {
-            var n = nIlIife;
-            return "IlIife(" + Nodes(n.Stats) + ")";
-        }
         if (node is IlClosure nIlClosure)
         {
             var n = nIlClosure;
@@ -843,7 +872,7 @@ public static class IlNodes
         if (node is IlMethodGroup nIlMethodGroup)
         {
             var n = nIlMethodGroup;
-            return "IlMethodGroup(" + Str(n.TypeRef) + ", " + Str(n.Method) + ")";
+            return "IlMethodGroup(" + Str(n.Method.Owner) + ", " + Str(n.Method.Name) + ")";
         }
         if (node is IlUpcast nIlUpcast)
         {
@@ -893,7 +922,7 @@ public static class IlNodes
         if (node is IlCast nIlCast)
         {
             var n = nIlCast;
-            return "IlCast(" + Dump(n.E) + ", " + Str(n.TypeRef) + ")";
+            return "IlCast(" + Dump(n.E) + ", " + Str(n.Type.Owner) + ")";
         }
         if (node is IlWith nIlWith)
         {
@@ -911,6 +940,11 @@ public static class IlNodes
         {
             var n = nIlLocal;
             return "IlLocal(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + TypeStr(n.Type) + ")";
+        }
+        if (node is IlTemp nIlTemp)
+        {
+            var n = nIlTemp;
+            return "IlTemp(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + TypeStr(n.Type) + ")";
         }
         if (node is IlAssign nIlAssign)
         {
@@ -931,11 +965,6 @@ public static class IlNodes
         {
             var n = nIlWhile;
             return "IlWhile(" + Dump(n.Cond) + ", " + Dump(n.Body) + ", " + Dump(n.Trailer) + ")";
-        }
-        if (node is IlRepeat nIlRepeat)
-        {
-            var n = nIlRepeat;
-            return "IlRepeat(" + Dump(n.Body) + ", " + Dump(n.Cond) + ")";
         }
         if (node is IlNumericFor nIlNumericFor)
         {
@@ -977,15 +1006,20 @@ public static class IlNodes
             var n = nIlDo;
             return "IlDo(" + Dump(n.Body) + ")";
         }
-        if (node is IlBreakScope nIlBreakScope)
+        if (node is IlLabeled nIlLabeled)
         {
-            var n = nIlBreakScope;
-            return "IlBreakScope(" + Dump(n.Body) + ")";
+            var n = nIlLabeled;
+            return "IlLabeled(" + ("L" + n.Label.Number) + ", " + Dump(n.Body) + ")";
         }
-        if (node is IlMultiAssign nIlMultiAssign)
+        if (node is IlLeave nIlLeave)
         {
-            var n = nIlMultiAssign;
-            return "IlMultiAssign(" + Nodes(n.Targets) + ", " + Nodes(n.Values) + ", " + (n.Declare ? "True" : "False") + ")";
+            var n = nIlLeave;
+            return "IlLeave(" + ("L" + n.Label.Number) + ")";
+        }
+        if (node is IlCallOut nIlCallOut)
+        {
+            var n = nIlCallOut;
+            return "IlCallOut(" + Nodes(n.Targets) + ", " + Dump(n.Call) + ")";
         }
         return "?";
     }
@@ -1023,13 +1057,6 @@ public static class IlNodes
         return "[" + string.Join(", ", parts) + "]";
     }
 
-    private static string Nodes(List<IlTableEntry> items)
-    {
-        var parts = new List<string>();
-        foreach (var x in items) parts.Add(Dump(x));
-        return "[" + string.Join(", ", parts) + "]";
-    }
-
     // In the C# version, if arms and with overrides are tuples
     private static string Arms(List<IlArm> items)
     {
@@ -1038,11 +1065,30 @@ public static class IlNodes
         return "[" + string.Join(", ", parts) + "]";
     }
 
+    private static string Pairs(List<IlPair> items)
+    {
+        var parts = new List<string>();
+        foreach (var x in items) parts.Add("(" + Dump(x.Key) + ", " + Dump(x.Value) + ")");
+        return "[" + string.Join(", ", parts) + "]";
+    }
+
     private static string Overrides(List<IlOverride> items)
     {
         var parts = new List<string>();
-        foreach (var x in items) parts.Add("(" + Str(x.Name) + ", " + Dump(x.Value) + ")");
+        foreach (var x in items) parts.Add("(" + Str(x.Member.Name) + ", " + Dump(x.Value) + ")");
         return "[" + string.Join(", ", parts) + "]";
+    }
+
+    public static string IlRefKindName(IlRefKind v)
+    {
+        if (v == IlRefKind.Type) return "Type";
+        if (v == IlRefKind.Field) return "Field";
+        if (v == IlRefKind.Method) return "Method";
+        if (v == IlRefKind.Getter) return "Getter";
+        if (v == IlRefKind.Setter) return "Setter";
+        if (v == IlRefKind.Constructor) return "Constructor";
+        if (v == IlRefKind.Equality) return "Equality";
+        return "" + (int)v;
     }
 
     public static string IlLitKindName(IlLitKind v)

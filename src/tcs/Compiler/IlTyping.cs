@@ -58,28 +58,6 @@ public static class IlTyping
         return new IlNumericConvert(value, target, unbox, target, origin);
     }
 
-    // The value of an IIFE is the value its statements return. When the statements are straight-line and end with the only return,
-    // the type is that of the returned value, and straight-line statements with no return have no value (void).
-    // With a branch or a loop there can be another return of another type, so the type is not decided here
-    public static IlIife Iife(List<IlStat> stats, IlPos? origin)
-    {
-        return new IlIife(stats, StraightLineReturnType(stats), origin);
-    }
-
-    private static IlType? StraightLineReturnType(List<IlStat> stats)
-    {
-        if (stats.Count == 0) return null;
-        for (int i = 0; i < stats.Count - 1; i++)
-        {
-            var s = stats[i];
-            if (!(s is IlLocal || s is IlAssign || s is IlCallStat || s is IlMultiAssign)) return null;
-        }
-        var last = stats[stats.Count - 1];
-        if (last is IlReturn ret) return ret.Value != null ? ret.Value.Ty : IlType.Void;
-        if (last is IlLocal || last is IlAssign || last is IlCallStat || last is IlMultiAssign) return IlType.Void;
-        return null;
-    }
-
     public static IlExpr Ternary(IlExpr cond, IlExpr whenTrue, IlExpr whenFalse, IlPos? origin)
     {
         IlType? type = null;

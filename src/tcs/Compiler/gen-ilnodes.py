@@ -24,8 +24,9 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
         # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child.
-        # Free follows from the body, so it is not part of the text either
-        if fname == 'Origin' or fname == 'Ty' or fname == 'Free':
+        # Free follows from the body, so it is not part of the text either. Ordinal is where a closure is among those of its body, not what it is:
+        # the fingerprint of a closure, and of a closure around it, stays the same when another closure is written before it
+        if fname == 'Origin' or fname == 'Ty' or fname == 'Free' or fname == 'Ordinal':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
@@ -35,7 +36,7 @@ for m in re.finditer(r'^public enum (\w+)\s*\{(.*?)\}', src, re.M | re.S):
     body = re.sub(r'//.*', '', m.group(2))
     enums[m.group(1)] = [x.strip() for x in body.replace('\n', ' ').split(',') if x.strip()]
 
-NODE = {'IlExpr', 'IlStat', 'IlBlock', 'IlTableEntry'}
+NODE = {'IlExpr', 'IlStat', 'IlBlock'}
 # The records a body is mostly made of. Children tests these first, in this order, and then the others in the order they are declared:
 # a node is found by testing one record after another, and most nodes are one of these
 COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall', 'IlParen']
@@ -55,13 +56,19 @@ def children_code(fields):
         b = base(typ)
         if b in NODE:
             out.append(f'            if (n.{f} != null) r.Add(n.{f});')
-        elif b in ('List<IlExpr>', 'List<IlStat>', 'List<IlTableEntry>'):
+        elif b in ('List<IlExpr>', 'List<IlStat>'):
             out.append(f'            foreach (var x in n.{f}) r.Add(x);')
+        elif b == 'List<IlPair>':
+            out.append(f'            foreach (var x in n.{f})\n            {{\n                r.Add(x.Key);\n                r.Add(x.Value);\n            }}')
         elif b == 'List<IlArm>':
             out.append(f'            foreach (var x in n.{f})\n            {{\n                r.Add(x.Cond);\n                r.Add(x.Body);\n            }}')
         elif b == 'List<IlOverride>':
             out.append(f'            foreach (var x in n.{f}) r.Add(x.Value);')
     return out
+
+
+# How the reference a record holds is written: the name of the member, the owner and the name, the name of the entry of the host, or the name of the type
+REF_TEXT = {'IlStaticField': 'pair', 'IlStaticCall': 'pair', 'IlMethodGroup': 'pair', 'IlHostCall': 'full', 'IlHostValue': 'full', 'IlCast': 'owner'}
 
 
 def dump_expr(typ, f):
@@ -79,10 +86,16 @@ def dump_expr(typ, f):
         return f'("" + {v})'
     if b == 'float':
         return f'IlLiterals.FormatDoubleOfFloat({v})'
+    if b == 'IlLabel':
+        return f'("L" + {v}.Number)'
+    if b == 'IlRef':
+        return f'Str({v}.Name)'
     if b in enums:
         return f'{b}Name({v})'
-    if b in ('List<IlExpr>', 'List<IlStat>', 'List<IlTableEntry>'):
+    if b in ('List<IlExpr>', 'List<IlStat>'):
         return f'Nodes({v})'
+    if b == 'List<IlPair>':
+        return f'Pairs({v})'
     if b == 'List<string>':
         return f'Strs({v})'
     if b == 'List<string?>':
@@ -104,14 +117,14 @@ lines.append('/// <summary>Child lists (Children) and diagnostic text (Dump) of 
 lines.append('/// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>')
 lines.append('public static class IlNodes')
 lines.append('{')
-lines.append('    /// <summary>Children of a node (IL expressions and statements, IlBlock, IlTableEntry). For an if arm, the condition and the body; for a with override, the value.</summary>')
+lines.append('    /// <summary>Children of a node (IL expressions and statements, IlBlock). For an if arm, the condition and the body; for a pair, the key and the value; for a member that is set, the value.</summary>')
 lines.append('    public static List<object> Children(object node)')
 lines.append('    {')
 lines.append('        var r = new List<object>();')
 first = True
 for name in common_first([n for n, _ in records]):
     fields = dict(records)[name]
-    if name in ('IlArm', 'IlOverride'):
+    if name in ('IlArm', 'IlOverride', 'IlPair'):
         continue
     code = children_code(fields)
     kw = 'if' if first else 'else if'
@@ -130,7 +143,7 @@ lines.append('    {')
 first = True
 for name in common_first([n for n, _ in records]):
     fields = dict(records)[name]
-    if name in ('IlArm', 'IlOverride'):
+    if name in ('IlArm', 'IlOverride', 'IlPair'):
         continue
     code = [c.replace('r.Add(', 'f(') for c in children_code(fields)]
     kw = 'if' if first else 'else if'
@@ -159,7 +172,7 @@ lines.append('    public static string Dump(object? node)')
 lines.append('    {')
 lines.append('        if (node == null) return "null";')
 for name, fields in records:
-    if name in ('IlArm', 'IlOverride'):
+    if name in ('IlArm', 'IlOverride', 'IlPair'):
         continue
     lines.append(f'        if (node is {name} n{name})')
     lines.append('        {')
@@ -171,8 +184,22 @@ for name, fields in records:
         lines.append('            var stats = new List<string>();')
         lines.append('            foreach (var s in n.Stats) stats.Add(Dump(s));')
         lines.append('            return "{ " + string.Join("; ", stats) + " }";')
+    elif name == 'IlNewObj':
+        # The type, the arguments, the constructor
+        lines.append('            return "IlNewObj(" + Str(n.Ctor.Owner) + ", " + Nodes(n.Args) + ", " + Str(n.Ctor.Name) + ")";')
     else:
-        parts = ' + ", " + '.join(dump_expr(t, f) for t, f in fields) if fields else '""'
+        texts = []
+        for t, f in fields:
+            how = REF_TEXT.get(name) if base(t) == 'IlRef' else None
+            if how == 'pair':
+                texts.append(f'Str(n.{f}.Owner) + ", " + Str(n.{f}.Name)')
+            elif how == 'full':
+                texts.append(f'Str(n.{f}.Full)')
+            elif how == 'owner':
+                texts.append(f'Str(n.{f}.Owner)')
+            else:
+                texts.append(dump_expr(t, f))
+        parts = ' + ", " + '.join(texts) if texts else '""'
         lines.append(f'            return "{name}(" + {parts} + ")";')
     lines.append('        }')
 lines.append('        return "?";')
@@ -191,7 +218,7 @@ for name, elem in (('Strs', 'string'), ('NullableStrs', 'string?')):
     lines.append('        return "[" + string.Join(", ", parts) + "]";')
     lines.append('    }')
     lines.append('')
-for kind in ('IlExpr', 'IlStat', 'IlTableEntry'):
+for kind in ('IlExpr', 'IlStat'):
     lines.append(f'    private static string Nodes(List<{kind}> items)')
     lines.append('    {')
     lines.append('        var parts = new List<string>();')
@@ -207,10 +234,17 @@ lines.append('        foreach (var x in items) parts.Add("(" + Dump(x.Cond) + ",
 lines.append('        return "[" + string.Join(", ", parts) + "]";')
 lines.append('    }')
 lines.append('')
+lines.append('    private static string Pairs(List<IlPair> items)')
+lines.append('    {')
+lines.append('        var parts = new List<string>();')
+lines.append('        foreach (var x in items) parts.Add("(" + Dump(x.Key) + ", " + Dump(x.Value) + ")");')
+lines.append('        return "[" + string.Join(", ", parts) + "]";')
+lines.append('    }')
+lines.append('')
 lines.append('    private static string Overrides(List<IlOverride> items)')
 lines.append('    {')
 lines.append('        var parts = new List<string>();')
-lines.append('        foreach (var x in items) parts.Add("(" + Str(x.Name) + ", " + Dump(x.Value) + ")");')
+lines.append('        foreach (var x in items) parts.Add("(" + Str(x.Member.Name) + ", " + Dump(x.Value) + ")");')
 lines.append('        return "[" + string.Join(", ", parts) + "]";')
 lines.append('    }')
 for ename, members in enums.items():
@@ -266,8 +300,8 @@ for name in stats:
 typed.append('        return s;')
 typed.append('    }')
 typed.append('')
-typed.append('    // The child expressions of an expression, in the order of the record members (a table entry gives its key, if any, and its value).')
-typed.append('    // An expression that holds statements (an IIFE, a closure) gives none: its inside is not a list of expressions')
+typed.append('    // The child expressions of an expression, in the order of the record members (a pair gives its key and its value).')
+typed.append('    // A closure gives none: its inside is a body of its own')
 typed.append('    public static List<IlExpr> Children(IlExpr e)')
 typed.append('    {')
 typed.append('        var r = new List<IlExpr>();')
@@ -283,8 +317,8 @@ for name in common_first(exprs):
             code.append(f'            r.Add(n.{f});')
         elif b == 'List<IlExpr>':
             code.append(f'            foreach (var x in n.{f}) r.Add(x);')
-        elif b == 'List<IlTableEntry>':
-            code.append(f'            foreach (var x in n.{f})\n            {{\n                if (x.Key != null) r.Add(x.Key);\n                r.Add(x.Value);\n            }}')
+        elif b == 'List<IlPair>':
+            code.append(f'            foreach (var x in n.{f})\n            {{\n                r.Add(x.Key);\n                r.Add(x.Value);\n            }}')
         elif b == 'List<IlOverride>':
             code.append(f'            foreach (var x in n.{f}) r.Add(x.Value);')
     if not code:

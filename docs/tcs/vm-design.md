@@ -213,9 +213,12 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 | `IlIndex.PlusOne` / `Unchecked` | 添字は 0 始まりのまま読み、印は見ない。範囲は命令が必ず検査する |
 | `IlLen`、`IlCall("List.Add" / "List.RemoveAt" / "List.Clear")` | List の長さと List の命令 (`LIST_LEN`、`LIST_ADD_*`、`LIST_REMOVE_AT`、`LIST_CLEAR`) |
 | `IlCall("Dict.Clear")` | runtime の clear の呼び出し |
-| `IlIife` | 結果の register と終わりの label を持つ block として inline に展開する。関数は作らない |
+| `IlTemp` (1 度だけ読まれる一時の変数) | register を割り当てず、その operation を、読む所が値を欲しい register (呼び出しの引数の塊の slot、代入先の local、演算の operand) に直接書かせる。emitter は operation を走らせずに覚えておき、次のどちらか早い方で命令にする: その変数を読む所、または、ほかの命令か label を 1 つでも出す直前 (その場合は変数自身の register に置く)。どちらでも、変数の文と operation の間に、そこで走るはずのなかった命令は入らない。呼び出しの引数は何もしない式なので、覚えている変数を読む引数を先に、変数の順に書く |
+| `IlLabeled` / `IlLeave` | 終わりの label と、そこへの `JMP`。`IlIf` の枝が jump (`IlLeave`、`IlBreak`、`IlContinue`) だけなら、条件の jump 1 つにする |
+| `IlWhile` の Trailer の最後が `IlIf(c) { IlBreak }` | 逆の条件で先頭へ戻る jump 1 つにする (do-while) |
+| field の初期値の body | constructor と static initializer の中に、文、最後の値の順に展開する |
 | `IlTernary` | 分岐と結果の register |
-| `IlMultiAssign` (分解、out 引数の戻り) | 結果の register の列 (§8.2) |
+| `IlCallOut` (out 引数を持つ呼び出し) | 結果の register の列 (§8.2) |
 | `IlIsPrimType` (プリミティブの型 test) | box の型の検査 (`ISTYPE`)。値型の受け手は値の有無か常に真 |
 | `IlForeachDict` | entry の列を番号で辿る命令列 (`DICT_USED`、`DICT_LIVE`、`DICT_LDK`) |
 | `IlStructCopy` | 葉の `MOV` か、heap との間の葉の load / store |

@@ -331,8 +331,10 @@ public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
 public record BoundMultiAssign(List<BoundExpr> Targets, BoundBlock Before, List<BoundExpr> Values, IlPos? Origin) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
 public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, IlPos? Origin) : BoundStat;
-// A break in Body that no loop of Body takes leaves Body. A continue in Body is still of the loop around it
-public record BoundBreakScope(BoundBlock Body, IlPos? Origin) : BoundStat;
+// The statements of Body, which a BoundLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
+public record BoundLabeled(IlLabel Label, BoundBlock Body, IlPos? Origin) : BoundStat;
+// Goes to the end of the BoundLabeled of Label, which is around it in the same body
+public record BoundLeave(IlLabel Label, IlPos? Origin) : BoundStat;
 // The fault of a switch expression none of whose arms matched
 public record BoundNoMatch(IlPos? Origin) : BoundStat;
 public record BoundBreak(IlPos? Origin) : BoundStat;

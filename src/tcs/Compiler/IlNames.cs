@@ -3,14 +3,121 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// Rules for IL names (names of user-type methods, constructors, operators, and parameters). Host type names are in HostNames in Declarer.cs
+// Rules for IL names (names of user-type methods, constructors, operators, and parameters). Host type names are in HostNames in Declarer.cs.
+// The references IL nodes hold to entities (IlRef) are made here, once for each entity, with the text these rules give
 public static class IlNames
 {
+    // The name of the export entry of the type a member is a member of ("" for a member of a built-in type)
+    private static string OwnerName(Symbol member)
+    {
+        return member.Owner != null ? member.Owner.IlName : "";
+    }
+
+    // The name of a member that is not a method: a member of a --ref type has the name the host gives it
+    private static string MemberName(Symbol member)
+    {
+        return member.Owner != null && member.Owner.IsRef ? member.IlName : member.Name;
+    }
+
+    /// <summary>field、auto property (その field)、組み込みの型の値の member への参照。</summary>
+    public static IlRef Field(Symbol field)
+    {
+        if (field.Ref == null) field.Ref = new IlRef(IlRefKind.Field, field.Owner, field, OwnerName(field), MemberName(field));
+        return field.Ref;
+    }
+
+    /// <summary>method への参照。program が宣言した operator は operator の名前を持つ。</summary>
+    public static IlRef Method(Symbol method)
+    {
+        if (method.Ref == null)
+        {
+            string? name = method.Operator != "" ? OperatorName(method) : null;
+            if (name == null) name = method.Owner != null && method.Owner.IsRef ? method.IlName : MethodName(method);
+            method.Ref = new IlRef(IlRefKind.Method, method.Owner, method, OwnerName(method), name);
+        }
+        return method.Ref;
+    }
+
+    /// <summary>組み込みの型の method への参照で、IL が決めた名前を持つもの (Random の Next、NextFloat、Range)。</summary>
+    public static IlRef Builtin(Symbol method, string name)
+    {
+        if (method.Ref == null || method.Ref.Name != name) method.Ref = new IlRef(IlRefKind.Method, null, method, "", name);
+        return method.Ref;
+    }
+
+    /// <summary>property の get accessor への参照。</summary>
+    public static IlRef Getter(Symbol property)
+    {
+        if (property.GetterRef == null) property.GetterRef = new IlRef(IlRefKind.Getter, property.Owner, property, OwnerName(property), "get_" + MemberName(property));
+        return property.GetterRef;
+    }
+
+    /// <summary>property の set accessor への参照。</summary>
+    public static IlRef Setter(Symbol property)
+    {
+        if (property.SetterRef == null) property.SetterRef = new IlRef(IlRefKind.Setter, property.Owner, property, OwnerName(property), "set_" + MemberName(property));
+        return property.SetterRef;
+    }
+
+    /// <summary>型 t の新しい object を作る constructor への参照 (IlNewObj)。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
+    public static IlRef New(TypeDeclSym t, Symbol? ctor)
+    {
+        if (ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional && !t.IsStruct)
+        {
+            if (ctor.Ref == null) ctor.Ref = new IlRef(IlRefKind.Constructor, t, ctor, t.IlName, CtorName(ctor));
+            return ctor.Ref;
+        }
+        if (t.NewRef == null) t.NewRef = new IlRef(IlRefKind.Constructor, t, null, t.IlName, "new");
+        return t.NewRef;
+    }
+
+    /// <summary>struct t の値を作る constructor (型の関数) への参照。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
+    public static IlRef StructCtor(TypeDeclSym t, Symbol? ctor)
+    {
+        if (ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional)
+        {
+            if (ctor.Ref == null) ctor.Ref = new IlRef(IlRefKind.Constructor, t, ctor, t.IlName, CtorName(ctor));
+            return ctor.Ref;
+        }
+        if (t.CtorRef == null) t.CtorRef = new IlRef(IlRefKind.Constructor, t, null, t.IlName, "ctor");
+        return t.CtorRef;
+    }
+
+    /// <summary>struct t の member ごとの等価 (型の関数) への参照。</summary>
+    public static IlRef Equality(TypeDeclSym t)
+    {
+        if (t.EqualityRef == null) t.EqualityRef = new IlRef(IlRefKind.Equality, t, null, t.IlName, "op_Equality");
+        return t.EqualityRef;
+    }
+
+    /// <summary>型への参照。名前は export の項の名前。</summary>
+    public static IlRef Type(TypeDeclSym t)
+    {
+        if (t.Ref == null)
+        {
+            string name = IlTypes.EntryName(t);
+            t.Ref = new IlRef(IlRefKind.Type, t, null, name, name);
+        }
+        return t.Ref;
+    }
+
+    /// <summary>symbol を持たない参照: export の項の名前から backend が組み立てる node と、symbol table なしに IL を組み立てるテストのためのもの。</summary>
+    public static IlRef Named(IlRefKind kind, string owner, string name)
+    {
+        return new IlRef(kind, null, null, owner, name);
+    }
+
     // The name of a user-type method. Only when the same type has several methods with the same name
     // are the parameter types appended, joined with `__`. A method implementing an interface method uses the interface method's name
     public static string MethodName(Symbol m)
     {
         if (m.Kind != SymKind.Method) return m.Name;
+        if (m.MethodText == null) m.MethodText = NameOfMethod(m);
+        return m.MethodText;
+    }
+
+    private static string NameOfMethod(Symbol m)
+    {
         if (m.Owner != null && m.Owner.IsRef) return m.IlName;
         var implemented = ImplementedInterfaceMethod(m);
         // Methods of a --ref interface use the C# name (not the host name; tcs check stops at RefInterfaceImplementation, and the tcs VM and C call by the C# name)

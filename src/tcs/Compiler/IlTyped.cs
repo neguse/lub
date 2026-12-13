@@ -27,7 +27,10 @@ public static class IlTyped
         if (e is IlDynCall nIlDynCall) return nIlDynCall with { Ty = ty };
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Ty = ty };
         if (e is IlNewObj nIlNewObj) return nIlNewObj with { Ty = ty };
-        if (e is IlTable nIlTable) return nIlTable with { Ty = ty };
+        if (e is IlNewList nIlNewList) return nIlNewList with { Ty = ty };
+        if (e is IlArrayOf nIlArrayOf) return nIlArrayOf with { Ty = ty };
+        if (e is IlNewDict nIlNewDict) return nIlNewDict with { Ty = ty };
+        if (e is IlNewRecord nIlNewRecord) return nIlNewRecord with { Ty = ty };
         if (e is IlNewArray nIlNewArray) return nIlNewArray with { Ty = ty };
         if (e is IlNewQueue nIlNewQueue) return nIlNewQueue with { Ty = ty };
         if (e is IlNewHashSet nIlNewHashSet) return nIlNewHashSet with { Ty = ty };
@@ -35,7 +38,6 @@ public static class IlTyped
         if (e is IlRefCast nIlRefCast) return nIlRefCast with { Ty = ty };
         if (e is IlIsType nIlIsType) return nIlIsType with { Ty = ty };
         if (e is IlIsPrimType nIlIsPrimType) return nIlIsPrimType with { Ty = ty };
-        if (e is IlIife nIlIife) return nIlIife with { Ty = ty };
         if (e is IlClosure nIlClosure) return nIlClosure with { Ty = ty };
         if (e is IlMethodGroup nIlMethodGroup) return nIlMethodGroup with { Ty = ty };
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Ty = ty };
@@ -73,7 +75,10 @@ public static class IlTyped
         if (e is IlDynCall nIlDynCall) return nIlDynCall with { Origin = origin };
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Origin = origin };
         if (e is IlNewObj nIlNewObj) return nIlNewObj with { Origin = origin };
-        if (e is IlTable nIlTable) return nIlTable with { Origin = origin };
+        if (e is IlNewList nIlNewList) return nIlNewList with { Origin = origin };
+        if (e is IlArrayOf nIlArrayOf) return nIlArrayOf with { Origin = origin };
+        if (e is IlNewDict nIlNewDict) return nIlNewDict with { Origin = origin };
+        if (e is IlNewRecord nIlNewRecord) return nIlNewRecord with { Origin = origin };
         if (e is IlNewArray nIlNewArray) return nIlNewArray with { Origin = origin };
         if (e is IlNewQueue nIlNewQueue) return nIlNewQueue with { Origin = origin };
         if (e is IlNewHashSet nIlNewHashSet) return nIlNewHashSet with { Origin = origin };
@@ -81,7 +86,6 @@ public static class IlTyped
         if (e is IlRefCast nIlRefCast) return nIlRefCast with { Origin = origin };
         if (e is IlIsType nIlIsType) return nIlIsType with { Origin = origin };
         if (e is IlIsPrimType nIlIsPrimType) return nIlIsPrimType with { Origin = origin };
-        if (e is IlIife nIlIife) return nIlIife with { Origin = origin };
         if (e is IlClosure nIlClosure) return nIlClosure with { Origin = origin };
         if (e is IlMethodGroup nIlMethodGroup) return nIlMethodGroup with { Origin = origin };
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Origin = origin };
@@ -102,11 +106,11 @@ public static class IlTyped
     public static IlStat WithOrigin(IlStat s, IlPos? origin)
     {
         if (s is IlLocal nIlLocal) return nIlLocal with { Origin = origin };
+        if (s is IlTemp nIlTemp) return nIlTemp with { Origin = origin };
         if (s is IlAssign nIlAssign) return nIlAssign with { Origin = origin };
         if (s is IlCallStat nIlCallStat) return nIlCallStat with { Origin = origin };
         if (s is IlIf nIlIf) return nIlIf with { Origin = origin };
         if (s is IlWhile nIlWhile) return nIlWhile with { Origin = origin };
-        if (s is IlRepeat nIlRepeat) return nIlRepeat with { Origin = origin };
         if (s is IlNumericFor nIlNumericFor) return nIlNumericFor with { Origin = origin };
         if (s is IlForeachList nIlForeachList) return nIlForeachList with { Origin = origin };
         if (s is IlForeachDict nIlForeachDict) return nIlForeachDict with { Origin = origin };
@@ -115,13 +119,14 @@ public static class IlTyped
         if (s is IlContinue nIlContinue) return nIlContinue with { Origin = origin };
         if (s is IlReturn nIlReturn) return nIlReturn with { Origin = origin };
         if (s is IlDo nIlDo) return nIlDo with { Origin = origin };
-        if (s is IlBreakScope nIlBreakScope) return nIlBreakScope with { Origin = origin };
-        if (s is IlMultiAssign nIlMultiAssign) return nIlMultiAssign with { Origin = origin };
+        if (s is IlLabeled nIlLabeled) return nIlLabeled with { Origin = origin };
+        if (s is IlLeave nIlLeave) return nIlLeave with { Origin = origin };
+        if (s is IlCallOut nIlCallOut) return nIlCallOut with { Origin = origin };
         return s;
     }
 
-    // The child expressions of an expression, in the order of the record members (a table entry gives its key, if any, and its value).
-    // An expression that holds statements (an IIFE, a closure) gives none: its inside is not a list of expressions
+    // The child expressions of an expression, in the order of the record members (a pair gives its key and its value).
+    // A closure gives none: its inside is a body of its own
     public static List<IlExpr> Children(IlExpr e)
     {
         var r = new List<IlExpr>();
@@ -217,14 +222,32 @@ public static class IlTyped
             foreach (var x in n.Args) r.Add(x);
             return r;
         }
-        if (e is IlTable nIlTable)
+        if (e is IlNewList nIlNewList)
         {
-            var n = nIlTable;
-            foreach (var x in n.Entries)
+            var n = nIlNewList;
+            foreach (var x in n.Items) r.Add(x);
+            return r;
+        }
+        if (e is IlArrayOf nIlArrayOf)
+        {
+            var n = nIlArrayOf;
+            foreach (var x in n.Items) r.Add(x);
+            return r;
+        }
+        if (e is IlNewDict nIlNewDict)
+        {
+            var n = nIlNewDict;
+            foreach (var x in n.Pairs)
             {
-                if (x.Key != null) r.Add(x.Key);
+                r.Add(x.Key);
                 r.Add(x.Value);
             }
+            return r;
+        }
+        if (e is IlNewRecord nIlNewRecord)
+        {
+            var n = nIlNewRecord;
+            foreach (var x in n.Members) r.Add(x.Value);
             return r;
         }
         if (e is IlNewArray nIlNewArray)

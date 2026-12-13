@@ -770,11 +770,6 @@ public sealed class Instantiator : TempSource
             }
             return input == sw.Input && sections == null ? s : new BoundSwitch(input, sections != null ? sections : sw.Sections, sw.Origin);
         }
-        if (s is BoundBreakScope breaks)
-        {
-            var body = Block(breaks.Body);
-            return body == breaks.Body ? s : new BoundBreakScope(body, breaks.Origin);
-        }
         return s;
     }
 

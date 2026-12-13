@@ -45,10 +45,11 @@ public static class IlTypeCheck
 
     private static void WalkField(IlPlaceWalk w, ExField f, string owner)
     {
+        // The initial value is what the body of the field returns
         w.Where = owner + "." + f.Name;
-        w.Returns = null;
-        w.Place(f.Type, f.Init, f.Init);
+        w.Returns = f.Type;
         w.Walk(f.Init);
+        w.Returns = null;
     }
 
     private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner)
@@ -148,7 +149,7 @@ public static class IlTypeCheck
         switch (node)
         {
             case IlCall call: return IlBuiltins.Rule(call);
-            case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
+            case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
             case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
             case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
@@ -157,7 +158,6 @@ public static class IlTypeCheck
             case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
             case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty);
             case IlWhile loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
-            case IlRepeat loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
             case IlIf branch:
                 foreach (var arm in branch.Arms)
                 {
@@ -183,7 +183,7 @@ public static class IlTypeCheck
             case IlDynCall dyn:
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
                 return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
-            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
+            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method.Name + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
             case IlWith with:
                 if (!IsKind(with.Src.Ty, IlTypeKind.Class) && !IsKind(with.Src.Ty, IlTypeKind.Struct)) return "with of " + Show(with.Src.Ty);
                 return NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
@@ -334,7 +334,7 @@ internal sealed class IlPlaceWalk
     private readonly Dictionary<string, ExStruct> _structs = new Dictionary<string, ExStruct>();
     private readonly Dictionary<string, ExForeignMethod> _foreign = new Dictionary<string, ExForeignMethod>();
     public string Where = "";
-    // The type a return gives its value to: of the method, of the closure, or of the IlIife. null where a return has no value
+    // The type a return gives its value to: of the method, of the closure, or of the field a body gives the initial value of. null where a return has no value
     public IlType? Returns;
 
     // The walk of one child, made once: IlNodes.Each gives it each child of a node
@@ -377,10 +377,9 @@ internal sealed class IlPlaceWalk
             if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
                 _found.Add(Where + ": local " + local.Name + " has no type");
         }
-        // A return inside a closure or an IlIife gives its value to that one, not to the method
+        // A return inside a closure gives its value to that one, not to the method
         var outer = Returns;
         if (node is IlClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
-        if (node is IlIife iife) Returns = iife.Ty;
         IlNodes.Each(node, _walk);
         Returns = outer;
     }
@@ -390,6 +389,7 @@ internal sealed class IlPlaceWalk
     {
         if (node is IlAssign a) Place(a.Target.Ty, a.Value, node);
         if (node is IlLocal declared) Place(declared.Type, declared.Init, node);
+        if (node is IlTemp temp) Place(temp.Type, temp.Init, node);
         if (node is IlReturn ret) Place(Returns, ret.Value, node);
         if (node is IlClosure closure && closure.Ty != null) Place(closure.Ty.Ret, closure.ExprBody, node);
         if (node is IlTernary ternary)
@@ -397,13 +397,20 @@ internal sealed class IlPlaceWalk
             Place(ternary.Ty, ternary.T, node);
             Place(ternary.Ty, ternary.F, node);
         }
-        if (node is IlTable table)
+        if (node is IlNewList list)
         {
-            foreach (var entry in table.Entries)
+            foreach (var item in list.Items) Place(list.ElementType, item, node);
+        }
+        if (node is IlArrayOf elements)
+        {
+            foreach (var item in elements.Items) Place(elements.ElementType, item, node);
+        }
+        if (node is IlNewDict dict)
+        {
+            foreach (var pair in dict.Pairs)
             {
-                if (entry.NameKey != null) continue;
-                Place(table.ElementType, entry.Value, node);
-                Place(table.KeyType, entry.Key, node);
+                Place(dict.KeyType, pair.Key, node);
+                Place(dict.ValueType, pair.Value, node);
             }
         }
         if (node is IlNewArray array) Place(array.ElementType, array.Default, node);
@@ -411,30 +418,27 @@ internal sealed class IlPlaceWalk
         if (node is IlNullableGetOrDefault orDefault) Place(orDefault.Ty, orDefault.Default, node);
         if (node is IlWith with && with.Src.Ty != null)
         {
-            foreach (var o in with.Overrides) Place(FieldType(Unannotated(with.Src.Ty).Name, o.Name), o.Value, node);
+            foreach (var o in with.Overrides) Place(FieldType(Unannotated(with.Src.Ty).Name, o.Member.Name), o.Value, node);
         }
-        if (node is IlTable made && made.ObjectType != null)
+        if (node is IlNewRecord made)
         {
-            foreach (var entry in made.Entries)
-            {
-                if (entry.NameKey != null) Place(FieldType(Unannotated(made.ObjectType).Name, entry.NameKey), entry.Value, node);
-            }
+            foreach (var member in made.Members) Place(FieldType(Unannotated(made.ObjectType).Name, member.Member.Name), member.Value, node);
         }
         if (node is IlDynCall dyn && dyn.Callee.Ty != null && dyn.Callee.Ty.Kind == IlTypeKind.Func) Arguments(dyn.Callee.Ty.Args, dyn.Args, 0, node);
-        if (node is IlNewObj creation && _classes.ContainsKey(creation.TypeName))
+        if (node is IlNewObj creation && _classes.ContainsKey(creation.Ctor.Owner))
         {
-            var ctor = CtorOf(_classes[creation.TypeName].Ctors, creation.Ctor);
+            var ctor = CtorOf(_classes[creation.Ctor.Owner].Ctors, creation.Ctor.Name);
             if (ctor != null) Arguments(ctor.ParameterTypes, creation.Args, 0, node);
         }
         if (node is IlStaticCall call) StaticCall(call);
         if (node is IlInvoke invoke && invoke.Recv.Ty != null)
         {
-            var method = MethodOf(Unannotated(invoke.Recv.Ty).Name, invoke.Method);
+            var method = MethodOf(Unannotated(invoke.Recv.Ty).Name, invoke.Method.Name);
             if (method != null) Arguments(method.ParameterTypes, invoke.Args, 0, node);
         }
-        if (node is IlHostCall host && _foreign.ContainsKey(host.Name))
+        if (node is IlHostCall host && _foreign.ContainsKey(host.Callee.Full))
         {
-            var method = _foreign[host.Name];
+            var method = _foreign[host.Callee.Full];
             var types = new List<IlType>();
             foreach (var p in method.Parameters) if (!p.IsOut) types.Add(p.Type);
             Arguments(types, host.Args, method.Receiver != null ? 1 : 0, node);
@@ -453,10 +457,10 @@ internal sealed class IlPlaceWalk
 
     private void StaticCall(IlStaticCall call)
     {
-        if (_structs.ContainsKey(call.Owner))
+        if (_structs.ContainsKey(call.Callee.Owner))
         {
-            var st = _structs[call.Owner];
-            var ctor = CtorOf(st.Ctors, call.Method);
+            var st = _structs[call.Callee.Owner];
+            var ctor = CtorOf(st.Ctors, call.Callee.Name);
             if (ctor != null)
             {
                 Arguments(ctor.ParameterTypes, call.Args, 0, call);
@@ -465,11 +469,11 @@ internal sealed class IlPlaceWalk
             foreach (var m in st.Methods)
             {
                 // A member of a struct takes the receiver first
-                if (m.Name == call.Method) Arguments(m.ParameterTypes, call.Args, m.IsStatic ? 0 : 1, call);
+                if (m.Name == call.Callee.Name) Arguments(m.ParameterTypes, call.Args, m.IsStatic ? 0 : 1, call);
             }
             return;
         }
-        var method = MethodOf(call.Owner, call.Method);
+        var method = MethodOf(call.Callee.Owner, call.Callee.Name);
         if (method != null) Arguments(method.ParameterTypes, call.Args, 0, call);
     }
 

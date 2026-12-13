@@ -390,10 +390,11 @@ public class FlowTests
     }
 
     [Fact]
-    public void BreakScope_IsLeftByItsBreaks()
+    public void LabeledStatement_IsLeftByItsLeaves()
     {
-        Assert.True(AssignedAfter(new BoundBreakScope(Block(Do(Set(x)), If(Read(c), Block(new BoundBreak(null)))), null)));
-        Assert.False(AssignedAfter(new BoundBreakScope(Block(If(Read(c), Block(new BoundBreak(null))), Do(Set(x))), null)));
+        var end = new IlLabel();
+        Assert.True(AssignedAfter(new BoundLabeled(end, Block(Do(Set(x)), If(Read(c), Block(new BoundLeave(end, null)))), null)));
+        Assert.False(AssignedAfter(new BoundLabeled(end, Block(If(Read(c), Block(new BoundLeave(end, null))), Do(Set(x))), null)));
     }
 
     // ---- What control reaches ----

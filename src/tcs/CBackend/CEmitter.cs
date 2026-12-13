@@ -19,10 +19,12 @@ public sealed class CEmitter
     // Declaration order of names per scope (Dictionary enumeration order is unspecified, so traversals that affect the output use this)
     private List<List<string>> _scopeOrder = new List<List<string>>();
     private List<string?> _continueTargets = new List<string?>();
-    // Break targets: null for loops (`break;`), a label for IlBreakScope (`goto`)
+    // Break targets: null for a loop that a C `break;` leaves, a label for one that is two C loops (`goto`)
     private List<string?> _breakTargets = new List<string?>();
     // Break labels jumped to by goto (unused labels are not emitted: -Wunused-label)
     private HashSet<string> _usedBreakLabels = new HashSet<string>();
+    // The C label after each labeled statement the function being emitted is inside
+    private Dictionary<IlLabel, string> _labels = new Dictionary<IlLabel, string>();
     private ExClass _currentClass = new ExClass();
     private ExMethod _currentMethod = new ExMethod();
     private MethodFact _currentMethodFact = new MethodFact("", "", true, CType.Void, new List<ParameterFact>(), new ExMethod());
@@ -36,10 +38,9 @@ public sealed class CEmitter
     // The C function of the body being emitted, and how many lifted functions (closures, comparators) it has so far.
     // A lifted function is named from the two, so its name does not depend on the other bodies
     private string _body = "";
+    private HashSet<string> _liftedClosures = new HashSet<string>();
     private int _bodyLifted;
 
-    // Result receiver and exit target of each IIFE (innermost nesting last)
-    private List<IifeFrame> _iifes = new List<IifeFrame>();
     // Value returned by return in a struct constructor body (StructMembers)
     private string? _ctorReturnValue;
 
@@ -671,11 +672,11 @@ public sealed class CEmitter
         switch (stat)
         {
             case IlLocal local: EmitLocal(local); break;
+            case IlTemp temp: EmitLocal(new IlLocal(temp.Name, temp.Init, temp.Type, temp.Origin)); break;
             case IlAssign assign: EmitAssign(assign); break;
             case IlCallStat call: Line(RenderExpr(call.Call) + ";"); break;
             case IlIf conditional: EmitIf(conditional); break;
             case IlWhile loop: EmitWhile(loop); break;
-            case IlRepeat repeat: EmitRepeat(repeat); break;
             case IlNumericFor loop: EmitNumericFor(loop); break;
             case IlForeachList loop: EmitForeachList(loop); break;
             case IlForeachDict loop: EmitForeachDict(loop); break;
@@ -689,9 +690,10 @@ public sealed class CEmitter
                 }
                 else Line("break;");
                 break;
-            case IlBreakScope scope: EmitBreakScope(scope); break;
+            case IlLabeled labeled: EmitLabeled(labeled); break;
+            case IlLeave leave: Line("goto " + _labels[leave.Label] + ";"); break;
             case IlContinue: EmitContinue(); break;
-            case IlMultiAssign multi: EmitMultiAssign(multi); break;
+            case IlCallOut multi: EmitCallOut(multi); break;
             case IlReturn ret: EmitReturn(ret); break;
             case IlDo block: EmitDo(block); break;
             default:
@@ -770,7 +772,7 @@ public sealed class CEmitter
                     {
                         var setup = new List<string>();
                         var place = RenderOwnedStructPlace(field.Recv, setup, out string? owner);
-                        var member = place + "." + Names.Field(field.Name);
+                        var member = place + "." + Names.Field(field.Field.Name);
                         if (setup.Count > 0)
                         {
                             // Evaluate the receiver and index before the value (C# order; C's `=` does not define the evaluation order of its sides)
@@ -794,7 +796,7 @@ public sealed class CEmitter
                     var fieldValue = Temp("stored");
                     Line(receiverType.CName + " " + temp + " = " + RenderExpr(field.Recv) + ";");
                     Line(targetType.CName + " " + fieldValue + " = " + value + ";");
-                    Line(temp + "->" + Names.Field(field.Name) + " = " + fieldValue + ";");
+                    Line(temp + "->" + Names.Field(field.Field.Name) + " = " + fieldValue + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + temp + ");");
                     return;
                 }
@@ -844,18 +846,6 @@ public sealed class CEmitter
 
     private void EmitReturn(IlReturn ret)
     {
-        if (_iifes.Count > 0)
-        {
-            var frame = _iifes[_iifes.Count - 1];
-            if (ret.Value == null || CType.Same(frame.Type, CType.Void))
-            {
-                if (ret.Value != null) Line(RenderExpr(ret.Value) + ";");
-                Line("goto " + frame.Label + ";");
-                return;
-            }
-            Line("{ " + frame.Result + " = " + RenderAt(ret.Value, frame.Type) + "; goto " + frame.Label + "; }");
-            return;
-        }
         if (ret.Value == null)
         {
             if (_ctorReturnValue != null)
@@ -934,6 +924,39 @@ public sealed class CEmitter
         FlushPendingClosures();
     }
 
+    // `place = initial value;`: the statements of the body of the initial value, in a block of their own, then the write of the value the body returns
+    private void EmitInit(string place, string field, IlBlock init, CType type)
+    {
+        // The body of the initial value is the body its closures are written in
+        var function = _body;
+        _body = _body + "_" + Names.Id(field);
+        EmitInitIn(place, init, type);
+        _body = function;
+    }
+
+    private void EmitInitIn(string place, IlBlock init, CType type)
+    {
+        int last = init.Stats.Count - 1;
+        if (last < 0 || !(init.Stats[last] is IlReturn value) || value.Value == null)
+        {
+            Fail.Report("an initial value does not end with its value");
+            return;
+        }
+        if (last == 0)
+        {
+            Line(place + " = " + RenderAt(value.Value, type) + ";");
+            return;
+        }
+        Line("{");
+        _indent++;
+        PushScope();
+        for (int i = 0; i < last; i++) EmitStat(init.Stats[i]);
+        Line(place + " = " + RenderAt(value.Value, type) + ";");
+        PopScope();
+        _indent--;
+        Line("}");
+    }
+
     private void EmitStaticFieldInits(ExClass cls)
     {
         _currentClass = cls;
@@ -945,7 +968,7 @@ public sealed class CEmitter
             if (!field.IsStatic) continue;
             var fact = _facts.Field(cls.Name, field.Name);
             if (fact.Init == null) continue;
-            Line(Names.StaticField(cls.Name, field.Name) + " = " + RenderAt(fact.Init, fact.Type) + ";");
+            EmitInit(Names.StaticField(cls.Name, field.Name), field.Name, fact.Init, fact.Type);
         }
         PopScope();
     }
@@ -1039,7 +1062,7 @@ public sealed class CEmitter
     private string RenderCast(IlCast cast)
     {
         var type = TypeOf(cast);
-        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.TypeRef) + ", " + Names.TypeIdMax(cast.TypeRef) + "))";
+        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.Type.Owner) + ", " + Names.TypeIdMax(cast.Type.Owner) + "))";
     }
 
     private string RenderNumericConvert(IlNumericConvert convert)
@@ -1224,7 +1247,7 @@ public sealed class CEmitter
         {
             if (expr is IlClosure closure) return RenderClosure(closure, place);
             // Passed by value, so no struct parameter copy (CopyTypes) is needed
-            if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.TypeRef, group.Method, place);
+            if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.Method.Owner, group.Method.Name, place);
         }
         // null in a T? place is the value with no value
         if (place.Kind == CTypeKind.Nullable && TypeOf(expr).Kind == CTypeKind.Null) return "((" + place.CName + "){0})";
@@ -1304,12 +1327,15 @@ public sealed class CEmitter
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
             case IlStaticCall call: return RenderUserCall(Named(call));
-            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Name), call.Args);
-            case IlHostValue value: return RenderForeignValue(HostValue(value.Name), out CType hostRendered);
+            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Callee.Full), call.Args);
+            case IlHostValue value: return RenderForeignValue(HostValue(value.Value.Full), out CType hostRendered);
             case IlDynCall dynCall: return RenderDynCall(dynCall);
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
-            case IlTable table: return RenderTable(table);
+            case IlNewList list: return RenderNewList(list);
+            case IlArrayOf array: return RenderArrayLiteral(array, TypeOf(array));
+            case IlNewDict dict: return RenderNewDict(dict);
+            case IlNewRecord record: return RenderObjectInitializer(record, TypeOf(record));
             case IlNewArray array: return RenderNewArray(array);
             case IlNewQueue queue: return RenderNewQueue(queue);
             case IlNewHashSet set: return RenderNewHashSet(set);
@@ -1328,7 +1354,6 @@ public sealed class CEmitter
             case IlNullableGetOrDefault gd: return RenderNullableGetOrDefault(gd);
             case IlLiftedBin lifted: return RenderLiftedBin(lifted);
             case IlLiftedUn liftedUn: return RenderLiftedUn(liftedUn);
-            case IlIife iife: return RenderIife(iife);
             case IlWith with: return RenderWith(with);
         }
         return Unsupported(expr);
@@ -1368,32 +1393,32 @@ public sealed class CEmitter
         if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
         {
             var node = Resolve(kvpVar.Name).CName;
-            if (field.Name == "Key")
+            if (field.Field.Name == "Key")
             {
                 if (receiver.KeyType!.Kind == CTypeKind.String) return node + "->key_s";
                 if (receiver.KeyType.Kind == CTypeKind.Ref) return "((" + receiver.KeyType.CName + ")" + node + "->key_s)";
                 return node + "->key_i";
             }
-            if (field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
-            Fail.Report("unknown KeyValuePair member: " + field.Name);
+            if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
+            Fail.Report("unknown KeyValuePair member: " + field.Field.Name);
             return "";
         }
         if (receiver.Kind == CTypeKind.StructVal)
-            return RenderStructPlace(field.Recv) + "." + Names.Field(field.Name);
+            return RenderStructPlace(field.Recv) + "." + Names.Field(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
         {
             Fail.Report("field receiver is not a class reference");
             return "";
         }
-        FieldInChain(receiver.Name!, field.Name);
-        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
+        FieldInChain(receiver.Name!, field.Field.Name);
+        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
     }
 
     // The C place of a static field of the program and its type
     private string StaticFieldOf(IlStaticField field, out CType type)
     {
-        bool known = TryStaticField(field.Owner, field.Name, out string cName, out CType found);
-        if (!known) Fail.Report("unknown static field: " + field.Owner + "." + field.Name);
+        bool known = TryStaticField(field.Field.Owner, field.Field.Name, out string cName, out CType found);
+        if (!known) Fail.Report("unknown static field: " + field.Field.Owner + "." + field.Field.Name);
         type = found;
         return cName;
     }
@@ -1691,7 +1716,7 @@ public sealed class CEmitter
     // The same call written by name, which is the form the functions for the program's functions take
     private static IlCall Named(IlStaticCall call)
     {
-        return new IlCall(call.Owner + "." + call.Method, call.Args, call.Ty, call.Origin);
+        return new IlCall(call.Callee.Owner + "." + call.Callee.Name, call.Args, call.Ty, call.Origin);
     }
 
     // digest consumes f32 bits directly, so strip IL's f32 stringification (__tcs_fstr) and
@@ -2073,21 +2098,6 @@ public sealed class CEmitter
         Line("}");
     }
 
-    private void EmitRepeat(IlRepeat repeat)
-    {
-        Line("do {");
-        _indent++;
-        _continueTargets.Add(null);
-        _breakTargets.Add(null);
-        PushScope();
-        EmitStats(repeat.Body.Stats);
-        PopScope();
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
-        _indent--;
-        Line("} while (" + RenderExpr(repeat.Cond) + ");");
-    }
-
     private void EmitContinue()
     {
         if (_continueTargets.Count == 0)
@@ -2152,22 +2162,14 @@ public sealed class CEmitter
         Line("}");
     }
 
-    // IlBreakScope: put a label right after the block, and a scope-bound break exits with a goto
-    // (with do { } while (0), continue would not reach the outer loop)
-    private void EmitBreakScope(IlBreakScope scope)
+    // IlLabeled: the statements, in the block around them, then a label that a leave goes to
+    private void EmitLabeled(IlLabeled labeled)
     {
-        var label = "tcs_brk_" + _serial;
+        var label = "tcs_l_" + _serial;
         _serial++;
-        _breakTargets.Add(label);
-        Line("{");
-        _indent++;
-        PushScope();
-        EmitStats(scope.Body.Stats);
-        PopScope();
-        _indent--;
-        Line("}");
+        _labels[labeled.Label] = label;
+        EmitStats(labeled.Body.Stats);
         Line(label + ": ;");
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
     }
 
     // ---- Lists ----
@@ -2189,35 +2191,6 @@ public sealed class CEmitter
         }
         at = "tcs_list_at";
         return "tcs_list_length";
-    }
-
-    // Sequential execution in expression position (IlIife) is a GNU statement expression. An inner return
-    // is an assignment to the result variable + a goto to the trailing label (it does not jump out of the expression)
-    // (_iifes is a core List<IifeFrame>; the last element is the top)
-
-    private string RenderIife(IlIife iife)
-    {
-        var type = TypeOf(iife);
-        var result = Temp("iife");
-        var label = Temp("iife_done");
-        var start = _output.Count;
-        var savedIndent = _indent;
-        _indent = 1;
-        PushScope();
-        _iifes.Add(new IifeFrame(result, label, type));
-        EmitStats(iife.Stats);
-        _iifes.RemoveAt(_iifes.Count - 1);
-        PopScope();
-        var bodyParts = new List<string>();
-        for (var k = start; k < _output.Count; k++) bodyParts.Add(_output[k]);
-        var body = string.Join("", bodyParts);
-        while (_output.Count > start) _output.RemoveAt(_output.Count - 1);
-        _indent = savedIndent;
-        var isVoid = CType.Same(type, CType.Void);
-        var declaration = isVoid
-            ? "" : $"{type.CName} {result} = {ZeroInit(type)}; ";
-        var value = isVoid ? "" : $"{result}; ";
-        return $"({{ {declaration}\n{body}{label}: ;\n{value}}})";
     }
 
     private string CallClosure(string closure, CType closureType, List<string> args)
@@ -2541,16 +2514,8 @@ public sealed class CEmitter
         return $"{rendered}, NULL";
     }
 
-    private string RenderDictTable(IlTable table)
+    private string RenderNewDict(IlNewDict table)
     {
-        foreach (var e in table.Entries)
-        {
-            if (e.NameKey != null || e.Key == null)
-            {
-                Fail.Report("mixed IlTable entries are not supported");
-                return "";
-            }
-        }
         var type = TypeOf(table);
         if (Fail.Failed) return "";
         if (!_facts.IsDictKey(type.KeyType!))
@@ -2564,14 +2529,14 @@ public sealed class CEmitter
             $"{_facts.KeyKind(type.KeyType!)}, " +
             $"sizeof({type.Element!.CName}), {LayoutRef(type.Element)}), {RuntimeTypeId(type)}); ");
         // Evaluate key → value in that order, as in C#
-        foreach (var entry in table.Entries)
+        foreach (var entry in table.Pairs)
         {
             var keyTemp = Temp("dict_key");
-            sb.Add($"{type.KeyType!.CName} {keyTemp} = {RenderExpr(entry.Key!)}; ");
+            sb.Add($"{type.KeyType!.CName} {keyTemp} = {RenderExpr(entry.Key)}; ");
             var valueTemp = Temp("dict_value");
             sb.Add($"{type.Element!.CName} {valueTemp} = " +
                 $"{RenderAt(entry.Value, type.Element!)}; ");
-            // An entry of an initializer is an Add: the same key twice faults
+            // A pair of an initializer is an Add: the same key twice faults
             sb.Add($"*({type.Element!.CName} *)tcs_dict_add({dictTemp}, " +
                 $"{DictKeyArgs(type.KeyType!, keyTemp)}) = {valueTemp}; ");
         }
@@ -2597,19 +2562,14 @@ public sealed class CEmitter
         return null;
     }
 
-    private void EmitMultiAssign(IlMultiAssign multi)
+    private void EmitCallOut(IlCallOut multi)
     {
-        if (EmitForeignMultiAssign(multi)) return;
+        if (EmitForeignCallOut(multi)) return;
         if (EmitUserOutCall(multi)) return;
-        if (multi.Values.Count == multi.Targets.Count && multi.Values.Count > 0)
-        {
-            EmitPairwiseMultiAssign(multi);
-            return;
-        }
         IlCall? tryGet = null;
         IlVar? foundVar = null;
         IlVar? valueVar = null;
-        if (multi.Values.Count == 1 && multi.Values[0] is IlCall single
+        if (multi.Call is IlCall single
             && (single.Callee == "Dict.TryGet" || single.Callee == "Math.TryParseInt"
                 || single.Callee == "Math.TryParseFloat")
             && multi.Targets.Count == 2
@@ -2623,22 +2583,20 @@ public sealed class CEmitter
         if (tryGet == null || foundVar == null || valueVar == null)
         {
             Fail.Report(
-                "only (found, value) multi-return intrinsics are supported in multi-assign");
+                "only (found, value) built-in calls write places");
             return;
         }
         var parsedType = TryParseValueType(tryGet.Callee);
         if (parsedType != null)
         {
-            EmitTryParse(multi, tryGet, parsedType, foundVar, valueVar);
+            EmitTryParse(tryGet, parsedType, foundVar, valueVar);
             return;
         }
         if (Fail.Failed) return;
         var dictType = TypeOf(tryGet.Args[0]); var valueType = dictType.Element!;
 
-        var found = multi.Declare
-            ? DeclareLocal(foundVar.Name, CType.Bool) : Resolve(foundVar.Name);
-        var value = multi.Declare
-            ? DeclareLocal(valueVar.Name, valueType) : Resolve(valueVar.Name);
+        var found = Resolve(foundVar.Name);
+        var value = Resolve(valueVar.Name);
         var dictTemp = Temp("dict");
         var fallbackTemp = Temp("fallback");
         Line($"TcsDict *{dictTemp} = {RenderExpr(tryGet.Args[0])};");
@@ -2675,24 +2633,23 @@ public sealed class CEmitter
         MethodFact? fact = null;
         if (call is IlStaticCall userCall)
         {
-            if (TryStructCallee(userCall.Owner + "." + userCall.Method, out var st, out var member))
+            if (TryStructCallee(userCall.Callee.Owner + "." + userCall.Callee.Name, out var st, out var member))
             {
                 if (member != "ctor" && member != "op_Equality") fact = _facts.Method(st.Name, member);
             }
-            else if (_classes.ContainsKey(userCall.Owner)) fact = _facts.Method(userCall.Owner, userCall.Method);
+            else if (_classes.ContainsKey(userCall.Callee.Owner)) fact = _facts.Method(userCall.Callee.Owner, userCall.Callee.Name);
         }
         else if (call is IlInvoke invoke && TypeOf(invoke.Recv).Kind == CTypeKind.Ref)
-            fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method);
+            fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method.Name);
         if (fact != null && fact.OutParameters.Count > 0) return fact;
         return null;
     }
 
-    // Call to a user-defined method with out: IlMultiAssign([return value?, out...], [call]).
+    // Call to a user-defined method with out: IlCallOut([return value?, out...], call).
     // Pass stack temporaries as receivers, and assign to the receivers after the call
-    private bool EmitUserOutCall(IlMultiAssign multi)
+    private bool EmitUserOutCall(IlCallOut multi)
     {
-        if (multi.Values.Count != 1) return false;
-        var call = multi.Values[0];
+        var call = multi.Call;
         var fact = UserOutCallee(call);
         if (fact == null) return false;
         var hasReturn = !CType.Same(fact.ReturnType, CType.Void);
@@ -2721,24 +2678,11 @@ public sealed class CEmitter
         return true;
     }
 
-    // An overload separate from DeclareLocal(name, type, value) in CEmitter.cs (declares without an initial value and returns the variable)
-    private Variable DeclareLocal(string name, CType type)
-    {
-        var variable = new Variable("v_" + Names.Id(name) + "_" + _serial, type);
-        _serial++;
-        AddVariable(name, variable);
-        Line($"{type.CName} {variable.CName};");
-        return variable;
-    }
-
-    private void EmitTryParse(IlMultiAssign multi, IlCall call, CType parsedType,
-        IlVar foundVar, IlVar valueVar)
+    private void EmitTryParse(IlCall call, CType parsedType, IlVar foundVar, IlVar valueVar)
     {
         if (Fail.Failed) return;
-        var found = multi.Declare
-            ? DeclareLocal(foundVar.Name, CType.Bool) : Resolve(foundVar.Name);
-        var value = multi.Declare
-            ? DeclareLocal(valueVar.Name, parsedType) : Resolve(valueVar.Name);
+        var found = Resolve(foundVar.Name);
+        var value = Resolve(valueVar.Name);
         var text = Temp("parse_text");
         var fallback = Temp("fallback");
         var helper = CType.Same(parsedType, CType.I32) ? "tcs_try_parse_i32" : "tcs_try_parse_f32";
@@ -2748,40 +2692,6 @@ public sealed class CEmitter
         var valuePlace = value.Boxed ? "(*" + value.CName + ")" : value.CName;
         Line($"{foundPlace} = " +
             $"{helper}({text}, &{valuePlace}, {fallback});");
-    }
-
-    // Deconstructing assignment `(a, b) = (x, y)` / `var (a, b) = r`: evaluate the whole right side, then
-    // assign from the left
-    private void EmitPairwiseMultiAssign(IlMultiAssign multi)
-    {
-        var tempNames = new List<string>();
-        var tempTypes = new List<CType>();
-        foreach (var value in multi.Values)
-        {
-            var type = TypeOf(value);
-            var temp = Temp("multi");
-            Line($"{type.CName} {temp} = {RenderExpr(value)};");
-            AddVariable(temp, new Variable(temp, type));
-            tempNames.Add(temp);
-            tempTypes.Add(type);
-        }
-        for (var i = 0; i < multi.Targets.Count; i++)
-        {
-            var temp = tempNames[i];
-            var type = tempTypes[i];
-            if (multi.Targets[i] is IlVar discard && discard.Name == "_") continue;
-            if (multi.Declare)
-            {
-                if (multi.Targets[i] is IlVar declared)
-                {
-                    var variable = DeclareLocal(declared.Name, type);
-                    Line($"{variable.CName} = {temp};");
-                }
-                else Fail.Report("multi-assign declaration target is not a variable");
-                continue;
-            }
-            EmitAssign(new IlAssign(multi.Targets[i], new IlVar(temp, null, null), null));
-        }
     }
 
     // ---- Intrinsics ----
@@ -3369,7 +3279,13 @@ public sealed class CEmitter
             Fail.Report("closure arity mismatch with target type");
             return "";
         }
-        var fnName = LiftedName("closure");
+        // The function is named by the body the closure is written in and its number there
+        if (_body == "") Fail.Report("a closure is lifted outside a body");
+        var fnName = "tcs_closure" + closure.Ordinal + "_of_" + _body;
+        var outerBody = _body;
+        var outerLifted = _bodyLifted;
+        _body = fnName;
+        _bodyLifted = 0;
         // Captures = the enclosing boxed variables referenced by the closure body and copies of iteration
         // KeyValuePairs. Those referenced by nested closures are included too, since they are passed in through the lifted function's
         // cells
@@ -3394,9 +3310,6 @@ public sealed class CEmitter
             $"static {target.Element!.CName} {fnName}({declParams});");
         var saved = _output.Count;
         var savedIndent = _indent;
-        // Do not carry the outer IIFE's return binding into the closure body
-        var savedIifes = _iifes;
-        _iifes = new List<IifeFrame>();
         _indent = 0;
         Line($"static {target.Element!.CName}");
         var paramParts = new List<string>();
@@ -3448,17 +3361,19 @@ public sealed class CEmitter
             _currentMethodFact = outerFact;
         }
         _capturedNames = outerCaptured;
+        _body = outerBody;
+        _bodyLifted = outerLifted;
         PopScope();
         _indent--;
         Line("}");
         Line();
         _indent = savedIndent;
-        _iifes = savedIifes;
         var codeParts = new List<string>();
         for (var i = saved; i < _output.Count; i++) codeParts.Add(_output[i]);
         var code = string.Join("", codeParts);
         while (_output.Count > saved) _output.RemoveAt(_output.Count - 1);
-        _pendingClosures.Add(code);
+        // A closure that is written twice in the C text is one function
+        if (_liftedClosures.Add(fnName)) _pendingClosures.Add(code);
 
         var make = new List<string>();
         var closTemp = Temp("closure");
@@ -3911,7 +3826,7 @@ public sealed class CEmitter
             {
                 var inner = RenderOwnedStructPlace(field.Recv, setup, out string? innerOwner);
                 owner = innerOwner;
-                return inner + "." + Names.Field(field.Name);
+                return inner + "." + Names.Field(field.Field.Name);
             }
             if (receiverType.Kind == CTypeKind.Ref)
             {
@@ -3919,7 +3834,7 @@ public sealed class CEmitter
                 var fieldOwner = Temp("owner");
                 setup.Add(classType.CName + " " + fieldOwner + " = " + RenderExpr(field.Recv) + "; ");
                 owner = fieldOwner;
-                return fieldOwner + "->" + Names.Field(field.Name);
+                return fieldOwner + "->" + Names.Field(field.Field.Name);
             }
         }
         if (expr is IlIndex index && index.PlusOne)
@@ -3969,9 +3884,9 @@ public sealed class CEmitter
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
                 return RenderStructPlace(field.Recv) + "." +
-                    Names.Field(field.Name);
+                    Names.Field(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Ref)
-                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
+                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Kvp)
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
                 // with CS1612, and IsStructPlace sends mutating methods to a copy)
@@ -3982,7 +3897,7 @@ public sealed class CEmitter
         }
         if (expr is IlParen paren)
             return "(" + RenderStructPlace(paren.E) + ")";
-        if (expr is IlNullableValue || expr is IlIife || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
+        if (expr is IlNullableValue || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
             || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
@@ -4250,8 +4165,7 @@ public sealed class CEmitter
         {
             if (field.Init == null) continue;
             var fieldType = _facts.Map(field.Type);
-            Line($"(*v_self).{Names.Field(field.Name)} = " +
-                RenderAt(field.Init, fieldType) + ";");
+            EmitInit($"(*v_self).{Names.Field(field.Name)}", field.Name, field.Init, fieldType);
         }
         _ctorReturnValue = "(*v_self)";
         EmitStats(ctorBody.Stats);
@@ -4367,8 +4281,8 @@ public sealed class CEmitter
         sb.Add($"{type.CName} {copy} = " + RenderExpr(with.Src) + "; ");
         foreach (var o in with.Overrides)
         {
-            var fieldType = _facts.StructField(type.Name!, o.Name);
-            sb.Add($"{copy}.{Names.Field(o.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            var fieldType = _facts.StructField(type.Name!, o.Member.Name);
+            sb.Add($"{copy}.{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4562,8 +4476,8 @@ public sealed class CEmitter
         sb.Add($"TCS_GC_HEADER({copy})->type_id = {header}->type_id; ");
         foreach (var o in with.Overrides)
         {
-            var fieldType = FieldInChain(type.Name!, o.Name).Type;
-            sb.Add($"{copy}->{Names.Field(o.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            var fieldType = FieldInChain(type.Name!, o.Member.Name).Type;
+            sb.Add($"{copy}->{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4642,11 +4556,7 @@ public sealed class CEmitter
                 {
                     if (field.IsStatic) continue;
                     var fact = _facts.Field(cls.Name, field.Name);
-                    if (fact.Init != null)
-                    {
-                        Line($"object->{Names.Field(field.Name)} = " +
-                            RenderAt(fact.Init, fact.Type) + ";");
-                    }
+                    if (fact.Init != null) EmitInit($"object->{Names.Field(field.Name)}", field.Name, fact.Init, fact.Type);
                 }
                 if (ctor != null && ctor.Body != null)
                     EmitStats(ctor.Body.Stats);
@@ -4756,11 +4666,11 @@ public sealed class CEmitter
     {
         var receiver = TypeOf(invoke.Recv);
         if (receiver.Kind == CTypeKind.Random)
-            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method, invoke.Args);
-        var foreign = ForeignInstanceMethod(receiver, invoke.Method);
+            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method.Name, invoke.Args);
+        var foreign = ForeignInstanceMethod(receiver, invoke.Method.Name);
         if (foreign != null)
             return RenderForeignCall(foreign, invoke.Args, invoke.Recv);
-        var fact = ResolveInvokeFact(receiver, invoke.Method);
+        var fact = ResolveInvokeFact(receiver, invoke.Method.Name);
         // If a descendant redeclares it, dispatch on the runtime type (il-spec §9)
         // The dispatcher belongs to the topmost declaring class in the chain (even if the receiver has an intermediate class
         // type, it goes through the same dispatcher)
@@ -4864,13 +4774,13 @@ public sealed class CEmitter
     }
 
     // ==== tcs2c/CEmitter.Creation.cs ====
-    // Construction expressions: new of class / struct, List / Dictionary literals (IlTable),
+    // Construction expressions: new of class / struct, List / Dictionary literals,
     // fixed-length arrays (IlNewArray).
 
     private string RenderNew(IlNewObj creation)
     {
-        if (IsRandomTypeName(creation.TypeName)) return RenderRandomNew(creation);
-        if (_facts.Structs.ContainsKey(creation.TypeName))
+        if (IsRandomTypeName(creation.Ctor.Owner)) return RenderRandomNew(creation);
+        if (_facts.Structs.ContainsKey(creation.Ctor.Owner))
         {
             // Zero value of a struct. Explicit ctor calls (S.ctor) go through IlCall, so
             // they never arrive here with args
@@ -4878,15 +4788,15 @@ public sealed class CEmitter
             {
                 Fail.Report(
                     "struct constructor is not supported by the C backend: " +
-                    creation.TypeName);
+                    creation.Ctor.Owner);
                 return "";
             }
-            return "((" + CType.Struct(creation.TypeName).CName + "){0})";
+            return "((" + CType.Struct(creation.Ctor.Owner).CName + "){0})";
         }
         ExClass? cls;
-        if (!_classes.TryGetValue(creation.TypeName, out cls))
+        if (!_classes.TryGetValue(creation.Ctor.Owner, out cls))
         {
-            Fail.Report($"unknown class: {creation.TypeName}");
+            Fail.Report($"unknown class: {creation.Ctor.Owner}");
             return "";
         }
         if (cls.IsInterface)
@@ -4898,15 +4808,15 @@ public sealed class CEmitter
         foreach (var c in CtorsOrDefault(cls))
         {
             string ctorName = c != null ? c.Name : "new";
-            if (ctorName == creation.Ctor)
+            if (ctorName == creation.Ctor.Name)
             {
                 ctor = c;
                 break;
             }
         }
-        if (ctor == null && !(creation.Ctor == "new" && cls.Ctors.Count == 0))
+        if (ctor == null && !(creation.Ctor.Name == "new" && cls.Ctors.Count == 0))
         {
-            Fail.Report($"unknown constructor: {cls.Name}.{creation.Ctor}");
+            Fail.Report($"unknown constructor: {cls.Name}.{creation.Ctor.Name}");
             return "";
         }
         var function = Names.New(CtorSymbol(cls, ctor));
@@ -4922,39 +4832,21 @@ public sealed class CEmitter
     }
 
     // Fixed-length array literal (new T[] { ... }): allocate by element count and store in order
-    private string RenderArrayLiteral(IlTable table, CType type)
+    private string RenderArrayLiteral(IlArrayOf table, CType type)
     {
         var array = Temp("array");
         var statements = new List<string>();
         statements.Add(
-            $"TcsArray *{array} = tcs_typed(tcs_array_new({table.Entries.Count}, " +
+            $"TcsArray *{array} = tcs_typed(tcs_array_new({table.Items.Count}, " +
             $"sizeof({type.ElementCName}), {LayoutRef(type.Element!)}), {RuntimeTypeId(type)}); ");
-        for (int i = 0; i < table.Entries.Count; i++)
+        for (int i = 0; i < table.Items.Count; i++)
             statements.Add($"(({type.ElementCName} *){array}->data)[{i}] = " +
-                RenderAt(table.Entries[i].Value, type.Element!) + "; ");
+                RenderAt(table.Items[i], type.Element!) + "; ");
         return "({ " + string.Join("", statements) + array + "; })";
     }
 
-    private string RenderTable(IlTable table)
+    private string RenderNewList(IlNewList table)
     {
-        if (table.ObjectType != null)
-        {
-            return RenderObjectInitializer(table, TypeOf(table));
-        }
-        bool hasKey = false;
-        bool hasNameKey = false;
-        foreach (var e in table.Entries)
-        {
-            if (e.Key != null) hasKey = true;
-            if (e.NameKey != null) hasNameKey = true;
-        }
-        if (table.KeyType != null || hasKey)
-            return RenderDictTable(table);
-        if (hasNameKey)
-        {
-            Fail.Report("option-table IlTable is not supported");
-            return "";
-        }
         var type = TypeOf(table);
         if (Fail.Failed) return "";
         if (type.Element != null && !IsStorageType(type.Element))
@@ -4962,7 +4854,6 @@ public sealed class CEmitter
             Fail.Report("unsupported List element type: " + type.Element.Display());
             return "";
         }
-        if (type.Kind == CTypeKind.Array) return RenderArrayLiteral(table, type);
         if (type.Kind != CTypeKind.List) return "";
         var list = Temp("list");
         var elementSize = type.Element == null ? "0" : $"sizeof({type.ElementCName})";
@@ -4971,14 +4862,14 @@ public sealed class CEmitter
         statements.Add(
             $"TcsList *{list} = tcs_typed(tcs_list_new({elementSize}, {layout}), " +
             $"{RuntimeTypeId(type)}); ");
-        foreach (var entry in table.Entries)
+        foreach (var item in table.Items)
         {
             var value = Temp("list_item");
             statements.Add(type.ElementCName);
             statements.Add(" ");
             statements.Add(value);
             statements.Add(" = ");
-            statements.Add(RenderAt(entry.Value, type.Element!));
+            statements.Add(RenderAt(item, type.Element!));
             statements.Add("; ");
             statements.Add("tcs_list_add(");
             statements.Add(list);
@@ -5270,7 +5161,7 @@ public sealed class CEmitter
     }
 
     // External data class created with an object initializer (new Options { X = ... })
-    private string RenderObjectInitializer(IlTable table, CType type)
+    private string RenderObjectInitializer(IlNewRecord table, CType type)
     {
         if (type.Kind == CTypeKind.StructVal) return RenderStructInitializer(table, type);
         if (type.Kind != CTypeKind.Ref)
@@ -5287,14 +5178,9 @@ public sealed class CEmitter
         var name = Temp("object");
         var text = new List<string>();
         text.Add(type.CName + " " + name + " = " + Names.New(cls.Name) + "(); ");
-        foreach (var entry in table.Entries)
+        foreach (var entry in table.Members)
         {
-            string? key = entry.NameKey;
-            if (key == null)
-            {
-                Fail.Report("object initializer entry needs a member name");
-                return "";
-            }
+            string key = entry.Member.Name;
             var field = FieldInChain(cls.Name, key);
             text.Add(name + "->" + Names.Field(key) + " = " + RenderAt(entry.Value, field.Type) + "; ");
         }
@@ -5302,19 +5188,14 @@ public sealed class CEmitter
     }
 
     // Value of a --ref struct created with an object initializer (new Vec2 { X = ... }): start from the zero value and set the fields in the written order
-    private string RenderStructInitializer(IlTable table, CType type)
+    private string RenderStructInitializer(IlNewRecord table, CType type)
     {
         var name = Temp("value");
         var text = new List<string>();
         text.Add(type.CName + " " + name + " = {0}; ");
-        foreach (var entry in table.Entries)
+        foreach (var entry in table.Members)
         {
-            string? key = entry.NameKey;
-            if (key == null)
-            {
-                Fail.Report("object initializer entry needs a member name");
-                return "";
-            }
+            string key = entry.Member.Name;
             var fieldType = _facts.StructField(type.Name!, key);
             text.Add(name + "." + Names.Field(key) + " = " + RenderAt(entry.Value, fieldType) + "; ");
         }
@@ -5323,17 +5204,14 @@ public sealed class CEmitter
 
     // Foreign call with out parameters: (a, b) = api.poll(args), or (ret, a, b) = api.try(args) if there is a return value.
     // out is passed as a pointer to the variable (C# T is C T, and out T is T *)
-    private bool EmitForeignMultiAssign(IlMultiAssign multi)
+    private bool EmitForeignCallOut(IlCallOut multi)
     {
         ExForeignMethod? method = null;
         List<IlExpr>? callArgs = null;
-        if (multi.Values.Count == 1)
+        if (multi.Call is IlHostCall outCall)
         {
-            if (multi.Values[0] is IlHostCall outCall)
-            {
-                method = HostMethod(outCall.Name);
-                callArgs = outCall.Args;
-            }
+            method = HostMethod(outCall.Callee.Full);
+            callArgs = outCall.Args;
         }
         if (method == null || callArgs == null) return false;
         var returnType = _facts.Map(method.ReturnType);
@@ -5366,8 +5244,7 @@ public sealed class CEmitter
                         values.Add("&" + discard);
                         continue;
                     }
-                    Variable variable = multi.Declare && TryResolve(target.Name) == null
-                        ? DeclareLocal(target.Name, type) : Resolve(target.Name);
+                    Variable variable = Resolve(target.Name);
                     values.Add(variable.Boxed ? variable.CName : "&" + variable.CName);
                     if (variable.Boxed && NeedsBarrier(type)) Line("tcs_wb(" + variable.CName + ");");
                 }
@@ -5402,8 +5279,7 @@ public sealed class CEmitter
             Line(hostCall + ";");
             return true;
         }
-        Variable ret = multi.Declare && TryResolve(retTarget.Name) == null
-            ? DeclareLocal(retTarget.Name, returnType) : Resolve(retTarget.Name);
+        Variable ret = Resolve(retTarget.Name);
         Line(ret.Boxed ? "(*" + ret.CName + ") = " + hostCall + ";" : ret.CName + " = " + hostCall + ";");
         if (ret.Boxed && NeedsBarrier(returnType)) Line("tcs_wb(" + ret.CName + ");");
         return true;
@@ -6476,20 +6352,6 @@ public sealed class TypeRange
     {
         First = first;
         Last = last;
-    }
-}
-
-public sealed class IifeFrame
-{
-    public string Result;
-    public string Label;
-    public CType Type;
-
-    public IifeFrame(string result, string label, CType type)
-    {
-        Result = result;
-        Label = label;
-        Type = type;
     }
 }
 

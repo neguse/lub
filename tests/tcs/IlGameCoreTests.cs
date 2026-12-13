@@ -28,11 +28,12 @@ public class IlGameCoreTests
             }
             """]);
         var methods = program.Classes.Single().Methods;
-        var array = Assert.IsType<IlTable>(Assert.IsType<IlReturn>(methods[0].Body!.Stats[0]).Value);
-        var list = Assert.IsType<IlTable>(Assert.IsType<IlReturn>(methods[1].Body!.Stats[0]).Value);
-        Assert.True(array.IsArray);
-        Assert.False(list.IsArray);
-        Assert.Equal("float", array.ElementType!.Text);
+        var array = Assert.IsType<IlArrayOf>(Assert.IsType<IlReturn>(methods[0].Body!.Stats[0]).Value);
+        var list = Assert.IsType<IlNewList>(Assert.IsType<IlReturn>(methods[1].Body!.Stats[0]).Value);
+        Assert.Equal(2, array.Items.Count);
+        Assert.Equal(2, list.Items.Count);
+        Assert.Equal("float", array.ElementType.Text);
+        Assert.Equal("float", list.ElementType.Text);
     }
 
     [Fact]
