@@ -7,14 +7,14 @@ namespace Tcs;
 public static class IlCaptures
 {
     /// <summary>closure を、外から捕捉する変数の名前 (初めて現れる順) を付けて作る。</summary>
-    public static IlClosure Closure(List<string> parameters, IlBlock? body, IlExpr? exprBody, IlType? type, IlPos? origin)
+    public static IlClosure Closure(int ordinal, List<string> parameters, IlBlock? body, IlExpr? exprBody, IlType? type, IlPos? origin)
     {
         var free = new List<string>();
         var scopes = new List<List<string>>();
         scopes.Add(new List<string>(parameters));
         if (body != null) VisitBlock(body, null, null, scopes, free);
         if (exprBody != null) Visit(exprBody, scopes, free);
-        return new IlClosure(parameters, body, exprBody, free, type, origin);
+        return new IlClosure(ordinal, parameters, body, exprBody, free, type, origin);
     }
 
     /// <summary>node (関数の本体) の中の closure が捕捉する変数の名前。その関数の変数のうち、cell に置くもの。</summary>
@@ -79,14 +79,13 @@ public static class IlCaptures
                 if (local.Init != null) Visit(local.Init, scopes, free);
                 scopes[scopes.Count - 1].Add(local.Name);
                 return;
-            case IlMultiAssign multi:
-                if (!multi.Declare) break;
-                foreach (var value in multi.Values) Visit(value, scopes, free);
-                foreach (var target in multi.Targets)
-                {
-                    if (target is IlVar declared) scopes[scopes.Count - 1].Add(declared.Name);
-                    else Visit(target, scopes, free);
-                }
+            case IlTemp temp:
+                Visit(temp.Init, scopes, free);
+                scopes[scopes.Count - 1].Add(temp.Name);
+                return;
+            // The statements of a labeled statement are in the scope around it
+            case IlLabeled labeled:
+                foreach (var stat in labeled.Body.Stats) Visit(stat, scopes, free);
                 return;
             // Of the free names of a nested closure, those not declared here go outward
             case IlClosure nested:
@@ -108,11 +107,6 @@ public static class IlCaptures
             case IlForeachRunes each:
                 Visit(each.Str, scopes, free);
                 VisitBlock(each.Body, each.Var, null, scopes, free);
-                return;
-            case IlIife iife:
-                scopes.Add(new List<string>());
-                foreach (var stat in iife.Stats) Visit(stat, scopes, free);
-                scopes.RemoveAt(scopes.Count - 1);
                 return;
         }
         foreach (var child in IlNodes.Children(node)) Visit(child, scopes, free);

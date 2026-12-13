@@ -107,46 +107,12 @@ public class IlTypingTests
     }
 
     [Fact]
-    public void StraightLineIifeWithoutAReturnedValueIsVoid()
-    {
-        var call = new IlCallStat(new IlCall("Dict.Add", new List<IlExpr>(), IlType.Void, null), null);
-        Assert.Equal("void", TypeOf(IlTyping.Iife(new List<IlStat> { call }, null)));
-        Assert.Equal("void", TypeOf(IlTyping.Iife(new List<IlStat> { call, new IlReturn(null, null) }, null)));
-        var branch = new IlIf(new List<IlArm> { new IlArm(Var(IlType.Bool), new IlBlock(new List<IlStat> { call })) }, null, null);
-        Assert.Null(TypeOf(IlTyping.Iife(new List<IlStat> { branch }, null)));
-    }
-
-    [Fact]
     public void IndexHasTheElementType()
     {
         var ints = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
         Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), true, false, null)));
         Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), true, false, null)));
         Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), true, false, null)));
-    }
-
-    [Fact]
-    public void StraightLineIifeHasTheTypeOfItsReturn()
-    {
-        var stats = new List<IlStat>
-        {
-            new IlLocal("t", IlLiterals.Int(1), null, null),
-            new IlReturn(Var(IlType.Int), null),
-        };
-        Assert.Equal("int", TypeOf(IlTyping.Iife(stats, null)));
-    }
-
-    [Fact]
-    public void IifeWithABranchHasNoDecidedType()
-    {
-        // The branch can return a value of another type (`int` here, where the last return is `int?`)
-        var early = new IlBlock(new List<IlStat> { new IlReturn(Var(IlType.Int), null) });
-        var stats = new List<IlStat>
-        {
-            new IlIf(new List<IlArm> { new IlArm(Var(IlType.Bool), early) }, null, null),
-            new IlReturn(Var(NullableInt), null),
-        };
-        Assert.Null(TypeOf(IlTyping.Iife(stats, null)));
     }
 
     [Fact]

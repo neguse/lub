@@ -11,6 +11,12 @@ public static class IlNames
     public static string MethodName(Symbol m)
     {
         if (m.Kind != SymKind.Method) return m.Name;
+        if (m.MethodText == null) m.MethodText = NameOfMethod(m);
+        return m.MethodText;
+    }
+
+    private static string NameOfMethod(Symbol m)
+    {
         if (m.Owner != null && m.Owner.IsRef) return m.IlName;
         var implemented = ImplementedInterfaceMethod(m);
         // Methods of a --ref interface use the C# name (not the host name; tcs check stops at RefInterfaceImplementation, and the tcs VM and C call by the C# name)

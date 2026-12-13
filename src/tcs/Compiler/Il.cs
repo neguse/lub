@@ -26,6 +26,13 @@ public sealed class IlPos
     }
 }
 
+// What a labeled statement is left by: an IlLeave names the IlLabeled it leaves by this object
+public sealed class IlLabel
+{
+    // The number of the label in the text of the body it is in (given when the text is made)
+    public int Number = -1;
+}
+
 public interface IlExpr
 {
     // The checked type of the value. null on an expression the builder put together itself
@@ -142,12 +149,20 @@ public record IlInvoke(IlExpr Recv, string Method, List<IlExpr> Args, IlType? Ty
 // Class creation: TypeName.Ctor(args)
 public record IlNewObj(string TypeName, List<IlExpr> Args, string Ctor, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Entry of a table construction. [k]=v if there is a Key, name=v if there is a NameKey, an array entry if neither
-public record IlTableEntry(IlExpr? Key, IlExpr Value, string? NameKey);
+// A new List that has these elements, in this order (none: an empty List). ElementType is the type of an element
+public record IlNewList(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Table construction (List / Dictionary literals, option tables of reference types).
-// ElementType is the element type of an array / List literal (for the C backend)
-public record IlTable(List<IlTableEntry> Entries, IlType? ElementType, IlType? KeyType, bool IsArray, IlType? ObjectType, IlType? Ty, IlPos? Origin) : IlExpr;
+// A new array that has these elements (`new T[] { ... }`)
+public record IlArrayOf(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// One pair of a new Dictionary
+public record IlPair(IlExpr Key, IlExpr Value);
+
+// A new Dictionary that has these pairs (none: an empty Dictionary). Each pair is added as Add does: a key that is there already faults
+public record IlNewDict(IlType KeyType, IlType ValueType, List<IlPair> Pairs, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// A new value of a type the host declares (a data class or a struct of a --ref module), with each member of Members set to its value
+public record IlNewRecord(IlType ObjectType, List<IlOverride> Members, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Fixed-length array `new T[n]`. Elements are T's default value (Default: its IL for value types, the IlNewObj zero value for structs, null for reference types)
 public record IlNewArray(IlType ElementType, IlExpr Length, IlExpr? Default, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -180,12 +195,11 @@ public enum IlPrimType
 // Primitive type test of the value inside an object
 public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Sequential execution in expression position: runs a statement list in order, and the return value is the expression's value (a GNU statement expression in C). The statements inside are limited to local / assignment / call / return / if
-public record IlIife(List<IlStat> Stats, IlType? Ty, IlPos? Origin) : IlExpr;
-
 // Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals.
+// Ordinal is the number of the closure among those of the body it is written in, in the order they are written (a closure inside it counts in its own body):
+// with the identity of that body, it is the identity of the function.
 // Free is the names of the variables it captures from outside (Compiler/IlCaptures.cs makes the closure with them)
-public record IlClosure(List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlClosure(int Ordinal, List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
 public record IlMethodGroup(string TypeRef, string Method, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -249,7 +263,7 @@ public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExp
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
 public record IlCast(IlExpr E, string TypeRef, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Override entry of a with expression
+// A member and the value it is set to (of a with expression, of a new value of a host type)
 public record IlOverride(string Name, IlExpr Value);
 
 // Record with expression (shallow copy and overrides). If Src is an IlStructCopy, it is already copied (with on a struct)
@@ -262,6 +276,10 @@ public record IlBlock(List<IlStat> Stats);
 // Variable introduction. Type is the declared type (set even when there is an Init)
 public record IlLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
 
+// A temporary: a variable that has the value of Init and is read exactly once, by a statement after this one in the same block.
+// The order pass makes it for the value of an operation that is not the whole value of a statement
+public record IlTemp(string Name, IlExpr Init, IlType Type, IlPos? Origin) : IlStat;
+
 public record IlAssign(IlExpr Target, IlExpr Value, IlPos? Origin) : IlStat;
 
 public record IlCallStat(IlExpr Call, IlPos? Origin) : IlStat;
@@ -271,11 +289,9 @@ public record IlArm(IlExpr Cond, IlBlock Body);
 
 public record IlIf(List<IlArm> Arms, IlBlock? Else, IlPos? Origin) : IlStat;
 
-// while. Trailer is the increment from desugaring a for (after the continue label)
+// while. Trailer runs after the body and before the next test, also when the body continues (the increment of a for, the test of a loop that tests after its body).
+// A break in Trailer leaves the loop
 public record IlWhile(IlExpr Cond, IlBlock Body, IlBlock? Trailer, IlPos? Origin) : IlStat;
-
-// do-while (evaluates Cond after the body and repeats if true)
-public record IlRepeat(IlBlock Body, IlExpr Cond, IlPos? Origin) : IlStat;
 
 // Numeric for: sets the int Var to Start and, while Var < Limit (Var <= Limit when Inclusive), repeats, incrementing Var by 1 (wrapping) after the body.
 // Limit is evaluated only once, after Start. The builder creates it only when it knows that Limit does not change during the for and that the body neither writes to Var nor captures it
@@ -299,8 +315,12 @@ public record IlReturn(IlExpr? Value, IlPos? Origin) : IlStat;
 // Block scope (closes temp locals)
 public record IlDo(IlBlock Body, IlPos? Origin) : IlStat;
 
-// Break scope: an IlBreak in the body (not bound to a loop) exits here (early break in a switch statement)
-public record IlBreakScope(IlBlock Body, IlPos? Origin) : IlStat;
+// The statements of Body, which an IlLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
+public record IlLabeled(IlLabel Label, IlBlock Body, IlPos? Origin) : IlStat;
 
-// Multiple assignment: t1, t2 = v1, v2 (deconstruction, and the return value and out values of a call with out arguments). If Declare, the targets are declared as locals
-public record IlMultiAssign(List<IlExpr> Targets, List<IlExpr> Values, bool Declare, IlPos? Origin) : IlStat;
+// Goes to the end of the IlLabeled of Label, which is around it in the same body
+public record IlLeave(IlLabel Label, IlPos? Origin) : IlStat;
+
+// A call that also writes places (a call with out arguments): Call runs, and then Targets take what it gives.
+// Targets are the local for the value of the call (when it gives one) and then the local for each out parameter, in the order of the parameters
+public record IlCallOut(List<IlExpr> Targets, IlExpr Call, IlPos? Origin) : IlStat;

@@ -2,8 +2,8 @@ using Tcs;
 
 namespace TinyCs.Tests;
 
-// The backends write a node as it is, and make no temporary for the order of its operands: the IL does not depend on that order (il-spec §4).
-// The IL check refuses an IL in which it does, whatever made the IL
+// The backends write a statement as it is, and decide no order inside it: a statement runs at most one operation, as its whole value, and every operand does nothing (il-spec §4).
+// The IL check refuses an IL in which that does not hold, whatever made the IL
 public class IlOrderCheckTests
 {
     private static readonly IlType Box = IlType.Declared(IlTypeKind.Class, "Box");
@@ -39,75 +39,113 @@ public class IlOrderCheckTests
     private static IlStat Return(IlExpr e) => new IlReturn(e, null);
 
     [Fact]
-    public void OperandsThatDoNotAct_AreInAnyOrder()
+    public void AnOperation_IsTheWholeValueOfAStatement()
     {
         Assert.Empty(Found(Return(Add(A, B))));
-        Assert.Empty(Found(Return(Add(Call("F"), IlLiterals.Int(1)))));
-        Assert.Empty(Found(Return(Add(A, Call("F")))));
-        // `&&` evaluates its right side only after the left
-        var and = new IlBin(IlBinOp.And, new IlStaticCall("P", "G", new List<IlExpr>(), IlType.Bool, null), new IlStaticCall("P", "H", new List<IlExpr>(), IlType.Bool, null), IlType.Bool, null);
-        Assert.Empty(Found(Return(and)));
+        Assert.Empty(Found(Return(Call("F"))));
+        Assert.Empty(Found(new IlLocal("x", Call("F"), IlType.Int, null)));
+        Assert.Empty(Found(new IlTemp("t", Call("F"), IlType.Int, null), Return(Add(new IlVar("t", IlType.Int, null), IlLiterals.Int(1)))));
+        Assert.Empty(Found(new IlAssign(A, Call("F"), null)));
+        Assert.Empty(Found(new IlCallStat(Call("F"), null)));
+        // The copy of a struct is of the value the operation gives
+        Assert.Empty(Found(Return(new IlStructCopy(new IlStaticCall("P", "Make", new List<IlExpr>(), Pt, null), false, Pt, null))));
     }
 
     [Fact]
-    public void TwoOperandsThatAct_AreRefused()
+    public void AnOperationThatIsAnOperand_IsRefused()
     {
-        Assert.Contains("P.M: operands depend on the order they are evaluated in: IlBin(AddNum, IlStaticCall(\"P\", \"F\", []), IlStaticCall(\"P\", \"G\", []))", Assert.Single(Found(Return(Add(Call("F"), Call("G"))))));
-        var args = new List<IlExpr> { A, Call("F"), B, Call("G") };
+        Assert.Contains("P.M: an operation is not the whole value of a statement: IlStaticCall(\"P\", \"F\", [])", Assert.Single(Found(Return(Add(Call("F"), IlLiterals.Int(1))))));
+        Assert.Equal(2, Found(Return(Add(Call("F"), Call("G")))).Count);
+        var args = new List<IlExpr> { A, Call("F"), B };
         Assert.Single(Found(Return(new IlStaticCall("P", "H", args, IlType.Int, null))));
-        // A read that can fault acts too
+        // A read that can fault is an operation too
         var box = new IlVar("o", Box, null);
-        Assert.Single(Found(Return(Add(new IlField(new IlNonNull(box, Box, null), "F", IlType.Int, null), Call("F")))));
+        var read = new IlField(new IlNonNull(box, Box, null), "F", IlType.Int, null);
+        Assert.Empty(Found(Return(read)));
+        Assert.Single(Found(Return(Add(read, A))));
+        // A field of the object a method runs on, and of a struct, does nothing
+        Assert.Empty(Found(Return(Add(new IlField(new IlVar("self", Box, null), "F", IlType.Int, null), A))));
+        Assert.Empty(Found(Return(Add(new IlField(new IlVar("s", Pt, null), "X", IlType.Int, null), A))));
     }
 
-    // A call can run a function value, and that one can write a variable it has from the body around it
+    // The operand of `&&`, `||`, `?:` that is evaluated only when it is needed does nothing either: one with an operation is a statement under an if
     [Fact]
-    public void AVariableAFunctionValueWrites_IsNotReadNextToAnOperandThatActs()
+    public void AnOperandEvaluatedWhenNeeded_DoesNothing()
     {
-        var write = new IlBlock(new List<IlStat> { new IlAssign(A, IlLiterals.Int(1), null) });
-        var closure = new IlLocal("f", new IlClosure(new List<string>(), write, null, new List<string> { "a" }, null, null), null, null);
-        Assert.Single(Found(closure, Return(Add(A, Call("F")))));
-        Assert.Empty(Found(closure, Return(Add(B, Call("F")))));
-        Assert.Empty(Found(closure, Return(Add(A, B))));
+        var g = new IlStaticCall("P", "G", new List<IlExpr>(), IlType.Bool, null);
+        var flag = new IlVar("c", IlType.Bool, null);
+        Assert.Single(Found(Return(new IlBin(IlBinOp.And, flag, g, IlType.Bool, null))));
+        Assert.Single(Found(Return(new IlTernary(flag, Call("F"), A, IlType.Int, null))));
+        Assert.Empty(Found(Return(new IlBin(IlBinOp.And, flag, new IlBin(IlBinOp.Lt, A, B, IlType.Bool, null), IlType.Bool, null))));
     }
 
-    // The check of a receiver comes after the arguments
+    // A condition, the bounds of a loop and the collection of a foreach are operands
     [Fact]
-    public void AnArgumentThatActs_IsNotAfterACheckedReceiver()
+    public void ACondition_DoesNothing()
+    {
+        var g = new IlStaticCall("P", "G", new List<IlExpr>(), IlType.Bool, null);
+        var empty = new IlBlock(new List<IlStat>());
+        Assert.Single(Found(new IlIf(new List<IlArm> { new IlArm(g, empty) }, null, null)));
+        Assert.Single(Found(new IlWhile(g, empty, null, null)));
+        Assert.Single(Found(new IlNumericFor("i", Call("F"), A, false, empty, null)));
+        var flag = new IlVar("c", IlType.Bool, null);
+        Assert.Empty(Found(new IlIf(new List<IlArm> { new IlArm(flag, empty) }, null, null)));
+        // The statements inside are checked as those of the body
+        var inner = new IlBlock(new List<IlStat> { Return(Add(Call("F"), A)) });
+        Assert.Single(Found(new IlIf(new List<IlArm> { new IlArm(flag, inner) }, null, null)));
+        Assert.Single(Found(new IlLabeled(new IlLabel(), inner, null)));
+        Assert.Single(Found(new IlWhile(flag, empty, inner, null)));
+    }
+
+    // The body of a function value is a body of its own
+    [Fact]
+    public void TheBodyOfAFunctionValue_IsCheckedAsABody()
+    {
+        var good = new IlBlock(new List<IlStat> { Return(Call("F")) });
+        var bad = new IlBlock(new List<IlStat> { Return(Add(Call("F"), A)) });
+        Assert.Empty(Found(new IlLocal("f", new IlClosure(0, new List<string>(), good, null, new List<string>(), null, null), null, null)));
+        Assert.Single(Found(new IlLocal("f", new IlClosure(0, new List<string>(), bad, null, new List<string>(), null, null), null, null)));
+        Assert.Empty(Found(new IlLocal("f", new IlClosure(0, new List<string>(), null, Call("F"), new List<string>(), null, null), null, null)));
+        Assert.Single(Found(new IlLocal("f", new IlClosure(0, new List<string>(), null, Add(Call("F"), A), new List<string>(), null, null), null, null)));
+    }
+
+    // The check of a receiver is the operation's own: the receiver and the arguments do nothing
+    [Fact]
+    public void TheCheckOfAReceiver_IsPartOfItsOperation()
     {
         var recv = new IlNonNull(new IlVar("o", Box, null), Box, null);
-        Assert.Contains("an argument acts before the check of the receiver", Assert.Single(Found(Return(new IlInvoke(recv, "Plus", new List<IlExpr> { Call("F") }, IlType.Int, null)))));
         Assert.Empty(Found(Return(new IlInvoke(recv, "Plus", new List<IlExpr> { A }, IlType.Int, null))));
-        // The object a method runs on is never null: the argument may act
-        var self = new IlVar("self", Box, null);
-        Assert.Empty(Found(Return(new IlInvoke(self, "Plus", new List<IlExpr> { Call("F") }, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlInvoke(recv, "Plus", new List<IlExpr> { Call("F") }, IlType.Int, null))));
+        var chained = new IlNonNull(new IlField(recv, "Next", Box, null), Box, null);
+        Assert.Single(Found(Return(new IlInvoke(chained, "Plus", new List<IlExpr> { A }, IlType.Int, null))));
     }
 
-    // A method of a struct is called on the variable the struct is in: the variable is read when the method is called
+    // A method of a struct is called on the variable the struct is in: the operands of the call are the values that find the variable
     [Fact]
     public void TheVariableAStructMethodIsCalledOn_IsAPlace()
     {
-        var write = new IlBlock(new List<IlStat> { new IlAssign(new IlVar("s", Pt, null), new IlNewObj("Pt", new List<IlExpr>(), "new", Pt, null), null) });
-        var closure = new IlLocal("f", new IlClosure(new List<string>(), write, null, new List<string> { "s" }, null, null), null, null);
-        var s = new IlVar("s", Pt, null);
-        Assert.Empty(Found(closure, Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { s, Call("F") }, IlType.Int, null))));
-        // As a value it is read before the call
-        Assert.Single(Found(closure, Return(new IlStaticCall("P", "Take", new List<IlExpr> { s, Call("F") }, IlType.Int, null))));
-        // The operands that find the variable are operands of the call
-        var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, false, Pt, null);
-        Assert.Single(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { element, Call("F") }, IlType.Int, null))));
+        var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
+        var inObject = new IlField(o, "P", Pt, null);
+        Assert.Empty(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { inObject, A }, IlType.Int, null))));
+        var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), A, true, false, Pt, null);
+        Assert.Empty(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { element, A }, IlType.Int, null))));
+        var found = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, false, Pt, null);
+        Assert.Single(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { found, A }, IlType.Int, null))));
     }
 
-    // The operands of the place an assignment writes are evaluated with its value
+    // A write to a field of an object or to an element is the operation of its statement: the value it writes does nothing
     [Fact]
-    public void TheOperandsOfAnAssignedPlace_AreOperandsOfTheAssignment()
+    public void AWriteThatIsAnOperation_TakesAValueThatDoesNothing()
     {
         var arr = new IlVar("arr", IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int), null);
-        Assert.Single(Found(new IlAssign(new IlIndex(arr, Call("F"), true, false, IlType.Int, null), Call("G"), null)));
-        Assert.Empty(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), Call("G"), null)));
-        // The check of the object a field is in is the write's own: the value comes before it
+        Assert.Empty(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), B, null)));
+        Assert.Single(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), Call("G"), null)));
+        Assert.Single(Found(new IlAssign(new IlIndex(arr, Call("F"), true, false, IlType.Int, null), B, null)));
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
-        Assert.Empty(Found(new IlAssign(new IlField(o, "F", IlType.Int, null), Call("G"), null)));
+        Assert.Empty(Found(new IlAssign(new IlField(o, "F", IlType.Int, null), A, null)));
+        Assert.Single(Found(new IlAssign(new IlField(o, "F", IlType.Int, null), Call("G"), null)));
+        // A part of a struct that is in a local is the local
+        Assert.Empty(Found(new IlAssign(new IlField(new IlVar("s", Pt, null), "X", IlType.Int, null), Call("G"), null)));
     }
 
     // The session runs the check on every program without errors: an IL that breaks the rule is an internal error, and no backend reads it

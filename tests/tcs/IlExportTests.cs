@@ -147,7 +147,7 @@ public class IlExportTests
             """]);
         var k = result.Classes[0];
         var dt = k.Fields.Single(f => f.Name == "Dt");
-        Assert.IsType<IlBin>(dt.Init);
+        Assert.IsType<IlBin>(IlShape.Returned(dt.Init!));
         var make = k.Methods.Single(m => m.Name == "Make");
         Assert.Equal("float[]", make.ReturnType.Text);
         Assert.Equal("int", Assert.Single(make.ParameterTypes).Text);
@@ -238,8 +238,7 @@ public class IlExportTests
         Assert.Equal(["__mul__Vec__Vec", "__mul__Vec__float", "__unm"],
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.Name == "Scale");
-        var ret = Assert.IsType<IlReturn>(scale.Body!.Stats.Single());
-        var mul = Assert.IsType<IlStaticCall>(ret.Value);
+        var mul = Assert.IsType<IlStaticCall>(IlShape.Returned(scale.Body!));
         Assert.Equal("Vec.__mul__Vec__float", mul.Owner + "." + mul.Method);
         var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
         Assert.Equal("Vec.__unm", neg.Owner + "." + neg.Method);

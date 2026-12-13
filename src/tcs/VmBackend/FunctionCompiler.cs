@@ -26,7 +26,13 @@ public sealed class FunctionCompiler
     // The enclosing loops and break scopes (the innermost is last)
     // break jumps to the last target, and continue jumps to the innermost loop that has a continue
     private List<LoopLabels> _loops = new List<LoopLabels>();
-    private List<IifeFrame> _iifes = new List<IifeFrame>();
+    // The end of each labeled statement the function is inside
+    private Dictionary<IlLabel, Label> _labelEnds = new Dictionary<IlLabel, Label>();
+    // The temporaries whose operation has not run yet, in the order of their statements. A temporary that is read once has no register of its own
+    // when the first thing the next statement does is read it: its operation writes the register that statement wants the value in.
+    // Its operation runs where the temporary is read, or before any other instruction or label is emitted, whichever comes first, so no instruction
+    // runs between the statement of the temporary and its operation that would not have run there
+    private List<IlTemp> _pending = new List<IlTemp>();
     /// <summary>Variables appended after the return values at each return (the self of a struct instance method, out arguments).</summary>
     private List<Var> _extraRets = new List<Var>();
     private HashSet<int> _labelTargets = new HashSet<int>();
@@ -35,7 +41,8 @@ public sealed class FunctionCompiler
     private int _lastLine = -1;
     // --trace: the previous statement (in a statement sequence split from the same syntax, the line is recorded only at the first one)
     private IlStat? _prevTraceStat;
-    private int _lambdas;
+    // The name of the body being compiled when it is not the function itself (the initial value of a field, compiled into a constructor or the initializer of the statics)
+    private string _body = "";
 
     public FunctionCompiler(ModuleBuilder m, FunctionDef f, string className)
     {
@@ -127,11 +134,7 @@ public sealed class FunctionCompiler
         var selfVar = Declare("self", selfType, null);
         _extraRets.Add(selfVar);
         EndStatement();
-        foreach (var field in initializers)
-        {
-            Assign(new IlField(new IlVar("self", null, null), field.Name, field.Type, null), field.Init!);
-            EndStatement();
-        }
+        foreach (var field in initializers) InitField(field);
         Block(body, false);
         if (!EndsFlow()) EmitReturn(null);
         Finish();
@@ -149,11 +152,7 @@ public sealed class FunctionCompiler
             foreach (var p in ctor.Parameters) names.Add(p);
         }
         Prologue(body, VType.OfClass(_className), names, types, null, false);
-        foreach (var field in initializers)
-        {
-            Assign(new IlField(new IlVar("self", null, null), field.Name, field.Type, null), field.Init!);
-            EndStatement();
-        }
+        foreach (var field in initializers) InitField(field);
         if (ctor != null && ctor.BaseArgs.Count > 0)
         {
             _m.Fail.Report(_f.Name + ": base is not in the VM");
@@ -184,8 +183,12 @@ public sealed class FunctionCompiler
         foreach (var field in fields)
         {
             int slot = _m.Static(_className, field.Name, out VType type);
-            var v = ExprAs(field.Init!, type, null);
+            _scopes.Add(new Dictionary<string, Var>());
+            _body = _className + "." + field.Name;
+            var v = InitValue(field.Init!, type, null);
+            _body = "";
             for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], slot + k);
+            _scopes.RemoveAt(_scopes.Count - 1);
             EndStatement();
         }
         Finish();
@@ -197,7 +200,7 @@ public sealed class FunctionCompiler
     {
         _returnType = _m.Map(field.Type);
         Prologue(field.Init!, null, new List<string>(), new List<VType>(), null, false);
-        EmitReturn(field.Init);
+        Block(field.Init!, false);
         Finish();
     }
 
@@ -424,6 +427,7 @@ public sealed class FunctionCompiler
 
     private void Emit(Op op, int a = 0, int b = 0, int c = 0, int x = 0)
     {
+        if (_pending.Count > 0) FlushPending();
         if (a < 0 || a > 0xFFFF || b < 0 || b > 0xFFFF || c < 0 || c > 0xFFFF || x < 0 || x > 0xFF)
         {
             _m.Fail.Report(_f.Name + ": operand out of range");
@@ -435,12 +439,14 @@ public sealed class FunctionCompiler
 
     private void EmitImm(Op op, int a, int imm)
     {
+        if (_pending.Count > 0) FlushPending();
         _lo.Add((int)op | (a & 0xFFFF) << 8 | (imm & 0xFF) << 24);
         _hi.Add(imm >> 8 & 0xFFFFFF);
     }
 
     private void Mark(Label l)
     {
+        if (_pending.Count > 0) FlushPending();
         l.Target = _lo.Count;
         _labelTargets.Add(_lo.Count);
         foreach (var at in l.Patches) Patch(at, l.Target);
@@ -459,6 +465,7 @@ public sealed class FunctionCompiler
 
     private void Jump(Op op, Label l, int a = 0, int b = 0)
     {
+        if (_pending.Count > 0) FlushPending();
         int at = _lo.Count;
         _lo.Add((int)op | (a & 0xFFFF) << 8 | (b & 0xFF) << 24);
         _hi.Add((b & 0xFFFF) >> 8);
@@ -509,8 +516,100 @@ public sealed class FunctionCompiler
 
     // ---- Variables ----
 
+    // Runs the operations that have not run yet, in order, each into a register of its temporary
+    private void FlushPending()
+    {
+        var all = _pending;
+        _pending = new List<IlTemp>();
+        var at = _f.At;
+        foreach (var local in all)
+        {
+            LineAt(local.Origin);
+            Declare(local.Name, _m.Map(local.Type), local.Init);
+        }
+        LineAt(at);
+    }
+
+    // The place of a temporary among those whose operation has not run yet (-1 for any other name)
+    private int PendingAt(string name)
+    {
+        for (int i = 0; i < _pending.Count; i++)
+        {
+            if (_pending[i].Name == name) return i;
+        }
+        return -1;
+    }
+
+    // The place among the pending temporaries of the one e reads (through a copy of a struct), or -1
+    private int PendingRead(IlExpr e)
+    {
+        if (_pending.Count == 0) return -1;
+        while (true)
+        {
+            if (e is IlParen p) e = p.E;
+            else if (e is IlStructCopy copy) e = copy.E;
+            else break;
+        }
+        return e is IlVar v ? PendingAt(v.Name) : -1;
+    }
+
+    // The value of the pending temporary at `at`, which is read here: the operations before it run, then its own, into dest
+    private Val Forward(int at, Val? dest)
+    {
+        var local = _pending[at];
+        var later = new List<IlTemp>();
+        for (int i = at + 1; i < _pending.Count; i++) later.Add(_pending[i]);
+        while (_pending.Count > at) _pending.RemoveAt(_pending.Count - 1);
+        FlushPending();
+        var origin = _f.At;
+        LineAt(local.Origin);
+        var type = _m.Map(local.Type);
+        var v = dest != null && VType.Same(dest.Type, type) ? ExprAs(local.Init, type, dest) : ExprAs(local.Init, type, null);
+        LineAt(origin);
+        _pending = later;
+        if (dest == null || dest == v) return v;
+        Store(dest, v);
+        return dest;
+    }
+
+    // The arguments of a call, each into its registers of the block that starts at `at`. The arguments do nothing, so the order they are written in is free:
+    // the ones that read a temporary whose operation has not run yet go first, in the order of the temporaries
+    private void Fill(List<IlExpr> args, List<VType> types, int at)
+    {
+        // The arguments written in the first pass (null when there is none: most calls read no pending temporary)
+        List<int>? written = null;
+        while (_pending.Count > 0)
+        {
+            int first = -1;
+            int rank = 0;
+            for (int i = 0; i < args.Count; i++)
+            {
+                int r = PendingRead(args[i]);
+                if (r >= 0 && (first < 0 || r < rank))
+                {
+                    first = i;
+                    rank = r;
+                }
+            }
+            if (first < 0) break;
+            int slot = at;
+            for (int i = 0; i < first; i++) slot += _m.Leaves(types[i]).Count;
+            ExprAs(args[first], types[first], new Val(types[first], P3Regs.Range(slot, _m.Leaves(types[first]).Count)));
+            if (written == null) written = new List<int>();
+            written.Add(first);
+        }
+        for (int i = 0; i < args.Count; i++)
+        {
+            var n = _m.Leaves(types[i]).Count;
+            if (written == null || !written.Contains(i)) ExprAs(args[i], types[i], new Val(types[i], P3Regs.Range(at, n)));
+            at += n;
+        }
+    }
+
     private Var? Lookup(string name)
     {
+        // A read that does not take the value where it is (a place, a capture) reads a register of the temporary
+        if (_pending.Count > 0 && PendingAt(name) >= 0) FlushPending();
         for (int i = _scopes.Count - 1; i >= 0; i--)
         {
             if (_scopes[i].TryGetValue(name, out Var? v)) return v;
@@ -603,7 +702,7 @@ public sealed class FunctionCompiler
         var prev = _prevTraceStat;
         _prevTraceStat = s;
         if (origin == null || !_m.IsTraced(origin.File)) return;
-        if (prev != null && prev.Origin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlMultiAssign)) return;
+        if (prev != null && prev.Origin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
         EmitImm(Op.TRACE, _traceSelf, _m.TraceLine(origin.File, origin.Line));
     }
 
@@ -661,6 +760,12 @@ public sealed class FunctionCompiler
         if (s is IlLocal discardLocal && discardLocal.Name == "_" && discardLocal.Type == null && discardLocal.Init == null)
         {
         }
+        else if (s is IlTemp temp)
+        {
+            // The operation runs where the temporary is read
+            _pending.Add(temp);
+            return;
+        }
         else if (s is IlLocal local)
         {
             VType type;
@@ -690,6 +795,14 @@ public sealed class FunctionCompiler
         }
         else if (s is IlIf iff)
         {
+            // An if that only jumps is the jump on its condition
+            var jump = iff.Arms.Count == 1 && iff.Else == null && iff.Arms[0].Body.Stats.Count == 1 ? JumpTarget(iff.Arms[0].Body.Stats[0]) : null;
+            if (jump != null)
+            {
+                Cond(iff.Arms[0].Cond, true, jump);
+                EndStatement();
+                return;
+            }
             var end = new Label();
             foreach (var arm in iff.Arms)
             {
@@ -715,24 +828,25 @@ public sealed class FunctionCompiler
             EndStatement();
             _loops.Add(new LoopLabels(exit, cont));
             Block(w.Body);
-            _loops.RemoveAt(_loops.Count - 1);
             Mark(cont);
-            if (w.Trailer != null) Block(w.Trailer);
-            Jump(Op.JMP, top);
-            Mark(exit);
-        }
-        else if (s is IlRepeat r)
-        {
-            var top = new Label();
-            var cont = new Label();
-            var exit = new Label();
-            Mark(top);
-            _loops.Add(new LoopLabels(exit, cont));
-            Block(r.Body);
+            // A trailer that ends by leaving the loop on a condition goes back to the top on the opposite one
+            IlStat? end = w.Trailer != null && w.Trailer.Stats.Count > 0 ? w.Trailer.Stats[w.Trailer.Stats.Count - 1] : null;
+            if (end is IlIf last && last.Arms.Count == 1 && last.Else == null && last.Arms[0].Body.Stats.Count == 1 && last.Arms[0].Body.Stats[0] is IlBreak)
+            {
+                _scopes.Add(new Dictionary<string, Var>());
+                for (int i = 0; i < w.Trailer!.Stats.Count - 1; i++) Stat(w.Trailer.Stats[i]);
+                LineS(last);
+                TraceStat(last);
+                Cond(last.Arms[0].Cond, false, top);
+                EndStatement();
+                _scopes.RemoveAt(_scopes.Count - 1);
+            }
+            else
+            {
+                if (w.Trailer != null) Block(w.Trailer);
+                Jump(Op.JMP, top);
+            }
             _loops.RemoveAt(_loops.Count - 1);
-            Mark(cont);
-            Cond(r.Cond, true, top);
-            EndStatement();
             Mark(exit);
         }
         else if (s is IlNumericFor nf)
@@ -754,29 +868,20 @@ public sealed class FunctionCompiler
         }
         else if (s is IlContinue)
         {
-            Label? next = null;
-            for (int i = _loops.Count - 1; i >= 0 && next == null; i--) next = _loops[i].Continue;
-            if (next == null)
+            if (_loops.Count == 0)
             {
                 _m.Fail.Report("continue outside loop");
                 return;
             }
-            Jump(Op.JMP, next);
-        }
-        else if (s is IlReturn iret && _iifes.Count > 0)
-        {
-            var frame = _iifes[_iifes.Count - 1];
-            if (iret.Value != null && frame.Result != null) ExprAs(iret.Value, frame.Type, frame.Result);
-            else if (iret.Value != null) Expr(iret.Value, null, true); // `return f()` in a void IIFE (the statement `a?.M()`)
-            Jump(Op.JMP, frame.End);
+            Jump(Op.JMP, _loops[_loops.Count - 1].Continue);
         }
         else if (s is IlReturn ret)
         {
             EmitReturn(ret.Value);
         }
-        else if (s is IlMultiAssign ma)
+        else if (s is IlCallOut ma)
         {
-            MultiAssign(ma);
+            CallOut(ma);
         }
         else if (s is IlForeachDict fd)
         {
@@ -790,13 +895,16 @@ public sealed class FunctionCompiler
         {
             Block(d.Body);
         }
-        else if (s is IlBreakScope bs)
+        else if (s is IlLabeled labeled)
         {
             var end = new Label();
-            _loops.Add(new LoopLabels(end, null));
-            Block(bs.Body);
-            _loops.RemoveAt(_loops.Count - 1);
+            _labelEnds[labeled.Label] = end;
+            Block(labeled.Body, false);
             Mark(end);
+        }
+        else if (s is IlLeave leave)
+        {
+            Jump(Op.JMP, _labelEnds[leave.Label]);
         }
         else
         {
@@ -804,6 +912,15 @@ public sealed class FunctionCompiler
             return;
         }
         EndStatement();
+    }
+
+    // Where a statement that only jumps goes: a break, a continue and a leave (null for any other statement)
+    private Label? JumpTarget(IlStat s)
+    {
+        if (s is IlBreak && _loops.Count > 0) return _loops[_loops.Count - 1].Break;
+        if (s is IlContinue && _loops.Count > 0) return _loops[_loops.Count - 1].Continue;
+        if (s is IlLeave leave) return _labelEnds[leave.Label];
+        return null;
     }
 
     /// <summary>return: returns the leaves of the return value followed by the current values of the struct's self and the out parameters.</summary>
@@ -946,7 +1063,7 @@ public sealed class FunctionCompiler
     private static bool AssignsVar(object node, string name)
     {
         if (node is IlAssign assign && assign.Target is IlVar assigned && assigned.Name == name) return true;
-        if (node is IlMultiAssign multi)
+        if (node is IlCallOut multi)
         {
             foreach (var t in multi.Targets)
             {
@@ -976,7 +1093,10 @@ public sealed class FunctionCompiler
             {
                 // Writes the result straight to the local. with / initializers / `??` and so on write dest before evaluating the rest, so
                 // if a right-hand side that does not write dest only with its last instruction reads the local, go through a temp
-                if (vr.K == VarKind.Reg && (WritesDestLast(value) || !MayRead(value, v.Name)))
+                // The operation of a temporary that is read here is what writes the local
+                int waiting = PendingRead(value);
+                var written = waiting >= 0 ? _pending[waiting].Init : value;
+                if (vr.K == VarKind.Reg && (WritesDestLast(written) || !MayRead(written, v.Name)))
                     ExprAs(value, vr.Type, vr.Val!);
                 else if (vr.K == VarKind.Reg)
                     Store(vr.Val!, ExprAs(value, vr.Type, null));
@@ -1514,6 +1634,8 @@ public sealed class FunctionCompiler
         }
         if (e is IlVar iv)
         {
+            int waiting = _pending.Count > 0 ? PendingAt(iv.Name) : -1;
+            if (waiting >= 0) return Forward(waiting, dest);
             var vr = Lookup(iv.Name);
             if (vr == null)
             {
@@ -1592,8 +1714,10 @@ public sealed class FunctionCompiler
             Emit(Op.NEWARR, d.Reg, alen.Reg, _m.TypeIndex(type));
             return d;
         }
-        if (e is IlTable tb)
-            return Table(tb, TypeOf(tb), dest);
+        if (e is IlNewList nl) return NewList(nl, TypeOf(nl), dest);
+        if (e is IlArrayOf ao) return ArrayOf(ao, TypeOf(ao), dest);
+        if (e is IlNewDict made) return NewDict(made, TypeOf(made), dest);
+        if (e is IlNewRecord nr) return NewRecord(nr, TypeOf(nr), dest);
         if (e is IlTernary tn)
         {
             var type = TypeOf(tn);
@@ -1660,26 +1784,6 @@ public sealed class FunctionCompiler
             }
             return d;
         }
-        if (e is IlIife pi && pi.Stats.Count == 2 && pi.Stats[0] is IlAssign pa && pa.Target is IlVar pv
-            && pi.Stats[1] is IlReturn pr && pr.Value is IlIsPrimType pt && pt.E is IlVar tv
-            && pv.Name == tv.Name && TypeOf(pa.Value).Tag == VT.Nullable)
-        {
-            var plv = Lookup(pv.Name);
-            if (plv == null || plv.Type.Tag != VT.Nullable)
-            {
-                // `n is int x` where n is int?: stores into x only when there is a value; the result is whether there is a value
-                var nv0 = Expr(pa.Value, null, false);
-                var d = dest != null ? dest : Temp(VType.Bool);
-                var skip = new Label();
-                Emit(Op.MOV, d.Reg, nv0.Regs[0]);
-                Jump(Op.JF, skip, d.Reg);
-                AssignTarget(pv, Convert(nv0, Lookup(pv.Name)!.Type), false);
-                Mark(skip);
-                return d;
-            }
-        }
-        if (e is IlIife iife)
-            return Iife(iife, dest);
         if (e is IlIsType it)
         {
             var v = Expr(it.E, null, false);
@@ -2538,14 +2642,7 @@ public sealed class FunctionCompiler
             allT.Add(paramTypes[i]);
         }
         var block = Block(LeafTypes(allT));
-        var at = block;
-        for (int i = 0; i < allE.Count; i++)
-        {
-            var t = allT[i];
-            var n = _m.Leaves(t).Count;
-            ExprAs(allE[i], t, new Val(t, P3Regs.Range(at, n)));
-            at += n;
-        }
+        Fill(allE, allT, block);
         return CallTail(op, block, index, _m.Map(method.ReturnType), dest);
     }
 
@@ -2648,14 +2745,7 @@ public sealed class FunctionCompiler
             withRecv.Add(recvType);
             foreach (var p in ft.Params) withRecv.Add(p);
             var block = Block(LeafTypes(withRecv));
-            ExprAs(inv.Recv, recvType, new Val(recvType, P3Regs.Range(block, 1)));
-            var at = block + 1;
-            for (int i = 0; i < inv.Args.Count; i++)
-            {
-                var n = _m.Leaves(ft.Params[i]).Count;
-                ExprAs(inv.Args[i], ft.Params[i], new Val(ft.Params[i], P3Regs.Range(at, n)));
-                at += n;
-            }
+            Fill(P5Exprs.Prepend(inv.Recv, inv.Args), withRecv, block);
             return CallTail(Op.CALLI, block, sel, ft.Ret!, dest);
         }
         var method = InstanceMethod(recvType, inv.Method);
@@ -2758,13 +2848,7 @@ public sealed class FunctionCompiler
             if (t.IsAggregate) _m.TypeIndex(t);
         }
         var block = Block(LeafTypes(types));
-        var at = block;
-        for (int i = 0; i < types.Count; i++)
-        {
-            var n = _m.Leaves(types[i]).Count;
-            ExprAs(all[i], types[i], new Val(types[i], P3Regs.Range(at, n)));
-            at += n;
-        }
+        Fill(all, types, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
         Emit(Op.CALLR, block, rb, _m.Intrinsic(name));
@@ -2789,14 +2873,7 @@ public sealed class FunctionCompiler
         foreach (var p in ft.Params) withFn.Add(p);
         var block = Block(LeafTypes(withFn));
         // The call instruction checks its function for null itself
-        ExprAs(dc.Callee is IlNonNull check ? check.E : dc.Callee, ft, new Val(ft, P3Regs.Range(block, 1)));
-        var at = block + 1;
-        for (int i = 0; i < dc.Args.Count; i++)
-        {
-            var n = _m.Leaves(ft.Params[i]).Count;
-            ExprAs(dc.Args[i], ft.Params[i], new Val(ft.Params[i], P3Regs.Range(at, n)));
-            at += n;
-        }
+        Fill(P5Exprs.Prepend(dc.Callee is IlNonNull check ? check.E : dc.Callee, dc.Args), withFn, block);
         return CallTail(Op.CALLD, block, _m.TypeIndex(ft), ft.Ret!, dest);
     }
 
@@ -2827,11 +2904,9 @@ public sealed class FunctionCompiler
                 capVars.Add(v);
             }
         }
-        // The name is the enclosing function, the index, and a fingerprint of the body (the key reload uses to map live closures to lambdas in the new version. tcsvm_reload.c)
+        // The name is the body the closure is written in, its number in that body, and a fingerprint of its own body (the key reload uses to map live closures to lambdas in the new version. tcsvm_reload.c)
         var print = VBytes.Sha256Hex8(IlNodes.Dump(c));
-        int lambdaNo = _lambdas;
-        _lambdas++;
-        var lambdaName = _f.Name + "<lambda" + lambdaNo + ":" + print + ">";
+        var lambdaName = (_body != "" ? _body : _f.Name) + "<lambda" + c.Ordinal + ":" + print + ">";
         string file = _f.File;
         int line = _lastLine;
         var index = _m.Request(lambdaName,
@@ -2998,13 +3073,7 @@ public sealed class FunctionCompiler
         withObj.Add(type);
         foreach (var p in paramTypes) withObj.Add(p);
         var block = Block(LeafTypes(withObj));
-        var at = block + 1;
-        for (int i = 0; i < n.Args.Count; i++)
-        {
-            var k = _m.Leaves(paramTypes[i]).Count;
-            ExprAs(n.Args[i], paramTypes[i], new Val(paramTypes[i], P3Regs.Range(at, k)));
-            at += k;
-        }
+        Fill(n.Args, paramTypes, block + 1);
         Emit(Op.NEW, block, 0, _m.TypeIndex(type));
         var ctorName = ctName + "." + (ctor != null ? ctor.Name : "new");
         var index = _m.Request(ctorName, def => new FunctionCompiler(_m, def, ctName).CompileCtor(ctor, inits));
@@ -3013,98 +3082,116 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private Val Table(IlTable t, VType type, Val? dest)
+    // A new List with its elements added in order
+    private Val NewList(IlNewList t, VType type, Val? dest)
     {
-        if (type.Tag == VT.Struct && t.ObjectType != null) return StructTable(t, type, dest);
         var d = dest != null ? dest : Temp(type);
-        if (type.Tag == VT.Dict)
-        {
-            Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(type));
-            foreach (var e in t.Entries)
-            {
-                if (e.Key == null)
-                {
-                    _m.Fail.Report(_f.Name + ": dictionary entry without a key");
-                    return BadVal();
-                }
-                var key = ExprAs(e.Key, type.Key!, null);
-                var v = ExprAs(e.Value, type.Value!, null);
-                var slotAt = Temp(VType.Int);
-                // An entry of an initializer is an Add: the same key twice faults
-                Emit(Op.DICT_ADD, slotAt.Reg, d.Reg, key.Reg);
-                StorePlace(Place.Make(type.Value!, "dict", 0, null, d, slotAt, 0, null), v);
-            }
-            return d;
-        }
-        if (type.Tag == VT.List)
-        {
-            Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(type));
-            foreach (var e in t.Entries) ListAdd(d, type, ExprAs(e.Value, type.Elem!, null));
-            return d;
-        }
-        if (type.Tag == VT.Class)
-        {
-            if (_m.Classes.TryGetValue(type.Name, out ExClass? ci) && ci.IsExternal)
-            {
-                // Host data class (a record of a --ref stub): writes named entries to fields, and fields without one get their initializer
-                Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(type));
-                foreach (var field in ci.Fields)
-                {
-                    if (field.IsStatic) continue;
-                    IlTableEntry? entry = null;
-                    foreach (var e in t.Entries)
-                    {
-                        if (e.NameKey == field.Name)
-                        {
-                            entry = e;
-                            break;
-                        }
-                    }
-                    IlExpr? value = entry != null && entry.NameKey != null ? entry.Value : field.Init;
-                    if (value == null) continue;
-                    var ft = _m.Map(field.Type);
-                    var v = ExprAs(value, ft, null);
-                    StorePlace(Place.Make(ft, "field", 0, d, null, null, LeafIndex(_m.ObjectLeaves(type), field.Name), null), v);
-                }
-                return d;
-            }
-        }
-        if (type.Tag == VT.Array)
-        {
-            var len = Temp(VType.Int);
-            EmitImm(Op.LDK, len.Reg, t.Entries.Count);
-            Emit(Op.NEWARR, d.Reg, len.Reg, _m.TypeIndex(type));
-            for (int i = 0; i < t.Entries.Count; i++)
-            {
-                var idx = Temp(VType.Int);
-                EmitImm(Op.LDK, idx.Reg, i);
-                var v = ExprAs(t.Entries[i].Value, type.Elem!, null);
-                StorePlace(Place.Make(type.Elem!, "elem", 0, null, d, idx, 0, type), v);
-            }
-            return d;
-        }
-        _m.Fail.Report(_f.Name + ": table of " + type.Display());
-        return BadVal();
+        Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(type));
+        foreach (var item in t.Items) ListAdd(d, type, ExprAs(item, type.Elem!, null));
+        return d;
     }
 
-    // Object initializer of a --ref struct: puts the named fields into a zero value in the order written (the right-hand side can read the target, so it is built as a temporary value)
-    private Val StructTable(IlTable t, VType type, Val? dest)
+    // A new array of the length of its elements, each stored at its index
+    private Val ArrayOf(IlArrayOf t, VType type, Val? dest)
     {
-        var tmp = Temp(type);
-        EmitZero(tmp);
-        var leaves = _m.Leaves(type);
-        foreach (var e in t.Entries)
+        var d = dest != null ? dest : Temp(type);
+        var len = Temp(VType.Int);
+        EmitImm(Op.LDK, len.Reg, t.Items.Count);
+        Emit(Op.NEWARR, d.Reg, len.Reg, _m.TypeIndex(type));
+        for (int i = 0; i < t.Items.Count; i++)
         {
-            if (e.NameKey == null)
-            {
-                _m.Fail.Report(_f.Name + ": struct initializer entry without a name");
-                return BadVal();
-            }
-            var ft = _m.FieldType(type, e.NameKey);
-            var n = _m.Leaves(ft).Count;
-            ExprAs(e.Value, ft, new Val(ft, P5Regs.Slice(tmp.Regs, LeafIndex(leaves, e.NameKey), n)));
+            var idx = Temp(VType.Int);
+            EmitImm(Op.LDK, idx.Reg, i);
+            var v = ExprAs(t.Items[i], type.Elem!, null);
+            StorePlace(Place.Make(type.Elem!, "elem", 0, null, d, idx, 0, type), v);
         }
-        return dest == null ? tmp : Store2(dest, tmp);
+        return d;
+    }
+
+    private Val NewDict(IlNewDict t, VType type, Val? dest)
+    {
+        var d = dest != null ? dest : Temp(type);
+        Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(type));
+        foreach (var e in t.Pairs)
+        {
+            var key = ExprAs(e.Key, type.Key!, null);
+            var v = ExprAs(e.Value, type.Value!, null);
+            var slotAt = Temp(VType.Int);
+            // A pair of an initializer is an Add: the same key twice faults
+            Emit(Op.DICT_ADD, slotAt.Reg, d.Reg, key.Reg);
+            StorePlace(Place.Make(type.Value!, "dict", 0, null, d, slotAt, 0, null), v);
+        }
+        return d;
+    }
+
+    // A new value of a host type. A data class (a record of a --ref stub): writes the named members to fields, and a field without one gets its initial value.
+    // A struct: puts the named fields into a zero value in the order written (built as a temporary value, which dest takes whole)
+    private Val NewRecord(IlNewRecord t, VType type, Val? dest)
+    {
+        if (type.Tag == VT.Struct)
+        {
+            var tmp = Temp(type);
+            EmitZero(tmp);
+            var leaves = _m.Leaves(type);
+            foreach (var e in t.Members)
+            {
+                var ft = _m.FieldType(type, e.Name);
+                var n = _m.Leaves(ft).Count;
+                ExprAs(e.Value, ft, new Val(ft, P5Regs.Slice(tmp.Regs, LeafIndex(leaves, e.Name), n)));
+            }
+            return dest == null ? tmp : Store2(dest, tmp);
+        }
+        if (type.Tag != VT.Class || !_m.Classes.TryGetValue(type.Name, out ExClass? ci) || !ci.IsExternal)
+        {
+            _m.Fail.Report(_f.Name + ": new value of " + type.Display());
+            return BadVal();
+        }
+        var d = dest != null ? dest : Temp(type);
+        Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(type));
+        foreach (var field in ci.Fields)
+        {
+            if (field.IsStatic) continue;
+            IlOverride? member = null;
+            foreach (var e in t.Members)
+            {
+                if (e.Name == field.Name)
+                {
+                    member = e;
+                    break;
+                }
+            }
+            if (member == null && field.Init == null) continue;
+            var ft = _m.Map(field.Type);
+            var v = member != null ? ExprAs(member.Value, ft, null) : InitValue(field.Init!, ft, null);
+            StorePlace(Place.Make(ft, "field", 0, d, null, null, LeafIndex(_m.ObjectLeaves(type), field.Name), null), v);
+        }
+        return d;
+    }
+
+    // The initial value of a field: the statements of its body, then the value the body returns (into dest when given)
+    private Val InitValue(IlBlock init, VType type, Val? dest)
+    {
+        int last = init.Stats.Count - 1;
+        if (last < 0 || !(init.Stats[last] is IlReturn value) || value.Value == null)
+        {
+            _m.Fail.Report(_f.Name + ": an initial value does not end with its value");
+            return BadVal();
+        }
+        for (int i = 0; i < last; i++) Stat(init.Stats[i]);
+        LineS(value);
+        return ExprAs(value.Value, type, dest);
+    }
+
+    // `self.field = initial value`, in a scope of its own
+    private void InitField(ExField field)
+    {
+        _body = _className + "." + field.Name;
+        _scopes.Add(new Dictionary<string, Var>());
+        var place = PlaceOf(new IlField(new IlVar("self", null, null), field.Name, field.Type, null));
+        StorePlace(place, InitValue(field.Init!, place.Type, null));
+        _scopes.RemoveAt(_scopes.Count - 1);
+        _body = "";
+        EndStatement();
     }
 
     // ---- TinySystem functions (il-spec §13): runtime functions (CALLR) or dedicated instructions ----
@@ -3602,13 +3689,13 @@ public sealed class FunctionCompiler
             Emit(Op.NEWLIST, at2, 0, _m.TypeIndex(newList));
             at2++;
         }
-        for (var i = 0; i < plan.Params.Count; i++)
+        var given = c.Args;
+        if (given.Count != plan.Params.Count)
         {
-            var t = plan.Params[i];
-            var k = _m.Leaves(t).Count;
-            ExprAs(c.Args[i], t, new Val(t, P4Lists.Range(at2, k)));
-            at2 += k;
+            given = new List<IlExpr>();
+            for (var i = 0; i < plan.Params.Count; i++) given.Add(c.Args[i]);
         }
+        Fill(given, plan.Params, at2);
         var retTypes = LeafTypes(plan.Rets);
         var rb = Block(retTypes);
         Emit(Op.CALLR, block, rb, _m.Intrinsic(plan.Name));
@@ -3704,45 +3791,6 @@ public sealed class FunctionCompiler
         Jump(Op.JMP, top);
         Mark(exit);
         _scopes.RemoveAt(_scopes.Count - 1);
-    }
-
-    // ---- IIFE (a statement sequence in expression position: switch expressions, ?., etc.) ----
-
-    private Val Iife(IlIife iife, Val? dest)
-    {
-        var type = TypeOf(iife);
-        // The value is built in a temp (dest may be a variable read inside: `q += q++` reads q inside the IIFE)
-        Val? d = null;
-        if (type.Tag != VT.Void) d = Temp(type);
-        if (d != null) EmitZero(d); // A path that does not reach a return has no value (the null side of ?.)
-        // Temps and blocks of the inner statements are kept apart from the outer expression's temps (the end of a statement does not free the outer temps)
-        var savedTemps = new List<int>();
-        foreach (var r in _temps) savedTemps.Add(r);
-        var savedBlocks = new List<BlockUse>();
-        foreach (var u in _blocksInUse) savedBlocks.Add(u);
-        _temps.Clear();
-        _blocksInUse.Clear();
-        var savedLoops = new List<LoopLabels>();
-        foreach (var lp in _loops) savedLoops.Add(lp);
-        _loops.Clear();
-        var end = new Label();
-        _iifes.Add(new IifeFrame(d, end, type));
-        _scopes.Add(new Dictionary<string, Var>());
-        foreach (var st in iife.Stats) Stat(st);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        _iifes.RemoveAt(_iifes.Count - 1);
-        foreach (var lp in savedLoops) _loops.Add(lp);
-        Mark(end);
-        EndStatement();
-        foreach (var r in savedTemps) _temps.Add(r);
-        foreach (var u in savedBlocks) _blocksInUse.Add(u);
-        if (d != null && dest != null)
-        {
-            Store(dest, d);
-            return dest;
-        }
-        if (d != null) return d;
-        return new Val(VType.Void, new List<int>());
     }
 
     // ---- Nullable (il-spec §3) ----
@@ -3965,10 +4013,10 @@ public sealed class FunctionCompiler
 
     // ---- Multiple assignment (out arguments, deconstruction) ----
 
-    private void MultiAssign(IlMultiAssign ma0)
+    private void CallOut(IlCallOut ma)
     {
-        var ma = ma0;
-        if (ma.Values.Count == 1 && ma.Values[0] is IlInvoke inv)
+        var call0 = ma.Call;
+        if (call0 is IlInvoke inv)
         {
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
@@ -3977,13 +4025,11 @@ public sealed class FunctionCompiler
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
-                    var nv = new List<IlExpr>();
-                    nv.Add(new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
-                    ma = new IlMultiAssign(ma.Targets, nv, ma.Declare, ma.Origin);
+                    call0 = new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
                 }
             }
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlInvoke iinv && TypeOf(iinv.Recv).Tag == VT.Iface)
+        if (call0 is IlInvoke iinv && TypeOf(iinv.Recv).Tag == VT.Iface)
         {
             var multi = Invoke(iinv, null);
             if (multi.Type.Tag == VT.Tuple)
@@ -3994,22 +4040,22 @@ public sealed class FunctionCompiler
                 for (var i = 0; i < ma.Targets.Count && i < tu.Items.Count; i++)
                 {
                     var n = _m.Leaves(tu.Items[i]).Count;
-                    AssignTarget(ma.Targets[i], new Val(tu.Items[i], P5Regs.Slice(multi.Regs, at, n)), ma.Declare);
+                    AssignTarget(ma.Targets[i], new Val(tu.Items[i], P5Regs.Slice(multi.Regs, at, n)));
                     at += n;
                 }
                 return;
             }
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlCall tc
+        if (call0 is IlCall tc
             && (tc.Callee == "Math.TryParseInt" || tc.Callee == "Math.TryParseFloat" || tc.Callee == "Dict.TryGet")
             && ma.Targets.Count == 2)
         {
             var found = TryCall(tc, out Val value);
-            AssignTarget(ma.Targets[0], found, ma.Declare);
-            AssignTarget(ma.Targets[1], value, ma.Declare);
+            AssignTarget(ma.Targets[0], found);
+            AssignTarget(ma.Targets[1], value);
             return;
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlHostCall hcall)
+        if (call0 is IlHostCall hcall)
         {
             // out of a host function: [ret?, out...] = host(in...)
             var hm = HostMethod(hcall.Name);
@@ -4019,12 +4065,12 @@ public sealed class FunctionCompiler
             for (var i = 0; i < ma.Targets.Count && i < htypes.Count; i++)
             {
                 var n = _m.Leaves(htypes[i]).Count;
-                AssignTarget(ma.Targets[i], new Val(htypes[i], P5Regs.Slice(hres.Regs, hat, n)), ma.Declare);
+                AssignTarget(ma.Targets[i], new Val(htypes[i], P5Regs.Slice(hres.Regs, hat, n)));
                 hat += n;
             }
             return;
         }
-        if (ma.Values.Count == 1 && ma.Values[0] is IlStaticCall userCall)
+        if (call0 is IlStaticCall userCall)
         {
             var call = Named(userCall);
             var info = OutCall(call);
@@ -4042,33 +4088,17 @@ public sealed class FunctionCompiler
                     var n = _m.Leaves(t).Count;
                     var v = new Val(t, P5Regs.Slice(results.Regs, at, n));
                     at += n;
-                    AssignTarget(ma.Targets[i], v, ma.Declare);
+                    AssignTarget(ma.Targets[i], v);
                 }
                 return;
             }
         }
-        if (ma.Targets.Count == ma.Values.Count)
-        {
-            // Evaluates the whole right-hand side before the left (the deconstruction order in il-spec §10)
-            var vals = new List<Val>();
-            foreach (var v in ma.Values) vals.Add(CopyToNew(Expr(v)));
-            for (var i = 0; i < ma.Targets.Count; i++) AssignTarget(ma.Targets[i], vals[i], ma.Declare);
-            return;
-        }
-        _m.Fail.Report($"{_f.Name}: multiple assignment shape is not in the VM yet");
+        _m.Fail.Report($"{_f.Name}: call with out arguments of this shape is not in the VM yet");
     }
 
-    private void AssignTarget(IlExpr target, Val v, bool declare)
+    private void AssignTarget(IlExpr target, Val v)
     {
         if (target is IlVar uv && uv.Name == "_" && Lookup("_") == null) return;
-        if (declare && target is IlVar dv)
-        {
-            Var nvar;
-            if (_captured.Contains(dv.Name)) nvar = NewCell(v);
-            else nvar = Var.OfReg(CopyToNew(v));
-            _scopes[_scopes.Count - 1][dv.Name] = nvar;
-            return;
-        }
         if (target is IlVar tv)
         {
             var existing = Lookup(tv.Name);
@@ -4220,14 +4250,7 @@ public sealed class FunctionCompiler
             allT.Add(paramTypes[i]);
         }
         var block = Block(LeafTypes(allT));
-        var at = block;
-        for (var i = 0; i < allE.Count; i++)
-        {
-            var t = allT[i];
-            var n = _m.Leaves(t).Count;
-            ExprAs(allE[i], t, new Val(t, P5Regs.Range(at, n)));
-            at += n;
-        }
+        Fill(allE, allT, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
         Emit(op, block, rb, index);
@@ -4507,31 +4530,16 @@ public sealed class BlockUse
     }
 }
 
-/// <summary>break and continue targets of a loop or a break scope (IlBreakScope). A break scope has no continue (null).</summary>
+/// <summary>break and continue targets of a loop.</summary>
 public sealed class LoopLabels
 {
     public Label Break;
-    public Label? Continue;
+    public Label Continue;
 
-    public LoopLabels(Label brk, Label? cont)
+    public LoopLabels(Label brk, Label cont)
     {
         Break = brk;
         Continue = cont;
-    }
-}
-
-/// <summary>Result location, end, and type of a statement sequence in expression position (IIFE).</summary>
-public sealed class IifeFrame
-{
-    public Val? Result;
-    public Label End;
-    public VType Type;
-
-    public IifeFrame(Val? result, Label end, VType type)
-    {
-        Result = result;
-        End = end;
-        Type = type;
     }
 }
 

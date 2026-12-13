@@ -11,12 +11,13 @@ public sealed class ExField
     public string Name;
     public IlType Type;
     public bool IsStatic;
-    public IlExpr? Init;
+    // The body that returns the initial value: statements, and last the return of the value (null for a field that starts with its default value)
+    public IlBlock? Init;
     public string? InitHash;
     // Statics and consts read directly by static initializers ("type\nfield")
     public List<string> Reads = new List<string>();
 
-    public ExField(string name, IlType type, bool isStatic, IlExpr? init, string? initHash)
+    public ExField(string name, IlType type, bool isStatic, IlBlock? init, string? initHash)
     {
         Name = name;
         Type = type;
@@ -378,7 +379,7 @@ public sealed class IlExporter
     {
         foreach (var f in fields)
         {
-            if (f.IsStatic && f.Init != null && !IsConstant(f.Init)) return true;
+            if (f.IsStatic && f.Init != null && !(f.Init.Stats.Count == 1 && f.Init.Stats[0] is IlReturn only && only.Value != null && IsConstant(only.Value))) return true;
         }
         return false;
     }
@@ -761,16 +762,13 @@ public sealed class IlExporter
         }
         var order = new Order(_function);
         var ordered = order.Body(new LowerPatterns().Body(bound));
-        var broken = order.Violation(ordered);
+        var broken = Order.Violation(ordered);
         if (broken != "")
         {
             _internal.Add("order: " + broken);
             return null;
         }
-        var gen = new IlGen();
-        var il = gen.Block(new Copy(_function).Body(ordered));
-        foreach (var what in gen.Unmapped) _internal.Add("IlGen: " + what);
-        return il;
+        return new IlGen().Block(new Copy(_function).Body(ordered));
     }
 
     // The bodies whose refusals are in Refused already (the body of a generic declaration is taken once for each of its instances)
@@ -788,14 +786,14 @@ public sealed class IlExporter
         return Ordered(body.Block);
     }
 
-    // An expression that is not in a body: the body that returns it, and then the value that body returns.
-    // When the order pass needs statements before the value, the value is the IlIife of those statements
+    // The default value of a parameter: the one expression its body returns. C# takes only a constant there, so the body has no other statement
     private IlExpr? Value(BoundBody? body)
     {
         var block = Lowered(body);
         if (block == null) return null;
         if (block.Stats.Count == 1 && block.Stats[0] is IlReturn only && only.Value != null) return only.Value;
-        return IlTyping.Iife(block.Stats, null);
+        _internal.Add("a default value is not one expression");
+        return null;
     }
 
     // ---- field ----
@@ -818,13 +816,13 @@ public sealed class IlExporter
             // A struct const is folded to its value where used and is not part of the value layout
             if (field && sym.IsConst && t.IsStruct) continue;
             bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
-            IlExpr? init = null;
+            IlBlock? init = null;
             var initial = _c.Bodies.Initial(declared);
             if (withInitializers && initial != null)
             {
                 // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
                 Enter(t, null);
-                init = Value(initial);
+                init = Lowered(initial);
             }
             var made = new ExField(FieldName(t, sym), IlTypes.Type(sym.Type), isStatic, init, declared.InitEnd > 0 ? InitializerHash(open, declared, initial, field && declared.IsConst) : null);
             if (isStatic) StaticReads(t, initial, made.Reads);

@@ -74,7 +74,7 @@ public class IlNullCheckTests
     {
         var export = Exported();
         Assert.Contains("IlField(IlNonNull(IlVar(\"b\"))", Body(export, "P", "Read"));
-        Assert.Contains("IlField(IlNonNull(IlField(IlNonNull(IlVar(\"b\"))", Body(export, "P", "ReadChain"));
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Next\"), \"Box\"); IlReturn(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\")) }", Body(export, "P", "ReadChain"));
     }
 
     [Fact]

@@ -45,10 +45,11 @@ public static class IlTypeCheck
 
     private static void WalkField(IlPlaceWalk w, ExField f, string owner)
     {
+        // The initial value is what the body of the field returns
         w.Where = owner + "." + f.Name;
-        w.Returns = null;
-        w.Place(f.Type, f.Init, f.Init);
+        w.Returns = f.Type;
         w.Walk(f.Init);
+        w.Returns = null;
     }
 
     private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner)
@@ -157,7 +158,6 @@ public static class IlTypeCheck
             case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
             case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty);
             case IlWhile loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
-            case IlRepeat loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
             case IlIf branch:
                 foreach (var arm in branch.Arms)
                 {
@@ -334,7 +334,7 @@ internal sealed class IlPlaceWalk
     private readonly Dictionary<string, ExStruct> _structs = new Dictionary<string, ExStruct>();
     private readonly Dictionary<string, ExForeignMethod> _foreign = new Dictionary<string, ExForeignMethod>();
     public string Where = "";
-    // The type a return gives its value to: of the method, of the closure, or of the IlIife. null where a return has no value
+    // The type a return gives its value to: of the method, of the closure, or of the field a body gives the initial value of. null where a return has no value
     public IlType? Returns;
 
     // The walk of one child, made once: IlNodes.Each gives it each child of a node
@@ -377,10 +377,9 @@ internal sealed class IlPlaceWalk
             if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
                 _found.Add(Where + ": local " + local.Name + " has no type");
         }
-        // A return inside a closure or an IlIife gives its value to that one, not to the method
+        // A return inside a closure gives its value to that one, not to the method
         var outer = Returns;
         if (node is IlClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
-        if (node is IlIife iife) Returns = iife.Ty;
         IlNodes.Each(node, _walk);
         Returns = outer;
     }
@@ -390,6 +389,7 @@ internal sealed class IlPlaceWalk
     {
         if (node is IlAssign a) Place(a.Target.Ty, a.Value, node);
         if (node is IlLocal declared) Place(declared.Type, declared.Init, node);
+        if (node is IlTemp temp) Place(temp.Type, temp.Init, node);
         if (node is IlReturn ret) Place(Returns, ret.Value, node);
         if (node is IlClosure closure && closure.Ty != null) Place(closure.Ty.Ret, closure.ExprBody, node);
         if (node is IlTernary ternary)
@@ -397,13 +397,20 @@ internal sealed class IlPlaceWalk
             Place(ternary.Ty, ternary.T, node);
             Place(ternary.Ty, ternary.F, node);
         }
-        if (node is IlTable table)
+        if (node is IlNewList list)
         {
-            foreach (var entry in table.Entries)
+            foreach (var item in list.Items) Place(list.ElementType, item, node);
+        }
+        if (node is IlArrayOf elements)
+        {
+            foreach (var item in elements.Items) Place(elements.ElementType, item, node);
+        }
+        if (node is IlNewDict dict)
+        {
+            foreach (var pair in dict.Pairs)
             {
-                if (entry.NameKey != null) continue;
-                Place(table.ElementType, entry.Value, node);
-                Place(table.KeyType, entry.Key, node);
+                Place(dict.KeyType, pair.Key, node);
+                Place(dict.ValueType, pair.Value, node);
             }
         }
         if (node is IlNewArray array) Place(array.ElementType, array.Default, node);
@@ -413,12 +420,9 @@ internal sealed class IlPlaceWalk
         {
             foreach (var o in with.Overrides) Place(FieldType(Unannotated(with.Src.Ty).Name, o.Name), o.Value, node);
         }
-        if (node is IlTable made && made.ObjectType != null)
+        if (node is IlNewRecord made)
         {
-            foreach (var entry in made.Entries)
-            {
-                if (entry.NameKey != null) Place(FieldType(Unannotated(made.ObjectType).Name, entry.NameKey), entry.Value, node);
-            }
+            foreach (var member in made.Members) Place(FieldType(Unannotated(made.ObjectType).Name, member.Name), member.Value, node);
         }
         if (node is IlDynCall dyn && dyn.Callee.Ty != null && dyn.Callee.Ty.Kind == IlTypeKind.Func) Arguments(dyn.Callee.Ty.Args, dyn.Args, 0, node);
         if (node is IlNewObj creation && _classes.ContainsKey(creation.TypeName))

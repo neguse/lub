@@ -330,25 +330,20 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(program));
     }
 
-    // A return inside a closure or an IlIife gives its value to that one
+    // A return inside a closure gives its value to that one
     [Fact]
-    public void ReturnInsideAClosureOrAnIifeIsCheckedAgainstThatOne()
+    public void ReturnInsideAClosureIsCheckedAgainstThatOne()
     {
         var func = new IlType(IlTypeKind.Func, "Func<object>");
         func.Ret = ObjectType;
         var body = new IlBlock(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) });
-        var closure = new IlClosure(new List<string>(), body, null, new List<string>(), func, null);
+        var closure = new IlClosure(0, new List<string>(), body, null, new List<string>(), func, null);
         var program = ProgramDeclaring(new IlLocal("f", closure, func, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
 
-        var expression = new IlClosure(new List<string>(), null, IlLiterals.Int(1), new List<string>(), func, null);
+        var expression = new IlClosure(0, new List<string>(), null, IlLiterals.Int(1), new List<string>(), func, null);
         program = ProgramDeclaring(new IlLocal("f", expression, func, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
-
-        var iife = new IlIife(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) }, ObjectType, null);
-        program = ProgramDeclaring(new IlLocal("o", iife, ObjectType, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
     }
@@ -358,7 +353,9 @@ public class IlTypeCheckTests
     {
         var program = ProgramReturning(IlLiterals.Int(1));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        program.Classes[0].Fields.Add(new ExField("X", ObjectType, true, IlLiterals.Int(1), null));
+        // The initial value is what the body of the field returns, after its statements
+        var initial = new IlBlock(new List<IlStat> { new IlTemp("t", IlLiterals.Int(1), IlType.Int, null), new IlReturn(new IlVar("t", IlType.Int, null), null) });
+        program.Classes[0].Fields.Add(new ExField("X", ObjectType, true, initial, null));
         AssertOnePlace(program, "Holder.X: int goes to a place of object");
 
         program = ProgramReturning(IlLiterals.Int(1));
@@ -453,9 +450,22 @@ public class IlTypeCheckTests
         AssertOnePlace(program, "int goes to a place of object");
 
         var list = IlType.Of1(IlTypeKind.List, "List<object>", ObjectType);
-        var entries = new List<IlTableEntry> { new IlTableEntry(null, IlLiterals.Int(1), null) };
-        var table = new IlTable(entries, ObjectType, null, true, null, list, null);
+        var table = new IlNewList(ObjectType, new List<IlExpr> { IlLiterals.Int(1) }, list, null);
         program = ProgramDeclaring(new IlLocal("x", table, list, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var objects = IlType.Of1(IlTypeKind.Array, "object[]", ObjectType);
+        var elements = new IlArrayOf(ObjectType, new List<IlExpr> { IlLiterals.Int(1) }, objects, null);
+        program = ProgramDeclaring(new IlLocal("x", elements, objects, null));
+        program.Classes[0].Methods[0].ReturnType = IlType.Int;
+        AssertOnePlace(program, "int goes to a place of object");
+
+        var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, object>");
+        dict.Args.Add(IlType.String);
+        dict.Args.Add(ObjectType);
+        var pairs = new IlNewDict(IlType.String, ObjectType, new List<IlPair> { new IlPair(IlLiterals.Str("k"), IlLiterals.Int(1)) }, dict, null);
+        program = ProgramDeclaring(new IlLocal("x", pairs, dict, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
 
@@ -541,7 +551,6 @@ public class IlTypeCheckTests
         var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
         AssertOneNode(new IlWhile(one, empty, null, null), "condition is int");
-        AssertOneNode(new IlRepeat(empty, one, null), "condition is int");
         AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
         AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
         AssertOneNode(new IlNumericFor("i", one, floating, false, empty, null), "bounds of IlNumericFor are not integers (int, float)");
@@ -599,7 +608,7 @@ public class IlTypeCheckTests
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");
 
-        var table = new IlTable(new List<IlTableEntry> { new IlTableEntry(null, floating, "N") }, null, null, false, holder, holder, null);
+        var table = new IlNewRecord(holder, new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
         program = ProgramDeclaring(new IlLocal("x", table, holder, null));
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");

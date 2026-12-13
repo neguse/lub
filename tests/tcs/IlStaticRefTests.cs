@@ -15,7 +15,7 @@ public class IlStaticRefTests
     private static IlExpr Returned(ExportResult program)
     {
         var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!;
-        return Assert.IsType<IlReturn>(body.Stats.Last()).Value!;
+        return IlShape.Returned(body);
     }
 
     [Theory]
@@ -117,10 +117,8 @@ public class IlStaticRefTests
     {
         var program = Program("int", "0", Functions);
         var body = program.Classes.Single(c => c.Name == cls).Methods.Single(m => m.Name == from).Body!;
-        IlExpr e = Assert.IsType<IlReturn>(body.Stats.Last()).Value!;
+        IlExpr e = IlShape.Returned(body);
         if (e is IlBin sum) e = sum.L;
-        // The call is evaluated before the operand after it, which calls an accessor: its value is in a temporary
-        if (e is IlVar temp) e = body.Stats.OfType<IlLocal>().Single(l => l.Name == temp.Name).Init!;
         var call = Assert.IsType<IlStaticCall>(e);
         Assert.Equal(owner, call.Owner);
         Assert.Equal(method, call.Method);

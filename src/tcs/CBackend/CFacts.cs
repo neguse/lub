@@ -46,10 +46,10 @@ public sealed class FieldFact
     public string Name;
     public CType Type;
     public bool IsStatic;
-    public IlExpr? Init;
+    public IlBlock? Init;
     public ExField Metadata;
 
-    public FieldFact(string className, string name, CType type, bool isStatic, IlExpr? init, ExField metadata)
+    public FieldFact(string className, string name, CType type, bool isStatic, IlBlock? init, ExField metadata)
     {
         ClassName = className;
         Name = name;

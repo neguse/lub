@@ -109,10 +109,10 @@ public sealed class Copy
             var body = Block(scope.Body);
             return Same(body, scope.Body) ? scope : scope with { Body = body };
         }
-        if (s is BoundBreakScope breaks)
+        if (s is BoundLabeled labeled)
         {
-            var body = Block(breaks.Body);
-            return Same(body, breaks.Body) ? breaks : breaks with { Body = body };
+            var body = Block(labeled.Body);
+            return Same(body, labeled.Body) ? labeled : labeled with { Body = body };
         }
         if (s is BoundForeach each)
         {

@@ -499,6 +499,8 @@ public sealed class Symbol
     public bool IsExpressionBodied;
     // A property whose set accessor is written before its get accessor
     public bool SetterFirst;
+    // The name IlNames.MethodName gives a method, kept once it is made: it follows from the declarations alone
+    public string? MethodText;
     // Where the initial value of a field or of an auto property is written (the byte offsets of its expression in the file of the type; InitEnd is 0 when it has none)
     public int InitPos;
     public int InitEnd;
@@ -708,6 +710,9 @@ public sealed class LocalSym
     // Modified from inside a lambda, or captured
     public bool Captured;
     public int Depth;
+    // A temporary the order pass made for the value of an operand, and how many times the IL made from the body reads it
+    public bool IsTemp;
+    public int Reads;
 
     public LocalSym(string name, TypeSym type)
     {

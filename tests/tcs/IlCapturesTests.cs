@@ -9,10 +9,10 @@ public class IlCapturesTests
     private static IlBlock Block(params IlStat[] stats) => new IlBlock(stats.ToList());
 
     private static IlClosure Returning(IlExpr value, params string[] parameters) =>
-        IlCaptures.Closure(parameters.ToList(), null, value, null, null);
+        IlCaptures.Closure(0, parameters.ToList(), null, value, null, null);
 
     private static IlClosure Running(IlBlock body, params string[] parameters) =>
-        IlCaptures.Closure(parameters.ToList(), body, null, null, null);
+        IlCaptures.Closure(0, parameters.ToList(), body, null, null, null);
 
     [Fact]
     public void FreeNamesAreTheVariablesDeclaredOutside_InTheOrderTheyAppear()
@@ -42,13 +42,24 @@ public class IlCapturesTests
     }
 
     [Fact]
-    public void LoopVariablesAndDeclaringAssignmentsAreLocals()
+    public void LoopVariablesAndTemporariesAreLocals()
     {
         var loop = new IlNumericFor("i", Var("from"), Var("to"), false, Block(new IlAssign(Var("s"), Var("i"), null)), null);
         var each = new IlForeachList("item", Var("list"), Block(new IlAssign(Var("s"), Var("item"), null)), null);
-        var declare = new IlMultiAssign(new List<IlExpr> { Var("m"), Var("n") }, new List<IlExpr> { Var("pair") }, true, null);
-        var body = Block(loop, each, declare, new IlReturn(IlTyping.Bin(IlBinOp.AddNum, Var("m"), Var("n"), null), null));
+        var m = new IlTemp("m", Var("pair"), IlType.Int, null);
+        var n = new IlLocal("n", Var("m"), IlType.Int, null);
+        var body = Block(loop, each, m, n, new IlReturn(Var("n"), null));
         Assert.Equal(["from", "to", "s", "list", "pair"], Running(body).Free);
+    }
+
+    // The statements of a labeled statement are in the scope around it: a local declared in it is still there after it
+    [Fact]
+    public void ALabeledStatementIsNotAScope()
+    {
+        var labeled = new IlLabeled(new IlLabel(), Block(new IlLocal("t", Var("u"), IlType.Int, null)), null);
+        Assert.Equal(["u"], Running(Block(labeled, new IlReturn(Var("t"), null))).Free);
+        var scope = new IlDo(Block(new IlLocal("t", Var("u"), IlType.Int, null)), null);
+        Assert.Equal(["u", "t"], Running(Block(scope, new IlReturn(Var("t"), null))).Free);
     }
 
     [Fact]
