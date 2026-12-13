@@ -110,6 +110,20 @@ public class DiagnosticOrderTests
                 "(8,9): error TCS1001: unsupported syntax: TupleArity",
             ]
         },
+        // A member of a BCL type outside the subset is a member that type has, also where a property pattern names it: no C# error about a missing member
+        {
+            """
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static bool Run(ICollection<int> c)
+                {
+                    return c is { Count: 3 };
+                }
+            }
+            """,
+            ["(6,23): error TCS1002: unsupported API: System.Collections.Generic.ICollection<T>.Count"]
+        },
         // A statement the binder has no node for is reported once: by the layer that refused the form (no "conversion from int to long", no "pattern constant")
         {
             """

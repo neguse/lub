@@ -324,7 +324,7 @@
     "category": "CsErr"
   },
   "classes.md:AsyncFunctions1": {
-    "category": "Diag"
+    "category": "Bug"
   },
   "classes.md:AutomaticProperties1": {
     "category": "InCompile"
@@ -438,7 +438,7 @@
     "category": "Diag"
   },
   "classes.md:ExternalMethods": {
-    "category": "Diag"
+    "category": "Bug"
   },
   "classes.md:FieldInitialization": {
     "category": "InRun"
