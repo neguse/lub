@@ -25,7 +25,7 @@ Preconditions:
 - `P=$($L $S new)` の直後で、`$S/project/Game.cs` は templates/game と同じ。
 
 - 起動: `$L $S start $P`。2 秒待って (立方体が落ちて死ぬ) `$L $S shot before`。背景は濃い紺、立方体は左下。
-- 反映: 背景色を赤にして保存する。`sed -i 's/0.05f, 0.05f, 0.15f, 1.0f/0.6f, 0.1f, 0.1f, 1.0f/' $S/project/Game.cs` と `$L $S note 'ClearColor を赤に'`。`$L $S wait 'lub: reloaded' 1` のあと `$L $S shot after-reload` で、背景が赤く、立方体は before と同じ左下にいる (死んだ状態が残っている)。ログに `lub: restarted` は無い。
+- 反映: 背景色を赤にして保存する。`sed -i 's/0.05f, 0.05f, 0.15f, 1.0f/0.6f, 0.1f, 0.1f, 1.0f/' $S/project/Game.cs` と `$L $S note 'ClearColor を赤に'`。`$L $S wait 'lub: reloaded' 1` のあと `sleep 0.5` を置いて `$L $S shot after-reload` で、背景が赤く、立方体は before と同じ左下にいる (死んだ状態が残っている)。ログに `lub: restarted` は無い。
 - 変換エラー: `sed -i 's/score = score + 1;/score = score + oops;/' $S/project/Game.cs` と `$L $S note 'oops で変換エラー'`。`$L $S wait 'lub: reload failed' 1` の出力の前のログに `error CS0103: The name 'oops' does not exist in the current context`。`$L $S shot during-error` で、赤い背景のまま動いている。
 - 直す: `sed -i 's/score = score + oops;/score = score + 1;/' $S/project/Game.cs` と `$L $S note 'oops を戻す'`。`$L $S wait 'lub: reloaded' 2` が 2 行を出す。
 - 作り直し: `sed -i 's/    static float t = 0;/    static float t;/' $S/project/Game.cs` と `$L $S note 't の初期化子を消す'`。`$L $S wait 'lub: restarted' 1` の前のログに `lub: reload needs a restart:` と `static initializer removed: Game.t`。すぐ `$L $S shot after-restart` で、立方体が中央の高さに戻っている (OnInit からやり直した)。
@@ -33,6 +33,8 @@ Preconditions:
 - 起動の時点のエラー (別のセッション `S2=$(mktemp -d)` で): `P2=$($L $S2 new)`、`sed -i 's/score = score + 1;/score = score + oops;/' $S2/project/Game.cs` のあと `$L $S2 start $P2` が `error CS0103` の行と `the first build has errors, and lub waits for a fix to be saved` を出して exit 1。直して保存 (`sed -i 's/score = score + oops;/score = score + 1;/' $S2/project/Game.cs`) すると `$L $S2 wait '^backend selected: '` が戻り、`$L $S2 shot fixed` にゲームが出る。`$L $S2 stop` が `exit 0`。
 
 ## Gotchas
+
+- `lub: reloaded` はログに出た時点では、新しい code で描いた frame がまだ窓に出ていないことがある。`wait` の直後に `shot` すると古い画面が写る (2 回に 1 回、背景が紺のまま写った)。reload の後の `shot` の前には `sleep 0.5` を置き、写った画面がログと合っているかを見てから証拠にする。
 
 - `wait` の count はログの始めからの数。2 回目の反映は `wait 'lub: reloaded' 2`。
 - 次の保存は、前の保存の結果の行を `wait` で見てからにする。結果の行と保存の組が分からなくなる。
