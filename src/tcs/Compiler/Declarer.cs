@@ -68,6 +68,13 @@ public sealed class Compilation
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
     // Global type names (names that refer to types in IL; local variable names must not shadow them)
     public HashSet<string> TypeIlNames = new HashSet<string>();
+    // The bodies of the program after binding, by the syntax each is written as (the block of a body, or the expression that is a body or an initial value)
+    public Dictionary<Node, BoundBody> Bodies = new Dictionary<Node, BoundBody>();
+    // The body of the top-level statements (null: the program has none), and the type the entry point they are returns
+    public BoundBody? TopLevel;
+    public TypeSym? TopLevelReturn;
+    // What the program names of the host (the types and members of --ref declarations), in the order binding found them
+    public List<HostUse> HostUses = new List<HostUse>();
 
     public void Error(string code, string message, Node at)
     {
@@ -75,9 +82,31 @@ public sealed class Compilation
     }
 }
 
+// A type or a member of the host (a --ref declaration) that the program names: where it is written, how deep the name is nested in what is written around it
+// (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
+public sealed class HostUse
+{
+    public SourceFile File;
+    public int Pos;
+    public int Depth;
+    public Symbol? Sym;
+    public TypeSym? Type;
+
+    public HostUse(SourceFile file, int pos, int depth, Symbol? sym, TypeSym? type)
+    {
+        File = file;
+        Pos = pos;
+        Depth = depth;
+        Sym = sym;
+        Type = type;
+    }
+}
+
 public sealed class Declarer
 {
     private readonly Compilation _c;
+    // How deep the type syntax being resolved is nested in the type syntax around it
+    private int _typeDepth;
     private Dictionary<string, string>? _aliases;
 
     public Declarer(Compilation c)
@@ -337,7 +366,10 @@ public sealed class Declarer
     // Record the resolved type on the type syntax node (generic monomorphization looks for the positions of type references)
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
+        _typeDepth++;
         var t = ResolveTypeCore(n, scope);
+        _typeDepth--;
+        if (n.Kind == NodeKind.TypeName && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(n.File, n.Pos, _typeDepth, null, t));
         if (n.Oblivious && !t.Oblivious && !t.IsError)
         {
             t = t.WithAnnotation();

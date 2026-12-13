@@ -1,0 +1,486 @@
+using System.Collections.Generic;
+using TinySystem.Text;
+
+namespace Tcs;
+
+// Kinds of name and member references (Info of Name / Member)
+public static class RefKind
+{
+    public const int None = 0;
+    public const int Local = 1;
+    public const int Field = 2;
+    public const int Property = 3;
+    public const int MethodGroup = 4;
+    public const int Type = 5;
+    public const int Namespace = 6;
+    public const int EnumMember = 7;
+    public const int Error = 8;
+}
+
+// What a name or a member access finds, before it is read as a value, written as a place or called: every candidate, with no choice among them.
+// Local: Local. Field, Property, EnumMember: Sym (the first member of the name), and Const when it is a constant. MethodGroup: Cands (every method of the name;
+// Extension when they are extension methods). Type: Type is the type named. Namespace and Error have nothing
+public struct Found
+{
+    public int Kind;
+    public LocalSym? Local;
+    public Symbol? Sym;
+    public List<Symbol>? Cands;
+    public bool Extension;
+    // The type of the value found, the type named, MethodGroupType for methods, and ErrorType when nothing is found
+    public TypeSym Type;
+    public ConstValue? Const;
+
+    public Found(int kind, TypeSym type)
+    {
+        Kind = kind;
+        Type = type;
+        Local = null;
+        Sym = null;
+        Cands = null;
+        Extension = false;
+        Const = null;
+    }
+}
+
+// Lookup: what a simple name means where it is written, and what a name means as a member of a type. It reports a name that is not there
+// (and what C# reports of the member it finds: an instance member named without an object), and leaves what is done with the result to the caller.
+public sealed class Lookup
+{
+    private readonly BinderState _b;
+    private readonly Compilation _c;
+    private readonly Declarer _d;
+
+    public Lookup(BinderState b)
+    {
+        _b = b;
+        _c = b.C;
+        _d = b.D;
+    }
+
+    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+
+    private static Found Group(List<Symbol> cands, bool extension)
+    {
+        var f = new Found(RefKind.MethodGroup, TypeSym.MethodGroupType);
+        f.Cands = cands;
+        f.Extension = extension;
+        return f;
+    }
+
+    // ---- Simple names ----
+
+    /// <summary>単純名 e が、書かれた所で指すもの。</summary>
+    public Found Name(Node e)
+    {
+        string name = e.Text;
+        // Built-in type names, as in int.Parse
+        if (e.Value == 1) return new Found(RefKind.Type, PredefStatic(name, e));
+        if (e.List == null)
+        {
+            var l = _b.LookupLocal(name, e);
+            if (l != null)
+            {
+                var f = new Found(RefKind.Local, l.Type);
+                f.Local = l;
+                if (l.IsConst && l.ConstVal != null) f.Const = l.ConstVal;
+                return f;
+            }
+        }
+        // args of top-level statements (command-line arguments are not mapped to the VM / C)
+        if (_b.Type == null && name == "args" && e.List == null)
+        {
+            Error("TCS1001", "unsupported syntax: TopLevelArgs", e);
+            return new Found(RefKind.Error, TypeSym.ErrorType);
+        }
+        // Type members (own and enclosing types)
+        var cur = _b.Type;
+        while (cur != null)
+        {
+            var members = cur.Lookup(name);
+            if (members != null)
+            {
+                var f = MemberRef(e, null, cur, members, cur == _b.Type ? !_b.Static : false, true);
+                if (_b.InstanceFieldInit && cur == _b.Type && IsInstanceMember(members))
+                    Error("CS0236", "A field initializer cannot reference the non-static field, method, or property '" + cur.Name + "." + name + "'", e);
+                return f;
+            }
+            cur = cur.Outer;
+        }
+        // Types
+        var tsym = _d.LookupTypeByName(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
+        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.List != null ? TypeSym.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
+        // Static members of using static types
+        foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
+        {
+            var sms = usingType.Lookup(name);
+            if (sms == null) continue;
+            var statics = new List<Symbol>();
+            foreach (var sm in sms)
+            {
+                if (sm.IsStatic || sm.IsConst || sm.Kind == SymKind.EnumMember) statics.Add(sm);
+            }
+            if (statics.Count == 0) continue;
+            return MemberRef(e, null, usingType, statics, false, true);
+        }
+        var st = Declarer.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(name) : null;
+        // In a file with only `using TinySystem;`, Math is TinySystem.Math (facade)
+        if (st != null && name == "Math" && UsesTinySystemOnly(e.File)) st = new TypeSym(TypeKind.StaticRef, "TinySystem.Math");
+        if (st != null) return new Found(RefKind.Type, st);
+        var bt = Declarer.BuiltinVisible(name, _b.Scope!) ? _d.BuiltinType(name, TypeArgsOf(e), e, null) : null;
+        if (bt != null) return new Found(RefKind.Type, bt);
+        // An unqualified ToString() inside a type is object.ToString (stringifying a type that does not override ToString is outside the subset)
+        if (name == "ToString" && e.List == null && _b.Type != null && !_b.Static)
+        {
+            Error("TCS1001", "unsupported syntax: UnsupportedToString(" + _b.Type.SelfType().FullDisplay() + ")", e);
+            return new Found(RefKind.Error, TypeSym.ErrorType);
+        }
+        // BCL types that exist in .NET but not in the subset (member references report TCS1002)
+        string? bclKey = _d.BclTypeKey(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
+        if (bclKey != null) return new Found(RefKind.Type, TypeSym.Bcl(bclKey));
+        // namespace
+        if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
+        return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    public List<TypeSym>? TypeArgsOf(Node e)
+    {
+        if (e.List == null) return null;
+        var args = new List<TypeSym>();
+        foreach (var a in e.List) args.Add(_d.ResolveType(a, _b.Scope!));
+        return args;
+    }
+
+    private TypeSym PredefStatic(string name, Node at)
+    {
+        switch (name)
+        {
+            case "int": return new TypeSym(TypeKind.StaticRef, "int.static");
+            case "float": return new TypeSym(TypeKind.StaticRef, "float.static");
+            case "string": return new TypeSym(TypeKind.StaticRef, "string.static");
+            case "char": return new TypeSym(TypeKind.StaticRef, "char.static");
+            case "bool": return new TypeSym(TypeKind.StaticRef, "bool.static");
+            case "object": return new TypeSym(TypeKind.StaticRef, "object.static");
+        }
+        Error("TCS1002", "unsupported API: " + name, at);
+        return TypeSym.ErrorType;
+    }
+
+    // this of a struct is a copy of the receiver, which a lambda may outlive, so a lambda inside a struct cannot use it or its instance members (CS1673)
+    // A static lambda has no this (CS8821); nameof reads only the name, so there it may name this
+    public void CheckThisInLambda(Node at)
+    {
+        if (_b.Lambda == null || _b.Type == null || _b.Static) return;
+        if (_b.Type.IsStruct) Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
+        else if (_b.Lambda.Static && !_b.Nameof) Error("CS8821", "A static anonymous function cannot contain a reference to 'this' or 'base'.", at);
+    }
+
+    // The members of a name, found in the type owner. recvType is the type of what they are named on (null: named without a receiver, on an implicit this or statically)
+    private Found MemberRef(Node e, TypeSym? recvType, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
+    {
+        var first = members[0];
+        if (first.Kind == SymKind.Method) return Group(members, false);
+        Found f;
+        if (first.Kind == SymKind.EnumMember)
+        {
+            f = new Found(RefKind.EnumMember, first.Type);
+            f.Sym = first;
+            _b.UseOfHost(e, first, null, 0);
+            // The host holds the values of host (--ref) enums (they may not be numbers). They are referenced by name instead of being folded to constants
+            if (!owner.IsRef) f.Const = _b.Decls.EnumValue(first);
+            return f;
+        }
+        if (first.Kind == SymKind.Field)
+        {
+            f = new Found(RefKind.Field, first.Type);
+            if (first.IsConst) f.Const = _b.Decls.ConstOfField(first);
+        }
+        else f = new Found(RefKind.Property, first.Type);
+        f.Sym = first;
+        _b.Read(first);
+        if (implicitThis && !first.IsStatic && !instanceOk)
+        {
+            Error("CS0120", "An object reference is required for the non-static field, method, or property '" + owner.Name + "." + first.Name + "'", e);
+        }
+        else if (implicitThis && !first.IsStatic && !_b.Nameof) CheckThisInLambda(e);
+        _b.UseOfHost(e, first, null, 0);
+        if (first.Owner != null && first.Owner.TypeParams.Count > 0 && recvType != null) f.Type = first.Type.Subst(recvType.Args, null);
+        return f;
+    }
+
+    // Whether name in t is a static member (const, enum member, or a method whose overloads are all static) or a nested type
+    public static bool IsStaticMemberOf(TypeDeclSym t, string name)
+    {
+        foreach (var nested in t.Nested)
+        {
+            if (nested.Name == name) return true;
+        }
+        var ms = t.Lookup(name);
+        if (ms == null) return false;
+        foreach (var m in ms)
+        {
+            if (!m.IsStatic && !m.IsConst && m.Kind != SymKind.EnumMember) return false;
+        }
+        return true;
+    }
+
+    private static bool HasInheritedMember(TypeDeclSym t, string name)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            if (i.Decl != null && (i.Decl.Lookup(name) != null || HasInheritedMember(i.Decl, name))) return true;
+        }
+        return false;
+    }
+
+    public static string NamespaceText(Node n)
+    {
+        if (n.Kind == NodeKind.Name) return n.Text;
+        return NamespaceText(n.A!) + "." + n.Text;
+    }
+
+    // string is UTF-8; only .NET is UTF-16. Diagnostics for members that deal with positions mention the replacement
+    public static string StringApiHint(string name)
+    {
+        switch (name)
+        {
+            case "this[]": return " (use new Utf8Bytes(s)[i] from TinySystem.Text, or foreach over s.EnumerateRunes())";
+            case "Length": return " (use s.RuneCount() or new Utf8Bytes(s).Length from TinySystem.Text)";
+            case "Substring": return " (use s.RuneSubstring(start, count) or Utf8Bytes.Slice from TinySystem.Text)";
+            case "IndexOf": return " (use Contains or Split, or scan new Utf8Bytes(s) from TinySystem.Text)";
+            case "GetEnumerator": return " (foreach over a string: use s.EnumerateRunes(), or scan new Utf8Bytes(s) from TinySystem.Text)";
+        }
+        return "";
+    }
+
+    // Members of object (the subset maps only ToString)
+    private static bool IsObjectMemberName(string name) =>
+        name == "Equals" || name == "GetHashCode" || name == "GetType" || name == "ReferenceEquals" || name == "MemberwiseClone";
+
+    // If name on the receiver's type is a member that exists in .NET but not in the subset, the display name of the BCL type that declares it (null otherwise)
+    private string? BclOwnerOf(TypeSym rt, bool isStatic, string name)
+    {
+        // Members of object: records have their own Equals / GetHashCode, and structs have ValueType's
+        if (IsObjectMemberName(name) && rt.Kind != TypeKind.TypeParam)
+        {
+            if (rt.Decl != null && rt.Decl.IsRecord && (name == "Equals" || name == "GetHashCode")) return rt.Decl.FullName;
+            if (rt.Decl != null && rt.Decl.IsStruct && (name == "Equals" || name == "GetHashCode")) return "System.ValueType";
+            if (rt.Kind != TypeKind.String && rt.Kind != TypeKind.Int && rt.Kind != TypeKind.Float && rt.Kind != TypeKind.Char && rt.Kind != TypeKind.List
+                && rt.Kind != TypeKind.Dict && rt.Kind != TypeKind.Array && rt.Kind != TypeKind.Enum) return "object";
+        }
+        string? key = Builtins.BclKey(Builtins.OwnerKey(rt, isStatic));
+        if (rt.Kind == TypeKind.Enum && !isStatic) key = "System.Enum";
+        if (key != null)
+        {
+            string? owner = Builtins.BclMemberOwner(key, name);
+            if (owner != null) return owner;
+        }
+        // Extension methods from using System.Linq (System.Linq.Enumerable)
+        if (!isStatic && _b.Scope != null && _b.Scope.Usings.Contains("System.Linq") && IsSequence(rt))
+            return BclCatalog.MemberOwner("System.Linq.Enumerable", name);
+        return null;
+    }
+
+    public static bool IsReservedTupleName(string name)
+    {
+        if (name == "Rest") return true;
+        var u = new Utf8Bytes(name);
+        if (u.Length < 5 || !name.StartsWith("Item")) return false;
+        for (int i = 4; i < u.Length; i++)
+        {
+            if (u[i] < '0' || u[i] > '9') return false;
+        }
+        return u[4] != '0';
+    }
+
+    public static bool IsSequence(TypeSym t) =>
+        t.Kind == TypeKind.List || t.Kind == TypeKind.Array || t.Kind == TypeKind.Dict || t.Kind == TypeKind.HashSet
+        || t.Kind == TypeKind.Queue || t.Kind == TypeKind.String || t.Kind == TypeKind.KeyCollection || t.Kind == TypeKind.ValueCollection;
+
+    // Symbol of a tuple element (can be looked up by name or by ItemN; the IL field is ItemN)
+    public static Symbol? TupleElement(TypeSym t, string name)
+    {
+        for (int i = 0; i < t.Args!.Count; i++)
+        {
+            string item = "Item" + (i + 1);
+            bool named = t.Names != null && i < t.Names.Count && t.Names[i] == name;
+            if (name == item || named)
+            {
+                var s = new Symbol(SymKind.Field, item, t.Args[i]);
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsInstanceMember(List<Symbol> members)
+    {
+        foreach (var m in members)
+        {
+            if (m.IsStatic || m.IsConst || m.Kind == SymKind.EnumMember) return false;
+        }
+        return true;
+    }
+
+    // The file has `using TinySystem;` and does not have `using System;`
+    private bool UsesTinySystemOnly(SourceFile file)
+    {
+        if (file.Id < 0 || file.Id >= _c.Units.Count) return false;
+        int u = UsingFlags(_c.Units[file.Id]);
+        return (u & 1) != 0 && (u & 2) == 0;
+    }
+
+    private static int UsingFlags(Node container)
+    {
+        int r = 0;
+        if (container.List == null) return r;
+        foreach (var n in container.List)
+        {
+            if (n.Kind == NodeKind.Using)
+            {
+                if (n.Text == "TinySystem") r = r | 1;
+                if (n.Text == "System") r = r | 2;
+            }
+            else if (n.Kind == NodeKind.Namespace) r = r | UsingFlags(n);
+        }
+        return r;
+    }
+
+    // ---- Members ----
+
+    /// <summary>型 rt の member としての name。recvType は、それを書いた相手の型 (`?.` の中では値型が `T?` になった型)。isStatic は、相手が型の名前のとき。</summary>
+    public Found Member(Node e, TypeSym recvType, TypeSym rt, string name, bool isStatic)
+    {
+        if (rt.Kind == TypeKind.Tuple && !isStatic)
+        {
+            var el = TupleElement(rt, name);
+            if (el != null)
+            {
+                var f = new Found(RefKind.Field, el.Type);
+                f.Sym = el;
+                return f;
+            }
+        }
+        if (rt.Kind == TypeKind.TypeParam && !isStatic)
+        {
+            // Members of a type argument are looked up in the constraint types
+            var cs = _b.Conv.ConstraintsOf(rt);
+            if (cs != null)
+            {
+                foreach (var c in cs)
+                {
+                    if (c.Decl != null && (c.Decl.Lookup(name) != null || HasInheritedMember(c.Decl, name))) return Member(e, recvType, c, name, false);
+                }
+                // Members of BCL interface constraints not in the subset (IComparable<T> etc.)
+                foreach (var c in cs)
+                {
+                    if (!c.IsBcl) continue;
+                    string? owner = Builtins.BclMemberOwner(c.BclKey, name);
+                    if (owner == null) continue;
+                    Error("TCS1002", "unsupported API: " + owner + "." + name, e);
+                    return new Found(RefKind.Error, TypeSym.Bcl(""));
+                }
+            }
+        }
+        if (rt.Decl != null)
+        {
+            var members = rt.Decl.Lookup(name);
+            if (members != null)
+            {
+                var first = members[0];
+                // A const field and an enum member are static too
+                bool memberStatic = first.IsStatic || first.IsConst || first.Kind == SymKind.EnumMember;
+                if (first.Kind != SymKind.Method && memberStatic != isStatic)
+                {
+                    if (isStatic) Error("CS0120", "An object reference is required for the non-static field, method, or property '" + rt.Decl.Name + "." + name + "'", e);
+                    else Error("CS0176", "Member '" + rt.Decl.Name + "." + name + "' cannot be accessed with an instance reference; qualify it with a type name instead", e);
+                }
+                return MemberRef(e, recvType, rt.Decl, members, true, false);
+            }
+            if (isStatic)
+            {
+                foreach (var nested in rt.Decl.Nested)
+                {
+                    if (nested.Name == name) return new Found(RefKind.Type, TypeSym.OfDecl(nested, TypeArgsOf(e)));
+                }
+            }
+            if (!isStatic && name == "ToString")
+            {
+                // Stringifying a class / record / struct / interface that does not override ToString (C# writes the type name or the record's members)
+                if (rt.Kind != TypeKind.Enum)
+                {
+                    Error("TCS1001", "unsupported syntax: UnsupportedToString(" + rt.FullDisplay() + ")", e);
+                    return Group(Builtins.Lookup(TypeSym.ObjectType, name, false)!, false);
+                }
+                var obj = Builtins.Lookup(TypeSym.ObjectType, name, false);
+                if (obj != null && !rt.IsValueType || rt.Kind == TypeKind.Enum)
+                    return Group(Builtins.Lookup(rt.Kind == TypeKind.Enum ? new TypeSym(TypeKind.Enum, "enum") : TypeSym.ObjectType, name, false)!, false);
+            }
+            if (rt.Kind == TypeKind.Interface && !isStatic)
+            {
+                // Members of inherited interfaces
+                foreach (var bi in rt.Decl.Interfaces)
+                {
+                    if (bi.Decl != null && (bi.Decl.Lookup(name) != null || HasInheritedMember(bi.Decl, name))) return Member(e, recvType, bi, name, false);
+                }
+            }
+        }
+        var builtins = Builtins.Lookup(rt, name, isStatic);
+        if (builtins != null)
+        {
+            var first = builtins[0];
+            if (first.Kind == SymKind.Method) return Group(builtins, false);
+            var f = new Found(first.Kind == SymKind.Field ? RefKind.Field : RefKind.Property, first.Type.Subst(rt.Args, null));
+            f.Sym = first;
+            if (first.IsConst && first.ConstVal != null) f.Const = first.ConstVal;
+            return f;
+        }
+        // Extension methods
+        if (!isStatic && _c.Extensions.TryGetValue(name, out var exts)) return Group(exts, true);
+        if (rt.Kind == TypeKind.String && name == "Length")
+        {
+            Error("TCS1002", "unsupported API: string.Length" + StringApiHint("Length"), e);
+            return new Found(RefKind.None, TypeSym.ErrorType);
+        }
+        string? bclOwner = BclOwnerOf(rt, isStatic, name);
+        if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), e);
+        else Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
+        // For BCL members whose value type is known, keep the type so the following expression can be checked too (.Length of string.Empty etc.)
+        return new Found(RefKind.Error, bclOwner == "string" && name == "Empty" ? TypeSym.StringType : TypeSym.ErrorType);
+    }
+
+    /// <summary>namespace ns の中の name。型でなければ、さらに内側の namespace とする。</summary>
+    public Found InNamespace(Node e, string ns, string name)
+    {
+        string full = ns + "." + name;
+        if (_c.TypesByFullName.TryGetValue(full, out var td)) return new Found(RefKind.Type, TypeSym.OfDecl(td, TypeArgsOf(e)));
+        TypeSym? st;
+        if (ns == "TinySystem" && name == "List") st = new TypeSym(TypeKind.StaticRef, "TinySystem.List");
+        else if (ns == "TinySystem" && name == "Math") st = new TypeSym(TypeKind.StaticRef, "TinySystem.Math");
+        else if (ns == "TinySystem" && name == "String") st = new TypeSym(TypeKind.StaticRef, "TinySystem.String");
+        else if (ns == "TinySystem" && name == "Dict") st = new TypeSym(TypeKind.StaticRef, "TinySystem.Dict");
+        else st = Builtins.StaticType(name);
+        if (st != null) return new Found(RefKind.Type, st);
+        var bt = _d.BuiltinType(name, TypeArgsOf(e), e, ns);
+        if (bt != null) return new Found(RefKind.Type, bt);
+        string bclKey = ns + "." + Declarer.BclMetadataName(name, e.List == null ? 0 : e.List.Count);
+        if (BclCatalog.TypeDisplay(bclKey) != null) return new Found(RefKind.Type, TypeSym.Bcl(bclKey));
+        return new Found(RefKind.Namespace, TypeSym.ErrorType);
+    }
+
+    /// <summary>subset に無い BCL の型 rt の member name。</summary>
+    public Found OfBclType(Node e, TypeSym rt, string name)
+    {
+        // Member of a BCL type not in the subset
+        if (rt.IsBcl)
+        {
+            string? owner = Builtins.BclMemberOwner(rt.BclKey, name);
+            if (owner == null) owner = BclCatalog.TypeDisplay(rt.BclKey);
+            if (owner != null) Error("TCS1002", "unsupported API: " + owner + "." + name, e);
+            // The value is a BCL one too (passing it to a built-in call selects a different .NET overload)
+            return new Found(RefKind.Error, TypeSym.Bcl(""));
+        }
+        return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+}

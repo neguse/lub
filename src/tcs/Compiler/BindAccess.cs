@@ -1,0 +1,410 @@
+using System.Collections.Generic;
+using static Tcs.BoundTypes;
+
+namespace Tcs;
+
+// Names, member accesses and element accesses as values: what Lookup finds, read. A local is a BoundLocal, a field a BoundField on its receiver (`this` for a simple name),
+// a property with accessors a BoundProperty, a constant its value; a type, a namespace and methods are operands that are not values (BinderState).
+// `a?.b` starts a chain (BoundChain), and a member, an element or a call on a chain goes on with it.
+public sealed class AccessBinder
+{
+    private readonly BinderState _b;
+    private readonly Compilation _c;
+
+    public AccessBinder(BinderState b)
+    {
+        _b = b;
+        _c = b.C;
+    }
+
+    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+
+    // What the name or the member access bound last found, and for a member what it was found on (the receiver as a value: inside a chain, what the chain holds).
+    // The target of an assignment is checked against these (Lvalues)
+    public Found Last;
+    public Operand LastRecv;
+
+    private Operand No(string what, TypeSym type, IlPos origin, ConstValue? c)
+    {
+        _b.Refuse(what);
+        return new Operand(new BoundBad(type, origin), type, c);
+    }
+
+    // ---- Names ----
+
+    public Operand Name(Node e, IlPos origin)
+    {
+        var f = _b.Lookup.Name(e);
+        Last = f;
+        return NameValue(e, f, origin);
+    }
+
+    private Operand NameValue(Node id, Found f, IlPos origin)
+    {
+        var type = f.Type;
+        switch (f.Kind)
+        {
+            case RefKind.Type:
+                _b.UseOfHost(id, null, type, 0);
+                return new Operand(new BoundTypeName(type, origin), type, null);
+            case RefKind.Namespace: return new Operand(new BoundNamespace(id.Text, type, origin), type, null);
+            case RefKind.MethodGroup: return new Operand(new BoundMethods(id, null, null, f.Cands!, f.Extension, type, origin), type, null);
+            case RefKind.Error:
+            case RefKind.None:
+                return _b.Bad(type, origin);
+        }
+        var s = f.Sym;
+        if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
+        if (!IsPlain(type)) _b.Refuse("name of type " + type.Name);
+        // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
+        if (f.Kind == RefKind.Local) return new Operand(new BoundLocal(f.Local!, type, origin), type, f.Const);
+        if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
+        if (f.Kind == RefKind.Field || f.Kind == RefKind.Property)
+        {
+            if (f.Kind == RefKind.Property && IsAccessed(s))
+            {
+                if (s!.IsStatic) return new Operand(new BoundProperty(null, s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
+                if (s.Owner!.IsInterface) return No(NotStorage(s), type, origin, f.Const);
+                return new Operand(new BoundProperty(new BoundThis(s.Owner.SelfType(), origin), s, null, type, origin), type, f.Const);
+            }
+            if (!IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
+            if (s!.IsStatic) return new Operand(new BoundStaticField(s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
+            return new Operand(new BoundField(new BoundThis(s.Owner!.SelfType(), origin), s, type, origin), type, f.Const);
+        }
+        return No("name", type, origin, f.Const);
+    }
+
+    // A const field is its value: an int, a float, a bool or a string
+    private BoundExpr Constant(Symbol s, TypeSym type, IlPos origin)
+    {
+        var c = s.ConstVal!;
+        if (s.Type.Kind == type.Kind)
+        {
+            if ((type.Kind == TypeKind.Int || type.Kind == TypeKind.Char || type.Kind == TypeKind.Byte) && c.Kind == ConstKind.Int) return new BoundLiteral(c, type, origin);
+            if (IsFloat(type) && c.Kind == ConstKind.Float) return new BoundLiteral(c, type, origin);
+            // A float const written as an integer
+            if (IsFloat(type) && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfFloat((float)c.I), type, origin);
+            if ((type.Kind == TypeKind.UInt || type.Kind == TypeKind.Short) && c.Kind == ConstKind.Int) return new BoundLiteral(c, type, origin);
+            if (type.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundLiteral(c, type, origin);
+            if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundLiteral(c, type, origin);
+        }
+        _b.Refuse("const of type " + s.Type.Name);
+        return new BoundBad(type, origin);
+    }
+
+    // ---- Members ----
+
+    public Operand Member(Node e, IlPos origin)
+    {
+        int diagMark = _c.Diags.Items.Count;
+        var recv = _b.Exprs.BindOpen(e.A!, null);
+        return MemberOn(e, recv, true, diagMark, origin);
+    }
+
+    // The member access e on its receiver, which is bound. recvFresh: the diagnostics from diagMark on are those of binding the receiver
+    public Operand MemberOn(Node e, Operand recv, bool recvFresh, int diagMark, IlPos origin)
+    {
+        var recvNode = e.A!;
+        string name = e.Text;
+        if (e.Value == 1) return ConditionalMember(e, recv, origin);
+        var rt = recv.Type;
+        if (recv.E is BoundNamespace && (recvNode.Kind == NodeKind.Name || recvNode.Kind == NodeKind.Member))
+        {
+            string ns = Lookup.NamespaceText(recvNode);
+            var inside = _b.Lookup.InNamespace(e, ns, name);
+            Last = inside;
+            _b.UseOfHost(e, null, inside.Kind == RefKind.Type ? inside.Type : null, 0);
+            if (inside.Kind == RefKind.Type) return new Operand(new BoundTypeName(inside.Type, origin), inside.Type, null);
+            return new Operand(new BoundNamespace(ns + "." + name, inside.Type, origin), inside.Type, null);
+        }
+        if (rt.IsError)
+        {
+            var none = _b.Lookup.OfBclType(e, rt, name);
+            Last = none;
+            return _b.Bad(none.Type, origin);
+        }
+        if (recvNode.Kind == NodeKind.Name && !(recv.E is BoundTypeName) && rt.Decl != null && rt.Decl.Name == recvNode.Text && Lookup.IsStaticMemberOf(rt.Decl, name))
+        {
+            // Color Color rule (C# §12.8.7.2): for a value whose type has the same name as the value, static members of the type are looked up from the type
+            recv = new Operand(new BoundTypeName(rt, recv.E.Origin), rt, null);
+            // The diagnostic for referring to an instance member in a static context (CS0120) is withdrawn, since it is read as the type
+            if (recvFresh) _c.Diags.Truncate(diagMark);
+        }
+        bool isStatic = recv.E is BoundTypeName;
+        var chain = BinderState.Chain(recv.E);
+        // Inside a chain the member is looked up on what the chain holds (the type before it is lifted)
+        var on = chain != null ? new Operand(chain.Inner, chain.InnerType, null) : recv;
+        var found = _b.Lookup.Member(e, recv.Type, on.Type, name, isStatic);
+        Last = found;
+        LastRecv = on;
+        var value = MemberValue(e, found, on, isStatic, chain, origin);
+        return chain != null ? Continue(chain, value) : value;
+    }
+
+    // a?.b: null if the receiver is null. A value-type member becomes T?
+    private Operand ConditionalMember(Node e, Operand recv, IlPos origin)
+    {
+        var rt = recv.Type;
+        if (rt.IsError)
+        {
+            Last = new Found(RefKind.None, TypeSym.ErrorType);
+            return _b.Bad(TypeSym.ErrorType, origin);
+        }
+        if (!rt.IsNullable) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
+        var inner = rt.Kind == TypeKind.Nullable ? rt.Elem : rt;
+        var found = _b.Lookup.Member(e, recv.Type, inner, e.Text, false);
+        var chain = BinderState.Chain(recv.E);
+        var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
+        if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainOrigin);
+        var held = Hold(chain, receiver);
+        var on = new Operand(held, held.Type, null);
+        Last = found;
+        LastRecv = on;
+        return Continue(chain, MemberValue(e, found, on, false, chain, origin));
+    }
+
+    // A `?.` of the chain: its receiver is evaluated once and held, and tested. Gives the receiver for what follows (of a `T?`: the value it has)
+    public BoundExpr Hold(BoundChain chain, BoundExpr receiver)
+    {
+        var rt = receiver.Type;
+        var at = chain.At;
+        if (!IsReference(rt) && !IsNullable(rt)) _b.Refuse("conditional access on " + rt.Name);
+        var before = new List<BoundStat>();
+        var held = _b.Temp(receiver, before);
+        BoundExpr some;
+        BoundExpr on = held;
+        if (IsNullable(rt))
+        {
+            some = new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, at);
+            on = new BoundConversion(BoundConversionKind.FromNullable, held, rt.Elem, at);
+        }
+        else some = new BoundBinary(rt.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, held, new BoundLiteral(new ConstValue(ConstKind.Null), rt, at), TypeSym.BoolType, at);
+        chain.Befores.Add(before);
+        chain.Tests.Add(some);
+        chain.Inner = on;
+        chain.InnerType = on.Type;
+        return on;
+    }
+
+    // What follows a `?.` is part of its chain: the chain now gives value (its type is lifted: a value type becomes `T?`). Methods stay methods, named on the chain
+    public Operand Continue(BoundChain chain, Operand value)
+    {
+        if (value.E is BoundMethods) return value;
+        chain.Inner = value.E;
+        chain.InnerType = value.Type;
+        return new Operand(chain, ExprBinder.Lift(value.Type), value.Const);
+    }
+
+    // The member found, read on the receiver on. chain: the chain the receiver is in (the methods found are named on it)
+    private Operand MemberValue(Node ma, Found f, Operand on, bool isStatic, BoundChain? chain, IlPos origin)
+    {
+        var type = f.Type;
+        switch (f.Kind)
+        {
+            case RefKind.Type:
+                _b.UseOfHost(ma, null, type, 0);
+                return new Operand(new BoundTypeName(type, origin), type, null);
+            case RefKind.MethodGroup: return new Operand(new BoundMethods(ma, chain != null ? chain : on.E, on.Type, f.Cands!, f.Extension, type, origin), type, null);
+            case RefKind.Namespace:
+            case RefKind.Error:
+            case RefKind.None:
+                return _b.Bad(type, origin);
+        }
+        var s = f.Sym;
+        var recvNode = ma.A!;
+        if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
+        if (!IsPlain(type)) _b.Refuse("member of type " + type.Name);
+        if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
+        if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
+        if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
+        if (f.Kind == RefKind.Property && IsAccessed(s))
+        {
+            if (s.IsStatic) return new Operand(new BoundProperty(null, s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
+            if (!IsReceiver(on.Type)) _b.Refuse("member receiver");
+            return new Operand(new BoundProperty(_b.Val(on, recvNode), s, null, type, origin), type, f.Const);
+        }
+        // An element of a tuple is its field ItemN, whatever name the tuple type gives it
+        bool element = s.Kind == SymKind.Field && s.Owner == null && !s.IsStatic && on.Type.Kind == TypeKind.Tuple;
+        if (!element && !IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
+        if (s.IsStatic) return new Operand(new BoundStaticField(s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
+        if (!(IsObject(on.Type) && on.Type.Kind == TypeKind.Class || IsStruct(on.Type))) _b.Refuse("member receiver");
+        var recv = _b.Val(on, recvNode);
+        if (!SameType(recv.Type, on.Type)) _b.Refuse("member receiver of " + recv.Type.Name);
+        return new Operand(new BoundField(recv, s, type, origin), type, f.Const);
+    }
+
+    private BoundExpr NoMember(Symbol s, TypeSym type, IlPos origin)
+    {
+        _b.Refuse("builtin member " + s.Builtin);
+        return new BoundBad(type, origin);
+    }
+
+    // The Count of a collection, the Length of an array and of a Utf8Bytes, and the other values a built-in type gives for one of its values
+    private BoundExpr BuiltinMember(Node ma, Found f, Symbol s, Operand on, bool isStatic, IlPos origin)
+    {
+        var type = f.Type;
+        var recvNode = ma.A!;
+        // `Random.Shared`: the one Random of the runtime
+        if (s.Builtin == "Random.Shared" && type.Kind == TypeKind.Random) return new BoundBuiltinCall(null, s, new List<BoundExpr>(), null, type, origin);
+        if (f.Kind != RefKind.Property || s.Kind != SymKind.Property || s.IsStatic || isStatic) return NoMember(s, type, origin);
+        var rt = on.Type;
+        // The Value of a Rune is the number of its character: the number the Rune is
+        if (s.Builtin == "Rune.Value")
+        {
+            if (rt.Kind != TypeKind.Rune || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
+            return new BoundConversion(BoundConversionKind.Integer, _b.Val(on, recvNode), type, origin);
+        }
+        // `x.HasValue` and `x.Value` of a `T?`
+        if (s.Builtin == "Nullable.HasValue" || s.Builtin == "Nullable.Value")
+        {
+            if (!IsNullable(rt)) return NoMember(s, type, origin);
+            var held = _b.Val(on, recvNode);
+            if (!SameType(held.Type, rt))
+            {
+                _b.Refuse("builtin member " + s.Builtin + " on " + held.Type.Name);
+                return new BoundBad(type, origin);
+            }
+            if (s.Builtin == "Nullable.HasValue") return type.Kind == TypeKind.Bool ? new BoundUnary(BoundUnaryOp.HasValue, held, type, origin) : NoMember(s, type, origin);
+            if (!SameType(type, rt.Elem)) return NoMember(s, type, origin);
+            return new BoundConversion(BoundConversionKind.FromNullable, held, type, origin);
+        }
+        // `d.Keys` and `d.Values`: a copy of the keys or of the values of a Dictionary, taken where it is evaluated
+        if (s.Builtin == "Dict.Keys" || s.Builtin == "Dict.Values")
+        {
+            if (!(s.Builtin == "Dict.Keys" && type.Kind == TypeKind.KeyCollection) && !(s.Builtin == "Dict.Values" && type.Kind == TypeKind.ValueCollection))
+            {
+                _b.Refuse("keys or values of a Dictionary");
+                return new BoundBad(type, origin);
+            }
+            if (rt.Kind != TypeKind.Dict || !IsCollection(rt) || type.Args == null || type.Args.Count != 2 || !SameType(type.Arg(0), rt.Arg(0)) || !SameType(type.Arg(1), rt.Arg(1)))
+            {
+                _b.Refuse("keys or values of " + rt.Name);
+                return new BoundBad(type, origin);
+            }
+            var dict = _b.Val(on, recvNode);
+            if (!SameType(dict.Type, rt))
+            {
+                _b.Refuse("keys or values of " + dict.Type.Name);
+                return new BoundBad(type, origin);
+            }
+            return new BoundBuiltinMember(dict, s, type, origin);
+        }
+        // The number of keys or of values in a copy of them
+        if (s.Builtin == "Array.Length" && IlTypes.IsDictCollection(rt))
+        {
+            if (!IsPlain(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
+            var part = _b.Val(on, recvNode);
+            if (!SameType(part.Type, rt))
+            {
+                _b.Refuse("builtin member " + s.Builtin + " on " + part.Type.Name);
+                return new BoundBad(type, origin);
+            }
+            return new BoundBuiltinMember(part, s, type, origin);
+        }
+        // The Key and the Value of a pair of a Dictionary
+        if (s.Builtin == "KVP.Key" || s.Builtin == "KVP.Value")
+        {
+            if (rt.Kind != TypeKind.KeyValuePair || !IsPlain(rt) || !SameType(type, s.Builtin == "KVP.Key" ? rt.Arg(0) : rt.Arg(1))) return NoMember(s, type, origin);
+            var pair = _b.Val(on, recvNode);
+            if (!SameType(pair.Type, rt))
+            {
+                _b.Refuse("builtin member " + s.Builtin + " on " + pair.Type.Name);
+                return new BoundBad(type, origin);
+            }
+            return new BoundBuiltinMember(pair, s, type, origin);
+        }
+        if (!IsCollection(rt) && !IlTypes.IsUtf8Bytes(rt) || s.BuiltinOwner != BuiltinOwner(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
+        switch (s.Builtin)
+        {
+            case "Utf8.Length":
+            case "Array.Length":
+            case "List.Count":
+            case "Dict.Count":
+            case "HashSet.Count":
+            case "Queue.Count":
+                break;
+            default:
+                return NoMember(s, type, origin);
+        }
+        return new BoundBuiltinMember(_b.Val(on, recvNode), s, type, origin);
+    }
+
+    // ---- Indexers ----
+
+    // `recv[index]` of an array, a List, a Dictionary or a Utf8Bytes
+    public Operand Index(Node e, IlPos origin)
+    {
+        var recv = _b.Exprs.BindOpen(e.A!, null);
+        var chain = BinderState.Chain(recv.E);
+        var rt = chain != null ? chain.InnerType : recv.Type;
+        if (e.Value == 1)
+        {
+            if (!rt.IsNullable && !rt.IsError) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
+            if (rt.Kind == TypeKind.Nullable) rt = rt.Elem;
+        }
+        if (e.Count != 1)
+        {
+            Error("CS0022", "Wrong number of indices inside []", e);
+            return _b.Bad(TypeSym.ErrorType, origin);
+        }
+        var idx = e.Item(0);
+        TypeSym key;
+        TypeSym type;
+        switch (rt.Kind)
+        {
+            case TypeKind.List:
+            case TypeKind.Array:
+                key = TypeSym.IntType;
+                type = rt.Elem;
+                break;
+            case TypeKind.Dict:
+                key = rt.Arg(0);
+                type = rt.Arg(1);
+                break;
+            case TypeKind.Utf8Bytes:
+                key = TypeSym.IntType;
+                type = TypeSym.ByteType;
+                break;
+            case TypeKind.String:
+                Error("TCS1002", "unsupported API: string.this[]" + Lookup.StringApiHint("this[]"), e);
+                _b.Exprs.Bind(idx, null);
+                return _b.Bad(TypeSym.ErrorType, origin);
+            case TypeKind.Error:
+                _b.Exprs.Bind(idx, null);
+                return _b.Bad(TypeSym.ErrorType, origin);
+            default:
+                Error("CS0021", "Cannot apply indexing with [] to an expression of type '" + rt.Display() + "'", e);
+                _b.Exprs.Bind(idx, null);
+                return _b.Bad(TypeSym.ErrorType, origin);
+        }
+        // The receiver is evaluated, and for `?[` held, before the index
+        Operand on;
+        if (e.Value == 1)
+        {
+            var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
+            if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainOrigin);
+            var held = Hold(chain, receiver);
+            on = new Operand(held, held.Type, null);
+        }
+        else on = chain != null ? new Operand(chain.Inner, chain.InnerType, null) : recv;
+        var index = _b.Exprs.Check(idx, key);
+        var value = Element(e, on, index, type, origin);
+        return chain != null ? Continue(chain, value) : value;
+    }
+
+    private Operand Element(Node ea, Operand on, Operand index, TypeSym type, IlPos origin)
+    {
+        var rt = on.Type;
+        bool bytes = IlTypes.IsUtf8Bytes(rt);
+        if (!bytes && (!IsCollection(rt) || rt.Kind != TypeKind.Array && rt.Kind != TypeKind.List && rt.Kind != TypeKind.Dict)) return No("index of " + rt.Name, type, origin, null);
+        // A byte of a Utf8Bytes is read by its index; it is not a place
+        var elem = bytes ? type : rt.Kind == TypeKind.Dict ? rt.Arg(1) : rt.Elem;
+        if (bytes && type.Kind != TypeKind.Byte) return No("index of " + rt.Name, type, origin, null);
+        var key = rt.Kind == TypeKind.Dict ? rt.Arg(0) : TypeSym.IntType;
+        if (!SameType(type, elem)) return No("index of " + rt.Name, type, origin, null);
+        var recv = _b.Val(on, ea.A!);
+        var at = _b.Val(index, ea.Item(0));
+        if (!SameType(at.Type, key)) return No("index of type " + at.Type.Name, type, origin, null);
+        return new Operand(new BoundElement(recv, at, type, origin), type, null);
+    }
+}

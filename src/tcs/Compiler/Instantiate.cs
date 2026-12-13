@@ -810,7 +810,7 @@ public sealed class Instantiator : TempSource
     {
         if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
         // A variable of a reference type takes an object: a value of a value type is not one in the IL
-        if (!BoundBuilder.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
+        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
@@ -1172,7 +1172,7 @@ public sealed class Instantiator : TempSource
         {
             var t = Type(zero.Type);
             if (t == zero.Type) return e;
-            var value = BoundBuilder.DefaultFor(t, zero.Origin);
+            var value = BoundTypes.DefaultFor(t, zero.Origin);
             if (value != null) return value;
             No("default of " + t.Name, zero.Origin);
             return e;
@@ -1257,7 +1257,7 @@ public sealed class Instantiator : TempSource
             // `new T()`: the default value of a struct, or a new object by the constructor with no parameter
             if (t.IsValueType)
             {
-                var value = BoundBuilder.DefaultFor(t, made.Origin);
+                var value = BoundTypes.DefaultFor(t, made.Origin);
                 if (value != null) return value;
             }
             else if (t.Kind == TypeKind.Class && t.Decl != null)
@@ -1306,12 +1306,12 @@ public sealed class Instantiator : TempSource
             var value = Expr(marked.E);
             var vt = value.Type;
             if (vt.Kind == TypeKind.TypeParam) return conv;
-            var declared = BoundBuilder.ToStringOf(vt);
+            var declared = Conversions.ToStringOf(vt);
             BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Origin);
             if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Origin);
             if (vt.Kind == TypeKind.String) return checkedValue;
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Origin);
-            var text = BoundBuilder.TextFor(value, conv.Origin, this);
+            var text = Conversions.TextFor(value, conv.Origin, this);
             if (text != null) return text;
             No("ToString() of " + vt.Name, conv.Origin);
             return conv;
@@ -1332,11 +1332,11 @@ public sealed class Instantiator : TempSource
         {
             case BoundConversionKind.Reference:
             case BoundConversionKind.Box:
-                closed = BoundBuilder.WidenedFor(inner, t, conv.Origin);
+                closed = Conversions.WidenedFor(inner, t, conv.Origin);
                 break;
             case BoundConversionKind.Cast:
             case BoundConversionKind.Unbox:
-                closed = BoundBuilder.CastFor(inner, t, t, conv.Origin);
+                closed = Conversions.CastFor(inner, t, t, conv.Origin);
                 break;
             default:
                 closed = new BoundConversion(conv.Kind, inner, t, conv.Origin);
@@ -1349,7 +1349,7 @@ public sealed class Instantiator : TempSource
 
     private BoundExpr Text(BoundConversion conv, BoundExpr value)
     {
-        var text = BoundBuilder.TextFor(value, conv.Origin, this);
+        var text = Conversions.TextFor(value, conv.Origin, this);
         if (text != null) return text;
         No("text of " + value.Type.Name, conv.Origin);
         return conv;
