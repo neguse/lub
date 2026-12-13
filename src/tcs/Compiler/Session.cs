@@ -436,22 +436,22 @@ public sealed class Session
     }
 
     // What has no IL because the bound tree has no node for it is unsupported syntax (TCS1001), at the position of what was refused.
-    // A program that has an error that stops every backend is not reported again: that error says why its bodies have no IL.
+    // A program that has an error that stops every output is not reported again: that error says why its bodies have no IL.
     // Every closed instance of a generic body is refused where the generic body is, so the same refusal is reported once
     private static void ReportRefused(Compilation c, IlExporter exporter)
     {
         foreach (var d in c.Diags.Items)
         {
-            if (d.IsError && !VmAccepted.Is(d.ToString())) return;
+            if (d.Stops(Outputs.Vm) && d.Stops(Outputs.C)) return;
         }
         var seen = new List<string>();
-        foreach (var r in exporter.Refused)
+        foreach (var d in exporter.Refused)
         {
-            var d = new Diagnostic("TCS1001", "unsupported syntax: " + r.What, r.File, r.Pos, true);
             string text = d.ToString();
             if (seen.Contains(text)) continue;
             seen.Add(text);
-            c.Diags.Error(d.Code, d.Message, d.File, d.Pos);
+            c.Diags.Items.Add(d);
+            c.Diags.ErrorCount++;
         }
     }
 

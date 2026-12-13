@@ -366,7 +366,7 @@ public sealed class AccessBinder
                 type = TypeSym.ByteType;
                 break;
             case TypeKind.String:
-                Error("TCS1002", "unsupported API: string.this[]" + Lookup.StringApiHint("this[]"), e);
+                _c.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using TinySystem.Text;
 
@@ -89,6 +90,33 @@ public sealed class SourceFile
     public string Slice(int start, int end) => Bytes.Slice(start, end - start).ToString();
 }
 
+/// <summary>program の出力: tcs VM の module と C。</summary>
+[Flags]
+public enum Outputs
+{
+    Vm = 1,
+    C = 2,
+    Both = 3,
+}
+
+/// <summary>受理する言語が形を断る理由: C# の意味 (実装していない、.NET と動きが違う、C# が断る)、runtime の性質 (IL、VM、C の出力、tcs-runtime が持たない)、自己 compile。</summary>
+public enum Reason
+{
+    Semantic,
+    Runtime,
+    SelfHost,
+}
+
+/// <summary>表の断る行が、断った形について言うこと: 診断の code と message、理由、その形を持てない出力。</summary>
+public sealed record Refusal(string Code, string Message, Reason Reason, Outputs Blocks)
+{
+    /// <summary>受理する言語に無い構文 (TCS1001)。</summary>
+    public static Refusal Syntax(string what, Reason reason, Outputs blocks = Outputs.Both) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, blocks);
+
+    /// <summary>runtime に無い library の型と member (TCS1002)。</summary>
+    public static Refusal Api(string what, Reason reason) => new Refusal("TCS1002", "unsupported API: " + what, reason, Outputs.Both);
+}
+
 public sealed class Diagnostic
 {
     public string Code;
@@ -96,6 +124,8 @@ public sealed class Diagnostic
     public SourceFile? File;
     public int Pos;
     public bool IsError;
+    // The outputs the error stops. Only a refusal of a form that one output can have stops fewer than both
+    public Outputs Blocks = Outputs.Both;
 
     public Diagnostic(string code, string message, SourceFile? file, int pos, bool isError)
     {
@@ -111,6 +141,17 @@ public sealed class Diagnostic
     {
         return new Diagnostic("", message, null, 0, true);
     }
+
+    // The error a refusal gives at a position
+    public static Diagnostic Of(Refusal r, SourceFile? file, int pos)
+    {
+        var d = new Diagnostic(r.Code, r.Message, file, pos, true);
+        d.Blocks = r.Blocks;
+        return d;
+    }
+
+    // Whether the diagnostic stops the output: an error that blocks it
+    public bool Stops(Outputs output) => IsError && (Blocks & output) != 0;
 
     public string Path => File == null ? "" : File.Path;
     public int Line => File == null ? 0 : File.LineOf(Pos);
@@ -134,6 +175,12 @@ public sealed class Diagnostics
     public void Error(string code, string message, SourceFile? file, int pos)
     {
         Items.Add(new Diagnostic(code, message, file, pos, true));
+        ErrorCount++;
+    }
+
+    public void Refuse(Refusal r, SourceFile? file, int pos)
+    {
+        Items.Add(Diagnostic.Of(r, file, pos));
         ErrorCount++;
     }
 

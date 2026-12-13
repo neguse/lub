@@ -139,11 +139,11 @@ public sealed class Parser
 
     private int _lastErrorPos = -1;
 
-    private void Unsupported(string what, int pos)
+    private void Unsupported(Refusal r, int pos)
     {
         // --ref uses only host declarations (bodies are neither bound nor emitted, so syntax outside the subset is accepted too)
         if (_file.IsRef) return;
-        _diags.Error("TCS1001", "unsupported syntax: " + what, _file, pos);
+        _diags.Refuse(r, _file, pos);
     }
 
     private Node N(NodeKind kind) => new Node(kind, _file, Cur.Pos);
@@ -209,7 +209,7 @@ public sealed class Parser
             if (IsContextual("global"))
             {
                 Advance();
-                Unsupported("global using", pos);
+                Unsupported(Refusal.Syntax("global using", Reason.Semantic), pos);
                 isGlobal = true;
             }
             Advance();
@@ -231,7 +231,7 @@ public sealed class Parser
             if (isGlobal) u.Flags = 1;
             if (alias != null && IsP("<"))
             {
-                Unsupported("generic using alias", Cur.Pos);
+                Unsupported(Refusal.Syntax("generic using alias", Reason.Semantic), Cur.Pos);
                 SkipBalanced("<", ">");
             }
             Expect(";");
@@ -301,7 +301,8 @@ public sealed class Parser
         // Top-level statements are not in the subset
         if (Cur.Kind != TokenKind.End)
         {
-            Unsupported("top-level statement", Cur.Pos);
+            // Semantic: C# rejects a statement here
+            Unsupported(Refusal.Syntax("top-level statement", Reason.Semantic), Cur.Pos);
             Statement();
         }
         return null;
@@ -409,7 +410,8 @@ public sealed class Parser
                             // Declaration of a ref struct (a struct whose lifetime is checked)
                             if (IsKwAt(1, "struct") || PeekTok(1).Text == "partial" && IsKwAt(2, "struct"))
                             {
-                                Unsupported("RefStructDeclaration", Cur.Pos);
+                                // Semantic: the escape rules of a ref struct are not checked, so C# programs it rejects would pass
+                                Unsupported(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), Cur.Pos);
                                 Advance();
                                 continue;
                             }
@@ -458,7 +460,7 @@ public sealed class Parser
         }
         if (IsKw("delegate"))
         {
-            Unsupported("DelegateDeclaration", Cur.Pos);
+            Unsupported(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), Cur.Pos);
             Advance();
             d.Value = DeclKinds.Class;
             d.Text = "";
@@ -697,7 +699,8 @@ public sealed class Parser
         }
         if (IsP("~"))
         {
-            Unsupported("DestructorDeclaration", Cur.Pos);
+            // Runtime: the GC has no finalization
+            Unsupported(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), Cur.Pos);
             Advance();
             ExpectIdent();
             var dummy = NAt(NodeKind.Method, pos);
@@ -707,7 +710,7 @@ public sealed class Parser
         }
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))
         {
-            Unsupported("ConversionOperatorDeclaration", pos);
+            Unsupported(Refusal.Syntax("ConversionOperatorDeclaration", Reason.Semantic), pos);
             Advance();
             Type();
             var dummy = NAt(NodeKind.OperatorDecl, pos);
@@ -717,7 +720,8 @@ public sealed class Parser
         }
         if (mods != 0 && (mods & Mods.Event) != 0)
         {
-            Unsupported("EventDeclaration", pos);
+            // Runtime: a delegate is one closure, with no multicast
+            Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
             // Field form (`event D E;`, `event D E = x;`) or the form with an add / remove block
             while (!IsP(";") && !IsP("}") && Cur.Kind != TokenKind.End)
             {
@@ -735,7 +739,8 @@ public sealed class Parser
         // ref return (outside the subset; the type is read without ref)
         if (IsKw("ref"))
         {
-            Unsupported("RefType", Cur.Pos);
+            // Runtime: IL has no managed references
+            Unsupported(Refusal.Syntax("RefType", Reason.Runtime), Cur.Pos);
             Advance();
             AcceptKw("readonly");
         }
@@ -764,7 +769,7 @@ public sealed class Parser
         if (IsKw("this") && IsPAt(1, "["))
         {
             bool structOwner = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
-            Unsupported(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Cur.Pos);
+            Unsupported(Refusal.Syntax(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), Cur.Pos);
             Advance();
             SkipBalanced("[", "]");
             if (IsP("{")) SkipBalanced("{", "}");
@@ -787,7 +792,7 @@ public sealed class Parser
         }
         if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
         {
-            Unsupported("ExplicitInterfaceImplementation", namePos);
+            Unsupported(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
             string iface = name;
             while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
             {
@@ -1095,7 +1100,7 @@ public sealed class Parser
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
                 // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
-                if (!speculative) Unsupported("AliasQualifiedName", Cur.Pos);
+                if (!speculative) Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), Cur.Pos);
                 alias = N(NodeKind.TypeName);
                 alias.Text = Advance().Text;
                 Done(alias);
@@ -1390,7 +1395,7 @@ public sealed class Parser
         // A labeled statement (`done: ...`, a goto target): report the label and read the statement
         if (Cur.Kind == TokenKind.Ident && !Cur.IsKeyword && IsPAt(1, ":"))
         {
-            Unsupported("LabeledStatement", pos);
+            Unsupported(Refusal.Syntax("LabeledStatement", Reason.Semantic), pos);
             Advance();
             Advance();
             if (IsP("}")) return Done(N(NodeKind.Empty));
@@ -1399,7 +1404,8 @@ public sealed class Parser
         // scoped local (a lifetime annotation for ref structs)
         if (IsContextual("scoped") && (IsIdentAt(1) || IsKwAt(1, "ref")))
         {
-            Unsupported("ScopedType", pos);
+            // Runtime: IL has no managed references
+            Unsupported(Refusal.Syntax("ScopedType", Reason.Runtime), pos);
             Advance();
             return Statement();
         }
@@ -1414,7 +1420,8 @@ public sealed class Parser
             AcceptKw("readonly");
             if (IsLocalDeclarationStart())
             {
-                Unsupported("RefType", refPos);
+                // Runtime: IL has no managed references
+                Unsupported(Refusal.Syntax("RefType", Reason.Runtime), refPos);
                 var decl = LocalDeclaration(false);
                 Expect(";");
                 return decl;
@@ -1618,11 +1625,27 @@ public sealed class Parser
         return what;
     }
 
+    // Exceptions, tasks, monitors and pointers are not in the runtime (no exceptions: where .NET throws, the program faults). The others are not implemented
+    private static Reason StatementReason(string what)
+    {
+        switch (what)
+        {
+            case "await":
+            case "try":
+            case "throw":
+            case "lock":
+            case "fixed":
+            case "unsafe":
+                return Reason.Runtime;
+        }
+        return Reason.Semantic;
+    }
+
     private Node UnsupportedStatement(string what)
     {
         var u = N(NodeKind.Unsupported);
         u.Text = what;
-        Unsupported(StatementSyntaxName(what), Cur.Pos);
+        Unsupported(Refusal.Syntax(StatementSyntaxName(what), StatementReason(what)), Cur.Pos);
         // The try block is read (syntax outside the subset inside it is reported too). It is not kept in the tree
         if (what == "try" && IsPAt(1, "{"))
         {
@@ -1727,7 +1750,7 @@ public sealed class Parser
         if (IsP("("))
         {
             // local function
-            Unsupported("LocalFunctionStatement", namePos);
+            Unsupported(Refusal.Syntax("LocalFunctionStatement", Reason.Semantic), namePos);
             var dummy = N(NodeKind.Method);
             dummy.A = d.A;
             dummy.List2 = localTypeParams;
@@ -1949,7 +1972,7 @@ public sealed class Parser
                 Advance();
                 a.Text = op;
                 a.A = left;
-                if (op == "=" && IsKw("ref")) Unsupported("ref assignment", Cur.Pos);
+                if (op == "=" && IsKw("ref")) Unsupported(Refusal.Syntax("ref assignment", Reason.Runtime), Cur.Pos);
                 a.B = AssignmentExpression();
                 return Done(a);
             }
@@ -2188,14 +2211,16 @@ public sealed class Parser
             }
             if (op == "^" || op == "&" || op == "*")
             {
-                Unsupported("unary '" + op + "'", Cur.Pos);
+                // Runtime: pointers are not in IL. Semantic: no Index (`^1`)
+                Unsupported(Refusal.Syntax("unary '" + op + "'", op == "^" ? Reason.Semantic : Reason.Runtime), Cur.Pos);
                 Advance();
                 return UnaryExpression();
             }
         }
         if (IsContextual("await"))
         {
-            Unsupported("AwaitExpression", Cur.Pos);
+            // Runtime: one thread and no tasks
+            Unsupported(Refusal.Syntax("AwaitExpression", Reason.Runtime), Cur.Pos);
             Advance();
             return UnaryExpression();
         }
@@ -2246,7 +2271,7 @@ public sealed class Parser
         // A query expression (`from x in xs ...`) is sugar lowered to Select / Where calls, which tcs does not lower. Skip to the end of the expression
         if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in")))
         {
-            Unsupported("QueryExpression", Cur.Pos);
+            Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), Cur.Pos);
             var q = N(NodeKind.NullLit);
             int depth = 0;
             while (Cur.Kind != TokenKind.End)
@@ -2271,7 +2296,7 @@ public sealed class Parser
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
             // A name qualified with a using alias (`S::Socket.Create()`, outside the subset)
-            Unsupported("AliasQualifiedName", Cur.Pos);
+            Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), Cur.Pos);
             Advance();
             Advance();
         }
@@ -2412,7 +2437,8 @@ public sealed class Parser
                 }
             case "base":
                 {
-                    Unsupported("BaseMemberAccess", Cur.Pos);
+                    // Semantic: user types have no base types
+                    Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), Cur.Pos);
                     var n = N(NodeKind.This);
                     Advance();
                     return Done(n);
@@ -2433,7 +2459,8 @@ public sealed class Parser
             case "typeof":
                 {
                     var n = N(NodeKind.Typeof);
-                    Unsupported("TypeOfExpression", Cur.Pos);
+                    // Runtime: no reflection, no Type objects
+                    Unsupported(Refusal.Syntax("TypeOfExpression", Reason.Runtime), Cur.Pos);
                     Advance();
                     Expect("(");
                     n.A = Type();
@@ -2459,7 +2486,8 @@ public sealed class Parser
             case "ref":
                 {
                     // A ref expression (`ref x`, `ref a[0]`) comes along with a ref type (RefType), so it is left to the ref return and ref local diagnostics
-                    if (k != "ref") Unsupported("expression: " + ExpressionSyntaxName(k), Cur.Pos);
+                    // Runtime: sizeof and stackalloc are of pointers, throw of exceptions. Semantic: no anonymous methods (lambdas are)
+                    if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), Cur.Pos);
                     var n = N(NodeKind.NullLit);
                     Advance();
                     if (k == "ref")
@@ -2529,7 +2557,7 @@ public sealed class Parser
         }
         if (IsP("{"))
         {
-            Unsupported("AnonymousObjectCreationExpression", Cur.Pos);
+            Unsupported(Refusal.Syntax("AnonymousObjectCreationExpression", Reason.Semantic), Cur.Pos);
             SkipBalanced("{", "}");
             // Value = 3: anonymous type (binding does not inspect the type)
             n.Value = 3;
@@ -2558,7 +2586,7 @@ public sealed class Parser
             na.B = Expression();
             if (IsP(","))
             {
-                Unsupported("MultiDimensionalArray", Cur.Pos);
+                Unsupported(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), Cur.Pos);
                 while (!IsP("]") && Cur.Kind != TokenKind.End) Advance();
             }
             Expect("]");
@@ -2579,7 +2607,7 @@ public sealed class Parser
         {
             var na = NAt(NodeKind.NewArray, n.Pos);
             // new T[,] { ... } (multidimensional array)
-            if (type.Value == 2) Unsupported("MultiDimensionalArray", type.Pos);
+            if (type.Value == 2) Unsupported(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), type.Pos);
             na.A = type.A;
             na.C = ArrayInitializer();
             return Done(na);
@@ -2672,7 +2700,7 @@ public sealed class Parser
         {
             if (IsP(".."))
             {
-                Unsupported("SpreadElement", Cur.Pos);
+                Unsupported(Refusal.Syntax("SpreadElement", Reason.Semantic), Cur.Pos);
                 Advance();
             }
             n.Add(Expression());
@@ -2745,7 +2773,8 @@ public sealed class Parser
                 var a = N(NodeKind.Arg);
                 if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
                 {
-                    Unsupported("NamedArgument", Cur.Pos);
+                    // Semantic: arguments bind by position, so named ones in another order would differ from .NET
+                    Unsupported(Refusal.Syntax("NamedArgument", Reason.Semantic), Cur.Pos);
                     Advance();
                     Advance();
                 }
@@ -2862,13 +2891,13 @@ public sealed class Parser
                 {
                     if (IsP("^"))
                     {
-                        Unsupported("IndexExpression", Cur.Pos);
+                        Unsupported(Refusal.Syntax("IndexExpression", Reason.Semantic), Cur.Pos);
                         Advance();
                     }
                     ix.Add(Expression());
                     if (IsP(".."))
                     {
-                        Unsupported("RangeExpression", Cur.Pos);
+                        Unsupported(Refusal.Syntax("RangeExpression", Reason.Semantic), Cur.Pos);
                         Advance();
                         if (!IsP("]")) Expression();
                     }
@@ -3255,14 +3284,14 @@ public sealed class Parser
             if (Accept(")")) return inner;
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
-            Unsupported("TuplePattern", Cur.Pos);
+            Unsupported(Refusal.Syntax("TuplePattern", Reason.Semantic), Cur.Pos);
             var c = N(NodeKind.PatDiscard);
             SkipBalanced("(", ")");
             return Done(c);
         }
         if (IsP("["))
         {
-            Unsupported("ListPattern", Cur.Pos);
+            Unsupported(Refusal.Syntax("ListPattern", Reason.Semantic), Cur.Pos);
             SkipBalanced("[", "]");
             return Done(N(NodeKind.PatDiscard));
         }

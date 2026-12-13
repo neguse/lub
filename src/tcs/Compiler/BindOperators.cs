@@ -235,7 +235,7 @@ public sealed class OperatorBinder
         // Delegate combination (multicast) is not mapped
         if ((op == "+" || op == "-") && lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda))
         {
-            _b.Unsupported("DelegateCombine", e);
+            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
             return Done(e, mark, x, y, a, b, lt, null, null, origin, afterA, afterB);
         }
         // User-defined operators (choose the one that matches the arguments from the operators of both operand types)
@@ -271,7 +271,7 @@ public sealed class OperatorBinder
                 }
                 if (lt.Kind == TypeKind.Delegate && rt.Kind == TypeKind.Delegate)
                 {
-                    _b.Unsupported("DelegateCombine", e);
+                    _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
                     return Done(e, mark, x, y, a, b, lt, null, null, origin, afterA, afterB);
                 }
                 return Arithmetic(e, mark, x, y, origin, afterA, afterB);
@@ -312,7 +312,7 @@ public sealed class OperatorBinder
                 if (lt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool)
                 {
                     // Non-short-circuit bool & | ^ are not mapped to the VM / C (and / or short-circuit)
-                    Error("TCS1001", "unsupported syntax: expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), e);
+                    _c.Refuse(Refusal.Syntax("expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), Reason.Semantic), e);
                     return Done(e, mark, x, y, a, b, TypeSym.BoolType, null, null, origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Enum && TypeSym.Same(lt, rt)) return Done(e, mark, x, y, a, b, lt, null, null, origin, afterA, afterB);
@@ -342,7 +342,7 @@ public sealed class OperatorBinder
                     if (pt == null)
                     {
                         if (TryLifted(e, a, b, true)) return Done(e, mark, x, y, _x, _y, _liftedType, null, null, origin, afterA, afterB);
-                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.Unsupported("lifted comparison", e);
+                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted comparison", Reason.Semantic), e);
                         else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                         return Done(e, mark, x, y, a, b, TypeSym.BoolType, null, null, origin, afterA, afterB);
                     }
@@ -432,7 +432,7 @@ public sealed class OperatorBinder
         if (pt == null)
         {
             if (TryLifted(e, a, b, false)) return Done(e, mark, x, y, _x, _y, _liftedType, null, null, origin, afterA, afterB);
-            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.Unsupported("lifted arithmetic", e);
+            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted arithmetic", Reason.Semantic), e);
             else Error("CS0019", "Operator '" + e.Text + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
             return Done(e, mark, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
         }
@@ -489,7 +489,7 @@ public sealed class OperatorBinder
         }
         if (lt.Kind == TypeKind.Tuple || rt.Kind == TypeKind.Tuple)
         {
-            Error("TCS1001", "unsupported syntax: TupleEquality", e);
+            _c.Refuse(Refusal.Syntax("TupleEquality", Reason.Semantic), e);
             return Done(e, mark, x, y, a, b, type, null, null, origin, afterA, afterB);
         }
         // Value equality of record structs
@@ -920,7 +920,7 @@ public sealed class OperatorBinder
         }
         if ((bop == "+" || bop == "-") && tt.Kind == TypeKind.Delegate)
         {
-            _b.Unsupported("DelegateCombine", e);
+            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
             return null;
         }
         if (tt.Decl != null && tt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Enum && rt.Kind != TypeKind.Interface)
@@ -954,7 +954,7 @@ public sealed class OperatorBinder
         }
         if (tt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool && (bop == "&" || bop == "|" || bop == "^"))
         {
-            Error("TCS1001", "unsupported syntax: expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), e);
+            _c.Refuse(Refusal.Syntax("expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), Reason.Semantic), e);
             return null;
         }
         var pt = bop == "<<" || bop == ">>" ? Promote(tt) : BinaryPromote(tt, rt);
@@ -972,7 +972,7 @@ public sealed class OperatorBinder
         }
         if (pt == null || !tt.IsNumeric)
         {
-            if (tt.Kind == TypeKind.Nullable) _b.Unsupported("lifted compound assignment", e);
+            if (tt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted compound assignment", Reason.Semantic), e);
             else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
             return null;
         }

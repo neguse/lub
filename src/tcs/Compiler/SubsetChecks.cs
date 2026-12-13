@@ -83,7 +83,7 @@ public sealed class SubsetChecks
         else _found.Add(new Finding(d, null, null, d.File!, d.Pos));
     }
 
-    private void Report(string name, Node at) => Found(new Diagnostic("TCS1001", "unsupported syntax: " + name, at.File, at.Pos, true));
+    private void Report(Refusal r, Node at) => Found(Diagnostic.Of(r, at.File, at.Pos));
 
     // Moves the findings from index from to the end before the finding at index to
     private void MoveFound(int from, int to)
@@ -134,7 +134,7 @@ public sealed class SubsetChecks
                 if (Subset.HoldsDouble(a)) held = true;
             }
         }
-        if (held) Report("DoubleType (numbers are int and float)", n);
+        if (held) Report(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), n);
     }
 
     // A local that holds a double, where it is declared. Whether its line already has the report of a double type (the declaration with its type written)
@@ -178,7 +178,7 @@ public sealed class SubsetChecks
             if (l.Kind == NodeKind.Call && IsZero(b)) _comparedWithZero.Add(l);
             if (r.Kind == NodeKind.Call && IsZero(a)) _comparedWithZero.Add(r);
         }
-        if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) Report("CheckedOperation", n);
+        if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (op == "+" && type.Kind == TypeKind.String)
         {
             TextOperand(n.A!, x.Type, !TypeSym.Same(x.Type, a.Type) && Subset.IsReferenceTarget(a.Type));
@@ -186,7 +186,7 @@ public sealed class SubsetChecks
         }
         Equality(n, x, y, a, b);
         // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
-        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) Report("UIntArithmetic", n);
+        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, type, null, null);
         Settle(mark, parts);
     }
@@ -214,7 +214,7 @@ public sealed class SubsetChecks
         bool lNull = l.Kind == NodeKind.NullLit || l.Kind == NodeKind.DefaultLit && l.A == null;
         bool rNull = r.Kind == NodeKind.NullLit || r.Kind == NodeKind.DefaultLit && r.A == null;
         bool function = a.Type.Kind == TypeKind.Delegate || x.Type.Kind == TypeKind.Delegate || b.Type.Kind == TypeKind.Delegate || y.Type.Kind == TypeKind.Delegate;
-        if (function && !lNull && !rNull) Report("DelegateEquality", bin);
+        if (function && !lNull && !rNull) Report(Refusal.Syntax("DelegateEquality", Reason.Runtime), bin);
         if ((lNull && y.Type.Kind == TypeKind.Utf8Bytes) || (rNull && x.Type.Kind == TypeKind.Utf8Bytes))
             Found(new Diagnostic("CS0019", "Operator '" + bin.Text + "' cannot be applied to operands of type 'Utf8Bytes' and '<null>'", bin.File, bin.Pos, true));
     }
@@ -222,8 +222,8 @@ public sealed class SubsetChecks
     public void Unary(Node n, int mark, TypeSym type, Symbol? sym)
     {
         int parts = _found.Count;
-        if (n.Text == "~" && Subset.IsUInt(type)) Report("UIntArithmetic", n);
-        if (_b.CheckedOps && n.Text == "-" && type.Kind != TypeKind.Int && IlTypes.IsIntegral(type) && sym == null) Report("CheckedOperation", n);
+        if (n.Text == "~" && Subset.IsUInt(type)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
+        if (_b.CheckedOps && n.Text == "-" && type.Kind != TypeKind.Int && IlTypes.IsIntegral(type) && sym == null) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         Double(n, type, null, null);
         Settle(mark, parts);
     }
@@ -232,10 +232,10 @@ public sealed class SubsetChecks
     public void Step(Node n, int mark, TypeSym target)
     {
         int parts = _found.Count;
-        if (_b.CheckedOps && IlTypes.IsIntegral(target)) Report("CheckedOperation", n);
+        if (_b.CheckedOps && IlTypes.IsIntegral(target)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         // ++ / -- and compound assignment on byte do not wrap to 0..255
-        if (Subset.IsByte(target)) Report("ByteNarrowing", n);
-        if (Subset.IsUInt(target)) Report("UIntArithmetic", n);
+        if (Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
+        if (Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, target, null, null);
         Settle(mark, parts);
     }
@@ -249,9 +249,9 @@ public sealed class SubsetChecks
             if (indexed.Kind == TypeKind.Dict) CollectionNull(DictMessage, n);
             else if (indexed.Kind == TypeKind.Array) CollectionNull(indexed.Display() + " cannot store null elements", n);
         }
-        if (_b.CheckedOps && n.Text != "=" && n.Text != "??=" && IlTypes.IsIntegral(target) && n.Text != "&=" && n.Text != "|=" && n.Text != "^=") Report("CheckedOperation", n);
-        if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(target)) Report("ByteNarrowing", n);
-        if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(target)) Report("UIntArithmetic", n);
+        if (_b.CheckedOps && n.Text != "=" && n.Text != "??=" && IlTypes.IsIntegral(target) && n.Text != "&=" && n.Text != "|=" && n.Text != "^=") Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
+        if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, type, null, null);
         Settle(mark, parts);
     }
@@ -261,7 +261,7 @@ public sealed class SubsetChecks
     public void IntLiteral(Node n, TypeSym type, ConstValue c, bool exactMin)
     {
         if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !(_b.Type != null && _b.Type.Decl.Value == DeclKinds.Enum))
-            Report("UIntRange", n);
+            Report(Refusal.Syntax("UIntRange", Reason.Runtime), n);
     }
 
     public void WithdrawUIntRange(int mark)
@@ -286,8 +286,8 @@ public sealed class SubsetChecks
 
     public void CastOnly(Node n, TypeSym src, TypeSym to, bool implicitly)
     {
-        if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) Report("CheckedOperation", n);
-        if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) Report("StructBoxing", n);
+        if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), n);
         CheckGenericTypeTest(src, to, n, "UnverifiableCast");
         CheckRefTypeTest(src, to, n, true);
     }
@@ -317,13 +317,13 @@ public sealed class SubsetChecks
         if (!Subset.IsReferenceTarget(to)) return;
         if (Subset.IsBoxedStruct(src))
         {
-            if (!(!IlTypes.IsNullableValueType(src) && IlTypes.HasToStringOverride(src) && text)) Report("StructBoxing", at);
+            if (!(!IlTypes.IsNullableValueType(src) && IlTypes.HasToStringOverride(src) && text)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), at);
             return;
         }
         var u = IlTypes.UnwrapNullable(src);
         if (!u.IsValueType || u.Kind == TypeKind.Int || u.Kind == TypeKind.Float || u.Kind == TypeKind.Bool) return;
         if (text) return;
-        Report("ValueBoxing(" + u.FullDisplay() + ")", at);
+        Report(Refusal.Syntax("ValueBoxing(" + u.FullDisplay() + ")", Reason.Runtime), at);
     }
 
     // A value written as text (an operand of string + and an argument of Console.WriteLine): a struct without ToString is boxing, and a type that has no text is left out.
@@ -335,20 +335,20 @@ public sealed class SubsetChecks
         // The text of a KeyValuePair (C# writes [key, value]) is not implemented
         if (u.Kind == TypeKind.KeyValuePair)
         {
-            Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+            Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
             return;
         }
         if (Subset.IsBoxedStruct(t) && (IlTypes.IsNullableValueType(t) || !IlTypes.HasToStringOverride(u)))
         {
-            if (!boxed) Report("StructBoxing", x);
+            if (!boxed) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), x);
             return;
         }
         // Rune is only written as the value itself (Rune? is excluded)
-        if (u.Kind == TypeKind.Rune && IlTypes.IsNullableValueType(t)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+        if (u.Kind == TypeKind.Rune && IlTypes.IsNullableValueType(t)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         // Types that have no text (class / interface without ToString, collections, delegates)
-        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlTypes.HasToStringOverride(u)) Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlTypes.HasToStringOverride(u)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
-            Report("UnsupportedToString(" + t.FullDisplay() + ")", x);
+            Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
     }
 
     // ---- Checks: type tests ----
@@ -464,26 +464,26 @@ public sealed class SubsetChecks
         switch (p.Kind)
         {
             case NodeKind.PatType:
-                if (fromObject && IsNumberType(p.Type)) Report("BoxedValuePattern(" + p.Type.FullDisplay() + ")", at);
+                if (fromObject && IsNumberType(p.Type)) Report(Refusal.Syntax("BoxedValuePattern(" + p.Type.FullDisplay() + ")", Reason.Runtime), at);
                 return;
             case NodeKind.PatDecl:
-                if (fromObject && (IsNumberType(p.Type) || IsBoolType(p.Type))) Report("BoxedValuePattern(" + p.Type.FullDisplay() + ")", at);
-                else if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", at);
+                if (fromObject && (IsNumberType(p.Type) || IsBoolType(p.Type))) Report(Refusal.Syntax("BoxedValuePattern(" + p.Type.FullDisplay() + ")", Reason.Runtime), at);
+                else if (boxed != null) Report(Refusal.Syntax("BoxedValuePattern(" + boxed.FullDisplay() + ")", Reason.Runtime), at);
                 return;
             case NodeKind.PatProp:
                 if (fromObject && (IsNumberType(p.Type) || (IsBoolType(p.Type) && (at.Text != "" || (at.List != null && at.List.Count > 0)))))
-                    Report("BoxedValuePattern(" + p.Type.FullDisplay() + ")", at);
+                    Report(Refusal.Syntax("BoxedValuePattern(" + p.Type.FullDisplay() + ")", Reason.Runtime), at);
                 return;
             case NodeKind.PatConst:
                 {
                     var vt = p.Value.IsBound ? p.Value.Type : null;
-                    if (fromObject && (IsNumberType(vt) || IsBoolType(vt))) Report("BoxedValuePattern(" + vt!.FullDisplay() + ")", at);
-                    else if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", at);
+                    if (fromObject && (IsNumberType(vt) || IsBoolType(vt))) Report(Refusal.Syntax("BoxedValuePattern(" + vt!.FullDisplay() + ")", Reason.Runtime), at);
+                    else if (boxed != null) Report(Refusal.Syntax("BoxedValuePattern(" + boxed.FullDisplay() + ")", Reason.Runtime), at);
                     return;
                 }
             case NodeKind.PatVar:
             case NodeKind.PatRel:
-                if (boxed != null) Report("BoxedValuePattern(" + boxed.FullDisplay() + ")", at);
+                if (boxed != null) Report(Refusal.Syntax("BoxedValuePattern(" + boxed.FullDisplay() + ")", Reason.Runtime), at);
                 return;
             case NodeKind.PatAnd:
                 {
@@ -517,8 +517,8 @@ public sealed class SubsetChecks
             || input.Kind == TypeKind.TypeParam && IsClassConstrained(input));
         bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
         // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
-        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) Report("RefInterfaceTypeTest(" + type.FullDisplay() + ")", at);
-        else if (!refInput || generic || type.Decl == null) Report("InterfaceTypeTest", at);
+        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
+        else if (!refInput || generic || type.Decl == null) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
     }
 
     // Type tests and casts to non-generic --ref classes (and interfaces for casts). tcs check and tcs c reject them, and the tcs VM decides by the type table.
@@ -530,7 +530,7 @@ public sealed class SubsetChecks
         bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
             || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
         if (!runtime || Subset.ImplicitReference(input, type)) return;
-        Report((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", at);
+        Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
     }
 
     // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound
@@ -561,8 +561,8 @@ public sealed class SubsetChecks
             }
         }
         // Generic --ref types have no runtime type representation
-        if (name == "UnverifiableTypeTest" && type.Decl != null && type.Decl.IsRef) Report("TypeTestWithoutRuntimeType", at);
-        else Report(name + "(" + type.FullDisplay() + ")", at);
+        if (name == "UnverifiableTypeTest" && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
+        else Report(Refusal.Syntax(name + "(" + type.FullDisplay() + ")", Reason.Runtime), at);
     }
 
     // ---- Checks: creation ----
@@ -578,7 +578,7 @@ public sealed class SubsetChecks
             var constraints = created.Decl.TypeParamConstraints;
             for (int i = 0; i < created.Args.Count && i < constraints.Count; i++)
             {
-                if (Subset.IsStructForInterface(created.Args[i], constraints[i])) Report("StructInterfaceConstraint(" + created.Args[i].FullDisplay() + ")", n);
+                if (Subset.IsStructForInterface(created.Args[i], constraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + created.Args[i].FullDisplay() + ")", Reason.Runtime), n);
             }
         }
         // Warns about null Dictionary values (TCS1003)
@@ -676,13 +676,14 @@ public sealed class SubsetChecks
         if (m.Name == "Add" && m.BuiltinOwner == "Dictionary" && call.Count >= 2 && call.Item(1).A != null && NilLiteralOrDefault(call.Item(1).A!, args.Ops[1 + shift].Type))
             CollectionNull(DictMessage, call);
         // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
-        // the only place where every reference the running code holds is a local of one known function (il-spec §13)
+        // the only place where every reference the running code holds is a local of one known function (il-spec §13).
+        // Runtime, C output only: the collection of the C output knows only those locals. The VM saves its frames, whose registers are roots
         if (m.Builtin == "GC.Collect")
         {
             var method = _b.Member != null && _b.Member.Decl != null && _b.Member.Decl.Kind == NodeKind.Method ? _b.Member : null;
             bool topLevel = method == null && _b.Type == null;
             bool main = method != null && method.Decl!.Text == "Main" && method.Decl.Has(Mods.Static);
-            if (_b.Lambda != null || !(topLevel || main)) Report("GcCollectOutsideMain", call);
+            if (_b.Lambda != null || !(topLevel || main)) Report(Refusal.Syntax("GcCollectOutsideMain", Reason.Runtime, Outputs.C), call);
             else if (method != null && !_collecting.Contains(method)) _collecting.Add(method);
         }
         bool later = m.Builtin == "String.CompareOrdinal";
@@ -711,7 +712,7 @@ public sealed class SubsetChecks
             _found.Add(f);
         }
         // `?.ToString()` on Rune? is outside the subset
-        if (m.Builtin == "Rune.ToString" && call.A != null && call.A.Kind == NodeKind.Member && call.A.Value == 1) Report("UnsupportedToString(System.Text.Rune)", call);
+        if (m.Builtin == "Rune.ToString" && call.A != null && call.A.Kind == NodeKind.Member && call.A.Value == 1) Report(Refusal.Syntax("UnsupportedToString(System.Text.Rune)", Reason.Semantic), call);
         // Console.WriteLine writes its arguments as text
         if ((m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write") && call.List != null && args.Raw != null)
         {
@@ -731,23 +732,23 @@ public sealed class SubsetChecks
             var elem = values != null ? IlBuiltins.JoinElement(values) : null;
             // A type parameter is decided when the method is closed (Instantiate.cs checks each instance)
             if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
-                Report("UnsupportedToString(" + elem.FullDisplay() + ")", call.List[1].A!);
+                Report(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), call.List[1].A!);
         }
         // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)
         if ((m.Builtin == "List.Contains" || m.Builtin == "List.IndexOf" || m.Builtin == "List.Remove") && call.A != null && call.A.Kind == NodeKind.Member && call.A.A != null)
         {
             if (recvType != null && recvType.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(recvType.Elem))
-                Found(new Diagnostic("TCS1002", "unsupported API: System.Collections.Generic.List<T>." + m.Name, call.A.File, call.A.Pos, true));
+                Found(Diagnostic.Of(Refusal.Api("System.Collections.Generic.List<T>." + m.Name, Reason.Semantic), call.A.File, call.A.Pos));
         }
         // Calls that pass a struct to a type argument with an interface constraint are left out
         if (m.Kind == SymKind.Method && m.Builtin == "" && m.TypeParams != null && args.TypeArgs != null && m.TypeParamConstraints != null)
         {
             for (int i = 0; i < args.TypeArgs.Count && i < m.TypeParamConstraints.Count; i++)
             {
-                if (Subset.IsStructForInterface(args.TypeArgs[i], m.TypeParamConstraints[i])) Report("StructInterfaceConstraint(" + args.TypeArgs[i].FullDisplay() + ")", call.A != null ? call.A : call);
+                if (Subset.IsStructForInterface(args.TypeArgs[i], m.TypeParamConstraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + args.TypeArgs[i].FullDisplay() + ")", Reason.Runtime), call.A != null ? call.A : call);
             }
         }
-        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) Report("MethodOverload", call.A != null ? call.A : call);
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), call.A != null ? call.A : call);
     }
 
     // What a call is checked for when binding ends
@@ -769,16 +770,16 @@ public sealed class SubsetChecks
                 var local = f.Outs[i];
                 bool ok = x.Kind == NodeKind.PatDecl || x.Kind == NodeKind.PatDiscard || (x.Kind == NodeKind.Name && x.Text == "_" && local == null)
                     || (x.Kind == NodeKind.Name && local != null && !local.IsParam && !local.Captured);
-                if (!ok) Report("OutArgumentNotDeclaration", a);
+                if (!ok) Report(Refusal.Syntax("OutArgumentNotDeclaration", Reason.Runtime), a);
                 else if (x.Kind == NodeKind.Name && local != null)
                 {
-                    if (outLocals.Contains(local)) Report("OutArgumentDuplicate", a);
+                    if (outLocals.Contains(local)) Report(Refusal.Syntax("OutArgumentDuplicate", Reason.Runtime), a);
                     else outLocals.Add(local);
                 }
             }
         }
         // Only the sign of string.CompareOrdinal's value is guaranteed, so it can only be used as an operand of a comparison with 0
-        if (m.Builtin == "String.CompareOrdinal" && !_comparedWithZero.Contains(call)) Report("CompareOrdinalValue", call);
+        if (m.Builtin == "String.CompareOrdinal" && !_comparedWithZero.Contains(call)) Report(Refusal.Syntax("CompareOrdinalValue", Reason.Semantic), call);
     }
 
     // ---- Checks: declarations and the whole program ----
@@ -791,17 +792,17 @@ public sealed class SubsetChecks
         {
             if (f.Diag != null) Found(f.Diag);
             else if (f.Call != null) CallLater(f);
-            else if (!DoubleReportedOnLineOf(f.Local!)) Report("DoubleType (numbers are int and float)", f.Local!);
+            else if (!DoubleReportedOnLineOf(f.Local!)) Report(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), f.Local!);
         }
         foreach (var t in _c.Types)
         {
             if (t.IsRef || t.Decl.File.IsLibrary) continue;
             CheckTypeDeclaration(t);
         }
-        // A Main that collects runs with no caller below it: a caller would hold references the collection does not know
+        // A Main that collects runs with no caller below it: a caller would hold references the collection of the C output does not know
         for (int i = 0; i < _mainRefs.Count; i++)
         {
-            if (_collecting.Contains(_mainRefs[i])) Report("CallToCollectingMain", _mainRefsAt[i]);
+            if (_collecting.Contains(_mainRefs[i])) Report(Refusal.Syntax("CallToCollectingMain", Reason.Runtime, Outputs.C), _mainRefsAt[i]);
         }
     }
 
@@ -822,15 +823,16 @@ public sealed class SubsetChecks
     {
         foreach (var i in t.Interfaces)
         {
-            // If a user type implements a host (--ref) interface, calls by the host name (snake_case) do not reach the implementation
-            if (i.Decl != null && i.Decl.IsRef) Report("RefInterfaceImplementation(" + i.FullDisplay() + ")", BaseTypeNode(t, i.Decl));
+            // If a user type implements a host (--ref) interface, calls of the C output by the host name (snake_case) do not reach the implementation.
+            // The VM calls it by the C# name
+            if (i.Decl != null && i.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), BaseTypeNode(t, i.Decl));
         }
         if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
         // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
-        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report("Utf8BytesInRecord", t.Decl);
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
         foreach (var m in t.Members)
         {
-            if (m.Kind == SymKind.Method && m.Decl != null && m.Decl.Kind == NodeKind.Method && Subset.IsCollidingOverload(t, m)) Report("MethodOverload", m.Decl);
+            if (m.Kind == SymKind.Method && m.Decl != null && m.Decl.Kind == NodeKind.Method && Subset.IsCollidingOverload(t, m)) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl);
         }
     }
 

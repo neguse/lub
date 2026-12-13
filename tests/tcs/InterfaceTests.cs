@@ -62,7 +62,7 @@ public class InterfaceTests
     [Fact]
     public void InheritanceCycle_StopsTheBuildOfTheIl()
     {
-        var job = Tcs.TcsCompile.Il();
+        var job = Tcs.TcsCompile.Il(Tcs.Outputs.C);
         job.Inputs.Source("", "public interface I<T> : I<I<T>> { } public class B : I<int> { } public static class P { public static bool F() => new B() != null; }");
         var result = job.Run();
 

@@ -295,7 +295,7 @@ reload の計画、walker、class の payload の形) はこのための土台�
   (`{ trampoline, cells[0] = VM の closure }`) に包む。trampoline は `tvm_invoke` で VM の closure を呼び、引数と戻り値を
   写す (string は写さない)。C の module はこの closure を static などに持てる (cells[0] は shared heap の root から辿られ、
   reload では closure が新版の lambda を指す)
-- interface: VM の class が C の module の interface を実装でき、C の dispatcher は object が VM の object (kind FOREIGN) なら `tvm_invoke_method` で method を名前で呼ぶ (reload の後は新版の本文が走る)。`--ref` の interface を user の型で実装する形 (TCS1001 の RefInterfaceImplementation) は `tcs check` と `tcs c` では止めるが、`tcs vm` は止めない (`VmEmitter.Diagnostics`)
+- interface: VM の class が C の module の interface を実装でき、C の dispatcher は object が VM の object (kind FOREIGN) なら `tvm_invoke_method` で method を名前で呼ぶ (reload の後は新版の本文が走る)。`--ref` の interface を user の型で実装する形 (TCS1001 の RefInterfaceImplementation) は `tcs check` と `tcs c` では止めるが、`tcs vm` は止めない (その診断が止める出力は C だけ)
 - VM の中から `--ref` の interface の method を呼ぶ: VM はその interface を `HostIfaceT` (参照) で持ち、method は C の module
   の dispatcher を host の関数 (`ed.itool.use`、受け手は先頭の引数) として呼ぶ。dispatcher は C の object なら C の実装、
   VM の object なら VM へ戻る

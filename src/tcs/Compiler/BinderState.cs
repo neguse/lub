@@ -115,21 +115,6 @@ public enum JumpTarget
     OutsideLambda,
 }
 
-// What the bound tree has no node for, and where it is written
-public sealed class Refusal
-{
-    public string What;
-    public SourceFile File;
-    public int Pos;
-
-    public Refusal(string what, SourceFile file, int pos)
-    {
-        What = what;
-        File = file;
-        Pos = pos;
-    }
-}
-
 /// <summary>body の temporary を作るもの。</summary>
 public interface TempSource
 {
@@ -142,13 +127,13 @@ public sealed class BoundBody
 {
     public BoundBlock? Block;
     public int Temps;
-    public List<Refusal>? Refused;
+    public List<Diagnostic>? Refused;
 
     // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;
     public List<Symbol>? Reads;
 
-    public BoundBody(BoundBlock? block, int temps, List<Refusal>? refused)
+    public BoundBody(BoundBlock? block, int temps, List<Diagnostic>? refused)
     {
         Block = block;
         Temps = temps;
@@ -213,7 +198,7 @@ public sealed class BinderState : TempSource
     // ---- The body being bound ----
 
     // What was refused in the body (null: nothing)
-    public List<Refusal>? Refused;
+    public List<Diagnostic>? Refused;
     // How many times something was refused while this binder ran: a part of a body has a refusal when binding it makes this larger
     public int Refusals;
     // Whether the statement of the body being bound has a refusal already (what follows the first one in a statement is a consequence of it)
@@ -253,8 +238,6 @@ public sealed class BinderState : TempSource
     }
 
     public void Error(string code, string message, Node at) => C.Error(code, message, at);
-
-    public void Unsupported(string what, Node at) => C.Error("TCS1001", "unsupported syntax: " + what, at);
 
     // ---- Positions ----
 
@@ -340,13 +323,13 @@ public sealed class BinderState : TempSource
 
     // ---- Refusals ----
 
-    // The body being bound has something the bound tree has no node for. The first one of each statement of the body is kept, with where it is written
+    // The body being bound has something the bound tree has no node for (Semantic: no lowering of it is implemented). The first one of each statement of the body is kept, with where it is written
     public void Refuse(string what)
     {
         if (!RefusedHere && At != null)
         {
-            if (Refused == null) Refused = new List<Refusal>();
-            Refused.Add(new Refusal(what, At.File, At.Pos));
+            if (Refused == null) Refused = new List<Diagnostic>();
+            Refused.Add(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), At.File, At.Pos));
         }
         RefusedHere = true;
         Refusals++;

@@ -105,10 +105,10 @@ public sealed class CallBinder
             m = Resolve(cands, args, recvType, callee, explicitArgs);
             // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too)
             if (m != null && m.Builtin == "Enum.ToStringFormat" && !IsEnumFormatConstant(args.Ops[0]))
-                Error("TCS1002", "unsupported API: System.Enum.ToString", receiver != null ? receiver : e);
+                _c.Refuse(Refusal.Api("System.Enum.ToString", Reason.Runtime), receiver != null ? receiver : e);
             // Numeric ToString(format) accepts only constant standard formats (same as interpolation formats)
             else if (m != null && (m.Builtin == "Float.ToStringFormat" || m.Builtin == "Int.ToStringFormat") && !IsNumberFormatConstant(args.Ops[0], m.Builtin == "Float.ToStringFormat"))
-                Error("TCS1002", "unsupported API: " + (m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", receiver != null ? receiver : e);
+                _c.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), receiver != null ? receiver : e);
             // If no instance method applies, look for extension methods (C# §12.8.10.3)
             if (m == null && receiver != null && !typeReceiver && callee.Kind == NodeKind.Member && callee.Value != 1
                 && _c.Extensions.TryGetValue(callee.Text, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
@@ -411,7 +411,7 @@ public sealed class CallBinder
                 else args.Ops.Add(_b.Lvalues.Target(a));
                 continue;
             }
-            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _b.Unsupported(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", args.At(i));
+            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _c.Refuse(Refusal.Syntax(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", Reason.Runtime), args.At(i));
             if (Overloads.IsTargetTyped(a))
             {
                 args.Ops.Add(new Operand());

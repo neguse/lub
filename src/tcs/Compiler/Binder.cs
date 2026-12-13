@@ -23,7 +23,7 @@ sealed class FlowBody
 // The body being bound, kept while another one is bound in the middle of it (the value of a const or of an enum member that is read before its turn)
 sealed class OuterBody
 {
-    public List<Refusal>? Refused;
+    public List<Diagnostic>? Refused;
     public bool RefusedHere;
     public Node? At;
     public List<LocalSym> Temps = new List<LocalSym>();
@@ -591,7 +591,7 @@ public sealed class Binder
             DeclareParams(decl, ctor);
             if (decl.D != null)
             {
-                if (decl.D.Text == "base") _b.Unsupported("BaseConstructorInitializer", decl.D);
+                if (decl.D.Text == "base") _c.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), decl.D);
                 else
                 {
                     // `: this(args)` is bound for what it reports

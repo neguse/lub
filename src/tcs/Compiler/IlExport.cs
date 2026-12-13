@@ -226,7 +226,7 @@ public sealed class IlExporter
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
     // What has no IL because the bound tree has no node for it (in statement blocks, expression bodies, initial values, default values, base arguments, top-level statements).
     // The compile reports each as TCS1001 (Session)
-    public readonly List<Refusal> Refused = new List<Refusal>();
+    public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
     public IlExporter(Compilation c)
     {

@@ -462,12 +462,12 @@ public sealed class ExprBinder
                     CheckStringifiable(hole.Type, part.A!);
                     // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
                     if (part.B != null && !(part.B.Kind == NodeKind.IntLit || part.B.Kind == NodeKind.Unary && part.B.Text == "-" && part.B.A != null && part.B.A.Kind == NodeKind.IntLit))
-                        Error("TCS1001", "unsupported syntax: NonConstantAlignment", part);
+                        _c.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), part);
                     // Format precision must be digits only
-                    if (Constants.IsMalformedFormatSpecifier(part.Text)) Error("TCS1001", "unsupported syntax: MalformedFormatSpecifier", part);
+                    if (Constants.IsMalformedFormatSpecifier(part.Text)) _c.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), part);
                     // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
                     else if (part.Text != "" && !IsSupportedHoleFormat(hole.Type, part.Text))
-                        Error("TCS1001", "unsupported syntax: UnsupportedFormatSpecifier(" + part.Text + ")", part);
+                        _c.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Text + ")", Reason.Runtime), part);
                     ConstValue? width = null;
                     if (part.B != null)
                     {
@@ -518,11 +518,11 @@ public sealed class ExprBinder
         if (t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup) Error("CS0428", "Cannot convert method group to non-delegate type 'object'", e);
         if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface)
         {
-            if (!HasToString(t)) Error("TCS1001", "unsupported syntax: UnsupportedToString(" + t.FullDisplay() + ")", e);
+            if (!HasToString(t)) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
-            Error("TCS1001", "unsupported syntax: UnsupportedToString(" + t.FullDisplay() + ")", e);
-        if (t.Kind == TypeKind.Utf8Bytes) Error("TCS1001", "unsupported syntax: Utf8Bytes in string conversion (call ToString())", e);
+            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
+        if (t.Kind == TypeKind.Utf8Bytes) _c.Refuse(Refusal.Syntax("Utf8Bytes in string conversion (call ToString())", Reason.Semantic), e);
     }
 
     private static bool HasToString(TypeSym t)
@@ -670,7 +670,7 @@ public sealed class ExprBinder
         if (!(to.IsError || operand.Type.IsError))
         {
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
-            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) Error("TCS1001", "unsupported syntax: UnverifiableTypeTest(" + to.FullDisplay() + ")", e);
+            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), e);
         }
         if (_b.Checks.Checking(e)) _b.Checks.As(e, mark, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
