@@ -501,6 +501,10 @@ public sealed class Symbol
     public bool SetterFirst;
     // The name IlNames.MethodName gives a method, kept once it is made: it follows from the declarations alone
     public string? MethodText;
+    // The references IL nodes hold to this member (IlNames makes each once): the member itself, and the accessors of a property
+    public IlRef? Ref;
+    public IlRef? GetterRef;
+    public IlRef? SetterRef;
     // Where the initial value of a field or of an auto property is written (the byte offsets of its expression in the file of the type; InitEnd is 0 when it has none)
     public int InitPos;
     public int InitEnd;
@@ -569,6 +573,11 @@ public sealed class TypeDeclSym
     public string Namespace;
     // IL type name (A.B.C → A_B_C; the host path for --ref types)
     public string IlName;
+    // The references IL nodes hold to this type (IlNames makes each once): the type, the constructor it has without declaring one (of a new object, of a struct), its equality
+    public IlRef? Ref;
+    public IlRef? NewRef;
+    public IlRef? CtorRef;
+    public IlRef? EqualityRef;
     public int DeclKind;
     public Node Decl;
     public TypeDeclSym? Outer;

@@ -42,7 +42,7 @@ public class IlExportTests
         var assign = Assert.IsType<IlAssign>(
             Assert.Single(move.Body!.Stats));
         var target = Assert.IsType<IlField>(assign.Target);
-        Assert.Equal("X", target.Name);
+        Assert.Equal("X", target.Field.Name);
 
         var twice = player.Methods.Single(m => m.Name == "Twice");
         Assert.IsType<IlReturn>(Assert.Single(twice.Body!.Stats));
@@ -239,9 +239,9 @@ public class IlExportTests
             cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.Name == "Scale");
         var mul = Assert.IsType<IlStaticCall>(IlShape.Returned(scale.Body!));
-        Assert.Equal("Vec.__mul__Vec__float", mul.Owner + "." + mul.Method);
+        Assert.Equal("Vec.__mul__Vec__float", mul.Callee.Owner + "." + mul.Callee.Name);
         var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
-        Assert.Equal("Vec.__unm", neg.Owner + "." + neg.Method);
+        Assert.Equal("Vec.__unm", neg.Callee.Owner + "." + neg.Callee.Name);
     }
 
     [Fact]
@@ -261,8 +261,8 @@ public class IlExportTests
         Assert.Single(pt.Ctors);
         Assert.Equal(["X", "Y"], pt.Ctors[0].Parameters.ToArray());
         Assert.Collection(pt.Ctors[0].Body!.Stats,
-            s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Name),
-            s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Name));
+            s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name),
+            s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name));
         Assert.Contains(pt.Methods, m => m.Name == "Sum" && m.Body != null);
     }
 
@@ -307,8 +307,8 @@ public class IlExportTests
         Assert.Equal(["X", "Y"], point.Fields.Select(f => f.Name));
         Assert.Equal(["X", "Y"], point.Ctors[0].Parameters.ToArray());
         Assert.Collection(point.Ctors[0].Body!.Stats,
-            s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Name),
-            s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Name));
+            s => Assert.Equal("X", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name),
+            s => Assert.Equal("Y", Assert.IsType<IlField>(Assert.IsType<IlAssign>(s).Target).Field.Name));
         Assert.Contains(point.Methods, m => m.Name == "Manhattan");
 
         // Changing a positional field of a record struct propagates to the owner class's hash

@@ -735,12 +735,12 @@ public sealed class FunctionCompiler
             if (v.Name.StartsWith("__tcs") || v.Name == "self") return "";
             return v.Name;
         }
-        if (e is IlStaticField own) return own.Owner == _className ? own.Name : own.Owner + "." + own.Name;
+        if (e is IlStaticField own) return own.Field.Owner == _className ? own.Field.Name : own.Field.Owner + "." + own.Field.Name;
         if (e is IlField f)
         {
-            if (f.Recv is IlVar owner && owner.Name == "self") return f.Name;
+            if (f.Recv is IlVar owner && owner.Name == "self") return f.Field.Name;
             string recv = TraceLabel(f.Recv);
-            return recv == "" ? "" : recv + "." + f.Name;
+            return recv == "" ? "" : recv + "." + f.Field.Name;
         }
         if (e is IlIndex ix)
         {
@@ -1177,23 +1177,23 @@ public sealed class FunctionCompiler
         }
         else if (e is IlStaticField own)
         {
-            EnsureStaticInit(own.Owner);
-            int slot = _m.Static(own.Owner, own.Name, out VType stype);
+            EnsureStaticInit(own.Field.Owner);
+            int slot = _m.Static(own.Field.Owner, own.Field.Name, out VType stype);
             return Place.Make(stype, "static", slot, null, null, null, 0, null);
         }
         else if (e is IlField f)
         {
             var recvType = TypeOf(f.Recv);
-            var type = _m.FieldType(recvType, f.Name);
+            var type = _m.FieldType(recvType, f.Field.Name);
             if (recvType.Tag == VT.Class)
             {
                 // The instructions that read and write a field check their object for null themselves
                 var obj = Expr(f.Recv is IlNonNull check ? check.E : f.Recv);
-                return Place.Make(type, "field", 0, obj, null, null, LeafIndex(_m.ObjectLeaves(recvType), f.Name), null);
+                return Place.Make(type, "field", 0, obj, null, null, LeafIndex(_m.ObjectLeaves(recvType), f.Field.Name), null);
             }
             // A field inside a struct: narrows the leaf range of the outer location
             var outer = PlaceOf(f.Recv);
-            var inner = LeafIndex(_m.Leaves(recvType), f.Name);
+            var inner = LeafIndex(_m.Leaves(recvType), f.Field.Name);
             var q = outer.Copy();
             q.Type = type;
             q.Leaf = outer.Leaf + inner;
@@ -1385,7 +1385,7 @@ public sealed class FunctionCompiler
     // The same call written by name, which is the form the functions for the program's functions take
     private static IlCall Named(IlStaticCall c)
     {
-        return new IlCall(c.Owner + "." + c.Method, c.Args, c.Ty, c.Origin);
+        return new IlCall(c.Callee.Owner + "." + c.Callee.Name, c.Args, c.Ty, c.Origin);
     }
 
     private string StaticMethod(string callee, out ExMethod method)
@@ -1689,14 +1689,14 @@ public sealed class FunctionCompiler
             return Un(u, dest);
         if (e is IlCall cl)
             return Call(cl, dest, discard);
-        if (e is IlHostCall hostCall) return HostCall(hostCall.Name, HostMethod(hostCall.Name), hostCall.Args, dest);
+        if (e is IlHostCall hostCall) return HostCall(hostCall.Callee.Full, HostMethod(hostCall.Callee.Full), hostCall.Args, dest);
         if (e is IlHostValue hostValue)
         {
             // A host value is read through a host function with no arguments (getter)
             var getter = new ExForeignMethod();
-            getter.Name = hostValue.Name;
-            getter.ReturnType = HostValue(hostValue.Name).Type;
-            return HostCall(hostValue.Name, getter, new List<IlExpr>(), dest);
+            getter.Name = hostValue.Value.Full;
+            getter.ReturnType = HostValue(hostValue.Value.Full).Type;
+            return HostCall(hostValue.Value.Full, getter, new List<IlExpr>(), dest);
         }
         if (e is IlStaticCall scl)
             return UserCall(Named(scl), dest);
@@ -2600,7 +2600,7 @@ public sealed class FunctionCompiler
         }
         var invokeArgs = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) invokeArgs.Add(args[i]);
-        IlExpr call = new IlInvoke(new IlVar("self", null, null), impl.Name, invokeArgs, impl.ReturnType, null);
+        IlExpr call = new IlInvoke(new IlVar("self", null, null), IlNames.Named(IlRefKind.Method, _className, impl.Name), invokeArgs, impl.ReturnType, null);
         IlStat body;
         if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, null);
         else body = new IlReturn(call, null);
@@ -2698,10 +2698,10 @@ public sealed class FunctionCompiler
         if (recvType.Tag == VT.HostIface)
         {
             // Method of a --ref interface: calls the C module's dispatcher as a host function (the receiver is the first argument)
-            var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method);
+            var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method.Name);
             if (fm == null)
             {
-                _m.Fail.Report(_f.Name + ": no host interface method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no host interface method " + recvType.Name + "." + inv.Method.Name);
                 return BadVal();
             }
             return HostMethodCall(fm, recvType, inv, dest);
@@ -2709,10 +2709,10 @@ public sealed class FunctionCompiler
         if (recvType.Tag == VT.Class && _m.Classes.TryGetValue(recvType.Name, out ExClass? hostClass) && hostClass.IsExternal)
         {
             // Instance method of a host data class (a --ref class): calls the host function (the receiver is the first argument)
-            var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method);
+            var fm = _m.ForeignInterfaceMethod(recvType.Name, inv.Method.Name);
             if (fm == null)
             {
-                _m.Fail.Report(_f.Name + ": no host method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no host method " + recvType.Name + "." + inv.Method.Name);
                 return BadVal();
             }
             return HostMethodCall(fm, recvType, inv, dest);
@@ -2723,7 +2723,7 @@ public sealed class FunctionCompiler
             int found = 0;
             foreach (var mi in _m.Classes[recvType.Name].Methods)
             {
-                if (mi.Name == inv.Method)
+                if (mi.Name == inv.Method.Name)
                 {
                     if (found == 0) im = mi;
                     found++;
@@ -2736,7 +2736,7 @@ public sealed class FunctionCompiler
             }
             if (im == null)
             {
-                _m.Fail.Report(_f.Name + ": no method " + recvType.Name + "." + inv.Method);
+                _m.Fail.Report(_f.Name + ": no method " + recvType.Name + "." + inv.Method.Name);
                 return BadVal();
             }
             var sel = _m.Selector(recvType.Name, im, (c0, m0, t0) => RequestImpl(c0, m0, t0));
@@ -2748,7 +2748,7 @@ public sealed class FunctionCompiler
             Fill(P5Exprs.Prepend(inv.Recv, inv.Args), withRecv, block);
             return CallTail(Op.CALLI, block, sel, ft.Ret!, dest);
         }
-        var method = InstanceMethod(recvType, inv.Method);
+        var method = InstanceMethod(recvType, inv.Method.Name);
         if (recvType.Tag != VT.Class)
         {
             _m.Fail.Report(_f.Name + ": invoke on " + recvType.Display());
@@ -2926,7 +2926,7 @@ public sealed class FunctionCompiler
     {
         int index;
         ExMethod method;
-        string? memberStruct = StructMember(g.TypeRef + "." + g.Method, out ExMethod? memberMethod, out ExCtor? memberCtor);
+        string? memberStruct = StructMember(g.Method.Owner + "." + g.Method.Name, out ExMethod? memberMethod, out ExCtor? memberCtor);
         if (memberStruct != null && memberMethod != null && memberMethod.IsStatic)
         {
             // Static method of a struct (a struct's statics are free functions, same as a class's)
@@ -2938,7 +2938,7 @@ public sealed class FunctionCompiler
         }
         else
         {
-            string cls = StaticMethod(g.TypeRef + "." + g.Method, out ExMethod m0);
+            string cls = StaticMethod(g.Method.Owner + "." + g.Method.Name, out ExMethod m0);
             method = m0;
             index = RequestMethod(cls, method);
         }
@@ -2958,7 +2958,7 @@ public sealed class FunctionCompiler
         }
         if (!sameParams || !VType.Same(_m.Map(method.ReturnType), ft.Ret))
         {
-            _m.Fail.Report(_f.Name + ": method group " + g.Method + " with converted signature is not in the VM yet");
+            _m.Fail.Report(_f.Name + ": method group " + g.Method.Name + " with converted signature is not in the VM yet");
             return BadVal();
         }
         var d = dest != null ? dest : Temp(ft);
@@ -3025,7 +3025,7 @@ public sealed class FunctionCompiler
             int found = 0;
             foreach (var k in cls.Ctors)
             {
-                if (k.Name == n.Ctor)
+                if (k.Name == n.Ctor.Name)
                 {
                     if (found == 0) ctor = k;
                     found++;
@@ -3039,7 +3039,7 @@ public sealed class FunctionCompiler
         }
         if (ctor == null && cls.Ctors.Count != 0)
         {
-            _m.Fail.Report(_f.Name + ": no constructor " + n.Ctor + " in " + ctName);
+            _m.Fail.Report(_f.Name + ": no constructor " + n.Ctor.Name + " in " + ctName);
             return BadVal();
         }
         var inits = new List<ExField>();
@@ -3135,9 +3135,9 @@ public sealed class FunctionCompiler
             var leaves = _m.Leaves(type);
             foreach (var e in t.Members)
             {
-                var ft = _m.FieldType(type, e.Name);
+                var ft = _m.FieldType(type, e.Member.Name);
                 var n = _m.Leaves(ft).Count;
-                ExprAs(e.Value, ft, new Val(ft, P5Regs.Slice(tmp.Regs, LeafIndex(leaves, e.Name), n)));
+                ExprAs(e.Value, ft, new Val(ft, P5Regs.Slice(tmp.Regs, LeafIndex(leaves, e.Member.Name), n)));
             }
             return dest == null ? tmp : Store2(dest, tmp);
         }
@@ -3154,7 +3154,7 @@ public sealed class FunctionCompiler
             IlOverride? member = null;
             foreach (var e in t.Members)
             {
-                if (e.Name == field.Name)
+                if (e.Member.Name == field.Name)
                 {
                     member = e;
                     break;
@@ -3187,7 +3187,7 @@ public sealed class FunctionCompiler
     {
         _body = _className + "." + field.Name;
         _scopes.Add(new Dictionary<string, Var>());
-        var place = PlaceOf(new IlField(new IlVar("self", null, null), field.Name, field.Type, null));
+        var place = PlaceOf(new IlField(new IlVar("self", null, null), IlNames.Named(IlRefKind.Field, _className, field.Name), field.Type, null));
         StorePlace(place, InitValue(field.Init!, place.Type, null));
         _scopes.RemoveAt(_scopes.Count - 1);
         _body = "";
@@ -3994,8 +3994,8 @@ public sealed class FunctionCompiler
             Emit(Op.CLONE, d0.Reg, src.Reg);
             foreach (var o in w.Overrides)
             {
-                var v = ExprAs(o.Value, _m.FieldType(type, o.Name));
-                StorePlace(Place.Make(_m.FieldType(type, o.Name), "field", 0, d0, null, null, LeafIndex(_m.ObjectLeaves(type), o.Name), null), v);
+                var v = ExprAs(o.Value, _m.FieldType(type, o.Member.Name));
+                StorePlace(Place.Make(_m.FieldType(type, o.Member.Name), "field", 0, d0, null, null, LeafIndex(_m.ObjectLeaves(type), o.Member.Name), null), v);
             }
             return d0;
         }
@@ -4004,9 +4004,9 @@ public sealed class FunctionCompiler
         Store(d, src);
         foreach (var o in w.Overrides)
         {
-            var ft = _m.FieldType(type, o.Name);
+            var ft = _m.FieldType(type, o.Member.Name);
             var v = ExprAs(o.Value, ft);
-            StorePlace(Place.Make(ft, "local", 0, d, null, null, LeafIndex(_m.Leaves(type), o.Name), null), v);
+            StorePlace(Place.Make(ft, "local", 0, d, null, null, LeafIndex(_m.Leaves(type), o.Member.Name), null), v);
         }
         return dest == null ? d : Store2(dest, d);
     }
@@ -4021,11 +4021,11 @@ public sealed class FunctionCompiler
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
             {
-                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
+                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method.Name, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
-                    call0 = new IlStaticCall(ict.Name, inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
+                    call0 = new IlStaticCall(IlNames.Named(IlRefKind.Method, ict.Name, inv.Method.Name), P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
                 }
             }
         }
@@ -4058,9 +4058,9 @@ public sealed class FunctionCompiler
         if (call0 is IlHostCall hcall)
         {
             // out of a host function: [ret?, out...] = host(in...)
-            var hm = HostMethod(hcall.Name);
+            var hm = HostMethod(hcall.Callee.Full);
             var htypes = HostOutTypes(hm);
-            var hres = HostCallOuts(hcall.Name, hm, hcall.Args);
+            var hres = HostCallOuts(hcall.Callee.Full, hm, hcall.Args);
             var hat = 0;
             for (var i = 0; i < ma.Targets.Count && i < htypes.Count; i++)
             {
@@ -4406,7 +4406,7 @@ public sealed class FunctionCompiler
     private Val RandomCall(IlInvoke inv, Val? dest)
     {
         var r = Expr(inv.Recv);
-        if (inv.Method == "NextFloat")
+        if (inv.Method.Name == "NextFloat")
         {
             var df = dest ?? Temp(VType.Float);
             Emit(Op.CALLR, r.Reg, df.Reg, _m.Intrinsic("random.float"));
@@ -4420,13 +4420,13 @@ public sealed class FunctionCompiler
         Emit(Op.MOV, b, r.Reg);
         if (inv.Args.Count != 2)
         {
-            _m.Fail.Report(_f.Name + ": Random." + inv.Method + " expects 2 arguments");
+            _m.Fail.Report(_f.Name + ": Random." + inv.Method.Name + " expects 2 arguments");
             return BadVal();
         }
         ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
         ExprAs(inv.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
         var d = dest ?? Temp(VType.Int);
-        Emit(Op.CALLR, b, d.Reg, _m.Intrinsic(inv.Method == "Range" ? "random.range" : "random.next"));
+        Emit(Op.CALLR, b, d.Reg, _m.Intrinsic(inv.Method.Name == "Range" ? "random.range" : "random.next"));
         return d;
     }
 

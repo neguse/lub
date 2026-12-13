@@ -915,6 +915,54 @@ public class BoundTreeTests
         Assert.Equal([0, 1], Ordinals(BodyOf(among, "Other")));
     }
 
+    // ---- References to entities ----
+
+    // A node names an entity by its symbols, not by a name: a method is its owner, its name and the types of its parameters,
+    // whatever other methods of that name the type has
+    [Fact]
+    public void ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre()
+    {
+        const string run = "static int F(int v) { return v; } public static int Run() { return F(1); } public static void Main() { }";
+        var alone = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers(run), "Run"))).Callee;
+        var among = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers("static float F(float v) { return v; } static int F(int a, int b) { return a; } " + run), "Run"))).Callee;
+        foreach (var callee in new[] { alone, among })
+        {
+            Assert.Equal(IlRefKind.Method, callee.Kind);
+            Assert.Equal("P", callee.Type!.Name);
+            Assert.Equal("F", callee.Member!.Name);
+            Assert.Equal([TypeKind.Int], callee.Member.Params!.Select(p => p.Type.Kind));
+        }
+    }
+
+    // A field, an accessor and a constructor are named by the symbol of the member and its role
+    [Fact]
+    public void AMemberOfAType_IsNamedByItsSymbolAndItsRole()
+    {
+        var program = "public class Box { public int F; int v; public int Value { get { return v; } set { v = value; } } public Box(int f) { F = f; } public Box() { } }"
+            + " public static class P { public static int Read(Box b) { return b.F; } public static int Get(Box b) { return b.Value; } public static void Set(Box b) { b.Value = 1; }"
+            + " public static Box Make() { return new Box(2); } public static void Main() { } }";
+        var export = Exported(program);
+        var field = Assert.IsType<IlField>(IlShape.Returned(MethodOf(export, "P", "Read").Body!)).Field;
+        Assert.Equal(IlRefKind.Field, field.Kind);
+        Assert.Equal(SymKind.Field, field.Member!.Kind);
+        Assert.Equal("F", field.Member.Name);
+        Assert.Equal("Box", field.Type!.Name);
+        var getter = Assert.IsType<IlInvoke>(IlShape.Returned(MethodOf(export, "P", "Get").Body!)).Method;
+        Assert.Equal(IlRefKind.Getter, getter.Kind);
+        Assert.Equal(SymKind.Property, getter.Member!.Kind);
+        Assert.Equal("Value", getter.Member.Name);
+        var setter = Assert.IsType<IlInvoke>(Assert.IsType<IlCallStat>(MethodOf(export, "P", "Set").Body!.Stats.Single()).Call).Method;
+        Assert.Equal(IlRefKind.Setter, setter.Kind);
+        Assert.Same(getter.Member, setter.Member);
+        var ctor = Assert.IsType<IlNewObj>(IlShape.Returned(MethodOf(export, "P", "Make").Body!)).Ctor;
+        Assert.Equal(IlRefKind.Constructor, ctor.Kind);
+        Assert.Equal(SymKind.Ctor, ctor.Member!.Kind);
+        Assert.Equal(1, ctor.Member.ParamCount);
+        // An entity has one reference, wherever it is named
+        Assert.Same(field, field.Member.Ref);
+        Assert.Same(getter, getter.Member.GetterRef);
+    }
+
     // A tuple is a value of the library's ValueTuple: a program compiled without the library is refused where the tuple is written
     [Fact]
     public void ATupleWithoutTheLibrary_IsRefused()

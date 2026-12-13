@@ -296,9 +296,9 @@ public sealed class IlOrderCheck
             case IlRefCast: return true;
             // The zero value of a struct is a value
             case IlNewObj made:
-                return !(made.Ctor == "new" && IsStruct(made.Ty));
+                return !(made.Ctor.Name == "new" && IsStruct(made.Ty));
             // The equality of two structs compares their fields
-            case IlStaticCall stat: return stat.Method != "op_Equality";
+            case IlStaticCall stat: return stat.Callee.Name != "op_Equality";
             case IlCall call: return !IsQuiet(call.Callee);
             case IlLiftedBin lifted: return lifted.Op == IlLiftedOp.DivInt || lifted.Op == IlLiftedOp.RemInt;
         }

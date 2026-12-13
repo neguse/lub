@@ -67,6 +67,10 @@ def children_code(fields):
     return out
 
 
+# How the reference a record holds is written: the name of the member, the owner and the name, the name of the entry of the host, or the name of the type
+REF_TEXT = {'IlStaticField': 'pair', 'IlStaticCall': 'pair', 'IlMethodGroup': 'pair', 'IlHostCall': 'full', 'IlHostValue': 'full', 'IlCast': 'owner'}
+
+
 def dump_expr(typ, f):
     b = base(typ)
     v = f'n.{f}'
@@ -84,6 +88,8 @@ def dump_expr(typ, f):
         return f'IlLiterals.FormatDoubleOfFloat({v})'
     if b == 'IlLabel':
         return f'("L" + {v}.Number)'
+    if b == 'IlRef':
+        return f'Str({v}.Name)'
     if b in enums:
         return f'{b}Name({v})'
     if b in ('List<IlExpr>', 'List<IlStat>'):
@@ -178,8 +184,22 @@ for name, fields in records:
         lines.append('            var stats = new List<string>();')
         lines.append('            foreach (var s in n.Stats) stats.Add(Dump(s));')
         lines.append('            return "{ " + string.Join("; ", stats) + " }";')
+    elif name == 'IlNewObj':
+        # The type, the arguments, the constructor
+        lines.append('            return "IlNewObj(" + Str(n.Ctor.Owner) + ", " + Nodes(n.Args) + ", " + Str(n.Ctor.Name) + ")";')
     else:
-        parts = ' + ", " + '.join(dump_expr(t, f) for t, f in fields) if fields else '""'
+        texts = []
+        for t, f in fields:
+            how = REF_TEXT.get(name) if base(t) == 'IlRef' else None
+            if how == 'pair':
+                texts.append(f'Str(n.{f}.Owner) + ", " + Str(n.{f}.Name)')
+            elif how == 'full':
+                texts.append(f'Str(n.{f}.Full)')
+            elif how == 'owner':
+                texts.append(f'Str(n.{f}.Owner)')
+            else:
+                texts.append(dump_expr(t, f))
+        parts = ' + ", " + '.join(texts) if texts else '""'
         lines.append(f'            return "{name}(" + {parts} + ")";')
     lines.append('        }')
 lines.append('        return "?";')
@@ -224,7 +244,7 @@ lines.append('')
 lines.append('    private static string Overrides(List<IlOverride> items)')
 lines.append('    {')
 lines.append('        var parts = new List<string>();')
-lines.append('        foreach (var x in items) parts.Add("(" + Str(x.Name) + ", " + Dump(x.Value) + ")");')
+lines.append('        foreach (var x in items) parts.Add("(" + Str(x.Member.Name) + ", " + Dump(x.Value) + ")");')
 lines.append('        return "[" + string.Join(", ", parts) + "]";')
 lines.append('    }')
 for ename, members in enums.items():

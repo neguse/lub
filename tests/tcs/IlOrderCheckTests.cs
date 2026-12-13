@@ -13,7 +13,7 @@ public class IlOrderCheckTests
 
     private static IlExpr Call(string name)
     {
-        return new IlStaticCall("P", name, new List<IlExpr>(), IlType.Int, null);
+        return new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", name), new List<IlExpr>(), IlType.Int, null);
     }
 
     private static IlExpr Add(IlExpr l, IlExpr r)
@@ -48,7 +48,7 @@ public class IlOrderCheckTests
         Assert.Empty(Found(new IlAssign(A, Call("F"), null)));
         Assert.Empty(Found(new IlCallStat(Call("F"), null)));
         // The copy of a struct is of the value the operation gives
-        Assert.Empty(Found(Return(new IlStructCopy(new IlStaticCall("P", "Make", new List<IlExpr>(), Pt, null), false, Pt, null))));
+        Assert.Empty(Found(Return(new IlStructCopy(new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", "Make"), new List<IlExpr>(), Pt, null), false, Pt, null))));
     }
 
     [Fact]
@@ -57,22 +57,22 @@ public class IlOrderCheckTests
         Assert.Contains("P.M: an operation is not the whole value of a statement: IlStaticCall(\"P\", \"F\", [])", Assert.Single(Found(Return(Add(Call("F"), IlLiterals.Int(1))))));
         Assert.Equal(2, Found(Return(Add(Call("F"), Call("G")))).Count);
         var args = new List<IlExpr> { A, Call("F"), B };
-        Assert.Single(Found(Return(new IlStaticCall("P", "H", args, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", "H"), args, IlType.Int, null))));
         // A read that can fault is an operation too
         var box = new IlVar("o", Box, null);
-        var read = new IlField(new IlNonNull(box, Box, null), "F", IlType.Int, null);
+        var read = new IlField(new IlNonNull(box, Box, null), IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null);
         Assert.Empty(Found(Return(read)));
         Assert.Single(Found(Return(Add(read, A))));
         // A field of the object a method runs on, and of a struct, does nothing
-        Assert.Empty(Found(Return(Add(new IlField(new IlVar("self", Box, null), "F", IlType.Int, null), A))));
-        Assert.Empty(Found(Return(Add(new IlField(new IlVar("s", Pt, null), "X", IlType.Int, null), A))));
+        Assert.Empty(Found(Return(Add(new IlField(new IlVar("self", Box, null), IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), A))));
+        Assert.Empty(Found(Return(Add(new IlField(new IlVar("s", Pt, null), IlNames.Named(IlRefKind.Field, "", "X"), IlType.Int, null), A))));
     }
 
     // The operand of `&&`, `||`, `?:` that is evaluated only when it is needed does nothing either: one with an operation is a statement under an if
     [Fact]
     public void AnOperandEvaluatedWhenNeeded_DoesNothing()
     {
-        var g = new IlStaticCall("P", "G", new List<IlExpr>(), IlType.Bool, null);
+        var g = new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", "G"), new List<IlExpr>(), IlType.Bool, null);
         var flag = new IlVar("c", IlType.Bool, null);
         Assert.Single(Found(Return(new IlBin(IlBinOp.And, flag, g, IlType.Bool, null))));
         Assert.Single(Found(Return(new IlTernary(flag, Call("F"), A, IlType.Int, null))));
@@ -83,7 +83,7 @@ public class IlOrderCheckTests
     [Fact]
     public void ACondition_DoesNothing()
     {
-        var g = new IlStaticCall("P", "G", new List<IlExpr>(), IlType.Bool, null);
+        var g = new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", "G"), new List<IlExpr>(), IlType.Bool, null);
         var empty = new IlBlock(new List<IlStat>());
         Assert.Single(Found(new IlIf(new List<IlArm> { new IlArm(g, empty) }, null, null)));
         Assert.Single(Found(new IlWhile(g, empty, null, null)));
@@ -114,10 +114,10 @@ public class IlOrderCheckTests
     public void TheCheckOfAReceiver_IsPartOfItsOperation()
     {
         var recv = new IlNonNull(new IlVar("o", Box, null), Box, null);
-        Assert.Empty(Found(Return(new IlInvoke(recv, "Plus", new List<IlExpr> { A }, IlType.Int, null))));
-        Assert.Single(Found(Return(new IlInvoke(recv, "Plus", new List<IlExpr> { Call("F") }, IlType.Int, null))));
-        var chained = new IlNonNull(new IlField(recv, "Next", Box, null), Box, null);
-        Assert.Single(Found(Return(new IlInvoke(chained, "Plus", new List<IlExpr> { A }, IlType.Int, null))));
+        Assert.Empty(Found(Return(new IlInvoke(recv, IlNames.Named(IlRefKind.Method, "", "Plus"), new List<IlExpr> { A }, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlInvoke(recv, IlNames.Named(IlRefKind.Method, "", "Plus"), new List<IlExpr> { Call("F") }, IlType.Int, null))));
+        var chained = new IlNonNull(new IlField(recv, IlNames.Named(IlRefKind.Field, "", "Next"), Box, null), Box, null);
+        Assert.Single(Found(Return(new IlInvoke(chained, IlNames.Named(IlRefKind.Method, "", "Plus"), new List<IlExpr> { A }, IlType.Int, null))));
     }
 
     // A method of a struct is called on the variable the struct is in: the operands of the call are the values that find the variable
@@ -125,12 +125,12 @@ public class IlOrderCheckTests
     public void TheVariableAStructMethodIsCalledOn_IsAPlace()
     {
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
-        var inObject = new IlField(o, "P", Pt, null);
-        Assert.Empty(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { inObject, A }, IlType.Int, null))));
+        var inObject = new IlField(o, IlNames.Named(IlRefKind.Field, "", "P"), Pt, null);
+        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { inObject, A }, IlType.Int, null))));
         var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), A, true, false, Pt, null);
-        Assert.Empty(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { element, A }, IlType.Int, null))));
+        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { element, A }, IlType.Int, null))));
         var found = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, false, Pt, null);
-        Assert.Single(Found(Return(new IlStaticCall("Pt", "Move", new List<IlExpr> { found, A }, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { found, A }, IlType.Int, null))));
     }
 
     // A write to a field of an object or to an element is the operation of its statement: the value it writes does nothing
@@ -142,10 +142,10 @@ public class IlOrderCheckTests
         Assert.Single(Found(new IlAssign(new IlIndex(arr, A, true, false, IlType.Int, null), Call("G"), null)));
         Assert.Single(Found(new IlAssign(new IlIndex(arr, Call("F"), true, false, IlType.Int, null), B, null)));
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
-        Assert.Empty(Found(new IlAssign(new IlField(o, "F", IlType.Int, null), A, null)));
-        Assert.Single(Found(new IlAssign(new IlField(o, "F", IlType.Int, null), Call("G"), null)));
+        Assert.Empty(Found(new IlAssign(new IlField(o, IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), A, null)));
+        Assert.Single(Found(new IlAssign(new IlField(o, IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), Call("G"), null)));
         // A part of a struct that is in a local is the local
-        Assert.Empty(Found(new IlAssign(new IlField(new IlVar("s", Pt, null), "X", IlType.Int, null), Call("G"), null)));
+        Assert.Empty(Found(new IlAssign(new IlField(new IlVar("s", Pt, null), IlNames.Named(IlRefKind.Field, "", "X"), IlType.Int, null), Call("G"), null)));
     }
 
     // The session runs the check on every program without errors: an IL that breaks the rule is an internal error, and no backend reads it

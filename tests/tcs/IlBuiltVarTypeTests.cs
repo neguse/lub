@@ -41,7 +41,7 @@ public class IlBuiltVarTypeTests
     private static void Untyped(object node, List<string> into)
     {
         if (node is IlVar v && v.Ty == null) into.Add(v.Name);
-        if (node is IlField f && f.Ty == null) into.Add("." + f.Name);
+        if (node is IlField f && f.Ty == null) into.Add("." + f.Field.Name);
         foreach (var child in IlNodes.Children(node)) Untyped(child, into);
     }
 

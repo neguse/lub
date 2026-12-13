@@ -850,6 +850,16 @@ public sealed class IlExporter
     }
 
     // Fields for the parameters of a positional record (for --ref types, the host name of the property)
+    // The field of a positional parameter of a record: its property
+    private static IlRef RecordField(TypeDeclSym t, string name)
+    {
+        foreach (var m in t.Members)
+        {
+            if (m.Kind == SymKind.Property && m.Name == name) return IlNames.Field(m);
+        }
+        return IlNames.Named(IlRefKind.Field, t.IlName, name);
+    }
+
     private static string RecordFieldName(TypeDeclSym t, string name)
     {
         if (!t.IsRef) return name;
@@ -1151,7 +1161,7 @@ public sealed class IlExporter
                         g.Name = "get_" + p.Name;
                         g.ReturnType = type;
                         var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), impl.Name, type, null), null));
+                        body.Add(new IlReturn(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
                         g.Body = new IlBlock(body);
                         methods.Add(g);
                     }
@@ -1163,7 +1173,7 @@ public sealed class IlExporter
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), impl.Name, type, null), new IlVar("value", type, null), null));
+                        body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), new IlVar("value", type, null), null));
                         s.Body = new IlBlock(body);
                         methods.Add(s);
                     }
@@ -1321,7 +1331,7 @@ public sealed class IlExporter
                 string name = open.RecordParams[i].Name;
                 ctor.Parameters.Add(name);
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), name, ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(name, ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(name, ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);

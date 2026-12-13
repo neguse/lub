@@ -772,7 +772,7 @@ public sealed class CEmitter
                     {
                         var setup = new List<string>();
                         var place = RenderOwnedStructPlace(field.Recv, setup, out string? owner);
-                        var member = place + "." + Names.Field(field.Name);
+                        var member = place + "." + Names.Field(field.Field.Name);
                         if (setup.Count > 0)
                         {
                             // Evaluate the receiver and index before the value (C# order; C's `=` does not define the evaluation order of its sides)
@@ -796,7 +796,7 @@ public sealed class CEmitter
                     var fieldValue = Temp("stored");
                     Line(receiverType.CName + " " + temp + " = " + RenderExpr(field.Recv) + ";");
                     Line(targetType.CName + " " + fieldValue + " = " + value + ";");
-                    Line(temp + "->" + Names.Field(field.Name) + " = " + fieldValue + ";");
+                    Line(temp + "->" + Names.Field(field.Field.Name) + " = " + fieldValue + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + temp + ");");
                     return;
                 }
@@ -1062,7 +1062,7 @@ public sealed class CEmitter
     private string RenderCast(IlCast cast)
     {
         var type = TypeOf(cast);
-        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.TypeRef) + ", " + Names.TypeIdMax(cast.TypeRef) + "))";
+        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.Type.Owner) + ", " + Names.TypeIdMax(cast.Type.Owner) + "))";
     }
 
     private string RenderNumericConvert(IlNumericConvert convert)
@@ -1247,7 +1247,7 @@ public sealed class CEmitter
         {
             if (expr is IlClosure closure) return RenderClosure(closure, place);
             // Passed by value, so no struct parameter copy (CopyTypes) is needed
-            if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.TypeRef, group.Method, place);
+            if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.Method.Owner, group.Method.Name, place);
         }
         // null in a T? place is the value with no value
         if (place.Kind == CTypeKind.Nullable && TypeOf(expr).Kind == CTypeKind.Null) return "((" + place.CName + "){0})";
@@ -1327,8 +1327,8 @@ public sealed class CEmitter
             case IlTernary ternary: return RenderTernary(ternary);
             case IlCall call: return RenderCall(call);
             case IlStaticCall call: return RenderUserCall(Named(call));
-            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Name), call.Args);
-            case IlHostValue value: return RenderForeignValue(HostValue(value.Name), out CType hostRendered);
+            case IlHostCall call: return RenderForeignIlCall(HostMethod(call.Callee.Full), call.Args);
+            case IlHostValue value: return RenderForeignValue(HostValue(value.Value.Full), out CType hostRendered);
             case IlDynCall dynCall: return RenderDynCall(dynCall);
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
@@ -1393,32 +1393,32 @@ public sealed class CEmitter
         if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
         {
             var node = Resolve(kvpVar.Name).CName;
-            if (field.Name == "Key")
+            if (field.Field.Name == "Key")
             {
                 if (receiver.KeyType!.Kind == CTypeKind.String) return node + "->key_s";
                 if (receiver.KeyType.Kind == CTypeKind.Ref) return "((" + receiver.KeyType.CName + ")" + node + "->key_s)";
                 return node + "->key_i";
             }
-            if (field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
-            Fail.Report("unknown KeyValuePair member: " + field.Name);
+            if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
+            Fail.Report("unknown KeyValuePair member: " + field.Field.Name);
             return "";
         }
         if (receiver.Kind == CTypeKind.StructVal)
-            return RenderStructPlace(field.Recv) + "." + Names.Field(field.Name);
+            return RenderStructPlace(field.Recv) + "." + Names.Field(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
         {
             Fail.Report("field receiver is not a class reference");
             return "";
         }
-        FieldInChain(receiver.Name!, field.Name);
-        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
+        FieldInChain(receiver.Name!, field.Field.Name);
+        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
     }
 
     // The C place of a static field of the program and its type
     private string StaticFieldOf(IlStaticField field, out CType type)
     {
-        bool known = TryStaticField(field.Owner, field.Name, out string cName, out CType found);
-        if (!known) Fail.Report("unknown static field: " + field.Owner + "." + field.Name);
+        bool known = TryStaticField(field.Field.Owner, field.Field.Name, out string cName, out CType found);
+        if (!known) Fail.Report("unknown static field: " + field.Field.Owner + "." + field.Field.Name);
         type = found;
         return cName;
     }
@@ -1716,7 +1716,7 @@ public sealed class CEmitter
     // The same call written by name, which is the form the functions for the program's functions take
     private static IlCall Named(IlStaticCall call)
     {
-        return new IlCall(call.Owner + "." + call.Method, call.Args, call.Ty, call.Origin);
+        return new IlCall(call.Callee.Owner + "." + call.Callee.Name, call.Args, call.Ty, call.Origin);
     }
 
     // digest consumes f32 bits directly, so strip IL's f32 stringification (__tcs_fstr) and
@@ -2633,14 +2633,14 @@ public sealed class CEmitter
         MethodFact? fact = null;
         if (call is IlStaticCall userCall)
         {
-            if (TryStructCallee(userCall.Owner + "." + userCall.Method, out var st, out var member))
+            if (TryStructCallee(userCall.Callee.Owner + "." + userCall.Callee.Name, out var st, out var member))
             {
                 if (member != "ctor" && member != "op_Equality") fact = _facts.Method(st.Name, member);
             }
-            else if (_classes.ContainsKey(userCall.Owner)) fact = _facts.Method(userCall.Owner, userCall.Method);
+            else if (_classes.ContainsKey(userCall.Callee.Owner)) fact = _facts.Method(userCall.Callee.Owner, userCall.Callee.Name);
         }
         else if (call is IlInvoke invoke && TypeOf(invoke.Recv).Kind == CTypeKind.Ref)
-            fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method);
+            fact = ResolveInvokeFact(TypeOf(invoke.Recv), invoke.Method.Name);
         if (fact != null && fact.OutParameters.Count > 0) return fact;
         return null;
     }
@@ -3826,7 +3826,7 @@ public sealed class CEmitter
             {
                 var inner = RenderOwnedStructPlace(field.Recv, setup, out string? innerOwner);
                 owner = innerOwner;
-                return inner + "." + Names.Field(field.Name);
+                return inner + "." + Names.Field(field.Field.Name);
             }
             if (receiverType.Kind == CTypeKind.Ref)
             {
@@ -3834,7 +3834,7 @@ public sealed class CEmitter
                 var fieldOwner = Temp("owner");
                 setup.Add(classType.CName + " " + fieldOwner + " = " + RenderExpr(field.Recv) + "; ");
                 owner = fieldOwner;
-                return fieldOwner + "->" + Names.Field(field.Name);
+                return fieldOwner + "->" + Names.Field(field.Field.Name);
             }
         }
         if (expr is IlIndex index && index.PlusOne)
@@ -3884,9 +3884,9 @@ public sealed class CEmitter
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
                 return RenderStructPlace(field.Recv) + "." +
-                    Names.Field(field.Name);
+                    Names.Field(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Ref)
-                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Name);
+                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Kvp)
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
                 // with CS1612, and IsStructPlace sends mutating methods to a copy)
@@ -4281,8 +4281,8 @@ public sealed class CEmitter
         sb.Add($"{type.CName} {copy} = " + RenderExpr(with.Src) + "; ");
         foreach (var o in with.Overrides)
         {
-            var fieldType = _facts.StructField(type.Name!, o.Name);
-            sb.Add($"{copy}.{Names.Field(o.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            var fieldType = _facts.StructField(type.Name!, o.Member.Name);
+            sb.Add($"{copy}.{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4476,8 +4476,8 @@ public sealed class CEmitter
         sb.Add($"TCS_GC_HEADER({copy})->type_id = {header}->type_id; ");
         foreach (var o in with.Overrides)
         {
-            var fieldType = FieldInChain(type.Name!, o.Name).Type;
-            sb.Add($"{copy}->{Names.Field(o.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            var fieldType = FieldInChain(type.Name!, o.Member.Name).Type;
+            sb.Add($"{copy}->{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4666,11 +4666,11 @@ public sealed class CEmitter
     {
         var receiver = TypeOf(invoke.Recv);
         if (receiver.Kind == CTypeKind.Random)
-            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method, invoke.Args);
-        var foreign = ForeignInstanceMethod(receiver, invoke.Method);
+            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method.Name, invoke.Args);
+        var foreign = ForeignInstanceMethod(receiver, invoke.Method.Name);
         if (foreign != null)
             return RenderForeignCall(foreign, invoke.Args, invoke.Recv);
-        var fact = ResolveInvokeFact(receiver, invoke.Method);
+        var fact = ResolveInvokeFact(receiver, invoke.Method.Name);
         // If a descendant redeclares it, dispatch on the runtime type (il-spec §9)
         // The dispatcher belongs to the topmost declaring class in the chain (even if the receiver has an intermediate class
         // type, it goes through the same dispatcher)
@@ -4779,8 +4779,8 @@ public sealed class CEmitter
 
     private string RenderNew(IlNewObj creation)
     {
-        if (IsRandomTypeName(creation.TypeName)) return RenderRandomNew(creation);
-        if (_facts.Structs.ContainsKey(creation.TypeName))
+        if (IsRandomTypeName(creation.Ctor.Owner)) return RenderRandomNew(creation);
+        if (_facts.Structs.ContainsKey(creation.Ctor.Owner))
         {
             // Zero value of a struct. Explicit ctor calls (S.ctor) go through IlCall, so
             // they never arrive here with args
@@ -4788,15 +4788,15 @@ public sealed class CEmitter
             {
                 Fail.Report(
                     "struct constructor is not supported by the C backend: " +
-                    creation.TypeName);
+                    creation.Ctor.Owner);
                 return "";
             }
-            return "((" + CType.Struct(creation.TypeName).CName + "){0})";
+            return "((" + CType.Struct(creation.Ctor.Owner).CName + "){0})";
         }
         ExClass? cls;
-        if (!_classes.TryGetValue(creation.TypeName, out cls))
+        if (!_classes.TryGetValue(creation.Ctor.Owner, out cls))
         {
-            Fail.Report($"unknown class: {creation.TypeName}");
+            Fail.Report($"unknown class: {creation.Ctor.Owner}");
             return "";
         }
         if (cls.IsInterface)
@@ -4808,15 +4808,15 @@ public sealed class CEmitter
         foreach (var c in CtorsOrDefault(cls))
         {
             string ctorName = c != null ? c.Name : "new";
-            if (ctorName == creation.Ctor)
+            if (ctorName == creation.Ctor.Name)
             {
                 ctor = c;
                 break;
             }
         }
-        if (ctor == null && !(creation.Ctor == "new" && cls.Ctors.Count == 0))
+        if (ctor == null && !(creation.Ctor.Name == "new" && cls.Ctors.Count == 0))
         {
-            Fail.Report($"unknown constructor: {cls.Name}.{creation.Ctor}");
+            Fail.Report($"unknown constructor: {cls.Name}.{creation.Ctor.Name}");
             return "";
         }
         var function = Names.New(CtorSymbol(cls, ctor));
@@ -5180,7 +5180,7 @@ public sealed class CEmitter
         text.Add(type.CName + " " + name + " = " + Names.New(cls.Name) + "(); ");
         foreach (var entry in table.Members)
         {
-            string key = entry.Name;
+            string key = entry.Member.Name;
             var field = FieldInChain(cls.Name, key);
             text.Add(name + "->" + Names.Field(key) + " = " + RenderAt(entry.Value, field.Type) + "; ");
         }
@@ -5195,7 +5195,7 @@ public sealed class CEmitter
         text.Add(type.CName + " " + name + " = {0}; ");
         foreach (var entry in table.Members)
         {
-            string key = entry.Name;
+            string key = entry.Member.Name;
             var fieldType = _facts.StructField(type.Name!, key);
             text.Add(name + "." + Names.Field(key) + " = " + RenderAt(entry.Value, fieldType) + "; ");
         }
@@ -5210,7 +5210,7 @@ public sealed class CEmitter
         List<IlExpr>? callArgs = null;
         if (multi.Call is IlHostCall outCall)
         {
-            method = HostMethod(outCall.Name);
+            method = HostMethod(outCall.Callee.Full);
             callArgs = outCall.Args;
         }
         if (method == null || callArgs == null) return false;

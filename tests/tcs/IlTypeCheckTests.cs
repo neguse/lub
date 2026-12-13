@@ -377,13 +377,13 @@ public class IlTypeCheckTests
         func.Args.Add(ObjectType);
         var calls = new List<IlExpr>
         {
-            new IlStaticCall("Holder", "S", one, IlType.Void, null),
-            new IlInvoke(recv, "I", one, IlType.Void, null),
-            new IlNewObj("Holder", one, "new", holder, null),
+            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Holder", "S"), one, IlType.Void, null),
+            new IlInvoke(recv, IlNames.Named(IlRefKind.Method, "", "I"), one, IlType.Void, null),
+            new IlNewObj(IlNames.Named(IlRefKind.Constructor, "Holder", "new"), one, holder, null),
             new IlDynCall(new IlNonNull(new IlVar("f", func, null), func, null), one, IlType.Void, null),
-            new IlStaticCall("Pair", "new", one, IlType.Void, null),
+            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pair", "new"), one, IlType.Void, null),
             // A member of a struct takes the receiver first
-            new IlStaticCall("Pair", "M", new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
+            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pair", "M"), new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
         };
         foreach (var call in calls)
         {
@@ -410,7 +410,7 @@ public class IlTypeCheckTests
     {
         var derived = new IlType(IlTypeKind.Class, "Derived");
         derived.Name = "Derived";
-        var call = new IlInvoke(new IlNonNull(new IlVar("d", derived, null), derived, null), "I", new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
+        var call = new IlInvoke(new IlNonNull(new IlVar("d", derived, null), derived, null), IlNames.Named(IlRefKind.Method, "", "I"), new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
         var program = ProgramDeclaring(new IlCallStat(call, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));
@@ -603,12 +603,12 @@ public class IlTypeCheckTests
         var holder = new IlType(IlTypeKind.Class, "Holder");
         holder.Name = "Holder";
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
-        var with = new IlWith(new IlNonNull(new IlVar("h", holder, null), holder, null), new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
+        var with = new IlWith(new IlNonNull(new IlVar("h", holder, null), holder, null), new List<IlOverride> { new IlOverride(IlNames.Named(IlRefKind.Field, "", "N"), floating) }, holder, null);
         var program = ProgramDeclaring(new IlLocal("x", with, holder, null));
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");
 
-        var table = new IlNewRecord(holder, new List<IlOverride> { new IlOverride("N", floating) }, holder, null);
+        var table = new IlNewRecord(holder, new List<IlOverride> { new IlOverride(IlNames.Named(IlRefKind.Field, "", "N"), floating) }, holder, null);
         program = ProgramDeclaring(new IlLocal("x", table, holder, null));
         program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
         AssertOnePlace(program, "float goes to a place of int");
@@ -702,7 +702,7 @@ public class IlTypeCheckTests
         var holder = new IlType(IlTypeKind.Class, "Holder");
         holder.Name = "Holder";
         AssertNode(new IlLocal("x", new IlIsType(number, holder, IlType.Bool, null), IlType.Bool, null), "IlIsType of int");
-        AssertNode(new IlLocal("x", new IlCast(number, "Holder", holder, null), holder, null), "IlCast of int");
+        AssertNode(new IlLocal("x", new IlCast(number, IlNames.Named(IlRefKind.Type, "Holder", "Holder"), holder, null), holder, null), "IlCast of int");
         AssertNode(new IlLocal("x", new IlAs(number, holder, null), holder, null), "IlAs of int");
         AssertNode(new IlLocal("x", new IlRefCast(number, holder, holder, null), holder, null), "IlRefCast of int");
         AssertNode(new IlLocal("x", new IlNumericConvert(text, IlType.Int, false, IlType.Int, null), IlType.Int, null), "IlNumericConvert of string");
