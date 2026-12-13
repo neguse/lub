@@ -29,7 +29,10 @@ namespace Tcs;
 //   - a conversion from or to T (to object, to an interface, a cast): the conversion between the closed types (a box, a reference, an unbox, a cast, or nothing);
 //   - a member called or read on a value of T (a member of an interface T is limited to): the member of the argument that implements it;
 //   - `==` and `!=` between two values of T (C# allows them for `where T : class`): the identity of the two objects, whatever the argument declares;
-//   - a tuple (BoundTuple, an element): the constructor and the fields of the closed ValueTuple struct.
+//   - a tuple (BoundTuple, an element): the constructor and the fields of the closed ValueTuple struct;
+//   - the variable of a type pattern on an input of T: whether it can take the value is checked for the argument.
+// What has no form for an argument (a default value, a conversion, a text, a pattern variable the IL has none for) is refused for that instance (Instantiator.Refused),
+// and the compile reports it where the generic body is.
 // Everything else that depends on a type reads the type where it is used (which values are copied, how a pattern tests, what a collection holds, a lifted operator):
 // those passes run on the closed tree, after this one, and see only closed types.
 //
@@ -533,6 +536,8 @@ public sealed class Instantiator : TempSource
     // The types substituted so far
     private Dictionary<TypeSym, TypeSym>? _substituted;
     private int _temps;
+    // The statement being closed: where a refusal is reported
+    private IlPos? _at;
     // What has no closed form for these type arguments, with where it is written
     public readonly List<Refusal> Refused = new List<Refusal>();
 
@@ -595,8 +600,10 @@ public sealed class Instantiator : TempSource
         return r;
     }
 
+    // Like the builder, a refusal is reported where the statement it is in starts
     private void No(string what, IlPos? at)
     {
+        if (_at != null && _at.Source != null) at = _at;
         if (at != null && at.Source != null) Refused.Add(new Refusal(what, at.Source, at.Pos));
         else if (_instances.Error == "") _instances.Error = "unsupported syntax: " + what;
     }
@@ -670,6 +677,15 @@ public sealed class Instantiator : TempSource
     }
 
     private BoundStat Stat(BoundStat s)
+    {
+        var outer = _at;
+        if (s.Origin != null) _at = s.Origin;
+        var r = StatAt(s);
+        _at = outer;
+        return r;
+    }
+
+    private BoundStat StatAt(BoundStat s)
     {
         if (s is BoundExprStat stat)
         {
@@ -784,8 +800,17 @@ public sealed class Instantiator : TempSource
     {
         var pattern = Pattern(c.Pattern, on, input);
         var local = c.Local != null ? Local(c.Local) : null;
+        Variable(pattern, local, on, input);
         var when = c.When != null ? Expr(c.When) : null;
         return pattern == c.Pattern && local == c.Local && when == c.When ? c : new BoundCase(pattern, local, when);
+    }
+
+    // The variable of a type pattern on an input of a type parameter takes the value only from an input its argument allows
+    private void Variable(BoundPattern pattern, LocalSym? local, TypeSym on, TypeSym input)
+    {
+        if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
+        // A variable of a reference type takes an object: a value of a value type is not one in the IL
+        if (!BoundBuilder.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
@@ -1177,6 +1202,7 @@ public sealed class Instantiator : TempSource
             var input = Expr(matched.Input);
             var pattern = Pattern(matched.Pattern, matched.Input.Type, input.Type);
             var local = matched.Local != null ? Local(matched.Local) : null;
+            Variable(pattern, local, matched.Input.Type, input.Type);
             return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIs(input, pattern, local, matched.Type, matched.Origin);
         }
         if (e is BoundSwitchValue sx)

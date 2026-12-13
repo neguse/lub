@@ -668,7 +668,8 @@ public sealed class BoundBuilder : TempSource
             {
                 if (!SameType(p.Local!.Type, p.Type)) return NoCase("pattern variable");
                 // A variable of a value type takes the value of an input of that type, or of a `T?` of it: the IL has no way to take one out of an object
-                if (p.Type.IsValueType && !SameType(input, p.Type) && !(IsNullable(input) && SameType(input.Elem, p.Type))) return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name);
+                // On an input of a type parameter that is decided where the body is closed (Instantiator)
+                if (input.Kind != TypeKind.TypeParam && !TakesValue(input, p.Type)) return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name);
                 local = p.Local;
             }
         }
@@ -719,6 +720,12 @@ public sealed class BoundBuilder : TempSource
         if (target.Kind == TypeKind.String || target.Kind == TypeKind.Bool || target.Kind == TypeKind.Enum || IsInteger(target) && target.Kind != TypeKind.Char || IsFloat(target)) return true;
         if (IsCollection(target)) return SameType(input, target);
         return false;
+    }
+
+    /// <summary>型 type の pattern の変数が、型 input の入力から値を受け取れるか。値型の変数は、その型か、その型の `T?` の入力からだけ受け取る (IL は object から値を取り出せない)。</summary>
+    public static bool TakesValue(TypeSym input, TypeSym type)
+    {
+        return !type.IsValueType || SameType(input, type) || IsNullable(input) && SameType(input.Elem, type);
     }
 
     private BoundCase? NoCase(string what)

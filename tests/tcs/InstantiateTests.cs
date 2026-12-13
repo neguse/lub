@@ -186,6 +186,19 @@ public class InstantiateTests
             """));
     }
 
+    // What a body cannot do for one type argument is refused for that instance, where the body is
+    [Fact]
+    public void WhatOneInstanceCannotDo_IsRefusedForThatInstance()
+    {
+        const string generic = """
+            public static class G { public static string Sw<T>(T x) { return x switch { int i => "int" + i, _ => "other" }; } }
+            """;
+        var fine = IlExport.Export([generic + "public static class P { public static void Main() { G.Sw(1); } }"]);
+        Assert.Empty(fine.Diagnostics);
+        var refused = IlExport.Export([generic + "public static class P { public static void Main() { G.Sw(1); G.Sw(\"s\"); } }"]);
+        Assert.Equal(["(1,59): error TCS1001: unsupported syntax: pattern variable of int on string"], refused.Diagnostics);
+    }
+
     // ---- Substitution into a bound tree ----
 
     private static TypeSym T()
