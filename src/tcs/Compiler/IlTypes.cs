@@ -314,7 +314,7 @@ public static class IlTypes
             case TypeKind.Interface:
             case TypeKind.Enum:
                 // The library's System.ValueTupleN is displayed in tuple syntax (`(T1, T2)`)
-                if (t.Decl != null && t.Decl.Decl.File.IsLibrary && t.Decl.FullName.StartsWith("System.ValueTuple"))
+                if (t.Decl != null && t.Decl.File.IsLibrary && t.Decl.FullName.StartsWith("System.ValueTuple"))
                 {
                     var parts = new List<string>();
                     if (t.Args != null && t.Args.Count > 0)
@@ -417,7 +417,7 @@ public static class IlTypes
         if (p.Kind != SymKind.Property) return false;
         if (p.Owner != null && p.Owner.IsInterface) return true;
         // A property the program declares with an accessor that has a body (a positional member of a record and a property of a built-in type have none)
-        if (p.Decl == null || p.IsPositional) return false;
+        if (!p.IsDeclared || p.IsPositional) return false;
         return !(p.IsBodiless || !p.HasGetter && !p.HasSetter && !p.IsInit);
     }
 }

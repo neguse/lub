@@ -165,7 +165,7 @@ public static class Subset
         foreach (var other in t.Members)
         {
             if (other == m) continue;
-            var otherName = other.Kind == SymKind.Method && other.Decl != null && other.Operator == "" ? IlNames.MethodName(other) : other.Name;
+            var otherName = other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" ? IlNames.MethodName(other) : other.Name;
             if (otherName == name) return true;
         }
         return false;

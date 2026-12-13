@@ -482,6 +482,8 @@ public sealed class Symbol
     public Symbol? Open;
     // The type arguments of a closed generic method (closed types). Null for any other symbol
     public List<TypeSym>? MethodArgs;
+    // Declared by the program or a library it reads (not a member of a built-in type)
+    public bool IsDeclared => Decl != null;
     // What the declaration says, for what comes after binding (which does not read syntax):
     // the modifiers written on it (Mods; for a field, those of its declaration)
     public int Modifiers;
