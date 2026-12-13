@@ -68,7 +68,7 @@ public sealed class TypeSym
     public bool Oblivious;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
-    // The type with every generic type in it closed (Instances.Close), made on the first use, and the Instances that made it
+    // The type with every generic type in it closed (Instances.Close) when that is another type, made on the first use, and the Instances that made it
     public TypeSym? ClosedForm;
     public Instances? ClosedBy;
 

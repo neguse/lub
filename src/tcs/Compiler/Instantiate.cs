@@ -102,8 +102,13 @@ public sealed class Instances
         if (t.Args == null && t.Ret == null) return t;
         if (t.ClosedBy == this) return t.ClosedForm!;
         var r = CloseCore(t);
-        t.ClosedForm = r;
-        t.ClosedBy = this;
+        // Only a type that names a generic of this program is given its closed form to keep: a type with nothing to close can be one every compile shares
+        // (the signature of a built-in member), which must not hold on to this compile
+        if (r != t)
+        {
+            t.ClosedForm = r;
+            t.ClosedBy = this;
+        }
         return r;
     }
 
