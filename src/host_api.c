@@ -189,7 +189,10 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   Process *proc = (Process *)calloc(1, sizeof(Process));
   App *app = (App *)calloc(1, sizeof(App));
-  if (!proc || !app || !process_init(proc)) {
+  LubStr backend = {0};
+  if (opts)
+    backend = opts->backend;
+  if (!proc || !app || !process_init(proc, backend)) {
     free(app);
     free(proc);
     SDL_Quit();
@@ -205,9 +208,6 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;
-    if (opts->backend.len > 0)
-      lub_str_copy(opts->backend, app->proc->backend_name,
-                   sizeof(app->proc->backend_name));
     app->proc->fixed_frame_dt =
         opts->fixed_dt > 0.0f ? (double)opts->fixed_dt : 0.0;
     if (app->proc->fixed_frame_dt > 0.0)
@@ -392,7 +392,7 @@ bool lub_host_poll_event(LubContext *ctx, LubEventData *out) {
 bool lub_host_frame_begin(LubContext *ctx, float *dt) {
   App *app = lub_api_app(ctx);
 #if defined(LUB_HAS_OPENXR)
-  bool xr = strcmp(app->proc->backend_name, "openxr") == 0;
+  bool xr = app->proc->backend.kind == BACKEND_OPENXR;
   if (xr && !lubxr_poll(&app->proc->quit_requested))
     return false;
 #endif

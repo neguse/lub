@@ -166,8 +166,8 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return output;
     }
 
-    /// <summary>Runs a program that opens a window where there may be no display, on the CPU rasterizer of the OS so that what it draws does not depend on the machine.
-    /// Linux: Mesa lavapipe, and an X server of its own (Xvfb) unless a display is already there. Windows: WARP. macOS: the real GPU.</summary>
+    /// <summary>Runs a program that opens a window where there may be no display, drawing with the backend and device pair given (as LUB_BACKEND takes it),
+    /// else with the first pair of Site.Backends, so that what it draws does not depend on the machine (Site.Headless).</summary>
     public async Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
         string? cwd = null, TimeSpan? timeout = null)
     {

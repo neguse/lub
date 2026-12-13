@@ -18,17 +18,19 @@ const RenderBackend *g_backend = NULL;
 
 // Default backend when unspecified = the most direct implementation for that
 // platform.
-#if defined(_WIN32)
-#define LUB_DEFAULT_BACKEND "d3d12"
+#if defined(__EMSCRIPTEN__)
+#define LUB_DEFAULT_BACKEND BACKEND_WEBGPU
+#elif defined(_WIN32)
+#define LUB_DEFAULT_BACKEND BACKEND_D3D12
 #elif defined(__ANDROID__) && defined(LUB_HAS_OPENXR)
 // The Android player is for VR headsets (Meta Quest)
-#define LUB_DEFAULT_BACKEND "openxr"
+#define LUB_DEFAULT_BACKEND BACKEND_OPENXR
 #elif defined(__linux__)
-#define LUB_DEFAULT_BACKEND "vulkan"
+#define LUB_DEFAULT_BACKEND BACKEND_VULKAN
 #elif defined(__APPLE__)
-#define LUB_DEFAULT_BACKEND "metal"
+#define LUB_DEFAULT_BACKEND BACKEND_METAL
 #else
-#define LUB_DEFAULT_BACKEND "sdlgpu"
+#define LUB_DEFAULT_BACKEND BACKEND_SDLGPU
 #endif
 
 #ifndef __EMSCRIPTEN__
@@ -37,15 +39,15 @@ const RenderBackend *g_backend = NULL;
 // even in environments without a Vulkan ICD (CI without a GPU, etc.). metal
 // uses a view with a CAMetalLayer and draws Retina / iPhone screens at physical
 // pixels.
-static SDL_WindowFlags window_flags_for_backend(const char *backend_name) {
-  if (strcmp(backend_name, "openxr") == 0)
+static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
+  if (kind == BACKEND_OPENXR)
     return SDL_WINDOW_HIDDEN;
   if (export_active())
     return SDL_WINDOW_RESIZABLE;
   SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
-  if (strcmp(backend_name, "metal") == 0)
+  if (kind == BACKEND_METAL)
     flags |= SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  else if (strcmp(backend_name, "d3d12") != 0)
+  else if (kind != BACKEND_D3D12)
     flags |= SDL_WINDOW_VULKAN;
 #ifdef SDL_PLATFORM_IOS
   // On iPhone, the window always covers the whole screen.
@@ -56,25 +58,27 @@ static SDL_WindowFlags window_flags_for_backend(const char *backend_name) {
 }
 #endif
 
-bool process_init(Process *proc) {
+bool process_init(Process *proc, LubStr backend) {
   memset(proc, 0, sizeof(*proc));
   gpu_stats_init_from_env();
   // The backend is finalized by App.Config (after the window is created), but
-  // the default is decided here from env LUB_BACKEND so that the harness's
-  // backend choice is respected even for samples that do not specify it in
-  // App.Config. An explicit setting in App.Config wins.
-#ifdef __EMSCRIPTEN__
-  strcpy(proc->backend_name, "webgpu");
-#else
-  {
-    const char *env_b = getenv("LUB_BACKEND");
-    if (env_b && *env_b) {
-      strncpy(proc->backend_name, env_b, sizeof(proc->backend_name) - 1);
-      proc->backend_name[sizeof(proc->backend_name) - 1] = '\0';
-    } else {
-      strcpy(proc->backend_name, LUB_DEFAULT_BACKEND);
+  // the host's or the environment's choice is read here so that the window
+  // fits it, and so that samples that do not name a backend in App.Config
+  // still draw with it. App.Config replaces it as a whole.
+  proc->backend.kind = LUB_DEFAULT_BACKEND;
+#ifndef __EMSCRIPTEN__
+  // Export draws nothing, so it ignores the choice
+  LubStr value = backend.len > 0 ? backend : lub_str_c(getenv("LUB_BACKEND"));
+  if (!export_active() && value.len > 0) {
+    char error[1024];
+    if (!backend_choice_parse(value, &proc->backend, error, sizeof(error))) {
+      SDL_Log("%s: %s", backend.len > 0 ? "backend" : "LUB_BACKEND", error);
+      return false;
     }
   }
+  backend_choice_set_vk_drivers(&proc->backend);
+#else
+  (void)backend;
 #endif
 
   // wasm has only the canvas-backed default.
@@ -100,7 +104,7 @@ bool process_init(Process *proc) {
   } else {
     proc->window =
         SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
-                         window_flags_for_backend(proc->backend_name));
+                         window_flags_for_backend(proc->backend.kind));
   }
 #endif
   if (!proc->window) {
@@ -143,11 +147,14 @@ bool app_init(App *app, Process *proc) {
 }
 
 bool app_backend_init(App *app) {
+  const BackendChoice *choice = &app->proc->backend;
 #ifndef __EMSCRIPTEN__
+  // App.Config may have replaced the choice process_init made
+  backend_choice_set_vk_drivers(choice);
   // If App.Config overrides the backend after the window is created, the window
   // may lack SDL_WINDOW_VULKAN. Recreate it only in that case (the reverse — an
   // extra flag — is harmless, so leave it).
-  SDL_WindowFlags want = window_flags_for_backend(app->proc->backend_name);
+  SDL_WindowFlags want = window_flags_for_backend(choice->kind);
   if ((want & SDL_WINDOW_VULKAN) &&
       !(SDL_GetWindowFlags(app->proc->window) & SDL_WINDOW_VULKAN)) {
     int w = 0, h = 0;
@@ -161,46 +168,56 @@ bool app_backend_init(App *app) {
   }
 
   if (export_active()) {
-    // Export does not depend on the backend name (environment variable or
+    // Export does not depend on the backend (environment variable or
     // App.Config)
     g_backend = &g_backend_export;
-  } else if (strcmp(app->proc->backend_name, "sdlgpu") == 0) {
-    g_backend = &g_backend_sdlgpu;
-  } else if (strcmp(app->proc->backend_name, "d3d12") == 0) {
-#if defined(_WIN32)
-    g_backend = &g_backend_d3d12;
-#else
-    SDL_Log("backend 'd3d12' is Windows-only");
-    return false;
-#endif
-  } else if (strcmp(app->proc->backend_name, "vulkan") == 0 ||
-             strcmp(app->proc->backend_name, "openxr") == 0) {
-#if defined(LUB_HAS_VULKAN)
-    g_backend = &g_backend_vulkan;
-#else
-    SDL_Log("backend 'vulkan' is not available in this build");
-    return false;
-#endif
-  } else if (strcmp(app->proc->backend_name, "metal") == 0) {
-#if defined(__APPLE__)
-    g_backend = &g_backend_metal;
-#else
-    SDL_Log("backend 'metal' is Apple-only");
-    return false;
-#endif
   } else {
-    SDL_Log("unknown backend '%s' (expected 'd3d12', 'vulkan', 'metal', "
-            "'openxr' or 'sdlgpu')",
-            app->proc->backend_name);
-    return false;
+    switch (choice->kind) {
+    case BACKEND_SDLGPU:
+      g_backend = &g_backend_sdlgpu;
+      break;
+    case BACKEND_D3D12:
+#if defined(_WIN32)
+      g_backend = &g_backend_d3d12;
+      break;
+#else
+      SDL_Log("backend 'd3d12' is Windows-only");
+      return false;
+#endif
+    case BACKEND_VULKAN:
+    case BACKEND_OPENXR:
+#if defined(LUB_HAS_VULKAN)
+      g_backend = &g_backend_vulkan;
+      break;
+#else
+      SDL_Log("backend '%s' is not available in this build",
+              backend_kind_name(choice->kind));
+      return false;
+#endif
+    case BACKEND_METAL:
+#if defined(__APPLE__)
+      g_backend = &g_backend_metal;
+      break;
+#else
+      SDL_Log("backend 'metal' is Apple-only");
+      return false;
+#endif
+    case BACKEND_WEBGPU:
+      SDL_Log("backend 'webgpu' is web-only");
+      return false;
+    }
   }
 #else
-  // wasm build: webgpu backend only (backend_name is ignored).
+  // wasm build: webgpu backend only (the choice is ignored).
   g_backend = &g_backend_webgpu;
 #endif
-  SDL_Log("backend selected: %s", strcmp(app->proc->backend_name, "openxr") == 0
-                                      ? "openxr"
-                                      : g_backend->name);
+  SDL_Log("backend selected: %s%s%s",
+          choice->kind == BACKEND_OPENXR ? "openxr" : g_backend->name,
+          choice->device == BACKEND_DEVICE_WARP     ? ", device warp"
+          : choice->device == BACKEND_DEVICE_VK_ICD ? ", Vulkan ICD "
+                                                    : "",
+          choice->device == BACKEND_DEVICE_VK_ICD ? choice->vk_driver_files
+                                                  : "");
   if (!g_backend->init(app->proc)) {
     SDL_Log("backend init failed");
     return false;

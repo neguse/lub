@@ -248,6 +248,7 @@ endif()
 # native-only; wasm builds ship the webgpu backend alone.
 set(LUB_SOURCES
   src/app.c
+  src/backend_choice.c
   src/api_xr.c
   src/host_api.c
   src/api_core.c

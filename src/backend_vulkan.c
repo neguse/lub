@@ -1,6 +1,9 @@
 // Vulkan backend (Windows / Linux / Android).
 // Default on Linux; on Windows, select it with LUB_BACKEND=vulkan /
 // App.Config(new ConfigOpts { Backend = "vulkan" }).
+// A Vulkan ICD chosen with the backend (vulkan:lavapipe) is the only driver the
+// loader sees (backend_choice_set_vk_drivers), so the device picked below is
+// one of the ICD's.
 //
 // Implements the RenderBackend vtable directly on Vulkan 1.3 — the
 // counterpart of backend_d3d12.cpp, same design:
@@ -1482,7 +1485,7 @@ static BackendImage vkb_make_image(const ImageDesc *desc);
 
 static bool vkb_init(Process *proc) {
   g.proc = proc;
-  g.xr = strcmp(proc->backend_name, "openxr") == 0;
+  g.xr = proc->backend.kind == BACKEND_OPENXR;
 #if defined(LUB_HAS_OPENXR)
   if (g.xr && !lubxr_init())
     return false;

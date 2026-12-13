@@ -23,34 +23,24 @@ LubStatus lub_app_config(LubContext *ctx, const LubConfigOpts *d) {
   if (restarting && !app->entry_restarting)
     return lub_api_fail(app, "config: must be called inside OnInit");
 
-  // backend is d3d12 / vulkan / metal / sdlgpu.
-  // If unspecified, keep the default chosen by process_init (env LUB_BACKEND,
-  // or the platform default if missing).
-  char name[16];
-#ifdef __EMSCRIPTEN__
+  // backend is "<backend>[:<device>]", as env LUB_BACKEND takes it, and
+  // replaces the host's or the environment's choice as a whole.
+  // If unspecified, keep the choice process_init made.
   // WASM: the backend is always webgpu, so ignore the setting (so that samples
   // shared with native do not break even if they have a native-specific
   // setting).
-  (void)lub_str_copy(lub_str_c("webgpu"), name, sizeof(name));
-  strncpy(app->proc->backend_name, name, sizeof(app->proc->backend_name) - 1);
-  app->proc->backend_name[sizeof(app->proc->backend_name) - 1] = '\0';
-#else
+#ifndef __EMSCRIPTEN__
   if (d->backend.len > 0 && !export_active()) {
-    if (!lub_str_copy(d->backend, name, sizeof(name)) ||
-        (strcmp(name, "d3d12") != 0 && strcmp(name, "vulkan") != 0 &&
-         strcmp(name, "metal") != 0 && strcmp(name, "sdlgpu") != 0)) {
-      return lub_api_fail(app,
-                          "config: backend must be 'd3d12', 'vulkan', 'metal' "
-                          "or 'sdlgpu', got '%.*s'",
-                          d->backend.len, d->backend.ptr ? d->backend.ptr : "");
-    }
+    BackendChoice choice;
+    char error[1024];
+    if (!backend_choice_parse(d->backend, &choice, error, sizeof(error)))
+      return lub_api_fail(app, "config: backend: %s", error);
     if (restarting) {
-      if (strcmp(name, app->proc->backend_name) != 0)
-        SDL_Log("config: backend '%s' applies after restarting lub", name);
+      if (!backend_choice_equal(&choice, &app->proc->backend))
+        SDL_Log("config: backend '%.*s' applies after restarting lub",
+                (int)d->backend.len, d->backend.ptr);
     } else {
-      strncpy(app->proc->backend_name, name,
-              sizeof(app->proc->backend_name) - 1);
-      app->proc->backend_name[sizeof(app->proc->backend_name) - 1] = '\0';
+      app->proc->backend = choice;
     }
   }
 #endif

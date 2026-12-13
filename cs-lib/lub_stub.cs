@@ -2641,11 +2641,14 @@ namespace Lub
     public class ConfigOpts
     {
         /// <summary>
-        /// GPU backend。
-        /// native では "d3d12" (Windows の既定) / "vulkan" (Linux の既定。
-        /// Windows は Vulkan SDK がある build のみ) / "metal" (macOS / iOS の既定) / "sdlgpu"。
+        /// GPU backend と、描く device の組。
+        /// 環境変数 `LUB_BACKEND` と同じ `&lt;backend&gt;[:&lt;device&gt;]` の形で書き、`LUB_BACKEND` の組を丸ごと置き換える。
+        /// backend は native では "d3d12" (Windows の既定) / "vulkan" (Linux の既定。
+        /// Windows は Vulkan SDK がある build のみ) / "metal" (macOS / iOS の既定) / "sdlgpu" / "openxr"。
+        /// device を省くとその機械の GPU で描く。
+        /// 見つからない device や、backend に合わない device は error になる。
         /// web (WASM) は webgpu のみで、指定は無視される。
-        /// 未指定 (null) なら既定のまま。
+        /// 未指定 (null) なら `LUB_BACKEND` の組か既定のまま。
         /// </summary>
         public string? Backend;
         /// <summary>ウィンドウ幅 (px)。

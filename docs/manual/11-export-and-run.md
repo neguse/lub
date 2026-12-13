@@ -28,8 +28,19 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `-h`, `--help` | ヘルプを表示して終了する |
-| `LUB_BACKEND` | グラフィックスバックエンド指定 (`d3d12` / `vulkan` / `metal` / `sdlgpu` / `openxr`) |
+| `LUB_BACKEND` | グラフィックスバックエンドと、描く device の組 (`<backend>[:<device>]`。下を参照) |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
+
+`LUB_BACKEND` の backend は `d3d12` / `vulkan` / `metal` / `sdlgpu` / `openxr` のどれか。
+device を省くと、その機械の GPU で描く。
+device を付けると、その device で描く。
+
+- `d3d12:warp`: Windows の CPU ラスタライザ (WARP) で描く。
+- `vulkan:<名前>`、`sdlgpu:<名前>`: 入っている Vulkan の実装 (ICD) を名前で選ぶ。名前は `lavapipe` (Mesa の CPU ラスタライザ) と `swiftshader`。Vulkan loader が ICD を探す directory (`/usr/share/vulkan/icd.d` など) から探す。
+- `vulkan:<path>`、`sdlgpu:<path>`: ICD の manifest (`.json`) を path で選ぶ。その directory に無い ICD (Chrome に入っている SwiftShader など) に使う。
+
+ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD だけを読ませる。
+見つからない device や、backend に合わない device (`metal:warp` など) を渡すと、lub は起動の時点で error で終わる。
 
 ## 配布物の書き出し (`lub export`)
 
