@@ -414,6 +414,8 @@ public static class ApiModelLoader
     private const string RootDoc = "lub の runtime API。ゲームは `using Lub;` で `Gfx.BeginPass(...)` と書く。";
 
     private static List<string> _lines = new List<string>();
+    // The bound bodies of the stub: where the values of its constants and of its parameter defaults are
+    private static Bodies? _bodies;
 
     /// <summary>Reads the stub with the tcs compiler up to declarations (--ref) and builds the API surface. C# errors go to errors.</summary>
     public static ApiModel Load(string stubPath, string text, List<string> errors)
@@ -431,6 +433,7 @@ public static class ApiModelLoader
         var namespaces = new List<ApiNamespace>();
         var types = new List<ApiType>();
         if (c == null) return new ApiModel(namespaces, types);
+        _bodies = c.Bodies;
 
         var members = TopLevel(c, RootNamespace);
         var rootEnums = new List<ApiEnum>();
@@ -508,7 +511,8 @@ public static class ApiModelLoader
             if (m.Kind == SymKind.Field && m.IsConst && IsPublic(FieldDecl(m)))
             {
                 var value = m.ConstVal;
-                if (value == null && m.Decl != null && m.Decl.A != null && m.Decl.A.HasConst) value = m.Decl.A.Const;
+                var initial = _bodies != null ? _bodies.Initial(m) : null;
+                if (value == null && initial != null) value = initial.Const;
                 consts.Add(new ApiConst(m.Name, HostNames.HostConst(m.Name), ConstVal.FromConst(value), Doc(FieldDecl(m)!)));
             }
         }
@@ -598,7 +602,8 @@ public static class ApiModelLoader
                 Node? pn = decl.List != null && i < decl.List.Count ? decl.List[i] : null;
                 bool optional = p.Default != null;
                 var dflt = new ConstVal(ValueKind.None);
-                if (p.Default != null && p.Default.HasConst) dflt = ConstVal.FromConst(p.Default.Const);
+                var bound = _bodies != null ? _bodies.Default(p) : null;
+                if (bound != null && bound.Const != null) dflt = ConstVal.FromConst(bound.Const);
                 var ap = new ApiParam(p.Name, HostNames.HostMember(p.Name), Resolve(p.Type), optional, p.IsOut,
                     pn == null ? -1 : ArrayLen(pn), dflt);
                 ap.IsCount = pn != null && HasAttr(pn, "LubCount");
@@ -651,7 +656,6 @@ public static class ApiModelLoader
         {
             if (!SameAttr(a.Text, "LubArray") || a.List == null || a.List.Count == 0) continue;
             var arg = a.List[0];
-            if (arg.HasConst && arg.Const!.Kind == ConstKind.Int) return arg.Const.I;
             return Text.ParseInt(arg.Text);
         }
         return -1;

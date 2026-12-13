@@ -766,8 +766,8 @@ public sealed class OperatorBinder
     // An operator the program declares (+ - * / % and the negation) is a call of its method with the operands as arguments
     private BoundExpr UserOperator(Symbol op, List<Node> nodes, List<Operand> operands, TypeSym type, IlPos origin)
     {
-        if (op.Kind == SymKind.Method && op.Owner != null && op.Owner.IsRef && op.Decl != null) return HostOperator(op.Decl.Text, nodes, operands, type, origin);
-        if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl, op) == null || op.Params == null || op.Params.Count != operands.Count)
+        if (op.Kind == SymKind.Method && op.Owner != null && op.Owner.IsRef && op.Decl != null) return HostOperator(op.Operator, nodes, operands, type, origin);
+        if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op) == null || op.Params == null || op.Params.Count != operands.Count)
             return No("user operator", type, origin);
         if (!IsPlain(type)) return No("user operator of type " + type.Name, type, origin);
         // The type arguments of the generic type that declares an operator: those of the operand of that type, or inside the type its own type parameters
@@ -1040,7 +1040,7 @@ public sealed class OperatorBinder
         if (sym != null)
         {
             var op = sym;
-            if (op.Builtin != "" || op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl, op) == null || op.Params == null || op.Params.Count != 2)
+            if (op.Builtin != "" || op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op) == null || op.Params == null || op.Params.Count != 2)
                 return No("user operator", type, origin);
             // An operator of a generic type is the one of the type of the target
             var owned = op.Owner.TypeParams.Count > 0 ? t.Args : null;

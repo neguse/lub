@@ -223,7 +223,7 @@ public sealed class Order
         if (member.IsStatic) return false;
         if (member.Decl != null && member.Decl.Has(Mods.Readonly)) return false;
         var owner = member.Owner;
-        return owner == null || !(owner.IsImmutable || owner.Decl.Has(Mods.Readonly));
+        return owner == null || !(owner.IsImmutable || (owner.Modifiers & Mods.Readonly) != 0);
     }
 
     private void UnstableInside(BoundExpr e)

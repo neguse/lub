@@ -23,7 +23,7 @@ public sealed class SessionFile
 }
 
 // An incremental compile session. Add, replace, and remove files, then compile.
-// Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on a copy of the parsed tree (binding modifies the tree).
+// Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on the parsed trees, which nothing writes to.
 // A compile is split into Steps: parsing each changed file one at a time, compliance check and tree assembly, declaration, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
@@ -200,7 +200,7 @@ public sealed class Session
         ParsedFiles++;
     }
 
-    // Put copies of the parsed trees into the compilation in the order: user sources, --ref, used libraries
+    // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
     private void Assemble()
     {
         var c = new Compilation();
@@ -215,11 +215,11 @@ public sealed class Session
                 f.Source!.IsLibrary = false;
                 f.Source.Id = c.Files.Count;
                 c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!.CloneTree());
+                c.Units.Add(f.Unit!);
                 Merge(c.Diags, f.Diags);
                 if (role == 0)
                 {
-                    CollectNamespaces(f.Unit, "", userNamespaces, userUsings);
+                    CollectNamespaces(f.Unit!, "", userNamespaces, userUsings);
                     // A file without usings writes library types with qualified names (`TinySystem.Linq.Enumerable.Count(...)`)
                     CollectQualifiedPrefixes(f.Unit!, userUsings);
                 }
@@ -241,7 +241,7 @@ public sealed class Session
                 f.Source.IsLibrary = true;
                 f.Source.Id = c.Files.Count;
                 c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!.CloneTree());
+                c.Units.Add(f.Unit!);
                 Merge(c.Diags, f.Diags);
                 continue;
             }
@@ -258,7 +258,7 @@ public sealed class Session
             f.Source!.IsLibrary = true;
             f.Source.Id = c.Files.Count;
             c.Files.Add(f.Source);
-            c.Units.Add(f.Unit!.CloneTree());
+            c.Units.Add(f.Unit!);
             Merge(c.Diags, f.Diags);
         }
         // Compliance checks decided by syntax alone (TCS1001). --ref declarations and libraries are excluded

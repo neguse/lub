@@ -144,13 +144,9 @@ public sealed class BoundBody
     public int Temps;
     public List<Refusal>? Refused;
 
-    // For an initial value: the value when it is a constant, the static fields and properties its expression names (in the order they were bound),
-    // and where the expression is written
+    // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;
     public List<Symbol>? Reads;
-    public SourceFile? File;
-    public int Pos;
-    public int End;
 
     public BoundBody(BoundBlock? block, int temps, List<Refusal>? refused)
     {
@@ -480,10 +476,13 @@ public sealed class BinderState : TempSource
 
     // ---- Local variable scopes ----
 
+    // The local each declaration declares, by its syntax (the one bound last, for a declaration bound more than once): what the names of the locals are given from (LocalNames)
+    public readonly Dictionary<Node, LocalSym> Declarations = new Dictionary<Node, LocalSym>();
+
     // Declares the local l that the syntax at declares
     public void Declare(Node at, LocalSym l)
     {
-        at.Local = l;
+        Declarations[at] = l;
         DeclareLocal(l, at);
     }
 

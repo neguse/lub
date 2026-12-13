@@ -87,6 +87,12 @@ public sealed class Binder
         }
         CheckFlow();
         _b.Checks.Program();
+        // The names of the locals in the IL (a local that shares a name with a type or a global is renamed)
+        var reserved = LocalNames.ReservedTypeNames(_c);
+        for (int i = 0; i < _c.Units.Count; i++)
+        {
+            if (!_c.Files[i].IsRef) LocalNames.AssignUnit(_c.Units[i], reserved, _b.Declarations);
+        }
     }
 
     // ---- Bodies ----
@@ -133,7 +139,6 @@ public sealed class Binder
         _b.PushScope();
         var body = StatementsBody(member, block.List);
         _b.PopScope();
-        _c.Bodies[block] = body;
         return body;
     }
 
@@ -155,10 +160,11 @@ public sealed class Binder
         {
             for (int i = 0; i < _b.Declared.Count; i++) stats.Insert(i, _b.Declared[i]);
         }
-        var body = EndBody(new BoundBlock(stats));
-        _c.Bodies[expr] = body;
-        return body;
+        return EndBody(new BoundBlock(stats));
     }
+
+    // What ValueBody bound last, as the body that returns it, and before it was converted to the type of where it goes
+    private BoundBody? _valueBody;
 
     // What ValueBody bound last, before it was converted to the type of where it goes
     private Operand _written;
@@ -192,11 +198,8 @@ public sealed class Binder
         var body = EndBody(new BoundBlock(stats));
         body.Const = value.Const;
         body.Reads = _b.Reads;
-        body.File = expr.File;
-        body.Pos = expr.Pos;
-        body.End = expr.End;
         _b.Reads = outerReads;
-        _c.Bodies[expr] = body;
+        _valueBody = body;
         return value;
     }
 
@@ -258,11 +261,16 @@ public sealed class Binder
                 for (int i = 0; i < decl.List.Count && i < m.Params.Count; i++)
                 {
                     var p = decl.List[i];
-                    if (p.B != null && !_c.Bodies.ContainsKey(p.B)) ValueBody(decl, p.B, m.Params[i].Type, false, false);
+                    if (p.B == null || _c.Bodies.Defaults.ContainsKey(m.Params[i])) continue;
+                    ValueBody(decl, p.B, m.Params[i].Type, false, false);
+                    _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 }
             }
-            else if (m.Kind == SymKind.Field && decl.Kind == NodeKind.VarDeclarator && decl.A != null && !_c.Bodies.ContainsKey(decl.A))
+            else if (m.Kind == SymKind.Field && decl.Kind == NodeKind.VarDeclarator && decl.A != null && !_c.Bodies.Initials.ContainsKey(m))
+            {
                 ValueBody(decl, decl.A, m.Type, false, false);
+                _c.Bodies.Initials[m] = _valueBody!;
+            }
         }
         _c.Diags.Truncate(mark);
     }
@@ -314,8 +322,9 @@ public sealed class Binder
         var body = StatementsBody(unit, unit.List2);
         if (unit.List2!.Count > 0)
         {
-            _c.TopLevel = body;
-            _c.TopLevelReturn = _b.ReturnType;
+            _c.Bodies.TopLevel = body;
+            _c.Bodies.TopLevelReturn = _b.ReturnType;
+            _c.Bodies.TopLevelFile = unit.File;
         }
         KeepFlow(unit, body, mark, "", true);
     }
@@ -500,19 +509,25 @@ public sealed class Binder
                         _b.InstanceFieldInit = !m.IsStatic && !t.IsRecord;
                         ValueBody(decl, decl.A, m.Type, true, false);
                         _b.InstanceFieldInit = false;
-                        KeepFlow(decl, _c.Bodies[decl.A], mark, "", false);
+                        _c.Bodies.Initials[m] = _valueBody!;
+                        KeepFlow(decl, _valueBody!, mark, "", false);
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
                 case SymKind.Property:
                     if (decl.Kind != NodeKind.Property) break;
                     EnterType(t, m, m.IsStatic);
-                    if (decl.B != null) BindAccessor(decl.B, m.Type, null);
+                    if (decl.B != null)
+                    {
+                        var getter = BindAccessor(decl.B, m.Type, null);
+                        if (getter != null) _c.Bodies.Getters[m] = getter;
+                    }
                     if (decl.C != null)
                     {
                         var value = new LocalSym("value", m.Type);
                         value.IsParam = true;
-                        BindAccessor(decl.C, TypeSym.VoidType, value);
+                        var setter = BindAccessor(decl.C, TypeSym.VoidType, value);
+                        if (setter != null) _c.Bodies.Setters[m] = setter;
                     }
                     if (decl.D != null)
                     {
@@ -521,7 +536,8 @@ public sealed class Binder
                         mark = _c.Diags.Items.Count;
                         ValueBody(decl, decl.D, m.Type, true, false);
                         _b.InstanceFieldInit = false;
-                        KeepFlow(decl, _c.Bodies[decl.D], mark, "", false);
+                        _c.Bodies.Initials[m] = _valueBody!;
+                        KeepFlow(decl, _valueBody!, mark, "", false);
                     }
                     break;
                 case SymKind.Method:
@@ -541,6 +557,7 @@ public sealed class Binder
                 {
                     // The default value of a positional parameter is bound without the checks
                     ValueBody(t.Decl, pn.B, t.RecordParams[i].Type, false, true);
+                    _c.Bodies.Defaults[t.RecordParams[i]] = _valueBody!;
                     CheckParameterDefault(pn, _written);
                 }
             }
@@ -562,22 +579,21 @@ public sealed class Binder
                     _b.Calls.Resolve(t.Ctors, new ArgList(decl.D, null), null, decl.D, null);
                 }
             }
-            if (decl.B != null)
+            if (decl.B != null || decl.C != null)
             {
                 _b.ReturnType = TypeSym.VoidType;
-                KeepFlow(decl, BlockBody(decl, decl.B), mark, "", true);
-            }
-            else if (decl.C != null)
-            {
-                _b.ReturnType = TypeSym.VoidType;
-                KeepFlow(decl, ExpressionBody(decl, decl.C, TypeSym.VoidType), mark, "", true);
+                var body = decl.B != null ? BlockBody(decl, decl.B) : ExpressionBody(decl, decl.C!, TypeSym.VoidType);
+                _c.Bodies.Of[ctor] = body;
+                KeepFlow(decl, body, mark, "", true);
             }
             else RequireBody(decl, ctor, t.Name);
         }
     }
 
-    private void BindAccessor(Node acc, TypeSym ret, LocalSym? value)
+    // Gives the body of the accessor, or null for one that is written without a body
+    private BoundBody? BindAccessor(Node acc, TypeSym ret, LocalSym? value)
     {
+        BoundBody? body = null;
         _b.ReturnType = ret;
         // Inside an init accessor, as in a constructor, readonly fields and init properties can be assigned
         _b.InInitAccessor = acc.Text == "init";
@@ -587,12 +603,18 @@ public sealed class Binder
         int mark = _c.Diags.Items.Count;
         if (acc.A != null)
         {
-            KeepFlow(acc, BlockBody(acc, acc.A), mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "", true);
+            body = BlockBody(acc, acc.A);
+            KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "", true);
         }
-        else if (acc.B != null) KeepFlow(acc, ExpressionBody(acc, acc.B, ret), mark, "", true);
+        else if (acc.B != null)
+        {
+            body = ExpressionBody(acc, acc.B, ret);
+            KeepFlow(acc, body, mark, "", true);
+        }
         _b.PopScope();
         _b.InInitAccessor = false;
         _b.InReadonlyAccessor = false;
+        return body;
     }
 
     // A parameter default is evaluated by each call that omits the argument, so C# allows only values with no effects:
@@ -610,10 +632,13 @@ public sealed class Binder
     private void DeclareParams(Node decl, Symbol m)
     {
         if (decl.List == null || m.Params == null) return;
+        var locals = new List<LocalSym>();
+        _c.Bodies.Params[m] = locals;
         for (int i = 0; i < decl.List.Count; i++)
         {
             var p = decl.List[i];
             var ls = new LocalSym(p.Text, m.Params[i].Type);
+            locals.Add(ls);
             ls.IsParam = true;
             ls.IsOut = m.Params[i].IsOut;
             if (ls.IsOut)
@@ -627,6 +652,7 @@ public sealed class Binder
             if (p.B != null)
             {
                 ValueBody(decl, p.B, m.Params[i].Type, false, false);
+                _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 CheckParameterDefault(p, _written);
             }
         }
@@ -724,9 +750,16 @@ public sealed class Binder
         _b.ReturnType = ret;
         if (decl.B != null)
         {
-            KeepFlow(decl, BlockBody(decl, decl.B), mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "", true);
+            var body = BlockBody(decl, decl.B);
+            _c.Bodies.Of[m] = body;
+            KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "", true);
         }
-        else if (decl.C != null) KeepFlow(decl, ExpressionBody(decl, decl.C, ret), mark, "", true);
+        else if (decl.C != null)
+        {
+            var body = ExpressionBody(decl, decl.C, ret);
+            _c.Bodies.Of[m] = body;
+            KeepFlow(decl, body, mark, "", true);
+        }
         else if (!_b.Type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
     }
 
@@ -768,6 +801,7 @@ public sealed class Binder
         if (decl.A != null)
         {
             var value = ValueBody(decl, decl.A, f.Type, false, false);
+            _c.Bodies.Initials[f] = _valueBody!;
             if (value.Const != null) f.ConstVal = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
             else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }

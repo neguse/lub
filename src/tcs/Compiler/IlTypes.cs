@@ -138,7 +138,7 @@ public static class IlTypes
     {
         if (!IsUserStruct(t)) return false;
         if (t!.Kind == TypeKind.Tuple) return true;
-        return !t.Decl!.Decl.Has(Mods.Readonly);
+        return (t.Decl!.Modifiers & Mods.Readonly) == 0;
     }
 
     // Element of a List / array
@@ -411,24 +411,14 @@ public static class IlTypes
     }
 
 
-    // Auto-implemented property (none of the accessors has a body)
-    private static bool IsAutoProperty(Node prop)
-    {
-        if (prop.B == null && prop.C == null) return false;
-        if (prop.B != null && (prop.B.A != null || prop.B.B != null)) return false;
-        if (prop.C != null && (prop.C.A != null || prop.C.B != null)) return false;
-        // An expression-bodied property (`int P => e;`) is a get with the expression in B
-        return true;
-    }
-
     // Whether there is an accessor with a body / expression body (false for auto-implemented and built-in properties)
     public static bool IsCustomProperty(Symbol p)
     {
         if (p.Kind != SymKind.Property) return false;
         if (p.Owner != null && p.Owner.IsInterface) return true;
-        var d = p.Decl;
-        if (d == null || d.Kind != NodeKind.Property) return false;
-        return !IsAutoProperty(d);
+        // A property the program declares with an accessor that has a body (a positional member of a record and a property of a built-in type have none)
+        if (p.Decl == null || p.IsPositional) return false;
+        return !(p.IsBodiless || !p.HasGetter && !p.HasSetter && !p.IsInit);
     }
 }
 

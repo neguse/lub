@@ -89,8 +89,6 @@ public enum NodeKind
     Paren,
     Typeof,
     Checked,
-    // Conversion added by the Binder: A = value, Info = ConvKind, Type = target
-    Conv,
 
     // pattern
     PatConst,
@@ -152,6 +150,8 @@ public static class DeclKinds
 
 // A syntax tree node. Instead of a class per kind, the slots of one class are used with a meaning per kind.
 // The meaning of each kind's slots is in the comment at the top of each Parser method.
+// A node has what is written and nothing else: the parser makes it, and nothing writes to it afterwards. What a name means, the type of an expression
+// and the value of a constant are in the symbol table and in the bound tree (Bound.cs), which the binder makes from these nodes.
 public sealed class Node
 {
     public NodeKind Kind;
@@ -172,32 +172,6 @@ public sealed class Node
     public List<Node>? List;
     public List<Node>? List2;
     public List<Node>? List3;
-
-    // Binding results (written by the Binder)
-    public TypeSym? Type;
-    public Symbol? Sym;
-    // Constant value (folded by the Binder). Meaningful only when HasConst
-    public bool HasConst;
-    public ConstValue? Const;
-    // Extra binding info (see the Binder for its meaning per kind)
-    public int Info;
-    public TypeSym? Type2;
-    public List<TypeSym>? TypeArgs;
-    public LocalSym? Local;
-    // Method group candidates
-    public List<Symbol>? Cands;
-    // An expression inside a ?. chain (if the receiver is null, the whole chain is null). CondTop is the outermost expression of the chain.
-    // For expressions inside the chain, Type is the lifted type (T? for value types) and Type2 is the type before lifting
-    public bool CondChain;
-    // A conditional expression with null and value-type arms (it has no natural type, and each arm is converted to the target type; target-typed)
-    public bool TargetTyped;
-    public bool CondTop;
-    // Method group of extension methods
-    public bool ExtGroup;
-    // The symbol of a type declaration (TypeDecl) (written by the Declarer)
-    public TypeDeclSym? TypeDecl;
-    // The position of IL built from this syntax (IL from the same syntax shares the same IlPos)
-    public IlPos? IlOrigin;
 
     public Node(NodeKind kind, SourceFile file, int pos)
     {
@@ -246,47 +220,5 @@ public sealed class Node
             n = n.A!;
         }
         return n;
-    }
-
-    // Copies the tree as parsed (binding modifies the tree, so the session binds the copy and keeps the original tree for the next compile)
-    // The original node of a CloneTree copy, and the bound copy (generic monomorphization looks up binding results from the original tree)
-    public Node? Orig;
-    public Node? Mirror;
-    // Type syntax inserted by monomorphization (an oblivious type with no nullable context, in Roslyn terms)
-    public bool Oblivious;
-    // The order (from 1) of closed copies that monomorphization added at the end of a type or file. Traversal places copies at the end in this order rather than by original position
-    public int Appended;
-
-    public Node CloneTree()
-    {
-        var n = new Node(Kind, File, Pos);
-        n.Orig = this;
-        n.Oblivious = Oblivious;
-        n.Appended = Appended;
-        n.End = End;
-        n.Text = Text;
-        n.Value = Value;
-        n.Flags = Flags;
-        n.NullForgiving = NullForgiving;
-        n.Verbatim = Verbatim;
-        n.Info = Info;
-        n.HasConst = HasConst;
-        n.Const = Const;
-        if (A != null) n.A = A.CloneTree();
-        if (B != null) n.B = B.CloneTree();
-        if (C != null) n.C = C.CloneTree();
-        if (D != null) n.D = D.CloneTree();
-        n.List = CloneList(List);
-        n.List2 = CloneList(List2);
-        n.List3 = CloneList(List3);
-        return n;
-    }
-
-    private static List<Node>? CloneList(List<Node>? list)
-    {
-        if (list == null) return null;
-        var copy = new List<Node>();
-        foreach (var x in list) copy.Add(x.CloneTree());
-        return copy;
     }
 }

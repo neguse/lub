@@ -246,13 +246,13 @@ public sealed class Instances
         if (_types.TryGetValue(key, out found)) return found;
         if (Error != "") return null;
         if (!tuple && open.Outer == null && open.Namespace != "") return Fail("C specialization requires top-level or nested generic types");
-        if (open.Decl.Has(Mods.Partial)) return Fail("C specialization does not support partial generic types");
+        if ((open.Modifiers & Mods.Partial) != 0) return Fail("C specialization does not support partial generic types");
         if (_types.Count + _methods.Count >= 256) return Fail("C generic specialization exceeds 256 closed classes");
         var name = IlNames.ClosedToken(key);
         if (_c.TypesByFullName.ContainsKey(name) || _taken.Contains(name)) return Fail("C specialization name conflicts with " + name);
         _taken.Add(name);
         var outer = tuple ? null : open.Outer;
-        var t = new TypeDeclSym(name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "", open.DeclKind, open.Decl);
+        var t = open.Close(name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
         t.Outer = outer;
         t.Scope = open.Scope;
         t.IsStatic = open.IsStatic;
@@ -286,7 +286,7 @@ public sealed class Instances
 
     private static bool IsValueTuple(TypeDeclSym t)
     {
-        return t.IsStruct && t.Decl.File.IsLibrary && t.FullName.StartsWith("System.ValueTuple");
+        return t.IsStruct && t.File.IsLibrary && t.FullName.StartsWith("System.ValueTuple");
     }
 
     // The name a member of a closed type has. Two methods of one name in a generic type can have the same parameter types once the type is closed,
@@ -323,7 +323,7 @@ public sealed class Instances
             s.Params = new List<ParamSym>();
             foreach (var p in m.Params) s.Params.Add(Param(p, typeArgs, methodArgs));
         }
-        s.Decl = m.Decl;
+        s.DeclaredAs(m);
         s.IsConst = m.IsConst;
         s.ConstVal = m.ConstVal;
         s.HasGetter = m.HasGetter;
@@ -1265,7 +1265,7 @@ public sealed class Instantiator : TempSource
                 Symbol? ctor = null;
                 foreach (var c in t.Decl.Ctors)
                 {
-                    if (c.ParamCount == 0 && c.Decl != null && c.Decl.Kind == NodeKind.Ctor) ctor = c;
+                    if (c.ParamCount == 0 && !c.IsPositional) ctor = c;
                 }
                 return new BoundNew(ctor, args, t, made.Origin);
             }
