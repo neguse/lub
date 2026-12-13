@@ -512,7 +512,7 @@ PREDICATES = [
      lambda: find(ALL_CS, r"\bDiagnostic\.Plain\(|\b(_tupleArityReported|_keyReported|DoubleReportedOnLineOf|Reported)\b")
      + test_named("Diagnostics_AreSortedByFileStartCodeAndMessage_AndDeduplicated")),
     ("no-cascade-suppression", "TCS の診断を CS の error で隠さず、cascade の抑止を持たない (先の error だけが原因の診断は生まれない)", False,
-     lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError)\b|StartsWith\(\"CS\"\)", strings=True)
+     lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError|HasSyntaxError)\b|StartsWith\(\"CS\"\)", strings=True)
      + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")),
     ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"
      "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", False,

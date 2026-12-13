@@ -26,7 +26,7 @@ public sealed class AccessBinder
 
     private Operand No(string what, TypeSym type, IlPos origin, ConstValue? c)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, c);
     }
 
@@ -55,7 +55,7 @@ public sealed class AccessBinder
         }
         var s = f.Sym;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
-        if (!IsPlain(type)) _b.Refuse("name of type " + type.Name);
+        if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
         if (f.Kind == RefKind.Local) return new Operand(new BoundLocal(f.Local!, type, origin), type, f.Const);
         if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
@@ -213,7 +213,7 @@ public sealed class AccessBinder
         var s = f.Sym;
         var recvNode = ma.A!;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
-        if (!IsPlain(type)) _b.Refuse("member of type " + type.Name);
+        if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
         if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
         if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
         if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
@@ -342,7 +342,7 @@ public sealed class AccessBinder
             if (!rt.IsNullable && !rt.IsError) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
             if (rt.Kind == TypeKind.Nullable) rt = rt.Elem;
         }
-        if (e.Count != 1)
+        if (e.Count != 1 && !rt.IsError)
         {
             Error("CS0022", "Wrong number of indices inside []", e);
             return _b.Bad(TypeSym.ErrorType, origin);

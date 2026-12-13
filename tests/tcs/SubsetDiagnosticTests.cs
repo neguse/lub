@@ -1192,9 +1192,10 @@ public class SubsetDiagnosticTests
                 public static bool G(uint d) { return d < 7u && d != 0xFFu && U.Hi != U.A; }
             }
             """]);
+        // `d * 2u + (d - 1u) + ~d + (d << 1)` has four nodes that start at d: the same refusal there is reported once
         Assert.Equal(2, result.Errors.Count(e => e.Contains("UIntRange")));
-        Assert.Equal(13, result.Errors.Count(e => e.Contains("UIntArithmetic")));
-        Assert.Equal(15, result.Errors.Count);
+        Assert.Equal(10, result.Errors.Count(e => e.Contains("UIntArithmetic")));
+        Assert.Equal(12, result.Errors.Count);
     }
 
     [Fact]
@@ -1263,9 +1264,9 @@ public class SubsetDiagnosticTests
         Assert.Equal(1, result.Errors.Count(e => e.Contains(kind)));
     }
 
-    // What is left out of a construct is reported before what is left out of its parts
+    // What is left out of a construct and of its parts that start where it starts is sorted by message
     [Fact]
-    public void Checks_AreReportedFromAConstructToItsParts()
+    public void Checks_OfAConstructAndItsParts_AreSortedByMessage()
     {
         var result = Checker.Check(["""
             using System;
@@ -1283,9 +1284,9 @@ public class SubsetDiagnosticTests
             """]);
 
         Assert.Equal(4, result.Errors.Count);
-        Assert.Contains("UnsupportedToString(IShape)", result.Errors[0]);
-        Assert.Contains("InterfaceTypeTest", result.Errors[1]);
-        Assert.Contains("ValueBoxing(uint)", result.Errors[2]);
-        Assert.Contains("UIntArithmetic", result.Errors[3]);
+        Assert.Contains("(9,27): error TCS1001: unsupported syntax: InterfaceTypeTest", result.Errors[0]);
+        Assert.Contains("(9,27): error TCS1001: unsupported syntax: UnsupportedToString(IShape)", result.Errors[1]);
+        Assert.Contains("(10,13): error TCS1001: unsupported syntax: UIntArithmetic", result.Errors[2]);
+        Assert.Contains("(10,13): error TCS1001: unsupported syntax: ValueBoxing(uint)", result.Errors[3]);
     }
 }

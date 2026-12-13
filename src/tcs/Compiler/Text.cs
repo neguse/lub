@@ -107,14 +107,18 @@ public enum Reason
     SelfHost,
 }
 
-/// <summary>表の断る行が、断った形について言うこと: 診断の code と message、理由、その形を持てない出力。</summary>
-public sealed record Refusal(string Code, string Message, Reason Reason, Outputs Blocks)
+/// <summary>表の断る行が、断った形について言うこと: 診断の code と message、理由、その形を持てない出力。
+/// Undeclared は、断った形が宣言するもの (型、member、基底、operator、params の展開形、pattern の変数、定数の値) を symbol table に置かずに先へ進むこと。</summary>
+public sealed record Refusal(string Code, string Message, Reason Reason, Outputs Blocks, bool Undeclared)
 {
     /// <summary>受理する言語に無い構文 (TCS1001)。</summary>
-    public static Refusal Syntax(string what, Reason reason, Outputs blocks = Outputs.Both) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, blocks);
+    public static Refusal Syntax(string what, Reason reason, Outputs blocks = Outputs.Both) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, blocks, false);
+
+    /// <summary>受理する言語に無い構文 (TCS1001) のうち、宣言するものを symbol table に置かない形。</summary>
+    public static Refusal Declaration(string what, Reason reason) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, Outputs.Both, true);
 
     /// <summary>runtime に無い library の型と member (TCS1002)。</summary>
-    public static Refusal Api(string what, Reason reason) => new Refusal("TCS1002", "unsupported API: " + what, reason, Outputs.Both);
+    public static Refusal Api(string what, Reason reason) => new Refusal("TCS1002", "unsupported API: " + what, reason, Outputs.Both, false);
 }
 
 public sealed class Diagnostic
@@ -124,8 +128,8 @@ public sealed class Diagnostic
     public SourceFile? File;
     public int Pos;
     public bool IsError;
-    // The outputs the error stops. Only a refusal of a form that one output can have stops fewer than both
-    public Outputs Blocks = Outputs.Both;
+    // The row of the subset's table that refused a form C# has (null: C#'s verdict on the program, or a diagnostic of the output)
+    public Refusal? Row;
 
     public Diagnostic(string code, string message, SourceFile? file, int pos, bool isError)
     {
@@ -146,9 +150,15 @@ public sealed class Diagnostic
     public static Diagnostic Of(Refusal r, SourceFile? file, int pos)
     {
         var d = new Diagnostic(r.Code, r.Message, file, pos, true);
-        d.Blocks = r.Blocks;
+        d.Row = r;
         return d;
     }
+
+    // A refusal leaves the program C#: its bodies can still be lowered
+    public bool IsRefusal => Row != null;
+
+    // The outputs the error stops. Only a refusal of a form that one output can have stops fewer than both
+    public Outputs Blocks => Row == null ? Outputs.Both : Row.Blocks;
 
     // Whether the diagnostic stops the output: an error that blocks it
     public bool Stops(Outputs output) => IsError && (Blocks & output) != 0;
@@ -180,8 +190,33 @@ public sealed class Diagnostics
 
     public void Refuse(Refusal r, SourceFile? file, int pos)
     {
-        Items.Add(Diagnostic.Of(r, file, pos));
-        ErrorCount++;
+        Add(Diagnostic.Of(r, file, pos));
+    }
+
+    public void Add(Diagnostic d)
+    {
+        Items.Add(d);
+        if (d.IsError) ErrorCount++;
+    }
+
+    /// <summary>どの出力も止める error があるか。</summary>
+    public bool StopsEveryOutput()
+    {
+        foreach (var d in Items)
+        {
+            if (d.Stops(Outputs.Vm) && d.Stops(Outputs.C)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>mark 番目から後に、C# の error (subset が断ったのではない error) があるか。</summary>
+    public bool CSharpErrorSince(int mark)
+    {
+        for (int i = mark; i < Items.Count; i++)
+        {
+            if (Items[i].IsError && !Items[i].IsRefusal) return true;
+        }
+        return false;
     }
 
     // Discard the diagnostics from a trial binding
@@ -199,57 +234,48 @@ public sealed class Diagnostics
         Items.Add(new Diagnostic(code, message, file, pos, false));
     }
 
-    // Report order: if the input is invalid C# (CSxxxx), only those diagnostics are listed, in file and position order.
-    // Otherwise, for each file, syntax (TCS1001), null in collections (TCS1003), and API (TCS1002) are each listed in position order,
-    // and the rest (including those without a position) are placed after them in reported order
-    public List<Diagnostic> Ordered()
+    /// <summary>報告する診断: (file の番号、位置、code、message) の順に並べ、まったく同じものは 1 つにする。
+    /// 並びは program だけで決まり、どの層がどの順に出したかに依らない。file の無い診断は file のある診断の後に置く。</summary>
+    public List<Diagnostic> Sorted()
     {
-        bool csharp = false;
-        foreach (var d in Items)
+        var sorted = new List<Diagnostic>();
+        foreach (var d in Items) sorted.Add(d);
+        MergeSort(sorted, new List<Diagnostic>(), 0, sorted.Count);
+        var kept = new List<Diagnostic>();
+        foreach (var d in sorted)
         {
-            if (d.IsError && d.Code.StartsWith("CS")) csharp = true;
+            if (kept.Count == 0 || !Same(kept[kept.Count - 1], d)) kept.Add(d);
         }
-        var keyed = new List<Diagnostic>();
-        var rest = new List<Diagnostic>();
-        foreach (var d in Items)
-        {
-            if (csharp)
-            {
-                if (d.Code.StartsWith("CS") && d.File != null) keyed.Add(d);
-                else if (d.Code.StartsWith("CS")) rest.Add(d);
-                continue;
-            }
-            if (d.File != null && Rank(d.Code) < 3) keyed.Add(d);
-            else rest.Add(d);
-        }
-        // Insertion sort (equal keys keep the reported order)
-        for (int i = 1; i < keyed.Count; i++)
-        {
-            var x = keyed[i];
-            int j = i - 1;
-            while (j >= 0 && Before(x, keyed[j], csharp))
-            {
-                keyed[j + 1] = keyed[j];
-                j--;
-            }
-            keyed[j + 1] = x;
-        }
-        foreach (var d in rest) keyed.Add(d);
-        return keyed;
+        return kept;
     }
 
-    private static int Rank(string code)
+    private static void MergeSort(List<Diagnostic> items, List<Diagnostic> scratch, int lo, int hi)
     {
-        if (code == "TCS1001") return 0;
-        if (code == "TCS1003") return 1;
-        if (code == "TCS1002") return 2;
-        return 3;
+        if (hi - lo < 2) return;
+        int mid = (lo + hi) / 2;
+        MergeSort(items, scratch, lo, mid);
+        MergeSort(items, scratch, mid, hi);
+        scratch.Clear();
+        int i = lo;
+        int j = mid;
+        while (i < mid || j < hi)
+        {
+            if (j >= hi || i < mid && !Before(items[j], items[i])) scratch.Add(items[i++]);
+            else scratch.Add(items[j++]);
+        }
+        for (int k = 0; k < scratch.Count; k++) items[lo + k] = scratch[k];
     }
 
-    private static bool Before(Diagnostic a, Diagnostic b, bool csharp)
+    // A diagnostic without a file comes after every file
+    private static int FileIndex(Diagnostic d) => d.File == null ? int.MaxValue : d.File.Id;
+
+    private static bool Before(Diagnostic a, Diagnostic b)
     {
-        if (a.File!.Id != b.File!.Id) return a.File.Id < b.File.Id;
-        if (!csharp && Rank(a.Code) != Rank(b.Code)) return Rank(a.Code) < Rank(b.Code);
-        return a.Pos < b.Pos;
+        if (FileIndex(a) != FileIndex(b)) return FileIndex(a) < FileIndex(b);
+        if (a.Pos != b.Pos) return a.Pos < b.Pos;
+        if (a.Code != b.Code) return string.CompareOrdinal(a.Code, b.Code) < 0;
+        return string.CompareOrdinal(a.Message, b.Message) < 0;
     }
+
+    private static bool Same(Diagnostic a, Diagnostic b) => a.File == b.File && a.Pos == b.Pos && a.Code == b.Code && a.Message == b.Message && a.IsError == b.IsError;
 }

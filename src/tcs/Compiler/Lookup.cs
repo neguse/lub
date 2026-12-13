@@ -352,6 +352,8 @@ public sealed class Lookup
     /// <summary>型 rt の member としての name。recvType は、それを書いた相手の型 (`?.` の中では値型が `T?` になった型)。isStatic は、相手が型の名前のとき。</summary>
     public Found Member(Node e, TypeSym recvType, TypeSym rt, string name, bool isStatic)
     {
+        // A type that is an error (or a BCL type outside the subset, refused where it was named) has no members to miss
+        if (rt.IsError) return OfBclType(e, rt, name);
         if (rt.Kind == TypeKind.Tuple && !isStatic)
         {
             var el = TupleElement(rt, name);

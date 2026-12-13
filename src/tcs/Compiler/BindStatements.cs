@@ -60,10 +60,21 @@ public sealed class StatementBinder
         _b.PushScope();
         if (b.List != null)
         {
+            DeclareRefusedFunctions(b.List);
             foreach (var st in b.List) Statement(st, stats);
         }
         _b.PopScope();
         return new BoundBlock(stats);
+    }
+
+    /// <summary>block の文 statements のうち、parser が断った local function の名前を、block 全体で見える ErrorType の local として宣言する。
+    /// その名前を使う所は、断った宣言が理由で bind できないので、何も報告しない。</summary>
+    public void DeclareRefusedFunctions(List<Node> statements)
+    {
+        foreach (var s in statements)
+        {
+            if (s.Kind == NodeKind.Unsupported && s.A != null && s.A.Kind == NodeKind.Method) _b.DeclareLocal(new LocalSym(s.A.Text, TypeSym.ErrorType), s);
+        }
     }
 
     // An embedded statement (the body of an if or of a loop) has its own scope
@@ -88,6 +99,7 @@ public sealed class StatementBinder
             _b.PushScope();
             if (s.List != null)
             {
+                DeclareRefusedFunctions(s.List);
                 foreach (var st in s.List) Statement(st, acc);
             }
             _b.PopScope();
@@ -113,8 +125,9 @@ public sealed class StatementBinder
         {
             case NodeKind.Empty:
                 return;
+            // The parser refused the statement
             case NodeKind.Unsupported:
-                _b.Refuse("statement " + s.Kind);
+                _b.Fail("statement " + s.Kind);
                 if (s.A != null && s.A.Kind == NodeKind.Method) _b.Decls.UnsupportedLocalFunction(s.A);
                 return;
             case NodeKind.LocalDecl:
@@ -255,7 +268,6 @@ public sealed class StatementBinder
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
-            int mark = _b.Checks.Mark();
             TypeSym t;
             Operand init = new Operand();
             if (declared == null)
@@ -300,9 +312,7 @@ public sealed class StatementBinder
             }
             if (v.A == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
-            _b.Checks.DeclMark = mark;
             _b.Declare(v, l);
-            _b.Checks.DeclMark = -1;
             if (!IsPlain(l.Type))
             {
                 _b.Refuse("local of type " + l.Type.Name);
@@ -399,9 +409,8 @@ public sealed class StatementBinder
             }
             elements = new List<Operand>();
             elementTemps = new List<int>();
-            int mark = _b.Checks.Mark();
             vt = _b.Exprs.TupleElements(written, expected, elements, elementTemps);
-            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, mark, vt, null);
+            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, vt, null);
         }
         else
         {
@@ -877,7 +886,6 @@ public sealed class StatementBinder
 
     private void Foreach(Node s, IlPos origin, List<BoundStat> acc)
     {
-        int mark = _b.Checks.Mark();
         int first = _b.Temps.Count;
         var coll = _b.Exprs.Synthesize(s.B!);
         var ct = coll.Type;
@@ -981,9 +989,7 @@ public sealed class StatementBinder
             }
             local = new LocalSym(s.Text, vt);
             // The variable is written before the collection
-            _b.Checks.DeclMark = mark;
             _b.Declare(s, local);
-            _b.Checks.DeclMark = -1;
         }
         // The collection is outside the loop: only a break or continue in the body jumps to it
         var saveBreak = _b.BreakTarget;

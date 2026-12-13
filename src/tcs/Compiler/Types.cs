@@ -408,6 +408,20 @@ public sealed class TypeSym
         if (Ret != null && Ret.ContainsTypeParam()) return true;
         return false;
     }
+
+    /// <summary>型が error 型か、error 型を引数に持つ (`List<?>`): どこかで決められなかった型。</summary>
+    public bool ContainsError()
+    {
+        if (IsError) return true;
+        if (Args != null)
+        {
+            foreach (var a in Args)
+            {
+                if (a.ContainsError()) return true;
+            }
+        }
+        return Ret != null && Ret.ContainsError();
+    }
 }
 
 public enum SymKind

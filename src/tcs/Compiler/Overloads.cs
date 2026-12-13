@@ -97,7 +97,7 @@ public sealed class Overloads
         if (isOut)
         {
             if (a.Kind == NodeKind.PatDiscard) return true;
-            if (a.Kind == NodeKind.PatDecl) return op.Type == null || TypeSym.Same(op.Type, p) || p.ContainsTypeParam();
+            if (a.Kind == NodeKind.PatDecl) return op.Type == null || TypeSym.Same(op.Type, p) || op.Type.IsError || p.ContainsTypeParam();
             return op.Type == null || TypeSym.Same(op.Type, p) || op.Type.IsError || p.ContainsTypeParam();
         }
         if (IsTargetTyped(a))

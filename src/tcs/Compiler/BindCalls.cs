@@ -23,14 +23,14 @@ public sealed class CallBinder
 
     private Operand No(string what, TypeSym type, IlPos origin)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
     }
 
-    public Operand Call(Node e, IlPos origin, int mark)
+    public Operand Call(Node e, IlPos origin)
     {
-        if (e.Text == "with") return With(e, origin, mark);
-        if (IsNameofOperator(e)) return Nameof(e, origin, mark);
+        if (e.Text == "with") return With(e, origin);
+        if (IsNameofOperator(e)) return Nameof(e, origin);
         var callee = e.A!;
         int recvTemps = _b.Temps.Count;
         Operand calleeOp;
@@ -38,7 +38,7 @@ public sealed class CallBinder
         {
             // d.Invoke(x) and d?.Invoke(x) are delegate invocations
             var target = _b.Exprs.BindOpen(callee.A!, null);
-            if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, callee.A!, target, callee.Value == 1, origin, mark);
+            if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, callee.A!, target, callee.Value == 1, origin);
             // Invoke is a member of something else, named on the receiver that is bound
             calleeOp = _b.Access.MemberOn(callee, target, false, _c.Diags.Items.Count, BinderState.Origin(callee));
         }
@@ -57,8 +57,8 @@ public sealed class CallBinder
             calleeOp = new Operand(new BoundMethods(callee, chain != null ? chain : on.E, on.Type, extCands, true, TypeSym.MethodGroupType, calleeOp.E.Origin), TypeSym.MethodGroupType, null);
         }
         var ct = calleeOp.Type;
-        if (calleeOp.E is BoundMethods group) return MethodCall(e, group, recvTemps, origin, mark);
-        if (ct.Kind == TypeKind.Delegate) return Invoke(e, callee, calleeOp, false, origin, mark);
+        if (calleeOp.E is BoundMethods group) return MethodCall(e, group, recvTemps, origin);
+        if (ct.Kind == TypeKind.Delegate) return Invoke(e, callee, calleeOp, false, origin);
         if (calleeOp.E is BoundNamespace) Error("CS0234", "The type or namespace name '" + callee.Text + "' does not exist in the namespace", callee);
         else if (!ct.IsError) Error("CS0149", "Method name expected", callee);
         if (e.List != null)
@@ -68,12 +68,12 @@ public sealed class CallBinder
                 if (a.A != null && a.A.Kind != NodeKind.PatDecl && a.A.Kind != NodeKind.PatDiscard) _b.Exprs.Synthesize(a.A);
             }
         }
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, TypeSym.ErrorType);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.ErrorType);
         return _b.Bad(TypeSym.ErrorType, origin);
     }
 
     // A call of one of the methods a name found
-    private Operand MethodCall(Node e, BoundMethods group, int recvTemps, IlPos origin, int mark)
+    private Operand MethodCall(Node e, BoundMethods group, int recvTemps, IlPos origin)
     {
         var callee = e.A!;
         Node? receiver = callee.Kind == NodeKind.Member ? callee.A : null;
@@ -129,7 +129,7 @@ public sealed class CallBinder
         }
         if (m == null)
         {
-            if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, TypeSym.ErrorType);
+            if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.ErrorType);
             return _b.Bad(TypeSym.ErrorType, origin);
         }
         _b.UseOfHost(e, m, null, 0);
@@ -158,7 +158,7 @@ public sealed class CallBinder
             recvFirst = false;
         }
         OrderTemps(args, recvTemps, argTemps, recvFirst);
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, m, args, receiver != null ? recvOp.Type : null, ret);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, m, args, receiver != null ? recvOp.Type : null, ret);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
 
@@ -229,7 +229,7 @@ public sealed class CallBinder
 
     // The argument is bound first, and its form is checked only when it binds without a C# error (as Roslyn does),
     // so an error in the expression itself is reported instead of CS8081 / CS8082 / CS8084
-    private Operand Nameof(Node e, IlPos origin, int mark)
+    private Operand Nameof(Node e, IlPos origin)
     {
         var arg = e.Item(0).A!;
         var nonName = NonNamePart(arg, true);
@@ -263,14 +263,10 @@ public sealed class CallBinder
             var d = _c.Diags.Items[i];
             if (d.Code == "TCS1002") continue;
             kept.Add(d);
-            if (d.IsError && d.Code.StartsWith("CS")) bindError = true;
+            if (d.IsError && !d.IsRefusal) bindError = true;
         }
         _c.Diags.Truncate(save);
-        foreach (var d in kept)
-        {
-            _c.Diags.Items.Add(d);
-            if (d.IsError) _c.Diags.ErrorCount++;
-        }
+        foreach (var d in kept) _c.Diags.Add(d);
         if (!bindError)
         {
             var group = named.IsBound ? BinderState.Methods(named.E) : null;
@@ -287,7 +283,7 @@ public sealed class CallBinder
             }
         }
         var c = ConstValue.OfString(nonName == null ? arg.Text : "");
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, TypeSym.StringType);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.StringType);
         // nameof is the name, a constant
         return new Operand(new BoundLiteral(c, TypeSym.StringType, origin), TypeSym.StringType, c);
     }
@@ -323,7 +319,7 @@ public sealed class CallBinder
     // ---- with ----
 
     // `src with { M = v, ... }` on a record class or a struct: each member is a field (an auto property is its field)
-    private Operand With(Node e, IlPos origin, int mark)
+    private Operand With(Node e, IlPos origin)
     {
         var src = _b.Exprs.Synthesize(e.A!);
         var t = src.Type;
@@ -331,7 +327,7 @@ public sealed class CallBinder
             Error("CS8858", "The receiver type '" + t.Display() + "' is not a valid record type and is not a struct type", e);
         List<InitItem>? items = null;
         if (e.B != null && !t.IsError) items = _b.News.Initializer(e.B, t);
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, t);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, t);
         if (!(IsObject(t) && t.Kind == TypeKind.Class && t.Decl!.IsRecord || IsStruct(t) && t.Kind == TypeKind.Struct) || e.Value == 1) return No("with on " + t.Name, t, origin);
         var copied = _b.Val(src, e.A!);
         if (!SameType(copied.Type, t)) return No("with on " + copied.Type.Name, t, origin);
@@ -589,7 +585,7 @@ public sealed class CallBinder
                 var zero = DefaultFor(type, origin);
                 if (zero == null)
                 {
-                    _b.Refuse("default of " + type.Name);
+                    _b.Refuse("default of " + type.Name, type);
                     return null;
                 }
                 arg = zero;
@@ -610,7 +606,7 @@ public sealed class CallBinder
     // ---- Function values ----
 
     // `f(args)`: a call of a function value, each argument of the type of its parameter. link: `d?.Invoke(args)`, which holds d and calls it when it is not null
-    private Operand Invoke(Node e, Node calleeNode, Operand callee, bool link, IlPos origin, int mark)
+    private Operand Invoke(Node e, Node calleeNode, Operand callee, bool link, IlPos origin)
     {
         var chain = BinderState.Chain(callee.E);
         var ct = chain != null ? chain.InnerType : callee.Type;
@@ -638,7 +634,7 @@ public sealed class CallBinder
             if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
         }
         var type = ct.Ret!;
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, mark, null, null, null, chain != null ? ExprBinder.Lift(type) : type);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(type) : type);
         var built = InvokeNode(e, calleeNode, on, property, given, type, origin);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }

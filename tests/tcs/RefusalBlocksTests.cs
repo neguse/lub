@@ -89,8 +89,7 @@ public class RefusalBlocksTests
         Assert.Equal(Both, Run("c", BothRefuse).Errors);
     }
 
-    // A refusal that blocks only C does not hide what the VM itself cannot build: `tcs vm` and `tcs c` report the body that has no IL.
-    // `tcs check` builds no IL once there is an error, so it reports the C refusal alone
+    // A refusal that blocks only C does not hide what the VM itself cannot build: `tcs check`, `tcs vm` and `tcs c` report the body that has no IL
     [Fact]
     public void ARefusalOnlyOfC_DoesNotHideWhatTheVmRefuses()
     {
@@ -105,7 +104,8 @@ public class RefusalBlocksTests
                 }
             }
             """;
-        Assert.Equal(["(7,11): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)"], Run("check", source).Errors);
+        Assert.Equal(["(7,11): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)", "(7,20): error TCS1001: unsupported syntax: as C"],
+            Run("check", source).Errors);
         var vm = Run("vm", source);
         Assert.Equal(1, vm.ExitCode);
         Assert.Equal(["(7,20): error TCS1001: unsupported syntax: as C"], vm.Errors);

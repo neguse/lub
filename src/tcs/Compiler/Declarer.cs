@@ -265,14 +265,14 @@ public sealed class Declarer
         }
         if (_c.TypesByFullName.ContainsKey(full))
         {
-            if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), n);
+            if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
             // Types with the same name but a different number of type arguments are separate types in C#, but the self-host looks up by name, so they are not handled
             // SelfHost: the compiler keys its table of types by name without arity
-            else if (_c.TypesByFullName[full].TypeParams.Count != t.TypeParams.Count) _c.Refuse(Refusal.Syntax("GenericArityOverload(" + t.Name + ")", Reason.SelfHost), n);
+            else if (_c.TypesByFullName[full].TypeParams.Count != t.TypeParams.Count) _c.Refuse(Refusal.Declaration("GenericArityOverload(" + t.Name + ")", Reason.SelfHost), n);
             else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Text + "'", n);
             return;
         }
-        if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), n);
+        if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
         _c.TypesByFullName[full] = t;
         _c.TypeIlNames.Add(t.IlName);
         _c.Types.Add(t);
@@ -341,11 +341,11 @@ public sealed class Declarer
                 else if (bt.Kind == TypeKind.Object && !t.IsInterface) continue;
                 // User attribute classes (inheriting System.Attribute)
                 else if (bt.IsBcl && bt.BclKey == "System.Attribute" && !t.IsInterface)
-                    _c.Refuse(Refusal.Syntax("ClassInheritance(System.Attribute)", Reason.Semantic), b);
+                    _c.Refuse(Refusal.Declaration("ClassInheritance(System.Attribute)", Reason.Semantic), b);
                 else if (!bt.IsError)
                 {
                     if (t.IsInterface) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", b);
-                    else _c.Refuse(Refusal.Syntax("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), b);
+                    else _c.Refuse(Refusal.Declaration("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), b);
                 }
             }
         }
@@ -365,11 +365,6 @@ public sealed class Declarer
         return TypeSym.ErrorType;
     }
 
-    // The tuple types of 8 or more elements that were reported (a type is resolved more than once)
-    private readonly HashSet<Node> _tupleArityReported = new HashSet<Node>();
-    // The types of a Dictionary or a HashSet that were refused for their key
-    private readonly HashSet<Node> _keyReported = new HashSet<Node>();
-
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
         _typeDepth++;
@@ -378,7 +373,7 @@ public sealed class Declarer
         // A Dictionary or a HashSet is refused where its type is written: no value of it can be made, and no backend has the type
         var key = n.File.IsRef || n.File.IsLibrary ? null : Subset.KeyRefusal(t);
         // Runtime: no output has keys of value equality, float or delegate types
-        if (key != null && _keyReported.Add(n)) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), n);
+        if (key != null) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), n);
         // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
         if (n.Kind == NodeKind.TypeName && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(n.File, n.Pos, _typeDepth, null, t));
         return t;
@@ -391,8 +386,13 @@ public sealed class Declarer
             case NodeKind.PredefType:
                 return Predefined(n.Text, n);
             case NodeKind.ArrayType:
-                if (n.Value == 2) _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), n);
-                return TypeSym.ArrayOf(ResolveType(n.A!, scope));
+                {
+                    var elem = ResolveType(n.A!, scope);
+                    if (n.Value != 2) return TypeSym.ArrayOf(elem);
+                    // A refused type is an error type: what uses it was refused with it
+                    _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), n);
+                    return TypeSym.ErrorType;
+                }
             case NodeKind.NullableType:
                 {
                     var inner = ResolveType(n.A!, scope);
@@ -408,11 +408,6 @@ public sealed class Declarer
                 }
             case NodeKind.TupleType:
                 {
-                    // Reject tuples with 8 or more elements (reported only once)
-                    if (n.Count > 7 && !n.File.IsRef && !n.File.IsLibrary && _tupleArityReported.Add(n))
-                    {
-                        _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), n);
-                    }
                     var t = new TypeSym(TypeKind.Tuple, "tuple");
                     t.Args = new List<TypeSym>();
                     t.Names = new List<string>();
@@ -421,7 +416,10 @@ public sealed class Declarer
                         t.Args.Add(ResolveType(e.A!, scope));
                         t.Names.Add(e.Text);
                     }
-                    return t;
+                    // Reject tuples with 8 or more elements. A refused type is an error type: what uses it was refused with it
+                    if (n.Count <= 7 || n.File.IsRef || n.File.IsLibrary) return t;
+                    _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), n);
+                    return TypeSym.ErrorType;
                 }
             case NodeKind.TypeName:
                 return ResolveTypeName(n, scope);
@@ -1407,7 +1405,7 @@ public sealed class Declarer
             // Runtime: IL has no managed references (an out parameter is a value the call returns)
             if (p.Has(Mods.Ref)) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), p);
             if (p.Has(Mods.In)) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), p);
-            if (p.Has(Mods.Params)) _c.Refuse(Refusal.Syntax("ParamsParameter", Reason.Semantic), p);
+            if (p.Has(Mods.Params)) _c.Refuse(Refusal.Declaration("ParamsParameter", Reason.Semantic), p);
             result.Add(ps);
         }
         return result;

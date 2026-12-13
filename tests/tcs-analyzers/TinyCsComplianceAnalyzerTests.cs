@@ -204,11 +204,14 @@ public partial class TinyCsComplianceAnalyzerTests
             .Where(d => d.Id == TinyCsDiagnosticIds.UnsupportedSyntax)
             .ToArray();
 
-        Assert.Equal(8, syntaxDiagnostics.Length);
+        Assert.Equal(9, syntaxDiagnostics.Length);
         Assert.Equal(3, syntaxDiagnostics.Count(
             d => d.GetMessage().Contains("DoubleType")));
         Assert.Equal(4, syntaxDiagnostics.Count(
             d => d.GetMessage().Contains("LongType")));
+        // The binder has no node for a value of type long either
+        Assert.Single(syntaxDiagnostics,
+            d => d.GetMessage().Contains("name of type long"));
         Assert.Single(syntaxDiagnostics,
             d => d.GetMessage().Contains("DoubleLiteral"));
         Assert.DoesNotContain(syntaxDiagnostics,

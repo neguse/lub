@@ -67,13 +67,13 @@ public sealed class PatternBinder
     // ---- is ----
 
     // `input is pattern`. The variable of the pattern is declared before the statement
-    public Operand Is(Node e, int mark)
+    public Operand Is(Node e)
     {
         var origin = BinderState.Origin(e);
         var input = _b.Exprs.Synthesize(e.A!);
         var it = input.Type;
         var p = Pattern(e.B!, it, e.Value == 1, false);
-        if (_b.Checks.Checking(e)) _b.Checks.Is(e, mark, p, it);
+        if (_b.Checks.Checking(e)) _b.Checks.Is(e, p, it);
         var c = Case(p, null, null, DecisionInput(input, e.A!));
         if (c.Local != null)
         {
@@ -94,7 +94,7 @@ public sealed class PatternBinder
     // ---- switch expression ----
 
     // A switch expression: each arm is a case and the value it gives, of the type of the expression
-    public Operand SwitchValue(Node e, TypeSym? expected, int mark)
+    public Operand SwitchValue(Node e, TypeSym? expected)
     {
         var origin = BinderState.Origin(e);
         var input = _b.Exprs.Synthesize(e.A!);
@@ -131,7 +131,7 @@ public sealed class PatternBinder
             result = TypeSym.ErrorType;
         }
         for (int i = 0; i < values.Count; i++) values[i] = _b.Conv.Coerce(values[i], result, e.List[i].C!);
-        if (_b.Checks.Checking(e)) _b.Checks.Switch(e, mark, pats, it, result);
+        if (_b.Checks.Checking(e)) _b.Checks.Switch(e, pats, it, result);
         if (!IsPlain(result) || e.List.Count == 0)
         {
             _b.Refuse("switch expression of type " + result.Name);

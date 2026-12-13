@@ -25,8 +25,7 @@ sealed class Finding
 }
 
 // What the subset leaves out. The binder looks at a construct for it where it binds it, from what it just decided about it (its type, its symbol, its operands).
-// The facts about types are in Subset.cs. What it finds is added to the diagnostics when binding ends (Program), after the diagnostics of binding itself,
-// in the order the constructs are written: a construct before its parts. What depends on the rest of the program is decided then:
+// The facts about types are in Subset.cs. What it finds is added to the diagnostics when binding ends (Program). What depends on the rest of the program is decided then:
 // an `out` argument (a lambda further on may capture the local), a string.CompareOrdinal call (the comparison it is an operand of is bound after it),
 // a local that holds a double (reported once on a line), and a reference to a Main that collects.
 public sealed class SubsetChecks
@@ -45,8 +44,6 @@ public sealed class SubsetChecks
     private readonly List<Node> _comparedWithZero = new List<Node>();
     // Locals that hold a double: each is looked at once, where it is declared
     private readonly HashSet<LocalSym> _doubleLocals = new HashSet<LocalSym>();
-    // Where the finding about the local being declared goes: before what was found in the initializer bound before it (-1: at the end)
-    public int DeclMark = -1;
 
     public SubsetChecks(BinderState b)
     {
@@ -75,30 +72,11 @@ public sealed class SubsetChecks
 
     private void Found(Diagnostic d)
     {
-        if (_deciding)
-        {
-            _c.Diags.Items.Add(d);
-            if (d.IsError) _c.Diags.ErrorCount++;
-        }
+        if (_deciding) _c.Diags.Add(d);
         else _found.Add(new Finding(d, null, null, d.File!, d.Pos));
     }
 
     private void Report(Refusal r, Node at) => Found(Diagnostic.Of(r, at.File, at.Pos));
-
-    // Moves the findings from index from to the end before the finding at index to
-    private void MoveFound(int from, int to)
-    {
-        var moved = new List<Finding>();
-        for (int i = from; i < _found.Count; i++) moved.Add(_found[i]);
-        while (_found.Count > from) _found.RemoveAt(_found.Count - 1);
-        for (int i = 0; i < moved.Count; i++) _found.Insert(to + i, moved[i]);
-    }
-
-    // What is found about a construct goes before what was found about its parts: mark is the number of findings before the construct was bound, and parts after
-    private void Settle(int mark, int parts)
-    {
-        if (parts > mark && _found.Count > parts) MoveFound(parts, mark);
-    }
 
     private static Node Unwrap(Node e)
     {
@@ -109,11 +87,9 @@ public sealed class SubsetChecks
     // ---- Types ----
 
     /// <summary>bind した式 e (型 type、名前が指す local は local)。型が double を持てば見つける。</summary>
-    public void Bound(Node e, int mark, TypeSym type, LocalSym? local)
+    public void Bound(Node e, TypeSym type, LocalSym? local)
     {
-        int parts = _found.Count;
         Double(e, type, local, null);
-        Settle(mark, parts);
     }
 
     public void DoubleType(Node at, TypeSym type) => Double(at, type, null, null);
@@ -142,16 +118,16 @@ public sealed class SubsetChecks
     public void DoubleLocal(LocalSym l, Node at)
     {
         if (l.IsParam || !Subset.HoldsDouble(l.Type) || !_doubleLocals.Add(l)) return;
-        var f = new Finding(null, null, at, at.File, at.Pos);
-        if (DeclMark >= 0 && DeclMark < _found.Count) _found.Insert(DeclMark, f);
-        else _found.Add(f);
+        _found.Add(new Finding(null, null, at, at.File, at.Pos));
     }
 
-    private bool DoubleReportedOnLineOf(Node n)
+    // Whether the line of n has the report of a double type written there: one of the first written diagnostics (those of declaring and binding, before the findings)
+    private bool DoubleReportedOnLineOf(Node n, int written)
     {
         int line = n.File.LineOf(n.Pos);
-        foreach (var d in _c.Diags.Items)
+        for (int i = 0; i < written; i++)
         {
+            var d = _c.Diags.Items[i];
             if (d.File == n.File && d.Line == line && d.Message.StartsWith("unsupported syntax: DoubleType")) return true;
         }
         return false;
@@ -167,9 +143,8 @@ public sealed class SubsetChecks
 
     // ---- Checks: operators ----
 
-    public void Binary(Node n, int mark, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym)
+    public void Binary(Node n, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym)
     {
-        int parts = _found.Count;
         string op = n.Text;
         if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=")
         {
@@ -188,7 +163,6 @@ public sealed class SubsetChecks
         // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
         if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, type, null, null);
-        Settle(mark, parts);
     }
 
     private static bool IsZero(Operand e)
@@ -219,31 +193,26 @@ public sealed class SubsetChecks
             Found(new Diagnostic("CS0019", "Operator '" + bin.Text + "' cannot be applied to operands of type 'Utf8Bytes' and '<null>'", bin.File, bin.Pos, true));
     }
 
-    public void Unary(Node n, int mark, TypeSym type, Symbol? sym)
+    public void Unary(Node n, TypeSym type, Symbol? sym)
     {
-        int parts = _found.Count;
         if (n.Text == "~" && Subset.IsUInt(type)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         if (_b.CheckedOps && n.Text == "-" && type.Kind != TypeKind.Int && IlTypes.IsIntegral(type) && sym == null) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         Double(n, type, null, null);
-        Settle(mark, parts);
     }
 
     /// <summary>`++` と `--`。target は代入先の型。</summary>
-    public void Step(Node n, int mark, TypeSym target)
+    public void Step(Node n, TypeSym target)
     {
-        int parts = _found.Count;
         if (_b.CheckedOps && IlTypes.IsIntegral(target)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         // ++ / -- and compound assignment on byte do not wrap to 0..255
         if (Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if (Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, target, null, null);
-        Settle(mark, parts);
     }
 
     /// <summary>代入。target は代入先の型、indexed は代入先が要素のときの collection の型、written は代入する値の変換前の型、type は式の型。</summary>
-    public void Assign(Node n, int mark, TypeSym target, TypeSym? indexed, TypeSym? written, TypeSym type)
+    public void Assign(Node n, TypeSym target, TypeSym? indexed, TypeSym? written, TypeSym type)
     {
-        int parts = _found.Count;
         if (n.Text == "=" && n.A != null && n.A.Kind == NodeKind.Index && n.B != null && indexed != null && NilLiteralOrDefault(n.B, written))
         {
             if (indexed.Kind == TypeKind.Dict) CollectionNull(DictMessage, n);
@@ -253,7 +222,6 @@ public sealed class SubsetChecks
         if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, type, null, null);
-        Settle(mark, parts);
     }
 
     // A uint constant of 2^31 or more does not fit in i32. The operand of a cast to int or to an enum is taken as two's-complement bits (the cast withdraws the report),
@@ -276,12 +244,10 @@ public sealed class SubsetChecks
     // ---- Checks: conversions ----
 
     /// <summary>cast。src は operand の変換前の型、implicitly は cast が暗黙の変換でもあるとき。</summary>
-    public void Cast(Node n, int mark, TypeSym src, TypeSym to, bool implicitly)
+    public void Cast(Node n, TypeSym src, TypeSym to, bool implicitly)
     {
-        int parts = _found.Count;
         CastOnly(n, src, to, implicitly);
         Double(n, to, null, null);
-        Settle(mark, parts);
     }
 
     public void CastOnly(Node n, TypeSym src, TypeSym to, bool implicitly)
@@ -292,22 +258,8 @@ public sealed class SubsetChecks
         CheckRefTypeTest(src, to, n, true);
     }
 
-    // A conversion is written where what it converts is: what is found about it goes before what was found about that expression.
-    // at is the expression converted from the type from to the type to
-    public void Converted(Node at, TypeSym from, TypeSym to, bool text)
-    {
-        int before = _found.Count;
-        Conversion(at, from, to, text);
-        if (_found.Count == before) return;
-        int last = before - 1;
-        while (last >= 0 && !Within(_found[last], at)) last--;
-        if (last < 0) return;
-        int first = last;
-        while (first > 0 && Within(_found[first - 1], at)) first--;
-        MoveFound(before, first);
-    }
-
-    private static bool Within(Finding f, Node e) => f.File == e.File && f.Pos >= e.Pos && f.Pos <= e.End;
+    /// <summary>binder が作った暗黙の変換。at は型 from から型 to へ変換する式。</summary>
+    public void Converted(Node at, TypeSym from, TypeSym to, bool text) => Conversion(at, from, to, text);
 
     // An implicit conversion the binder made. One that puts a struct into object / interface is left out (except, for a struct that overrides ToString, where the value is written as text),
     // and so is one that puts a value type other than int / float / bool (char, byte, enum, etc.) into object (except where the value is written as text)
@@ -353,33 +305,27 @@ public sealed class SubsetChecks
 
     // ---- Checks: type tests ----
 
-    public void As(Node n, int mark, TypeSym src, TypeSym to)
+    public void As(Node n, TypeSym src, TypeSym to)
     {
-        int parts = _found.Count;
         CheckInterfaceTypeTest(src, to, n);
         CheckGenericTypeTest(src, to, n, "UnverifiableTypeTest");
         CheckRefTypeTest(src, to, n, false);
         Double(n, to, null, null);
-        Settle(mark, parts);
     }
 
-    public void Is(Node n, int mark, Pat p, TypeSym input)
+    public void Is(Node n, Pat p, TypeSym input)
     {
-        int parts = _found.Count;
         if (Checking(p.Syntax)) Pattern(p, input);
         Double(n, TypeSym.BoolType, null, null);
-        Settle(mark, parts);
     }
 
-    public void Switch(Node n, int mark, List<Pat> arms, TypeSym input, TypeSym type)
+    public void Switch(Node n, List<Pat> arms, TypeSym input, TypeSym type)
     {
-        int parts = _found.Count;
         foreach (var p in arms)
         {
             if (Checking(p.Syntax)) Pattern(p, input);
         }
         Double(n, type, null, null);
-        Settle(mark, parts);
     }
 
     /// <summary>is、case、switch 式の arm の pattern p。input は入力の型。</summary>
@@ -570,9 +516,8 @@ public sealed class SubsetChecks
     private const string DictMessage = "Dictionary<K,V> cannot store null values";
 
     /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数、items は bind した initializer。</summary>
-    public void New(Node n, int mark, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
+    public void New(Node n, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
     {
-        int parts = _found.Count;
         if (created.Decl != null && created.Args != null)
         {
             var constraints = created.Decl.TypeParamConstraints;
@@ -597,13 +542,11 @@ public sealed class SubsetChecks
             }
         }
         Double(n, created, null, typeArgs);
-        Settle(mark, parts);
     }
 
     /// <summary>配列の `new`。type は配列の型、length は長さが定数のときの値。null の要素と、default が null の要素の配列を長さで作る形を警告する (TCS1003)。</summary>
-    public void NewArray(Node n, int mark, TypeSym type, ConstValue? length)
+    public void NewArray(Node n, TypeSym type, ConstValue? length)
     {
-        int parts = _found.Count;
         if (type.Kind == TypeKind.Array)
         {
             if (n.C != null)
@@ -614,7 +557,6 @@ public sealed class SubsetChecks
                 CollectionNull(type.Display() + " created by size would start with null elements, which an array cannot store", n);
         }
         Double(n, type, null, null);
-        Settle(mark, parts);
     }
 
     private void CollectionNull(string message, Node at)
@@ -660,13 +602,11 @@ public sealed class SubsetChecks
     // ---- Checks: calls ----
 
     /// <summary>呼び出し。m は選んだ method (無ければ null)、args は引数、recvType は receiver の型、type は式の型。</summary>
-    public void Call(Node call, int mark, Symbol? m, ArgList? args, TypeSym? recvType, TypeSym type)
+    public void Call(Node call, Symbol? m, ArgList? args, TypeSym? recvType, TypeSym type)
     {
-        int parts = _found.Count;
         if (m != null && args != null) Method(call, m, args, recvType);
         Double(call, type, null, args != null ? args.TypeArgs : null);
         if (m != null) MainReference(m, call);
-        Settle(mark, parts);
     }
 
     // A call, after overload resolution chose its method and converted its arguments
@@ -788,11 +728,12 @@ public sealed class SubsetChecks
     public void Program()
     {
         _deciding = true;
+        int written = _c.Diags.Items.Count;
         foreach (var f in _found)
         {
             if (f.Diag != null) Found(f.Diag);
             else if (f.Call != null) CallLater(f);
-            else if (!DoubleReportedOnLineOf(f.Local!)) Report(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), f.Local!);
+            else if (!DoubleReportedOnLineOf(f.Local!, written)) Report(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), f.Local!);
         }
         foreach (var t in _c.Types)
         {
@@ -845,11 +786,13 @@ public sealed class SubsetChecks
             if (d.IsRef) continue;
             foreach (var member in d.Members)
             {
-                if (member.IsStatic) continue;
+                // A member with a default implementation needs none (it is refused where it is written)
+                if (member.IsStatic || member.Decl != null && Compliance.IsDefaultImplementation(member.Decl)) continue;
                 bool found = false;
                 foreach (var cand in t.Members)
                 {
-                    if (cand.Name != member.Name || cand.IsStatic) continue;
+                    // An explicit implementation (`void I.M()`, refused where it is written) implements the member too
+                    if (cand.Name != member.Name && cand.Name != d.Name + "." + member.Name || cand.IsStatic) continue;
                     if (member.Kind == SymKind.Property && cand.Kind == SymKind.Property) found = true;
                     if (member.Kind == SymKind.Method && cand.Kind == SymKind.Method && Subset.SameParams(cand, member, iface)) found = true;
                 }
