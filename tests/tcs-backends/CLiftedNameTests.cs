@@ -29,7 +29,7 @@ public class CLiftedNameTests
     {
         var names = Lifted(Head + Keep);
         Assert.NotEmpty(names);
-        Assert.All(names, n => Assert.EndsWith("_of_tcs_m_P_Keep", n));
+        Assert.All(names, n => Assert.EndsWith("_of_tcs_m_P_Keep__ListZlintZg", n));
     }
 
     [Fact]

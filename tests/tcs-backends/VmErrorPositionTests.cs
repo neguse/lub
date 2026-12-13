@@ -57,7 +57,7 @@ public class VmErrorPositionTests
     {
         var program = IlExport.Export([Source], sourcePaths: ["Pos.cs"]);
         Assert.Empty(program.Diagnostics);
-        var body = program.Classes.Single(c => c.Name == "P").Methods.Single(m => m.Name == "Main").Body!;
+        var body = program.Classes.Single(c => c.Name == "P").Methods.Single(m => m.CsName == "Main").Body!;
         var local = (Tcs.IlLocal)body.Stats[1];
         body.Stats[1] = local with { Type = Tcs.IlType.Named("quad") };
         return program;

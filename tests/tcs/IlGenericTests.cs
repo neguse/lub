@@ -75,7 +75,7 @@ public class IlGenericTests
         Assert.Contains("Box_of_string", names);
         Assert.Contains("Pair_of_int_Box_of_string", names);
         Assert.Contains("ValueTuple_of_int_float", names);
-        Assert.Contains("Use.Id_of_int_arr", names);
+        Assert.Contains("Use.Id<int[]>(int[])", names);
     }
 
     // Another closed type or method that appears earlier in the program does not rename the ones that were there

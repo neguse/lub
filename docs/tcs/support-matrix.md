@@ -201,13 +201,13 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 式本体メンバー (`=>`, C# 6) | **Y** | |
 | インスタンスメソッド | **Y** | |
 | 静的メソッド | **Y** | |
-| メソッドの overload | **Y** | IL の名前に引数の型を付ける (`Sum__List_T__Func_T_int`、§28)。interface の method を実装する method は interface の method の名前 (interface 経由の呼び出しと同じ名前)。別の interface から同じ名前の method を実装して名前がぶつかる場合と、`--ref` の型の overload は TCS1001 `MethodOverload` |
-| コンストラクタ | **Y** | 複数書ける。IL の名前は class が `new`、struct が `ctor` で、method の overload と同じ規則で、2 つ以上ある型の引数のある constructor に引数の型を付ける (`C.new__int`、`S.ctor__float__float`)。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
+| メソッドの overload | **Y** | IL の名前は C# の名前と引数の型 (`Sum(List<T>,Func<T,int>)`、§28) で、overload の数に依らない。interface の method を実装する method は interface の method の名前 (interface 経由の呼び出しと同じ名前)。別の interface の同じ名前の method (`IA.F(int)` と `IB.F(string)`、`IHandle<int>` と `IHandle<string>`) は別の method として実装できる。`--ref` の型の overload の呼び出しと、`--ref` の interface の overload の実装は TCS1001 `MethodOverload` (host は C# の名前で呼ぶ) |
+| コンストラクタ | **Y** | 複数書ける。IL の名前は class が `new`、struct が `ctor` で、method と同じく引数の型を持つ (`C.new(int)`、`S.ctor(float,float)`)。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
 | 静的コンストラクタ | **-** | |
 | デストラクタ / ファイナライザ | **N/A** | |
 | イベント | **-** | |
 | インデクサ (`this[int]`) | **-** | |
-| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.__add` / `V.__sub` / `V.__mul` / `V.__div` / `V.__mod` / `V.__unm`、同じ operator の複数 overload は `V.__mul__V__V` `V.__mul__V__float` のように parameter の型を付ける) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
+| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.__add` / `V.__sub` / `V.__mul` / `V.__div` / `V.__mod` / `V.__unm` に parameter の型を付けた名前: `V.__mul(V,V)`、`V.__mul(V,float)`) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
 | 暗黙/明示変換演算子 | **-** | TCS1001 |
 | ローカル関数 (C# 7) | **-** | unsupported 診断あり |
 | 静的ローカル関数 (C# 8) | **-** | unsupported 診断あり |
@@ -1035,9 +1035,9 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 
 | C# | IL の名前 | 規則 |
 |----|-----|------|
-| user の field / property / method `BeginPass`, `hp`, `_maxHp`, `XMLValue` | `BeginPass`, `hp`, `_maxHp`, `XMLValue` | C# の識別子のまま。IL の名前 (tcs2c の C 名 `tcs_entry_<Class>_<Method>` の元) も同じ |
+| user の field / property `hp`, `_maxHp`, `XMLValue` | `hp`, `_maxHp`, `XMLValue` | C# の識別子のまま |
 | user の enum メンバ `BigValue`, `RGBA8` | `BigValue`, `RGBA8` | C# の識別子のまま |
-| method の overload `Show()`, `Show(int)`, `Total<T>(List<T>, Func<T, float>)` | `Show`, `Show__int`, `Total__List_T__Func_T_float` | 同じ型に同名の method が複数あるときだけ、引数の型を `__` でつないで付ける (ref / out は `ref_` 等を前置、`int[]` は `int_arr`、`int?` は `int_opt`)。引数の無い overload は C# の名前のまま。interface の method を実装する method は interface の method の名前 |
+| method `BeginPass()`, `Show(int)`, `Take(out int, int[])`, `Total<T>(List<T>, Func<T, float>)` を `int` で閉じたもの | `BeginPass()`, `Show(int)`, `Take(out int,int[])`, `Total<int>(List<int>,Func<int,float>)` | C# の名前と引数の型。overload の数に依らない (overload を足しても元の method の名前は変わらない)。宣言した型は IL の型の名前、参照型の `?` は付けない。interface の method を実装する method は interface の method の名前。host は C# の名前で引ける: tcs VM は `tvm_find(vm, "Game.Show")` (その名前の method が 1 つのとき)、C の `--lib` は `tcs_entry_<Class>_<Method>` (class にその名前の method が 1 つのとき。overload は引数の型を付けた C の名前) |
 | 入れ子の型 `Outer.Inner`、namespace の中の `Game.Outer.Inner` | `Outer_Inner`、`Game_Outer_Inner` | 外側の型と namespace の名前を `_` でつなぐ。型名の `_` は TCS1001 なので、別の型と同じ名前にならない |
 | ユーザ型と同名のローカル束縛 `V` | `V_` | `_` を後置。同じ member body に `V_` があれば `V__` のように足す |
 | custom property `Width` | `get_Width` / `set_Width` | accessor 名の接頭辞に C# の名前 |
@@ -1051,7 +1051,7 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 | `const` field (enum メンバ以外) | 値を inline | C# の意味論どおり |
 | BCL / TinySystem のメンバ (`List.Add`, `Math.Min`) | runtime の名前のまま | source に宣言の無い symbol は写さない |
 
-user の member は C# の識別子のまま IL の名前になるので、同じ型の中で名前が衝突することは無い。overload に型を付けた名前が他の member と同じ綴りになる場合 (`F(int)` の `F__int` と method `F__int`) は MethodOverload (TCS1001)。
+user の field と property は C# の識別子のまま、method は C# の名前と引数の型が IL の名前になるので、同じ型の中で名前が衝突することは無い (識別子は `(` を持てない)。C の識別子は、method の名前の後に `__` と引数の型を置く (`tcs_m_Game_Show__int`。型の中の `,` `<` `>` `[]` などは `Z` と 1 文字で書く: `tcs_m_Game_Take__intZcListZlintZg`)。
 
 user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。`--ref` の型は対象外。
 

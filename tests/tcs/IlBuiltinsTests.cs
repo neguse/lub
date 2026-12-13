@@ -112,7 +112,7 @@ public class IlBuiltinsTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlCall(\"Math.Atan2\", [IlLit(Float, 1", body);
         Assert.DoesNotContain("IlCall(\"Math.Atan2\", [IlLit(Int", body);
     }

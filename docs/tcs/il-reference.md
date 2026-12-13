@@ -27,7 +27,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //     interface は継承した member も自分の Methods に持つ
 //   .Ctors: explicit constructor (Name/Parameters/ParameterTypes/Body)。空なら
 //     default 初期化のみ。Body は field default + initializer 適用後に実行。
-//     Name は呼び出しの IlNewObj.Ctor.Name / IlStaticCall の Callee.Name と同じ (`new`、`new__int`)
+//     Name は呼び出しの IlNewObj.Ctor.Name / IlStaticCall の Callee.Name と同じ (型が宣言なしに持つものと record の positional は `new`、宣言したものは `new(int)`)
 //   .IsRecord: record class (T243)。positional parameter が Fields の先頭に
 //     並び (base へ渡すだけの parameter は C# 同様に合成しない)、Ctors の 1 つは
 //     それらへの代入 + base 引数。==/!= は構造等価 (backend が field 比較を
@@ -43,7 +43,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   / Methods (method + custom property accessor + operator、呼び出しは
 //   IlStaticCall("S", "M", [receiver, args])、IsStatic なら receiver なし) / StaticFields
 //   (static field と static auto property。読み書きは IlStaticField("S", name))
-//   / Ctors (explicit または positional、IlStaticCall("S", "ctor", args)、複数なら `ctor__float` の形)
+//   / Ctors (explicit または positional、IlStaticCall("S", "ctor(float)", args)。positional は `ctor`)
 //   / IsRecord (==/!= は IlStaticCall("S", "op_Equality"))
 // result.Enums: enum 名 (hot reload の added field default 判定)
 // result.EnumTypes: List<ExEnum> — enum の定数表 (Name / MemberNames (user の enum は C# の名前、--ref の enum は host の名前) /
@@ -69,7 +69,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 tcs VM と C は種類と `Name` を自分の型に写し、表示名から型を引かない。
 `IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
 entity (型、field、method、accessor、constructor) を指す node の field は `IlRef` (`Compiler/Il.cs`) で、entity の symbol (型の `TypeDeclSym` と member の `Symbol`、accessor なら property とその役) を持つ。名前の文字列は持たない。
-`IlRef` を作るのは `Compiler/IlNames.cs` だけで、entity ごとに 1 つ作り、text が要る所 (IL の text、C の識別子、tcs VM の module の名前の表) のための名前 (`Owner` は型の export の項の名前、`Name` は member の名前) を symbol から 1 度だけ作る。method の名前は `IlNames.MethodName` の規則 (同じ名前の method が型に複数あれば parameter の型を付ける。interface の method を実装する method は interface の method の名前) による。
+`IlRef` を作るのは `Compiler/IlNames.cs` だけで、entity ごとに 1 つ作り、text が要る所 (IL の text、C の識別子、tcs VM の module の名前の表) のための名前 (`Owner` は型の export の項の名前、`Name` は member の名前) を symbol から 1 度だけ作る。method の名前 (text) は `IlNames.MethodName` が宣言から決める: C# の名前と parameter の型 (`Add(int,List<Node>)`、out は `out int`、宣言した型は export の項の名前、参照型の `?` は付けない)。型がほかに何を宣言しているかには依らないので、overload を足しても元の method の text は変わらない。識別子は `(` を持てないので、同じ型の 2 つの member が同じ text になることは無い。interface の method を実装する method は、その interface の method と同じ text を持つ (型の 1 つの slot である)。closed な generic method は名前の後に型引数を持つ (`Map<int,string>(List<int>)`)。closed な型の member で parameter の型が型 parameter を含むものは、閉じた型の後に宣言の型を持つ (`Put(int:!0)`。`Box<int>` の `Put(T)` と `Put(int)` を分ける)。宣言した constructor は `new(int)` / `ctor(int)`、operator は `__mul(Vec,float)`。`ExMethod.CsName` は C# の名前で、host が method を名前で引く所 (下) が使う。
 下の表は `IlRef` を、それが指すものの名前で書く。
 型 (`IlType`) の宣言した型と、enum の型を渡す組み込みの呼び出し (`String.FormatEnum` の引数) は、export の項の名前の文字列で型を指す。
 
@@ -219,4 +219,4 @@ il-spec 付録 A。
 
 - Body == null の method（診断構文、method group 参照等）
 (2026-07-18 時点で契約は完備: top-level 文は export が作る class (`Result.TopLevelClass`。`TopLevel`) の static な `Main` の本体、entry は `Compiler/IlEntry.cs` が決める (`static void Main()` を持つ class。top-level 文があればそれ)、operator は
-`IlNames.OperatorName` の名前 (`__add`、overload は `__mul__V__float` のように parameter の型を付ける) の static ExMethod として Methods に現れ、呼び出し箇所は IlCall)
+`IlNames.OperatorName` の名前 (`__add(V,V)`、`__mul(V,float)` のように parameter の型を持つ) の static ExMethod として Methods に現れ、呼び出し箇所は IlCall)

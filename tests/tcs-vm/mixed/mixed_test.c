@@ -40,9 +40,10 @@ int main(int argc, char **argv) {
   /* Reads a VM object as a tcs2c struct */
   Tcs_Pt *p = (Tcs_Pt *)obj.p;
   printf("tcs2c reads: X=%d Y=%g On=%d Z=%d next=%s sum=%d\n", p->f_X, p->f_Y,
-         p->f_On, p->f_Z, p->f_Next == p ? "self" : "other", tcs_m_Game_Sum(p));
+         p->f_On, p->f_Z, p->f_Next == p ? "self" : "other",
+         tcs_m_Game_Sum__Pt(p));
   /* Written by a tcs2c function and read by a VM function */
-  tcs_m_Game_Bump(p);
+  tcs_m_Game_Bump__Pt(p);
   TvmSlot sum, y;
   if (tvm_call(vm, tvm_find(vm, "Game.Sum"), &obj, 1, &sum, 1) != TVM_OK ||
       tvm_call(vm, tvm_find(vm, "Game.Y"), &obj, 1, &y, 1) != TVM_OK)

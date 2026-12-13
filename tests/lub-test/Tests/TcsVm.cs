@@ -132,7 +132,7 @@ public static class TcsVm
             var native = await run.Exec(exe, []);
             run.Check(native.Stdout == vm.Stdout && native.Ok == vm.Ok, $"C differs (exit vm={vm.ExitCode} c={native.ExitCode})");
         }
-        if (fault) run.Check(Regex.IsMatch(vm.Text, $@"at {Regex.Escape(entry)}\.[A-Za-z<>0-9]* \({Regex.Escape(name)}\.cs:[0-9]*\)"), "no fault trace");
+        if (fault) run.Check(Regex.IsMatch(vm.Text, $@"at {Regex.Escape(entry)}\.[A-Za-z<>0-9]*\([^)]*\) \({Regex.Escape(name)}\.cs:[0-9]*\)"), "no fault trace");
     }
 
     /// <summary>The robustness of loading (docs/tcs/vm-design.md §16): when a .tcsb is mutated, the loader and the verifier only return an error, or safely run

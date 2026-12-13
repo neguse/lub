@@ -237,8 +237,8 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 
 ### 8.3 関数の解決
 
-- VM は関数表を持つ。関数は名前を持ち (`型.method`。overload は引数の型を `__` でつなぐ `Game.Add__int__int`、constructor は `型.ctor`、lambda は `外側の関数<lambdaN:本文の指紋>`)、`CALL` の即値は関数表の番号
-- host は関数を名前で引く (`tvm_find`)。hot reload は module ごと新版に入れ替えるので、番号は reload を跨いで保たれない (§13.1)
+- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN:本文の指紋>`)、`CALL` の即値は関数表の番号
+- host は関数を名前で引く (`tvm_find`)。関数の名前そのもの (`Game.Add(int,int)`) か、method の C# の名前 (`Game.Add`) を渡す。C# の名前は、module にその名前の method が 1 つだけあるときにそれを指し、overload があれば -1 を返す (host は関数の名前で指す)。`tvm_invoke_method` の method の名前も同じ規則で引く (`tvm_names`)。hot reload は module ごと新版に入れ替えるので、番号は reload を跨いで保たれない (§13.1)
 - `CALLI` (interface): receiver の型の itable (selector の番号 → 関数表の番号の整列済みの配列) を二分探索で引く。継承が無い ので dispatch はこれだけ
 
 ### 8.4 closure と method group
@@ -413,7 +413,7 @@ int        tvm_host(TvmVm *vm, const char *name, const char *params, const char 
 TvmStatus  tvm_load(TvmVm *vm, const uint8_t *bytes, size_t size);
 TvmStatus  tvm_apply(TvmVm *vm, const uint8_t *module, size_t size, const uint8_t *plan, size_t plan_size);
 TvmStatus  tvm_apply_batch(TvmVm *vm, const uint8_t *batch, size_t size);   // §13.3 の vm_batch
-int32_t    tvm_find(TvmVm *vm, const char *name);      // "Game.OnFrame" (関数表の番号)
+int32_t    tvm_find(TvmVm *vm, const char *name);      // "Game.OnFrame" か "Game.OnFrame(float)" (関数表の番号)
 int32_t    tvm_entry(TvmVm *vm);
 TvmStatus  tvm_call(TvmVm *vm, int32_t f, const TvmSlot *args, size_t nargs, TvmSlot *rets, size_t nrets);
 TvmStatus  tvm_invoke(TvmVm *vm, void *closure, const TvmSlot *args, size_t nargs, TvmSlot *rets, size_t nrets);

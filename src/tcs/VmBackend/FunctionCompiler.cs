@@ -1382,28 +1382,10 @@ public sealed class FunctionCompiler
         return VType.Null;
     }
 
-    // The same call written by name, which is the form the functions for the program's functions take
-    private static IlCall Named(IlStaticCall c)
-    {
-        return new IlCall(c.Callee.Owner + "." + c.Callee.Name, c.Args, c.Ty, c.Origin);
-    }
-
-    private string StaticMethod(string callee, out ExMethod method)
+    private string StaticMethod(string cls, string name, out ExMethod method)
     {
         method = new ExMethod();
-        var u = new Utf8Bytes(callee);
-        var dot = -1;
-        for (var i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') dot = i;
-        }
-        if (dot < 0)
-        {
-            _m.Fail.Internal($"{_f.Name}: call '{callee}' is not in the VM yet");
-            return "";
-        }
-        var cls = ContractFacts.Sub(callee, 0, dot);
-        var name = Strings.From(callee, dot + 1);
+        string callee = cls + "." + name;
         if (!_m.Classes.TryGetValue(cls, out ExClass? info))
         {
             _m.Fail.Internal($"{_f.Name}: call '{callee}' is not in the VM yet");
@@ -1699,7 +1681,7 @@ public sealed class FunctionCompiler
             return HostCall(hostValue.Value.Full, getter, new List<IlExpr>(), dest);
         }
         if (e is IlStaticCall scl)
-            return UserCall(Named(scl), dest);
+            return UserCall(scl, dest);
         if (e is IlInvoke inv)
             return Invoke(inv, dest);
         if (e is IlDynCall dc)
@@ -2054,7 +2036,7 @@ public sealed class FunctionCompiler
             ExMethod? ts = null;
             foreach (var m in _m.Classes[t.Name].Methods)
             {
-                if (m.Name == "ToString" && !m.IsStatic)
+                if (m.Name == "ToString()" && !m.IsStatic)
                 {
                     ts = m;
                     break;
@@ -2456,21 +2438,21 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>A call of a function of the program (never a built-in): a member or a constructor of a struct, or a method of a class.</summary>
-    private Val UserCall(IlCall c, Val? dest)
+    private Val UserCall(IlStaticCall c, Val? dest)
     {
-        if (c.Callee.EndsWith(".op_Equality") && c.Args.Count >= 2)
+        if (c.Callee.Kind == IlRefKind.Equality && c.Args.Count >= 2)
         {
             var et = TypeOf(c.Args[0]);
             if (et.IsAggregate) return ValueEq(c.Args[0], c.Args[1], et, dest);
         }
-        string? sm = StructMember(c.Callee, out ExMethod? smMethod, out ExCtor? smCtor);
+        string? sm = StructMember(c.Callee.Owner, c.Callee.Name, out ExMethod? smMethod, out ExCtor? smCtor);
         if (sm != null)
         {
             if (smCtor != null)
                 return StructCtorCall(c, sm, smCtor, dest);
             return StructCall(c, sm, smMethod!, null, dest);
         }
-        string cls = StaticMethod(c.Callee, out ExMethod method);
+        string cls = StaticMethod(c.Callee.Owner, c.Callee.Name, out ExMethod method);
         var index = RequestMethod(cls, method);
         if (!method.IsStatic)
         {
@@ -2522,19 +2504,10 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private string? StructMember(string callee, out ExMethod? method, out ExCtor? ctor)
+    private string? StructMember(string st, string name, out ExMethod? method, out ExCtor? ctor)
     {
         method = null;
         ctor = null;
-        var u = new Utf8Bytes(callee);
-        int dot = -1;
-        for (int i = 0; i < u.Length; i++)
-        {
-            if (u[i] == '.') dot = i;
-        }
-        if (dot < 0) return null;
-        string st = Strings.Prefix(callee, dot);
-        string name = Strings.From(callee, dot + 1);
         if (!_m.Structs.TryGetValue(st, out ExStruct? info)) return null;
         foreach (var k in info.Ctors)
         {
@@ -2555,7 +2528,7 @@ public sealed class FunctionCompiler
         return null;
     }
 
-    private Val StructCtorCall(IlCall c, string st, ExCtor ctor, Val? dest)
+    private Val StructCtorCall(IlStaticCall c, string st, ExCtor ctor, Val? dest)
     {
         var info = _m.Structs[st];
         var inits = new List<ExField>();
@@ -2926,7 +2899,7 @@ public sealed class FunctionCompiler
     {
         int index;
         ExMethod method;
-        string? memberStruct = StructMember(g.Method.Owner + "." + g.Method.Name, out ExMethod? memberMethod, out ExCtor? memberCtor);
+        string? memberStruct = StructMember(g.Method.Owner, g.Method.Name, out ExMethod? memberMethod, out ExCtor? memberCtor);
         if (memberStruct != null && memberMethod != null && memberMethod.IsStatic)
         {
             // Static method of a struct (a struct's statics are free functions, same as a class's)
@@ -2938,7 +2911,7 @@ public sealed class FunctionCompiler
         }
         else
         {
-            string cls = StaticMethod(g.Method.Owner + "." + g.Method.Name, out ExMethod m0);
+            string cls = StaticMethod(g.Method.Owner, g.Method.Name, out ExMethod m0);
             method = m0;
             index = RequestMethod(cls, method);
         }
@@ -4014,11 +3987,11 @@ public sealed class FunctionCompiler
             var ict = TypeOf(inv.Recv);
             if (ict.Tag == VT.Class)
             {
-                var iinfo = OutCall(new IlCall(ict.Name + "." + inv.Method.Name, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null));
+                var iinfo = OutCall(ict.Name, inv.Method.Name);
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
-                    call0 = new IlStaticCall(IlNames.Named(IlRefKind.Method, ict.Name, inv.Method.Name), P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
+                    call0 = new IlStaticCall(inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
                 }
             }
         }
@@ -4065,8 +4038,8 @@ public sealed class FunctionCompiler
         }
         if (call0 is IlStaticCall userCall)
         {
-            var call = Named(userCall);
-            var info = OutCall(call);
+            var call = userCall;
+            var info = OutCall(call.Callee.Owner, call.Callee.Name);
             if (info != null)
             {
                 // [ret?, out...] = call
@@ -4151,17 +4124,8 @@ public sealed class FunctionCompiler
         return found;
     }
 
-    private OutInfo? OutCall(IlCall call)
+    private OutInfo? OutCall(string cls, string name)
     {
-        var u = new Utf8Bytes(call.Callee);
-        var dot = -1;
-        for (var k = 0; k < u.Length; k++)
-        {
-            if (u[k] == '.') dot = k;
-        }
-        if (dot < 0) return null;
-        var cls = u.Slice(0, dot).ToString();
-        var name = u.Slice(dot + 1, u.Length - dot - 1).ToString();
         ExMethod? method = null;
         var isStruct = false;
         if (_m.Classes.TryGetValue(cls, out ExClass? ci))
@@ -4199,7 +4163,7 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>Call of a function with outs: returns a value with the leaves of the return value followed by the leaves of the outs.</summary>
-    private Val CallWithOuts(IlCall call, OutInfo info)
+    private Val CallWithOuts(IlStaticCall call, OutInfo info)
     {
         var all = new List<VType>();
         if (info.Ret.Tag != VT.Void) all.Add(info.Ret);
@@ -4252,7 +4216,7 @@ public sealed class FunctionCompiler
 
     /// <summary>Call of a struct member (il-spec §10): `S.M(recv, args)`. Instance members pass self by value and
     /// write the returned self back to recv's location (when recv is a variable, field, or element). extraRets is for the outs.</summary>
-    private Val StructCall(IlCall call, string st, ExMethod method, List<VType>? extraRets = null, Val? dest = null)
+    private Val StructCall(IlStaticCall call, string st, ExMethod method, List<VType>? extraRets = null, Val? dest = null)
     {
         var index = _m.Request(st + "." + method.Name, def => new FunctionCompiler(_m, def, st).CompileStructMethod(method));
         var types = new List<VType>();

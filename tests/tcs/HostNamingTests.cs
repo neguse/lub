@@ -132,7 +132,7 @@ public class HostNamingTests
         Assert.Empty(result.Diagnostics);
         var player = result.Classes.Single(c => c.Name == "Player");
         Assert.Equal(["Hp", "MaxHp", "Level"], player.Fields.Select(f => f.Name));
-        Assert.Equal(["get_Clamped", "set_Clamped", "AddHp", "OnFrame"],
+        Assert.Equal(["get_Clamped", "set_Clamped", "AddHp(int)", "OnFrame()"],
             player.Methods.Select(m => m.Name));
         Assert.Equal(["PosX", "posY"],
             result.Classes.Single(c => c.Name == "Point").Fields.Select(f => f.Name));

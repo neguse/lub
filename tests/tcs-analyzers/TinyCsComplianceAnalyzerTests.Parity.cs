@@ -54,15 +54,6 @@ public partial class TinyCsComplianceAnalyzerTests
         public class D : B { }
         """)]
     [InlineData("""
-        public interface IA { void F(int a); }
-        public interface IB { void F(string s); }
-        public class T : IA, IB
-        {
-            public void F(int a) { }
-            public void F(string s) { }
-        }
-        """)]
-    [InlineData("""
         using System.Collections.Generic;
         public interface IShape { int Area(); }
         public struct Sq : IShape { public int S; public int Area() => S * S; }

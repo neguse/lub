@@ -69,7 +69,7 @@ public class IlBuiltVarTypeTests
     public void TemporaryHasTheTypeOfItsValue()
     {
         var program = IlExport.Export([Source]);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "Init").Body!;
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "Init").Body!;
         var vars = new List<IlVar>();
         CollectVars(body, vars);
         var init = vars.First(v => v.Name == "__tcs_b0");
@@ -90,7 +90,7 @@ public class IlBuiltVarTypeTests
     public void VariableHasTheTypeOfItsDeclaration(string method, string name, string kind)
     {
         var program = IlExport.Export([Source]);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == method).Body!;
+        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == method).Body!;
         var vars = new List<IlVar>();
         CollectVars(body, vars);
         Assert.Empty(program.Diagnostics);

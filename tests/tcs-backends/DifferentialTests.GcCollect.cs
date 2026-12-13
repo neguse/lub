@@ -184,7 +184,7 @@ public class GcCollectDifferentialTests
             {
                 tcs_lib_init();
                 size_t before = tcs_gc_frames;
-                tcs_m_P_Main();
+                tcs_m_P_Main__();
                 printf("boundaries=%zu nursery=%zu\n", tcs_gc_frames - before, tcs_gc_nursery_bytes);
                 return 0;
             }

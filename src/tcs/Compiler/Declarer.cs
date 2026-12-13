@@ -1403,25 +1403,6 @@ public sealed class Declarer
 
     private void AssignIlNames(TypeDeclSym t)
     {
-        // If there are several methods with the same name, distinguish them by signature
-        foreach (var m in t.Members)
-        {
-            if (m.Kind != SymKind.Method) continue;
-            var same = t.Lookup(m.Name)!;
-            int methods = 0;
-            foreach (var o in same)
-            {
-                if (o.Kind == SymKind.Method) methods++;
-            }
-            m.IlName = methods > 1 ? m.Name + "__" + Signature(m) : m.Name;
-        }
-        // Constructor (struct new is the function that creates the default value, so the constructor is ctor)
-        string ctorBase = t.IsStruct ? "ctor" : "new";
-        if (t.Ctors.Count == 1) t.Ctors[0].IlName = ctorBase;
-        else
-        {
-            foreach (var c in t.Ctors) c.IlName = ctorBase + "__" + Signature(c);
-        }
         if (t.IsStruct)
         {
             bool immutable = t.Decl.Has(Mods.Readonly);

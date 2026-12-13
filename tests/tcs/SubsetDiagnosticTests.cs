@@ -415,27 +415,29 @@ public class SubsetDiagnosticTests
         Assert.True(result.Success, string.Join("\n", result.Errors));
     }
 
-    // A method that implements an interface method takes the interface method's name. Implementing two methods with the same name from different
-    // interfaces gives them the same IL name
+    // A method is its name and its parameter types: two methods of one name from two interfaces, and a member spelled like a name with types,
+    // are different members (what they do is compared with .NET in tests/tcs-backends, MethodIdentityDifferentialTests)
     [Fact]
-    public void ImplementingSameNameFromTwoInterfaces_IsMethodOverload()
+    public void ImplementingSameNameFromTwoInterfaces_IsAccepted()
     {
         var result = Checker.Check(["""
             public interface IA { void F(int a); }
             public interface IB { void F(string s); }
-            public class T : IA, IB
+            public interface IH<T> { void H(T x); }
+            public class T : IA, IB, IH<int>, IH<string>
             {
                 public void F(int a) { }
                 public void F(string s) { }
+                public void H(int x) { }
+                public void H(string x) { }
             }
             """]);
 
-        AssertUnsupportedError(result, "MethodOverload");
+        Assert.Empty(result.Errors);
     }
 
-    // A member spelled the same as an overload name (`F__int`) gets the same IL name
     [Fact]
-    public void OverloadNameCollidingWithMember_IsMethodOverload()
+    public void MemberSpelledLikeAnOverload_IsAccepted()
     {
         var result = Checker.Check(["""
             public class T
@@ -445,6 +447,21 @@ public class SubsetDiagnosticTests
                 public static void F__int() { }
             }
             """]);
+
+        Assert.Empty(result.Errors);
+    }
+
+    // The methods of a `--ref` interface are called by their C# names, so two methods that implement its overloads would be one name
+    [Fact]
+    public void ImplementingOverloadsOfARefInterface_IsMethodOverload()
+    {
+        var result = Checker.Check(["""
+            public class T : Host.IRun
+            {
+                public void F(int a) { }
+                public void F(string s) { }
+            }
+            """], referenceSources: ["namespace Host { public interface IRun { void F(int a); void F(string s); } }"]);
 
         AssertUnsupportedError(result, "MethodOverload");
     }

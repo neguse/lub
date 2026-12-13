@@ -577,12 +577,14 @@ TvmStatus tvm_invoke_method(TvmVm *vm, void *object, const char *method,
     return TVM_LOAD_ERROR;
   }
   const TvmProto *f = NULL;
-  for (uint32_t k = 0; k < t->nitable && !f; k++) {
+  bool overloads = false;
+  for (uint32_t k = 0; k < t->nitable; k++) {
     const TvmSelector *sel = &vm->selectors[t->itable[k].selector];
-    const TvmProto *g = &vm->funcs[t->itable[k].func];
-    if (strcmp(sel->name, method) == 0 && g->nparams == nargs + 1 &&
-        g->nret <= nrets)
-      f = g;
+    if (!tvm_names(sel->name, method))
+      continue;
+    if (f && f != &vm->funcs[t->itable[k].func])
+      overloads = true;
+    f = &vm->funcs[t->itable[k].func];
   }
   if (!f) {
     /* Interfaces of --ref modules are not in the VM itable, so look up the
@@ -590,10 +592,11 @@ TvmStatus tvm_invoke_method(TvmVm *vm, void *object, const char *method,
     char name[512];
     snprintf(name, sizeof name, "%s.%s", t->name, method);
     int32_t i = tvm_find(vm, name);
-    if (i >= 0 && vm->funcs[i].nparams == nargs + 1 &&
-        vm->funcs[i].nret <= nrets)
+    if (i >= 0)
       f = &vm->funcs[i];
   }
+  if (overloads || (f && (f->nparams != nargs + 1 || f->nret > nrets)))
+    f = NULL;
   if (!f) {
     tvm_set_error(
         vm, "tvm_invoke_method: %s has no method %s with %zu argument slots",

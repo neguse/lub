@@ -168,7 +168,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   渡し、変異は捨てられる (C# と同じ)。rvalue の struct の field (auto-property を含む
   property の結果の `.Inner`) と、宣言した型の constructor の外の readonly field も値で、copy を渡す。backend は place のアドレス渡し
   (C: `Tcs_S *self`) で copy を省いてよい
-- explicit ctor は `IlStaticCall("S", "ctor", args)` (複数あれば `ctor__float` の形): zero 値 → field initializer →
+- explicit ctor は `IlStaticCall("S", "ctor", args)` (名前は parameter の型を持つ: `ctor(float)`): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。

@@ -63,7 +63,7 @@ public class IlNullCheckTests
             if (c.Name != owner) continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name == method) return IlNodes.Dump(m.Body);
+                if (m.CsName == method) return IlNodes.Dump(m.Body);
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + owner + "." + method);
@@ -95,7 +95,7 @@ public class IlNullCheckTests
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\"))", literal);
 
         var call = Body(export, "P", "WriteCall");
-        int value = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+        int value = call.IndexOf("IlStaticCall(\"P\", \"Arg()\"");
         int write = call.IndexOf("IlAssign(IlField(IlNonNull(");
         Assert.True(value >= 0 && value < write, call);
     }
@@ -115,14 +115,14 @@ public class IlNullCheckTests
     public void Call_ChecksAfterTheArguments()
     {
         var export = Exported();
-        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Own\"", Body(export, "P", "Call"));
+        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Own()\"", Body(export, "P", "Call"));
         var variable = Body(export, "P", "CallWithVariable");
-        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Set\"", variable);
+        Assert.Contains("IlInvoke(IlNonNull(IlVar(\"b\")), \"Set(int)\"", variable);
 
         foreach (var name in new[] { "CallWithCall", "CallInExpression" })
         {
             var call = Body(export, "P", name);
-            int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+            int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg()\"");
             int invoke = call.IndexOf("IlInvoke(IlNonNull(");
             Assert.True(argument >= 0 && argument < invoke, call);
         }
@@ -134,7 +134,7 @@ public class IlNullCheckTests
         var export = Exported();
         var function = Body(export, "P", "CallFunction");
         // The function is checked at the call, after the argument is evaluated
-        int argument = function.IndexOf("IlStaticCall(\"P\", \"Arg\"");
+        int argument = function.IndexOf("IlStaticCall(\"P\", \"Arg()\"");
         int call = function.IndexOf("IlDynCall(IlNonNull(IlVar(\"f\"))");
         Assert.True(argument >= 0 && argument < call, function);
     }
@@ -153,8 +153,8 @@ public class IlNullCheckTests
     {
         var call = Body(Exported(), "P", "CallOwn");
         int made = call.IndexOf("IlNewObj(\"Box\"");
-        int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg\"");
-        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Plus\"");
+        int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg()\"");
+        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Plus(int)\"");
         Assert.True(made >= 0 && made < argument && argument < invoke, call);
     }
 
@@ -178,13 +178,13 @@ public class IlNullCheckTests
             if (c.Name != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name != "Call") continue;
+                if (m.CsName != "Call") continue;
                 var ret = (IlReturn)m.Body!.Stats[0];
                 var invoke = (IlInvoke)ret.Value!;
                 m.Body = new IlBlock(new List<IlStat> { ret with { Value = invoke with { Recv = ((IlNonNull)invoke.Recv).E } } });
             }
         }
-        Assert.Contains(IlTypeCheck.Violations(export), b => b.Contains("call of Own on a Box that is not checked for null"));
+        Assert.Contains(IlTypeCheck.Violations(export), b => b.Contains("call of Own() on a Box that is not checked for null"));
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public class IlNullCheckTests
             if (c.Name != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name != "Read") continue;
+                if (m.CsName != "Read") continue;
                 var ret = (IlReturn)m.Body!.Stats[0];
                 var field = (IlField)ret.Value!;
                 var unchecked_ = field with { Recv = ((IlNonNull)field.Recv).E };

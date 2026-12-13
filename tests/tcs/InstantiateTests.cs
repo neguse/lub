@@ -112,8 +112,8 @@ public class InstantiateTests
         Assert.Same(TypeSym.IntType, closed.Lookup("All")![0].Type.Elem);
         // A member whose type is the generic type itself has the closed type
         Assert.Same(closed, closed.Lookup("Next")![0].Type.Decl);
-        // Two overloads that have the same parameter types once closed keep the names their overloads have in the generic type
-        Assert.Equal(["Put__T", "Put__int"], closed.Members.Where(m => m.Name.StartsWith("Put")).Select(m => IlNames.MethodName(m)).ToArray());
+        // Two overloads that have the same parameter types once closed are told apart by the types as declared
+        Assert.Equal(["Put(int:!0)", "Put(int)"], closed.Members.Where(m => m.Name.StartsWith("Put")).Select(m => IlNames.MethodName(m)).ToArray());
     }
 
     [Fact]
@@ -125,13 +125,14 @@ public class InstantiateTests
         var id = p.Lookup("Id")![0];
         var closed = instances.Method(id, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Method(id, Args(TypeSym.IntType)));
-        Assert.Equal("Id_of_int", closed.Name);
+        Assert.Equal("Id<int>", closed.Name);
+        Assert.Equal("Id<int>(int)", IlNames.MethodName(closed));
         Assert.Null(closed.TypeParams);
         Assert.Same(id, closed.Open);
         Assert.Same(TypeSym.IntType, closed.Type);
         Assert.Same(TypeSym.IntType, closed.Params![0].Type);
         Assert.Contains(closed, p.Members);
-        Assert.Equal("Id_of_Box_of_string", instances.Method(id, Args(TypeSym.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
+        Assert.Equal("Id<global::Box<string>>", instances.Method(id, Args(TypeSym.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
     }
 
     [Fact]
@@ -141,12 +142,12 @@ public class InstantiateTests
         var instances = new Instances(c);
         var visit = TypeOf(c, "IVisitor").Lookup("Visit")![0];
         var closed = instances.Method(visit, Args(TypeSym.IntType))!;
-        Assert.Equal("Visit_of_int", closed.Name);
-        var implemented = TypeOf(c, "Shower").Lookup("Visit_of_int")![0];
+        Assert.Equal("Visit<int>", closed.Name);
+        var implemented = TypeOf(c, "Shower").Lookup("Visit<int>")![0];
         Assert.Same(TypeOf(c, "Shower").Lookup("Visit")![0], implemented.Open);
         // A call on the class names the same instance
         Assert.Same(implemented, instances.Method(TypeOf(c, "Shower").Lookup("Visit")![0], Args(TypeSym.IntType)));
-        Assert.Equal("Visit_of_int", IlNames.MethodName(implemented));
+        Assert.Equal("Visit<int>(int)", IlNames.MethodName(implemented));
     }
 
     // ---- What stops instantiation ----

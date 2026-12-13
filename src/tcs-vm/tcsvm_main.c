@@ -74,7 +74,9 @@ static TvmStatus load_state(TvmVm *vm, const char *path) {
 static TvmStatus call_named(TvmVm *vm, const char *cls, const char *method,
                             int required) {
   char name[512];
-  snprintf(name, sizeof name, "%s.%s", cls, method);
+  /* The functions of --lib take no argument: the text of the function names
+     that one, whatever overloads the class has */
+  snprintf(name, sizeof name, "%s.%s()", cls, method);
   int32_t f = tvm_find(vm, name);
   if (f < 0) {
     if (!required)

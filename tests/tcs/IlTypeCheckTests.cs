@@ -162,7 +162,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLocal(\"a\", IlNullableWrap(IlLit(Int, 0", body);
         // An int compared with `default` is a comparison of two ints
         Assert.Contains("IlBin(Eq, IlVar(\"x\"), IlLit(Int, 0", body);
@@ -177,7 +177,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.DoesNotContain("IlBin(Eq, IlVar(\"n\")", body);
     }
 
@@ -253,7 +253,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLocal(\"a\", IlUpcast(IlLit(Int, 5", body);
         Assert.Contains("IlLocal(\"e\", IlUpcast(IlVar(\"q\")", body);
         Assert.Contains("IlUpcast(IlLit(String", body);
@@ -293,7 +293,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
         Assert.Contains("IlAs(IlVar(\"s\"))", body);
     }
@@ -494,7 +494,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlLit(Float, 2", body);
         Assert.Contains("IlLit(Float, 4", body);
         Assert.DoesNotContain("IlLit(Int", body);
@@ -587,7 +587,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlNullableWrap(IlStructCopy(", body);
         Assert.DoesNotContain("IlStructCopy(IlNullableWrap(", body);
 
@@ -626,7 +626,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(AddNum, IlVar(\"f\"), IlLit(Float, 1", body);
         Assert.Contains("IlBin(Mul, IlVar(\"f\"), IlLit(Float, 2", body);
         Assert.Contains("IlCall(\"__tcs_fmod\", [IlNumericConvert(IlVar(\"n\")", body);
@@ -678,7 +678,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"x\"))", body);
         Assert.Contains("IlCall(\"__tcs_str\", [IlVar(\"n\")])", body);
         Assert.Contains("IlBin(Eq, IlUpcast(IlVar(\"a\")), IlUpcast(IlVar(\"b\")))", body);
@@ -745,7 +745,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.Name == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.DoesNotContain("IlRefCast", body);
     }
 

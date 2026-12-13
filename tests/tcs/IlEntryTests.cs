@@ -62,7 +62,8 @@ public class IlEntryTests
         var top = program.Classes.Single(c => c.Name == "TopLevel");
         var main = top.Methods.Single();
         Assert.True(main.IsStatic);
-        Assert.Equal("Main", main.Name);
+        Assert.Equal("Main()", main.Name);
+        Assert.Equal("Main", main.CsName);
         Assert.Single(main.Body!.Stats);
         Assert.Equal("TopLevel", IlEntry.Find(program, "", out string error));
         Assert.Equal("", error);

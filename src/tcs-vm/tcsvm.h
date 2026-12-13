@@ -203,8 +203,9 @@ TvmStatus tvm_invoke(TvmVm *vm, void *closure, const TvmSlot *args,
 
 /* Calls an instance method of a VM object by name (X-4: when a VM class
    implements an interface of a C module, the C dispatcher calls it). Looked up
-   in the itable by name and argument count. args / rets are the leaves
-   excluding self */
+   in the itable. method names it as in tvm_find (its text, or its C# name when
+   the type has one method of that name). args / rets are the leaves excluding
+   self */
 TvmStatus tvm_invoke_method(TvmVm *vm, void *object, const char *method,
                             const TvmSlot *args, size_t nargs, TvmSlot *rets,
                             size_t nrets);
@@ -239,8 +240,14 @@ TvmHandle tvm_hold(TvmVm *vm, void *object);
 void *tvm_handle_get(TvmVm *vm, TvmHandle h);
 void tvm_release(TvmVm *vm, TvmHandle h);
 
-/* Looks up a function by name ("Particles.Main"). -1 if missing. */
+/* Looks up a function. name is the text of the function in the module
+   ("Game.Add(int,int)"), or the C# name of a method ("Game.Add"), which names
+   the method when the module has exactly one method of that name. -1 if there
+   is none, or if the C# name has overloads (name one by its text). */
 int32_t tvm_find(TvmVm *vm, const char *name);
+/* Whether text (the text of a method, "Add(int,int)") is what name names: the
+   same text, or the C# name of the method ("Add"). */
+bool tvm_names(const char *text, const char *name);
 /* The function the module marked as entry (-1 if none). */
 int32_t tvm_entry(TvmVm *vm);
 

@@ -235,10 +235,60 @@ public sealed class CType
 
 public static class Names
 {
-    // The name as a C identifier. A name that is not one is written as the text that stops the emitter (CFail.Unsupported)
+    // The name as a C identifier. An identifier is itself. The text of a method (`Add(int,List<Node>)`, IlNames.MethodName) is its name, `__`,
+    // and its parameter types written without `_` next to `_` (Signature): the part after the last `__` is the signature, so two texts never give one identifier.
+    // Any other name is written as the text that stops the emitter (CFail.Unsupported)
     public static string Id(string name)
     {
-        return IsId(name) ? name : CFail.Unsupported;
+        if (IsId(name)) return name;
+        var u = new Utf8Bytes(name);
+        int head = 0;
+        while (head < u.Length && u[head] != '(' && u[head] != '<') head++;
+        if (head == u.Length || u[u.Length - 1] != ')') return CFail.Unsupported;
+        string start = u.Slice(0, head).ToString();
+        if (!IsId(start)) return CFail.Unsupported;
+        string? sig = Signature(u, u[head] == '(' ? head + 1 : head, u.Length - 1);
+        return sig == null ? CFail.Unsupported : start + "__" + sig;
+    }
+
+    // The bytes [from, to) of the text of a method as part of a C identifier: letters and digits are themselves, `_` between two of them is itself,
+    // and every other character is `Z` and a letter (`Z` itself is `ZZ`). null when the text has a character that has no letter
+    private static string? Signature(Utf8Bytes u, int from, int to)
+    {
+        var parts = new List<string>();
+        bool lastAlnum = false;
+        for (int i = from; i < to; i++)
+        {
+            int c = u[i];
+            string code = "";
+            if (c == 'Z') code = "ZZ";
+            else if (IsAlnum(c)) code = u.Slice(i, 1).ToString();
+            else if (c == '_') code = lastAlnum && i + 1 < to && IsAlnum(u[i + 1]) ? "_" : "Zu";
+            else if (c == ',') code = "Zc";
+            else if (c == '<') code = "Zl";
+            else if (c == '>') code = "Zg";
+            else if (c == '?') code = "Zq";
+            else if (c == '(') code = "Zp";
+            else if (c == ')') code = "Zr";
+            else if (c == '.') code = "Zd";
+            else if (c == ' ') code = "Zs";
+            else if (c == '!') code = "Zx";
+            else if (c == ':') code = "Zo";
+            else if (c == '[' && i + 1 < to && u[i + 1] == ']')
+            {
+                code = "Za";
+                i++;
+            }
+            else return null;
+            parts.Add(code);
+            lastAlnum = c != '_' && code != "Zu" && IsAlnum(c);
+        }
+        return string.Join("", parts);
+    }
+
+    private static bool IsAlnum(int c)
+    {
+        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9';
     }
 
     // Names usable as C identifiers ([A-Za-z_][A-Za-z0-9_]*)
