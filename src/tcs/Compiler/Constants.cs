@@ -254,6 +254,53 @@ public static class Constants
         return ConstValue.OfFloat(r);
     }
 
+    // The value of `!` on a constant
+    public static ConstValue? FoldNot(ConstValue? a)
+    {
+        if (a == null || a.Kind != ConstKind.Bool) return null;
+        return ConstValue.OfBool(!a.B);
+    }
+
+    // The value of unary `-` or `+` (the text of e) on a constant of the promoted type. Negating the least int is an overflow where checked
+    public static ConstValue? FoldSign(BinderState state, Node e, ConstValue? a, TypeSym type)
+    {
+        if (a == null) return null;
+        bool negate = e.Text == "-";
+        if (type.Kind == TypeKind.Float) return ConstValue.OfFloat(negate ? -a.F : a.F);
+        int v = a.I;
+        if (negate && v == -2147483647 - 1 && type.Kind == TypeKind.Int && !state.Unchecked)
+            state.Error("CS0220", "The operation overflows at compile time in checked mode", e);
+        return ConstValue.OfInt(negate ? unchecked(-v) : v);
+    }
+
+    // The value of `~` on a constant
+    public static ConstValue? FoldComplement(ConstValue? a)
+    {
+        return a != null ? ConstValue.OfInt(~a.I) : null;
+    }
+
+    // The value of `&&` or `||` on two bool constants
+    public static ConstValue? FoldLogical(string op, ConstValue? a, ConstValue? b)
+    {
+        if (a == null || b == null || a.Kind != ConstKind.Bool || b.Kind != ConstKind.Bool) return null;
+        return ConstValue.OfBool(op == "&&" ? a.B && b.B : a.B || b.B);
+    }
+
+    // The value of `+` on two string constants
+    public static ConstValue? FoldConcat(ConstValue? a, ConstValue? b)
+    {
+        if (a == null || b == null || a.Kind != ConstKind.String || b.Kind != ConstKind.String) return null;
+        return ConstValue.OfString(a.S + b.S);
+    }
+
+    // The value of `==` or `!=` on two constants of the same type that is bool, string or an enum
+    public static ConstValue? FoldEqual(string op, ConstValue? a, ConstValue? b)
+    {
+        if (a == null || b == null) return null;
+        bool eq = a.Kind == ConstKind.Bool ? a.B == b.B : a.Kind == ConstKind.Int ? a.I == b.I : a.S == b.S;
+        return ConstValue.OfBool(op == "==" ? eq : !eq);
+    }
+
     public static ConstValue? FoldCompare(string op, ConstValue? a, ConstValue? b)
     {
         if (a == null || b == null) return null;

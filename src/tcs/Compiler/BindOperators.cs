@@ -34,7 +34,7 @@ public sealed class OperatorBinder
         Operand a;
         if (op == "-" && e.A!.Kind == NodeKind.IntLit)
         {
-            a = _b.Exprs.Bind(e.A, null);
+            a = _b.Exprs.Synthesize(e.A);
             if (_b.Exprs.ExactMin)
             {
                 // -2147483648
@@ -42,7 +42,7 @@ public sealed class OperatorBinder
                 return UnaryDone(e, mark, a, TypeSym.IntType, null, min, origin);
             }
         }
-        else a = _b.Exprs.Bind(e.A!, null);
+        else a = _b.Exprs.Synthesize(e.A!);
         var t = a.Type;
         if (t.IsError) return UnaryDone(e, mark, a, t, null, null, origin);
         if (t.Kind == TypeKind.Nullable && (op == "-" || op == "!" || op == "~" || op == "+"))
@@ -60,9 +60,7 @@ public sealed class OperatorBinder
             case "!":
                 {
                     a = _b.Conv.Coerce(a, TypeSym.BoolType, e.A!);
-                    ConstValue? c = null;
-                    if (a.Const != null && a.Const.Kind == ConstKind.Bool) c = ConstValue.OfBool(!a.Const.B);
-                    return UnaryDone(e, mark, a, TypeSym.BoolType, null, c, origin);
+                    return UnaryDone(e, mark, a, TypeSym.BoolType, null, Constants.FoldNot(a.Const), origin);
                 }
             case "-":
             case "+":
@@ -79,19 +77,7 @@ public sealed class OperatorBinder
                         return UnaryDone(e, mark, a, TypeSym.ErrorType, null, null, origin);
                     }
                     a = _b.Conv.Coerce(a, pt, e.A!);
-                    ConstValue? c = null;
-                    if (a.Const != null)
-                    {
-                        if (pt.Kind == TypeKind.Float) c = ConstValue.OfFloat(op == "-" ? -a.Const.F : a.Const.F);
-                        else
-                        {
-                            int v = a.Const.I;
-                            if (op == "-" && v == -2147483647 - 1 && pt.Kind == TypeKind.Int && !_b.Unchecked)
-                                Error("CS0220", "The operation overflows at compile time in checked mode", e);
-                            c = ConstValue.OfInt(op == "-" ? unchecked(-v) : v);
-                        }
-                    }
-                    return UnaryDone(e, mark, a, pt, null, c, origin);
+                    return UnaryDone(e, mark, a, pt, null, Constants.FoldSign(_b, e, a.Const, pt), origin);
                 }
             case "~":
                 {
@@ -103,9 +89,7 @@ public sealed class OperatorBinder
                         return UnaryDone(e, mark, a, TypeSym.ErrorType, null, null, origin);
                     }
                     a = _b.Conv.Coerce(a, pt, e.A!);
-                    ConstValue? c = null;
-                    if (a.Const != null) c = ConstValue.OfInt(~a.Const.I);
-                    return UnaryDone(e, mark, a, pt, null, c, origin);
+                    return UnaryDone(e, mark, a, pt, null, Constants.FoldComplement(a.Const), origin);
                 }
         }
         Error("CS0023", "Operator '" + op + "' cannot be applied", e);
@@ -219,30 +203,27 @@ public sealed class OperatorBinder
         {
             a = _b.Exprs.Check(e.A!, TypeSym.BoolType);
             b = _b.Exprs.Check(e.B!, TypeSym.BoolType);
-            ConstValue? folded = null;
-            if (a.Const != null && b.Const != null && a.Const.Kind == ConstKind.Bool && b.Const.Kind == ConstKind.Bool)
-                folded = ConstValue.OfBool(op == "&&" ? a.Const.B && b.Const.B : a.Const.B || b.Const.B);
-            return Done(e, mark, a, b, a, b, TypeSym.BoolType, null, folded, origin, 0, 0);
+            return Done(e, mark, a, b, a, b, TypeSym.BoolType, null, Constants.FoldLogical(op, a.Const, b.Const), origin, 0, 0);
         }
         int afterA;
         // == default / != default: the type of default comes from the other operand
         if ((op == "==" || op == "!=") && IsDefaultLiteral(e.A!))
         {
-            b = _b.Exprs.Bind(e.B!, null);
+            b = _b.Exprs.Synthesize(e.B!);
             a = _b.Exprs.Bind(e.A!, b.Type);
             afterA = _b.Temps.Count;
         }
         else if ((op == "==" || op == "!=") && IsDefaultLiteral(e.B!))
         {
-            a = _b.Exprs.Bind(e.A!, null);
+            a = _b.Exprs.Synthesize(e.A!);
             afterA = _b.Temps.Count;
             b = _b.Exprs.Bind(e.B!, a.Type);
         }
         else
         {
-            a = _b.Exprs.Bind(e.A!, null);
+            a = _b.Exprs.Synthesize(e.A!);
             afterA = _b.Temps.Count;
-            b = _b.Exprs.Bind(e.B!, null);
+            b = _b.Exprs.Synthesize(e.B!);
         }
         int afterB = _b.Temps.Count;
         var x = a;
@@ -276,9 +257,7 @@ public sealed class OperatorBinder
                 {
                     _b.Exprs.CheckStringifiable(a.Type, e.A!);
                     _b.Exprs.CheckStringifiable(b.Type, e.B!);
-                    ConstValue? joined = null;
-                    if (a.Const != null && b.Const != null && a.Const.Kind == ConstKind.String && b.Const.Kind == ConstKind.String) joined = ConstValue.OfString(a.Const.S + b.Const.S);
-                    return Done(e, mark, x, y, a, b, TypeSym.StringType, null, joined, origin, afterA, afterB);
+                    return Done(e, mark, x, y, a, b, TypeSym.StringType, null, Constants.FoldConcat(a.Const, b.Const), origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(b, rt, lt))
                 {
@@ -506,13 +485,7 @@ public sealed class OperatorBinder
         }
         if (lt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool || lt.Kind == TypeKind.String && rt.Kind == TypeKind.String)
         {
-            ConstValue? c = null;
-            if (a.Const != null && b.Const != null)
-            {
-                bool eq = a.Const.Kind == ConstKind.Bool ? a.Const.B == b.Const.B : a.Const.S == b.Const.S;
-                c = ConstValue.OfBool(e.Text == "==" ? eq : !eq);
-            }
-            return Done(e, mark, x, y, a, b, type, null, c, origin, afterA, afterB);
+            return Done(e, mark, x, y, a, b, type, null, Constants.FoldEqual(e.Text, a.Const, b.Const), origin, afterA, afterB);
         }
         if (lt.Kind == TypeKind.Tuple || rt.Kind == TypeKind.Tuple)
         {
@@ -523,13 +496,7 @@ public sealed class OperatorBinder
         if (lt.Kind == TypeKind.Struct && TypeSym.Same(lt, rt) && lt.Decl != null && lt.Decl.IsRecord) return Done(e, mark, x, y, a, b, type, null, null, origin, afterA, afterB);
         if (lt.Kind == TypeKind.Enum && TypeSym.Same(lt, rt))
         {
-            ConstValue? c = null;
-            if (a.Const != null && b.Const != null)
-            {
-                bool eq = a.Const.I == b.Const.I;
-                c = ConstValue.OfBool(e.Text == "==" ? eq : !eq);
-            }
-            return Done(e, mark, x, y, a, b, type, null, c, origin, afterA, afterB);
+            return Done(e, mark, x, y, a, b, type, null, Constants.FoldEqual(e.Text, a.Const, b.Const), origin, afterA, afterB);
         }
         bool ok = false;
         if (lt.Kind == TypeKind.Enum && b.Const != null && b.Const.Kind == ConstKind.Int && b.Const.I == 0) ok = true;
@@ -554,7 +521,7 @@ public sealed class OperatorBinder
 
     private Operand Coalesce(Node e, TypeSym? expected, int mark, IlPos origin)
     {
-        var a = _b.Exprs.Bind(e.A!, null);
+        var a = _b.Exprs.Synthesize(e.A!);
         int afterA = _b.Temps.Count;
         var x = a;
         var lt = a.Type;
@@ -567,7 +534,7 @@ public sealed class OperatorBinder
         if (!lt.IsNullable)
         {
             Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
-            b = _b.Exprs.Bind(e.B!, null);
+            b = _b.Exprs.Synthesize(e.B!);
             return Done(e, mark, x, b, a, b, lt, null, null, origin, afterA, _b.Temps.Count);
         }
         var inner = lt.Kind == TypeKind.Nullable ? lt.Elem : lt;
@@ -886,7 +853,7 @@ public sealed class OperatorBinder
         if (op == "=" && targetNode.Kind == NodeKind.Name && targetNode.Text == "_" && !targetNode.NullForgiving && _b.LookupLocal("_", null) == null)
         {
             // `_ = value`: the value is evaluated and dropped
-            var dropped = _b.Exprs.Bind(e.B!, null);
+            var dropped = _b.Exprs.Synthesize(e.B!);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, mark, dropped.Type, null, null, dropped.Type);
             var value = _b.Val(dropped, e.B!);
             return new Operand(new BoundAssign(new BoundDiscard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
@@ -928,7 +895,7 @@ public sealed class OperatorBinder
         }
         // Compound assignment: a op= b is a = (T)(a op b)
         string bop = op.Replace("=", "");
-        var b = _b.Exprs.Bind(e.B!, null);
+        var b = _b.Exprs.Synthesize(e.B!);
         var rt = b.Type;
         Symbol? sym = null;
         _compounded = b;
