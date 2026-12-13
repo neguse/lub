@@ -11,7 +11,6 @@ public class IlTypeTests
         switch (t.Kind)
         {
             case IlTypeKind.Named: return "Named:" + t.Text;
-            case IlTypeKind.Generic: return "Generic:" + t.Text;
             case IlTypeKind.Class:
             case IlTypeKind.Struct:
             case IlTypeKind.Interface:
@@ -23,7 +22,7 @@ public class IlTypeTests
     }
 
     // The type of the field `F` of class `Holder`, declared with the given type syntax
-    private static IlType FieldType(string type, string declarations = "", bool specialize = false)
+    private static IlType FieldType(string type, string declarations = "")
     {
         var program = IlExport.Export(["""
             using System;
@@ -31,7 +30,7 @@ public class IlTypeTests
             using TinySystem;
             using TinySystem.Text;
             #nullable enable
-            """ + "\n" + declarations + "\npublic class Holder { public " + type + " F = default!; }"], specializeGenerics: specialize);
+            """ + "\n" + declarations + "\npublic class Holder { public " + type + " F = default!; }"]);
         Assert.Empty(program.Diagnostics);
         return program.Classes.Single(c => c.Name == "Holder").Fields.Single(f => f.Name == "F").Type;
     }
@@ -136,17 +135,18 @@ public class IlTypeTests
         Assert.Equal("Game.Player", FieldType("Game.Player", Declared).Text);
     }
 
+    // A generic type is in the IL only as its closed instances
     [Fact]
-    public void UnclosedGenericTypeIsLookedUpByText()
+    public void GenericTypeIsItsClosedInstance()
     {
         var t = FieldType("Box<int>", "public class Box<T> { public T Value = default!; }");
-        Assert.Equal("Generic:Box<int>", Shape(t));
-        Assert.Equal("Class", FieldType("Box<int>", "public class Box<T> { public T Value = default!; }", specialize: true).Kind.ToString());
+        Assert.Equal("Class", t.Kind.ToString());
+        Assert.Equal("Box_of_int", t.Name);
     }
 
     [Fact]
-    public void TypesOutsideTheSubsetAreLookedUpByText()
+    public void TupleIsTheClosedValueTupleStruct()
     {
-        Assert.Equal("Named:(int, float)", Shape(FieldType("(int, float)")));
+        Assert.Equal("Struct:ValueTuple_of_int_float", Shape(FieldType("(int, float)")));
     }
 }

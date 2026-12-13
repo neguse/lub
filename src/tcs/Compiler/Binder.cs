@@ -138,8 +138,6 @@ public sealed class BoundBody
 
 public sealed class Binder
 {
-    // The Specializer binds closed copies of bodies that were checked as written: it binds without the checks
-    public bool Checks = true;
     private readonly List<BoundBody> _bodies = new List<BoundBody>();
     // The out parameters of the member being bound (null: none)
     private List<LocalSym>? _outs;
@@ -275,7 +273,7 @@ public sealed class Binder
     }
 
     // Whether the body being bound gets its flow checked
-    private bool FlowChecked(int mark) => Checks && BoundAsCSharp(mark);
+    private bool FlowChecked(int mark) => BoundAsCSharp(mark);
 
     // Whether no C# error was reported since `mark` (the number of diagnostics before the body was bound): the body is bound as C# binds it
     private bool BoundAsCSharp(int mark)
@@ -1174,7 +1172,7 @@ public sealed class Binder
     private void BindDeconstructDecl(Node s)
     {
         BindExpr(s.A!, null);
-        var t = TupleViewOf(s.A!.Type!);
+        var t = s.A!.Type!;
         if (t.Kind == TypeKind.Tuple)
         {
             if (t.Args!.Count != s.Count) Error("CS8132", "Cannot deconstruct a tuple of '" + t.Args.Count + "' elements into '" + s.Count + "' variables", s);
@@ -1227,7 +1225,7 @@ public sealed class Binder
             else BindExpr(value, null);
         }
         else BindExpr(value, null);
-        var vt = TupleViewOf(value.Type!);
+        var vt = value.Type!;
         List<TypeSym>? elems = null;
         if (vt.Kind == TypeKind.Tuple) elems = vt.Args;
         else if (vt.Decl != null && vt.Decl.RecordParams != null)
@@ -1289,7 +1287,6 @@ public sealed class Binder
             case NodeKind.DeconstructAssign:
                 {
                     // Nested: deconstruct the value's element further
-                    et = TupleViewOf(et);
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != tgt.Count)
                     {
                         if (!et.IsError) Unsupported("nested deconstruction of " + et.Display(), tgt);
@@ -1388,7 +1385,6 @@ public sealed class Binder
         if (s.List != null)
         {
             // foreach (var (k, v) in dict) and sequences of tuples
-            elem = TupleViewOf(elem);
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
             if (ct.Kind != TypeKind.Dict && !tupleElems) Unsupported("foreach deconstruction", s);
             for (int i = 0; i < s.List.Count; i++)
@@ -2666,23 +2662,6 @@ public sealed class Binder
         if (!isStatic && _scope != null && _scope.Usings.Contains("System.Linq") && IsSequence(rt))
             return BclCatalog.MemberOwner("System.Linq.Enumerable", name);
         return null;
-    }
-
-    // A ValueTuple struct closed by C backend monomorphization (`ValueTuple_of_int_float`) is deconstructed the same as a tuple (elements are Item1 ...)
-    internal static TypeSym TupleViewOf(TypeSym t)
-    {
-        if (t.Decl == null || !t.Decl.IsStruct || !t.Decl.Decl.File.IsLibrary || !t.Decl.Name.StartsWith("ValueTuple_of_")) return t;
-        var view = new TypeSym(TypeKind.Tuple, "tuple");
-        view.Args = new List<TypeSym>();
-        view.Names = new List<string>();
-        for (int i = 1; i <= 7; i++)
-        {
-            var f = t.Decl.Lookup("Item" + i);
-            if (f == null) break;
-            view.Args.Add(f[0].Type);
-            view.Names.Add("");
-        }
-        return view;
     }
 
     private static bool IsReservedTupleName(string name)
@@ -6115,7 +6094,7 @@ public sealed class Binder
     private int _declMark = -1;
 
     // The checks are for user sources: --ref declarations and the libraries shipped with tcs are not checked
-    private bool Checking(Node at) => Checks && _quiet == 0 && !at.File.IsRef && !at.File.IsLibrary;
+    private bool Checking(Node at) => _quiet == 0 && !at.File.IsRef && !at.File.IsLibrary;
 
     private void Found(Diagnostic d)
     {
@@ -6756,7 +6735,6 @@ public sealed class Binder
     // What is decided about the whole program once it is bound
     private void CheckProgram()
     {
-        if (!Checks) return;
         _deciding = true;
         foreach (var f in _found)
         {

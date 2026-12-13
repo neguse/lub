@@ -117,8 +117,6 @@ public static class IlBuiltins
         Add(table, "__tcs_cneg", "int");
         Add(table, "__tcs_cstr", "char");
         Add(table, "__tcs_csub", "int int");
-        Add(table, "__tcs_dv", "any");
-        Add(table, "__tcs_etd", "string");
         Add(table, "__tcs_fmod", "float float");
         Add(table, "__tcs_fparse", "string");
         Add(table, "__tcs_fstr", "float");
@@ -130,12 +128,9 @@ public static class IlBuiltins
         Add(table, "__tcs_lower", "string");
         Add(table, "__tcs_nomatch", "");
         Add(table, "__tcs_nstr", "any");
-        Add(table, "__tcs_nt", "any");
         Add(table, "__tcs_refeq", "any any");
         Add(table, "__tcs_str", "int|string");
-        Add(table, "__tcs_tc", "any any");
         Add(table, "__tcs_trunc", "float");
-        Add(table, "__tcs_tstr", "any any");
         Add(table, "__tcs_upper", "string");
         Add(table, "__tcs_write", "text");
         Add(table, "__tcs_writeline", "? text");

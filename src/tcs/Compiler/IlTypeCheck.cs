@@ -179,7 +179,7 @@ public static class IlTypeCheck
             case IlNumericConvert convert:
                 var from = convert.Value.Ty;
                 if (from != null && from.IsNullableValue) from = from.Elem;
-                return IsNumber(from) || IsKind(from, IlTypeKind.Object) || IsKind(from, IlTypeKind.Generic) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
+                return IsNumber(from) || IsKind(from, IlTypeKind.Object) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
             case IlDynCall dyn:
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
                 return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;

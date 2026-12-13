@@ -50,8 +50,6 @@ public sealed class Session
     public bool ExportOnly;
     // Check only (tcs check and the analyzer): does not return IL, but builds it and reports bodies that cannot be built, entry class errors, and internal build errors as diagnostics
     public bool CheckOnly;
-    // With ExportOnly, monomorphize generics into closed copies before writing out (C backend and VM)
-    public bool Specialize;
     // Keep the bound declarations (type and member symbols, syntax trees) in Declarations. Used by the tool that reads API descriptions (lub-gen)
     public bool KeepDeclarations;
     public Compilation? Declarations;
@@ -61,16 +59,6 @@ public sealed class Session
     private const int PhaseDeclare = 3;
     private const int PhaseBind = 4;
     private const int PhaseEmit = 5;
-    // Monomorphization for the C backend (one step per round), followed by writing out the IL
-    private const int PhaseSpecialize = 6;
-    private const int PhaseExport = 7;
-    private Specializer? _specializer;
-    private bool _specializeDone;
-    private Compilation? _specialized;
-    private string _specializeError = "";
-    // Whether the last monomorphization created closed copies
-    private bool _lastSpecializeCopied;
-
     public Session(string entry)
     {
         _entry = entry;
@@ -138,10 +126,6 @@ public sealed class Session
     public void Start()
     {
         _phase = PhaseParse;
-        _specializer = null;
-        _specializeDone = false;
-        _specialized = null;
-        _specializeError = "";
         _c = null;
         _declarer = null;
         Declarations = null;
@@ -189,25 +173,6 @@ public sealed class Session
                 _phase = PhaseEmit;
                 return false;
             case PhaseEmit:
-                if (StartSpecialize())
-                {
-                    _phase = PhaseSpecialize;
-                    return false;
-                }
-                Finish();
-                _phase = PhaseIdle;
-                Revision++;
-                return true;
-            case PhaseSpecialize:
-                if (!_specializer!.Step()) return false;
-                _lastSpecializeCopied = _specializer.MadeCopies;
-                _specialized = _specializer.Result;
-                _specializeError = _specializer.Result == null ? _specializer.Error : "";
-                _specializer = null;
-                _specializeDone = true;
-                _phase = PhaseExport;
-                return false;
-            case PhaseExport:
                 Finish();
                 _phase = PhaseIdle;
                 Revision++;
@@ -422,42 +387,6 @@ public sealed class Session
         into.ErrorCount += from.ErrorCount;
     }
 
-    // Start monomorphization in steps (when writing out for the C backend and the binding result can be written out). true if started
-    private bool StartSpecialize()
-    {
-        var c = _c!;
-        if (!(ExportOnly && Specialize)) return false;
-        if (!(c.Diags.ErrorCount == 0 || !HasCSharpErrors(c.Diags))) return false;
-        _specializer = NewSpecializer(c);
-        _specializeDone = false;
-        return true;
-    }
-
-    // Monomorphization rewrites the unbound tree (file order is the same as the compilation)
-    private Specializer NewSpecializer(Compilation c)
-    {
-        var files = new List<SourceFile>();
-        var units = new List<Node>();
-        var origins = new List<Node>();
-        foreach (var sf in c.Files)
-        {
-            foreach (var f in _files)
-            {
-                if (f.Source == sf)
-                {
-                    files.Add(sf);
-                    units.Add(f.Unit!.CloneTree());
-                    origins.Add(f.Unit!);
-                }
-            }
-        }
-        var sp = new Specializer(files, units);
-        // The first round checks, on the tree bound by the session (c is a copy of the same f.Unit), whether there are no types or methods to close (if there are none, it does not rebind).
-        // If the previous compile created closed copies, checking is wasted effort, so it binds from the start
-        if (c.Units.Count == units.Count && !_lastSpecializeCopied) sp.Seed(c, origins);
-        return sp;
-    }
-
     private void Finish()
     {
         var c = _c!;
@@ -468,40 +397,18 @@ public sealed class Session
         {
             if (ExportOnly)
             {
-                var exported = c;
-                string specializeError = "";
-                if (Specialize)
+                var exporter = new IlExporter(c);
+                var export = exporter.Export();
+                // A program whose generics cannot be closed has no IL
+                if (exporter.Instances.Error != "")
                 {
-                    // Step advances monomorphization by the number of rounds in earlier steps. Paths other than Compile (calls that skip steps) keep running it here
-                    if (!_specializeDone)
-                    {
-                        var sp = NewSpecializer(c);
-                        _specialized = sp.Run();
-                        _specializeError = _specialized == null ? sp.Error : "";
-                    }
-                    if (_specialized == null) specializeError = _specializeError;
-                    else exported = _specialized;
-                    _specialized = null;
-                    _specializeDone = false;
-                }
-                if (specializeError != "")
-                {
-                    result.Diagnostics.Add(Diagnostic.Plain(specializeError));
+                    result.Diagnostics.Add(Diagnostic.Plain(exporter.Instances.Error));
                     c.Diags.ErrorCount++;
                 }
                 else
                 {
-                    var exporter = new IlExporter(exported);
-                    result.Export = exporter.Export();
+                    result.Export = export;
                     ReportRefused(c, exporter);
-                    // Binding errors in the monomorphized tree (for investigation; bindings missed in copies)
-                    if (exported != c)
-                    {
-                        foreach (var d in exported.Diags.Items)
-                        {
-                            if (d.IsError) result.Export.InternalErrors.Add("specialized: " + d.ToString());
-                        }
-                    }
                     // IL made from a program with errors can be partial, so the check is for a program without them
                     if (c.Diags.ErrorCount == 0 && result.Export.InternalErrors.Count == 0)
                     {
@@ -525,7 +432,7 @@ public sealed class Session
 
     // What has no IL because the bound tree has no node for it is unsupported syntax (TCS1001), at the position of what was refused.
     // A program that has an error that stops every backend is not reported again: that error says why its bodies have no IL.
-    // A closed copy of a generic body is refused where the generic body is, so the same refusal is reported once
+    // Every closed instance of a generic body is refused where the generic body is, so the same refusal is reported once
     private static void ReportRefused(Compilation c, IlExporter exporter)
     {
         foreach (var d in c.Diags.Items)
@@ -551,6 +458,7 @@ public sealed class Session
         var export = exporter.Export();
         ReportRefused(c, exporter);
         var errors = new List<Diagnostic>();
+        if (exporter.Instances.Error != "") errors.Add(Diagnostic.Plain(exporter.Instances.Error));
         var entryErrors = new List<string>();
         if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
         foreach (var e in entryErrors) errors.Add(Diagnostic.Plain(e));

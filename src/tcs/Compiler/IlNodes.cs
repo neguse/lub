@@ -251,11 +251,6 @@ public static class IlNodes
             var n = nIlCast;
             if (n.E != null) r.Add(n.E);
         }
-        else if (node is IlStructDescriptor nIlStructDescriptor)
-        {
-            var n = nIlStructDescriptor;
-            foreach (var x in n.NewArgs) r.Add(x);
-        }
         else if (node is IlWith nIlWith)
         {
             var n = nIlWith;
@@ -563,11 +558,6 @@ public static class IlNodes
             var n = nIlCast;
             if (n.E != null) f(n.E);
         }
-        else if (node is IlStructDescriptor nIlStructDescriptor)
-        {
-            var n = nIlStructDescriptor;
-            foreach (var x in n.NewArgs) f(x);
-        }
         else if (node is IlWith nIlWith)
         {
             var n = nIlWith;
@@ -679,7 +669,6 @@ public static class IlNodes
         if (node is IlLiftedBin) return "IlLiftedBin";
         if (node is IlLiftedUn) return "IlLiftedUn";
         if (node is IlCast) return "IlCast";
-        if (node is IlStructDescriptor) return "IlStructDescriptor";
         if (node is IlOverride) return "IlOverride";
         if (node is IlWith) return "IlWith";
         if (node is IlBlock) return "IlBlock";
@@ -905,11 +894,6 @@ public static class IlNodes
         {
             var n = nIlCast;
             return "IlCast(" + Dump(n.E) + ", " + Str(n.TypeRef) + ")";
-        }
-        if (node is IlStructDescriptor nIlStructDescriptor)
-        {
-            var n = nIlStructDescriptor;
-            return "IlStructDescriptor(" + Str(n.TypeName) + ", " + Nodes(n.NewArgs) + ", " + (n.HasToString ? "True" : "False") + ")";
         }
         if (node is IlWith nIlWith)
         {

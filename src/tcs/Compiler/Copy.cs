@@ -18,8 +18,6 @@ namespace Tcs;
 // A new value is not copied: nothing else reads it (IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
 // The source of a `with` on a struct is always copied: the copy is the value the `with` then writes.
 // A value of a readonly struct is never copied, since nothing can write it.
-//
-// A value of a type parameter stored into a field or an element is copied by what the type argument says (a struct is copied: the IL call `__tcs_tc`, which a program that is not specialized has).
 public sealed class Copy
 {
     private readonly Places _places;
@@ -159,15 +157,8 @@ public sealed class Copy
         if (!(target is BoundDiscard || value is BoundOutCall))
         {
             value = Copied(value);
-            if (Stores(target) && target.Type.Kind == TypeKind.TypeParam && !IsFresh(value)) value = new BoundCopy(value, value.Type, value.Origin);
         }
         return target == assign.Target && value == assign.Value ? assign : assign with { Target = target, Value = value };
-    }
-
-    // A place inside an object or a collection, or of a type: what is stored there is read later by others
-    private static bool Stores(BoundExpr place)
-    {
-        return place is BoundField || place is BoundStaticField || place is BoundElement;
     }
 
     private BoundExpr Expr(BoundExpr e)

@@ -73,7 +73,7 @@ public class RefInterfaceDiagnosticTests
     [Fact]
     public void IlExport_RefInterfaceImplementationIsError()
     {
-        var result = IlExport.Export([Source], specializeGenerics: true,
+        var result = IlExport.Export([Source],
             referenceSources: [HostStub]);
 
         Assert.Contains(result.Diagnostics, d => d.Contains(

@@ -75,7 +75,7 @@ public class TupleTests
         var without = IlExport.Export(["public class P { public static int Run() { return 1; } }"]);
         Assert.Empty(without.Diagnostics);
         Assert.DoesNotContain(without.Structs, st => st.Name.Contains("ValueTuple"));
-        var with = IlExport.Export(["public class P { public static int Run() { var (a, b) = (1, 2); return a + b; } }"]);
+        var with = IlExport.Export(["public class P { public static int Run() { var t = (1, 2); return t.Item1 + t.Item2; } }"]);
         Assert.Empty(with.Diagnostics);
         Assert.Contains(with.Structs, st => st.Name.Contains("ValueTuple"));
     }

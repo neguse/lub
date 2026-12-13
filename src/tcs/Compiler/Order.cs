@@ -492,7 +492,7 @@ public sealed class Order
         read = ops[0];
         BoundExpr written;
         // An operator the program declares is a call of its method; on a `T?` the operator of T is lifted
-        if (compound.Operator != null) written = new BoundCall(null, compound.Operator, ops, null, compound.Type, compound.Origin);
+        if (compound.Operator != null) written = new BoundCall(null, compound.Operator, ops, null, null, compound.Type, compound.Origin);
         else if (compound.Type.Kind == TypeKind.Nullable) written = new BoundLifted(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
         else written = new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
         return new BoundAssign(target, SetValue(target, written, acc), compound.Type, compound.Origin);

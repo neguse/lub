@@ -187,7 +187,7 @@ public static class GameExport
     // Compliance errors that the tcs VM accepts do not stop it: the IL comes with the diagnostics attached
     public static ExportResult? Export(List<string> sources, string stub, List<string> diagnostics)
     {
-        var job = TcsCompile.Il(true);
+        var job = TcsCompile.Il();
         foreach (var s in sources) job.Inputs.Source("", s);
         job.Inputs.Reference(stub);
         var result = job.Run();

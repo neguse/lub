@@ -436,7 +436,7 @@ public class GcTests
         const string source = """
             public static class G { public static void OnEv(H.Ev e) { } }
             """;
-        var exported = IlExport.Export([source], specializeGenerics: true,
+        var exported = IlExport.Export([source],
             referenceSources: [stub]);
         Assert.Empty(exported.Diagnostics);
         var c = SelfHostC.Emit([source], null, lib: true, referenceSources: [stub]);

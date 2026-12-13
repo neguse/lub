@@ -11,7 +11,6 @@ public sealed class TcsCompile
     public string Entry = "";
 
     private bool _check;
-    private bool _specialize;
     private Session? _session;
 
     // The same checks as `tcs check`. Blocking is the errors; warnings stay in Diagnostics
@@ -22,13 +21,11 @@ public sealed class TcsCompile
         return job;
     }
 
-    // The IL. specialize makes generics monomorphic (what the backends read).
+    // The IL (what the backends read).
     // Compliance errors that the tcs VM accepts (VmAccepted) do not stop it: Il comes with them in Diagnostics
-    public static TcsCompile Il(bool specialize)
+    public static TcsCompile Il()
     {
-        var job = new TcsCompile();
-        job._specialize = specialize;
-        return job;
+        return new TcsCompile();
     }
 
     public TcsResult? Step()
@@ -53,7 +50,7 @@ public sealed class TcsCompile
 
     private Session NewSession()
     {
-        if (!_check) return IlSession(Inputs, _specialize);
+        if (!_check) return IlSession(Inputs);
         var session = new Session(Entry);
         session.CheckOnly = true;
         Inputs.AddTo(session);
@@ -61,11 +58,10 @@ public sealed class TcsCompile
     }
 
     // A compile session that builds the IL of inputs
-    public static Session IlSession(TcsInputs inputs, bool specialize)
+    public static Session IlSession(TcsInputs inputs)
     {
         var session = new Session("");
         session.ExportOnly = true;
-        session.Specialize = specialize;
         inputs.AddTo(session);
         return session;
     }

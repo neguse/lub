@@ -9,7 +9,7 @@ public class IlGenericTests
         var program = IlExport.Export(["""
             public class Node<T> { public T Value; public Node<T> Next; }
             public class Use { public static Node<int> Root = new Node<int>(); }
-            """], specializeGenerics: true);
+            """]);
         Assert.Empty(program.Diagnostics);
         Assert.Equal(2, program.Classes.Count);
         var node = program.Classes.Single(c => c.Name != "Use");
@@ -29,7 +29,7 @@ public class IlGenericTests
                 public static int Read() => new Box<int>(7).Read();
                 public static float Other() => new Box<float>(1.5f).Read();
             }
-            """], specializeGenerics: true);
+            """]);
         Assert.Empty(program.Diagnostics);
         Assert.DoesNotContain(program.Classes, c => c.Name == "Box");
         var boxes = program.Classes.Where(c => c.Fields.Count == 1).ToArray();
@@ -46,7 +46,7 @@ public class IlGenericTests
 
     private static string[] ClosedNames(string use)
     {
-        var program = IlExport.Export([BoxAndId + use], specializeGenerics: true);
+        var program = IlExport.Export([BoxAndId + use]);
         Assert.Empty(program.Diagnostics);
         var names = new List<string>();
         foreach (var c in program.Classes) names.Add(c.Name);
@@ -102,7 +102,7 @@ public class IlGenericTests
             public class Box_of_A { }
             public class Box<T> { public T Value; }
             public class Use { public static Box<A> X = new Box<A>(); }
-            """], specializeGenerics: true);
+            """]);
         Assert.Contains(program.Diagnostics, d => d.Contains("Box_of_A"));
     }
 }

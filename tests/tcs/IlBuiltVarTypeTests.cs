@@ -87,7 +87,6 @@ public class IlBuiltVarTypeTests
     [InlineData("Decon", "e", "Float")]
     [InlineData("Each", "p", "Struct")]
     [InlineData("Each", "i", "Int")]
-    [InlineData("Dflt", "__tcs_dm_T", "Named")]
     public void VariableHasTheTypeOfItsDeclaration(string method, string name, string kind)
     {
         var program = IlExport.Export([Source]);
