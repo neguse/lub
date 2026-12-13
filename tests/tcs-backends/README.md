@@ -46,7 +46,7 @@ il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tc
   string は内容、record は再帰、struct は memberwise、object / interface の
   field は実行時の型で比べる `tcs_eq_object`)、`with` (実行時型の layout で shallow copy)、分解代入、
   List.Contains / IndexOf / Remove も構造等価
-- 式・文: 数値演算 (i32 は wrap。int の `/` と `%` は C# と同じく 0 方向に切り捨て (`7 / 2` は 3、`-7 % 2` は -1)、除数 0 と `int.MinValue / -1` は fault。f32 は strict で、片方が float の `/` は f32 の除算。`(int)f` は 0 方向 truncation)、文字列連結・補間 (IL の `__tcs_format` を runtime/fmt が文字列にする: `%d %s %f %e %g %x %c`、幅・精度・`-`/`0` flag)、三項・`??`・switch 式、while / do-while / for / foreach (List / array / Dictionary / `EnumerateRunes`)、break / continue、IIFE (GNU statement expression)
+- 式・文: 数値演算 (i32 は wrap。int の `/` と `%` は C# と同じく 0 方向に切り捨て (`7 / 2` は 3、`-7 % 2` は -1)、除数 0 と `int.MinValue / -1` は fault。f32 は strict で、片方が float の `/` は f32 の除算。`(int)f` は 0 方向 truncation)、文字列連結・補間 (IL の `__tcs_format` を runtime/fmt が文字列にする: `%d %s %f %e %g %x %c`、幅・精度・`-`/`0` flag)、三項・`??`・switch 式、while / do-while / for / foreach (List / array / Dictionary / `EnumerateRunes`)、break / continue、label の付いた文とそれを抜ける jump (C では goto)
 - runtime 表面 (tcs VM と同じ意味論):
   - List: Add / Count / index / Remove / RemoveAt / Clear / Contains / IndexOf /
     Sort (自然順・comparison) / Where / Select / Any / All / First / Last /
@@ -157,7 +157,7 @@ garbage 解放と heap の有界性、host の hold / release)、GC の有界全
 ## IlExport 契約
 
 型と初期化情報は T228 契約 (`IlMethodInfo.ReturnType` / `ParameterTypes`、
-`IlFieldInfo.Init`、`IlNewArray.ElementType` / `Length`、`IlTable.ElementType`) だけ
+`IlFieldInfo.Init`、`IlNewArray.ElementType` / `Length`、`IlNewList.ElementType`) だけ
 から読む。
 
 現契約には constructor 本文と local の宣言型が無い。そのためこの slice は、

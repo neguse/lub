@@ -51,14 +51,14 @@ tcs/
     Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
     Flow.cs              bound tree の上の flow analysis。制御が届くかと、local が代入済みかを評価の順にたどり、body の終わり (CS0161、CS1643)、switch の section の終わり (CS0163)、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
-    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction) と `??=` もここで文に開く
+    Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
     Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
     Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
     Il.cs                IL の型。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
-    IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査 (il-spec §4)
+    IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査: 文は operation を高々 1 つ、その値の全体として行い、operand は何もしない (il-spec §4)
     IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数。組み込みの method と runtime の関数の対応、数の書式
     IlCaptures.cs        closure が外から捕捉する変数の名前
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める
@@ -138,7 +138,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.5 IL
 
-- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。binder が断った形を含む単位は IL を持たず、compile は断った形とその位置を TCS1001 (`unsupported syntax: as Foo`) で報告する。body の文は 1 つずつ bind するので、断った文はどれも報告される。どの backend も止める診断がすでにある program では、その診断が理由なので重ねて報告しない。generic な宣言の本体は、閉じた instance ごとに IL になる。どの instance も断られる形は generic な本体の位置にあるので、binder が断った形は instance が無くても 1 度だけ報告する。本体の外の式に order が文を要るときは、その文の `IlIife` にする。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。binder が断った形を含む単位は IL を持たず、compile は断った形とその位置を TCS1001 (`unsupported syntax: as Foo`) で報告する。body の文は 1 つずつ bind するので、断った文はどれも報告される。どの backend も止める診断がすでにある program では、その診断が理由なので重ねて報告しない。generic な宣言の本体は、閉じた instance ごとに IL になる。どの instance も断られる形は generic な本体の位置にあるので、binder が断った形は instance が無くても 1 度だけ報告する。field と property の初期値は、文の並びと最後の値の return を持つ body のまま export する (parameter の default 値は C# が定数に限るので、式 1 つである)。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は instantiate する (`Instantiate.cs`)。generic な型と method は型引数が開いたまま 1 度だけ bind し、program が使う閉じた instance ごとに、bind した結果に型引数を substitute する。syntax は複製せず、binder も呼び直さない
   - 閉じた型 (`Box<int>`。tuple は library の `System.ValueTuple` の閉じた型) は、型引数を持たない型の symbol で、member は generic な型の同じ位置の member の型を置き換えたもの。閉じた generic method は、宣言する型の member の symbol。名前は generic の宣言と型引数だけから決まる (`Box_of_int`、`Id_of_int`)。同じ (generic, 型引数) には同じ symbol を返すので、どこから名指しても同じ型になる。型引数の参照型の `?` と tuple の要素名は別の型を作らない
   - instance は名指されたときに作る。generic でない型と method の signature と body を閉じ、そこが名指す instance を作り、その body がさらに名指す instance を、新しいものが無くなるまで作る。閉じた型はその member を全部持つ。interface の generic method の instance は、その interface を実装する型すべてに同じ名前で作る。instance が 256 を超える program (`class A<T> { A<List<T>> next; }`) は error で止める
