@@ -51,10 +51,17 @@ public class BoundTreeTests
         }
         """;
 
+    // A session that builds the IL of one source, with the libraries tcs ships (a tuple is the library's ValueTuple)
+    private static Session SessionOf(string program)
+    {
+        var inputs = new TcsInputs();
+        inputs.Source("p.cs", program);
+        return TcsCompile.IlSession(inputs);
+    }
+
     private static ExportResult Exported(string program)
     {
-        var session = new Session("") { ExportOnly = true };
-        session.SetSource("p.cs", program);
+        var session = SessionOf(program);
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
         Assert.Empty(result.Export!.InternalErrors);
@@ -80,8 +87,7 @@ public class BoundTreeTests
     // What the compile of a class P with these members reports as refused by the bound tree
     private static List<string> Refused(string members)
     {
-        var session = new Session("") { ExportOnly = true };
-        session.SetSource("p.cs", WithMembers(members));
+        var session = SessionOf(WithMembers(members));
         var refused = new List<string>();
         foreach (var d in session.Compile().Diagnostics)
         {
@@ -125,8 +131,7 @@ public class BoundTreeTests
     [Fact]
     public void ABodyTheBoundTreeRefuses_HasNoIl_AndTheCompileSaysWhy()
     {
-        var session = new Session("") { ExportOnly = true };
-        session.SetSource("p.cs", """
+        var session = SessionOf("""
             public static class P
             {
                 public static int F(System.Collections.Generic.Dictionary<int, int> d) { int n = 0; foreach (var (k, v) in d) n += k; return n; }
@@ -1437,7 +1442,7 @@ public class BoundTreeTests
         var body = Body(Structs, "Fresh");
         Assert.Contains("IlLocal(\"a\", IlStaticCall(\"V\", \"ctor\", [IlLit(Int, 1)]), \"V\")", body);
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), IlNewObj(\"V\", [], \"new\"))", body);
-        Assert.Contains("IlTable([IlTableEntry(null, IlStructCopy(IlVar(\"a\"), False), \"Item1\"), IlTableEntry(null, IlLit(Int, 2), \"Item2\")]", body);
+        Assert.Contains("IlStaticCall(\"ValueTuple_of_V_int\", \"ctor\", [IlStructCopy(IlVar(\"a\"), False), IlLit(Int, 2)])", body);
     }
 
     // A field of a struct in a variable is a place. The object the struct is in is checked before the value, and an element of an array it is in is read before the value
@@ -1520,55 +1525,77 @@ public class BoundTreeTests
         }
         """;
 
-    // The IL of a program that is not specialized: a call that closes a generic gives more arguments than the declaration has parameters,
-    // which the check of the IL (made for the specialized program the backends read) reports
-    private static ExportResult Unspecialized(string program)
+    private static string GenericBody(string type, string method)
     {
-        var session = new Session("") { ExportOnly = true };
-        session.SetSource("p.cs", program);
-        var result = session.Compile();
-        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return result.Export!;
-    }
-
-    private static string GenericBody(string method)
-    {
-        return IlNodes.Dump(MethodOf(Unspecialized(Generics), "P", method).Body);
+        return IlNodes.Dump(MethodOf(Exported(Generics), type, method).Body);
     }
 
     [Fact]
     public void EveryBodyOfTheGenericsProgram_HasIl()
     {
-        AssertEveryBodyHasIl(Unspecialized(Generics));
+        AssertEveryBodyHasIl(Exported(Generics));
     }
 
-    // A call that closes a generic method or a static method of a generic type gives, after its arguments, what the callee needs of each type argument.
-    // An omitted argument of the type of a type parameter is the default value of the type argument
+    // A call that names a generic method or a member of a generic type is a call of the closed instance. An omitted argument of the type of a type parameter
+    // is the default value of the type argument
     [Fact]
-    public void ACallOfAGenericMethod_PassesItsTypeArguments()
+    public void ACallOfAGeneric_IsACallOfItsClosedInstance()
     {
-        var body = GenericBody("Closed");
-        Assert.Contains("IlLocal(\"b\", IlStaticCall(\"Box\", \"Of\", [IlStaticCall(\"P\", \"Id\", [IlLit(Int, 2), IlLit(Int, 0)]), IlLit(Int, 0)]), \"Box<int>\")", body);
-        Assert.Contains("IlStaticCall(\"P\", \"Pick\", [IlVar(\"l\"), IlLit(Int, 0), IlLit(Int, 0)])", body);
-        Assert.Contains("IlNewObj(\"Box\", [IlLit(Int, 3), IlLit(Int, 0)], \"new\")", body);
+        var body = GenericBody("P", "Closed");
+        Assert.Contains("IlLocal(\"b\", IlStaticCall(\"Box_of_int\", \"Of\", [IlStaticCall(\"P\", \"Id_of_int\", [IlLit(Int, 2)])]), \"Box_of_int\")", body);
+        Assert.Contains("IlStaticCall(\"P\", \"Pick_of_int\", [IlVar(\"l\"), IlLit(Int, 0)])", body);
+        Assert.Contains("IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new\")", body);
     }
 
-    // Inside a generic body a default value, a new value and a stored value of a type parameter are made from what the caller gave for the type argument
+    // In a closed body a default value, a new value and the text of a value of a type parameter are those of the type argument
     [Fact]
-    public void AValueOfATypeParameter_IsMadeFromTheTypeArgument()
+    public void AValueOfATypeParameter_IsAValueOfTheTypeArgument()
     {
-        Assert.Contains("IlReturn(IlCall(\"__tcs_nt\", [IlVar(\"__tcs_dm_T\")]))", GenericBody("Make"));
-        var store = GenericBody("Store");
-        InOrder(store, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlCall(\"__tcs_tc\", [IlVar(\"__tcs_dm_T\"), IlVar(\"v\")]))",
-            "IlAssign(IlIndex(IlVar(\"a\"), IlLit(Int, 0), True, True), IlCall(\"__tcs_tc\", [IlVar(\"__tcs_dm_T\"), IlVar(\"v\")]))",
-            "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlCall(\"__tcs_dv\", [IlVar(\"__tcs_dm_T\")]))");
+        var export = Exported(Generics + """
+            public class Thing { }
+            public static class Q
+            {
+                public static void Use(Box<int> b, int[] a, Box<string> s, string[] t) { P.Store(b, a, 1); P.Store(s, t, "x"); P.Make<Thing>(); b.Show(); s.Show(); }
+            }
+            """);
+        Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make_of_Thing").Body));
+        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store_of_int").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
+            "IlAssign(IlIndex(IlVar(\"a\"), IlLit(Int, 0), True, False), IlVar(\"v\"))",
+            "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Int, 0))");
+        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store_of_string").Body));
+        Assert.Contains("IlCall(\"__tcs_str\", [IlField(IlVar(\"self\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box_of_int", "Show").Body));
+        Assert.Contains("IlBin(Coalesce, IlField(IlVar(\"self\"), \"Value\"), IlLit(String, \"\"))", IlNodes.Dump(MethodOf(export, "Box_of_string", "Show").Body));
+    }
+
+    // The same closed type is one type however the program names it, and a generic that nothing closes has no IL
+    [Fact]
+    public void AClosedInstance_IsMadeOnce_AndOnlyWhenNamed()
+    {
+        var export = Exported("""
+            using System.Collections.Generic;
+            public class Box<T> { public T Value = default!; public Box<T>? Next; }
+            public class Unused<T> { public T Value = default!; }
+            public static class P
+            {
+                public static Box<int> A() { return new Box<int>(); }
+                public static List<Box<int>> B() { var l = new List<Box<int>>(); l.Add(A()); return l; }
+                public static (int, Box<int>) C() { return (1, A()); }
+                public static void Main() { }
+            }
+            """);
+        var names = new List<string>();
+        foreach (var c in export.Classes) names.Add(c.Name);
+        foreach (var st in export.Structs) names.Add(st.Name);
+        Assert.Equal(1, names.Count(n => n == "Box_of_int"));
+        Assert.Contains("ValueTuple_of_int_Box_of_int", names);
+        Assert.DoesNotContain(names, n => n.StartsWith("Unused") || n == "Box");
     }
 
     // An extension method called on its first argument is the static call
     [Fact]
     public void AnExtensionMethod_IsAStaticCallWithTheReceiverFirst()
     {
-        InOrder(GenericBody("Extended"), "IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")]), \"int\")", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")])))");
+        InOrder(GenericBody("P", "Extended"), "IlLocal(\"__tcs_t0\", IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")]), \"int\")", "IlReturn(IlBin(AddNum, IlVar(\"__tcs_t0\"), IlStaticCall(\"P\", \"Twice\", [IlVar(\"n\")])))");
     }
 
     // ---- `T?`, enums, text of any value, operators of the program, initializers, `?.`, patterns on values, deconstruction ----

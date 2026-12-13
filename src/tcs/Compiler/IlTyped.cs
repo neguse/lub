@@ -48,7 +48,6 @@ public static class IlTyped
         if (e is IlLiftedBin nIlLiftedBin) return nIlLiftedBin with { Ty = ty };
         if (e is IlLiftedUn nIlLiftedUn) return nIlLiftedUn with { Ty = ty };
         if (e is IlCast nIlCast) return nIlCast with { Ty = ty };
-        if (e is IlStructDescriptor nIlStructDescriptor) return nIlStructDescriptor with { Ty = ty };
         if (e is IlWith nIlWith) return nIlWith with { Ty = ty };
         return e;
     }
@@ -95,7 +94,6 @@ public static class IlTyped
         if (e is IlLiftedBin nIlLiftedBin) return nIlLiftedBin with { Origin = origin };
         if (e is IlLiftedUn nIlLiftedUn) return nIlLiftedUn with { Origin = origin };
         if (e is IlCast nIlCast) return nIlCast with { Origin = origin };
-        if (e is IlStructDescriptor nIlStructDescriptor) return nIlStructDescriptor with { Origin = origin };
         if (e is IlWith nIlWith) return nIlWith with { Origin = origin };
         return e;
     }
@@ -320,12 +318,6 @@ public static class IlTyped
         {
             var n = nIlCast;
             r.Add(n.E);
-            return r;
-        }
-        if (e is IlStructDescriptor nIlStructDescriptor)
-        {
-            var n = nIlStructDescriptor;
-            foreach (var x in n.NewArgs) r.Add(x);
             return r;
         }
         if (e is IlWith nIlWith)

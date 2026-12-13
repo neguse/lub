@@ -49,7 +49,7 @@ public class IlRefTypeTests
 
     private static ExportResult Exported()
     {
-        var result = IlExport.Export([Program], specializeGenerics: true, referenceSources: [Stub]);
+        var result = IlExport.Export([Program], referenceSources: [Stub]);
         Assert.DoesNotContain(result.Diagnostics, d => !VmAccepted.Is(d));
         return result;
     }

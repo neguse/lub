@@ -25,7 +25,7 @@ public sealed class TcsToC
         if (_emitter != null) return StepEmit();
         if (_compile == null)
         {
-            _compile = TcsCompile.Il(true);
+            _compile = TcsCompile.Il();
             _compile.Inputs = Inputs;
         }
         var compiled = _compile.Step();

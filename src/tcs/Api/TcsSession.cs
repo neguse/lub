@@ -30,7 +30,6 @@ public sealed class TcsSession
     {
         _session = new Session("");
         _session.ExportOnly = true;
-        _session.Specialize = true;
     }
 
     // Declarations that are only type-checked, like --ref. Given before the first Start

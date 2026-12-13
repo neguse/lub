@@ -18,9 +18,10 @@ public static class IlNames
         var owner = m.Owner;
         if (owner == null) return m.Name;
         int same = 0;
+        // A generic method has no IL of its own (its closed instances have, each under its own name): it is not one of the overloads of a method that is not generic
         foreach (var x in owner.Members)
         {
-            if (x.Kind == SymKind.Method && x.Name == m.Name) same++;
+            if (x.Kind == SymKind.Method && x.Name == m.Name && (m.TypeParams != null || x.TypeParams == null)) same++;
         }
         if (same < 2) return m.Name;
         var parts = new List<string>();
@@ -48,7 +49,7 @@ public static class IlNames
             var decl = iface.Decl!;
             foreach (var cand in decl.Members)
             {
-                if (cand.Kind != SymKind.Method || cand.Name != m.Name) continue;
+                if (cand.Kind != SymKind.Method || cand.Name != m.Name || (cand.TypeParams != null) != (m.TypeParams != null)) continue;
                 if (SameSignature(m, cand, iface)) return cand;
             }
         }
@@ -120,26 +121,27 @@ public static class IlNames
     }
 
     // The operator name. If the same type has several operators with the same base name, the parameter types are appended by the same rule as method overloads (`__mul__Vec__float`)
-    public static string? OperatorName(Node op)
+    // sym is the operator as a member of its type (of a closed type: with the closed parameter types)
+    public static string? OperatorName(Node op, Symbol? sym)
     {
         var mm = BaseOperatorName(op);
         if (mm == null) return null;
-        var owner = op.Sym != null ? op.Sym.Owner : null;
+        var owner = sym != null ? sym.Owner : null;
         if (owner == null || owner.Decl.List == null) return mm;
         int overloads = 0;
         foreach (var m in owner.Decl.List)
         {
             if (m.Kind == NodeKind.OperatorDecl && BaseOperatorName(m) == mm) overloads++;
         }
-        if (overloads == 1 || op.Sym!.Params == null) return mm;
+        if (overloads == 1 || sym!.Params == null) return mm;
         var parts = new List<string>();
         parts.Add(mm);
-        foreach (var p in op.Sym.Params) parts.Add("__" + TypeToken(p.Type));
+        foreach (var p in sym.Params) parts.Add("__" + TypeToken(p.Type));
         return string.Join("", parts);
     }
 
     // The name of a closed generic type or method: the name of the generic, `_of_`, and the type arguments joined with `_` (`Box_of_int`, `Pair_of_int_Box_of_string`).
-    // key is the Specializer's key of the closed type, or of the type arguments (`global::N.Box<int>`, `(int, float)`, `int[],string?`)
+    // key is the key of the closed type, or of the type arguments (Instances: `global::N.Box<int>`, `(int, float)`, `int[],string?`)
     public static string ClosedToken(string key)
     {
         var text = key.Replace("global::", "").Replace("[]", "_arr").Replace("?", "_opt")

@@ -5,10 +5,8 @@ namespace Tcs;
 
 public enum IlTypeKind
 {
-    // A type no backend has: what is outside the subset (double, a type parameter). Text names it
+    // A type no backend has: what is outside the subset (double). Text names it
     Named,
-    // A generic user type that is not closed (IL that is not specialized). Looked up by Text
-    Generic,
     Void,
     Int,
     Float,

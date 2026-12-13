@@ -37,7 +37,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 関数型（closure）/ enum (= i32) / char (= i32 の code unit。文字列化は
 `IlCall("__tcs_cstr", [c])` で 1 byte。literal は ASCII のみ、T251)。
 
-- tcs VM と C は generic を閉じた型ごとに単相化した IL を読む。IL ノードはすべて単型（examples 決定 3）
+- IL は generic を、program が使う閉じた型と method ごとに持つ (単相化)。型引数も閉じていない generic の型も IL には無い。IL ノードはすべて単型（examples 決定 3）
 - null は ref・string・List・Queue・HashSet・Dict・関数型の値。i32 / f32 / bool / V は
   非 null
 - `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列の要素と Dictionary の値に値なし (null) を入れる形は TCS1003 で止める (§11)。List の要素は値なしを持てる

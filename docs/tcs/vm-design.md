@@ -101,7 +101,7 @@ compiler は register を種類ごとに割り当て、1 つの register に別�
 - **struct / record struct / tuple**: register では葉の field ごとに連続する register (`Vec2` は f32 が 2 つ、`(int, Vec2)` は i32, f32, f32)。copy は葉ごとの `MOV`。il-spec §10 の copy 地点はそのまま move の列になる
 - heap (class の field、配列 / List の要素、Dictionary の値、closure の cell) では C と同じ inline 配置 (自然な size と alignment。object-model §5)。layout は VM が読み込み時に決める (§9.3)。static の struct は葉ごとの static の slot に置く
 - **`T?`** (T は i32 / f32 / bool / enum / struct): register では `bool has` と T の葉。heap では `{ bool has; T v; }`。C の release 表現と同じ
-- generic は compiler が特殊化済み (`Session.Specialize`)。VM に型引数は無く、全 register の種類が静的に決まる
+- generic は compiler が閉じた instance にしてある (`Compiler/Instantiate.cs`)。VM に型引数は無く、全 register の種類が静的に決まる
 
 ### 6.3 参照型の object
 
@@ -521,7 +521,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 ### 15.1 入力と共有
 
-- 入力は C backend と同じ `IlExport` の結果で、generic は特殊化済み (`Session.Specialize`)
+- 入力は C backend と同じ `IlExport` の結果で、generic は閉じた instance になっている
 - 式の静的型は VmEmitter が IL から求める (`FunctionCompiler.TypeOf`)。C backend と `TcsC` の部品 (`ContractFacts`、型記述子の表 `TypeTable`、誤りの記録 `CFail`) を共有する
 - runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と版の間の移行の規則、enum の値から名前を引く表 (`runtime/model`)。Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
 

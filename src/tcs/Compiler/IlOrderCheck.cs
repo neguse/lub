@@ -401,7 +401,6 @@ public sealed class IlOrderCheck
             case IlBin bin: return Acts(bin.L) || Acts(bin.R);
             case IlClosure:
             case IlMethodGroup:
-            case IlStructDescriptor:
                 return false;
             // A null reference, a null collection, an index out of range, a key that is not there
             case IlNonNull:
@@ -457,12 +456,8 @@ public sealed class IlOrderCheck
             case "__tcs_bstr":
             case "__tcs_cstr":
             case "__tcs_nstr":
-            case "__tcs_tstr":
             case "__tcs_fmod":
             case "__tcs_refeq":
-            case "__tcs_dv":
-            case "__tcs_tc":
-            case "__tcs_etd":
             case "String.FormatEnum":
             case "String.FormatFloat":
             case "String.FormatInt":
@@ -482,7 +477,6 @@ public sealed class IlOrderCheck
             case IlLit:
             case IlClosure:
             case IlMethodGroup:
-            case IlStructDescriptor:
                 return true;
             case IlVar v: return _written.Count == 0 || !_written.Contains(Variable(v.Name));
             // A field of a struct is part of the value of the struct; a field of an object is a variable anything can write

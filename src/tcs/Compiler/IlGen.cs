@@ -8,15 +8,8 @@ namespace Tcs;
 // Nothing here reads syntax.
 public sealed class IlGen
 {
-    // The type the body is a member of (null for the top-level statements): a body of a generic type has what the type takes for each type argument in a variable
-    private readonly TypeDeclSym? _decl;
     // The bound nodes that had no IL (a bug of the builder, which makes only nodes that have one)
     public readonly List<string> Unmapped = new List<string>();
-
-    public IlGen(TypeDeclSym? decl)
-    {
-        _decl = decl;
-    }
 
     public IlBlock Block(BoundBlock block)
     {
@@ -40,7 +33,7 @@ public sealed class IlGen
             {
                 if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, stat.Origin);
                 // An assignment to a property is a call of its set accessor
-                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set.Recv != null ? Expr(set.Recv) : null, N(set.Property), StaticOwner(set), Expr(assign.Value), StructOwner(set), StaticArgs(set)), stat.Origin);
+                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set.Recv != null ? Expr(set.Recv) : null, N(set.Property), StaticOwner(set), Expr(assign.Value), StructOwner(set)), stat.Origin);
                 // A value that is evaluated and dropped
                 if (assign.Target is BoundDiscard) return new IlLocal("_", Expr(assign.Value), null, stat.Origin);
                 return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
@@ -126,15 +119,6 @@ public sealed class IlGen
         return property.Recv != null && IlTypes.IsUserStruct(property.Recv.Type) ? TypeRef(property.Property.Owner!) : null;
     }
 
-    // What the accessors of a static property of a generic type take after their own arguments: the default value of each type argument of the type
-    private List<IlExpr> StaticArgs(BoundProperty property)
-    {
-        var r = new List<IlExpr>();
-        if (property.Recv != null || property.TypeArgs == null || !IlTypes.PassesTypeArgDefaults(property.Property.Owner)) return r;
-        foreach (var a in property.TypeArgs) r.Add(DefaultIl(a));
-        return r;
-    }
-
     private IlExpr Expr(BoundExpr e)
     {
         return TypedAs(Untyped(e), e.Type);
@@ -157,11 +141,6 @@ public sealed class IlGen
         {
             var args = new List<IlExpr>();
             foreach (var a in call.Args) args.Add(Expr(a));
-            // A generic method takes, after its own arguments, what it needs to know of each type argument: its default value, or for a struct how to make and copy one
-            if (call.TypeArgs != null)
-            {
-                foreach (var t in call.TypeArgs) args.Add(TypeArgDefaultValue(t));
-            }
             if (call.Recv == null) return StaticCall(call.Method.Owner!, CallName(call.Method), args, null, null);
             // A method of a struct is a function of the type that takes the struct first (il-spec §10)
             if (IlTypes.IsUserStruct(call.Recv.Type))
@@ -182,18 +161,12 @@ public sealed class IlGen
         if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
-        if (e is BoundProperty shared && shared.Recv == null) return StaticCall(shared.Property.Owner!, "get_" + N(shared.Property), StaticArgs(shared), null, null);
+        if (e is BoundProperty shared && shared.Recv == null) return StaticCall(shared.Property.Owner!, "get_" + N(shared.Property), new List<IlExpr>(), null, null);
         if (e is BoundProperty get) return PropGet(Expr(get.Recv!), N(get.Property), StructOwner(get));
         if (e is BoundDefault zero) return DefaultIl(zero.Type);
         if (e is BoundCopy own)
         {
             var value = Expr(own.E);
-            // A value of a type parameter is copied by what its argument says (a struct is copied, and any other value is itself)
-            if (own.Type.Kind == TypeKind.TypeParam)
-            {
-                var passed = TypeArgDefaultIl(own.Type);
-                return passed != null ? new IlCall("__tcs_tc", Two(passed, value), value.Ty, null) : value;
-            }
             return new IlStructCopy(value, own.Type.Kind == TypeKind.Nullable, value.Ty, null);
         }
         if (e is BoundStaticField stat) return StaticField(stat.Field);
@@ -228,7 +201,7 @@ public sealed class IlGen
             foreach (var a in invoke.Args) args.Add(Expr(a));
             return new IlDynCall(Expr(invoke.Callee), args, null, null);
         }
-        if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, MethodGroup(group.Method, group.TypeArgs));
+        if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(TypeRef(group.Method.Owner!), N(group.Method), null, null));
         if (e is BoundLambda function) return Lambda(function);
         if (e is BoundElement element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
         if (e is BoundBuiltinMember member) return BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
@@ -249,16 +222,6 @@ public sealed class IlGen
             if (IlTypes.IsUtf8Bytes(made.Type)) return NewUtf8Bytes(made.Type, args);
             // A Random is an object of the runtime (il-spec §13)
             if (made.Type.Kind == TypeKind.Random) return new IlNewObj("TinySystem.Random", args, "new", IlType.Random, null);
-            if (made.Type.Kind == TypeKind.TypeParam)
-            {
-                var passed = TypeArgDefaultIl(made.Type);
-                return passed != null ? new IlCall("__tcs_nt", One(passed), null, null) : NoIl("new of " + made.Type.Name);
-            }
-            // A generic type takes, after the arguments of the constructor, what it needs to know of each type argument
-            if (IlTypes.PassesTypeArgDefaults(made.Type.Decl) && made.Type.Args != null)
-            {
-                foreach (var t in made.Type.Args) args.Add(TypeArgDefaultValue(t));
-            }
             if (IlTypes.IsUserStruct(made.Type)) return NewStruct(made.Type, made.Ctor, args);
             return NewObject(made.Type, made.Ctor, args);
         }
@@ -267,12 +230,6 @@ public sealed class IlGen
             var overrides = new List<IlOverride>();
             for (int i = 0; i < copied.Members.Count; i++) overrides.Add(new IlOverride(N(copied.Members[i]), Expr(copied.Values[i])));
             return new IlWith(Expr(copied.Src), overrides, null, null);
-        }
-        if (e is BoundTuple tuple)
-        {
-            var entries = new List<IlTableEntry>();
-            for (int i = 0; i < tuple.Items.Count; i++) entries.Add(new IlTableEntry(null, Expr(tuple.Items[i]), "Item" + (i + 1)));
-            return new IlTable(entries, null, null, false, null, null, null);
         }
         if (e is BoundNewCollection collection) return NewCollection(collection.Type);
         if (e is BoundNewArray array) return NewArray(array.Type.Elem, Expr(array.Length));
@@ -343,6 +300,8 @@ public sealed class IlGen
             if (none && (Lifted(lifted.Op) == IlLiftedOp.Eq || Lifted(lifted.Op) == IlLiftedOp.Ne)) return IlTyping.Bin(Lifted(lifted.Op) == IlLiftedOp.Eq ? IlBinOp.Eq : IlBinOp.Ne, Expr(lifted.L), Expr(lifted.R), null);
             return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
         }
+        // A tuple is a closed ValueTuple struct by now: one that is left has no declaration to be a value of (the library is not among the sources)
+        if (e is BoundTuple) return NoIl("tuple without System.ValueTuple");
         // Every node is one of the above: the cast faults on any other
         return Binary((BoundBinary)e);
     }
@@ -725,9 +684,7 @@ public sealed class IlGen
     // The IL of `new T[len]` (elem is T), from the IL of the length
     private IlExpr NewArray(TypeSym elem, IlExpr len)
     {
-        // Elements of a type-argument type get the received default value (a zero value per element for a struct descriptor)
-        IlExpr? d = elem.Kind == TypeKind.TypeParam ? TypeArgDefaultValue(elem) : DefaultIl(elem);
-        return new IlNewArray(IlTypes.Type(elem), len, d, null, null);
+        return new IlNewArray(IlTypes.Type(elem), len, DefaultIl(elem), null, null);
     }
 
     // The IL of a cast of value (of the checked type srcType) to target, for what is left when the numeric and the enum casts are done: a cast between references, and of a value to object
@@ -885,10 +842,10 @@ public sealed class IlGen
         return new IlInvoke(recv, "get_" + name, new List<IlExpr>(), null, null);
     }
 
-    // The set accessor. staticOwner is the type of a static property (it has no receiver, and takes staticArgs after the value)
-    private static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner, List<IlExpr> staticArgs)
+    // The set accessor. staticOwner is the type of a static property (it has no receiver)
+    private static IlExpr PropSet(IlExpr? recv, string name, string? staticOwner, IlExpr value, string? structOwner)
     {
-        if (staticOwner != null) return new IlStaticCall(staticOwner, "set_" + name, Prepend(value, staticArgs), IlType.Void, null);
+        if (staticOwner != null) return new IlStaticCall(staticOwner, "set_" + name, One(value), IlType.Void, null);
         if (structOwner != null) return new IlStaticCall(structOwner, "set_" + name, Two(recv!, value), IlType.Void, null);
         return new IlInvoke(recv!, "set_" + name, One(value), IlType.Void, null);
     }
@@ -991,7 +948,7 @@ public sealed class IlGen
     {
         if (method.Decl != null && method.Decl.Kind == NodeKind.OperatorDecl)
         {
-            var name = IlNames.OperatorName(method.Decl);
+            var name = IlNames.OperatorName(method.Decl, method);
             if (name != null) return name;
         }
         return N(method);
@@ -1005,39 +962,10 @@ public sealed class IlGen
 
     private static string TypeName(TypeSym t)
     {
-        if (t.Kind == TypeKind.Tuple) return "System_ValueTuple" + t.Args!.Count;
         if (t.Decl != null) return t.Decl.IlName;
         return t.Name;
     }
 
-
-    // Struct parameters are passed by value. The runtime (LINQ / Sort, etc.) passes elements without copying, so the receiving side copies (il-spec §10)
-    private IlExpr MethodGroup(Symbol method, List<TypeSym>? typeArgs)
-    {
-        var typeArgDefaults = new List<IlExpr>();
-        if ((method.IsStatic) && IlTypes.PassesTypeArgDefaults(method.Owner))
-        {
-            foreach (var a in method.Owner!.SelfType().Args!) typeArgDefaults.Add(TypeArgDefaultValue(a));
-        }
-        if (method.TypeParams != null && typeArgs != null)
-        {
-            foreach (var a in typeArgs) typeArgDefaults.Add(TypeArgDefaultValue(a));
-        }
-        if (typeArgDefaults.Count == 0) return new IlMethodGroup(TypeRef(method.Owner!), N(method), null, null);
-        var parameters = new List<string>();
-        var args = new List<IlExpr>();
-        int n = method.ParamCount;
-        for (int i = 0; i < n; i++)
-        {
-            var pn = "__tcs_a" + i;
-            parameters.Add(pn);
-            var param = method.Params![i];
-            args.Add(!param.IsOut && IlTypes.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, new IlVar(pn, ValueTypeOf(param.Type), null)) : new IlVar(pn, ValueTypeOf(param.Type), null));
-        }
-        foreach (var t in typeArgDefaults) args.Add(t);
-        IlExpr groupCall = StaticCall(method.Owner!, N(method), args, ValueTypeOf(method.Type), null);
-        return IlCaptures.Closure(parameters, null, groupCall, null, null);
-    }
 
     // A method group at a delegate type that returns a wider type than the method is a closure that calls the method:
     // the closure has the signature of the delegate, and the conversion of the result is a node in its body.
@@ -1091,11 +1019,6 @@ public sealed class IlGen
     private IlExpr StringifyByValue(TypeSym t, IlExpr value)
     {
         value = Natural(value);
-        if (t.Kind == TypeKind.TypeParam)
-        {
-            var passed = TypeArgDefaultIl(t);
-            if (passed != null) return new IlCall("__tcs_tstr", Two(passed, value), null, null);
-        }
         return new IlCall("__tcs_nstr", One(value), IlType.String, null);
     }
 
@@ -1141,31 +1064,11 @@ public sealed class IlGen
         return r;
     }
 
-    private static string TypeArgDefaultName(TypeSym p)
+    // IL for a default value: an IlNewObj of the zero value for a source struct, a literal otherwise
+    private static IlExpr DefaultIl(TypeSym? t)
     {
-        return (p.IsMethodParam ? "__tcs_dm_" : "__tcs_dc_") + p.Name;
-    }
-
-    // IL for the default value of a type argument (a hidden argument of the method for a method type argument, and of the member for a type argument of its type)
-    private IlExpr? TypeArgDefaultIl(TypeSym p)
-    {
-        var name = TypeArgDefaultName(p);
-        if (p.IsMethodParam) return new IlVar(name, IlTypes.ValueType(p), null);
-        if (_decl == null || _decl.TypeParams.Count == 0) return null;
-        if (_decl.DeclKind == DeclKinds.Interface || _decl.DeclKind == DeclKinds.Enum) return null;
-        return new IlVar(name, IlTypes.ValueType(p), null);
-    }
-
-    // IL for a default value: an IlNewObj of the zero value for a source struct, the default passed by the caller for a type argument, a literal otherwise
-    private IlExpr DefaultIl(TypeSym? t)
-    {
-        if (t != null && t.Kind == TypeKind.TypeParam)
-        {
-            var passed = TypeArgDefaultIl(t);
-            if (passed != null) return new IlCall("__tcs_dv", One(passed), null, null);
-        }
         if (IlTypes.IsUtf8Bytes(t)) return new IlCall("TinySystem.Utf8.Default", new List<IlExpr>(), IlTypes.Type(t!), null);
-        if (IlTypes.IsUserStruct(t)) return new IlNewObj(TypeName(t!), StructTypeArgDefaults(t!), "new", IlTypes.Type(t!), null);
+        if (IlTypes.IsUserStruct(t)) return new IlNewObj(TypeName(t!), new List<IlExpr>(), "new", IlTypes.Type(t!), null);
         return DefaultLiteral(t);
     }
 
@@ -1188,46 +1091,6 @@ public sealed class IlGen
                 return IlLiterals.Float(0f);
         }
         return IlLiterals.Null();
-    }
-
-    // Default values of the type arguments passed to the zero value of a generic struct (`S.new`)
-    private List<IlExpr> StructTypeArgDefaults(TypeSym t)
-    {
-        var r = new List<IlExpr>();
-        if (t.Kind == TypeKind.Tuple)
-        {
-            foreach (var a in t.Args!) r.Add(TypeArgDefaultValue(a));
-            return r;
-        }
-        if (t.Decl != null && t.Decl.TypeParams.Count > 0 && t.Args != null)
-        {
-            foreach (var a in t.Args) r.Add(TypeArgDefaultValue(a));
-        }
-        return r;
-    }
-
-    // The value passed as a type argument's default: a type argument passes on what it received, a mutable struct passes its zero value and how to copy it (a descriptor), an enum passes the name of its type (what String.FormatEnum takes)
-    private IlExpr TypeArgDefaultValue(TypeSym t)
-    {
-        if (t.Kind == TypeKind.TypeParam)
-        {
-            var passed = TypeArgDefaultIl(t);
-            if (passed != null) return passed;
-        }
-        if (NeedsTypeArgDescriptor(t))
-            return new IlStructDescriptor(TypeName(t), StructTypeArgDefaults(t), IlTypes.HasToStringOverride(t), IlTypes.Type(t), null);
-        if (t.Kind == TypeKind.Enum)
-        {
-            var type = IlNames.EnumTypeRef(t);
-            if (type != null) return new IlCall("__tcs_etd", One(IlLiterals.Str(type)), null, null);
-        }
-        return DefaultIl(t);
-    }
-
-    // Structs for which a default value alone is not enough when used as a type argument: mutable (needs a way to copy) or has a ToString override
-    private static bool NeedsTypeArgDescriptor(TypeSym t)
-    {
-        return IlTypes.IsMutableStruct(t) || (IlTypes.IsUserStruct(t) && IlTypes.HasToStringOverride(t));
     }
 
     // The copy of a struct parameter a function made here takes (the parameter of the closure that stands for a method group)

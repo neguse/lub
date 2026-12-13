@@ -254,16 +254,8 @@ public static class IlTypes
                         host.Name = text;
                         return host;
                     }
-                    // A generic type that is not closed (IL that is not specialized)
-                    if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0)
-                    {
-                        var g = new IlType(IlTypeKind.Generic, text);
-                        if (t.Args != null)
-                        {
-                            foreach (var a in t.Args) g.Args.Add(Type(a));
-                        }
-                        return g;
-                    }
+                    // A generic type is not a type of the IL: it has IL only where it is closed (Instantiate.cs)
+                    if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0) break;
                     var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
                     var r = new IlType(kind, text);
                     r.Name = EntryName(d);
@@ -403,13 +395,6 @@ public static class IlTypes
         var bases = iface.Decl.Interfaces;
         for (int i = bases.Count - 1; i >= 0; i--) AddAllInterfaces(bases[i], visited, result);
         result.Add(iface);
-    }
-
-    // Types that receive type-argument defaults (generic classes / structs in the source)
-    public static bool PassesTypeArgDefaults(TypeDeclSym? t)
-    {
-        if (t == null || t.TypeParams.Count == 0) return false;
-        return t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.Struct || t.DeclKind == DeclKinds.RecordClass || t.DeclKind == DeclKinds.RecordStruct;
     }
 
     // Whether the type declares ToString()

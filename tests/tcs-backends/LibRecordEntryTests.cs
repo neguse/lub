@@ -25,7 +25,7 @@ public class LibRecordEntryTests
             }
             public class Mine { public int V; }
             """;
-        var exported = IlExport.Export([source], specializeGenerics: true,
+        var exported = IlExport.Export([source],
             referenceSources: [stub]);
         Assert.Empty(exported.Diagnostics);
         var c = SelfHostC.Emit([source], null, lib: true, referenceSources: [stub]);

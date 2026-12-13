@@ -22,7 +22,7 @@ public class RefNamespaceTests
                 }
             }
             """;
-        var exported = IlExport.Export([source], specializeGenerics: true,
+        var exported = IlExport.Export([source],
             referenceSources: [stub]);
         Assert.Empty(exported.Diagnostics);
         Assert.Equal(["A_Opts", "B_Opts"], exported.Classes.Where(c => c.IsExternal)

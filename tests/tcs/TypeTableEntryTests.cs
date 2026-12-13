@@ -33,7 +33,7 @@ public class TypeTableEntryTests
         }
         """;
 
-    private static readonly ExportResult Exported = IlExport.Export([Program], specializeGenerics: true, referenceSources: [Stub]);
+    private static readonly ExportResult Exported = IlExport.Export([Program], referenceSources: [Stub]);
 
     private static int ClassFlags(string name)
     {

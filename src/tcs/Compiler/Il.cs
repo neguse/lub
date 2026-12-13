@@ -249,10 +249,6 @@ public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExp
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
 public record IlCast(IlExpr E, string TypeRef, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// How to build the zero value passed as the default value of a type argument instantiated with a struct. HasToString means the ToString override is used for stringification.
-// The hidden argument for type argument defaults appears only in non-monomorphized IL, and the VM and C backends do not read it (C treats IlStructDescriptor as an error)
-public record IlStructDescriptor(string TypeName, List<IlExpr> NewArgs, bool HasToString, IlType? Ty, IlPos? Origin) : IlExpr;
-
 // Override entry of a with expression
 public record IlOverride(string Name, IlExpr Value);
 

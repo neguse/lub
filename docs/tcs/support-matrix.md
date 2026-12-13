@@ -441,7 +441,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 |------|:----:|------|
 | 組み込み `List<T>`, `Dictionary<K,V>` | **Y** | 単相化した要素型で持つ |
 | `Action<T>` / `Func<T,R>` | **P** | closure (tcs VM は proto と捕捉の列、C は lifted 関数と捕捉の cell) |
-| ユーザー定義ジェネリック型 (class / record / struct / record struct / interface) | **Y** | tcs VM と C は閉じた型の copy に特殊化する (単相化。top level の型と、generic でない型の中の型だけ)。static field / static auto property は TCS1001 `GenericStaticField` (const は可)。外から `Box<int>.M()` のように static member を呼ぶ形は対象外 |
+| ユーザー定義ジェネリック型 (class / record / struct / record struct / interface) | **Y** | IL では、使う型引数ごとの閉じた型になる (単相化。top level の型と、generic でない型の中の型だけ)。static field / static auto property は TCS1001 `GenericStaticField` (const は可)。外から `Box<int>.M()` のように static member を呼ぶ形は対象外 |
 | ジェネリックメソッド | **Y** | tcs VM と C は閉じた method に特殊化する。method group (`G.Id<int>`、型引数を推論させた `G.Id`) も。interface の generic method は、interface と実装する型に同じ名前の閉じた method を作る |
 | 型制約 (`where T : ...`) | **Y** | Roslyn が検査し、interface 制約の member 呼び出しは実装の method を呼ぶ。`IComparable<T>` 経由の比較などは API 側で TCS1002 (§12) |
 | 共変性/反変性 (`in`/`out`, C# 4) | **-** | |

@@ -10,7 +10,7 @@ namespace Tcs;
 // an object with an initializer (the object, then each member in order), `a?.b` (a, then the test, then `.b` on what was held),
 // the text of an object whose class declares ToString() (the object, then the call when it is not null). A deconstruction is one node (BoundMultiAssign),
 // because the order of its parts is not the order of statements: the order pass opens it.
-public sealed class BoundBuilder
+public sealed class BoundBuilder : TempSource
 {
     // What the builder refused, when it gave null: for each statement of the body (or for the expression that is the body), the first thing it has no bound node for
     public readonly List<Refusal> Refused = new List<Refusal>();
@@ -581,17 +581,6 @@ public sealed class BoundBuilder
             return r;
         }
         if (type.Decl == null || !IsPlain(type)) return null;
-        // A closed tuple (the library's ValueTuple, specialized) has its elements as fields
-        if (Binder.TupleViewOf(type).Kind == TypeKind.Tuple)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                var named = type.Decl.Lookup("Item" + (i + 1));
-                if (named == null || named.Count == 0) return null;
-                r.Add(new BoundPart(named[0], named[0].Type));
-            }
-            return r;
-        }
         // A record: its positional members, which are its first public properties
         foreach (var m in type.Decl.Members)
         {
@@ -717,12 +706,12 @@ public sealed class BoundBuilder
     }
 
     // Whether an input of this type has a test in the IL for being of the type target (what IlGen gives one for):
-    // a class or an interface that is not generic (whatever the input: a backend says which inputs it tests); a value type, for an input of that type or a `T?` of it;
+    // a class or an interface (whatever the input: a backend says which inputs it tests); a value type, for an input of that type or a `T?` of it;
     // a string, a bool, a number or an enum, for an object that may hold one; a collection, for an input of that same type (it is one when it is not null)
     private static bool IsTested(TypeSym input, TypeSym target)
     {
         if (!IsPlain(input) || !IsPlain(target)) return false;
-        if (IsObject(target)) return (target.Args == null || target.Args.Count == 0) && target.Decl!.TypeParams.Count == 0;
+        if (IsObject(target)) return true;
         // `is T?` tests what `is T` tests
         if (IsNullable(target)) target = target.Elem;
         if (target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target))) return true;
@@ -1478,7 +1467,7 @@ public sealed class BoundBuilder
                 return new BoundProperty(new BoundThis(s.Owner.SelfType(), origin), s, null, id.Type!, origin);
             }
             if (!IsStorage(s)) return NoExpr(NotStorage(s));
-            if (s!.IsStatic) return new BoundStaticField(s, id.Type!, origin);
+            if (s!.IsStatic) return new BoundStaticField(s, OwnerArgs(s, null), id.Type!, origin);
             return new BoundField(new BoundThis(s.Owner!.SelfType(), origin), s, id.Type!, origin);
         }
         return NoExpr("name");
@@ -1504,7 +1493,7 @@ public sealed class BoundBuilder
         // An element of a tuple is its field ItemN, whatever name the tuple type gives it
         bool element = s != null && s.Kind == SymKind.Field && s.Owner == null && !s.IsStatic && ma.A != null && ma.A.Type != null && ma.A.Type.Kind == TypeKind.Tuple;
         if (!element && !IsStorage(s)) return NoExpr(NotStorage(s));
-        if (s!.IsStatic) return new BoundStaticField(s, ma.Type!, origin);
+        if (s!.IsStatic) return new BoundStaticField(s, OwnerArgs(s, ma.A), ma.Type!, origin);
         if (ma.A == null || !(IsObject(ma.A.Type) && ma.A.Type!.Kind == TypeKind.Class || IsStruct(ma.A.Type))) return NoExpr("member receiver");
         var recv = Expr(ma.A);
         if (recv == null) return null;
@@ -1681,7 +1670,14 @@ public sealed class BoundBuilder
     // The default value of a type: the literal of it when the type has one, and BoundDefault for a struct, a Utf8Bytes and a type parameter
     private BoundExpr? DefaultOf(TypeSym? type, IlPos origin)
     {
-        if (type == null || !IsPlain(type)) return NoExpr("default of " + (type != null ? type.Name : "?"));
+        var value = type != null ? DefaultFor(type, origin) : null;
+        return value != null ? value : NoExpr("default of " + (type != null ? type.Name : "?"));
+    }
+
+    /// <summary>型の default の値。この builder が扱わない型なら null。</summary>
+    public static BoundExpr? DefaultFor(TypeSym type, IlPos? origin)
+    {
+        if (!IsPlain(type)) return null;
         switch (type.Kind)
         {
             case TypeKind.Int:
@@ -1703,7 +1699,7 @@ public sealed class BoundBuilder
                 return new BoundDefault(type, origin);
         }
         if (IsReference(type) || IsNullable(type)) return new BoundLiteral(new ConstValue(ConstKind.Null), type, origin);
-        return NoExpr("default of " + type.Name);
+        return null;
     }
 
     // The default value of a parameter, where a call omits the argument
@@ -1732,11 +1728,19 @@ public sealed class BoundBuilder
             case "Bool.ToString":
             case "Char.ToString":
             case "Enum.ToString":
-            case "TypeParam.ToString":
             case "Nullable.ToString":
             case "Rune.ToString":
                 if (call.Count != 0 || rt == null || rt.Kind == TypeKind.String) return NoExpr("builtin " + m.Builtin);
                 return Text(callee.A, origin, "builtin " + m.Builtin + " on ");
+            // ToString() of a value of a type parameter is the ToString() of its argument: the text of a value, the call of the method the argument declares.
+            // It faults on null, which the text of a value in a concatenation does not: the value is marked as one that is not null
+            case "TypeParam.ToString":
+                {
+                    if (call.Count != 0 || rt == null || rt.Kind != TypeKind.TypeParam) return NoExpr("builtin " + m.Builtin);
+                    var held = Expr(callee.A);
+                    if (held == null) return null;
+                    return new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin);
+                }
             case "Object.ToString":
                 {
                     if (call.Count != 0 || rt == null || rt.Kind == TypeKind.String) return NoExpr("builtin " + m.Builtin);
@@ -2268,7 +2272,7 @@ public sealed class BoundBuilder
             else return NoExpr("call receiver");
         }
         else if (callee.Kind != NodeKind.Name && !(callee.Kind == NodeKind.Member && callee.A != null && callee.A.Info == RefKind.Type)) return NoExpr("static callee");
-        var built = new BoundCall(recv, m, args, ClosingArgs(m, ownerArgs, call.TypeArgs), call.Type, origin);
+        var built = new BoundCall(recv, m, args, m.IsStatic ? ownerArgs : null, m.TypeParams != null && m.TypeParams.Count > 0 ? call.TypeArgs : null, call.Type, origin);
         if (outs.Count == 0) return built;
         return new BoundOutCall(built, outs, call.Type, origin);
     }
@@ -2281,21 +2285,6 @@ public sealed class BoundBuilder
         var callee = call.A;
         if (callee != null && callee.Kind == NodeKind.Member && callee.A != null && callee.A.Type != null && callee.A.Type.Args != null) return callee.A.Type.Args;
         return m.Owner.SelfType().Args;
-    }
-
-    // The type arguments that close a method (BoundCall.TypeArgs): those of the generic type that declares it when it is static, then its own
-    private static List<TypeSym>? ClosingArgs(Symbol m, List<TypeSym>? ownerArgs, List<TypeSym>? methodArgs)
-    {
-        var r = new List<TypeSym>();
-        if (m.IsStatic && IlTypes.PassesTypeArgDefaults(m.Owner) && ownerArgs != null)
-        {
-            foreach (var a in ownerArgs) r.Add(a);
-        }
-        if (m.TypeParams != null && m.TypeParams.Count > 0 && methodArgs != null)
-        {
-            foreach (var a in methodArgs) r.Add(a);
-        }
-        return r.Count > 0 ? r : null;
     }
 
     // `x => body` and `(x, y) => { ... }`: the parameters and the result are those of the type of function value the binder gave it.
@@ -2338,7 +2327,7 @@ public sealed class BoundBuilder
         if ((named.Kind != NodeKind.Name && named.Kind != NodeKind.Member) || named.Info != RefKind.MethodGroup || m == null || m.Kind != SymKind.Method) return NoExpr("method group");
         if (!m.IsStatic || m.Builtin != "" || m.Owner == null || m.Owner.IsRef) return NoExpr("method group");
         if (m.TypeParams != null && m.TypeParams.Count > 0 && named.TypeArgs == null) return NoExpr("method group of a generic method without type arguments");
-        return new BoundMethodGroup(m, named.TypeArgs, type, origin);
+        return new BoundMethodGroup(m, OwnerArgs(m, named.Kind == NodeKind.Member ? named.A : null), named.TypeArgs, type, origin);
     }
 
     // `f(args)`: a call of a function value, each argument of the type of its parameter
@@ -2424,7 +2413,7 @@ public sealed class BoundBuilder
         }
         // An out argument is given by a call that names the method on its receiver: the host gives the values after its result
         if (outs.Count > 0 && callee.Kind != NodeKind.Member) return NoExpr("call of a method of a host type with out arguments");
-        var built = new BoundCall(recv, m, args, null, call.Type, origin);
+        var built = new BoundCall(recv, m, args, null, null, call.Type, origin);
         if (outs.Count == 0) return built;
         return new BoundOutCall(built, outs, call.Type, origin);
     }
@@ -2615,7 +2604,7 @@ public sealed class BoundBuilder
     private BoundExpr? UserOperator(Symbol op, List<Node> operands, TypeSym? type, IlPos origin)
     {
         if (op.Kind == SymKind.Method && op.Owner != null && op.Owner.IsRef && op.Decl != null) return HostOperator(op.Decl.Text, operands, type, origin);
-        if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl) == null || op.Params == null || op.Params.Count != operands.Count)
+        if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl, op) == null || op.Params == null || op.Params.Count != operands.Count)
             return NoExpr("user operator");
         if (type == null || !IsPlain(type)) return NoExpr("user operator of type " + (type != null ? type.Name : "?"));
         var ownerArgs = OperatorOwnerArgs(op, operands);
@@ -2628,7 +2617,7 @@ public sealed class BoundBuilder
             if (!SameType(value.Type, expected)) return NoExpr("user operator on " + value.Type.Name + " for " + expected.Name);
             args.Add(value);
         }
-        return new BoundCall(null, op, args, ClosingArgs(op, ownerArgs, null), type, origin);
+        return new BoundCall(null, op, args, ownerArgs, null, type, origin);
     }
 
     // The type arguments of the generic type that declares an operator: those of the operand of that type, or inside the type its own type parameters
@@ -2667,9 +2656,15 @@ public sealed class BoundBuilder
     // and a number, a bool, a char, an enum, a `T?`, an object and a value of a type parameter have the text the runtime makes
     private BoundExpr? TextOf(BoundExpr value, IlPos origin)
     {
+        return TextFor(value, origin, this);
+    }
+
+    /// <summary>値の文字列。文字列を持たない型の値なら null。temps は、値を 1 度だけ持つための temporary を作る。</summary>
+    public static BoundExpr? TextFor(BoundExpr value, IlPos? origin, TempSource temps)
+    {
         var t = value.Type;
         var declared = ToStringOf(t);
-        if (declared != null) return DeclaredText(value, declared, origin);
+        if (declared != null) return DeclaredText(value, declared, origin, temps);
         BoundConversionKind kind;
         switch (t.Kind)
         {
@@ -2700,7 +2695,7 @@ public sealed class BoundBuilder
     }
 
     // The ToString() a class or a struct of the program declares, or null
-    private static Symbol? ToStringOf(TypeSym t)
+    public static Symbol? ToStringOf(TypeSym t)
     {
         if (t.Decl == null || t.Decl.IsRef || t.Kind != TypeKind.Class && t.Kind != TypeKind.Struct) return null;
         Symbol? method = null;
@@ -2717,25 +2712,28 @@ public sealed class BoundBuilder
 
     // The text of a value whose type declares ToString(): what it returns, and the empty text when that is null.
     // The text of a struct is made on a copy (ToString cannot change the value it is the text of), and a null object has the empty text
-    private BoundExpr DeclaredText(BoundExpr value, Symbol method, IlPos origin)
+    private static BoundExpr DeclaredText(BoundExpr value, Symbol method, IlPos? origin, TempSource temps)
     {
         BoundExpr empty = new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin);
         if (value.Type.IsValueType)
         {
             BoundExpr on = IlTypes.IsMutableStruct(value.Type) && !Copy.IsFresh(value) ? new BoundCopy(value, value.Type, origin) : value;
-            return new BoundBinary(BoundBinaryOp.Coalesce, new BoundCall(on, method, new List<BoundExpr>(), null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
+            return new BoundBinary(BoundBinaryOp.Coalesce, new BoundCall(on, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         }
         var before = new List<BoundStat>();
-        var held = Temp(value, before);
+        var held = temps.Temp(value, before);
         BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), value.Type, origin);
-        BoundExpr text = new BoundConditional(new BoundBinary(BoundBinaryOp.RefNe, held, none, TypeSym.BoolType, origin), new BoundCall(held, method, new List<BoundExpr>(), null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
+        BoundExpr text = new BoundConditional(new BoundBinary(BoundBinaryOp.RefNe, held, none, TypeSym.BoolType, origin), new BoundCall(held, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         return new BoundSequence(before, new BoundBinary(BoundBinaryOp.Coalesce, text, empty, TypeSym.StringType, origin), TypeSym.StringType, origin);
     }
 
     // A temporary of this builder that has the value, declared in acc
     private int _temps;
 
-    private BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
+    /// <summary>この builder が作った temporary の数。</summary>
+    public int Temps => _temps;
+
+    public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
         var local = new LocalSym("__tcs_b" + _temps, value.Type);
         _temps++;
@@ -2905,7 +2903,7 @@ public sealed class BoundBuilder
     }
 
     // The same number as a value of another type: a constant is the constant of that type
-    private static BoundExpr Renumbered(BoundExpr value, BoundConversionKind kind, TypeSym to, IlPos origin)
+    private static BoundExpr Renumbered(BoundExpr value, BoundConversionKind kind, TypeSym to, IlPos? origin)
     {
         if (value is BoundLiteral number && number.Value.Kind != ConstKind.Null) return new BoundLiteral(number.Value, to, origin);
         return new BoundConversion(kind, value, to, origin);
@@ -2988,7 +2986,7 @@ public sealed class BoundBuilder
 
     // A number as the same number of a type that holds it as it is: an integer as another integer type (a char or a byte as an int), a float as a double.
     // Null when the two types are not such a pair
-    private static BoundExpr? Widened(BoundExpr value, TypeSym to, IlPos origin)
+    private static BoundExpr? Widened(BoundExpr value, TypeSym to, IlPos? origin)
     {
         var from = value.Type;
         if (SameType(from, to)) return value;
@@ -3028,6 +3026,15 @@ public sealed class BoundBuilder
         var value = Expr(src);
         if (value == null) return null;
         if (!SameType(value.Type, from)) return NoExpr("cast from " + value.Type.Name + " to " + target.Name);
+        // The `?` of the type of a cast is kept only where nullable annotations are on
+        var built = CastFor(value, target, IsReference(target) && !cast.File.NullableEnabled ? target.WithoutAnnotation() : target, origin);
+        return built != null ? built : NoExpr(what);
+    }
+
+    /// <summary>value を型 target の値にする cast (type は、cast の結果に書く型)。その cast が無ければ null。</summary>
+    public static BoundExpr? CastFor(BoundExpr value, TypeSym target, TypeSym type, IlPos? origin)
+    {
+        var from = value.Type;
         if (SameType(from, target) && !IsReference(target)) return value;
         // A `T?` as a T is the value it has (it faults when it has none), and then that value as the type of the cast
         if (IsNullable(from) && !IsNullable(target))
@@ -3036,7 +3043,7 @@ public sealed class BoundBuilder
             if (SameType(from.Elem, target)) return held;
             if (IsFloat(target) && IsInteger(from.Elem)) return new BoundConversion(BoundConversionKind.IntToFloat, held, target, origin);
             var widened = Widened(held, target, origin);
-            return widened != null ? widened : NoExpr(what);
+            return widened != null ? widened : null;
         }
         bool number = IsInteger(from) || from.Kind == TypeKind.Enum;
         // An object as the number it holds
@@ -3061,23 +3068,31 @@ public sealed class BoundBuilder
             {
                 if (IsFloat(held) && IsInteger(from.Elem)) return new BoundConversion(BoundConversionKind.LiftedIntToFloat, value, target, origin);
                 if (held.Kind == TypeKind.Enum && (IsInteger(from.Elem) || from.Elem.Kind == TypeKind.Enum)) return new BoundConversion(BoundConversionKind.Narrow, value, target, origin);
-                return NoExpr(what);
+                return null;
             }
             BoundExpr? inner = null;
             if (SameType(from, held)) inner = value;
             else if (IsFloat(held) && number) inner = new BoundConversion(BoundConversionKind.IntToFloat, value, held, origin);
             else if (held.Kind == TypeKind.Enum && number) inner = new BoundConversion(IlTypes.IntegerBits(IlTypes.EnumUnderlying(held)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, held, origin);
             else inner = Widened(value, held, origin);
-            if (inner == null) return NoExpr(what);
+            if (inner == null) return null;
             return new BoundConversion(BoundConversionKind.ToNullable, inner, target, origin);
         }
-        // The `?` of the type of a cast is kept only where nullable annotations are on
-        var type = IsReference(target) && !cast.File.NullableEnabled ? target.WithoutAnnotation() : target;
         if (target.Kind == TypeKind.Object && !IsReference(from)) return new BoundConversion(BoundConversionKind.Box, value, type, origin);
         // An object as a value of a narrower type, or of a type parameter: a reference, a string, a bool
         bool wide = IsReference(from) || from.Kind == TypeKind.TypeParam;
         if (wide && (IsReference(target) || target.Kind == TypeKind.TypeParam || target.Kind == TypeKind.Bool)) return new BoundConversion(BoundConversionKind.Cast, value, type, origin);
-        return NoExpr(what);
+        return null;
+    }
+
+    /// <summary>value を、それを保ったまま型 to の値にする変換 (object へ、interface へ)。その変換が無ければ null。</summary>
+    public static BoundExpr? WidenedFor(BoundExpr value, TypeSym to, IlPos? origin)
+    {
+        var from = value.Type;
+        if (SameType(from, to)) return value;
+        if (to.Kind == TypeKind.Object && !IsFunction(from)) return new BoundConversion(IsReference(from) ? BoundConversionKind.Reference : BoundConversionKind.Box, value, to, origin);
+        if (IsObject(from) && IsObject(to)) return new BoundConversion(BoundConversionKind.Reference, value, to, origin);
+        return null;
     }
 
     // The target of an assignment: a local, a field, a static field, a property, or an element of a collection
@@ -3117,12 +3132,16 @@ public sealed class BoundBuilder
         if (assign.Sym != null)
         {
             var op = assign.Sym;
-            if (op.Builtin != "" || op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl) == null || op.Params == null || op.Params.Count != 2)
+            if (op.Builtin != "" || op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || IlNames.OperatorName(op.Decl, op) == null || op.Params == null || op.Params.Count != 2)
                 return NoExpr("user operator");
-            if (op.Owner.TypeParams.Count > 0 || !SameType(op.Params[0].Type, t) || !SameType(op.Type, t)) return NoExpr("user operator on " + t.Name);
+            // An operator of a generic type is the one of the type of the target
+            var owned = op.Owner.TypeParams.Count > 0 ? t.Args : null;
+            if (op.Owner.TypeParams.Count > 0 && (t.Decl != op.Owner || owned == null)) return NoExpr("user operator on " + t.Name);
+            if (!SameType(op.Params[0].Type.Subst(owned, null), t) || !SameType(op.Type.Subst(owned, null), t)) return NoExpr("user operator on " + t.Name);
             var operand = Expr(assign.B!);
             if (operand == null) return null;
-            if (!SameType(operand.Type, op.Params[1].Type)) return NoExpr("user operator on " + operand.Type.Name + " for " + op.Params[1].Type.Name);
+            var second = op.Params[1].Type.Subst(owned, null);
+            if (!SameType(operand.Type, second)) return NoExpr("user operator on " + operand.Type.Name + " for " + second.Name);
             return new BoundCompoundAssign(BoundBinaryOp.IntAdd, target, operand, op, false, t, origin);
         }
         // `x ??= y`: y is evaluated and written only when x is null. The value of the expression is x afterwards (of a `T?`: the T it has)
@@ -3403,6 +3422,12 @@ public sealed class BoundPart
 }
 
 // What the builder has no bound node for, and where it is written
+/// <summary>body の temporary を作るもの。</summary>
+public interface TempSource
+{
+    BoundExpr Temp(BoundExpr value, List<BoundStat> acc);
+}
+
 public sealed class Refusal
 {
     public string What;

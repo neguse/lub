@@ -8,11 +8,10 @@ namespace Tcs;
 // The passes after binding read this tree and never the syntax tree.
 // BoundNodes.cs (the children of each node) is generated from the records here by gen-boundnodes.py.
 //
-// Generic bodies. The body of a generic type or method is one body whatever its type arguments: a type parameter is a type like any other
-// (a TypeSym of the kind TypeParam), and a node that closes a generic (a call, a new object, a method group, a static property) has the type arguments it closes it with.
-// Instantiation is not done on this tree. The Specializer closes every generic on the syntax, before binding, so the tree of a specialized program (what the backends read)
-// has no type parameter in it. The tree of a program that is not specialized (what `tcs check` and the tests export) has them: there a value of a type parameter is made,
-// copied and written as text from what the caller passes for the type argument, and IlGen gives each node that closes a generic those values to pass.
+// Generic bodies. The body of a generic type or method is bound once, with its type parameters open: a type parameter is a type like any other
+// (a TypeSym of the kind TypeParam), and a node that names a member of a generic (a call, a method group, a static field or property) has the type arguments it names it with.
+// That tree is what the binder checks and what the flow analysis reads. The lowering passes and the IL never see it: Instantiate.cs gives, for each closed instance
+// the program uses, the tree with the type arguments substituted, in which no type parameter, no generic type and no tuple is left (a tuple is a closed ValueTuple struct).
 //
 // Values of structs. A struct is a value: a node of a struct type gives the value, and the nodes that are places (a local, a field, an element of an array) name where one is.
 // Which expressions are variables is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
@@ -165,13 +164,16 @@ public record BoundLocal(LocalSym Local, TypeSym Type, IlPos? Origin) : BoundExp
 public record BoundThis(TypeSym Type, IlPos? Origin) : BoundExpr;
 // An instance field of a class (an auto property is its field)
 public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
-public record BoundStaticField(Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
+// TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
+public record BoundStaticField(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
 // TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property)
 public record BoundProperty(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A call of a method the program declares, or of a method the host declares (a --ref type). Recv is null for a static method.
-// TypeArgs is the type arguments that close the method: those of the generic type that declares it (for a static method), then its own. Null when it has none
-public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
+// OwnerArgs is the type arguments of the generic type that declares a static method, as the use names them, and TypeArgs the type arguments of a generic method.
+// Each is null when there is none. The type that declares a method called on a receiver is in the type of the receiver.
+// A method called on a value of a type parameter is a method of an interface the parameter is limited to: the call is of the method that implements it in the argument
+public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
 // An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
 // The read and the write find a null Recv, an index out of range and (the read) a key that is not there
 public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
@@ -241,8 +243,8 @@ public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, IlPos? Or
 // Two evaluations make two values that call the same function over the same variables
 public record BoundLambda(List<LocalSym> Params, BoundBlock Body, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A static method the program declares, as a function value: the function that calls it, with the parameters and the result of Type.
-// TypeArgs is the type arguments of a generic method (null when it has none); inside a generic type the method is the one of the type's own type parameters
-public record BoundMethodGroup(Symbol Method, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
+// OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
+public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A new tuple of these values, evaluated in order. A tuple is a struct whose fields are Item1, Item2, ...
 public record BoundTuple(List<BoundExpr> Items, TypeSym Type, IlPos? Origin) : BoundExpr;
 // The default value of a type that has no literal for it: a struct whose members all have their default values, the empty Utf8Bytes,

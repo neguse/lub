@@ -56,7 +56,7 @@ public sealed class TcsToVm
     // The IL that the VM accepts. null with r.Kind "error" and r.Blocking if the input stops the VM
     private static ExportResult? Export(TcsInputs inputs, TcsResult r)
     {
-        return Accept(TcsCompile.IlSession(inputs, true).Compile(), r);
+        return Accept(TcsCompile.IlSession(inputs).Compile(), r);
     }
 
     // Takes the IL that the VM accepts out of a compile result (also for a Session that a caller keeps across edits)

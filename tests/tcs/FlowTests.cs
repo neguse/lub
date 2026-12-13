@@ -96,10 +96,10 @@ public class FlowTests
     public void OutCall_AssignsItsPlacesAfterTheCall()
     {
         var m = new Symbol(SymKind.Method, "M", Bool);
-        var call = new BoundCall(null, m, [], null, Bool, null);
+        var call = new BoundCall(null, m, [], null, null, Bool, null);
         Assert.True(AssignedAfter(Do(new BoundOutCall(call, [Read(x)], Bool, null))));
         // An argument of the call is evaluated before the place is written
-        var reads = new BoundCall(null, m, [Read(x)], null, Bool, null);
+        var reads = new BoundCall(null, m, [Read(x)], null, null, Bool, null);
         Assert.False(AssignedAfter(Do(new BoundOutCall(reads, [Read(x)], Bool, null))));
     }
 
@@ -135,7 +135,7 @@ public class FlowTests
         var list = TypeSym.ListOf(Int);
         BoundExpr[] nodes =
         [
-            new BoundCall(null, m, [Set(x)], null, Int, null),
+            new BoundCall(null, m, [Set(x)], null, null, Int, null),
             new BoundBuiltinCall(null, m, [Set(x)], null, Int, null),
             new BoundNew(null, [Set(x)], TypeSym.ObjectType, null),
             new BoundBinary(BoundBinaryOp.IntAdd, Lit(1), Set(x), Int, null),

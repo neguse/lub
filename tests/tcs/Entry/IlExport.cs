@@ -7,10 +7,10 @@ public static class IlExport
 {
     /// <summary>Input with errors is not made into IL (Classes is empty) and is returned with the errors in Diagnostics. The only exception is compliance errors the tcs VM accepts,
     /// which are returned as diagnostics together with the IL (tcs c stops on the diagnostics, the VM accepts them).</summary>
-    public static Tcs.ExportResult Export(string[] csharpSources, bool specializeGenerics = false,
+    public static Tcs.ExportResult Export(string[] csharpSources,
         string[]? referenceSources = null, string[]? sourcePaths = null)
     {
-        var job = Tcs.TcsCompile.Il(specializeGenerics);
+        var job = Tcs.TcsCompile.Il();
         for (var i = 0; i < csharpSources.Length; i++)
             job.Inputs.Source(sourcePaths != null && i < sourcePaths.Length ? sourcePaths[i] : "", csharpSources[i]);
         foreach (var source in referenceSources ?? [])

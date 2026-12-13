@@ -68,6 +68,9 @@ public sealed class TypeSym
     public bool Oblivious;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
+    // The type with every generic type in it closed (Instances.Close), made on the first use, and the Instances that made it
+    public TypeSym? ClosedForm;
+    public Instances? ClosedBy;
 
     public TypeSym(TypeKind kind, string name)
     {
@@ -226,6 +229,9 @@ public sealed class TypeSym
     public static bool Same(TypeSym a, TypeSym b)
     {
         if (a == b) return true;
+        // A closed instance of a generic type (Instantiate.cs) is the type the generic and its type arguments name
+        if (a.Decl != null && a.Decl.Open != null) return b.Decl == a.Decl || (b.Decl == null || b.Decl.Open == null) && Closes(a.Decl, b);
+        if (b.Decl != null && b.Decl.Open != null) return Closes(b.Decl, a);
         if (a.Kind != b.Kind) return false;
         switch (a.Kind)
         {
@@ -244,6 +250,13 @@ public sealed class TypeSym
                 return true;
         }
         return SameArgs(a.Args, b.Args);
+    }
+
+    private static bool Closes(TypeDeclSym closed, TypeSym named)
+    {
+        if (named.Args == null) return false;
+        if (named.Kind == TypeKind.Tuple ? !(closed.Open!.Decl.File.IsLibrary && closed.Open.FullName.StartsWith("System.ValueTuple")) : named.Decl != closed.Open) return false;
+        return SameArgs(named.Args, closed.OpenArgs);
     }
 
     private static bool SameArgs(List<TypeSym>? a, List<TypeSym>? b)
@@ -463,6 +476,12 @@ public sealed class Symbol
     // Whether the field initializer has been bound (detects const cycles)
     public int ConstState;
     public TypeDeclSym? TypeRef;
+    // The position of the member in Owner.Members (of a constructor: in Owner.Ctors). A member of a closed type is at the position of the member it closes
+    public int Slot;
+    // The member of a generic type, or the generic method, this symbol is the closed instance of (Instantiate.cs). Null for a symbol the program declares
+    public Symbol? Open;
+    // The type arguments of a closed generic method (closed types). Null for any other symbol
+    public List<TypeSym>? MethodArgs;
 
     public Symbol(SymKind kind, string name, TypeSym type)
     {
@@ -541,6 +560,10 @@ public sealed class TypeDeclSym
     public bool MembersDeclared;
     // The struct instance state cannot be modified (all fields are readonly, and there is no auto-implemented property with set). Copies can be skipped
     public bool IsImmutable;
+    // A closed instance of a generic type (Instantiate.cs): the generic type, its type arguments (closed types), and the one TypeSym that names the instance. Null for a declared type
+    public TypeDeclSym? Open;
+    public List<TypeSym>? OpenArgs;
+    public TypeSym? Closed;
 
     public TypeDeclSym(string name, string fullName, string ns, int declKind, Node decl)
     {
@@ -560,8 +583,15 @@ public sealed class TypeDeclSym
 
     public bool IsEnum => DeclKind == DeclKinds.Enum;
 
+    public void AddCtor(Symbol s)
+    {
+        s.Slot = Ctors.Count;
+        Ctors.Add(s);
+    }
+
     public void AddMember(Symbol s)
     {
+        s.Slot = Members.Count;
         Members.Add(s);
         if (!ByName.TryGetValue(s.Name, out var list))
         {

@@ -971,7 +971,7 @@ public sealed class Declarer
             ctor.Owner = t;
             ctor.Params = t.RecordParams;
             ctor.Decl = n.A;
-            t.Ctors.Add(ctor);
+            t.AddCtor(ctor);
         }
         if (n.List == null) return;
         foreach (var m in n.List)
@@ -1108,7 +1108,7 @@ public sealed class Declarer
                                 break;
                             }
                         }
-                        t.Ctors.Add(s);
+                        t.AddCtor(s);
                         break;
                     }
                 case NodeKind.OperatorDecl:

@@ -51,7 +51,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   (Ty は enum の型) で、この表を引かない
 ```
 
-シリアライズ形式は定義しない（v0 決定 — il-spec §1）。backend は compiler と同じ process で in-memory の IL を読む (tcs VM の `.tcsb` は IL ではなく VM の bytecode)。`tests/tcs/Entry/IlExport.cs` の `TinyCs.IlExport.Export` は .NET のテストのための入口で、`specializeGenerics` を真にすると tcs VM と C が読むのと同じ単相化した IL を返す。
+シリアライズ形式は定義しない（v0 決定 — il-spec §1）。backend は compiler と同じ process で in-memory の IL を読む (tcs VM の `.tcsb` は IL ではなく VM の bytecode)。`tests/tcs/Entry/IlExport.cs` の `TinyCs.IlExport.Export` は .NET のテストのための入口で、tcs VM と C が読むのと同じ IL を返す。
 
 ## ノードカタログ (`Compiler/Il.cs`)
 
@@ -64,8 +64,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 - 宣言した型: Class、Struct、Interface、Enum。program の型も `--ref` の型も tuple も同じで、`Name` は export の項 (`ExClass.Name` など) の名前 (`IlTypes.EntryName` が決める)。
 - HostInterface: `--ref` の module の interface。host が宣言し、export に項は無い。`Name` は host での名前。
 - 形のある型: Array、Nullable、List、Dict、HashSet、Queue、KeyValuePair、DictKeys、DictValues、Func。要素や引数は `Args`、戻り値は `Ret`。
-- Generic: 閉じていない generic の型 (単相化していない IL)。
-- Named: どの backend にも無い型 (subset の外の double、型引数)。backend はそこで止める。
+- Named: どの backend にも無い型 (subset の外の double)。backend はそこで止める。
 
 tcs VM と C は種類と `Name` を自分の型に写し、表示名から型を引かない。
 `IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
@@ -173,7 +172,6 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlClosure(Params, Body / ExprBody, Free) | closure。capture は変数単位 (§7)。Free は外から捕捉する変数の名前 (初めて現れる順。入れ子の closure が捕捉するものも含む)。builder が closure を作るときに決め (`Compiler/IlCaptures.cs`)、backend は Free に載った名前の変数を cell に置く。ExprBody は変数を宣言しない。order した後の body が値の return 1 つか、値を捨てる式 1 つなら ExprBody、それ以外 (一時の変数や、`is` の pattern と `out var` の local を持つものを含む) は Body になる |
 | IlMethodGroup(TypeRef, Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
 | IlWith(Src, Overrides) | record with (shallow copy + 上書き)。record class なら実行時型の layout で copy、record struct なら値 copy |
-| IlStructDescriptor(TypeName, NewArgs, HasToString) | struct を入れた型引数の既定値の作り方。単相化した IL には現れない |
 | IlNullableWrap(E, Type) | T → T? (Type = T) |
 | IlUpcast(E) | 広い型への暗黙の変換。`Ty` が行き先の型: class → 基底 class、class → 実装する interface、interface → 継承元の interface、参照 → object、値 → object (box) |
 | IlAs(E) | 狭い型への変換 (C# の `as`)。`Ty` が行き先の class、interface、string: 実行時の型がそれに合えばその参照、合わなければ null。pattern の変数は入力をこれで受け取り、その後で変数に対して pattern を照合する |
