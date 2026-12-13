@@ -1,0 +1,250 @@
+using System.Collections.Generic;
+using static Tcs.BoundTypes;
+
+namespace Tcs;
+
+// What can be written: the target of an assignment, of `++` and `--`, of an out argument and of a deconstruction.
+// Target binds the expression and reports what C# reports of a target that cannot be written (a constant, a readonly field outside its constructor,
+// a property without a setter, a member of a struct that is not in a variable); Place gives the node the write goes to.
+// Which bound expressions are variables at run time is in Places.cs.
+public sealed class Lvalues
+{
+    private readonly BinderState _b;
+    private readonly Compilation _c;
+
+    public Lvalues(BinderState b)
+    {
+        _b = b;
+        _c = b.C;
+    }
+
+    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+
+    /// <summary>代入先の式 left を bind し、書けない代入先なら診断を出す。</summary>
+    public Operand Target(Node left)
+    {
+        var op = _b.Exprs.Synthesize(left);
+        CheckAssignable(left, op);
+        return op;
+    }
+
+    /// <summary>bind した代入先 target が書き込む先の node: local、field、static field、property、collection の要素。</summary>
+    public BoundExpr Place(Operand target, Node left)
+    {
+        var x = left;
+        while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
+        if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index)
+        {
+            _b.Refuse("assignment target " + x.Kind, x);
+            return new BoundBad(target.Type, target.E.Origin);
+        }
+        var place = _b.Val(target, x);
+        if (!(place is BoundLocal || place is BoundField || place is BoundStaticField || place is BoundElement || place is BoundProperty) || place is BoundElement element && IlTypes.IsUtf8Bytes(element.Recv.Type))
+        {
+            _b.Refuse("assignment target", x);
+            return new BoundBad(target.Type, target.E.Origin);
+        }
+        return place;
+    }
+
+    // e is the syntax of the target and op what it was bound to. For a name or a member access, what the name found is what AccessBinder found last
+    private void CheckAssignable(Node e, Operand op)
+    {
+        switch (e.Kind)
+        {
+            case NodeKind.Name:
+            case NodeKind.Member:
+                {
+                    var found = _b.Access.Last;
+                    if (found.Kind == RefKind.Local)
+                    {
+                        if (found.Local!.IsConst) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
+                        return;
+                    }
+                    if (found.Kind == RefKind.Field)
+                    {
+                        var f = found.Sym!;
+                        if (f.IsConst || f.Builtin != "") Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
+                        else if (f.IsReadonly && !CanAssignReadonly(f))
+                            Error("CS0191", "A readonly field cannot be assigned to (except in a constructor or init-only setter of the type in which the field is defined or a variable initializer)", e);
+                        else CheckStructMemberReceiver(e, found);
+                        return;
+                    }
+                    if (found.Kind == RefKind.Property)
+                    {
+                        var p = found.Sym!;
+                        bool initContext = _b.Member != null && (_b.Member.Kind == SymKind.Ctor || _b.InInitAccessor) && p.Owner == _b.Type;
+                        if (!p.HasSetter && !((p.IsAuto || p.IsInit) && initContext))
+                            Error("CS0200", "Property or indexer '" + p.Name + "' cannot be assigned to -- it is read only", e);
+                        else CheckStructMemberReceiver(e, found);
+                        return;
+                    }
+                    if (found.Kind == RefKind.Error) return;
+                    break;
+                }
+            case NodeKind.Index:
+                if (op.E is BoundElement element && element.Recv.Type.Kind == TypeKind.Utf8Bytes) break;
+                return;
+            case NodeKind.Paren:
+                CheckAssignable(e.A!, op);
+                return;
+        }
+        if (op.Type.IsError) return;
+        Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", e);
+    }
+
+    // A readonly field can be written in a constructor or init accessor of its type, and in its own initializer
+    private bool CanAssignReadonly(Symbol f)
+    {
+        return _b.Member != null && (_b.Member.Kind == SymKind.Ctor || _b.Member == f || _b.InInitAccessor) && f.Owner == _b.Type;
+    }
+
+    // Writing an instance member of a struct writes the struct that holds it (unless it goes through a readonly setter), so that struct has to be a writable variable.
+    // Checked after the member itself, as C# reports the member's own error first
+    private void CheckStructMemberReceiver(Node e, Found found)
+    {
+        var sym = found.Sym!;
+        if (sym.IsStatic || sym.Owner == null || !sym.Owner.IsStruct) return;
+        if (found.Kind == RefKind.Property && HasReadonlySetter(sym)) return;
+        // A member named without a receiver is a member of `this`
+        if (e.Kind == NodeKind.Name)
+        {
+            if (ThisIsReadonly()) Error("CS1604", "Cannot assign to '" + sym.Name + "' because it is read-only", e);
+            return;
+        }
+        var recv = _b.Access.LastRecv.E;
+        _source = null;
+        _sourceBound = null;
+        if (!NonWritableStructSource(e.A!, recv)) return;
+        var source = _source!;
+        var bound = _sourceBound!;
+        var field = FieldOf(source, bound);
+        if (field != null && field.IsReadonly)
+        {
+            if (field.IsStatic) Error("CS1650", "Fields of static readonly field '" + ValueSourceName(source, bound) + "' cannot be assigned to (except in a static constructor or a variable initializer)", e);
+            else Error("CS1648", "Members of readonly field '" + ValueSourceName(source, bound) + "' cannot be modified (except in a constructor or a variable initializer)", e);
+            return;
+        }
+        // The readonly `this`, or a field read through it without a receiver
+        if (source.Kind == NodeKind.This || source.Kind == NodeKind.Name && field != null)
+        {
+            Error("CS1604", "Cannot assign to '" + MemberAccessText(e.A!) + "." + sym.Name + "' because it is read-only", e);
+            return;
+        }
+        // Members of a struct value returned by a property or method cannot be modified
+        Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!, recv) + "' because it is not a variable", e);
+    }
+
+    // The field a name or a member access reads as storage (not a property, which is read through its accessor), or null
+    private static Symbol? FieldOf(Node r, BoundExpr bound)
+    {
+        if (r.Kind != NodeKind.Name && r.Kind != NodeKind.Member) return null;
+        if (bound is BoundField f && f.Field.Kind == SymKind.Field) return f.Field;
+        if (bound is BoundStaticField s && s.Field.Kind == SymKind.Field) return s.Field;
+        return null;
+    }
+
+    // The part of an expression holding a struct value that keeps it from being a writable variable: a value (property, call), a readonly field that cannot be written here,
+    // or the `this` of a readonly member (the `this` node, or the field that is read through an implicit `this`). It is left in _source (its syntax) and _sourceBound.
+    // False when there is none: local, parameter, writable this, field of a struct variable, class field, array element.
+    // r is the syntax of the expression and bound what it was bound to
+    private Node? _source;
+    private BoundExpr? _sourceBound;
+
+    private bool NonWritableStructSource(Node r, BoundExpr bound)
+    {
+        switch (r.Kind)
+        {
+            case NodeKind.This:
+                return ThisIsReadonly() ? Source(r, bound) : false;
+            case NodeKind.Paren:
+                return NonWritableStructSource(r.A!, bound);
+            case NodeKind.Name:
+            case NodeKind.Member:
+                {
+                    if (bound is BoundLocal) return false;
+                    var f = FieldOf(r, bound);
+                    if (f != null)
+                    {
+                        // A struct in a readonly field is part of the field, so its members are as readonly as the field
+                        if (f.IsReadonly && !CanAssignReadonly(f)) return Source(r, bound);
+                        if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return false;
+                        if (r.Kind == NodeKind.Name) return ThisIsReadonly() ? Source(r, bound) : false;
+                        return r.A != null && bound is BoundField held ? NonWritableStructSource(r.A, held.Recv) : Source(r, bound);
+                    }
+                    // A type, a namespace, a constant and a name that has an error are no value to write to; anything else a name gives is a value (a property, methods)
+                    if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundLiteral) return false;
+                    return Source(r, bound);
+                }
+            case NodeKind.Index:
+                if (bound is BoundElement element && element.Recv.Type.Kind == TypeKind.Array) return false;
+                return Source(r, bound);
+            case NodeKind.Call:
+                return Source(r, bound);
+        }
+        return false;
+    }
+
+    private bool Source(Node r, BoundExpr bound)
+    {
+        _source = r;
+        _sourceBound = bound;
+        return true;
+    }
+
+    // The name C# shows for a value that is not a variable: the member it reads, or the method it calls
+    private static string ValueSourceName(Node r, BoundExpr bound)
+    {
+        if (r.Kind == NodeKind.Member || r.Kind == NodeKind.Name)
+        {
+            Symbol? s = null;
+            if (bound is BoundField f) s = f.Field;
+            else if (bound is BoundStaticField sf) s = sf.Field;
+            else if (bound is BoundProperty p) s = p.Property;
+            else if (bound is BoundBuiltinMember bm) s = bm.Member;
+            else if (bound is BoundMethodGroup mg) s = mg.Method;
+            if (s != null) return (s.Owner != null ? s.Owner.Name + "." : "") + s.Name;
+            // A member of a built-in type has no owner: its name is the one written
+            if (!(bound is BoundBad) && !(bound is BoundNonValue)) return r.Text;
+        }
+        if (r.Kind == NodeKind.Call)
+        {
+            if (bound is BoundOutCall o) bound = o.Call;
+            if (bound is BoundCall c) return c.Method.Name + "()";
+            if (bound is BoundBuiltinCall b) return b.Method.Name + "()";
+        }
+        return "expression";
+    }
+
+    // Whether `this` is a readonly variable in the member being bound: an instance method, property or accessor that is readonly itself or belongs to a readonly struct.
+    // A constructor and an init accessor write `this`
+    private bool ThisIsReadonly()
+    {
+        if (_b.Type == null || !_b.Type.IsStruct || _b.Static || _b.Member == null || _b.InInitAccessor) return false;
+        if (_b.Member.Kind != SymKind.Method && _b.Member.Kind != SymKind.Property) return false;
+        return _b.Type.Decl.Has(Mods.Readonly) || _b.Member.Decl != null && _b.Member.Decl.Has(Mods.Readonly) || _b.InReadonlyAccessor;
+    }
+
+    // The text of a chain of member accesses as C# names it in a diagnostic, like this.N.X
+    private static string MemberAccessText(Node e)
+    {
+        switch (e.Kind)
+        {
+            case NodeKind.This:
+                return "this";
+            case NodeKind.Paren:
+                return MemberAccessText(e.A!);
+            case NodeKind.Member:
+                return MemberAccessText(e.A!) + "." + e.Text;
+        }
+        return e.Text;
+    }
+
+    // A setter that C# does not let change `this`, so calling it does not write the struct: a property of a readonly struct, a readonly property, or a readonly set accessor
+    private static bool HasReadonlySetter(Symbol p)
+    {
+        if (p.Owner != null && p.Owner.Decl.Has(Mods.Readonly)) return true;
+        var d = p.Decl;
+        return d != null && d.Kind == NodeKind.Property && (d.Has(Mods.Readonly) || d.C != null && d.C.Has(Mods.Readonly));
+    }
+}

@@ -68,6 +68,10 @@ public sealed class Compilation
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
     // Global type names (names that refer to types in IL; local variable names must not shadow them)
     public HashSet<string> TypeIlNames = new HashSet<string>();
+    // The bodies of the program after binding
+    public Bodies Bodies = new Bodies();
+    // What the program names of the host (the types and members of --ref declarations), in the order binding found them
+    public List<HostUse> HostUses = new List<HostUse>();
 
     public void Error(string code, string message, Node at)
     {
@@ -75,9 +79,31 @@ public sealed class Compilation
     }
 }
 
+// A type or a member of the host (a --ref declaration) that the program names: where it is written, how deep the name is nested in what is written around it
+// (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
+public sealed class HostUse
+{
+    public SourceFile File;
+    public int Pos;
+    public int Depth;
+    public Symbol? Sym;
+    public TypeSym? Type;
+
+    public HostUse(SourceFile file, int pos, int depth, Symbol? sym, TypeSym? type)
+    {
+        File = file;
+        Pos = pos;
+        Depth = depth;
+        Sym = sym;
+        Type = type;
+    }
+}
+
 public sealed class Declarer
 {
     private readonly Compilation _c;
+    // How deep the type syntax being resolved is nested in the type syntax around it
+    private int _typeDepth;
     private Dictionary<string, string>? _aliases;
 
     public Declarer(Compilation c)
@@ -224,7 +250,6 @@ public sealed class Declarer
         // System.ValueTuple (TinySystem/ValueTuple.cs) is a separate type per type argument count, and the IL type names are separate too (System_ValueTuple2 etc.)
         if (n.File.IsLibrary && full == "System.ValueTuple" && n.List2 != null) full = full + n.List2.Count;
         var t = new TypeDeclSym(n.Text, full, ns, n.Value, n);
-        n.TypeDecl = t;
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
         t.IsRef = n.File.IsRef;
@@ -334,17 +359,16 @@ public sealed class Declarer
         return TypeSym.ErrorType;
     }
 
-    // Record the resolved type on the type syntax node (generic monomorphization looks for the positions of type references)
+    // The tuple types of 8 or more elements that were reported (a type is resolved more than once)
+    private readonly HashSet<Node> _tupleArityReported = new HashSet<Node>();
+
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
+        _typeDepth++;
         var t = ResolveTypeCore(n, scope);
-        if (n.Oblivious && !t.Oblivious && !t.IsError)
-        {
-            t = t.WithAnnotation();
-            t.Annotated = false;
-            t.Oblivious = true;
-        }
-        if (n.Kind == NodeKind.TypeName || n.Kind == NodeKind.TupleType) n.Type = t;
+        _typeDepth--;
+        // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
+        if (n.Kind == NodeKind.TypeName && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(n.File, n.Pos, _typeDepth, null, t));
         return t;
     }
 
@@ -373,9 +397,8 @@ public sealed class Declarer
             case NodeKind.TupleType:
                 {
                     // Reject tuples with 8 or more elements (reported only once)
-                    if (n.Count > 7 && n.Value == 0 && !n.File.IsRef && !n.File.IsLibrary)
+                    if (n.Count > 7 && !n.File.IsRef && !n.File.IsLibrary && _tupleArityReported.Add(n))
                     {
-                        n.Value = 1;
                         _c.Error("TCS1001", "unsupported syntax: TupleArity", n);
                     }
                     var t = new TypeSym(TypeKind.Tuple, "tuple");
@@ -926,7 +949,6 @@ public sealed class Declarer
         var n = t.Decl;
         if (t.IsEnum)
         {
-            int next = 0;
             if (n.List != null)
             {
                 foreach (var em in n.List)
@@ -936,11 +958,9 @@ public sealed class Declarer
                     s.IsStatic = true;
                     s.IsConst = true;
                     s.Decl = em;
-                    em.Sym = s;
                     // Binder folds the value as a constant. Without an initializer, it is the previous value + 1
                     s.ConstState = em.A == null ? 0 : -1;
                     if (em.A == null) s.ConstVal = null;
-                    em.Value = next;
                     CheckDuplicate(t, s, em);
                     t.AddMember(s);
                 }
@@ -964,12 +984,14 @@ public sealed class Declarer
                 prop.HasSetter = t.DeclKind == DeclKinds.RecordStruct && !n.Has(Mods.Readonly);
                 prop.IsInit = true;
                 prop.IsAuto = true;
+                prop.IsPositional = true;
                 prop.Decl = p;
                 t.AddMember(prop);
             }
             var ctor = new Symbol(SymKind.Ctor, ".ctor", TypeSym.VoidType);
             ctor.Owner = t;
             ctor.Params = t.RecordParams;
+            ctor.IsPositional = true;
             ctor.Decl = n.A;
             t.AddCtor(ctor);
         }
@@ -997,7 +1019,12 @@ public sealed class Declarer
                             s.IsConst = m.Has(Mods.Const);
                             s.IsReadonly = m.Has(Mods.Readonly) || s.IsConst;
                             s.Decl = v;
-                            v.Sym = s;
+                            s.Modifiers = m.Flags;
+                            if (v.A != null)
+                            {
+                                s.InitPos = v.A.Pos;
+                                s.InitEnd = v.A.End;
+                            }
                             if (s.IsConst) s.ConstState = -1;
                             if (s.IsConst && v.A == null) _c.Error("CS0145", "A const field requires a value to be provided", v);
                             CheckDuplicate(t, s, v);
@@ -1018,7 +1045,15 @@ public sealed class Declarer
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
                         s.Decl = m;
-                        m.Sym = s;
+                        s.Modifiers = m.Flags;
+                        s.IsExpressionBodied = m.Value == 1;
+                        s.IsBodiless = m.Value != 1 && (m.B != null || m.C != null) && (m.B == null || m.B.A == null && m.B.B == null) && (m.C == null || m.C.A == null && m.C.B == null);
+                        s.SetterFirst = m.B != null && m.C != null && m.C.Pos < m.B.Pos;
+                        if (m.D != null)
+                        {
+                            s.InitPos = m.D.Pos;
+                            s.InitEnd = m.D.End;
+                        }
                         s.HasGetter = m.B != null;
                         s.HasSetter = m.C != null && m.C.Text != "init";
                         s.IsInit = m.C != null && m.C.Text == "init";
@@ -1037,7 +1072,8 @@ public sealed class Declarer
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
                         s.Decl = m;
-                        m.Sym = s;
+                        s.Modifiers = m.Flags;
+                        s.HasBody = m.B != null || m.C != null;
                         if (m.List2 != null)
                         {
                             s.TypeParams = new List<string>();
@@ -1092,7 +1128,8 @@ public sealed class Declarer
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
                         s.Decl = m;
-                        m.Sym = s;
+                        s.Modifiers = m.Flags;
+                        s.HasBody = m.B != null || m.C != null;
                         s.Params = Params(m, scope);
                         CheckReadonlyPlacement(t, m, s);
                         if (s.IsStatic)
@@ -1117,7 +1154,9 @@ public sealed class Declarer
                         s.Owner = t;
                         s.IsStatic = true;
                         s.Decl = m;
-                        m.Sym = s;
+                        s.Modifiers = m.Flags;
+                        s.Operator = m.Text;
+                        s.HasBody = m.B != null || m.C != null;
                         s.Type = ResolveReturnType(m.A!, scope);
                         s.Params = Params(m, scope);
                         CheckReadonlyPlacement(t, m, s);

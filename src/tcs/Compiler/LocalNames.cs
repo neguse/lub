@@ -3,6 +3,7 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // IL names (IlName) of local bindings (local variables / parameters / foreach variables / pattern designations / lambda parameters).
+// The binder gives them when everything is bound: locals maps the syntax of each declaration to the local it declares.
 // A name that matches a type name or a global that IL callees reference by bare name
 // is mapped `x` → `x_`, and if the result is an identifier in the same member or a type name, another `_` is added. The same name in the same member maps to the same name
 public static class LocalNames
@@ -70,22 +71,22 @@ public static class LocalNames
     }
 
     // Assigns local names for all members of the unit (including nested types) and for top-level statements
-    public static void AssignUnit(Node unit, HashSet<string> typeNames)
+    public static void AssignUnit(Node unit, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
     {
         if (unit.List != null)
         {
-            foreach (var m in unit.List) AssignMember(m, typeNames);
+            foreach (var m in unit.List) AssignMember(m, typeNames, locals);
         }
         if (unit.List2 != null && unit.List2.Count > 0)
         {
             // The scope of top-level statements is the whole compilation unit
             var decls = new List<Node>();
-            foreach (var st in unit.List2) CollectDecls(st, decls);
-            Assign(unit, decls, typeNames);
+            foreach (var st in unit.List2) CollectDecls(st, decls, locals);
+            Assign(unit, decls, typeNames, locals);
         }
     }
 
-    private static void AssignMember(Node m, HashSet<string> typeNames)
+    private static void AssignMember(Node m, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
     {
         switch (m.Kind)
         {
@@ -97,7 +98,7 @@ public static class LocalNames
                 }
                 if (m.List != null)
                 {
-                    foreach (var x in m.List) AssignMember(x, typeNames);
+                    foreach (var x in m.List) AssignMember(x, typeNames, locals);
                 }
                 return;
             case NodeKind.Using:
@@ -105,53 +106,51 @@ public static class LocalNames
                 return;
         }
         var decls = new List<Node>();
-        CollectDecls(m, decls);
-        if (decls.Count > 0) Assign(m, decls, typeNames);
+        CollectDecls(m, decls, locals);
+        if (decls.Count > 0) Assign(m, decls, typeNames, locals);
     }
 
-    private static void CollectDecls(Node n, List<Node> into)
+    // The declarations of a member that declare a local, in the order they are written in the tree
+    private static void CollectDecls(Node n, List<Node> into, Dictionary<Node, LocalSym> locals)
     {
-        if (n.Local != null)
+        switch (n.Kind)
         {
-            switch (n.Kind)
-            {
-                case NodeKind.Param:
-                case NodeKind.VarDeclarator:
-                case NodeKind.Foreach:
-                case NodeKind.PatDecl:
-                case NodeKind.PatVar:
-                case NodeKind.PatProp:
-                    into.Add(n);
-                    break;
-            }
+            case NodeKind.Param:
+            case NodeKind.VarDeclarator:
+            case NodeKind.Foreach:
+            case NodeKind.PatDecl:
+            case NodeKind.PatVar:
+            case NodeKind.PatProp:
+                if (locals.ContainsKey(n)) into.Add(n);
+                break;
         }
         if (n.Kind == NodeKind.TypeDecl) return;
-        if (n.A != null) CollectDecls(n.A, into);
-        if (n.B != null) CollectDecls(n.B, into);
-        if (n.C != null) CollectDecls(n.C, into);
-        if (n.D != null) CollectDecls(n.D, into);
+        if (n.A != null) CollectDecls(n.A, into, locals);
+        if (n.B != null) CollectDecls(n.B, into, locals);
+        if (n.C != null) CollectDecls(n.C, into, locals);
+        if (n.D != null) CollectDecls(n.D, into, locals);
         if (n.List != null)
         {
-            foreach (var x in n.List) CollectDecls(x, into);
+            foreach (var x in n.List) CollectDecls(x, into, locals);
         }
         if (n.List2 != null)
         {
-            foreach (var x in n.List2) CollectDecls(x, into);
+            foreach (var x in n.List2) CollectDecls(x, into, locals);
         }
         if (n.List3 != null)
         {
-            foreach (var x in n.List3) CollectDecls(x, into);
+            foreach (var x in n.List3) CollectDecls(x, into, locals);
         }
     }
 
-    private static void Assign(Node scope, List<Node> decls, HashSet<string> typeNames)
+    private static void Assign(Node scope, List<Node> decls, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
     {
         HashSet<string>? taken = null;
         var chosenFrom = new List<string>();
         var chosenTo = new List<string>();
         foreach (var d in decls)
         {
-            var l = d.Local!;
+            var l = locals[d];
             l.IlName = l.Name;
             if (!IsCandidate(l.Name, typeNames)) continue;
             if (taken == null)
@@ -178,7 +177,7 @@ public static class LocalNames
         foreach (var d in decls)
         {
             if (d.Kind != NodeKind.PatDecl && d.Kind != NodeKind.PatVar && d.Kind != NodeKind.PatProp) continue;
-            var l = d.Local!;
+            var l = locals[d];
             if (!patternNames.Contains(l.IlName))
             {
                 patternNames.Add(l.IlName);

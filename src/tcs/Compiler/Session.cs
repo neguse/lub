@@ -23,7 +23,7 @@ public sealed class SessionFile
 }
 
 // An incremental compile session. Add, replace, and remove files, then compile.
-// Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on a copy of the parsed tree (binding modifies the tree).
+// Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on the parsed trees, which nothing writes to.
 // A compile is split into Steps: parsing each changed file one at a time, compliance check and tree assembly, declaration, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
@@ -53,6 +53,8 @@ public sealed class Session
     // Keep the bound declarations (type and member symbols, syntax trees) in Declarations. Used by the tool that reads API descriptions (lub-gen)
     public bool KeepDeclarations;
     public Compilation? Declarations;
+    // The binder that bound them (kept with them)
+    public Binder? Binder;
 
     private const int PhaseIdle = 0;
     private const int PhaseParse = 1;
@@ -129,6 +131,7 @@ public sealed class Session
         _c = null;
         _declarer = null;
         Declarations = null;
+        Binder = null;
         ParsedFiles = 0;
     }
 
@@ -158,7 +161,9 @@ public sealed class Session
                 _phase = PhaseBind;
                 return false;
             case PhaseBind:
-                new Binder(_c!, _declarer!).BindAll();
+                var binder = new Binder(_c!, _declarer!);
+                binder.BindAll();
+                if (KeepDeclarations) Binder = binder;
                 // When there is syntax or API outside the subset, C# errors in declaration and binding may be side effects of it
                 // (calls to skipped local functions, calls with params that are not expanded, etc.). Subset diagnostics are reported first
                 if (HasSubsetError(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _bindMark);
@@ -200,7 +205,7 @@ public sealed class Session
         ParsedFiles++;
     }
 
-    // Put copies of the parsed trees into the compilation in the order: user sources, --ref, used libraries
+    // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
     private void Assemble()
     {
         var c = new Compilation();
@@ -215,11 +220,11 @@ public sealed class Session
                 f.Source!.IsLibrary = false;
                 f.Source.Id = c.Files.Count;
                 c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!.CloneTree());
+                c.Units.Add(f.Unit!);
                 Merge(c.Diags, f.Diags);
                 if (role == 0)
                 {
-                    CollectNamespaces(f.Unit, "", userNamespaces, userUsings);
+                    CollectNamespaces(f.Unit!, "", userNamespaces, userUsings);
                     // A file without usings writes library types with qualified names (`TinySystem.Linq.Enumerable.Count(...)`)
                     CollectQualifiedPrefixes(f.Unit!, userUsings);
                 }
@@ -241,7 +246,7 @@ public sealed class Session
                 f.Source.IsLibrary = true;
                 f.Source.Id = c.Files.Count;
                 c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!.CloneTree());
+                c.Units.Add(f.Unit!);
                 Merge(c.Diags, f.Diags);
                 continue;
             }
@@ -258,7 +263,7 @@ public sealed class Session
             f.Source!.IsLibrary = true;
             f.Source.Id = c.Files.Count;
             c.Files.Add(f.Source);
-            c.Units.Add(f.Unit!.CloneTree());
+            c.Units.Add(f.Unit!);
             Merge(c.Diags, f.Diags);
         }
         // Compliance checks decided by syntax alone (TCS1001). --ref declarations and libraries are excluded

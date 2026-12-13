@@ -482,6 +482,41 @@ public sealed class Symbol
     public Symbol? Open;
     // The type arguments of a closed generic method (closed types). Null for any other symbol
     public List<TypeSym>? MethodArgs;
+    // Declared by the program or a library it reads (not a member of a built-in type)
+    public bool IsDeclared => Decl != null;
+    // What the declaration says, for what comes after binding (which does not read syntax):
+    // the modifiers written on it (Mods; for a field, those of its declaration)
+    public int Modifiers;
+    // An operator declaration: the operator as written ("+"). "" for any other member
+    public string Operator = "";
+    // A method, an operator or a constructor that is written with a body
+    public bool HasBody;
+    // A positional member of a record: its property, and the constructor that takes them all
+    public bool IsPositional;
+    // A property declaration none of whose accessors has a body: it is its field
+    public bool IsBodiless;
+    // A property written as `T P => e;`
+    public bool IsExpressionBodied;
+    // A property whose set accessor is written before its get accessor
+    public bool SetterFirst;
+    // Where the initial value of a field or of an auto property is written (the byte offsets of its expression in the file of the type; InitEnd is 0 when it has none)
+    public int InitPos;
+    public int InitEnd;
+
+    /// <summary>from を閉じた member の symbol に、from の宣言とそれが言うことを写す。</summary>
+    public void DeclaredAs(Symbol from)
+    {
+        Decl = from.Decl;
+        Modifiers = from.Modifiers;
+        Operator = from.Operator;
+        HasBody = from.HasBody;
+        IsPositional = from.IsPositional;
+        IsBodiless = from.IsBodiless;
+        IsExpressionBodied = from.IsExpressionBodied;
+        SetterFirst = from.SetterFirst;
+        InitPos = from.InitPos;
+        InitEnd = from.InitEnd;
+    }
 
     public Symbol(SymKind kind, string name, TypeSym type)
     {
@@ -573,6 +608,16 @@ public sealed class TypeDeclSym
         IlName = fullName.Replace(".", "_");
         DeclKind = declKind;
         Decl = decl;
+    }
+
+    // The file the type is declared in, and the modifiers written on its declaration (Mods)
+    public SourceFile File => Decl.File;
+    public int Modifiers => Decl.Flags;
+
+    /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
+    public TypeDeclSym Close(string name, string fullName, string ns)
+    {
+        return new TypeDeclSym(name, fullName, ns, DeclKind, Decl);
     }
 
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;

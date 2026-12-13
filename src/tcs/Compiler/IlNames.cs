@@ -92,7 +92,7 @@ public static class IlNames
         int explicitCtors = 0;
         foreach (var c in owner.Ctors)
         {
-            if (c.Decl != null && c.Decl.Kind == NodeKind.Ctor) explicitCtors++;
+            if (!c.IsPositional) explicitCtors++;
         }
         if (explicitCtors < 2 || ctor.ParamCount == 0) return name;
         var parts = new List<string>();
@@ -102,12 +102,12 @@ public static class IlNames
     }
 
     // The base of an operator name (binary + - * / % and unary -). null otherwise
-    private static string? BaseOperatorName(Node op)
+    private static string? BaseOperatorName(Symbol op)
     {
-        int arity = op.List != null ? op.List.Count : 0;
+        int arity = op.ParamCount;
         if (arity == 2)
         {
-            switch (op.Text)
+            switch (op.Operator)
             {
                 case "+": return "__add";
                 case "-": return "__sub";
@@ -116,24 +116,24 @@ public static class IlNames
                 case "%": return "__mod";
             }
         }
-        if (arity == 1 && op.Text == "-") return "__unm";
+        if (arity == 1 && op.Operator == "-") return "__unm";
         return null;
     }
 
     // The operator name. If the same type has several operators with the same base name, the parameter types are appended by the same rule as method overloads (`__mul__Vec__float`)
     // sym is the operator as a member of its type (of a closed type: with the closed parameter types)
-    public static string? OperatorName(Node op, Symbol? sym)
+    public static string? OperatorName(Symbol sym)
     {
-        var mm = BaseOperatorName(op);
+        var mm = BaseOperatorName(sym);
         if (mm == null) return null;
-        var owner = sym != null ? sym.Owner : null;
-        if (owner == null || owner.Decl.List == null) return mm;
+        var owner = sym.Owner;
+        if (owner == null) return mm;
         int overloads = 0;
-        foreach (var m in owner.Decl.List)
+        foreach (var m in owner.Members)
         {
-            if (m.Kind == NodeKind.OperatorDecl && BaseOperatorName(m) == mm) overloads++;
+            if (m.Kind == SymKind.Method && m.Operator != "" && BaseOperatorName(m) == mm) overloads++;
         }
-        if (overloads == 1 || sym!.Params == null) return mm;
+        if (overloads == 1 || sym.Params == null) return mm;
         var parts = new List<string>();
         parts.Add(mm);
         foreach (var p in sym.Params) parts.Add("__" + TypeToken(p.Type));
@@ -154,12 +154,6 @@ public static class IlNames
             parts.Add(Strings.IsAsciiLetterOrDigit(c) || c == '_' ? u.Slice(i, 1).ToString() : "_");
         }
         return string.Join("", parts);
-    }
-
-    // The parameter name (the local name assigned by LocalNames)
-    public static string ParamName(Node p)
-    {
-        return p.Local != null ? p.Local.IlName : p.Text;
     }
 
     // Type token: in the display string (a nested type includes the outer type's name), `[]` becomes `_arr`, `?` becomes `_opt`, and each run of non-alphanumeric characters becomes a single `_`

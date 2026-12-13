@@ -203,18 +203,14 @@ public sealed class IlExporter
     private readonly Compilation _c;
     // The closed instances of the generics the program names (Instantiate.cs). Its Error says why there is no export
     public readonly Instances Instances;
-    // The type and the function whose body is being built (null outside one), and the member it is written in.
-    // The type is one the program declares or a closed instance of a generic one, and the function likewise: the syntax is that of the declaration,
-    // and what is built from it is closed with the type arguments of the instance (Instantiator)
+    // The type and the function whose body is being turned into IL (null outside one).
+    // The type is one the program declares or a closed instance of a generic one, and the function likewise: the body is that of the declaration,
+    // closed with the type arguments of the instance (Instantiator)
     private TypeDeclSym? _decl;
     private Symbol? _function;
-    private Node? _member;
-    // The bound tree of each body of a generic declaration, built once for all its instances (null: the builder refused it)
-    private readonly Dictionary<Node, BoundBlock?> _open = new Dictionary<Node, BoundBlock?>();
-    // How many temporaries the builder made in each of them, and in the body being built
-    private readonly Dictionary<Node, int> _openTemps = new Dictionary<Node, int>();
+    // How many temporaries the binder made in the body being turned into IL
     private int _temps;
-    // Building the bodies of a generic declaration itself: only what the builder refuses is taken, since a generic has IL only where it is closed
+    // Taking the bodies of a generic declaration itself: only what the binder refused in them is taken, since a generic has IL only where it is closed
     private bool _openOnly;
     // What each type and each interface of the program is exported as (a closed instance too)
     private readonly Dictionary<TypeDeclSym, ExStruct> _structs = new Dictionary<TypeDeclSym, ExStruct>();
@@ -247,15 +243,11 @@ public sealed class IlExporter
         {
             if (!_c.Files[i].IsLibrary && !_c.Files[i].IsRef) _emitted.Add(i);
         }
-        // Decide IL local names (renaming locals that share a name with a reserved word, LocalNames)
-        var reserved = LocalNames.ReservedTypeNames(_c);
-        foreach (var i in _emitted) LocalNames.AssignUnit(_c.Units[i], reserved);
-
         // Every type the program declares that is not generic, in the order of the files. A generic one has IL only where it is closed:
         // its bodies are built here once, for what the builder refuses in them
         Instances.CloseDeclarations();
         var declared = new List<TypeDeclSym>();
-        foreach (var i in _emitted) CollectTypes(_c.Units[i], declared, true, true, false);
+        foreach (var i in _emitted) CollectTypes(_c.Files[i], declared, true, true, false);
         foreach (var t in declared)
         {
             if (t.TypeParams.Count > 0) OpenBodies(t);
@@ -300,8 +292,7 @@ public sealed class IlExporter
         // The layout of a struct is expanded into the layout hash of what has a field of it, so the hashes are made when every struct is known
         foreach (var i in _emitted)
         {
-            var ordered = new List<TypeDeclSym>();
-            InOrder(_c.Units[i], null, _c.Files[i], ordered);
+            var ordered = InOrder(_c.Files[i]);
             foreach (var t in ordered)
             {
                 ExStruct? info;
@@ -315,7 +306,7 @@ public sealed class IlExporter
         foreach (var i in _emitted)
         {
             var enums = new List<TypeDeclSym>();
-            CollectTypes(_c.Units[i], enums, false, false, true);
+            CollectTypes(_c.Files[i], enums, false, false, true);
             foreach (var t in enums)
             {
                 var info = new ExEnum();
@@ -333,12 +324,9 @@ public sealed class IlExporter
             }
         }
 
-        var topLevel = new List<Node>();
-        Node? topLevelUnit = null;
         foreach (var i in _emitted)
         {
-            var ordered = new List<TypeDeclSym>();
-            InOrder(_c.Units[i], null, _c.Files[i], ordered);
+            var ordered = InOrder(_c.Files[i]);
             foreach (var t in ordered)
             {
                 ExClass? info;
@@ -349,25 +337,19 @@ public sealed class IlExporter
                 ExClass? info;
                 if (t.IsInterface && _classes.TryGetValue(t, out info)) result.Classes.Add(info);
             }
-            var unit = _c.Units[i];
-            if (unit.List2 != null && unit.List2.Count > 0)
-            {
-                foreach (var st in unit.List2) topLevel.Add(st);
-                topLevelUnit = unit;
-            }
         }
         foreach (var c in result.Classes)
         {
             if (!c.IsInterface) c.LayoutHash = LayoutHash(c.Fields);
         }
-        if (topLevelUnit != null)
+        if (_c.Bodies.TopLevel != null && IsEmitted(_c.Bodies.TopLevelFile))
         {
-            Enter(null, null, topLevelUnit);
+            Enter(null, null);
             var main = new ExMethod();
             main.Name = "Main";
             main.IsStatic = true;
-            main.Body = Stats(null, topLevel);
-            main.ReturnType = topLevelUnit.Type != null ? IlTypes.Type(topLevelUnit.Type) : IlType.Void;
+            main.Body = Lowered(_c.Bodies.TopLevel);
+            main.ReturnType = _c.Bodies.TopLevelReturn != null ? IlTypes.Type(_c.Bodies.TopLevelReturn) : IlType.Void;
             var top = new ExClass();
             top.Name = "TopLevel";
             top.LayoutHash = "0";
@@ -380,6 +362,16 @@ public sealed class IlExporter
         ExportForeign(result);
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         return result;
+    }
+
+    // Whether the file is one whose declarations are exported (a library or a source of the program, not a --ref declaration)
+    private bool IsEmitted(SourceFile? file)
+    {
+        foreach (var i in _emitted)
+        {
+            if (_c.Files[i] == file) return true;
+        }
+        return false;
     }
 
     private static bool HasComputedStaticInit(List<ExField> fields)
@@ -427,13 +419,15 @@ public sealed class IlExporter
         foreach (var i in _emitted)
         {
             // In order of position in the file (at the same position, the outer expression comes first)
-            var nodes = new List<Node>();
-            var depths = new List<int>();
-            CollectUses(_c.Units[i], 0, nodes, depths);
-            SortByPosition(nodes, depths);
-            foreach (var n in nodes)
+            var uses = new List<HostUse>();
+            foreach (var u in _c.HostUses)
             {
-                if (!UseForeign(n, result, enums)) return;
+                if (u.File == _c.Files[i]) uses.Add(u);
+            }
+            SortByPosition(uses);
+            foreach (var u in uses)
+            {
+                if (!UseForeign(u, result, enums)) return;
             }
         }
         int k = 0;
@@ -481,68 +475,32 @@ public sealed class IlExporter
         foreach (var e in enums) result.EnumTypes.Add(e);
     }
 
-    private void CollectUses(Node n, int depth, List<Node> nodes, List<int> depths)
-    {
-        if (n.Kind == NodeKind.Call || n.Kind == NodeKind.Member || n.Kind == NodeKind.Name || n.Kind == NodeKind.New || n.Kind == NodeKind.TypeName)
-        {
-            nodes.Add(n);
-            depths.Add(depth);
-        }
-        if (n.A != null) CollectUses(n.A, depth + 1, nodes, depths);
-        if (n.B != null) CollectUses(n.B, depth + 1, nodes, depths);
-        if (n.C != null) CollectUses(n.C, depth + 1, nodes, depths);
-        if (n.D != null) CollectUses(n.D, depth + 1, nodes, depths);
-        if (n.List != null)
-        {
-            foreach (var x in n.List) CollectUses(x, depth + 1, nodes, depths);
-        }
-        if (n.List2 != null)
-        {
-            foreach (var x in n.List2) CollectUses(x, depth + 1, nodes, depths);
-        }
-        if (n.List3 != null)
-        {
-            foreach (var x in n.List3) CollectUses(x, depth + 1, nodes, depths);
-        }
-    }
-
     // Ascending by position; at the same position, shallower first (insertion sort keeps the order of equal keys)
-    private static void SortByPosition(List<Node> nodes, List<int> depths)
+    private static void SortByPosition(List<HostUse> uses)
     {
-        for (int i = 1; i < nodes.Count; i++)
+        for (int i = 1; i < uses.Count; i++)
         {
-            var x = nodes[i];
-            int d = depths[i];
+            var x = uses[i];
             int j = i - 1;
-            while (j >= 0 && (nodes[j].Pos > x.Pos || nodes[j].Pos == x.Pos && depths[j] > d))
+            while (j >= 0 && (uses[j].Pos > x.Pos || uses[j].Pos == x.Pos && uses[j].Depth > x.Depth))
             {
-                nodes[j + 1] = nodes[j];
-                depths[j + 1] = depths[j];
+                uses[j + 1] = uses[j];
                 j--;
             }
-            nodes[j + 1] = x;
-            depths[j + 1] = d;
+            uses[j + 1] = x;
         }
     }
 
     // false: failure (a host overload with the same name); adds a diagnostic and aborts
-    private bool UseForeign(Node n, ExportResult result, List<ExEnum> enums)
+    private bool UseForeign(HostUse use, ExportResult result, List<ExEnum> enums)
     {
-        // The type syntax of declarations (field and parameter types) also uses host types
-        if (n.Kind == NodeKind.TypeName)
+        // The type syntax of declarations (field and parameter types) also uses host types, and so does a name that is a host type
+        if (use.Type != null)
         {
-            if (n.Type != null && n.Type.Decl != null && n.Type.Decl.IsRef) ForeignType(n.Type, result, enums);
+            ForeignType(use.Type, result, enums);
             return true;
         }
-        if (n.Kind == NodeKind.Name || n.Kind == NodeKind.Member)
-        {
-            if (n.Info == RefKind.Type && n.Type != null && n.Type.Decl != null && n.Type.Decl.IsRef)
-            {
-                ForeignType(n.Type, result, enums);
-                return true;
-            }
-        }
-        var sym = n.Sym;
+        var sym = use.Sym;
         if (sym == null || sym.Owner == null || !sym.Owner.IsRef) return true;
         if (sym.Kind == SymKind.Field || sym.Kind == SymKind.EnumMember)
         {
@@ -582,15 +540,15 @@ public sealed class IlExporter
         fm.ReturnType = IlTypes.Type(sym.Type);
         if (sym.Params != null)
         {
-            var decl = sym.Decl;
             for (int i = 0; i < sym.Params.Count; i++)
             {
                 var p = sym.Params[i];
                 IlExpr? dflt = null;
-                if (decl != null && decl.List != null && i < decl.List.Count && decl.List[i].B != null && decl.List[i].B!.Type != null)
+                var value = _c.Bodies.Default(p);
+                if (value != null)
                 {
-                    Enter(sym.Owner, null, decl);
-                    dflt = Expr(decl.List[i].B, p.Type);
+                    Enter(sym.Owner, null);
+                    dflt = Value(value);
                 }
                 fm.Parameters.Add(new ExForeignParameter(p.Name, IlTypes.Type(p.Type), p.IsOut, dflt));
             }
@@ -686,79 +644,57 @@ public sealed class IlExporter
     // Host functions of non-generic classes and interfaces read with --ref (public static methods of classes, and interface methods that take the receiver as the first argument)
     private void HostSurface(ExportResult result)
     {
-        for (int i = 0; i < _c.Files.Count; i++)
+        foreach (var t in _c.Types)
         {
-            if (_c.Files[i].IsRef) HostSurfaceTypes(_c.Units[i], result);
-        }
-    }
-
-    private void HostSurfaceTypes(Node container, ExportResult result)
-    {
-        if (container.List == null) return;
-        foreach (var n in container.List)
-        {
-            if (n.Kind == NodeKind.Namespace)
-            {
-                HostSurfaceTypes(n, result);
-                continue;
-            }
-            var t = n.TypeDecl;
-            if (t == null) continue;
+            if (!t.IsRef) continue;
             if ((t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.Interface) && t.TypeParams.Count == 0)
             {
                 bool iface = t.DeclKind == DeclKinds.Interface;
                 foreach (var m in t.Members)
                 {
-                    if (m.Kind != SymKind.Method || m.Decl == null || m.Decl.Kind != NodeKind.Method) continue;
-                    if (iface ? m.IsStatic : !m.IsStatic || !m.Decl.Has(Mods.Public)) continue;
+                    if (m.Kind != SymKind.Method || m.Operator != "") continue;
+                    if (iface ? m.IsStatic : !m.IsStatic || (m.Modifiers & Mods.Public) == 0) continue;
                     result.HostFunctions.Add(new ExHostFunction(RefTypePath(t) + "." + m.IlName, IlTypes.Display(t.SelfType()), m.Name));
                 }
             }
-            HostSurfaceTypes(n, result);
         }
     }
 
-    private void CollectTypes(Node container, List<TypeDeclSym> into, bool structs, bool classes, bool enums)
+    // The types a file declares, in the order they are declared (a nested type after the type it is nested in)
+    private void CollectTypes(SourceFile file, List<TypeDeclSym> into, bool structs, bool classes, bool enums)
     {
-        if (container.List == null) return;
-        foreach (var n in container.List)
+        foreach (var t in _c.Types)
         {
-            if (n.Kind == NodeKind.Namespace)
-            {
-                CollectTypes(n, into, structs, classes, enums);
-                continue;
-            }
-            if (n.Kind != NodeKind.TypeDecl || n.TypeDecl == null) continue;
-            var t = n.TypeDecl;
+            if (t.File != file) continue;
             if (structs && t.IsStruct) into.Add(t);
             if (classes && (t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.RecordClass || t.IsInterface)) into.Add(t);
             if (enums && t.IsEnum) into.Add(t);
-            CollectTypes(n, into, structs, classes, enums);
         }
     }
 
     // The types of a file in the order they are exported: each declared type, the types nested in it, and then the closed instances of the generic types nested in it;
     // after the declared types of the file, the closed instances of its other generic types
-    private void InOrder(Node container, TypeDeclSym? outer, SourceFile file, List<TypeDeclSym> into)
+    private List<TypeDeclSym> InOrder(SourceFile file)
     {
-        if (container.List != null)
+        var into = new List<TypeDeclSym>();
+        foreach (var t in _c.Types)
         {
-            foreach (var n in container.List)
-            {
-                if (n.Kind == NodeKind.Namespace)
-                {
-                    InOrder(n, outer, file, into);
-                    continue;
-                }
-                if (n.Kind != NodeKind.TypeDecl || n.TypeDecl == null) continue;
-                into.Add(n.TypeDecl);
-                InOrder(n, n.TypeDecl, file, into);
-            }
+            if (t.Outer == null && t.File == file) InOrder(t, file, into);
         }
-        if (container.Kind == NodeKind.Namespace) return;
         foreach (var t in Instances.Types)
         {
-            if (t.Outer == outer && t.Decl.File == file) into.Add(t);
+            if (t.Outer == null && t.File == file) into.Add(t);
+        }
+        return into;
+    }
+
+    private void InOrder(TypeDeclSym type, SourceFile file, List<TypeDeclSym> into)
+    {
+        into.Add(type);
+        foreach (var nested in type.Nested) InOrder(nested, file, into);
+        foreach (var t in Instances.Types)
+        {
+            if (t.Outer == type && t.File == file) into.Add(t);
         }
     }
 
@@ -777,8 +713,7 @@ public sealed class IlExporter
     {
         var owner = closed.Owner!;
         if (owner.IsInterface) return;
-        var m = closed.Decl!;
-        var x = ExportMethod(owner, m, closed);
+        var x = ExportMethod(owner, closed);
         ExStruct? st;
         ExClass? cls;
         if (_structs.TryGetValue(owner, out st)) st.Methods.Add(x);
@@ -787,11 +722,10 @@ public sealed class IlExporter
 
     // ---- IL build context ----
 
-    private void Enter(TypeDeclSym? type, Symbol? function, Node unitOrMember)
+    private void Enter(TypeDeclSym? type, Symbol? function)
     {
         _decl = type;
         _function = function;
-        _member = unitOrMember;
     }
 
     // The type arguments that close what is being built: those of the type it is a member of, and those of the generic method it is the body of
@@ -812,14 +746,9 @@ public sealed class IlExporter
         return _openOnly ? t : Instances.Apply(t, TypeArgs, MethodArgs);
     }
 
-    // Everything the export turns from syntax into IL is one of these: a body of statements (a method, a constructor, an accessor, the top-level statements),
+    // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → patterns → order → copies → IL. One the builder refuses has no IL (null), and what it refused is in Refused
-    private BoundBuilder Builder()
-    {
-        return new BoundBuilder(_member);
-    }
-
+    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null), and what it refused is in Refused
     private IlBlock? Ordered(BoundBlock? bound)
     {
         if (bound == null || _openOnly) return null;
@@ -844,80 +773,29 @@ public sealed class IlExporter
         return il;
     }
 
-    // The bound tree of a body, by the syntax it is built from (key). The body of a generic declaration is built once for all its instances.
-    // What the builder refused goes to Refused (a refusal in a generic body is reported once, since every instance is refused where the body is)
-    private bool Built(Node? key, out BoundBlock? bound)
-    {
-        bound = null;
-        if (key == null || _decl == null || !(_decl.Open != null || _decl.TypeParams.Count > 0 || _function != null && (_function.MethodArgs != null || _function.TypeParams != null))) return false;
-        if (!_open.TryGetValue(key, out bound)) return false;
-        _temps = _openTemps[key];
-        return true;
-    }
+    // The bodies whose refusals are in Refused already (the body of a generic declaration is taken once for each of its instances)
+    private readonly HashSet<BoundBody> _refused = new HashSet<BoundBody>();
 
-    private BoundBlock? Keep(Node? key, BoundBuilder builder, BoundBlock? bound)
+    // The IL of a body the binder bound
+    private IlBlock? Lowered(BoundBody? body)
     {
-        if (bound == null)
+        if (body == null) return null;
+        if (body.Block == null && body.Refused != null && _refused.Add(body))
         {
-            foreach (var r in builder.Refused) Refused.Add(r);
+            foreach (var r in body.Refused) Refused.Add(r);
         }
-        _temps = builder.Temps;
-        if (key != null && _decl != null && (_decl.Open != null || _decl.TypeParams.Count > 0 || _function != null && (_function.MethodArgs != null || _function.TypeParams != null)))
-        {
-            _open[key] = bound;
-            _openTemps[key] = _temps;
-        }
-        return bound;
-    }
-
-    // A body of statements: a block (body is its node), or the top-level statements
-    private IlBlock? Stats(Node? body, List<Node>? statements)
-    {
-        BoundBlock? bound;
-        if (!Built(body, out bound))
-        {
-            var builder = Builder();
-            bound = Keep(body, builder, builder.Body(statements));
-        }
-        return Ordered(bound);
+        _temps = body.Temps;
+        return Ordered(body.Block);
     }
 
     // An expression that is not in a body: the body that returns it, and then the value that body returns.
-    // When the order pass needs statements before the value, the value is the IlIife of those statements.
-    // place is the type of where the value goes as the declaration has it, when the caller knows it
-    private IlExpr? Expr(Node? e, TypeSym? place)
+    // When the order pass needs statements before the value, the value is the IlIife of those statements
+    private IlExpr? Value(BoundBody? body)
     {
-        if (e == null) return null;
-        BoundBlock? bound;
-        if (!Built(e, out bound))
-        {
-            var builder = Builder();
-            var value = builder.Value(e, place);
-            if (value != null)
-            {
-                var stats = new List<BoundStat>();
-                stats.Add(new BoundReturn(value, value.Origin));
-                bound = new BoundBlock(stats);
-            }
-            Keep(e, builder, bound);
-        }
-        var block = Ordered(bound);
+        var block = Lowered(body);
         if (block == null) return null;
         if (block.Stats.Count == 1 && block.Stats[0] is IlReturn only && only.Value != null) return only.Value;
         return IlTyping.Iife(block.Stats, null);
-    }
-
-    // A body that is one expression: with returns the return of its value (a get accessor, a method that gives a value),
-    // and without it the expression in statement position (a set accessor, a constructor, a method that gives none)
-    private IlBlock? ExpressionBody(Node expr, bool returns)
-    {
-        BoundBlock? bound;
-        if (!Built(expr, out bound))
-        {
-            var builder = Builder();
-            bound = Keep(expr, builder, builder.ExpressionBody(expr, returns));
-        }
-        return Ordered(bound);
     }
 
     // ---- field ----
@@ -926,90 +804,48 @@ public sealed class IlExporter
     private List<ExField> CollectFields(TypeDeclSym t, bool withInitializers)
     {
         var fields = new List<ExField>();
-        var decl = t.Decl;
-        if (t.IsRecord && decl.A != null && decl.A.List != null && t.RecordParams != null)
+        var open = t.Open != null ? t.Open : t;
+        if (t.IsRecord && open.RecordParams != null && t.RecordParams != null)
         {
-            for (int i = 0; i < decl.A.List.Count && i < t.RecordParams.Count; i++)
-                fields.Add(new ExField(RecordFieldName(t, decl.A.List[i].Text), IlTypes.Type(t.RecordParams[i].Type), false, null, null));
+            for (int i = 0; i < open.RecordParams.Count && i < t.RecordParams.Count; i++)
+                fields.Add(new ExField(RecordFieldName(t, open.RecordParams[i].Name), IlTypes.Type(t.RecordParams[i].Type), false, null, null));
         }
-        if (decl.List == null) return fields;
-        foreach (var m in decl.List)
+        foreach (var declared in Declared(open))
         {
-            if (m.Kind == NodeKind.Field && m.List != null)
+            bool field = declared.Kind == SymKind.Field;
+            if (!field && !(declared.Kind == SymKind.Property && !declared.IsPositional && declared.IsBodiless)) continue;
+            var sym = In(t, declared)!;
+            // A struct const is folded to its value where used and is not part of the value layout
+            if (field && sym.IsConst && t.IsStruct) continue;
+            bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
+            IlExpr? init = null;
+            var initial = _c.Bodies.Initial(declared);
+            if (withInitializers && initial != null)
             {
-                foreach (var v in m.List)
-                {
-                    var sym = In(t, v.Sym);
-                    // A struct const is folded to its value where used and is not part of the value layout
-                    if (sym != null && sym.IsConst && t.IsStruct) continue;
-                    bool isStatic = sym != null ? sym.IsStatic || sym.IsConst : m.Has(Mods.Static);
-                    IlExpr? init = null;
-                    if (withInitializers && v.A != null && v.A.Type != null)
-                    {
-                        // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
-                        Enter(t, null, m);
-                        init = Expr(v.A, v.Sym != null ? v.Sym.Type : null);
-                    }
-                    var field = new ExField(sym != null ? FieldName(t, sym) : v.Text, sym != null ? IlTypes.Type(sym.Type) : IlType.Unknown, isStatic, init, v.A != null ? InitializerHash(v.A, m.Has(Mods.Const)) : null);
-                    if (isStatic) StaticReads(t, v.A, field.Reads);
-                    fields.Add(field);
-                }
+                // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
+                Enter(t, null);
+                init = Value(initial);
             }
-            else if (m.Kind == NodeKind.Property && IsAutoProperty(m))
-            {
-                var sym = In(t, m.Sym);
-                bool isStatic = m.Has(Mods.Static);
-                IlExpr? init = null;
-                if (withInitializers && m.D != null && m.D.Type != null)
-                {
-                    Enter(t, null, m);
-                    init = Expr(m.D, m.Sym != null ? m.Sym.Type : null);
-                }
-                var initNode = m.D;
-                var field = new ExField(sym != null ? FieldName(t, sym) : m.Text, sym != null ? IlTypes.Type(sym.Type) : IlType.Unknown, isStatic, init, initNode != null ? InitializerHash(initNode, false) : null);
-                if (isStatic) StaticReads(t, initNode, field.Reads);
-                fields.Add(field);
-            }
+            var made = new ExField(FieldName(t, sym), IlTypes.Type(sym.Type), isStatic, init, declared.InitEnd > 0 ? InitializerHash(open, declared, initial, field && declared.IsConst) : null);
+            if (isStatic) StaticReads(t, initial, made.Reads);
+            fields.Add(made);
         }
         return fields;
     }
 
-    // Collects static fields, auto-implemented properties, and consts looked up by name in the expression
+    // The static fields, auto-implemented properties and consts the initial value names.
     // t is the type the initializer is of: a static of the generic type it closes is its own
-    private static void StaticReads(TypeDeclSym t, Node? n, List<string> reads)
+    private static void StaticReads(TypeDeclSym t, BoundBody? initial, List<string> reads)
     {
-        if (n == null) return;
-        var sym = n.Sym;
-        if (sym != null && sym.Owner != null && (sym.Kind == SymKind.Field || sym.Kind == SymKind.Property) && (sym.IsStatic || sym.IsConst))
+        if (initial == null || initial.Reads == null) return;
+        foreach (var sym in initial.Reads)
         {
-            var owner = sym.Owner == t.Open ? t : sym.Owner;
+            var owner = sym.Owner == t.Open ? t : sym.Owner!;
             string key = owner.IlName + "\n" + FieldName(owner, sym);
             if (!reads.Contains(key)) reads.Add(key);
         }
-        StaticReads(t, n.A, reads);
-        StaticReads(t, n.B, reads);
-        StaticReads(t, n.C, reads);
-        StaticReads(t, n.D, reads);
-        StaticReadsIn(t, n.List, reads);
-        StaticReadsIn(t, n.List2, reads);
-        StaticReadsIn(t, n.List3, reads);
     }
 
-    private static void StaticReadsIn(TypeDeclSym t, List<Node>? list, List<string> reads)
-    {
-        if (list == null) return;
-        foreach (var n in list) StaticReads(t, n, reads);
-    }
-
-    // Properties whose accessors have no body (excluding expression-bodied properties). B = get, C = set / init, D = initializer
-    private static bool IsAutoProperty(Node p)
-    {
-        if (p.Value == 1) return false;
-        if (p.B == null && p.C == null) return false;
-        return (p.B == null || p.B.A == null && p.B.B == null) && (p.C == null || p.C.A == null && p.C.B == null);
-    }
-
-    // For classes of --ref (host) types, field names also follow the host rules
     private static string FieldName(TypeDeclSym t, Symbol sym)
     {
         return t.IsRef ? sym.IlName : sym.Name;
@@ -1026,35 +862,37 @@ public sealed class IlExporter
         return name;
     }
 
-    // Hash of an initializer (hot reload treats a change to an existing static initializer as requiring a restart). Constants are hashed by value, everything else by text
-    public static string InitializerHash(Node init, bool isConst)
+    // Hash of an initializer (hot reload treats a change to an existing static initializer as requiring a restart). Constants are hashed by value, everything else by text.
+    // declared is the field or the property of the type t that has the initializer, and initial its bound value (null when it was not bound)
+    private static string InitializerHash(TypeDeclSym t, Symbol declared, BoundBody? initial, bool isConst)
     {
         string kind = isConst ? "const-field " : "";
         string text;
-        if (init.HasConst && init.Const != null)
+        ConstValue? c = initial != null ? initial.Const : null;
+        if (c != null)
         {
-            switch (init.Const.Kind)
+            switch (c.Kind)
             {
                 case ConstKind.Null: text = "null"; break;
-                case ConstKind.Bool: text = "bool " + (init.Const.B ? "True" : "False"); break;
-                case ConstKind.String: text = "string " + init.Const.S; break;
-                case ConstKind.Int: text = "int " + init.Const.I; break;
-                default: text = NormalizedText(init); break;
+                case ConstKind.Bool: text = "bool " + (c.B ? "True" : "False"); break;
+                case ConstKind.String: text = "string " + c.S; break;
+                case ConstKind.Int: text = "int " + c.I; break;
+                default: text = NormalizedText(t.File, declared.InitPos, declared.InitEnd); break;
             }
         }
-        else text = NormalizedText(init);
+        else text = NormalizedText(t.File, declared.InitPos, declared.InitEnd);
         return Hash64(kind + text);
     }
 
     // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length
-    private static string NormalizedText(Node init)
+    private static string NormalizedText(SourceFile file, int pos, int end)
     {
-        var tokens = new Lexer(init.File, new Diagnostics(), init.Pos, init.End).Tokenize();
+        var tokens = new Lexer(file, new Diagnostics(), pos, end).Tokenize();
         var parts = new List<string>();
         foreach (var t in tokens)
         {
             if (t.Kind == TokenKind.End) continue;
-            string piece = init.File.Slice(t.Pos, t.End);
+            string piece = file.Slice(t.Pos, t.End);
             parts.Add(new Utf8Bytes(piece).Length + ":" + piece);
         }
         return string.Join("", parts);
@@ -1136,7 +974,7 @@ public sealed class IlExporter
     {
         var info = new ExClass();
         info.Name = t.IlName;
-        info.File = t.Decl.File.Path;
+        info.File = t.File.Path;
         info.BaseName = t.BaseClass != null ? t.BaseClass.IlName : null;
         info.Fields = CollectFields(t, true);
         info.Methods = CollectMethods(t);
@@ -1242,14 +1080,13 @@ public sealed class IlExporter
         }
         // A generic method has no entry of its own: its closed instances are members of the interface too
         if (member.Kind == SymKind.Method && member.TypeParams != null && !_openOnly) return r;
-        if (member.Kind == SymKind.Method && !(inherited && member.IsStatic) && member.Decl != null && member.Decl.Kind == NodeKind.Method)
+        if (member.Kind == SymKind.Method && !(inherited && member.IsStatic) && member.Operator == "")
         {
-            var decl = member.Decl;
             var m = new ExMethod();
             m.Name = IlNames.MethodName(member);
             m.IsStatic = member.IsStatic;
             m.ReturnType = IlTypes.Type(member.Type);
-            m.IsAbstract = member.IsStatic ? decl.B == null && decl.C == null : true;
+            m.IsAbstract = member.IsStatic ? !member.HasBody : true;
             if (member.Params != null)
             {
                 for (int i = 0; i < member.Params.Count; i++)
@@ -1259,25 +1096,43 @@ public sealed class IlExporter
                     if (member.Params[i].IsOut) m.OutParameters.Add(member.Params[i].Name);
                 }
             }
-            Enter(member.Owner, member, decl);
-            m.ParameterDefaults = ParameterDefaults(decl);
+            Enter(member.Owner, member);
+            m.ParameterDefaults = ParameterDefaults(member);
             r.Add(m);
         }
         return r;
     }
 
-    private List<IlExpr?> ParameterDefaults(Node fn)
+    // The default value of each parameter of a method or a constructor (null for a parameter that has none)
+    private List<IlExpr?> ParameterDefaults(Symbol fn)
     {
         var r = new List<IlExpr?>();
-        if (fn.List == null) return r;
-        foreach (var p in fn.List) r.Add(p.B != null ? Expr(p.B, p.Local != null ? p.Local.Type : null) : null);
+        var declared = Bodies.Declared(fn);
+        if (declared.Params == null) return r;
+        foreach (var p in declared.Params) r.Add(Value(_c.Bodies.Default(p)));
+        return r;
+    }
+
+    // The names the parameters of a method, an operator or a constructor have in its body (the names of their locals)
+    private List<string> ParameterNames(Symbol fn)
+    {
+        var r = new List<string>();
+        var declared = Bodies.Declared(fn);
+        List<LocalSym>? locals;
+        if (_c.Bodies.Params.TryGetValue(declared, out locals))
+        {
+            foreach (var l in locals) r.Add(l.IlName);
+        }
+        else if (declared.Params != null)
+        {
+            foreach (var p in declared.Params) r.Add(p.Name);
+        }
         return r;
     }
 
     private List<ExMethod> CollectMethods(TypeDeclSym t)
     {
         var methods = new List<ExMethod>();
-        var decl = t.Decl;
         // Implements an interface property with an auto-implemented property or a field: adds accessors (for reads and writes through the interface)
         if (!t.IsInterface && !t.IsStruct)
         {
@@ -1317,28 +1172,22 @@ public sealed class IlExporter
                 }
             }
         }
-        if (decl.List == null) return methods;
+        var open = t.Open != null ? t.Open : t;
         // A property whose accessors have bodies becomes get_ / set_ methods
-        foreach (var m in decl.List)
+        foreach (var declared in Declared(open))
         {
-            if (m.Kind != NodeKind.Property || IsAutoProperty(m) || m.Value == 1 || (m.B == null && m.C == null)) continue;
-            bool isStatic = m.Has(Mods.Static);
-            var prop = In(t, m.Sym);
-            var type = prop != null ? IlTypes.Type(prop.Type) : IlType.Unknown;
-            var accessors = new List<Node>();
-            if (m.B != null) accessors.Add(m.B);
-            if (m.C != null) accessors.Add(m.C);
-            if (m.B != null && m.C != null && m.C.Pos < m.B.Pos)
+            if (declared.Kind != SymKind.Property || declared.IsPositional || declared.IsBodiless || declared.IsExpressionBodied) continue;
+            bool hasSet = declared.HasSetter || declared.IsInit;
+            if (!declared.HasGetter && !hasSet) continue;
+            bool isStatic = (declared.Modifiers & Mods.Static) != 0;
+            var prop = In(t, declared)!;
+            var type = IlTypes.Type(prop.Type);
+            for (int k = 0; k < 2; k++)
             {
-                accessors.Clear();
-                accessors.Add(m.C);
-                accessors.Add(m.B);
-            }
-            foreach (var acc in accessors)
-            {
-                bool isGet = acc == m.B;
+                bool isGet = declared.SetterFirst ? k == 1 : k == 0;
+                if (isGet ? !declared.HasGetter : !hasSet) continue;
                 var x = new ExMethod();
-                x.Name = (isGet ? "get_" : "set_") + m.Text;
+                x.Name = (isGet ? "get_" : "set_") + declared.Name;
                 x.IsStatic = isStatic;
                 if (!isGet)
                 {
@@ -1346,92 +1195,99 @@ public sealed class IlExporter
                     x.ParameterTypes.Add(type);
                 }
                 x.ReturnType = isGet ? type : IlType.Void;
-                Enter(t, isGet ? prop : null, acc);
-                if (acc.A != null) x.Body = Stats(acc.A, acc.A.List);
-                else if (acc.B != null) x.Body = ExpressionBody(acc.B, isGet);
+                Enter(t, isGet ? prop : null);
+                x.Body = Lowered(isGet ? _c.Bodies.Getter(declared) : _c.Bodies.Setter(declared));
                 methods.Add(x);
             }
         }
         // An expression-bodied property (`int X => ...`) has only a getter
-        foreach (var m in decl.List)
+        foreach (var declared in Declared(open))
         {
-            if (m.Kind != NodeKind.Property || m.Value != 1 || m.B == null || m.B.B == null) continue;
-            bool isStatic = m.Has(Mods.Static);
+            if (declared.Kind != SymKind.Property || !declared.IsExpressionBodied) continue;
             var x = new ExMethod();
-            x.Name = "get_" + m.Text;
-            x.IsStatic = isStatic;
-            var prop = In(t, m.Sym);
-            x.ReturnType = prop != null ? IlTypes.Type(prop.Type) : IlType.Unknown;
-            Enter(t, prop, m.B);
-            x.Body = ExpressionBody(m.B.B, true);
+            x.Name = "get_" + declared.Name;
+            x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
+            var prop = In(t, declared)!;
+            x.ReturnType = IlTypes.Type(prop.Type);
+            Enter(t, prop);
+            x.Body = Lowered(_c.Bodies.Getter(declared));
             methods.Add(x);
         }
         // A user operator is a static method with an IL name (`__add`; overloads are `__mul__V__float` …)
-        foreach (var m in decl.List)
+        foreach (var declared in Declared(open))
         {
-            if (m.Kind != NodeKind.OperatorDecl) continue;
-            var op = In(t, m.Sym);
-            var meta = IlNames.OperatorName(m, op);
+            if (declared.Kind != SymKind.Method || declared.Operator == "") continue;
+            var op = In(t, declared)!;
+            var meta = IlNames.OperatorName(op);
             if (meta == null) continue;
             var x = new ExMethod();
             x.Name = meta;
             x.IsStatic = true;
-            if (m.List != null)
-            {
-                foreach (var p in m.List) x.Parameters.Add(IlNames.ParamName(p));
-            }
-            x.ReturnType = op != null ? IlTypes.Type(op.Type) : IlType.Unknown;
-            if (op != null && op.Params != null)
+            x.Parameters = ParameterNames(declared);
+            x.ReturnType = IlTypes.Type(op.Type);
+            if (op.Params != null)
             {
                 foreach (var p in op.Params) x.ParameterTypes.Add(IlTypes.Type(p.Type));
             }
-            Enter(t, op, m);
-            if (m.B != null) x.Body = Stats(m.B, m.B.List);
-            else if (m.C != null) x.Body = ExpressionBody(m.C, true);
+            Enter(t, op);
+            x.Body = Lowered(_c.Bodies.Body(declared));
             methods.Add(x);
         }
-        foreach (var m in decl.List)
+        foreach (var declared in Declared(open))
         {
-            if (m.Kind != NodeKind.Method) continue;
-            var sym = In(t, m.Sym);
-            // A generic method has IL only where it is closed (ExportClosedMethod): its body is built once here, for what the builder refuses in it
-            if (sym != null && sym.TypeParams != null)
+            if (declared.Kind != SymKind.Method || declared.Operator != "") continue;
+            var sym = In(t, declared)!;
+            // A generic method has IL only where it is closed (ExportClosedMethod): its body is taken once here, for what the binder refused in it
+            if (sym.TypeParams != null)
             {
                 if (t.Open != null) continue;
-                bool open = _openOnly;
+                bool openOnly = _openOnly;
                 _openOnly = true;
-                ExportMethod(t, m, sym);
-                _openOnly = open;
+                ExportMethod(t, sym);
+                _openOnly = openOnly;
                 continue;
             }
-            methods.Add(ExportMethod(t, m, sym));
+            methods.Add(ExportMethod(t, sym));
         }
         return methods;
     }
 
-    // The method the syntax m declares, as the member sym of t (a method of a closed type, or a closed generic method, has the syntax of the generic declaration)
-    private ExMethod ExportMethod(TypeDeclSym t, Node m, Symbol? sym)
+    // The members the type declares, in the order they are declared. The closed instances of its generic methods, which are members of it too
+    // (and are made while its bodies are turned into IL), are not among them
+    private static List<Symbol> Declared(TypeDeclSym t)
     {
-        var x = new ExMethod();
-        x.Name = sym != null ? IlNames.MethodName(sym) : m.Text;
-        x.IsStatic = m.Has(Mods.Static);
-        if (m.List != null)
+        var r = new List<Symbol>();
+        foreach (var m in t.Members)
         {
-            foreach (var p in m.List)
+            if (m.MethodArgs == null) r.Add(m);
+        }
+        return r;
+    }
+
+    // The method sym of the type t (a method of a closed type, or a closed generic method, has the body of the generic declaration)
+    private ExMethod ExportMethod(TypeDeclSym t, Symbol sym)
+    {
+        var declared = Bodies.Declared(sym);
+        var x = new ExMethod();
+        x.Name = IlNames.MethodName(sym);
+        x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
+        x.Parameters = ParameterNames(declared);
+        if (declared.Params != null)
+        {
+            for (int i = 0; i < declared.Params.Count && i < x.Parameters.Count; i++)
             {
-                x.Parameters.Add(IlNames.ParamName(p));
-                if (p.Has(Mods.Out)) x.OutParameters.Add(IlNames.ParamName(p));
+                if (declared.Params[i].IsOut) x.OutParameters.Add(x.Parameters[i]);
             }
         }
-        x.ReturnType = sym != null ? IlTypes.Type(sym.Type) : IlType.Void;
-        if (sym != null && sym.Params != null)
+        x.ReturnType = IlTypes.Type(sym.Type);
+        if (sym.Params != null)
         {
             foreach (var p in sym.Params) x.ParameterTypes.Add(IlTypes.Type(p.Type));
         }
-        x.IsAbstract = m.Has(Mods.Abstract) || t.IsInterface && m.B == null && m.C == null;
-        Enter(t, sym, m);
-        x.Body = MethodBody(m, sym);
-        x.ParameterDefaults = ParameterDefaults(m);
+        x.IsAbstract = (declared.Modifiers & Mods.Abstract) != 0 || t.IsInterface && !declared.HasBody;
+        Enter(t, sym);
+        x.Body = Lowered(_c.Bodies.Body(declared));
+        x.ParameterDefaults = ParameterDefaults(declared);
         return x;
     }
 
@@ -1453,75 +1309,45 @@ public sealed class IlExporter
         return type == IlType.Unknown ? null : type;
     }
 
-    private IlBlock? MethodBody(Node m, Symbol? sym)
-    {
-        if (m.B != null) return Stats(m.B, m.B.List);
-        if (m.C == null) return null;
-        return ExpressionBody(m.C, !(sym != null && sym.Type.Kind == TypeKind.Void));
-    }
-
     private List<ExCtor> BuildCtors(TypeDeclSym t)
     {
         var r = new List<ExCtor>();
-        var decl = t.Decl;
-        if (t.IsRecord && decl.A != null && decl.A.List != null && decl.A.List.Count > 0)
+        var open = t.Open != null ? t.Open : t;
+        if (t.IsRecord && open.RecordParams != null && open.RecordParams.Count > 0)
         {
             // Positional constructor: assigns to fields in declaration order
             var ctor = new ExCtor();
             var body = new List<IlStat>();
-            for (int i = 0; i < decl.A.List.Count; i++)
+            for (int i = 0; i < open.RecordParams.Count; i++)
             {
-                var p = decl.A.List[i];
-                ctor.Parameters.Add(p.Text);
+                string name = open.RecordParams[i].Name;
+                ctor.Parameters.Add(name);
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), p.Text, ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(p.Text, ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), name, ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(name, ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
-            Enter(t, null, decl);
-            for (int i = 0; i < decl.A.List.Count; i++)
-            {
-                var p = decl.A.List[i];
-                var declared = t.Open != null ? t.Open.RecordParams : t.RecordParams;
-                ctor.ParameterDefaults.Add(p.B != null ? Expr(p.B, declared != null && i < declared.Count ? declared[i].Type : null) : null);
-            }
+            Enter(t, null);
+            foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_c.Bodies.Default(p)));
             ctor.Name = t.IsStruct ? "ctor" : "new";
             r.Add(ctor);
             return r;
         }
-        if (decl.List == null) return r;
         // A parameterless struct constructor is rejected by the compliance check. Only instance constructors with parameters
-        foreach (var m in decl.List)
+        foreach (var declared in open.Ctors)
         {
-            if (m.Kind != NodeKind.Ctor || m.Has(Mods.Static)) continue;
+            if (declared.IsPositional) continue;
             var ctor = new ExCtor();
-            if (m.List != null)
-            {
-                foreach (var p in m.List) ctor.Parameters.Add(IlNames.ParamName(p));
-            }
-            var made = In(t, m.Sym);
-            if (made != null && made.Params != null)
+            ctor.Parameters = ParameterNames(declared);
+            var made = In(t, declared)!;
+            if (made.Params != null)
             {
                 foreach (var p in made.Params) ctor.ParameterTypes.Add(IlTypes.Type(p.Type));
             }
-            Enter(t, made, m);
-            if (m.B != null) ctor.Body = Stats(m.B, m.B.List);
+            Enter(t, made);
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
-            else if (m.C != null) ctor.Body = ExpressionBody(m.C, false);
-            // The binder stops `: base(args)` (TCS1001), so these are built only in a program that has that error: each argument on its own
-            if (m.D != null && m.D.Text == "base" && m.D.List != null)
-            {
-                var args = new List<IlExpr>();
-                bool ok = true;
-                foreach (var a in m.D.List)
-                {
-                    var built = a.A != null ? Expr(a.A, null) : null;
-                    if (built == null) ok = false;
-                    else args.Add(built);
-                }
-                if (ok) ctor.BaseArgs = args;
-            }
-            ctor.ParameterDefaults = ParameterDefaults(m);
-            ctor.Name = made != null ? IlNames.CtorName(made) : "new";
+            ctor.Body = Lowered(_c.Bodies.Body(declared));
+            ctor.ParameterDefaults = ParameterDefaults(declared);
+            ctor.Name = IlNames.CtorName(made);
             r.Add(ctor);
         }
         return r;

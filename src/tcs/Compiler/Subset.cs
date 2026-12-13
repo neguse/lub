@@ -151,7 +151,7 @@ public static class Subset
         {
             foreach (var x in t.Members)
             {
-                if (x.Kind == SymKind.Method && x.Name == m.Name && !(x.Decl != null && x.Decl.Has(Mods.Private))) count++;
+                if (x.Kind == SymKind.Method && x.Name == m.Name && (x.Modifiers & Mods.Private) == 0) count++;
             }
             t = t.BaseClass;
         }
@@ -165,7 +165,7 @@ public static class Subset
         foreach (var other in t.Members)
         {
             if (other == m) continue;
-            var otherName = other.Kind == SymKind.Method && other.Decl != null && other.Decl.Kind == NodeKind.Method ? IlNames.MethodName(other) : other.Name;
+            var otherName = other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" ? IlNames.MethodName(other) : other.Name;
             if (otherName == name) return true;
         }
         return false;

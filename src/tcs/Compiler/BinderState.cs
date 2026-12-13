@@ -1,0 +1,587 @@
+using System.Collections.Generic;
+using TinySystem.Text;
+
+namespace Tcs;
+
+// What binding an expression gives: the bound node, the type the binder gives the expression (the node of a value has it, but for an annotation
+// or a conversion that keeps the node), and the value of a constant expression. The bound tree is not folded: `1 + 2` is the addition, and its Const is 3.
+public struct Operand
+{
+    public BoundExpr E;
+    public TypeSym Type;
+    public ConstValue? Const;
+
+    public Operand(BoundExpr e, TypeSym type, ConstValue? c)
+    {
+        E = e;
+        Type = type;
+        Const = c;
+    }
+
+    // An argument that is not bound yet (a target-typed one is bound when its parameter is known)
+    public bool IsBound => E != null;
+}
+
+// What an expression gives that is not a value. The parts of the binder that take one read it (the receiver of a member, the callee of a call, a conversion to a function value);
+// none of these is ever in a bound tree (BinderState.Val)
+public interface BoundNonValue
+{
+}
+
+// A name that is a type: `int` in `int.Parse`, `Color` in `Color.Red`. Type is the type, or the StaticRef type of a built-in one
+public record BoundTypeName(TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// A name that is a namespace: Name is its full name
+public record BoundNamespace(string Name, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// The methods a name finds, before a call or a conversion to a function value chooses one. Syntax is the name (a Name or a Member), Recv what it is named on
+// (null for a simple name; a BoundTypeName for a type), RecvType the type the methods were looked up on, and Extension says they are extension methods
+public record BoundMethods(Node Syntax, BoundExpr? Recv, TypeSym? RecvType, List<Symbol> Cands, bool Extension, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// A lambda that has no function type yet: it is bound when it is converted to one
+public record BoundUnboundLambda(Node Syntax, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// A parenthesized name that is not a value: the parentheses keep it from being read as the type, the namespace, the methods or the lambda it names
+public record BoundInert(TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// `s.EnumerateRunes()`: the characters of the string Text, which only a foreach reads
+public record BoundRunes(BoundExpr Text, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+// An expression that has no bound node: one with an error, or one the binder refused (BinderState.Refuse). The body it is in has no bound tree
+public record BoundBad(TypeSym Type, IlPos? Origin) : BoundExpr;
+
+// `a?.b.c(d)` while it is bound. Each `?.` holds its receiver in a temporary (Befores) and tests it (Tests); Inner is what follows the last `?.`, on the receiver it holds.
+// The expression that ends the chain closes it (ExprBinder.Close): a holds, and when it is not null the value is Inner, and else null
+public sealed class BoundChain : BoundExpr
+{
+    public List<List<BoundStat>> Befores = new List<List<BoundStat>>();
+    public List<BoundExpr> Tests = new List<BoundExpr>();
+    public BoundExpr Inner;
+    // The type Inner has for the binder (the type of the chain is the `T?` of it for a value type)
+    public TypeSym InnerType;
+    public IlPos? At;
+
+    public BoundChain(BoundExpr inner, TypeSym innerType, IlPos? at)
+    {
+        Inner = inner;
+        InnerType = innerType;
+        At = at;
+    }
+
+    public TypeSym Type => Inner.Type;
+    public IlPos? Origin => At;
+}
+
+// Kinds of implicit conversion (Conversions.ImplicitKind)
+public static class ConvKind
+{
+    public const int Identity = 0;
+    public const int IntToFloat = 1;
+    // Lifted int? → float?
+    public const int NullableIntToFloat = 12;
+}
+
+public sealed class LocalScope
+{
+    public Dictionary<string, LocalSym> Vars = new Dictionary<string, LocalSym>();
+    // The declarations of this scope and of its closed nested scopes that have not clashed with another one, as their nodes by name.
+    // A local's scope is its whole block, so a later declaration in this scope still clashes with those of the nested scopes
+    public Dictionary<string, List<Node>> Unclashed = new Dictionary<string, List<Node>>();
+    public LocalScope? Parent;
+    // Holds the parameters of a lambda. The names inside the lambda may hide those outside this scope
+    public bool IsLambda;
+    // Boundary of a static lambda, which captures nothing
+    public bool IsStatic;
+
+    public LocalScope(LocalScope? parent)
+    {
+        Parent = parent;
+    }
+}
+
+// Context while binding a lambda body
+public sealed class LambdaFrame
+{
+    public TypeSym? Ret;
+    // The type of the value of each return statement of the body, in order (null for a return without a value). Filled while the return type is inferred
+    public List<TypeSym?> Returns = new List<TypeSym?>();
+    public bool Infer;
+    // This lambda or an enclosing one is static, so this is not available
+    public bool Static;
+}
+
+// Where a break or continue being bound can jump
+public enum JumpTarget
+{
+    // No enclosing statement to jump to (CS0139). A local function body starts with none: it does not see the statements around it
+    None,
+    // An enclosing statement of the same function body
+    Here,
+    // Only a statement around an enclosing lambda, which control cannot leave (CS1632)
+    OutsideLambda,
+}
+
+// What the bound tree has no node for, and where it is written
+public sealed class Refusal
+{
+    public string What;
+    public SourceFile File;
+    public int Pos;
+
+    public Refusal(string what, SourceFile file, int pos)
+    {
+        What = what;
+        File = file;
+        Pos = pos;
+    }
+}
+
+/// <summary>body の temporary を作るもの。</summary>
+public interface TempSource
+{
+    BoundExpr Temp(BoundExpr value, List<BoundStat> acc);
+}
+
+// One body after binding: its bound tree, or null when it has something no bound node says (Refused lists the first such thing of each of its statements).
+// Temps is how many temporaries (`__tcs_bN`) the binder made in it: a pass that makes more goes on from there
+public sealed class BoundBody
+{
+    public BoundBlock? Block;
+    public int Temps;
+    public List<Refusal>? Refused;
+
+    // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
+    public ConstValue? Const;
+    public List<Symbol>? Reads;
+
+    public BoundBody(BoundBlock? block, int temps, List<Refusal>? refused)
+    {
+        Block = block;
+        Temps = temps;
+        Refused = refused;
+    }
+}
+
+// The state the parts of the binder share: where binding is (the type, the member, the scopes of locals, the lambda), the body being bound
+// (its temporaries, what was refused in it), and the parts themselves.
+public sealed class BinderState : TempSource
+{
+    public readonly Compilation C;
+    public readonly Declarer D;
+
+    public readonly ExprBinder Exprs;
+    public readonly Lookup Lookup;
+    public readonly AccessBinder Access;
+    public readonly CallBinder Calls;
+    public readonly Overloads Overloads;
+    public readonly Conversions Conv;
+    public readonly OperatorBinder Ops;
+    public readonly Lvalues Lvalues;
+    public readonly NewBinder News;
+    public readonly PatternBinder Pats;
+    public readonly StatementBinder Stmts;
+    public readonly SubsetChecks Checks;
+    public readonly Binder Decls;
+
+    // ---- Where binding is ----
+
+    public TypeDeclSym? Type;
+    public TypeScope? Scope;
+    public bool Static;
+    public bool InInitAccessor;
+    public bool InReadonlyAccessor;
+    // Whether inside an instance field / auto property initializer (instance members and this cannot be used)
+    public bool InstanceFieldInit;
+    // Whether inside unchecked(...) (no CS0220 for overflow in constant expressions)
+    public bool Unchecked;
+    public Symbol? Member;
+    public LocalScope? Locals;
+    public TypeSym ReturnType = TypeSym.VoidType;
+    public LambdaFrame? Lambda;
+    // Binding the argument of nameof, which reads only names: it captures no local and does not use this
+    public bool Nameof;
+    public int Depth;
+    // Where a break (the innermost enclosing loop or switch) and a continue (the innermost enclosing loop) jump
+    public JumpTarget BreakTarget;
+    public JumpTarget ContinueTarget;
+    // The out parameters of the member being bound (null: none)
+    public List<LocalSym>? Outs;
+    // The syntax of the member whose body is being bound (null outside one): what a numeric for looks through for a write to its limit
+    public Node? MemberSyntax;
+
+    // Binding whose diagnostics are dropped (a trial), or that binds an expression a second time: the checks of the subset are for the binding that stays
+    public int Quiet;
+    // Inside checked(...)
+    public bool CheckedOps;
+    // The next conversion converts a value that is written as text (an argument of Console.WriteLine)
+    public bool TextValue;
+
+    // ---- The body being bound ----
+
+    // What was refused in the body (null: nothing)
+    public List<Refusal>? Refused;
+    // How many times something was refused while this binder ran: a part of a body has a refusal when binding it makes this larger
+    public int Refusals;
+    // Whether the statement of the body being bound has a refusal already (what follows the first one in a statement is a consequence of it)
+    public bool RefusedHere;
+    // The statement or expression being bound: where a refusal is reported
+    public Node? At;
+    // The temporaries of the body, in the order of their numbers
+    public List<LocalSym> Temps = new List<LocalSym>();
+    // The locals the expressions of the statement being bound declare (`out var x`, the variable of a pattern): they are declared before the statement (null: none yet)
+    public List<BoundStat>? Declared;
+    // The position of the outermost expression of the `?.` chain being bound
+    public IlPos? ChainOrigin;
+    // The static fields and properties the initial value being bound names (null: not an initial value)
+    public List<Symbol>? Reads;
+    // How deep the expression being bound is nested in the expressions around it
+    public int ExprDepth;
+    // Binding a lambda to find what it returns: what it binds is dropped
+    public bool Trial;
+
+    public BinderState(Compilation c, Declarer d, Binder decls)
+    {
+        C = c;
+        D = d;
+        Decls = decls;
+        Exprs = new ExprBinder(this);
+        Lookup = new Lookup(this);
+        Access = new AccessBinder(this);
+        Calls = new CallBinder(this);
+        Overloads = new Overloads(this);
+        Conv = new Conversions(this);
+        Ops = new OperatorBinder(this);
+        Lvalues = new Lvalues(this);
+        News = new NewBinder(this);
+        Pats = new PatternBinder(this);
+        Stmts = new StatementBinder(this);
+        Checks = new SubsetChecks(this);
+    }
+
+    public void Error(string code, string message, Node at) => C.Error(code, message, at);
+
+    public void Unsupported(string what, Node at) => C.Error("TCS1001", "unsupported syntax: " + what, at);
+
+    // ---- Positions ----
+
+    // The position of a syntax node. Every bound node made for one syntax node has the same IlPos: whoever binds the node asks once and passes it on
+    public static IlPos Origin(Node node)
+    {
+        var p = new IlPos(node.File.Path, node.File.LineOf(node.Pos));
+        p.Col = node.File.ColumnOf(node.Pos);
+        p.Source = node.File;
+        p.Pos = node.Pos;
+        return p;
+    }
+
+    // ---- Operands ----
+
+    public static Operand Value(BoundExpr e) => new Operand(e, e.Type, null);
+
+    // The operand of an expression that has no bound node (an error the binder reported, or a form outside the subset): the body is refused
+    public Operand Bad(TypeSym type, IlPos? origin)
+    {
+        Refuse("expression of type " + type.Name);
+        return new Operand(new BoundBad(type, origin), type, null);
+    }
+
+    // The operand when it is a chain, methods or a local, and else null
+    public static BoundChain? Chain(BoundExpr? e)
+    {
+        if (e is BoundChain chain) return chain;
+        return null;
+    }
+
+    public static BoundMethods? Methods(BoundExpr? e)
+    {
+        if (e is BoundMethods methods) return methods;
+        return null;
+    }
+
+    public static BoundLocal? Local(BoundExpr? e)
+    {
+        if (e is BoundLocal local) return local;
+        return null;
+    }
+
+    // An operand as a node of the tree. What is not a value has none: the body is refused, as it is for anything else the bound tree has no node for
+    public BoundExpr Val(Operand a, Node at)
+    {
+        var e = a.E;
+        if (e is BoundNonValue)
+        {
+            if (e is BoundRunes) Refuse("builtin String.EnumerateRunes", at);
+            else Refuse((at.Kind == NodeKind.Member ? "member of type " : at.Kind == NodeKind.Lambda ? "lambda of type " : "name of type ") + a.Type.Name, at);
+            return new BoundBad(a.Type, e.Origin);
+        }
+        // A null literal has the type of where it goes: one that goes nowhere has none
+        if (a.Type.Kind == TypeKind.Null && e is BoundLiteral)
+        {
+            Refuse("expression NullLit", at);
+            return new BoundBad(a.Type, e.Origin);
+        }
+        return e;
+    }
+
+    // ---- Uses of the host ----
+
+    // The expression at names a type or a member the host declares (a --ref declaration): the export lists what the program uses of the host, in the order it is written
+    public void UseOfHost(Node at, Symbol? sym, TypeSym? type, int deeper)
+    {
+        if (Trial) return;
+        if (sym != null)
+        {
+            if (sym.Owner == null || !sym.Owner.IsRef) return;
+        }
+        else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
+        C.HostUses.Add(new HostUse(at.File, at.Pos, ExprDepth + deeper, sym, sym == null ? type : null));
+    }
+
+    // A static field or property the initial value being bound names
+    public void Read(Symbol s)
+    {
+        if (Reads == null || Trial) return;
+        if (s.Owner != null && (s.Kind == SymKind.Field || s.Kind == SymKind.Property) && (s.IsStatic || s.IsConst)) Reads.Add(s);
+    }
+
+    // ---- Refusals ----
+
+    // The body being bound has something the bound tree has no node for. The first one of each statement of the body is kept, with where it is written
+    public void Refuse(string what)
+    {
+        if (!RefusedHere && At != null)
+        {
+            if (Refused == null) Refused = new List<Refusal>();
+            Refused.Add(new Refusal(what, At.File, At.Pos));
+        }
+        RefusedHere = true;
+        Refusals++;
+    }
+
+    public void Refuse(string what, Node at)
+    {
+        var outer = At;
+        At = at;
+        Refuse(what);
+        At = outer;
+    }
+
+    // Drops what was refused since the body had count refusals, here said whether its statement had one, and Refusals was refusals:
+    // what was bound since is not part of the body (a trial, the argument of nameof, the constant of a pattern)
+    public void DropRefusals(int count, bool here, int refusals)
+    {
+        if (Refused != null)
+        {
+            while (Refused.Count > count) Refused.RemoveAt(Refused.Count - 1);
+        }
+        RefusedHere = here;
+        Refusals = refusals;
+    }
+
+    public int RefusedCount => Refused != null ? Refused.Count : 0;
+
+    // Refuses, and gives the operand that stands for what was refused
+    public Operand Refused1(string what, TypeSym type, IlPos? origin)
+    {
+        Refuse(what);
+        return Bad(type, origin);
+    }
+
+    // ---- Temporaries ----
+
+    /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。</summary>
+    public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
+    {
+        var local = new LocalSym("__tcs_b" + Temps.Count, value.Type);
+        Temps.Add(local);
+        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
+        return new BoundLocal(local, value.Type, value.Origin);
+    }
+
+    // A temporary that is not declared by a statement of its own (the element of a foreach that converts)
+    public LocalSym TempLocal(TypeSym type)
+    {
+        var local = new LocalSym("__tcs_b" + Temps.Count, type);
+        Temps.Add(local);
+        return local;
+    }
+
+    // Drops the temporaries made since there were count of them (a trial binding, an expression bound again)
+    public void DropTemps(int count)
+    {
+        while (Temps.Count > count) Temps.RemoveAt(Temps.Count - 1);
+    }
+
+    // The temporaries are numbered in the order the parts of an expression are evaluated. Where the binder binds two parts in the other order
+    // (the temporaries [first, middle) were made before those of [middle, end), and come after them), the numbers are given again
+    public void SwapTemps(int first, int middle, int end)
+    {
+        if (middle == first || end == middle) return;
+        var moved = new List<LocalSym>();
+        for (int i = middle; i < end; i++) moved.Add(Temps[i]);
+        for (int i = first; i < middle; i++) moved.Add(Temps[i]);
+        for (int i = 0; i < moved.Count; i++)
+        {
+            var l = moved[i];
+            // The element of a foreach that converts has no name of its own
+            l.IlName = "__tcs_b" + (first + i);
+            if (l.Name != "") l.Name = l.IlName;
+            Temps[first + i] = l;
+        }
+    }
+
+    // Gives the temporaries of slices their numbers again, in the order of the keys of the slices. slices has (key, first, end) triples in the order the slices were made,
+    // which together are one run of temporaries
+    public void OrderTemps(List<int> slices)
+    {
+        int n = slices.Count / 3;
+        bool sorted = true;
+        int first = slices[1];
+        int end = slices[2];
+        int total = 0;
+        for (int k = 0; k < n; k++)
+        {
+            if (k > 0 && slices[3 * k] < slices[3 * (k - 1)]) sorted = false;
+            if (slices[3 * k + 1] < first) first = slices[3 * k + 1];
+            if (slices[3 * k + 2] > end) end = slices[3 * k + 2];
+            total += slices[3 * k + 2] - slices[3 * k + 1];
+        }
+        if (sorted || total != end - first) return;
+        var moved = new List<LocalSym>();
+        int last = -1;
+        for (int done = 0; done < n; done++)
+        {
+            int pick = -1;
+            for (int k = 0; k < n; k++)
+            {
+                if (slices[3 * k] <= last) continue;
+                if (pick < 0 || slices[3 * k] < slices[3 * pick]) pick = k;
+            }
+            if (pick < 0) break;
+            last = slices[3 * pick];
+            for (int i = slices[3 * pick + 1]; i < slices[3 * pick + 2]; i++) moved.Add(Temps[i]);
+        }
+        if (moved.Count != total) return;
+        for (int i = 0; i < moved.Count; i++)
+        {
+            var l = moved[i];
+            // The element of a foreach that converts has no name of its own
+            l.IlName = "__tcs_b" + (first + i);
+            if (l.Name != "") l.Name = l.IlName;
+            Temps[first + i] = l;
+        }
+    }
+
+    // A local that is not assigned where it is declared (no initializer, the variable of a pattern, `out var`) is tracked by the flow analysis (Flow).
+    // A struct or a tuple can be assigned member by member, so it is not tracked
+    public static void Track(LocalSym l)
+    {
+        var t = l.Type;
+        if (!(t.Decl != null && t.Decl.IsStruct) && t.Kind != TypeKind.Tuple && t.Kind != TypeKind.KeyValuePair) l.Tracked = true;
+    }
+
+    // ---- Local variable scopes ----
+
+    // The local each declaration declares, by its syntax (the one bound last, for a declaration bound more than once): what the names of the locals are given from (LocalNames)
+    public readonly Dictionary<Node, LocalSym> Declarations = new Dictionary<Node, LocalSym>();
+
+    // Declares the local l that the syntax at declares
+    public void Declare(Node at, LocalSym l)
+    {
+        Declarations[at] = l;
+        DeclareLocal(l, at);
+    }
+
+    public void PushScope()
+    {
+        Locals = new LocalScope(Locals);
+    }
+
+    public void PopScope()
+    {
+        var closed = Locals!;
+        Locals = closed.Parent;
+        // Names inside a lambda may hide the locals outside it (C# 8), so its declarations clash with nothing outside it
+        if (closed.IsLambda || Locals == null) return;
+        foreach (var kv in closed.Unclashed)
+        {
+            if (Locals.Unclashed.TryGetValue(kv.Key, out var into))
+            {
+                foreach (var at in kv.Value) into.Add(at);
+            }
+            else Locals.Unclashed[kv.Key] = kv.Value;
+        }
+    }
+
+    public void DeclareLocal(LocalSym l, Node at)
+    {
+        if (Checks.Checking(at)) Checks.DoubleLocal(l, at);
+        if (l.Name == "_") return;
+        CheckClash(l.Name, at);
+        // Avoid names IL refers to by their bare name (LocalNames.IsReserved) and global type names (IL refers to types by name).
+        // A renamed name must not collide with other identifiers in the file
+        string ln = l.Name;
+        if (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln))
+        {
+            ln = ln + "_";
+            while (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln) || at.File.Identifiers.Contains(ln)) ln = ln + "_";
+        }
+        l.IlName = ln;
+        l.Depth = Depth;
+        Locals!.Vars[l.Name] = l;
+    }
+
+    // A declaration clashes with the nearest declaration of the same name in a scope that contains it, whichever comes first (CS0128 / CS0136).
+    // The check stops after the scope of a lambda's own parameters, which its body is nested in, and each declaration is reported once
+    private void CheckClash(string name, Node at)
+    {
+        var s = Locals;
+        while (s != null)
+        {
+            if (s.Vars.ContainsKey(name))
+            {
+                if (s == Locals) Error("CS0128", "A local variable or function named '" + name + "' is already defined in this scope", at);
+                else EnclosingNameError(name, at);
+                return;
+            }
+            if (s.IsLambda) break;
+            s = s.Parent;
+        }
+        // The current scope has no earlier declaration of the name, so the ones recorded under it are in closed nested scopes
+        if (Locals!.Unclashed.TryGetValue(name, out var nested))
+        {
+            foreach (var n in nested) EnclosingNameError(name, n);
+            nested.Clear();
+        }
+        else
+        {
+            nested = new List<Node>();
+            Locals.Unclashed[name] = nested;
+        }
+        nested.Add(at);
+    }
+
+    private void EnclosingNameError(string name, Node at) => Error("CS0136", "A local or parameter named '" + name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
+
+    // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
+    // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
+    // A static lambda captures nothing, so it cannot use an outer local or parameter other than a constant (CS8820)
+    // nameof reads only the name, so a lookup inside it captures nothing
+    public LocalSym? LookupLocal(string name, Node? at)
+    {
+        var s = Locals;
+        bool crossedLambda = false;
+        bool crossedStatic = false;
+        while (s != null)
+        {
+            if (s.Vars.TryGetValue(name, out var l))
+            {
+                if (crossedLambda && !Nameof)
+                {
+                    l.Captured = true;
+                    if (l.IsParam && l.IsOut && at != null) Error("CS1628", "Cannot use ref, out, or in parameter '" + name + "' inside an anonymous method, lambda expression, query expression, or local function", at);
+                    else if (crossedStatic && !l.IsConst && at != null) Error("CS8820", "A static anonymous function cannot contain a reference to '" + name + "'.", at);
+                }
+                return l;
+            }
+            if (s.IsLambda) crossedLambda = true;
+            if (s.IsStatic) crossedStatic = true;
+            s = s.Parent;
+        }
+        return null;
+    }
+}

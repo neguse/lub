@@ -660,14 +660,14 @@ public sealed class IlGen
     // The IL of a new value of the struct t made by a constructor with these arguments: the constructor is a function of the type that gives the value
     private static IlExpr NewStruct(TypeSym t, Symbol? ctor, List<IlExpr> args)
     {
-        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
+        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional ? IlNames.CtorName(ctor) : "ctor";
         return new IlStaticCall(TypeName(t), ctorName, args, IlTypes.Type(t), null);
     }
 
     // The IL of a new object of the type t the program declares, made by ctor (null when the type declares no constructor) with these arguments
     private static IlExpr NewObject(TypeSym t, Symbol? ctor, List<IlExpr> args)
     {
-        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && ctor.Decl != null && ctor.Decl.Kind == NodeKind.Ctor ? IlNames.CtorName(ctor) : "ctor";
+        var ctorName = ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional ? IlNames.CtorName(ctor) : "ctor";
         return new IlNewObj(TypeName(t), args, ctorName == "ctor" ? "new" : ctorName, IlTypes.Type(t), null);
     }
 
@@ -944,9 +944,9 @@ public sealed class IlGen
     // The IL name of the function a call of a static method names: an operator the program declares has the name of the operator (IlNames.OperatorName)
     private static string CallName(Symbol method)
     {
-        if (method.Decl != null && method.Decl.Kind == NodeKind.OperatorDecl)
+        if (method.Operator != "")
         {
-            var name = IlNames.OperatorName(method.Decl, method);
+            var name = IlNames.OperatorName(method);
             if (name != null) return name;
         }
         return N(method);

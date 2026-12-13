@@ -246,13 +246,13 @@ public sealed class Instances
         if (_types.TryGetValue(key, out found)) return found;
         if (Error != "") return null;
         if (!tuple && open.Outer == null && open.Namespace != "") return Fail("C specialization requires top-level or nested generic types");
-        if (open.Decl.Has(Mods.Partial)) return Fail("C specialization does not support partial generic types");
+        if ((open.Modifiers & Mods.Partial) != 0) return Fail("C specialization does not support partial generic types");
         if (_types.Count + _methods.Count >= 256) return Fail("C generic specialization exceeds 256 closed classes");
         var name = IlNames.ClosedToken(key);
         if (_c.TypesByFullName.ContainsKey(name) || _taken.Contains(name)) return Fail("C specialization name conflicts with " + name);
         _taken.Add(name);
         var outer = tuple ? null : open.Outer;
-        var t = new TypeDeclSym(name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "", open.DeclKind, open.Decl);
+        var t = open.Close(name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
         t.Outer = outer;
         t.Scope = open.Scope;
         t.IsStatic = open.IsStatic;
@@ -286,7 +286,7 @@ public sealed class Instances
 
     private static bool IsValueTuple(TypeDeclSym t)
     {
-        return t.IsStruct && t.Decl.File.IsLibrary && t.FullName.StartsWith("System.ValueTuple");
+        return t.IsStruct && t.File.IsLibrary && t.FullName.StartsWith("System.ValueTuple");
     }
 
     // The name a member of a closed type has. Two methods of one name in a generic type can have the same parameter types once the type is closed,
@@ -323,7 +323,7 @@ public sealed class Instances
             s.Params = new List<ParamSym>();
             foreach (var p in m.Params) s.Params.Add(Param(p, typeArgs, methodArgs));
         }
-        s.Decl = m.Decl;
+        s.DeclaredAs(m);
         s.IsConst = m.IsConst;
         s.ConstVal = m.ConstVal;
         s.HasGetter = m.HasGetter;
@@ -810,7 +810,7 @@ public sealed class Instantiator : TempSource
     {
         if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
         // A variable of a reference type takes an object: a value of a value type is not one in the IL
-        if (!BoundBuilder.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
+        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No("pattern variable of " + typed.Target.Name + " on " + input.Name, typed.Origin);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
@@ -1172,7 +1172,7 @@ public sealed class Instantiator : TempSource
         {
             var t = Type(zero.Type);
             if (t == zero.Type) return e;
-            var value = BoundBuilder.DefaultFor(t, zero.Origin);
+            var value = BoundTypes.DefaultFor(t, zero.Origin);
             if (value != null) return value;
             No("default of " + t.Name, zero.Origin);
             return e;
@@ -1257,7 +1257,7 @@ public sealed class Instantiator : TempSource
             // `new T()`: the default value of a struct, or a new object by the constructor with no parameter
             if (t.IsValueType)
             {
-                var value = BoundBuilder.DefaultFor(t, made.Origin);
+                var value = BoundTypes.DefaultFor(t, made.Origin);
                 if (value != null) return value;
             }
             else if (t.Kind == TypeKind.Class && t.Decl != null)
@@ -1265,7 +1265,7 @@ public sealed class Instantiator : TempSource
                 Symbol? ctor = null;
                 foreach (var c in t.Decl.Ctors)
                 {
-                    if (c.ParamCount == 0 && c.Decl != null && c.Decl.Kind == NodeKind.Ctor) ctor = c;
+                    if (c.ParamCount == 0 && !c.IsPositional) ctor = c;
                 }
                 return new BoundNew(ctor, args, t, made.Origin);
             }
@@ -1306,12 +1306,12 @@ public sealed class Instantiator : TempSource
             var value = Expr(marked.E);
             var vt = value.Type;
             if (vt.Kind == TypeKind.TypeParam) return conv;
-            var declared = BoundBuilder.ToStringOf(vt);
+            var declared = Conversions.ToStringOf(vt);
             BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Origin);
             if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Origin);
             if (vt.Kind == TypeKind.String) return checkedValue;
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Origin);
-            var text = BoundBuilder.TextFor(value, conv.Origin, this);
+            var text = Conversions.TextFor(value, conv.Origin, this);
             if (text != null) return text;
             No("ToString() of " + vt.Name, conv.Origin);
             return conv;
@@ -1332,11 +1332,11 @@ public sealed class Instantiator : TempSource
         {
             case BoundConversionKind.Reference:
             case BoundConversionKind.Box:
-                closed = BoundBuilder.WidenedFor(inner, t, conv.Origin);
+                closed = Conversions.WidenedFor(inner, t, conv.Origin);
                 break;
             case BoundConversionKind.Cast:
             case BoundConversionKind.Unbox:
-                closed = BoundBuilder.CastFor(inner, t, t, conv.Origin);
+                closed = Conversions.CastFor(inner, t, t, conv.Origin);
                 break;
             default:
                 closed = new BoundConversion(conv.Kind, inner, t, conv.Origin);
@@ -1349,7 +1349,7 @@ public sealed class Instantiator : TempSource
 
     private BoundExpr Text(BoundConversion conv, BoundExpr value)
     {
-        var text = BoundBuilder.TextFor(value, conv.Origin, this);
+        var text = Conversions.TextFor(value, conv.Origin, this);
         if (text != null) return text;
         No("text of " + value.Type.Name, conv.Origin);
         return conv;
