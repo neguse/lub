@@ -36,6 +36,25 @@ public class SelfHostSessionTests
         return Il(session.Compile());
     }
 
+    // The parsed tree of an unchanged file is used again as it is: nothing a compile finds is left on it
+    [Theory]
+    [InlineData("public static int Wide() { var t = (1, 2, 3, 4, 5, 6, 7, 8); return A.Value(); }", "TupleArity")]
+    [InlineData("public static int Name() { return missing + A.Value(); }", "CS0103")]
+    [InlineData("public static int NoReturn(int x) { if (x > A.Value()) return 1; }", "CS0161")]
+    [InlineData("public static int Unassigned() { int x; return x + A.Value(); }", "CS0165")]
+    public void CompilingAgain_ReportsTheSameDiagnostics(string member, string expected)
+    {
+        var session = NewSession();
+        session.SetSource("a.cs", A);
+        session.SetSource("c.cs", "public static class C\n{\n    " + member + "\n}\n");
+        var first = string.Join("\n", session.Compile().Diagnostics);
+        Assert.Contains(expected, first);
+        Assert.Equal(first, string.Join("\n", session.Compile().Diagnostics));
+        session.SetSource("a.cs", A.Replace("=> 1;", "=> 5;"));
+        Assert.Equal(first, string.Join("\n", session.Compile().Diagnostics));
+        Assert.Equal(1, session.ParsedFiles);
+    }
+
     [Fact]
     public void Edit_ReparsesOnlyChangedFile_AndMatchesFreshCompile()
     {

@@ -359,6 +359,9 @@ public sealed class Declarer
         return TypeSym.ErrorType;
     }
 
+    // The tuple types of 8 or more elements that were reported (a type is resolved more than once)
+    private readonly HashSet<Node> _tupleArityReported = new HashSet<Node>();
+
     public TypeSym ResolveType(Node n, TypeScope scope)
     {
         _typeDepth++;
@@ -394,9 +397,8 @@ public sealed class Declarer
             case NodeKind.TupleType:
                 {
                     // Reject tuples with 8 or more elements (reported only once)
-                    if (n.Count > 7 && n.Value == 0 && !n.File.IsRef && !n.File.IsLibrary)
+                    if (n.Count > 7 && !n.File.IsRef && !n.File.IsLibrary && _tupleArityReported.Add(n))
                     {
-                        n.Value = 1;
                         _c.Error("TCS1001", "unsupported syntax: TupleArity", n);
                     }
                     var t = new TypeSym(TypeKind.Tuple, "tuple");
