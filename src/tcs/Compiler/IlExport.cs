@@ -786,7 +786,7 @@ public sealed class IlExporter
             for (int i = 0; i < open.RecordParams.Count && i < t.RecordParams.Count; i++)
                 fields.Add(new ExField(RecordFieldName(t, open.RecordParams[i].Name), IlTypes.Type(t.RecordParams[i].Type), false, null, null));
         }
-        foreach (var declared in Declared(open))
+        foreach (var declared in open.Members)
         {
             bool field = declared.Kind == SymKind.Field;
             if (!field && !(declared.Kind == SymKind.Property && !declared.IsPositional && declared.IsBodiless)) continue;
@@ -965,9 +965,9 @@ public sealed class IlExporter
     }
 
     // The interfaces a class implements: those of the program by the name of their entry, and those of the host by their name in the host
-    private static void AddInterfaces(ExClass info, TypeDeclSym t)
+    private void AddInterfaces(ExClass info, TypeDeclSym t)
     {
-        foreach (var i in t.AllInterfaces())
+        foreach (var i in Instances.AllInterfaces(t))
         {
             var type = IlTypes.Type(i);
             if (type.Kind == IlTypeKind.HostInterface) info.HostInterfaces.Add(type.Name);
@@ -1003,7 +1003,7 @@ public sealed class IlExporter
         info.DisplayName = Names.TypeDisplay(t.SelfType());
         var owners = new List<TypeDeclSym>();
         owners.Add(t);
-        foreach (var i in t.AllInterfaces())
+        foreach (var i in Instances.AllInterfaces(t))
         {
             if (i.Decl != null) owners.Add(i.Decl);
         }
@@ -1011,7 +1011,7 @@ public sealed class IlExporter
         foreach (var owner in owners)
         {
             bool inherited = owner != t;
-            foreach (var member in owner.Members)
+            foreach (var member in Instances.Members(owner))
             {
                 foreach (var m in ExportInterfaceMember(member, inherited))
                 {
@@ -1116,7 +1116,7 @@ public sealed class IlExporter
         {
             // Accessors already added are counted as "get_X" / "set_X" (the getter and setter may be required by different interfaces)
             var done = new List<string>();
-            foreach (var i in t.AllInterfaces())
+            foreach (var i in Instances.AllInterfaces(t))
             {
                 foreach (var p in i.Decl!.Members)
                 {
@@ -1154,7 +1154,7 @@ public sealed class IlExporter
         }
         var open = t.Open != null ? t.Open : t;
         // A property whose accessors have bodies becomes get_ / set_ methods
-        foreach (var declared in Declared(open))
+        foreach (var declared in open.Members)
         {
             if (declared.Kind != SymKind.Property || declared.IsPositional || declared.IsBodiless || declared.IsExpressionBodied) continue;
             bool hasSet = declared.HasSetter || declared.IsInit;
@@ -1182,7 +1182,7 @@ public sealed class IlExporter
             }
         }
         // An expression-bodied property (`int X => ...`) has only a getter
-        foreach (var declared in Declared(open))
+        foreach (var declared in open.Members)
         {
             if (declared.Kind != SymKind.Property || !declared.IsExpressionBodied) continue;
             var x = new ExMethod();
@@ -1196,7 +1196,7 @@ public sealed class IlExporter
             methods.Add(x);
         }
         // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
-        foreach (var declared in Declared(open))
+        foreach (var declared in open.Members)
         {
             if (declared.Kind != SymKind.Method || declared.Operator == "") continue;
             var op = In(t, declared)!;
@@ -1216,7 +1216,7 @@ public sealed class IlExporter
             x.Body = Lowered(_c.Bodies.Body(declared));
             methods.Add(x);
         }
-        foreach (var declared in Declared(open))
+        foreach (var declared in open.Members)
         {
             if (declared.Kind != SymKind.Method || declared.Operator != "") continue;
             var sym = In(t, declared)!;
@@ -1233,18 +1233,6 @@ public sealed class IlExporter
             methods.Add(ExportMethod(t, sym));
         }
         return methods;
-    }
-
-    // The members the type declares, in the order they are declared. The closed instances of its generic methods, which are members of it too
-    // (and are made while its bodies are turned into IL), are not among them
-    private static List<Symbol> Declared(TypeDeclSym t)
-    {
-        var r = new List<Symbol>();
-        foreach (var m in t.Members)
-        {
-            if (m.MethodArgs == null) r.Add(m);
-        }
-        return r;
     }
 
     // The method sym of the type t (a method of a closed type, or a closed generic method, has the body of the generic declaration)

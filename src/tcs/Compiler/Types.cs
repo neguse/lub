@@ -86,9 +86,6 @@ public sealed class TypeSym
     private TypeSym? _annotated;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
-    // The type with every generic type in it closed (Instances.Close in Assemble.cs) when that is another type, made on the first use, and the Instances that made it
-    public TypeSym? ClosedForm;
-    public Instances? ClosedBy;
 
     // Only TypeTable and the shared types below make a TypeSym
     public TypeSym(TypeTable? table, int serial, TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam,
@@ -751,9 +748,9 @@ public sealed class Symbol
     // The position of the member in Owner.Members (of a constructor: in Owner.Ctors). A member of a closed type is at the position of the member it closes
     public int Slot;
     // The member of a generic type, or the generic method, this symbol is the closed instance of (Assemble.cs). Null for a symbol the program declares
-    public Symbol? Open;
+    public readonly Symbol? Open;
     // The type arguments of a closed generic method (closed types). Null for any other symbol
-    public List<TypeSym>? MethodArgs;
+    public readonly List<TypeSym>? MethodArgs;
     // Declared by the program or a library it reads (not a member of a built-in type)
     public bool IsDeclared => Decl != null;
     // Where the declaration is written in its file (where a diagnostic at the declaration is reported; 0 for a member of a built-in type)
@@ -812,6 +809,17 @@ public sealed class Symbol
         Name = name;
         Type = type;
         IlName = name;
+    }
+
+    /// <summary>open を閉じた member の symbol (Assemble.cs が作る)。methodArgs は closed な generic method の type argument (型の member なら null)。</summary>
+    public Symbol(SymKind kind, string name, TypeSym type, Symbol open, List<TypeSym>? methodArgs)
+    {
+        Kind = kind;
+        Name = name;
+        Type = type;
+        IlName = name;
+        Open = open;
+        MethodArgs = methodArgs;
     }
 
     public int ParamCount => Params == null ? 0 : Params.Count;
@@ -891,13 +899,12 @@ public sealed class TypeDeclSym
     public List<ParamSym>? RecordParams;
     public int Order;
     public List<Symbol> Ctors = new List<Symbol>();
-    public bool MembersDeclared;
     // The struct instance state cannot be modified (all fields are readonly, and there is no auto-implemented property with set). Copies can be skipped
     public bool IsImmutable;
     // A closed instance of a generic type (Assemble.cs): the generic type, its type arguments (closed types), and the one TypeSym that names the instance. Null for a declared type
-    public TypeDeclSym? Open;
-    public List<TypeSym>? OpenArgs;
-    public TypeSym? Closed;
+    public readonly TypeDeclSym? Open;
+    public readonly List<TypeSym>? OpenArgs;
+    public readonly TypeSym? Closed;
 
     public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, int declKind, TypeDeclSyntax decl, SyntaxFile syntax)
     {
@@ -918,9 +925,34 @@ public sealed class TypeDeclSym
     public int Modifiers => Decl.Mods;
 
     /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
-    public TypeDeclSym Close(EntityId id, string name, string fullName, string ns)
+    /// <summary>
+    /// この generic な型を args (closed な型) で閉じた型の symbol を作る (Assemble.cs)。宣言と、宣言が言うこと (外側の型、static、順、immutable) はこの型のもので、
+    /// member と interface は作った後に assemble が閉じて入れる。
+    /// </summary>
+    public TypeDeclSym Close(EntityId id, string name, string fullName, List<TypeSym> args)
     {
-        return new TypeDeclSym(Table, id, name, fullName, ns, DeclKind, Decl, Syntax);
+        return new TypeDeclSym(this, id, name, fullName, args);
+    }
+
+    private TypeDeclSym(TypeDeclSym open, EntityId id, string name, string fullName, List<TypeSym> args)
+    {
+        Syntax = open.Syntax;
+        Table = open.Table;
+        Id = id;
+        Name = name;
+        FullName = fullName;
+        Namespace = open.Namespace;
+        IlName = Names.ClosedType(open, args);
+        DeclKind = open.DeclKind;
+        Decl = open.Decl;
+        Outer = open.Outer;
+        Scope = open.Scope;
+        IsStatic = open.IsStatic;
+        Order = open.Order;
+        IsImmutable = open.IsImmutable;
+        Open = open;
+        OpenArgs = args;
+        Closed = Table.OfDecl(this, null);
     }
 
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;

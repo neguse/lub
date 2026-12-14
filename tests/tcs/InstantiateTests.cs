@@ -130,7 +130,9 @@ public class InstantiateTests
         Assert.Same(id, closed.Open);
         Assert.Same(TypeSym.IntType, closed.Type);
         Assert.Same(TypeSym.IntType, closed.Params![0].Type);
-        Assert.Contains(closed, p.Members);
+        // It is a member of its type in assemble's table: the declaration of the type is not written
+        Assert.Contains(closed, instances.Members(p));
+        Assert.DoesNotContain(closed, p.Members);
         Assert.Equal("Id<Box<string>>", instances.Method(id, Args(c.Interner.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
     }
 
@@ -142,7 +144,7 @@ public class InstantiateTests
         var visit = TypeOf(c, "IVisitor").Lookup("Visit")![0];
         var closed = instances.Method(visit, Args(TypeSym.IntType))!;
         Assert.Equal("Visit<int>", closed.Name);
-        var implemented = TypeOf(c, "Shower").Lookup("Visit<int>")![0];
+        var implemented = instances.Members(TypeOf(c, "Shower")).Single(m => m.Name == "Visit<int>");
         Assert.Same(TypeOf(c, "Shower").Lookup("Visit")![0], implemented.Open);
         // A call on the class names the same instance
         Assert.Same(implemented, instances.Method(TypeOf(c, "Shower").Lookup("Visit")![0], Args(TypeSym.IntType)));
