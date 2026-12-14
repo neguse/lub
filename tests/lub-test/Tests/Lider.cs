@@ -63,7 +63,7 @@ public static class Lider
         env["LIDER_TEST_FILE"] = target;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_KEYS"] = Path.Combine(dir, "keys.txt");
-        var output = await run.Exec(player, [entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(player, [entry], env: env, cwd: dir, timeout: TimeSpan.FromMinutes(3));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 
@@ -90,7 +90,7 @@ public static class Lider
         env["EDITOR_TEST_DIR"] = dir;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_JAMO_DICT"] = Dictionary(run);
-        var output = await run.Exec(player, [module, "--entry", entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
+        var output = await run.Headless(player, [module, "--entry", entry], env: env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 

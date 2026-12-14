@@ -122,14 +122,13 @@ public static class Ios
     /// the test fails unless the app exited by itself. On failure, what is known about the launch goes to the log.</summary>
     private static async Task Launch(Run run, Dictionary<string, string?> env, string[] args, string? mark)
     {
-        env["SIMCTL_CHILD_LUB_BACKEND"] = "metal";
         var since = DateTime.Now;
         string? failure = null;
         Output? launched = null;
         string exitLine = "";
         try
         {
-            launched = await run.Exec("xcrun", ["simctl", "launch", "--console-pty", _device!, Bundle, .. args], env, timeout: TimeSpan.FromMinutes(2));
+            launched = await run.Exec("xcrun", ["simctl", "launch", "--console-pty", _device!, Bundle, .. run.GameArgs(args, null)], env, timeout: TimeSpan.FromMinutes(2));
         }
         catch (TestFailed)
         {

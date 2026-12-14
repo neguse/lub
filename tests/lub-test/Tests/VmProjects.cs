@@ -42,7 +42,7 @@ public static class VmProjects
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Exec(site.Lub, [Path.Combine(game, "Game.csproj"), "--headless"], env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj")], env: env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;
