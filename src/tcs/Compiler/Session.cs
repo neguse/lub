@@ -9,9 +9,8 @@ public sealed class SessionFile
     public string Text;
     // 0 = user source, 1 = --ref declarations, 2 = library shipped with tcs
     public int Role;
-    public SourceFile? Source;
-    public Node? Unit;
-    public Diagnostics Diags = new Diagnostics();
+    // The parse of the text, made again only when the text or the role changes
+    public SyntaxFile? Syntax;
     public bool Dirty = true;
 
     public SessionFile(string path, string text, int role)
@@ -87,18 +86,6 @@ public sealed class Session
         _files.Add(new SessionFile(path, text, role));
     }
 
-    // The parsed tree of the file at path (reparsed if the contents changed). null if missing
-    public Node? ParsedUnit(string path)
-    {
-        foreach (var f in _files)
-        {
-            if (f.Path != path) continue;
-            if (f.Dirty) ParseFile(f);
-            return f.Unit;
-        }
-        return null;
-    }
-
     public bool Remove(string path)
     {
         for (int i = 0; i < _files.Count; i++)
@@ -153,8 +140,8 @@ public sealed class Session
                     ParseFile(f);
                     return false;
                 }
-                // Once there are no files left to reparse, assemble in the same step
-                Assemble();
+                // Once there are no files left to reparse, gather them in the same step
+                Gather();
                 _phase = HasSyntaxError(_c!.Diags) ? PhaseEmit : PhaseDeclare;
                 _declareMark = _c.Diags.Items.Count;
                 return false;
@@ -191,35 +178,45 @@ public sealed class Session
 
     private void ParseFile(SessionFile f)
     {
-        f.Source = new SourceFile(0, f.Path, f.Text, f.Role == 1);
-        f.Diags = new Diagnostics();
-        f.Unit = Parser.ParseFile(f.Source, f.Diags);
+        var role = f.Role == 1 ? SourceRole.Reference : f.Role == 2 ? SourceRole.Library : SourceRole.User;
+        f.Syntax = Parser.Parse(new SourceFile(f.Path, f.Text, role));
         f.Dirty = false;
         ParsedFiles++;
     }
 
+    // A file the compile reads: its source and syntax, in the order of the files, and the diagnostics of its parse.
+    // A --ref file is read for its declarations only, so the forms of it the subset does not have are not reported
+    private static void Include(Compilation c, SyntaxFile f)
+    {
+        c.Files.Add(f.Source);
+        c.Syntax.Add(f);
+        foreach (var d in f.Diagnostics) c.Diags.Add(d);
+        if (!f.Source.IsRef)
+        {
+            foreach (var d in f.Refused) c.Diags.Add(d);
+        }
+    }
+
     // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
-    private void Assemble()
+    private void Gather()
     {
         var c = new Compilation(_identity);
         _c = c;
         var userNamespaces = new HashSet<string>();
         var userUsings = new HashSet<string>();
+        var prefixes = new QualifiedPrefixes(userUsings);
         for (int role = 0; role < 2; role++)
         {
             foreach (var f in _files)
             {
                 if (f.Role != role) continue;
-                f.Source!.IsLibrary = false;
-                f.Source.Id = c.Files.Count;
-                c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!);
-                Merge(c.Diags, f.Diags);
+                Include(c, f.Syntax!);
                 if (role == 0)
                 {
-                    CollectNamespaces(f.Unit!, "", userNamespaces, userUsings);
+                    var root = f.Syntax!.Root;
+                    CollectNamespaces(root.Usings, root.Members, "", userNamespaces, userUsings);
                     // A file without usings writes library types with qualified names (`TinySystem.Linq.Enumerable.Count(...)`)
-                    CollectQualifiedPrefixes(f.Unit!, userUsings);
+                    prefixes.Collect(root);
                 }
             }
         }
@@ -228,23 +225,14 @@ public sealed class Session
         {
             if (f.Role != 2) continue;
             // The System.ValueTuple declaration is read only when tuple syntax is present
-            if (f.Source!.Path == "TinySystem/ValueTuple.cs")
+            if (f.Path == "TinySystem/ValueTuple.cs")
             {
-                bool tuples = false;
-                foreach (var u in _files)
-                {
-                    if (u.Role == 0 && u.Unit != null && ContainsTupleSyntax(u.Unit)) tuples = true;
-                }
-                if (!tuples) continue;
-                f.Source.IsLibrary = true;
-                f.Source.Id = c.Files.Count;
-                c.Files.Add(f.Source);
-                c.Units.Add(f.Unit!);
-                Merge(c.Diags, f.Diags);
+                if (!prefixes.Tuples) continue;
+                Include(c, f.Syntax!);
                 continue;
             }
             var libNamespaces = new HashSet<string>();
-            CollectNamespaces(f.Unit!, "", libNamespaces, new HashSet<string>());
+            CollectNamespaces(f.Syntax!.Root.Usings, f.Syntax.Root.Members, "", libNamespaces, new HashSet<string>());
             bool declaredByUser = false;
             bool used = false;
             foreach (var ns in libNamespaces)
@@ -253,52 +241,14 @@ public sealed class Session
                 if (userUsings.Contains(ns)) used = true;
             }
             if (declaredByUser || !used) continue;
-            f.Source!.IsLibrary = true;
-            f.Source.Id = c.Files.Count;
-            c.Files.Add(f.Source);
-            c.Units.Add(f.Unit!);
-            Merge(c.Diags, f.Diags);
+            Include(c, f.Syntax);
         }
         // Compliance checks decided by syntax alone (TCS1001). --ref declarations and libraries are excluded
         var compliance = new Compliance(c.Diags);
-        for (int i = 0; i < c.Units.Count; i++)
+        for (int i = 0; i < c.Syntax.Count; i++)
         {
-            if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Units[i]);
+            if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Syntax[i]);
         }
-    }
-
-    // Tuple type / expression syntax (not including the var (a, b) declaration form)
-    private static bool ContainsTupleSyntax(Node n)
-    {
-        if (n.Kind == NodeKind.TupleType || n.Kind == NodeKind.Tuple) return true;
-        if (n.Kind == NodeKind.DeconstructAssign && n.Text != "var") return true;
-        if (n.Kind == NodeKind.Foreach && n.Count > 0 && n.Text != "(var)") return true;
-        if (n.A != null && ContainsTupleSyntax(n.A)) return true;
-        if (n.B != null && ContainsTupleSyntax(n.B)) return true;
-        if (n.C != null && ContainsTupleSyntax(n.C)) return true;
-        if (n.D != null && ContainsTupleSyntax(n.D)) return true;
-        if (n.List != null)
-        {
-            foreach (var x in n.List)
-            {
-                if (ContainsTupleSyntax(x)) return true;
-            }
-        }
-        if (n.List2 != null)
-        {
-            foreach (var x in n.List2)
-            {
-                if (ContainsTupleSyntax(x)) return true;
-            }
-        }
-        if (n.List3 != null)
-        {
-            foreach (var x in n.List3)
-            {
-                if (ContainsTupleSyntax(x)) return true;
-            }
-        }
-        return false;
     }
 
     // A text that does not parse is not declared or bound. The parser keeps no node for what it could not read, and the gaps would
@@ -368,11 +318,6 @@ public sealed class Session
         return false;
     }
 
-    private static void Merge(Diagnostics into, Diagnostics from)
-    {
-        foreach (var d in from.Items) into.Add(d);
-    }
-
     private void Finish()
     {
         var c = _c!;
@@ -380,15 +325,19 @@ public sealed class Session
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
         if ((ExportOnly || CheckOnly) && !c.Diags.CSharpErrorSince(0))
         {
-            var exporter = new IlExporter(c);
-            exporter.VerifyStages = VerifyStages;
-            var export = exporter.Export();
-            foreach (var d in exporter.Refused) c.Diags.Add(d);
+            var set = Assemble.Program(c.Files, c.Types, c.Bodies, c.Interner, c.Ids);
+            foreach (var d in set.Diagnostics) c.Diags.Add(d);
+            // A program whose generics cannot be closed has no IL
+            ExportResult? export = null;
+            if (set.Diagnostics.Count == 0)
+            {
+                var exporter = new IlExporter(c, set);
+                exporter.VerifyStages = VerifyStages;
+                export = exporter.Export();
+            }
             // IL made from a program with errors can be partial, so it is checked only for a program without them
             bool whole = c.Diags.ErrorCount == 0;
-            // A program whose generics cannot be closed has no IL
-            if (exporter.Instances.Error != "") c.Diags.Add(Diagnostic.Plain(exporter.Instances.Error));
-            else if (ExportOnly)
+            if (export != null && ExportOnly)
             {
                 result.Export = export;
                 if (whole && export.InternalErrors.Count == 0)
@@ -401,13 +350,13 @@ public sealed class Session
                 var entryErrors = new List<string>();
                 if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
                 foreach (var e in entryErrors) c.Diags.Add(Diagnostic.Plain(e));
-                if (whole)
+                if (whole && export != null)
                 {
                     foreach (var ie in export.InternalErrors) c.Diags.Add(Diagnostic.Plain("internal: " + ie));
                 }
             }
         }
-        result.Diagnostics = c.Diags.Sorted();
+        result.Diagnostics = c.Diags.Sorted(c.Files);
         foreach (var d in result.Diagnostics)
         {
             if (d.IsError) result.ErrorCount++;
@@ -419,42 +368,48 @@ public sealed class Session
         _declarer = null;
     }
 
-    // Declared namespaces and namespaces with usings
-    // A qualified name (`A.B.C`) and its prefixes (`A`, `A.B`). The same for using alias targets
-    private static void CollectQualifiedPrefixes(Node n, HashSet<string> into)
+    // A qualified name (`A.B.C`) and its prefixes (`A`, `A.B`), of every qualified name and using directive of a tree. The same for using alias targets.
+    // The same walk finds tuple type and expression syntax (not including the var (a, b) declaration form)
+    private sealed class QualifiedPrefixes
     {
-        if (n.Kind == NodeKind.Member || n.Kind == NodeKind.TypeName && n.A != null)
+        public bool Tuples;
+        private readonly HashSet<string> _into;
+        private readonly System.Action<Syntax> _collect;
+
+        public QualifiedPrefixes(HashSet<string> into)
         {
-            var dotted = DottedName(n);
-            if (dotted != null) AddPrefixes(dotted, into);
+            _into = into;
+            _collect = c => Collect(c);
         }
-        else if (n.Kind == NodeKind.Using) AddPrefixes(n.Text, into);
-        if (n.A != null) CollectQualifiedPrefixes(n.A, into);
-        if (n.B != null) CollectQualifiedPrefixes(n.B, into);
-        if (n.C != null) CollectQualifiedPrefixes(n.C, into);
-        if (n.D != null) CollectQualifiedPrefixes(n.D, into);
-        if (n.List != null)
+
+        public void Collect(Syntax n)
         {
-            foreach (var x in n.List) CollectQualifiedPrefixes(x, into);
-        }
-        if (n.List2 != null)
-        {
-            foreach (var x in n.List2) CollectQualifiedPrefixes(x, into);
-        }
-        if (n.List3 != null)
-        {
-            foreach (var x in n.List3) CollectQualifiedPrefixes(x, into);
+            if (n is MemberAccessSyntax || n is TypeNameSyntax t && t.Qualifier != null)
+            {
+                var dotted = DottedName(n);
+                if (dotted != null) AddPrefixes(dotted, _into);
+            }
+            else if (n is UsingSyntax u) AddPrefixes(u.Name, _into);
+            else if (n is TupleTypeSyntax || n is TupleSyntax || n is DeconstructSyntax d && !d.Var || n is ForeachSyntax f && f.Targets != null && !f.Var) Tuples = true;
+            SyntaxNodes.Each(n, _collect);
         }
     }
 
-    private static string? DottedName(Node n)
+    private static string? DottedName(Syntax n)
     {
-        if (n.Kind == NodeKind.Name || n.Kind == NodeKind.TypeName && n.A == null) return n.Text;
-        if ((n.Kind == NodeKind.Member || n.Kind == NodeKind.TypeName) && n.A != null)
+        if (n is NameSyntax name) return name.Name;
+        if (n is TypeNameSyntax type)
         {
-            var left = DottedName(n.A);
+            if (type.Qualifier == null) return type.Name;
+            var left = DottedName(type.Qualifier);
             if (left == null) return null;
-            return left + "." + n.Text;
+            return left + "." + type.Name;
+        }
+        if (n is MemberAccessSyntax member)
+        {
+            var left = DottedName(member.Receiver);
+            if (left == null) return null;
+            return left + "." + member.Name;
         }
         return null;
     }
@@ -470,17 +425,21 @@ public sealed class Session
         }
     }
 
-    public static void CollectNamespaces(Node container, string ns, HashSet<string> declared, HashSet<string> usings)
+    // Declared namespaces and namespaces with usings
+    public static void CollectNamespaces(List<UsingSyntax>? usings, List<MemberSyntax>? members, string ns, HashSet<string> declared, HashSet<string> usingsOut)
     {
-        if (container.List == null) return;
-        foreach (var n in container.List)
+        if (usings != null)
         {
-            if (n.Kind == NodeKind.Using) usings.Add(n.Text);
-            else if (n.Kind == NodeKind.Namespace)
+            foreach (var u in usings) usingsOut.Add(u.Name);
+        }
+        if (members == null) return;
+        foreach (var m in members)
+        {
+            if (m is NamespaceSyntax n)
             {
-                string inner = ns == "" ? n.Text : ns + "." + n.Text;
+                string inner = ns == "" ? n.Name : ns + "." + n.Name;
                 declared.Add(inner);
-                CollectNamespaces(n, inner, declared, usings);
+                CollectNamespaces(n.Usings, n.Members, inner, declared, usingsOut);
             }
         }
     }

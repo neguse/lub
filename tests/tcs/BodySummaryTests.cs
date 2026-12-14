@@ -40,16 +40,16 @@ public class BodySummaryTests
 
     private static BoundBody Body(Compilation c, string name) => c.Bodies.Body(c.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
 
-    private static List<UseKind> Kinds(BoundBody body) => body.Summary()!.Uses.Select(u => u.Kind).Distinct().ToList();
+    private static List<Type> Kinds(BoundBody body) => body.Summary()!.Uses.Select(u => u.GetType()).Distinct().ToList();
 
     [Theory]
-    [InlineData("Zero", UseKind.Default)]
-    [InlineData("Made", UseKind.New)]
-    [InlineData("Text", UseKind.Text)]
-    [InlineData("Named", UseKind.ConstrainedCall)]
-    [InlineData("Same", UseKind.Equality)]
-    [InlineData("Test", UseKind.Pattern)]
-    public void AnOperationThatDependsOnTheTypeArgument_IsAUse(string method, UseKind kind)
+    [InlineData("Zero", typeof(DefaultUse))]
+    [InlineData("Made", typeof(NewUse))]
+    [InlineData("Text", typeof(TextUse))]
+    [InlineData("Named", typeof(ConstrainedCallUse))]
+    [InlineData("Same", typeof(EqualityUse))]
+    [InlineData("Test", typeof(PatternUse))]
+    public void AnOperationThatDependsOnTheTypeArgument_IsAUse(string method, Type kind)
     {
         Assert.Contains(kind, Kinds(Body(Bound(Program), method)));
     }
@@ -58,11 +58,14 @@ public class BodySummaryTests
     public void AMemberOfAGenericType_AndAGenericMethod_AreUsesWithTheirTypeArguments()
     {
         var summary = Body(Bound(Program), "UsesBox").Summary()!;
-        var entities = summary.Uses.Where(u => u.Kind == UseKind.Entity).ToList();
-        Assert.Contains(entities, u => u.Member!.Name == "Of" && u.Types.Single() == TypeSym.IntType);
-        Assert.Contains(entities, u => u.Member!.Name == "Value" && u.Types.Single() == TypeSym.IntType);
-        Assert.Contains(entities, u => u.Member!.Name == "Zero" && u.Types.Single() == TypeSym.IntType);
-        // Each use is at its place in the body
+        var entities = summary.Uses.OfType<EntityUse>().ToList();
+        // A static member named on the closed type, and a generic method with its type arguments
+        Assert.Contains(entities, u => u.Member.Name == "Of" && u.On == null && u.OwnerArgs!.Single() == TypeSym.IntType && u.MethodArgs == null);
+        Assert.Contains(entities, u => u.Member.Name == "Zero" && u.OwnerArgs == null && u.MethodArgs!.Single() == TypeSym.IntType);
+        // A field read on a value is of the closed type of the value, which is a use of its own
+        Assert.Contains(summary.Uses.OfType<TypeUse>(), u => u.Type.Name == "Box" && u.Type.Args!.Single() == TypeSym.IntType);
+        Assert.DoesNotContain(entities, u => u.Member.Name == "Value");
+        // Each use is at the statement it is in
         Assert.All(summary.Uses, u => Assert.True(u.Pos >= 0));
     }
 

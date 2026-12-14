@@ -59,7 +59,7 @@ public static class Constants
     }
 
     // The value and the type of an integer literal. exactMin: the literal is 2147483648, which is int.MinValue when it is the operand of unary -
-    public static ConstValue IntLiteral(BinderState b, Node e, out TypeSym type, out bool exactMin)
+    public static ConstValue IntLiteral(BinderState b, IntLiteralSyntax e, out TypeSym type, out bool exactMin)
     {
         string t = e.Text;
         var u = new TinySystem.Text.Utf8Bytes(t);
@@ -147,7 +147,7 @@ public static class Constants
         if (overflow || isLong)
         {
             // Runtime: integers are i32
-            b.C.Refuse(Refusal.Syntax("integer literal out of the int / uint range", Reason.Runtime), e);
+            b.C.Refuse(Refusal.Syntax("integer literal out of the int / uint range", Reason.Runtime), b.File!, e);
         }
         type = unsigned || big ? TypeSym.UIntType : TypeSym.IntType;
         // An L literal is long (in overload resolution, as in .NET, it does not match int overloads)
@@ -155,7 +155,7 @@ public static class Constants
         return ConstValue.OfInt(value);
     }
 
-    public static ConstValue FloatLiteral(BinderState b, Node e)
+    public static ConstValue FloatLiteral(BinderState b, FloatLiteralSyntax e)
     {
         string t = e.Text;
         var u = new TinySystem.Text.Utf8Bytes(t);
@@ -170,8 +170,8 @@ public static class Constants
             if (last == 'd' || last == 'D' || last == 'm' || last == 'M') digits = u.Slice(0, u.Length - 1).ToString();
             // Reject decimal and double literals (tcs numbers are i32 and f32)
             // Runtime: numbers are i32 and f32
-            if (last == 'm' || last == 'M') b.C.Refuse(Refusal.Syntax("DecimalLiteral", Reason.Runtime), e);
-            else b.C.Refuse(Refusal.Declaration("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), e);
+            if (last == 'm' || last == 'M') b.C.Refuse(Refusal.Syntax("DecimalLiteral", Reason.Runtime), b.File!, e);
+            else b.C.Refuse(Refusal.Declaration("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), b.File!, e);
         }
         float v = 0f;
         if (!float.TryParse(digits, out v)) b.Error("CS1013", "Invalid number", e);
@@ -181,7 +181,7 @@ public static class Constants
     }
 
     // The value of an int operator on two constants (null when either is not one, or the operation has no value). type is the type of the operation
-    public static ConstValue? FoldInt(BinderState state, Node e, ConstValue? x, ConstValue? y, TypeSym? type)
+    public static ConstValue? FoldInt(BinderState state, BinarySyntax e, ConstValue? x, ConstValue? y, TypeSym? type)
     {
         if (x == null || y == null) return null;
         if (x.Kind != ConstKind.Int || y.Kind != ConstKind.Int) return null;
@@ -189,7 +189,7 @@ public static class Constants
         int b = y.I;
         int r = 0;
         bool overflow = false;
-        switch (e.Text)
+        switch (e.Op)
         {
             case "+":
                 r = unchecked(a + b);
@@ -264,10 +264,10 @@ public static class Constants
     }
 
     // The value of unary `-` or `+` (the text of e) on a constant of the promoted type. Negating the least int is an overflow where checked
-    public static ConstValue? FoldSign(BinderState state, Node e, ConstValue? a, TypeSym type)
+    public static ConstValue? FoldSign(BinderState state, UnarySyntax e, ConstValue? a, TypeSym type)
     {
         if (a == null) return null;
-        bool negate = e.Text == "-";
+        bool negate = e.Op == "-";
         if (type.Kind == TypeKind.Float) return ConstValue.OfFloat(negate ? -a.F : a.F);
         int v = a.I;
         if (negate && v == -2147483647 - 1 && type.Kind == TypeKind.Int && !state.Unchecked)

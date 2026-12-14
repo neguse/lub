@@ -116,7 +116,7 @@ public class IdentityTests
         // A type parameter of a method is not the type parameter of a type at the same position
         Assert.NotSame(types.TypeParam("T", 0, true, false).Canon, types.TypeParam("T", 0, false, false).Canon);
         // A closed instance is the generic with its type arguments, and a tuple is the library's ValueTuple of its elements
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         Assert.Same(instances.Decl(box, [TypeSym.IntType])!.Closed!.Canon, types.OfDecl(box, [TypeSym.IntType]).Canon);
         Assert.Same(instances.Close(p.Lookup("Pair")![0].Type).Canon, p.Lookup("Unnamed")![0].Type.Canon);
         // Over every type the declarations name: two types are the same object of Canon exactly when their Ids are equal
@@ -137,7 +137,7 @@ public class IdentityTests
         var r = new List<(string, EntityId)>();
         foreach (var d in c.Types)
         {
-            if (d.Decl.File.Path != "p.cs") continue;
+            if (d.File.Path != "p.cs") continue;
             r.Add((d.FullName, d.Id));
             foreach (var m in d.Members.Concat(d.Ctors))
             {
@@ -201,7 +201,7 @@ public class IdentityTests
     public void AClosedInstance_IsItsGenericWithTheTypeArguments()
     {
         var c = Declared(NewSession(Program));
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, [TypeSym.IntType])!;
         Assert.Same(c.Ids.Instance(box.Id, [TypeSym.IntType.Id]), closed.Id);

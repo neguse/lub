@@ -347,12 +347,21 @@ public class DiagnosticTests
     public void Interpolation_FormatSpecifierEndingInWhitespace_IsCS8088(string declaration)
     {
         var source = "public enum E { M } public class P { } public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; static float f = 1; static E e; static bool b; static P p = new P(); " + declaration + " }";
-        var file = new Tcs.SourceFile(0, "A.cs", source, false);
+        var file = new Tcs.SourceFile("A.cs", source, Tcs.SourceRole.User);
         var expected = new List<string>();
         for (int at = source.IndexOf(':'); at >= 0; at = source.IndexOf(':', at + 1))
             expected.Add("A.cs(" + file.LineOf(at) + "," + file.ColumnOf(at) + "): error CS8088: A format specifier may not contain trailing whitespace.");
         var result = Checker.Check([source], ["A.cs"]);
         Assert.Equal(expected, result.Errors);
+    }
+
+    // A local function in the initializer of a for (which C# does not take there) is refused where it is read, and nothing more is said of it
+    [Fact]
+    public void LocalFunctionInForInitializer_IsRefusedOnly()
+    {
+        var source = "public static class P\n{\n    public static void Main()\n    {\n        for (int F() => 0;;;) { break; }\n    }\n}\n";
+        var result = Checker.Check([source], ["A.cs"]);
+        Assert.Equal(["A.cs(5,18): error TCS1001: unsupported syntax: LocalFunctionStatement"], result.Errors);
     }
 
     // Whitespace before the end of a format, and a character that is not whitespace in C# (U+200B, U+001F), are not trailing whitespace

@@ -4,31 +4,80 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// One input file. Positions are kept as UTF-8 byte offsets and converted to line and column only when reported in diagnostics.
+// What a file is to a compile: the user's source, a --ref file read for its declarations only, or a library shipped with tcs (included only when used)
+public enum SourceRole
+{
+    User,
+    Reference,
+    Library,
+}
+
+// The starts of the lines of a file, split at any C# newline (CR, LF, CRLF, U+0085, U+2028, U+2029), as the lexer splits them.
+// Line and column are computed only when a position is shown
+public sealed class LineTable
+{
+    private readonly List<int> _starts = new List<int>();
+
+    public LineTable(Utf8Bytes b)
+    {
+        _starts.Add(0);
+        int n = b.Length;
+        int i = 0;
+        while (i < n)
+        {
+            int nl = SourceFile.NewLineLength(b, i, n);
+            if (nl == 0)
+            {
+                i++;
+                continue;
+            }
+            i += nl;
+            _starts.Add(i);
+        }
+    }
+
+    // 1-based line
+    public int LineOf(int pos)
+    {
+        int lo = 0;
+        int hi = _starts.Count - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (_starts[mid] <= pos) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo + 1;
+    }
+
+    // 1-based column (counted in UTF-8 bytes)
+    public int ColumnOf(int pos) => pos - _starts[LineOf(pos) - 1] + 1;
+}
+
+// One input file, as the host gave it. Positions are UTF-8 byte offsets, converted to line and column only when reported in diagnostics.
+// Nothing writes it after it is made: what a compile decides about the file (its place among the files) is the compile's
 public sealed class SourceFile
 {
-    public int Id;
-    public string Path;
-    public string Text;
-    public Utf8Bytes Bytes;
-    // A file read for declarations only (--ref). No IL is emitted
-    public bool IsRef;
-    // A library shipped with tcs (TinySystem/Linq.cs). Included in the output only when used
-    public bool IsLibrary;
-    // A file that contains #nullable enable
-    public bool NullableEnabled;
-    // Identifiers that appear in the file (used to pick non-colliding names when renaming locals)
-    public HashSet<string> Identifiers = new HashSet<string>();
-    private List<int>? _lineStarts;
+    public readonly string Path;
+    public readonly string Text;
+    public readonly Utf8Bytes Bytes;
+    public readonly SourceRole Role;
+    public readonly LineTable Lines;
 
-    public SourceFile(int id, string path, string text, bool isRef)
+    public SourceFile(string path, string text, SourceRole role)
     {
-        Id = id;
         Path = path;
         Text = text;
         Bytes = new Utf8Bytes(text);
-        IsRef = isRef;
+        Role = role;
+        Lines = new LineTable(Bytes);
     }
+
+    // A file read for declarations only (--ref). No IL is emitted
+    public bool IsRef => Role == SourceRole.Reference;
+
+    // A library shipped with tcs (TinySystem/Linq.cs). A compile reads it only when the program uses it
+    public bool IsLibrary => Role == SourceRole.Library;
 
     // The byte count of the C# newline (CR, LF, CRLF, U+0085, U+2028, U+2029) starting at p, or 0 when there is none
     public static int NewLineLength(Utf8Bytes b, int p, int end)
@@ -42,50 +91,11 @@ public sealed class SourceFile
         return 0;
     }
 
-    // The positions of line starts. Lines are split at any C# newline, as in the lexer
-    private List<int> LineStarts()
-    {
-        if (_lineStarts != null) return _lineStarts;
-        var starts = new List<int>();
-        starts.Add(0);
-        int n = Bytes.Length;
-        int i = 0;
-        while (i < n)
-        {
-            int nl = NewLineLength(Bytes, i, n);
-            if (nl == 0)
-            {
-                i++;
-                continue;
-            }
-            i += nl;
-            starts.Add(i);
-        }
-        _lineStarts = starts;
-        return starts;
-    }
-
     // 1-based line
-    public int LineOf(int pos)
-    {
-        var starts = LineStarts();
-        int lo = 0;
-        int hi = starts.Count - 1;
-        while (lo < hi)
-        {
-            int mid = (lo + hi + 1) / 2;
-            if (starts[mid] <= pos) lo = mid;
-            else hi = mid - 1;
-        }
-        return lo + 1;
-    }
+    public int LineOf(int pos) => Lines.LineOf(pos);
 
     // 1-based column (counted in UTF-8 bytes)
-    public int ColumnOf(int pos)
-    {
-        var starts = LineStarts();
-        return pos - starts[LineOf(pos) - 1] + 1;
-    }
+    public int ColumnOf(int pos) => Lines.ColumnOf(pos);
 
     public string Slice(int start, int end) => Bytes.Slice(start, end - start).ToString();
 }
@@ -229,13 +239,15 @@ public sealed class Diagnostics
         }
     }
 
-    /// <summary>報告する診断: (file の番号、位置、code、message) の順に並べ、まったく同じものは 1 つにする。
+    /// <summary>報告する診断: (file の番号、位置、code、message) の順に並べ、まったく同じものは 1 つにする。file の番号は files の中の順。
     /// 並びは program だけで決まり、どの層がどの順に出したかに依らない。file の無い診断は file のある診断の後に置く。</summary>
-    public List<Diagnostic> Sorted()
+    public List<Diagnostic> Sorted(List<SourceFile> files)
     {
+        var order = new Dictionary<SourceFile, int>();
+        for (int i = 0; i < files.Count; i++) order[files[i]] = i;
         var sorted = new List<Diagnostic>();
         foreach (var d in Items) sorted.Add(d);
-        MergeSort(sorted, new List<Diagnostic>(), 0, sorted.Count);
+        MergeSort(sorted, new List<Diagnostic>(), order, 0, sorted.Count);
         var kept = new List<Diagnostic>();
         foreach (var d in sorted)
         {
@@ -244,29 +256,31 @@ public sealed class Diagnostics
         return kept;
     }
 
-    private static void MergeSort(List<Diagnostic> items, List<Diagnostic> scratch, int lo, int hi)
+    private static void MergeSort(List<Diagnostic> items, List<Diagnostic> scratch, Dictionary<SourceFile, int> order, int lo, int hi)
     {
         if (hi - lo < 2) return;
         int mid = (lo + hi) / 2;
-        MergeSort(items, scratch, lo, mid);
-        MergeSort(items, scratch, mid, hi);
+        MergeSort(items, scratch, order, lo, mid);
+        MergeSort(items, scratch, order, mid, hi);
         scratch.Clear();
         int i = lo;
         int j = mid;
         while (i < mid || j < hi)
         {
-            if (j >= hi || i < mid && !Before(items[j], items[i])) scratch.Add(items[i++]);
+            if (j >= hi || i < mid && !Before(items[j], items[i], order)) scratch.Add(items[i++]);
             else scratch.Add(items[j++]);
         }
         for (int k = 0; k < scratch.Count; k++) items[lo + k] = scratch[k];
     }
 
     // A diagnostic without a file comes after every file
-    private static int FileIndex(Diagnostic d) => d.File == null ? int.MaxValue : d.File.Id;
+    private static int FileIndex(Diagnostic d, Dictionary<SourceFile, int> order) => d.File == null ? int.MaxValue : order[d.File];
 
-    private static bool Before(Diagnostic a, Diagnostic b)
+    private static bool Before(Diagnostic a, Diagnostic b, Dictionary<SourceFile, int> order)
     {
-        if (FileIndex(a) != FileIndex(b)) return FileIndex(a) < FileIndex(b);
+        int fa = FileIndex(a, order);
+        int fb = FileIndex(b, order);
+        if (fa != fb) return fa < fb;
         if (a.Pos != b.Pos) return a.Pos < b.Pos;
         if (a.Code != b.Code) return string.CompareOrdinal(a.Code, b.Code) < 0;
         return string.CompareOrdinal(a.Message, b.Message) < 0;

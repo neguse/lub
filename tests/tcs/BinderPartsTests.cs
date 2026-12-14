@@ -57,12 +57,15 @@ public class BinderPartsTests
             B = session.Binder!.Enter(host!);
         }
 
-        public Node Parse(string text)
+        // An expression parsed on its own, as a file of its own, which the binder binds from now on
+        public ExprSyntax Parse(string text)
         {
-            var file = new SourceFile(C.Files.Count + _files++, "expr.cs", text, false);
+            var file = new SourceFile("expr" + _files++ + ".cs", text, SourceRole.User);
             var diags = new Diagnostics();
-            var e = new Parser(file, diags, Lexer.Tokens(file, diags)).Expression();
+            var tokens = Lexer.Tokens(file, diags);
+            var e = new Parser(file, diags, tokens).Expression();
             Assert.Equal(0, diags.ErrorCount);
+            B.File = new SyntaxFile(file, tokens, new CompilationUnitSyntax(0, tokens.Count - 1, null, null, null), diags.Items, new List<Diagnostic>());
             return e;
         }
 
@@ -83,16 +86,16 @@ public class BinderPartsTests
     public void LookupOfANameGivesWhatItNames()
     {
         var f = new Fixture();
-        var local = f.B.Lookup.Name(f.Parse("n"));
+        var local = f.B.Lookup.Name((NameSyntax)f.Parse("n"));
         Assert.Equal(RefKind.Local, local.Kind);
         Assert.Equal("n", local.Local!.Name);
         Assert.Equal(TypeKind.Int, local.Type.Kind);
 
-        var type = f.B.Lookup.Name(f.Parse("Box"));
+        var type = f.B.Lookup.Name((NameSyntax)f.Parse("Box"));
         Assert.Equal(RefKind.Type, type.Kind);
         Assert.Equal("Box", type.Type.Name);
 
-        var ns = f.B.Lookup.Name(f.Parse("System"));
+        var ns = f.B.Lookup.Name((NameSyntax)f.Parse("System"));
         Assert.Equal(RefKind.Namespace, ns.Kind);
     }
 
@@ -100,7 +103,7 @@ public class BinderPartsTests
     public void LookupOfAMethodNameGivesEveryCandidate()
     {
         var f = new Fixture();
-        var found = f.B.Lookup.Name(f.Parse("Pick"));
+        var found = f.B.Lookup.Name((NameSyntax)f.Parse("Pick"));
         Assert.Equal(RefKind.MethodGroup, found.Kind);
         Assert.Equal(3, found.Cands!.Count);
         foreach (var m in found.Cands) Assert.Equal("Pick", m.Name);
@@ -110,7 +113,7 @@ public class BinderPartsTests
     public void LookupOfAMemberGivesTheMemberOfTheType()
     {
         var f = new Fixture();
-        var box = f.B.Lookup.Name(f.Parse("Box")).Type;
+        var box = f.B.Lookup.Name((NameSyntax)f.Parse("Box")).Type;
         var at = f.Parse("b.F");
         var field = f.B.Lookup.Member(at, box, box, "F", false);
         Assert.Equal(RefKind.Field, field.Kind);
@@ -131,7 +134,7 @@ public class BinderPartsTests
     {
         var f = new Fixture();
         int mark = f.Mark();
-        var found = f.B.Lookup.Name(f.Parse("nothing"));
+        var found = f.B.Lookup.Name((NameSyntax)f.Parse("nothing"));
         Assert.Equal(RefKind.Error, found.Kind);
         Assert.Equal(new List<string> { "CS0103" }, f.Codes(mark));
     }
@@ -141,7 +144,7 @@ public class BinderPartsTests
     private static Symbol? Chosen(Fixture f, string call)
     {
         var e = f.Parse(call);
-        var cands = f.B.Lookup.Name(e.A!).Cands!;
+        var cands = f.B.Lookup.Name((NameSyntax)((CallSyntax)e).Callee).Cands!;
         var args = new ArgList(e, null);
         f.B.Calls.PreBind(args);
         return f.B.Overloads.Choose(cands, args, null, e, null);
@@ -184,7 +187,7 @@ public class BinderPartsTests
         var e = f.Parse("Same(s)");
         var args = new ArgList(e, null);
         f.B.Calls.PreBind(args);
-        var m = f.B.Overloads.Choose(f.B.Lookup.Name(e.A!).Cands!, args, null, e, null);
+        var m = f.B.Overloads.Choose(f.B.Lookup.Name((NameSyntax)((CallSyntax)e).Callee).Cands!, args, null, e, null);
         Assert.NotNull(m);
         Assert.Single(args.TypeArgs!);
         Assert.Equal(TypeKind.String, args.TypeArgs![0].Kind);
@@ -350,7 +353,7 @@ public class BinderPartsTests
     public void CheckGivesATargetTypedExpressionItsType()
     {
         var f = new Fixture();
-        var box = f.B.Lookup.Name(f.Parse("Box")).Type;
+        var box = f.B.Lookup.Name((NameSyntax)f.Parse("Box")).Type;
         int mark = f.Mark();
         var none = f.B.Exprs.Check(f.Parse("null"), box);
         Assert.Equal("Box", none.E.Type.Name);

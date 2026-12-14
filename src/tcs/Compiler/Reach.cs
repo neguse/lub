@@ -5,23 +5,27 @@ namespace Tcs;
 // What control reaches in a body, as C# decides it (§13.2): from the statements and from conditions that are constants, not from what a condition computes.
 // A bound body has no throw and no goto, so control leaves a statement before its end only by a return, a break or a continue.
 // It reads the bound tree the binder gives, before any lowering. The body of a lambda in the body is a body of its own, which the walk does not enter.
-// This is the one place that decides what control reaches: the binder asks it for a lambda body whose return type it infers, and the flow pass for every body.
+// This is the one place that decides what control reaches: the binder asks it for a lambda body whose return type it infers, and the flow analysis for every body.
 public sealed class Reach
 {
-    // Where the end of a switch section control reaches is reported (CS0163), with no file and the position of the section in its body; null: not reported
-    private readonly Diagnostics? _diags;
+    // The switch sections whose end control reaches, in the order the walk meets them (null: none). C# reports each (CS0163)
+    private List<BoundSwitchSection>? _fallThrough;
     // For each loop or switch the walk is inside: whether a break to it is reached, and (a loop) whether a continue to it is reached
     private readonly List<bool> _broke = new List<bool>();
     private readonly List<bool> _continued = new List<bool>();
     private readonly List<bool> _isLoop = new List<bool>();
 
-    private Reach(Diagnostics? diags)
-    {
-        _diags = diags;
-    }
+    // Whether control reaches the end of a body whose start it reaches
+    public static bool EndReachable(BoundBlock body) => new Reach().Block(body);
 
-    // Whether control reaches the end of a body whose start it reaches. With diags, reports each switch section whose end control reaches (CS0163)
-    public static bool EndReachable(BoundBlock body, Diagnostics? diags) => new Reach(diags).Block(body);
+    // Whether control reaches the end of a body whose start it reaches, and the switch sections in it whose end control reaches (null: none)
+    public static bool EndReachable(BoundBlock body, out List<BoundSwitchSection>? fallThrough)
+    {
+        var r = new Reach();
+        bool end = r.Block(body);
+        fallThrough = r._fallThrough;
+        return end;
+    }
 
     // The statements after one whose end control does not reach are not reached, nor are the jumps in them
     private bool Block(BoundBlock block)
@@ -99,9 +103,10 @@ public sealed class Reach
             }
             if (section.Default || AlwaysRuns(section, choice.Input.Type)) always = true;
             // Control must not reach the end of a section, so only the breaks in it lead out of the switch
-            if (reached && Block(section.Body) && _diags != null)
+            if (reached && Block(section.Body))
             {
-                _diags.Error("CS0163", "Control cannot fall through from one case label to another", null, section.Pos);
+                if (_fallThrough == null) _fallThrough = new List<BoundSwitchSection>();
+                _fallThrough.Add(section);
             }
         }
         return Pop() || !always;

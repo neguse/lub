@@ -2,26 +2,12 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Instantiation: every generic type and method is bound once, with its type parameters open, and each closed instance the program uses is made here
-// by substituting the type arguments into what the binder made: the symbols of the declaration, and the bound tree of each body.
-// Nothing here reads syntax, looks a name up or resolves an overload.
+// The instantiate pass: every generic type and method is bound once, with its type parameters open, and each body is lowered once for each instance it is
+// the body of (Assemble.cs says which exist and makes them). This pass substitutes the type arguments of the instance into the bound tree, and names
+// the closed instances assemble made. Nothing here reads syntax, looks a name up or resolves an overload, and nothing is refused: what has no form for
+// a type argument was refused by assemble, and the program is not lowered then.
 //
-// What an instance is. A closed type (`Box<int>`, a tuple `(int, string)`, which is the library's `System.ValueTuple<int, string>`) is a TypeDeclSym of its own
-// with no type parameter: its name is the generic's with its type arguments (Names.ClosedType: `N.Box<int>`), its members are the members of the generic type
-// at the same position (Symbol.Slot) with their types substituted, and TypeDeclSym.Open / OpenArgs say what it closes. A closed generic method is a Symbol of the type
-// that declares it (`Id<int>`, Symbol.Open is the generic method). The backends see only these: the IL has no type parameter and no generic type.
-//
-// Identity. An instance is (the generic, its type arguments), and its EntityId says so (Identity.Instance): Instances keeps one TypeDeclSym for each identity of a closed type
-// and one Symbol for each identity of a closed method, so every path to `Box<int>` gives the same symbols. A type argument is in the identity as the type it is (TypeSym.Id):
-// the `?` of a reference type and tuple element names do not make another type. A type that names a closed type is the one TypeSym the instance has (TypeDeclSym.Closed),
-// or that type with the `?`.
-//
-// Which instances exist. Instances are made when something names them: the exporter closes the signatures and the bodies of every type and method that is not generic,
-// each closed body names more instances, and the exporter builds those in turn until none is new (IlExporter). A closed type has all its members.
-// A generic method of an interface, closed, is also made in every type that implements the interface, under the same name, since a call through the interface
-// finds it by that name. A program that never stops naming new instances (`class A<T> { A<List<T>> next; }`) is stopped at 256 instances.
-//
-// What depends on the type argument in a body, and how substitution decides it (Instantiator). The binder decides on the open body what C# decides there:
+// What depends on the type argument in a body, and how substitution gives it its form. The binder decides on the open body what C# decides there:
 // the overload a call names, the operator, the conversions that exist. Those stay as bound. What C# leaves to the type argument is in the tree as a node on a type parameter,
 // and is given its form for the argument here:
 //   - the default value (BoundDefault of T): the literal of the argument (0, false, null), or the default value of a struct;
@@ -30,430 +16,15 @@ namespace Tcs;
 //   - a conversion from or to T (to object, to an interface, a cast): the conversion between the closed types (a box, a reference, an unbox, a cast, or nothing);
 //   - a member called or read on a value of T (a member of an interface T is limited to): the member of the argument that implements it;
 //   - `==` and `!=` between two values of T (C# allows them for `where T : class`): the identity of the two objects, whatever the argument declares;
-//   - a tuple (BoundTuple, an element): the constructor and the fields of the closed ValueTuple struct;
-//   - the variable of a type pattern on an input of T: whether it can take the value is checked for the argument.
-// What has no form for an argument (a default value, a conversion, a text, a pattern variable the IL has none for) is refused for that instance (Instantiator.Refused),
-// and the compile reports it where the generic body is.
+//   - a tuple (BoundTuple, an element): the constructor and the fields of the closed ValueTuple struct.
 // Everything else that depends on a type reads the type where it is used (which values are copied, how a pattern tests, what a collection holds, a lifted operator):
 // those passes run on the closed tree, after this one, and see only closed types.
 //
 // A body that names no generic is not built again: every part of a tree is the part itself when nothing in it changes.
-public sealed class Instances
-{
-    private readonly Compilation _c;
-    // The identity of a closed type → the closed type; the identity of a closed method → the closed method
-    private readonly Dictionary<EntityId, TypeDeclSym> _types = new Dictionary<EntityId, TypeDeclSym>();
-    private readonly Dictionary<EntityId, Symbol> _methods = new Dictionary<EntityId, Symbol>();
-    // The closed generic methods of interfaces: each is made in every type that implements the interface
-    private readonly List<Symbol> _interfaceMethods = new List<Symbol>();
-
-    // Whether the program declares a generic type or method (a tuple is one of the library). When it does not, no body has anything to close
-    public readonly bool Any;
-    // Why instantiation stopped ("" when it did not): the compile reports it and makes no IL
-    public string Error = "";
-    // The closed types and the closed methods, in the order they were made
-    public readonly List<TypeDeclSym> Types = new List<TypeDeclSym>();
-    public readonly List<Symbol> Methods = new List<Symbol>();
-
-    // The table the closed types are made in
-    public TypeTable Interner => _c.Interner;
-
-    public Instances(Compilation c)
-    {
-        _c = c;
-        bool any = false;
-        foreach (var t in c.Types)
-        {
-            if (t.TypeParams.Count > 0) any = true;
-            foreach (var m in t.Members)
-            {
-                if (m.TypeParams != null) any = true;
-            }
-        }
-        Any = any;
-    }
-
-    /// <summary>program が宣言する generic でない型の signature (member の型、parameter の型、実装する interface) を closed にする。closed な tree が指す symbol は closed な型だけを持つ。</summary>
-    public void CloseDeclarations()
-    {
-        if (!Any) return;
-        foreach (var t in _c.Types)
-        {
-            if (t.TypeParams.Count > 0 || t.IsRef) continue;
-            for (int i = 0; i < t.Interfaces.Count; i++) t.Interfaces[i] = Close(t.Interfaces[i]);
-            if (t.RecordParams != null)
-            {
-                foreach (var p in t.RecordParams) p.Type = Close(p.Type);
-            }
-            // A closed generic method made on the way is closed already
-            int members = t.Members.Count;
-            for (int i = 0; i < members; i++) CloseSignature(t.Members[i]);
-            foreach (var ctor in t.Ctors) CloseSignature(ctor);
-        }
-    }
-
-    private void CloseSignature(Symbol s)
-    {
-        s.Type = Close(s.Type);
-        if (s.Params == null) return;
-        foreach (var p in s.Params) p.Type = Close(p.Type);
-    }
-
-    // ---- Types ----
-
-    /// <summary>type parameter を持たない型 t の中の generic な型を、closed な型に置き換えた型。何も変わらなければ t 自身。</summary>
-    public TypeSym Close(TypeSym t)
-    {
-        if (t.Args == null && t.Ret == null) return t;
-        if (t.ClosedBy == this) return t.ClosedForm!;
-        var r = CloseCore(t);
-        // Only a type that names a generic of this program is given its closed form to keep: a type with nothing to close can be one every compile shares
-        // (the signature of a built-in member), which must not hold on to this compile
-        if (r != t)
-        {
-            t.ClosedForm = r;
-            t.ClosedBy = this;
-        }
-        return r;
-    }
-
-    private TypeSym CloseCore(TypeSym t)
-    {
-        switch (t.Kind)
-        {
-            case TypeKind.Class:
-            case TypeKind.Struct:
-            case TypeKind.Interface:
-            case TypeKind.Enum:
-            case TypeKind.Tuple:
-                {
-                    var open = DeclOf(t);
-                    if (open == null || open.TypeParams.Count == 0 || t.Args == null || t.Args.Count == 0) return t;
-                    // A type that still has a type parameter in it is the type of a generic method that is not closed: it is closed with the method
-                    if (t.ContainsTypeParam()) return t;
-                    var closed = Decl(open, t.Args);
-                    if (closed == null) return t;
-                    return t.Annotated ? closed.Closed!.WithAnnotation() : closed.Closed!;
-                }
-        }
-        List<TypeSym>? args = null;
-        if (t.Args != null)
-        {
-            for (int i = 0; i < t.Args.Count; i++)
-            {
-                var a = Close(t.Args[i]);
-                if (args == null)
-                {
-                    if (a == t.Args[i]) continue;
-                    args = new List<TypeSym>();
-                    for (int j = 0; j < i; j++) args.Add(t.Args[j]);
-                }
-                args.Add(a);
-            }
-        }
-        var ret = t.Ret != null ? Close(t.Ret) : null;
-        if (args == null && ret == t.Ret) return t;
-        return Rebuilt(t, args != null ? args : t.Args, ret);
-    }
-
-    // t with other parts, and the `?` annotation t has
-    private static TypeSym Rebuilt(TypeSym t, List<TypeSym>? args, TypeSym? ret)
-    {
-        var r = t.Table!.With(t, args, ret);
-        return t.Annotated ? r.WithAnnotation() : r;
-    }
-
-    /// <summary>t の type parameter に type argument を入れ、closed にした型。typeArgs は型の、methodArgs は method の type argument (無ければ null)。</summary>
-    public TypeSym Apply(TypeSym t, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
-    {
-        if (typeArgs == null && methodArgs == null || !t.ContainsTypeParam()) return Close(t);
-        return Close(Substituted(t, typeArgs, methodArgs));
-    }
-
-    // A type parameter written with `?` (`T?` of a parameter that is not limited to structs) is the argument with the `?` when the argument is a reference type, and the argument itself when it is a value
-    private static TypeSym Substituted(TypeSym t, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
-    {
-        if (t.Kind == TypeKind.TypeParam)
-        {
-            var args = t.IsMethodParam ? methodArgs : typeArgs;
-            if (args == null || t.Index >= args.Count) return t;
-            var a = args[t.Index];
-            if (t.Annotated && !a.Annotated && !a.IsValueType && a.Kind != TypeKind.TypeParam) return a.WithAnnotation();
-            return a;
-        }
-        if (t.Args == null && t.Ret == null) return t;
-        List<TypeSym>? substituted = null;
-        if (t.Args != null)
-        {
-            substituted = new List<TypeSym>();
-            foreach (var a in t.Args) substituted.Add(Substituted(a, typeArgs, methodArgs));
-        }
-        return Rebuilt(t, substituted, t.Ret != null ? Substituted(t.Ret, typeArgs, methodArgs) : null);
-    }
-
-    // The generic declaration a type names: for a tuple, the library's ValueTuple of that many elements
-    private TypeDeclSym? DeclOf(TypeSym t)
-    {
-        if (t.Kind != TypeKind.Tuple) return t.Decl;
-        TypeDeclSym? vt;
-        if (t.Args != null && _c.TypesByFullName.TryGetValue(Compilation.TupleKey(t.Args.Count), out vt)) return vt;
-        return null;
-    }
-
-    // A type argument as the identity of an instance has it: closed, and without the `?` of a reference type at any depth
-    private TypeSym Argument(TypeSym t)
-    {
-        var c = Close(t);
-        if (c.Annotated) c = c.WithoutAnnotation();
-        if (c.Args == null && c.Ret == null || c.Decl != null && c.Decl.Open != null) return c;
-        bool same = c.Ret == null || Argument(c.Ret) == c.Ret;
-        if (c.Args != null)
-        {
-            foreach (var a in c.Args)
-            {
-                if (Argument(a) != a) same = false;
-            }
-        }
-        if (same) return c;
-        List<TypeSym>? args = null;
-        if (c.Args != null)
-        {
-            args = new List<TypeSym>();
-            foreach (var a in c.Args) args.Add(Argument(a));
-        }
-        return Rebuilt(c, args, c.Ret != null ? Argument(c.Ret) : null);
-    }
-
-    /// <summary>generic な型 open を args で閉じた型。同じ (open, args) には同じ TypeDeclSym を返す。作れないときは null (理由は Error)。</summary>
-    public TypeDeclSym? Decl(TypeDeclSym open, List<TypeSym> args)
-    {
-        var closedArgs = new List<TypeSym>();
-        foreach (var a in args) closedArgs.Add(Argument(a));
-        var id = InstanceId(open.Id, closedArgs);
-        TypeDeclSym? found;
-        if (_types.TryGetValue(id, out found)) return found;
-        if (Error != "") return null;
-        if ((open.Modifiers & Mods.Partial) != 0) return Fail("C specialization does not support partial generic types");
-        if (_types.Count + _methods.Count >= 256) return Fail("C generic specialization exceeds 256 closed classes");
-        var name = Names.ClosedName(open, closedArgs);
-        var outer = open.Outer;
-        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, open.Namespace);
-        t.IlName = Names.ClosedType(open, closedArgs);
-        t.Outer = outer;
-        t.Scope = open.Scope;
-        t.IsStatic = open.IsStatic;
-        t.Order = open.Order;
-        t.IsImmutable = open.IsImmutable;
-        t.MembersDeclared = true;
-        t.Open = open;
-        t.OpenArgs = closedArgs;
-        t.Closed = _c.Interner.OfDecl(t, null);
-        _types[id] = t;
-        Types.Add(t);
-        foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
-        if (open.RecordParams != null)
-        {
-            t.RecordParams = new List<ParamSym>();
-            foreach (var p in open.RecordParams) t.RecordParams.Add(Param(p, closedArgs, null));
-        }
-        foreach (var m in open.Members) t.AddMember(Member(m, t, m.Name, closedArgs, null));
-        foreach (var ctor in open.Ctors) t.AddCtor(Member(ctor, t, name, closedArgs, null));
-        // The closed generic methods of the interfaces the type implements are made in it too
-        int known = _interfaceMethods.Count;
-        for (int k = 0; k < known; k++) Implement(t, _interfaceMethods[k]);
-        return t;
-    }
-
-    // The identity of the instance of an entity with the type arguments args (types without a type parameter)
-    private EntityId InstanceId(EntityId generic, List<TypeSym> args)
-    {
-        var ids = new List<Hash128>();
-        foreach (var a in args) ids.Add(a.Id);
-        return _c.Ids.Instance(generic, ids);
-    }
-
-    private TypeDeclSym? Fail(string error)
-    {
-        Error = error;
-        return null;
-    }
-
-    private ParamSym Param(ParamSym p, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
-    {
-        var r = new ParamSym(p.Name, Apply(p.Type, typeArgs, methodArgs));
-        r.IsOut = p.IsOut;
-        r.IsByRef = p.IsByRef;
-        r.Default = p.Default;
-        r.IsThis = p.IsThis;
-        return r;
-    }
-
-    // The identity of the member m of owner closed with methodArgs: the open member's instance with the type arguments of owner (when owner is closed), then methodArgs
-    private EntityId MemberId(Symbol m, TypeDeclSym owner, List<TypeSym>? methodArgs)
-    {
-        var args = new List<TypeSym>();
-        if (owner.OpenArgs != null)
-        {
-            foreach (var a in owner.OpenArgs) args.Add(a);
-        }
-        if (methodArgs != null)
-        {
-            foreach (var a in methodArgs) args.Add(a);
-        }
-        return InstanceId(m.Open != null ? m.Open.Id! : m.Id!, args);
-    }
-
-    // The member m with its types substituted, as a member of owner
-    private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
-    {
-        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs));
-        s.Id = MemberId(m, owner, methodArgs);
-        s.Owner = owner;
-        s.IsStatic = m.IsStatic;
-        if (m.Params != null)
-        {
-            s.Params = new List<ParamSym>();
-            foreach (var p in m.Params) s.Params.Add(Param(p, typeArgs, methodArgs));
-        }
-        s.DeclaredAs(m);
-        s.IsConst = m.IsConst;
-        s.ConstVal = m.ConstVal;
-        s.HasGetter = m.HasGetter;
-        s.HasSetter = m.HasSetter;
-        s.IsAuto = m.IsAuto;
-        s.IsInit = m.IsInit;
-        s.IsReadonly = m.IsReadonly;
-        s.Builtin = m.Builtin;
-        s.BuiltinOwner = m.BuiltinOwner;
-        s.IsExtension = m.IsExtension;
-        s.ConstState = m.ConstState;
-        s.TypeRef = m.TypeRef;
-        s.Open = m;
-        // A generic method of a generic type stays generic in the closed type: it is closed where a call names its own type arguments
-        if (m.TypeParams != null && methodArgs == null)
-        {
-            s.TypeParams = m.TypeParams;
-            s.TypeParamClass = m.TypeParamClass;
-            if (m.TypeParamConstraints != null)
-            {
-                s.TypeParamConstraints = new List<List<TypeSym>>();
-                foreach (var list in m.TypeParamConstraints)
-                {
-                    var closed = new List<TypeSym>();
-                    foreach (var c in list) closed.Add(Apply(c, typeArgs, null));
-                    s.TypeParamConstraints.Add(closed);
-                }
-            }
-        }
-        return s;
-    }
-
-    // ---- Methods ----
-
-    /// <summary>generic な method (generic でない型か closed な型の member) を args で閉じた method。同じ (method, args) には同じ Symbol を返す。作れないときは null。</summary>
-    public Symbol? Method(Symbol generic, List<TypeSym> args)
-    {
-        var owner = generic.Owner!;
-        var closedArgs = new List<TypeSym>();
-        foreach (var a in args) closedArgs.Add(Argument(a));
-        var id = MemberId(generic, owner, closedArgs);
-        Symbol? found;
-        if (_methods.TryGetValue(id, out found)) return found;
-        if (Error != "") return null;
-        // A method that implements a generic method of an interface is made with it, under its name
-        var declared = InterfaceMethod(generic);
-        if (declared != generic)
-        {
-            if (Method(declared, closedArgs) == null) return null;
-            if (_methods.TryGetValue(id, out found)) return found;
-        }
-        if (_types.Count + _methods.Count >= 256)
-        {
-            Error = "C generic specialization exceeds 256 closed classes";
-            return null;
-        }
-        return Add(generic, owner, closedArgs);
-    }
-
-    // The symbol of a closed generic method. Its name in the symbol table is not the name of a member the program can write (`<`), and its text in the IL comes from IlNames.MethodName
-    private Symbol? Add(Symbol generic, TypeDeclSym owner, List<TypeSym> closedArgs)
-    {
-        var s = Member(generic, owner, Names.ClosedMethodName(generic, closedArgs), null, closedArgs);
-        s.MethodArgs = closedArgs;
-        _methods[s.Id!] = s;
-        owner.AddMember(s);
-        Methods.Add(s);
-        if (owner.IsInterface)
-        {
-            _interfaceMethods.Add(s);
-            foreach (var t in _c.Types)
-            {
-                if (t.TypeParams.Count == 0 && !t.IsRef) Implement(t, s);
-            }
-            int known = Types.Count;
-            for (int k = 0; k < known; k++) Implement(Types[k], s);
-        }
-        return s;
-    }
-
-    // The closed generic method of an interface, made in a type that implements the interface (under the name it has in the interface)
-    private void Implement(TypeDeclSym type, Symbol declared)
-    {
-        if (type.IsInterface || Error != "") return;
-        var iface = declared.Owner!;
-        bool implements = false;
-        foreach (var i in IlTypes.AllInterfaces(type))
-        {
-            if (i.Decl == iface) implements = true;
-        }
-        if (!implements) return;
-        var generic = declared.Open!;
-        Symbol? impl = null;
-        foreach (var m in type.Members)
-        {
-            if (m.Kind == SymKind.Method && m.TypeParams != null && Names.Method(m) == Names.Method(generic)) impl = m;
-        }
-        if (impl == null || _methods.ContainsKey(MemberId(impl, type, declared.MethodArgs))) return;
-        Add(impl, type, declared.MethodArgs!);
-    }
-
-    // The generic method of an interface that a method of a class implements (the method itself when there is none)
-    private static Symbol InterfaceMethod(Symbol m)
-    {
-        if (m.IsStatic || m.Owner == null || m.Owner.IsInterface) return m;
-        foreach (var iface in IlTypes.AllInterfaces(m.Owner))
-        {
-            foreach (var cand in iface.Decl!.Members)
-            {
-                if (cand.Kind == SymKind.Method && cand.TypeParams != null && cand.Name == m.Name && Names.Method(cand) == Names.Method(m)) return cand;
-            }
-        }
-        return m;
-    }
-
-    /// <summary>interface の member を、型 type の中で実装する member。無ければ null。</summary>
-    public static Symbol? Implementation(TypeDeclSym type, Symbol declared)
-    {
-        Symbol? found = null;
-        foreach (var m in type.Members)
-        {
-            if (m.Kind != declared.Kind || m.IsStatic != declared.IsStatic || m.ParamCount != declared.ParamCount) continue;
-            if ((m.Open != null ? m.Open.Name : m.Name) != (declared.Open != null ? declared.Open.Name : declared.Name)) continue;
-            if ((m.TypeParams != null) != (declared.TypeParams != null)) continue;
-            bool same = true;
-            for (int i = 0; i < m.ParamCount; i++)
-            {
-                if (m.Params![i].Type.Canon != declared.Params![i].Type.Canon) same = false;
-            }
-            if (same) found = m;
-        }
-        return found;
-    }
-}
 
 // The bound tree of one body with the type arguments of an instance substituted (typeArgs: those of the type the body is a member of, methodArgs: those of the generic method
 // it is the body of; each null when there is none), and with every generic it names replaced by its closed instance. A body that is not of a generic is given the same way
-// with no type argument: what it names is closed. See the comment of Instances for what is decided here.
+// with no type argument: what it names is closed. See the comment at the top of the file for what is decided here.
 public sealed class Instantiator : TempSource
 {
     private readonly Instances _instances;
@@ -465,19 +36,12 @@ public sealed class Instantiator : TempSource
     // The types substituted so far
     private Dictionary<TypeSym, TypeSym>? _substituted;
     private int _temps;
-    // The statement being closed: where a refusal is reported
-    private int _at = BoundPos.None;
-    // The file of the body and the anchor its positions are relative to (no file: a refusal has no position)
-    private readonly SourceFile? _file;
-    private readonly int _anchor;
-    // What has no closed form for these type arguments, with where it is written
-    public readonly List<Diagnostic> Refused = new List<Diagnostic>();
+    // What has no form here though assemble let the program through: a bug of the compiler (assemble decides the same with the same tables)
+    public readonly List<string> Broken = new List<string>();
 
     // temps is how many temporaries the builder made in the open body
-    public Instantiator(Instances instances, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int temps, SourceFile? file, int anchor)
+    public Instantiator(Instances instances, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int temps)
     {
-        _file = file;
-        _anchor = anchor;
         _temps = temps;
         _instances = instances;
         _typeArgs = typeArgs;
@@ -503,13 +67,6 @@ public sealed class Instantiator : TempSource
         TypeSym? r;
         if (_substituted.TryGetValue(t, out r)) return r;
         r = _instances.Apply(t, _typeArgs, _methodArgs);
-        // A Dictionary or a HashSet of a type parameter: the key of this instance (the type as written was checked where it is written)
-        if (t.ContainsTypeParam())
-        {
-            var key = Subset.KeyRefusalIn(r);
-            // Runtime: no output has keys of value equality, float or delegate types
-            if (key != null) No(Refusal.Syntax(key, Reason.Runtime), BoundPos.None);
-        }
         _substituted[t] = r;
         return r;
     }
@@ -545,50 +102,19 @@ public sealed class Instantiator : TempSource
         return r;
     }
 
-    // Like the builder, a refusal is reported where the statement it is in starts
-    private void No(Refusal r, int at)
-    {
-        if (_at != BoundPos.None) at = _at;
-        if (at != BoundPos.None && _file != null) Refused.Add(Diagnostic.Of(r, _file, _anchor + at));
-        else if (_instances.Error == "") _instances.Error = r.Message;
-    }
-
     // ---- Members ----
 
     // A static member of a type: the member of the closed type when the type that declares it is generic (ownerArgs is its type arguments as the open body names them)
     private Symbol Static(Symbol s, List<TypeSym>? ownerArgs)
     {
-        var owner = s.Owner;
-        if (owner == null || owner.TypeParams.Count == 0 || ownerArgs == null) return s;
-        var closed = _instances.Decl(owner, Types(ownerArgs));
-        if (closed == null) return s;
-        return s.Kind == SymKind.Ctor ? closed.Ctors[s.Slot] : closed.Members[s.Slot];
+        if (s.Owner == null || s.Owner.TypeParams.Count == 0 || ownerArgs == null) return s;
+        return _instances.Static(s, Types(ownerArgs));
     }
 
-    // A member read or called on a value: the member of the closed type of the value. on is the type the open body has for the value, and closed the type it has here.
-    // A member of an interface that is read on a value of a type parameter is the member of the argument that implements it
+    // A member read or called on a value: the member of the closed type of the value (Instances.MemberOn)
     private Symbol Instance(Symbol s, TypeSym on, TypeSym closed)
     {
-        var d = closed.Kind == TypeKind.Nullable ? closed.Elem.Decl : closed.Decl;
-        if (d == null) return s;
-        // An element of a tuple is a field of the closed ValueTuple
-        if (s.Owner == null)
-        {
-            var named = s.Builtin == "" ? d.Lookup(s.Name) : null;
-            return named != null && named.Count > 0 ? named[0] : s;
-        }
-        if (s.Owner == d) return s;
-        if (d.Open == s.Owner) return d.Members[s.Slot];
-        Symbol? declared = null;
-        foreach (var i in IlTypes.AllInterfaces(d))
-        {
-            if (i.Decl == s.Owner) declared = s;
-            else if (i.Decl != null && i.Decl.Open == s.Owner) declared = i.Decl.Members[s.Slot];
-        }
-        if (declared == null) return s;
-        if (on.Kind != TypeKind.TypeParam || d.IsInterface) return declared;
-        var impl = Instances.Implementation(d, declared);
-        return impl != null ? impl : declared;
+        return _instances.MemberOn(s, on, closed);
     }
 
     // ---- Statements ----
@@ -622,15 +148,6 @@ public sealed class Instantiator : TempSource
     }
 
     private BoundStat Stat(BoundStat s)
-    {
-        var outer = _at;
-        if (s.Pos != BoundPos.None) _at = s.Pos;
-        var r = StatAt(s);
-        _at = outer;
-        return r;
-    }
-
-    private BoundStat StatAt(BoundStat s)
     {
         if (s is BoundExprStat stat)
         {
@@ -740,17 +257,8 @@ public sealed class Instantiator : TempSource
     {
         var pattern = Pattern(c.Pattern, on, input);
         var local = c.Local != null ? Local(c.Local) : null;
-        Variable(pattern, local, on, input);
         var when = c.When != null ? Expr(c.When) : null;
         return pattern == c.Pattern && local == c.Local && when == c.When ? c : new BoundCase(pattern, local, when);
-    }
-
-    // The variable of a type pattern on an input of a type parameter takes the value only from an input its argument allows
-    private void Variable(BoundPattern pattern, LocalSym? local, TypeSym on, TypeSym input)
-    {
-        if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
-        // A variable of a reference type takes an object: a value of a value type is not one in the IL
-        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No(Refusal.Syntax("pattern variable of " + typed.Target.Name + " on " + input.Name, Reason.Semantic), typed.Pos);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
@@ -1035,13 +543,6 @@ public sealed class Instantiator : TempSource
             var recv = builtin.Recv != null ? Expr(builtin.Recv) : null;
             var args = Exprs(builtin.Args);
             var t = Type(builtin.Type);
-            // string.Join of a List or an array of a type parameter: the elements of this instance must be of a type that has a text (the check of the generic body could not tell)
-            if ((builtin.Method.Builtin == "String.Join" || builtin.Method.Builtin == "String.JoinAny") && args.Count == 2 && builtin.Args[1].Type.ContainsTypeParam())
-            {
-                var elem = Builtins.JoinElement(args[1].Type);
-                if (elem != null && elem.Kind != TypeKind.TypeParam && IlTypes.EnumTypeRef(elem) == null && Builtins.JoinRow(elem) == null)
-                    No(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), builtin.Pos);
-            }
             return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Pos);
         }
         if (e is BoundUnary unary)
@@ -1181,7 +682,7 @@ public sealed class Instantiator : TempSource
             if (t == zero.Type) return e;
             var value = BoundTypes.DefaultFor(t, zero.Pos);
             if (value != null) return value;
-            No(Refusal.Syntax("default of " + t.Name, Reason.Semantic), zero.Pos);
+            Broken.Add("default of " + t.Name);
             return e;
         }
         if (e is BoundCopy own)
@@ -1209,7 +710,6 @@ public sealed class Instantiator : TempSource
             var input = Expr(matched.Input);
             var pattern = Pattern(matched.Pattern, matched.Input.Type, input.Type);
             var local = matched.Local != null ? Local(matched.Local) : null;
-            Variable(pattern, local, matched.Input.Type, input.Type);
             return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIsPattern(input, pattern, local, matched.Type, matched.Pos);
         }
         if (e is BoundSwitchExpr sx)
@@ -1276,7 +776,7 @@ public sealed class Instantiator : TempSource
                 }
                 return new BoundNew(ctor, args, t, made.Pos);
             }
-            No(Refusal.Syntax("new of " + t.Name, Reason.Semantic), made.Pos);
+            Broken.Add("new of " + t.Name);
             return made;
         }
         var ctorOf = made.Ctor;
@@ -1320,7 +820,7 @@ public sealed class Instantiator : TempSource
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Pos);
             var text = Conversions.TextFor(_instances.Interner, value, conv.Pos, this);
             if (text != null) return text;
-            No(Refusal.Syntax("ToString() of " + vt.Name, Reason.Semantic), conv.Pos);
+            Broken.Add("ToString() of " + vt.Name);
             return conv;
         }
         var inner = Expr(conv.E);
@@ -1350,8 +850,7 @@ public sealed class Instantiator : TempSource
                 break;
         }
         if (closed != null) return closed;
-        // Runtime: no output boxes a struct
-        No(Refusal.Syntax("conversion from " + inner.Type.Name + " to " + t.Name, Reason.Runtime), conv.Pos);
+        Broken.Add("conversion from " + inner.Type.Name + " to " + t.Name);
         return conv;
     }
 
@@ -1359,7 +858,7 @@ public sealed class Instantiator : TempSource
     {
         var text = Conversions.TextFor(_instances.Interner, value, conv.Pos, this);
         if (text != null) return text;
-        No(Refusal.Syntax("text of " + value.Type.Name, Reason.Semantic), conv.Pos);
+        Broken.Add("text of " + value.Type.Name);
         return conv;
     }
 

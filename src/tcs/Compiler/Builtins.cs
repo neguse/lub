@@ -494,6 +494,14 @@ public static class Builtins
         return IlTypes.ElementOf(values);
     }
 
+    /// <summary>string.Join が受ける値 values の要素の型で、文字列にできないもの (できれば null)。type parameter の要素は、閉じた所で決める。</summary>
+    public static TypeSym? JoinElementWithoutText(TypeSym values)
+    {
+        var elem = JoinElement(values);
+        if (elem == null || elem.Kind == TypeKind.TypeParam || IlTypes.EnumTypeRef(elem) != null || JoinRow(elem) != null) return null;
+        return elem;
+    }
+
     /// <summary>要素の型が elem の値を string.Join でつなぐ操作 (JoinString、JoinInt など)。文字列にできない要素は null。enum の名前で書く要素 (JoinEnum) はここでは決めない。</summary>
     public static BuiltinRow? JoinRow(TypeSym elem)
     {

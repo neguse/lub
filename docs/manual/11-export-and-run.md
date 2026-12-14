@@ -25,8 +25,8 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--extension LIB` | ネイティブの VM 拡張ライブラリを読み込む |
 | `--capture PNG` | 指定フレームの描画結果を PNG に保存して終了する |
 | `--capture-frame N` | `--capture` で保存するフレーム番号 |
-| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計 (`Sys.Seconds`、`Sys.ActualFps`) も壁時計を読まず、frame ごとに `S` 進む |
-| `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
+| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計も壁時計を読まない。`Sys.Seconds` は frame ごとに `S` 進む。`Sys.ActualFps` は 0 から始まり、`ceil(1e9 / d) + 2` frame 目から `1/S` (小数第 3 位に丸め) を返す。`d` は `S` を float にして ns 単位に丸めた値なので、この frame は `ceil(1/S) + 2` から前後に 1 つずれることがある (`0.02` なら 52 frame 目、`0.04` なら 28 frame 目、`0.0333333333` なら 32 frame 目) |
+| `--readback-fixed-latency` | frame の中で呼んだ `Gfx.ReadTexture` の結果を、その frame の 2 つ後の frame に届ける。`Gfx.Pick` の結果 (`Gfx.PickResult`) を、draw を記録した frame の 2 つ後の frame に届ける。draw を記録するのはふつう `Pick` を呼んだ次の frame で、前の `Pick` の draw を記録している frame に呼んだときはそれより後の frame になる。新しい `Pick` は前の `Pick` の結果を捨てる (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
@@ -104,7 +104,8 @@ lub は命令が言うときだけ frame を進め、reload を当てる。
 frame loop の回り方も命令だけが決め、環境変数 `SDL_MAIN_CALLBACK_RATE` (SDL の hint) は効かない。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
 `--fixed-dt` のとき、ゲームが読む時計 (`Sys.Seconds`) は frame で進むので、命令の間に経った時間はゲームに見えない。
-それでも run ごとに変わるのは、seed を渡さない `new Random()` の列と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`) で、同じ画像にしたいゲームはこれらで絵を変えない。
+それでも run ごとに変わるのは、seed を渡さない `TinySystem.Random` の列 (`new Random()` と、`Random.Seed` を呼ばない `Random.Shared`) と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`、`Phys2d.Profile`、`Phys3d.Profile`) で、同じ画像にしたいゲームはこれらで絵を変えない。
+`Gfx.ReadTexture` と `Gfx.Pick` の結果が何 frame 目に届くかも、`--readback-fixed-latency` (または `ConfigOpts.ReadbackFixedLatency = true`) を付けないと GPU が終わり次第で決まり、backend と環境で変わる。tcs C の実行ファイルはこの flag を受け付けないので、`ConfigOpts.ReadbackFixedLatency = true` で固定する (tcs C では `Gfx.ReadTexture` が使えないので、固定するのは `Gfx.Pick` だけになる)。
 `--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
 
 ```sh
@@ -174,6 +175,9 @@ lub が終わるときは、`OnQuit` が書いた行を出してから、`quit` 
 その後ろに送られていた行 (`quit` の後の行など) は読まず、答えない。
 読まれずに一杯の標準出力へ行を書きかけたところで signal を受けても、その行は切らずに最後まで書いてから終わる。
 標準出力に書けなくなると (読む側が閉じたなど)、lub は終わる。
+SIGPIPE を無視させて起動していれば、標準エラーに `lub: --control cannot write to stdout: ...` を書いて終了コード 1 で終わる。
+SIGPIPE が既定の動作のままだと、その signal で終わることがある (tcs C の実行ファイルと、`.tcsb` を渡した tcs VM の player)。
+Python の `subprocess` で起動した lub は、Python 自身が SIGPIPE を無視していても、`restore_signals=False` を渡さないかぎり SIGPIPE が既定の動作に戻る。
 標準入力の終わりで終わるときは答えるものが無く、`OnQuit` が書いた行の後に標準出力が閉じる。
 どの終わり方でも、標準出力が閉じたところが行の終わり。
 
@@ -182,10 +186,12 @@ lub 自身のログと、ほかに標準出力へ書かれたものは標準エ�
 `--capture` とは組めない (撮るのは `run` の `capture`)。
 
 `tcs c` で作った実行ファイル (`tcs C` モード) も `--control` を受け、同じ命令に同じ形の行で答える。同じゲームに同じ命令を送れば、tcs VM の player と同じ行と同じ画像を返す。
-違うのは次のところだけ。
+違うのは次のところ。
 
 - `wait` の `reload` と `inspect` は失敗の答えを返し、何も変えない。tcs C の実行ファイルは reload せず、値の木は tcs VM の player だけが持つ。
 - エラーの文 (`error` event の `text`、`OnError` が受ける `message`) は fault の種類 (`divide-by-zero` など) だけで、stack trace を持たない。
+- 再帰が深すぎるときの止まり方。tcs VM の player は、呼び出しが VM の stack に収まらなくなると `stack-overflow` のエラー (`error` event) で callback を止めて続ける。tcs C の実行ファイルは C の stack を使うので、どこまで深く呼べるかは OS の stack の上限と C compiler の最適化で決まり、tcs VM の player が止める深さでも動くことがある。C の stack を使い切ると OS に SIGSEGV で止められ、標準出力はそこで終わり、走っていた命令にも後の命令にも答えない。
+- callback を受ける API (物理の query など) を callback の中から呼ぶ入れ子は、tcs VM の player では 200 段まで。201 段目の callback は呼ばれずに fault (`call-nesting`) になる。物理の query では、その query が null を返し、fault は event にならず lub のログに出る。tcs C の実行ファイルにはこの上限が無く、深すぎると上の再帰と同じに落ちる。
 - static field の初期化子が失敗すると、module が読めない tcs VM の player と同じに、ゲームは始まらないまま命令に答える (`OnInit` も `OnQuit` も呼ばない)。答えの `"errors"` は fault の種類。reload しないので、終わるまで始まらない。
 - `WorldCallbacks` の callback (`Filter`、`PreSolve`、`Friction`、`Restitution`) は渡せない。渡すと、渡したゲームの callback (`OnFrame` など) がエラー (`lub-callback-field: WorldCallbacks.Filter` など) で止まる。
 

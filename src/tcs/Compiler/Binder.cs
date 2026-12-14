@@ -2,21 +2,21 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// A body whose flow is analysed when everything is bound: the body, the syntax of the member it is of (where a diagnostic about the whole body is reported),
-// for a body that gives a value the name CS0161 shows for it ("" for a body that gives none), and the out parameters it assigns before it returns
+// A body whose flow is analysed when everything is bound: the body, the syntax of the member it is of and the file it is written in (where a diagnostic about the whole body is reported),
+// and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
 sealed class FlowBody
 {
     public BoundBody Body;
-    public Node Member;
+    public SyntaxFile File;
+    public Syntax Member;
     public string Giving;
-    public List<LocalSym>? Outs;
 
-    public FlowBody(BoundBody body, Node member, string giving, List<LocalSym>? outs)
+    public FlowBody(BoundBody body, SyntaxFile file, Syntax member, string giving)
     {
         Body = body;
+        File = file;
         Member = member;
         Giving = giving;
-        Outs = outs;
     }
 }
 
@@ -24,23 +24,25 @@ sealed class FlowBody
 sealed class OuterBody
 {
     public List<BodyRefusal>? Refused;
-    public Node? Statement;
+    public Syntax? Statement;
+    public SyntaxFile? StatementFile;
     public bool RefusedHere;
     public int Refusals;
     public int BodyRefusals;
-    public Node? At;
+    public Syntax? At;
     public List<LocalSym> Temps = new List<LocalSym>();
     public List<BoundStat>? Declared;
-    public Node? MemberSyntax;
+    public Syntax? MemberSyntax;
     public int ChainPos;
     public int Anchor;
-    public SourceFile? BodyFile;
 }
 
 // The binder: syntax and symbol table → the bound tree of every body of the program (Compilation.Bodies), and the diagnostics of binding.
 // This class walks the declarations (the members of each type, the top-level statements) and binds each body with the parts in BinderState:
 // expressions (ExprBinder: Synthesize and Check), statements, lookup, overload resolution, conversions, what can be written (Lvalues), constants,
 // and what the subset leaves out (SubsetChecks). When everything is bound, the flow of each body is analysed (Flow.cs).
+// The file of the syntax being bound (BinderState.File) goes with where binding is: entering a type or a member (EnterType), the top-level statements,
+// and the value of a member or a parameter that is bound from somewhere else (EnumValue, ConstOfField, ParameterDefault), which put it back after
 public sealed class Binder
 {
     private readonly Compilation _c;
@@ -56,8 +58,6 @@ public sealed class Binder
         _d = d;
         _b = new BinderState(c, d, this);
     }
-
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
 
     // ---- Whole program ----
 
@@ -83,9 +83,9 @@ public sealed class Binder
             BindType(t);
         }
         CheckOneTopLevelUnit();
-        foreach (var unit in _c.Units)
+        foreach (var file in _c.Syntax)
         {
-            if (unit.List2 != null) BindTopLevel(unit);
+            if (file.Root.Statements != null) BindTopLevel(file);
         }
         // Parameter default values and field initializers of --ref declarations (the C backend uses them for host declarations). These files contain only declarations, so errors are not reported
         foreach (var t in _c.Types)
@@ -96,9 +96,9 @@ public sealed class Binder
         _b.Checks.Program();
         ReportRefused();
         // The names of the locals in the IL (pattern variables of one name in one member are told apart)
-        for (int i = 0; i < _c.Units.Count; i++)
+        foreach (var file in _c.Syntax)
         {
-            if (!_c.Files[i].IsRef) LocalNames.AssignUnit(_c.Units[i], _b.Declarations);
+            if (!file.Source.IsRef) LocalNames.AssignUnit(file, _b.DeclarationsIn(file), _b.PatternsIn(file));
         }
     }
 
@@ -108,28 +108,39 @@ public sealed class Binder
         EnterType(m.Owner!, m, m.IsStatic);
         BeginBody(m.Decl, m.Decl);
         _b.ReturnType = m.Type;
-        var decl = m.Decl;
-        if (decl != null && decl.List != null && m.Params != null && (m.Kind == SymKind.Method || m.Kind == SymKind.Ctor))
+        var written = WrittenParams(m.Decl);
+        if (written != null && m.Params != null && (m.Kind == SymKind.Method || m.Kind == SymKind.Ctor))
         {
-            for (int i = 0; i < decl.List.Count && i < m.Params.Count; i++)
+            for (int i = 0; i < written.Count && i < m.Params.Count; i++)
             {
                 var local = new LocalSym(m.Params[i].Name, m.Params[i].Type);
                 local.IsParam = true;
                 local.IsOut = m.Params[i].IsOut;
-                _b.DeclareLocal(local, decl.List[i]);
+                _b.DeclareLocal(local, written[i]);
             }
         }
         return _b;
     }
 
+    // The parameters a declaration writes: of a method, an operator, a constructor, or the positional constructor of a record (null: none)
+    private static List<ParamSyntax>? WrittenParams(Syntax? decl)
+    {
+        if (decl is MethodSyntax method) return method.Params;
+        if (decl is OperatorSyntax op) return op.Params;
+        if (decl is CtorSyntax ctor) return ctor.Params;
+        if (decl is ParamListSyntax positional) return positional.Params;
+        return null;
+    }
+
     // ---- Bodies ----
 
     // Starts a body: member is the syntax of the member it is of, and anchor the syntax the body starts with (the block, the expression, the first statement),
-    // which the positions of its nodes are relative to
-    private void BeginBody(Node? member, Node? anchor)
+    // which the positions of its nodes are relative to. Both are written in the file being bound (BinderState.File)
+    private void BeginBody(Syntax? member, Syntax? anchor)
     {
         _b.Refused = null;
         _b.Statement = null;
+        _b.StatementFile = null;
         _b.RefusedHere = false;
         _b.BodyRefusals = _b.Refusals;
         _b.At = null;
@@ -137,8 +148,7 @@ public sealed class Binder
         _b.Declared = null;
         _b.MemberSyntax = member;
         _b.ChainPos = BoundPos.None;
-        _b.Anchor = anchor != null ? anchor.Pos : 0;
-        _b.BodyFile = anchor != null ? anchor.File : null;
+        _b.Anchor = anchor != null ? _b.File!.Pos(anchor) : 0;
         _b.Exprs.Reset();
     }
 
@@ -146,11 +156,11 @@ public sealed class Binder
     // parameters are the parameters of the member it is the body of (null: none); the facts of its locals are written now (LocalFacts)
     private BoundBody EndBody(BoundBlock block, List<LocalSym>? parameters)
     {
-        if (_b.Refused != null && _b.MemberSyntax != null && !_b.MemberSyntax.File.IsRef)
+        if (_b.Refused != null && _b.MemberSyntax != null && !_b.File!.Source.IsRef)
         {
             foreach (var r in _b.Refused) _refused.Add(r);
         }
-        var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyFile, _b.Anchor);
+        var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.File != null ? _b.File.Source : null, _b.Anchor);
         LocalFacts.Of(body, parameters);
         return body;
     }
@@ -162,22 +172,22 @@ public sealed class Binder
         var unexplained = new List<Diagnostic>();
         foreach (var r in _refused)
         {
-            if (!HasErrorIn(r.Statement)) unexplained.Add(r.Diagnostic);
+            if (!HasErrorIn(r)) unexplained.Add(r.Diagnostic);
         }
         foreach (var d in unexplained) _c.Diags.Add(d);
     }
 
-    private bool HasErrorIn(Node statement)
+    private bool HasErrorIn(BodyRefusal r)
     {
         foreach (var d in _c.Diags.Items)
         {
-            if (d.Stops(Outputs.Vm) && d.Stops(Outputs.C) && d.File == statement.File && d.Pos >= statement.Pos && d.Pos < statement.End) return true;
+            if (d.Stops(Outputs.Vm) && d.Stops(Outputs.C) && d.File == r.File && d.Pos >= r.Start && d.Pos < r.End) return true;
         }
         return false;
     }
 
     // The statements of a body. Each statement of the body is bound, also after one was refused: every statement that has no bound tree is reported
-    private BoundBody StatementsBody(Node member, Node anchor, List<Node>? statements, List<LocalSym>? parameters)
+    private BoundBody StatementsBody(Syntax member, Syntax anchor, List<StmtSyntax>? statements, List<LocalSym>? parameters)
     {
         BeginBody(member, anchor);
         var stats = new List<BoundStat>();
@@ -188,6 +198,7 @@ public sealed class Binder
             {
                 _b.RefusedHere = false;
                 _b.Statement = s;
+                _b.StatementFile = _b.File;
                 _b.Stmts.Statement(s, stats);
             }
         }
@@ -195,20 +206,21 @@ public sealed class Binder
     }
 
     // The body of a member written as a block
-    private BoundBody BlockBody(Node member, Node block, List<LocalSym>? parameters)
+    private BoundBody BlockBody(Syntax member, BlockSyntax block, List<LocalSym>? parameters)
     {
         _b.PushScope();
-        var body = StatementsBody(member, block, block.List, parameters);
+        var body = StatementsBody(member, block, block.Stmts, parameters);
         _b.PopScope();
         return body;
     }
 
     // The body of a member written as one expression (`=> e`): the return of its value (converted to the type ret), or for a member that gives none the expression as a statement
-    private BoundBody ExpressionBody(Node member, Node expr, TypeSym ret, List<LocalSym>? parameters)
+    private BoundBody ExpressionBody(Syntax member, ExprSyntax expr, TypeSym ret, List<LocalSym>? parameters)
     {
         BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
+        _b.StatementFile = _b.File;
         var origin = _b.Pos(expr);
         var stats = new List<BoundStat>();
         if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(expr, origin, stats);
@@ -233,18 +245,19 @@ public sealed class Binder
 
     // An expression that is not in a body (the initial value of a field, the default value of a parameter), bound as the body that returns it.
     // initializer: `{ a, b }` is the initial value of an array. quiet: what the subset leaves out of it is not looked for
-    private Operand ValueBody(Node member, Node expr, TypeSym type, bool initializer, bool quiet, List<LocalSym>? parameters)
+    private Operand ValueBody(Syntax member, ExprSyntax expr, TypeSym type, bool initializer, bool quiet, List<LocalSym>? parameters)
     {
         BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
+        _b.StatementFile = _b.File;
         var outerReads = _b.Reads;
         _b.Reads = new List<Symbol>();
         if (quiet) _b.Quiet++;
         Operand value;
-        if (initializer && expr.Kind == NodeKind.ArrayInit)
+        if (initializer && expr is ArrayInitSyntax elements)
         {
-            value = _b.News.ArrayInitializer(expr, type);
+            value = _b.News.ArrayInitializer(elements, type);
             _written = value;
         }
         else
@@ -273,36 +286,24 @@ public sealed class Binder
     // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
     private void CheckFlow()
     {
-        var found = new Diagnostics();
-        var flow = new Flow(found);
         foreach (var body in _flows)
         {
-            var block = body.Body.Block!;
-            flow.Body(block, body.Outs);
-            bool end = Reach.EndReachable(block, found);
-            InFile(found, body.Body);
-            if (!end) continue;
-            if (body.Giving != "") Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
-            if (body.Outs != null)
-            {
-                foreach (var o in body.Outs)
-                {
-                    if (!flow.AssignedAtEnd(o)) Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.Member);
-                }
-            }
+            var flow = Flow.Analyze(body.Body);
+            InFile(flow.Diagnostics, body.Body);
+            if (flow.EndReachable && body.Giving != "") _c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
+            foreach (var o in flow.UnassignedAtEnd) _c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
         }
         _flows.Clear();
     }
 
-    // Flow and Reach say where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
-    private void InFile(Diagnostics found, BoundBody body)
+    // The flow analysis says where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
+    private void InFile(List<Diagnostic> found, BoundBody body)
     {
-        foreach (var d in found.Items)
+        foreach (var d in found)
         {
             if (d.Pos != BoundPos.None && body.File != null) _c.Diags.Error(d.Code, d.Message, body.File, body.Anchor + d.Pos);
             else _c.Diags.Error(d.Code, d.Message, null, 0);
         }
-        found.Truncate(0);
     }
 
     /// <summary>診断の mark 番目から後に、C# の error が出ていないか (body を C# と同じに bind できた)。</summary>
@@ -310,10 +311,10 @@ public sealed class Binder
 
     // The flow of the body is analysed when it was bound with no C# error since mark (the number of diagnostics before it was bound).
     // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
-    private void KeepFlow(Node member, BoundBody body, int mark, string giving, bool outs)
+    private void KeepFlow(Syntax member, BoundBody body, int mark, string giving)
     {
         if (body.Block == null || !BoundAsCSharp(mark)) return;
-        _flows.Add(new FlowBody(body, member, giving, outs ? _b.Outs : null));
+        _flows.Add(new FlowBody(body, _b.File!, member, giving));
     }
 
     // ---- Declarations ----
@@ -326,19 +327,20 @@ public sealed class Binder
             var decl = m.Decl;
             if (decl == null) continue;
             EnterType(t, m, true);
-            if ((m.Kind == SymKind.Method || m.Kind == SymKind.Ctor) && decl.List != null && m.Params != null)
+            var written = WrittenParams(decl);
+            if ((m.Kind == SymKind.Method || m.Kind == SymKind.Ctor) && written != null && m.Params != null)
             {
-                for (int i = 0; i < decl.List.Count && i < m.Params.Count; i++)
+                for (int i = 0; i < written.Count && i < m.Params.Count; i++)
                 {
-                    var p = decl.List[i];
-                    if (p.B == null || _c.Bodies.Defaults.ContainsKey(m.Params[i])) continue;
-                    ValueBody(decl, p.B, m.Params[i].Type, false, false, null);
+                    var p = written[i];
+                    if (p.Default == null || _c.Bodies.Defaults.ContainsKey(m.Params[i])) continue;
+                    ValueBody(decl, p.Default, m.Params[i].Type, false, false, null);
                     _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 }
             }
-            else if (m.Kind == SymKind.Field && decl.Kind == NodeKind.VarDeclarator && decl.A != null && !_c.Bodies.Initials.ContainsKey(m))
+            else if (m.Kind == SymKind.Field && decl is VarDeclaratorSyntax field && field.Init != null && !_c.Bodies.Initials.ContainsKey(m))
             {
-                ValueBody(decl, decl.A, m.Type, false, false, null);
+                ValueBody(decl, field.Init, m.Type, false, false, null);
                 _c.Bodies.Initials[m] = _valueBody!;
             }
         }
@@ -349,24 +351,26 @@ public sealed class Binder
     // Like C#, each unit that has them is reported at its first statement: none of them takes precedence over the others
     private void CheckOneTopLevelUnit()
     {
-        var units = new List<Node>();
-        foreach (var unit in _c.Units)
+        var files = new List<SyntaxFile>();
+        foreach (var file in _c.Syntax)
         {
-            if (unit.List2 != null && unit.List2.Count > 0) units.Add(unit);
+            if (file.Root.Statements != null && file.Root.Statements.Count > 0) files.Add(file);
         }
-        if (units.Count < 2) return;
-        foreach (var unit in units) Error("CS8802", "Only one compilation unit can have top-level statements.", unit.List2![0]);
+        if (files.Count < 2) return;
+        foreach (var file in files) _c.Error("CS8802", "Only one compilation unit can have top-level statements.", file, file.Root.Statements![0]);
     }
 
     // Top-level statements (in a static context, outside any type)
-    private void BindTopLevel(Node unit)
+    private void BindTopLevel(SyntaxFile file)
     {
+        var unit = file.Root;
+        var statements = unit.Statements!;
         var usings = new List<string>();
-        if (unit.List != null)
+        if (unit.Usings != null)
         {
-            foreach (var n in unit.List)
+            foreach (var u in unit.Usings)
             {
-                if (n.Kind == NodeKind.Using && n.D == null) usings.Add(n.Text);
+                if (u.Alias == "") usings.Add(u.Name);
             }
         }
         foreach (var g in _d.GlobalUsings)
@@ -374,33 +378,31 @@ public sealed class Binder
             if (!usings.Contains(g)) usings.Add(g);
         }
         _b.Type = null;
-        _b.Scope = new TypeScope(unit.File, "", usings);
+        _b.File = file;
+        _b.Scope = new TypeScope(file, "", usings);
         _b.Scope.UsingLevels = new List<string>();
         foreach (var u in usings) _b.Scope.UsingLevels.Add("");
-        _b.Scope.Aliases = _d.CollectAliases(unit, null);
+        _b.Scope.Aliases = _d.CollectAliases(unit.Usings, null);
         _b.Member = null;
         _b.Static = true;
         _b.Locals = new LocalScope(null);
-        _b.Outs = null;
         _b.Lambda = null;
         _b.Depth = 0;
         _b.BreakTarget = JumpTarget.None;
         _b.ContinueTarget = JumpTarget.None;
         // If a top-level return returns a value, the entry point returns int (C# rule)
-        _b.ReturnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
+        _b.ReturnType = HasValueReturn(statements) ? TypeSym.IntType : TypeSym.VoidType;
         int mark = _c.Diags.Items.Count;
-        var body = StatementsBody(unit, unit.List2!.Count > 0 ? unit.List2[0] : unit, unit.List2, null);
-        if (unit.List2!.Count > 0)
-        {
-            _c.Bodies.TopLevel = body;
-            _c.Bodies.TopLevelReturn = _b.ReturnType;
-            _c.Bodies.TopLevelFile = unit.File;
-        }
-        KeepFlow(unit, body, mark, "", true);
+        // The parser makes no empty list: a file with the list has a first statement
+        var body = StatementsBody(unit, statements[0], statements, null);
+        _c.Bodies.TopLevel = body;
+        _c.Bodies.TopLevelReturn = _b.ReturnType;
+        _c.Bodies.TopLevelFile = file.Source;
+        KeepFlow(unit, body, mark, "");
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
-    private static bool HasValueReturn(List<Node> stmts)
+    private static bool HasValueReturn(List<StmtSyntax> stmts)
     {
         foreach (var st in stmts)
         {
@@ -409,24 +411,27 @@ public sealed class Binder
         return false;
     }
 
-    private static bool HasValueReturnIn(Node? n)
+    private static bool HasValueReturnIn(Syntax n)
     {
-        if (n == null || n.Kind == NodeKind.Lambda) return false;
-        if (n.Kind == NodeKind.Return) return n.A != null;
-        if (HasValueReturnIn(n.A) || HasValueReturnIn(n.B) || HasValueReturnIn(n.C) || HasValueReturnIn(n.D)) return true;
-        if (n.List != null && HasValueReturn(n.List)) return true;
-        if (n.List2 != null && HasValueReturn(n.List2)) return true;
-        return n.List3 != null && HasValueReturn(n.List3);
+        if (n is LambdaSyntax) return false;
+        if (n is ReturnSyntax r) return r.Value != null;
+        bool found = false;
+        SyntaxNodes.Each(n, c =>
+        {
+            if (!found && HasValueReturnIn(c)) found = true;
+        });
+        return found;
     }
 
+    // Binding enters the type t, at its member member (null: the type itself), whose syntax is written in the file of the member or of the type
     private void EnterType(TypeDeclSym t, Symbol? member, bool isStatic)
     {
         _b.Type = t;
         _b.Scope = _d.ScopeOf(t);
+        _b.File = member != null && member.DeclFile != null ? member.DeclFile : t.Syntax;
         _b.Member = member;
         _b.Static = isStatic;
         _b.Locals = new LocalScope(null);
-        _b.Outs = null;
         _b.Lambda = null;
         _b.Depth = 0;
         _b.BreakTarget = JumpTarget.None;
@@ -434,10 +439,10 @@ public sealed class Binder
         if (member != null && member.TypeParams != null)
         {
             List<bool>? flags = null;
-            if (member.Decl != null && member.Decl.List2 != null)
+            if (member.Decl is MethodSyntax method && method.TypeParams != null)
             {
                 flags = new List<bool>();
-                foreach (var tpn in member.Decl.List2) flags.Add((tpn.Value & 2) != 0);
+                for (int i = 0; i < method.TypeParams.Count; i++) flags.Add((Constraints.Flags(method.TypeParams, method.Constraints, i) & 2) != 0);
             }
             _b.Scope = _b.Scope.WithMethodTypeParams(member.TypeParams, flags);
         }
@@ -455,17 +460,17 @@ public sealed class Binder
         }
     }
 
-    // Determine the value of m, whose previous member is prev (null for the first member)
+    // Determine the value of m, whose previous member is prev (null for the first member). Binding is in the enum (its file and its scope)
     private void EnsureEnumValue(Symbol m, Symbol? prev)
     {
         if (m.ConstVal != null) return;
-        var em = m.Decl!;
-        if (em.A != null)
+        var em = (EnumMemberSyntax)m.Decl!;
+        if (em.Value != null)
         {
             m.ConstState = 1;
             var outer = Outer();
-            BeginBody(em, em.A);
-            var value = _b.Exprs.Check(em.A, m.Owner!.EnumBase!);
+            BeginBody(em, em.Value);
+            var value = _b.Exprs.Check(em.Value, m.Owner!.EnumBase!);
             Restore(outer);
             if (value.Const != null && value.Const.Kind == ConstKind.Int)
             {
@@ -473,14 +478,14 @@ public sealed class Binder
             }
             else
             {
-                Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", em);
+                _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.DeclFile!, em);
                 m.ConstVal = ConstValue.OfInt(0);
             }
         }
         else if (prev == null) m.ConstVal = ConstValue.OfInt(0);
         else if (IsLargestOf(m.Owner!.EnumBase!, prev.ConstVal!.I))
         {
-            Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", em);
+            _c.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.DeclFile!, em);
             m.ConstVal = ConstValue.OfInt(0);
         }
         else m.ConstVal = ConstValue.OfInt(prev.ConstVal.I + 1);
@@ -493,6 +498,7 @@ public sealed class Binder
         var outer = new OuterBody();
         outer.Refused = _b.Refused;
         outer.Statement = _b.Statement;
+        outer.StatementFile = _b.StatementFile;
         outer.RefusedHere = _b.RefusedHere;
         outer.Refusals = _b.Refusals;
         outer.BodyRefusals = _b.BodyRefusals;
@@ -504,7 +510,6 @@ public sealed class Binder
         outer.MemberSyntax = _b.MemberSyntax;
         outer.ChainPos = _b.ChainPos;
         outer.Anchor = _b.Anchor;
-        outer.BodyFile = _b.BodyFile;
         return outer;
     }
 
@@ -512,6 +517,7 @@ public sealed class Binder
     {
         _b.Refused = outer.Refused;
         _b.Statement = outer.Statement;
+        _b.StatementFile = outer.StatementFile;
         _b.RefusedHere = outer.RefusedHere;
         _b.Refusals = outer.Refusals;
         _b.BodyRefusals = outer.BodyRefusals;
@@ -521,7 +527,6 @@ public sealed class Binder
         _b.MemberSyntax = outer.MemberSyntax;
         _b.ChainPos = outer.ChainPos;
         _b.Anchor = outer.Anchor;
-        _b.BodyFile = outer.BodyFile;
     }
 
     // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
@@ -537,6 +542,7 @@ public sealed class Binder
         if (m.ConstVal != null) return m.ConstVal;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
+        var saveFile = _b.File;
         var saveStatic = _b.Static;
         var saveMember = _b.Member;
         var saveLocals = _b.Locals;
@@ -546,6 +552,7 @@ public sealed class Binder
         Symbol? prev = null;
         _b.Type = m.Owner;
         _b.Scope = _d.ScopeOf(m.Owner!);
+        _b.File = m.Owner!.Syntax;
         _b.Locals = new LocalScope(null);
         _b.Lambda = null;
         _b.BreakTarget = JumpTarget.None;
@@ -555,7 +562,7 @@ public sealed class Binder
             if (o.Kind != SymKind.EnumMember) continue;
             if (o.ConstState == 1 && o.ConstVal == null)
             {
-                Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!);
+                _c.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.DeclFile!, o.Decl!);
                 o.ConstVal = ConstValue.OfInt(0);
             }
             EnsureEnumValue(o, prev);
@@ -564,6 +571,7 @@ public sealed class Binder
         }
         _b.Type = saveType;
         _b.Scope = saveScope;
+        _b.File = saveFile;
         _b.Static = saveStatic;
         _b.Member = saveMember;
         _b.Locals = saveLocals;
@@ -582,7 +590,8 @@ public sealed class Binder
         _b.InstanceFieldInit = !m.IsStatic;
         var positional = m.IsStatic ? null : PositionalParams(t);
         if (positional == null) return null;
-        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], t.Decl.A!.Item(i));
+        // The parameters are written in the declaration of the type, as the member is
+        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], t.Decl.Positional!.Params![i]);
         return positional;
     }
 
@@ -617,58 +626,63 @@ public sealed class Binder
             switch (m.Kind)
             {
                 case SymKind.Field:
-                    if (decl.A != null && !m.IsConst)
+                    if (decl is VarDeclaratorSyntax field && field.Init != null && !m.IsConst)
                     {
                         var positional = EnterInitializer(t, m);
-                        ValueBody(decl, decl.A, m.Type, true, false, positional);
+                        ValueBody(decl, field.Init, m.Type, true, false, positional);
                         _b.InstanceFieldInit = false;
                         _c.Bodies.Initials[m] = _valueBody!;
-                        KeepFlow(decl, _valueBody!, mark, "", false);
+                        KeepFlow(decl, _valueBody!, mark, "");
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
                 case SymKind.Property:
-                    if (decl.Kind != NodeKind.Property) break;
-                    EnterType(t, m, m.IsStatic);
-                    if (decl.B != null)
                     {
-                        var getter = BindAccessor(decl.B, m.Type, null);
-                        if (getter != null) _c.Bodies.Getters[m] = getter;
+                        // The positional properties of a record are declared by its parameters, and have no accessors written
+                        if (!(decl is PropertySyntax)) break;
+                        var property = (PropertySyntax)decl;
+                        EnterType(t, m, m.IsStatic);
+                        if (property.Get != null)
+                        {
+                            var getter = BindAccessor(property.Get, m.Type, null);
+                            if (getter != null) _c.Bodies.Getters[m] = getter;
+                        }
+                        if (property.Set != null)
+                        {
+                            var value = new LocalSym("value", m.Type);
+                            value.IsParam = true;
+                            var setter = BindAccessor(property.Set, TypeSym.VoidType, value);
+                            if (setter != null) _c.Bodies.Setters[m] = setter;
+                        }
+                        if (property.Init != null)
+                        {
+                            var positional = EnterInitializer(t, m);
+                            mark = _c.Diags.Items.Count;
+                            ValueBody(decl, property.Init, m.Type, true, false, positional);
+                            _b.InstanceFieldInit = false;
+                            _c.Bodies.Initials[m] = _valueBody!;
+                            KeepFlow(decl, _valueBody!, mark, "");
+                        }
+                        break;
                     }
-                    if (decl.C != null)
-                    {
-                        var value = new LocalSym("value", m.Type);
-                        value.IsParam = true;
-                        var setter = BindAccessor(decl.C, TypeSym.VoidType, value);
-                        if (setter != null) _c.Bodies.Setters[m] = setter;
-                    }
-                    if (decl.D != null)
-                    {
-                        var positional = EnterInitializer(t, m);
-                        mark = _c.Diags.Items.Count;
-                        ValueBody(decl, decl.D, m.Type, true, false, positional);
-                        _b.InstanceFieldInit = false;
-                        _c.Bodies.Initials[m] = _valueBody!;
-                        KeepFlow(decl, _valueBody!, mark, "", false);
-                    }
-                    break;
                 case SymKind.Method:
                     EnterType(t, m, m.IsStatic);
-                    BindMethodBody(decl, m, m.Type);
+                    if (decl is MethodSyntax method) BindMethodBody(decl, method.Body, method.Mods, m, m.Type, m.Name);
+                    else if (decl is OperatorSyntax op) BindMethodBody(decl, op.Body, op.Mods, m, m.Type, "operator " + op.Op);
                     break;
             }
         }
-        if (t.RecordParams != null && t.Decl.A != null)
+        if (t.RecordParams != null && t.Decl.Positional != null)
         {
             // Default values of record positional parameters
             EnterType(t, null, true);
             for (int i = 0; i < t.RecordParams.Count; i++)
             {
-                var pn = t.Decl.A.Item(i);
-                if (pn.B != null)
+                var pn = t.Decl.Positional.Params![i];
+                if (pn.Default != null)
                 {
                     // The default value of a positional parameter is bound without the checks
-                    ValueBody(t.Decl, pn.B, t.RecordParams[i].Type, false, true, null);
+                    ValueBody(t.Decl, pn.Default, t.RecordParams[i].Type, false, true, null);
                     _c.Bodies.Defaults[t.RecordParams[i]] = _valueBody!;
                     CheckParameterDefault(pn, _written);
                 }
@@ -676,54 +690,55 @@ public sealed class Binder
         }
         foreach (var ctor in t.Ctors)
         {
-            var decl = ctor.Decl!;
-            if (decl.Kind != NodeKind.Ctor) continue;
+            // The positional constructor of a record is declared by its parameter list, and has no body written
+            if (!(ctor.Decl is CtorSyntax)) continue;
+            var decl = (CtorSyntax)ctor.Decl;
             EnterType(t, ctor, false);
             int mark = _c.Diags.Items.Count;
             DeclareParams(decl, ctor);
             // A record with a parameter list is made by its positional constructor, which every other constructor calls
-            if (t.RecordParams != null && decl.D == null) Error("CS8862", "A constructor declared in a type with parameter list must have 'this' constructor initializer.", decl);
-            if (decl.D != null)
+            if (t.RecordParams != null && decl.Init == null) _c.Error("CS8862", "A constructor declared in a type with parameter list must have 'this' constructor initializer.", _b.File!, decl);
+            if (decl.Init != null)
             {
-                if (decl.D.Text == "base") _c.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), decl.D);
+                if (decl.Init.Keyword == "base") _c.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), _b.File!, decl.Init);
                 else
                 {
                     // `: this(args)` is bound for what it reports
-                    BeginBody(decl, decl.D);
-                    _b.Calls.Resolve(t.Ctors, new ArgList(decl.D, null), null, decl.D, null);
+                    BeginBody(decl, decl.Init);
+                    _b.Calls.Resolve(t.Ctors, new ArgList(decl.Init, null), null, decl.Init, null);
                 }
             }
-            if (decl.B != null || decl.C != null)
+            if (decl.Body != null)
             {
                 _b.ReturnType = TypeSym.VoidType;
-                var body = decl.B != null ? BlockBody(decl, decl.B, ParamsOf(ctor)) : ExpressionBody(decl, decl.C!, TypeSym.VoidType, ParamsOf(ctor));
+                var body = decl.Body.Block != null ? BlockBody(decl, decl.Body.Block, ParamsOf(ctor)) : ExpressionBody(decl, decl.Body.Arrow!, TypeSym.VoidType, ParamsOf(ctor));
                 _c.Bodies.Of[ctor] = body;
-                KeepFlow(decl, body, mark, "", true);
+                KeepFlow(decl, body, mark, "");
             }
-            else RequireBody(decl, ctor, t.Name);
+            else RequireBody(decl, decl.Mods, ctor, t.Name);
         }
     }
 
     // Gives the body of the accessor, or null for one that is written without a body
-    private BoundBody? BindAccessor(Node acc, TypeSym ret, LocalSym? value)
+    private BoundBody? BindAccessor(AccessorSyntax acc, TypeSym ret, LocalSym? value)
     {
         BoundBody? body = null;
         _b.ReturnType = ret;
         // Inside an init accessor, as in a constructor, readonly fields and init properties can be assigned
-        _b.InInitAccessor = acc.Text == "init";
-        _b.InReadonlyAccessor = acc.Has(Mods.Readonly);
+        _b.InInitAccessor = acc.Keyword == "init";
+        _b.InReadonlyAccessor = (acc.Mods & Mods.Readonly) != 0;
         _b.PushScope();
         if (value != null) _b.DeclareLocal(value, acc);
         int mark = _c.Diags.Items.Count;
-        if (acc.A != null)
+        if (acc.Body != null && acc.Body.Block != null)
         {
-            body = BlockBody(acc, acc.A, Value(value));
-            KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "", true);
+            body = BlockBody(acc, acc.Body.Block, Value(value));
+            KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "");
         }
-        else if (acc.B != null)
+        else if (acc.Body != null && acc.Body.Arrow != null)
         {
-            body = ExpressionBody(acc, acc.B, ret, Value(value));
-            KeepFlow(acc, body, mark, "", true);
+            body = ExpressionBody(acc, acc.Body.Arrow, ret, Value(value));
+            KeepFlow(acc, body, mark, "");
         }
         _b.PopScope();
         _b.InInitAccessor = false;
@@ -734,70 +749,70 @@ public sealed class Binder
     // A parameter default is evaluated by each call that omits the argument, so C# allows only values with no effects:
     // a constant, default / default(T), or new S() of a value type with no arguments (CS1736)
     // written is the value as bound, before it is converted to the type of the parameter
-    private void CheckParameterDefault(Node p, Operand written)
+    private void CheckParameterDefault(ParamSyntax p, Operand written)
     {
-        var e = p.B!;
-        while (e.Kind == NodeKind.Paren) e = e.A!;
-        if (written.Const != null || e.Kind == NodeKind.DefaultLit || written.Type.IsError) return;
-        if (e.Kind == NodeKind.New && written.Type.IsValueType && (e.List == null || e.List.Count == 0) && e.B == null) return;
-        Error("CS1736", "Default parameter value for '" + p.Text + "' must be a compile-time constant", p.B!);
+        var e = p.Default!;
+        while (e is ParenSyntax paren) e = paren.Inner;
+        if (written.Const != null || e is DefaultSyntax || written.Type.IsError) return;
+        if (e is NewSyntax made && written.Type.IsValueType && (made.Args == null || made.Args.Count == 0) && made.Init == null) return;
+        _c.Error("CS1736", "Default parameter value for '" + p.Name + "' must be a compile-time constant", _b.File!, p.Default!);
     }
 
-    private void DeclareParams(Node decl, Symbol m)
+    private void DeclareParams(Syntax decl, Symbol m)
     {
-        if (decl.List == null || m.Params == null) return;
+        var written = WrittenParams(decl);
+        if (written == null || m.Params == null) return;
         var locals = new List<LocalSym>();
         _c.Bodies.Params[m] = locals;
-        for (int i = 0; i < decl.List.Count; i++)
+        for (int i = 0; i < written.Count; i++)
         {
-            var p = decl.List[i];
-            var ls = new LocalSym(p.Text, m.Params[i].Type);
+            var p = written[i];
+            var ls = new LocalSym(p.Name, m.Params[i].Type);
             locals.Add(ls);
             ls.IsParam = true;
             ls.IsOut = m.Params[i].IsOut;
-            if (ls.IsOut)
-            {
-                // An out parameter is not assigned where the body starts, and the body assigns it before it returns
-                BinderState.Track(ls);
-                if (_b.Outs == null) _b.Outs = new List<LocalSym>();
-                _b.Outs.Add(ls);
-            }
+            // An out parameter is not assigned where the body starts, and the body assigns it before it returns
+            if (ls.IsOut) BinderState.Track(ls);
             _b.Declare(p, ls);
-            if (p.B != null)
+            if (p.Default != null)
             {
-                ValueBody(decl, p.B, m.Params[i].Type, false, false, null);
+                ValueBody(decl, p.Default, m.Params[i].Type, false, false, null);
                 _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 CheckParameterDefault(p, _written);
             }
         }
     }
 
-    /// <summary>method m の parameter p の default の値。引数を省いた呼び出しが、その場に書いた引数と同じに bind する。</summary>
-    public Operand ParameterDefault(Symbol? m, ParamSym p, int at)
+    /// <summary>method m の parameter p の default の値 (木の node)。引数を省いた呼び出しが、その場に書いた引数と同じに bind する。</summary>
+    public BoundExpr ParameterDefault(Symbol? m, ParamSym p, int at)
     {
         var saveFixed = _b.Fixed;
         _b.Fixed = at;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
+        var saveFile = _b.File;
         var saveStatic = _b.Static;
         var saveMember = _b.Member;
         var saveLocals = _b.Locals;
         var saveLambda = _b.Lambda;
         var saveBreak = _b.BreakTarget;
         var saveContinue = _b.ContinueTarget;
-        var saveOuts = _b.Outs;
         var saveDepth = _b.Depth;
         var saveInit = _b.InstanceFieldInit;
         int mark = _c.Diags.Items.Count;
         if (m != null && m.Owner != null) EnterType(m.Owner, m, true);
-        _b.Outs = saveOuts;
+        // The value is written in the declaration of the parameter, which may be in another file than the call
+        _b.File = p.DefaultFile;
         _b.InstanceFieldInit = false;
         _b.Quiet++;
         var value = _b.Exprs.Check(p.Default!, p.Type);
         _b.Quiet--;
         _c.Diags.Truncate(mark);
+        // What the value has no node for is refused where it is written
+        var given = _b.Val(value, p.Default!);
         _b.Type = saveType;
         _b.Scope = saveScope;
+        _b.File = saveFile;
         _b.Static = saveStatic;
         _b.Member = saveMember;
         _b.Locals = saveLocals;
@@ -807,11 +822,11 @@ public sealed class Binder
         _b.Depth = saveDepth;
         _b.InstanceFieldInit = saveInit;
         _b.Fixed = saveFixed;
-        return value;
+        return given;
     }
 
     /// <summary>subset の外の local function の body。中の API と構文の診断を出すためだけに bind する。</summary>
-    public void UnsupportedLocalFunction(Node fn)
+    public void UnsupportedLocalFunction(MethodSyntax fn)
     {
         var saveLocals = _b.Locals;
         var saveReturn = _b.ReturnType;
@@ -823,35 +838,35 @@ public sealed class Binder
         _b.Locals.IsLambda = true;
         _b.BreakTarget = JumpTarget.None;
         _b.ContinueTarget = JumpTarget.None;
-        if (fn.List2 != null && _b.Scope != null)
+        if (fn.TypeParams != null && _b.Scope != null)
         {
             var tps = new List<string>();
             if (_b.Scope.MethodTypeParams != null)
             {
                 foreach (var t in _b.Scope.MethodTypeParams) tps.Add(t);
             }
-            foreach (var tp in fn.List2) tps.Add(tp.Text);
+            foreach (var tp in fn.TypeParams) tps.Add(tp.Name);
             _b.Scope = _b.Scope.WithMethodTypeParams(tps);
         }
-        if (fn.List != null)
+        if (fn.Params != null)
         {
-            foreach (var p in fn.List)
+            foreach (var p in fn.Params)
             {
-                var pt = p.A != null ? _d.ResolveParamType(p.A, _b.Scope!) : TypeSym.ErrorType;
-                var ls = new LocalSym(p.Text, pt);
+                var pt = p.Type != null ? _d.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
+                var ls = new LocalSym(p.Name, pt);
                 ls.IsParam = true;
                 _b.Declare(p, ls);
             }
         }
-        var ret = fn.A != null ? _d.ResolveReturnType(fn.A, _b.Scope!) : TypeSym.VoidType;
+        var ret = _d.ResolveReturnType(fn.Return, _b.Scope!);
         _b.ReturnType = ret;
         // What the body is bound to is dropped: the statement it is declared by has no bound tree
         var stats = new List<BoundStat>();
-        if (fn.B != null) _b.Stmts.Block(fn.B);
-        else if (fn.C != null)
+        if (fn.Body != null && fn.Body.Block != null) _b.Stmts.Block(fn.Body.Block);
+        else if (fn.Body != null && fn.Body.Arrow != null)
         {
-            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.C, BoundPos.None, stats);
-            else _b.Exprs.Check(fn.C, ret);
+            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.Body.Arrow, BoundPos.None, stats);
+            else _b.Exprs.Check(fn.Body.Arrow, ret);
         }
         _b.Locals = saveLocals;
         _b.ReturnType = saveReturn;
@@ -876,37 +891,38 @@ public sealed class Binder
         return r;
     }
 
-    private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
+    // The body of a method or an operator (decl), with the modifiers written on it and the name a diagnostic about a missing body shows
+    private void BindMethodBody(Syntax decl, BodySyntax? written, int mods, Symbol m, TypeSym ret, string name)
     {
         int mark = _c.Diags.Items.Count;
         DeclareParams(decl, m);
         _b.ReturnType = ret;
-        if (decl.B != null)
+        if (written != null && written.Block != null)
         {
-            var body = BlockBody(decl, decl.B, ParamsOf(m));
+            var body = BlockBody(decl, written.Block, ParamsOf(m));
             _c.Bodies.Of[m] = body;
-            KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "", true);
+            KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "");
         }
-        else if (decl.C != null)
+        else if (written != null && written.Arrow != null)
         {
-            var body = ExpressionBody(decl, decl.C, ret, ParamsOf(m));
+            var body = ExpressionBody(decl, written.Arrow, ret, ParamsOf(m));
             _c.Bodies.Of[m] = body;
-            KeepFlow(decl, body, mark, "", true);
+            KeepFlow(decl, body, mark, "");
         }
-        else if (!_b.Type!.IsInterface) RequireBody(decl, m, decl.Kind == NodeKind.OperatorDecl ? "operator " + decl.Text : m.Name);
+        else if (!_b.Type!.IsInterface) RequireBody(decl, mods, m, name);
     }
 
     // A method, operator or constructor of a class or struct declares a body unless it is abstract, extern or partial (CS0501).
     // abstract and partial are outside the subset and reported as such; an interface method and a --ref host declaration need no body
-    private void RequireBody(Node decl, Symbol m, string name)
+    private void RequireBody(Syntax decl, int mods, Symbol m, string name)
     {
-        if (decl.Has(Mods.Abstract) || decl.Has(Mods.Extern) || decl.Has(Mods.Partial)) return;
+        if ((mods & (Mods.Abstract | Mods.Extern | Mods.Partial)) != 0) return;
         var types = new List<string>();
         if (m.Params != null)
         {
             foreach (var p in m.Params) types.Add(p.Type.Display());
         }
-        Error("CS0501", "'" + _b.Type!.Name + "." + name + "(" + string.Join(", ", types) + ")' must declare a body because it is not marked abstract, extern, or partial", decl);
+        _c.Error("CS0501", "'" + _b.Type!.Name + "." + name + "(" + string.Join(", ", types) + ")' must declare a body because it is not marked abstract, extern, or partial", _b.File!, decl);
     }
 
     /// <summary>const の field f の値。</summary>
@@ -915,13 +931,14 @@ public sealed class Binder
         if (f.ConstState == 2) return f.ConstVal;
         if (f.ConstState == 1)
         {
-            Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.Decl!);
+            _c.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.DeclFile!, f.Decl!);
             f.ConstState = 2;
             return null;
         }
         f.ConstState = 1;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
+        var saveFile = _b.File;
         var saveStatic = _b.Static;
         var saveMember = _b.Member;
         var saveLocals = _b.Locals;
@@ -930,20 +947,20 @@ public sealed class Binder
         var saveContinue = _b.ContinueTarget;
         var outer = Outer();
         EnterType(f.Owner!, f, true);
-        var decl = f.Decl!;
-        if (decl.A != null)
+        if (f.Decl is VarDeclaratorSyntax decl && decl.Init != null)
         {
-            var value = ValueBody(decl, decl.A, f.Type, false, false, null);
+            var value = ValueBody(decl, decl.Init, f.Type, false, false, null);
             _c.Bodies.Initials[f] = _valueBody!;
             if (value.Const != null) f.ConstVal = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
             else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
-            else Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", decl.A);
+            else _c.Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", _b.File!, decl.Init);
         }
         f.ConstState = 2;
         Restore(outer);
         _b.Type = saveType;
         _b.Scope = saveScope;
+        _b.File = saveFile;
         _b.Static = saveStatic;
         _b.Member = saveMember;
         _b.Locals = saveLocals;

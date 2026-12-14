@@ -18,7 +18,7 @@ public sealed class Lvalues
         _c = b.C;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // ---- The places of a bound tree ----
     // The binder makes every place through these: the kind of the node says what the variable is
@@ -48,7 +48,7 @@ public sealed class Lvalues
     public DiscardPlace Discard(TypeSym type, int pos) => new DiscardPlace(type, pos);
 
     /// <summary>代入先の式 left を bind し、書けない代入先なら診断を出す。</summary>
-    public Operand Target(Node left)
+    public Operand Target(ExprSyntax left)
     {
         var op = _b.Exprs.Synthesize(left);
         CheckAssignable(left, op);
@@ -56,13 +56,13 @@ public sealed class Lvalues
     }
 
     /// <summary>bind した代入先 target が書き込む先の place: local、field、static field、property、配列と collection の要素。</summary>
-    public Place Place(Operand target, Node left)
+    public Place Place(Operand target, ExprSyntax left)
     {
         var x = left;
-        while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
-        if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index)
+        while (x is ParenSyntax paren) x = paren.Inner;
+        if (!(x is NameSyntax || x is MemberAccessSyntax || x is IndexSyntax))
         {
-            _b.Refuse("assignment target " + x.Kind, x);
+            _b.Refuse("assignment target " + ExprBinder.FormName(x), x);
             return new BoundBad(target.Type, target.E.Pos);
         }
         var value = _b.Val(target, x);
@@ -82,12 +82,12 @@ public sealed class Lvalues
     }
 
     // e is the syntax of the target and op what it was bound to. For a name or a member access, what the name found is what AccessBinder found last
-    private void CheckAssignable(Node e, Operand op)
+    private void CheckAssignable(ExprSyntax e, Operand op)
     {
-        switch (e.Kind)
+        switch (e)
         {
-            case NodeKind.Name:
-            case NodeKind.Member:
+            case NameSyntax:
+            case MemberAccessSyntax:
                 {
                     var found = _b.Access.Last;
                     if (found.Kind == RefKind.Local)
@@ -116,11 +116,11 @@ public sealed class Lvalues
                     if (found.Kind == RefKind.Error) return;
                     break;
                 }
-            case NodeKind.Index:
+            case IndexSyntax:
                 if (op.E is ElementPlace element && element.Recv.Type.Kind == TypeKind.Utf8Bytes) break;
                 return;
-            case NodeKind.Paren:
-                CheckAssignable(e.A!, op);
+            case ParenSyntax paren:
+                CheckAssignable(paren.Inner, op);
                 return;
         }
         if (op.Type.IsError) return;
@@ -135,21 +135,22 @@ public sealed class Lvalues
 
     // Writing an instance member of a struct writes the struct that holds it (unless it goes through a readonly setter), so that struct has to be a writable variable.
     // Checked after the member itself, as C# reports the member's own error first
-    private void CheckStructMemberReceiver(Node e, Found found)
+    private void CheckStructMemberReceiver(ExprSyntax e, Found found)
     {
         var sym = found.Sym!;
         if (sym.IsStatic || sym.Owner == null || !sym.Owner.IsStruct) return;
         if (found.Kind == RefKind.Property && HasReadonlySetter(sym)) return;
         // A member named without a receiver is a member of `this`
-        if (e.Kind == NodeKind.Name)
+        if (e is NameSyntax)
         {
             if (ThisIsReadonly()) Error("CS1604", "Cannot assign to '" + sym.Name + "' because it is read-only", e);
             return;
         }
+        var receiver = ((MemberAccessSyntax)e).Receiver;
         var recv = _b.Access.LastRecv.E;
         _source = null;
         _sourceBound = null;
-        if (!NonWritableStructSource(e.A!, recv)) return;
+        if (!NonWritableStructSource(receiver, recv)) return;
         var source = _source!;
         var bound = _sourceBound!;
         var field = FieldOf(source, bound);
@@ -160,19 +161,19 @@ public sealed class Lvalues
             return;
         }
         // The readonly `this`, or a field read through it without a receiver
-        if (source.Kind == NodeKind.This || source.Kind == NodeKind.Name && field != null)
+        if (source is ThisSyntax || source is NameSyntax && field != null)
         {
-            Error("CS1604", "Cannot assign to '" + MemberAccessText(e.A!) + "." + sym.Name + "' because it is read-only", e);
+            Error("CS1604", "Cannot assign to '" + MemberAccessText(receiver) + "." + sym.Name + "' because it is read-only", e);
             return;
         }
         // Members of a struct value returned by a property or method cannot be modified
-        Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(e.A!, recv) + "' because it is not a variable", e);
+        Error("CS1612", "Cannot modify the return value of '" + ValueSourceName(receiver, recv) + "' because it is not a variable", e);
     }
 
     // The field a name or a member access reads as storage (not a property, which is read through its accessor), or null
-    private static Symbol? FieldOf(Node r, BoundExpr bound)
+    private static Symbol? FieldOf(ExprSyntax r, BoundExpr bound)
     {
-        if (r.Kind != NodeKind.Name && r.Kind != NodeKind.Member) return null;
+        if (!(r is NameSyntax || r is MemberAccessSyntax)) return null;
         if (bound is FieldPlace f && f.Field.Kind == SymKind.Field) return f.Field;
         if (bound is StaticPlace s && s.Field.Kind == SymKind.Field) return s.Field;
         return null;
@@ -182,19 +183,19 @@ public sealed class Lvalues
     // or the `this` of a readonly member (the `this` node, or the field that is read through an implicit `this`). It is left in _source (its syntax) and _sourceBound.
     // False when there is none: local, parameter, writable this, field of a struct variable, class field, array element.
     // r is the syntax of the expression and bound what it was bound to
-    private Node? _source;
+    private ExprSyntax? _source;
     private BoundExpr? _sourceBound;
 
-    private bool NonWritableStructSource(Node r, BoundExpr bound)
+    private bool NonWritableStructSource(ExprSyntax r, BoundExpr bound)
     {
-        switch (r.Kind)
+        switch (r)
         {
-            case NodeKind.This:
+            case ThisSyntax:
                 return ThisIsReadonly() ? Source(r, bound) : false;
-            case NodeKind.Paren:
-                return NonWritableStructSource(r.A!, bound);
-            case NodeKind.Name:
-            case NodeKind.Member:
+            case ParenSyntax paren:
+                return NonWritableStructSource(paren.Inner, bound);
+            case NameSyntax:
+            case MemberAccessSyntax:
                 {
                     if (bound is LocalPlace) return false;
                     var f = FieldOf(r, bound);
@@ -203,23 +204,25 @@ public sealed class Lvalues
                         // A struct in a readonly field is part of the field, so its members are as readonly as the field
                         if (f.IsReadonly && !CanAssignReadonly(f)) return Source(r, bound);
                         if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return false;
-                        if (r.Kind == NodeKind.Name) return ThisIsReadonly() ? Source(r, bound) : false;
-                        return r.A != null && bound is FieldPlace held ? NonWritableStructSource(r.A, held.Recv) : Source(r, bound);
+                        if (r is NameSyntax) return ThisIsReadonly() ? Source(r, bound) : false;
+                        return bound is FieldPlace held ? NonWritableStructSource(((MemberAccessSyntax)r).Receiver, held.Recv) : Source(r, bound);
                     }
                     // A type, a namespace, a constant and a name that has an error are no value to write to; anything else a name gives is a value (a property, methods)
                     if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundConst) return false;
                     return Source(r, bound);
                 }
-            case NodeKind.Index:
+            case IndexSyntax:
                 if (bound is ElementPlace element && element.Recv.Type.Kind == TypeKind.Array) return false;
                 return Source(r, bound);
-            case NodeKind.Call:
+            // `with` is a call too
+            case CallSyntax:
+            case WithSyntax:
                 return Source(r, bound);
         }
         return false;
     }
 
-    private bool Source(Node r, BoundExpr bound)
+    private bool Source(ExprSyntax r, BoundExpr bound)
     {
         _source = r;
         _sourceBound = bound;
@@ -227,9 +230,9 @@ public sealed class Lvalues
     }
 
     // The name C# shows for a value that is not a variable: the member it reads, or the method it calls
-    private static string ValueSourceName(Node r, BoundExpr bound)
+    private static string ValueSourceName(ExprSyntax r, BoundExpr bound)
     {
-        if (r.Kind == NodeKind.Member || r.Kind == NodeKind.Name)
+        if (r is MemberAccessSyntax || r is NameSyntax)
         {
             Symbol? s = null;
             if (bound is FieldPlace f) s = f.Field;
@@ -239,9 +242,9 @@ public sealed class Lvalues
             else if (bound is BoundMethodGroup mg) s = mg.Method;
             if (s != null) return (s.Owner != null ? s.Owner.Name + "." : "") + s.Name;
             // A member of a built-in type has no owner: its name is the one written
-            if (!(bound is BoundBad) && !(bound is BoundNonValue)) return r.Text;
+            if (!(bound is BoundBad) && !(bound is BoundNonValue)) return r is NameSyntax name ? name.Name : ((MemberAccessSyntax)r).Name;
         }
-        if (r.Kind == NodeKind.Call)
+        if (r is CallSyntax || r is WithSyntax)
         {
             if (bound is BoundOutCall o) bound = o.Call;
             if (bound is BoundCall c) return c.Method.Name + "()";
@@ -256,29 +259,40 @@ public sealed class Lvalues
     {
         if (_b.Type == null || !_b.Type.IsStruct || _b.Static || _b.Member == null || _b.InInitAccessor) return false;
         if (_b.Member.Kind != SymKind.Method && _b.Member.Kind != SymKind.Property) return false;
-        return _b.Type.Decl.Has(Mods.Readonly) || _b.Member.Decl != null && _b.Member.Decl.Has(Mods.Readonly) || _b.InReadonlyAccessor;
+        return (_b.Type.Decl.Mods & Mods.Readonly) != 0 || (ModsOf(_b.Member.Decl) & Mods.Readonly) != 0 || _b.InReadonlyAccessor;
+    }
+
+    // The modifiers written on the declaration of a method or a property (a method, an operator, a property, the parameter of a positional property)
+    private static int ModsOf(Syntax? decl)
+    {
+        if (decl is MethodSyntax method) return method.Mods;
+        if (decl is OperatorSyntax op) return op.Mods;
+        if (decl is PropertySyntax property) return property.Mods;
+        if (decl is ParamSyntax param) return param.Mods;
+        return 0;
     }
 
     // The text of a chain of member accesses as C# names it in a diagnostic, like this.N.X
-    private static string MemberAccessText(Node e)
+    private static string MemberAccessText(ExprSyntax e)
     {
-        switch (e.Kind)
+        switch (e)
         {
-            case NodeKind.This:
+            case ThisSyntax:
                 return "this";
-            case NodeKind.Paren:
-                return MemberAccessText(e.A!);
-            case NodeKind.Member:
-                return MemberAccessText(e.A!) + "." + e.Text;
+            case ParenSyntax paren:
+                return MemberAccessText(paren.Inner);
+            case MemberAccessSyntax member:
+                return MemberAccessText(member.Receiver) + "." + member.Name;
+            case NameSyntax name:
+                return name.Name;
         }
-        return e.Text;
+        return "";
     }
 
     // A setter that C# does not let change `this`, so calling it does not write the struct: a property of a readonly struct, a readonly property, or a readonly set accessor
     private static bool HasReadonlySetter(Symbol p)
     {
-        if (p.Owner != null && p.Owner.Decl.Has(Mods.Readonly)) return true;
-        var d = p.Decl;
-        return d != null && d.Kind == NodeKind.Property && (d.Has(Mods.Readonly) || d.C != null && d.C.Has(Mods.Readonly));
+        if (p.Owner != null && (p.Owner.Decl.Mods & Mods.Readonly) != 0) return true;
+        return p.Decl is PropertySyntax d && ((d.Mods & Mods.Readonly) != 0 || d.Set != null && (d.Set.Mods & Mods.Readonly) != 0);
     }
 }

@@ -95,17 +95,17 @@ def compiler(*names):
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
-    "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
+    "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
     "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
-    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
+    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
-                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "BodySummary.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
+                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
                         "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
-    "assemble": ([], ["shared", "symbols", "bound", "binder"]),
+    "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
     "lowering": (compiler("Instantiate.cs", "LowerPatterns.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
@@ -113,7 +113,7 @@ LAYERS = {
     "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
     "c": (files("src/tcs/CBackend", ".cs"), ["shared", "image", "il"]),
-    "session": (compiler("Session.cs", "Compiler.cs", "Bodies.cs") + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"), None),
+    "session": (compiler("Session.cs", "Compiler.cs") + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"), None),
 }
 
 
@@ -189,7 +189,7 @@ EMITTERS = layer("vm") + layer("c")
 
 # The front end: the only code that reads syntax
 FRONT = {
-    "Lexer.cs", "Parser.cs", "Syntax.cs", "Compliance.cs", "Declarer.cs", "Session.cs", "Types.cs",
+    "Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs", "Compliance.cs", "Declarer.cs", "Session.cs", "Types.cs",
     "Binder.cs", "BinderState.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs", "Lvalues.cs", "Constants.cs",
     "SubsetChecks.cs", "LocalNames.cs",
 }
@@ -207,15 +207,21 @@ def after_binder():
     return out
 
 
-def node_fields():
-    text = code(COMPILER + "/Syntax.cs")
-    body = text[text.index("public sealed class Node"):]
-    body = body[: body.index("public Node(")]
-    return re.findall(r"public\s+[\w<>?,\s]+?\s+(\w+)\s*[;=]", body)
+# The types a field of a syntax record may have: what is written (token indices, flags, text) and other syntax
+SYNTAX_SCALARS = {"int", "bool", "string"}
 
 
-SYNTAX_FIELDS = {"Kind", "File", "Pos", "End", "Text", "Value", "Flags", "NullForgiving", "Verbatim",
-                 "A", "B", "C", "D", "List", "List2", "List3"}
+def binding_fields():
+    """Fields of the syntax records whose type is neither a scalar of what is written nor syntax: a field binding writes."""
+    paths = layer("ast")
+    syntax = interfaces(paths) | {name for _, name, _, _ in records(paths)}
+    hits = []
+    for p, name, params, _ in records(paths):
+        for t, n in params:
+            base = re.sub(r"^List<(\w+)\??>$", r"\1", t.rstrip("?"))
+            if base not in SYNTAX_SCALARS and base not in syntax:
+                hits.append(f"{p}: {name}.{n} ({t})")
+    return hits
 
 
 # Text in the IL and its export entries that is not the name of an entity: a literal value, the name of a local or a parameter,
@@ -384,6 +390,18 @@ def record_has(paths, name, wanted):
     return [f"no {name}"]
 
 
+def flow_is_a_function():
+    """Flow.Analyze takes one bound body and gives what it found. The analysis (and Reach, which it asks) has no sink of diagnostics,
+    names no file, has no static state, and writes no field but the state of its own walk (a field whose name starts with _)."""
+    paths = layer("flow") + [COMPILER + "/Reach.cs"]
+    entry = find(layer("flow"), r"\bpublic\s+static\s+FlowResult\s+Analyze\s*\(\s*BoundBody\s+\w+\s*\)")
+    return (([] if entry else ["no Flow.Analyze(BoundBody) that gives a FlowResult"])
+            + find(paths, r"\b(Diagnostics|SourceFile)\??\s+\w+\s*[;,)=]|\bnew\s+Diagnostics\s*\(")
+            + find(paths, r"\bstatic\s+(readonly\s+)?[\w<>?,\[\]]+\s+\w+\s*(;|=(?![=>]))")
+            + find(paths, r"\.(?!_)\w+\s*(=(?![=>])|\+\+|--|\+=|-=)")
+            + test_named("FlowAnalysis_IsAFunctionOfOneBoundBody"))
+
+
 ALL_CS = files(COMPILER, ".cs") + EMITTERS + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs")
 VM_C = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
 MIGRATE = ["src/tcs-runtime/model/tcs_migrate.c", "src/tcs-runtime/model/tcs_migrate.h"]
@@ -425,12 +443,12 @@ def one_runtime():
 
 PREDICATES = [
     ("ast-after-binder", "Binder より後ろの code が AST の型を参照しない", True,
-     lambda: find(after_binder(), r"\bNode(Kind)?\b")),
+     lambda: find(after_binder(), r"\b(\w+Syntax|SyntaxFile|SyntaxNodes|TokenList|Parser)\b")),
     ("ast-syntax-only", "AST の node に binding の field が無い", True,
-     lambda: [f"Node.{f}" for f in node_fields() if f not in SYNTAX_FIELDS]),
+     lambda: binding_fields() + [f"no syntax record in {COMPILER}/Syntax.cs"] * (not records(compiler("Syntax.cs")))),
     ("no-specializer", "Specializer が Binder を呼ばない (Specializer は無い)", True,
      lambda: find(files(COMPILER, ".cs"), r"\bSpecializer\b")),
-    ("lowering-total", "lowering は total: instantiate、pattern、order、copy、IL を作る段に、断る出口が無い", False,
+    ("lowering-total", "lowering は total: instantiate、pattern、order、copy、IL を作る段に、断る出口が無い", True,
      lambda: find(LOWERING, r"\bRefus|\bFail\b|Diagnostic|\bReport\(")),
     ("emitters-total", "emitter に「IL にできない」を表す出口が無い (出力の上限と compiler の不具合の assert だけ)", False,
      lambda: find(EMITTERS, r"\bFail\.Report\b") + test_named("EveryAcceptedProgram_EmitsOnBothBackends")),
@@ -446,7 +464,7 @@ PREDICATES = [
      lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")),
     ("no-lua-nodes", "Lua backend に由来する node (IlIife、IlTable、IlMultiAssign、IlRepeat) が無い", True,
      lambda: find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlIife|IlTable|IlMultiAssign|IlRepeat)\b")),
-    ("instantiate-depth", "instantiate が止まることは type argument の入れ子の深さの上限で保証し、超えたらその参照の位置の error にする", False,
+    ("instantiate-depth", "instantiate が止まることは type argument の入れ子の深さの上限で保証し、超えたらその参照の位置の error にする", True,
      lambda: find([COMPILER + "/Instantiate.cs"], r"\b256\b") + test_named("InstantiationNestedBeyondTheLimit_IsAnErrorAtTheReference")),
     ("tuple-is-library", "tuple は library の generic な struct の instantiation で、lowering は tuple を知らない", False,
      lambda: find(LOWERING, r"\bBoundTuple\b")),
@@ -454,7 +472,7 @@ PREDICATES = [
      lambda: [p + " exists" for p in compiler("Compliance.cs", "SubsetChecks.cs") if exists(p)]
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
     ("binder-no-syntax", "binder は syntax の node を作らない", False,
-     lambda: find([p for p in files(COMPILER, ".cs") if os.path.basename(p) not in ("Parser.cs", "Syntax.cs", "Lexer.cs")], r"\bnew Node\(")),
+     lambda: find([p for p in files(COMPILER, ".cs") if p not in layer("ast")], r"\bnew\s+\w+Syntax\s*\(")),
     ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", False,
      lambda: test_named("OverloadResolutionChoosesNothingWhenNoCandidateIsBest")),
     ("no-diff", "compiler は差分を求める処理を持たない (reload の可否と static の評価し直しは VM が決める)", False,
@@ -490,9 +508,12 @@ PREDICATES = [
      lambda: names_outside("binder")),
     ("layer-flow", "flow analysis は bound tree と symbol table だけを名指す", True,
      lambda: names_outside("flow")),
+    ("flow-pure", "flow analysis は 1 つの bound body の関数: body を受け取り、診断 (body の先頭からの位置) と body の終わりの事実を値で返す。"
+     "syntax、binder の状態、static な状態を読まず、木と symbol を書かない", True,
+     flow_is_a_function),
     ("layer-assemble", "assemble は symbol table、bound tree、binder の表だけを名指す", True,
      lambda: names_outside("assemble")),
-    ("layer-lowering", "lowering は symbol table、bound tree、binder の表、assemble、IL だけを名指し、AST を読まない", False,
+    ("layer-lowering", "lowering は symbol table、bound tree、binder の表、assemble、IL だけを名指し、AST を読まない", True,
      lambda: names_outside("lowering")),
     ("layer-il", "IL は symbol を持たず、他の layer の型を名指さない", False,
      lambda: names_outside("il")),
@@ -504,15 +525,15 @@ PREDICATES = [
      lambda: names_outside("c")),
 
     # AST and symbol table
-    ("ast-immutable", "AST は syntax の record で、parse の後に書き換わらない", False,
-     lambda: mutable_fields(layer("ast"))),
-    ("parse-pure", "parse は text だけの関数: file の役割を読まず、入力の source は書き換わらない", False,
+    ("ast-immutable", "AST は syntax の record で、parse の後に書き換わらない", True,
+     lambda: mutable_fields(layer("ast")) + [f"{COMPILER}/Syntax.cs: no syntax record"] * (not records(compiler("Syntax.cs")))),
+    ("parse-pure", "parse は text だけの関数: file の役割を読まず、入力の source は書き換わらない", True,
      lambda: find(layer("ast"), r"\b(IsRef|IsLibrary)\b")
      + [f"SourceFile.{n} is not readonly" for n in FIELD.findall(class_body(COMPILER + "/Text.cs", "SourceFile"))]),
-    ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", False,
-     lambda: test_named("TriviaEdit_KeepsEverySyntaxHash")),
+    ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", True,
+     lambda: test_named("TriviaEdit_KeepsEverySyntaxHash") + test_named("TokenEdit_ChangesOnlyTheHashItIsIn")),
     ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", False,
-     lambda: find(compiler("Session.cs"), r"\b(ContainsTupleSyntax|CollectQualifiedPrefixes)\(")
+     lambda: find(compiler("Session.cs"), r"\bQualifiedPrefixes\b")
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
     ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),

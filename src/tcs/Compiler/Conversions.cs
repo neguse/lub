@@ -17,7 +17,7 @@ public sealed class Conversions
         _c = b.C;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // ---- Which conversions exist ----
 
@@ -211,12 +211,12 @@ public sealed class Conversions
     }
 
     /// <summary>e を型 to に暗黙に変換する。変換が無ければ診断を出して e を返す。at は e の構文。</summary>
-    public Operand Coerce(Operand e, TypeSym to, Node at) => Convert(e, to, at, true);
+    public Operand Coerce(Operand e, TypeSym to, Syntax at) => Convert(e, to, at, true);
 
     /// <summary>e が型 to に暗黙に変換できることを確かめ (できなければ診断を出す)、変換した型と定数を得る。node は e のまま: 変換の node は、呼んだ側が e から作る (cast、値の文字列、pattern の定数)。</summary>
-    public Operand Classify(Operand e, TypeSym to, Node at) => Convert(e, to, at, false);
+    public Operand Classify(Operand e, TypeSym to, Syntax at) => Convert(e, to, at, false);
 
-    private Operand Convert(Operand e, TypeSym to, Node at, bool build)
+    private Operand Convert(Operand e, TypeSym to, Syntax at, bool build)
     {
         bool text = _b.TextValue;
         _b.TextValue = false;
@@ -235,14 +235,14 @@ public sealed class Conversions
         }
         if (from.Canon == to.Canon) return e;
         // A target-typed conditional expression converts each arm to the target (not the whole expression)
-        if (at.Kind == NodeKind.Conditional && to.IsNullable && !to.IsError)
+        if (at is ConditionalSyntax conditional && to.IsNullable && !to.IsError)
         {
-            var arms = _b.Exprs.TargetTypedArms(at, e.E);
+            var arms = _b.Exprs.TargetTypedArms(conditional);
             if (arms != null && IsImplicitlyConvertible(arms.B.Type, to) && IsImplicitlyConvertible(arms.C.Type, to))
             {
-                var whenTrue = Coerce(arms.B, to, at.B!);
-                var whenFalse = Coerce(arms.C, to, at.C!);
-                return _b.Exprs.Conditional(at, arms.Cond, whenTrue, whenFalse, to, e.E.Pos, null);
+                var whenTrue = Coerce(arms.B, to, conditional.WhenTrue);
+                var whenFalse = Coerce(arms.C, to, conditional.WhenFalse);
+                return _b.Exprs.Conditional(conditional, arms.Cond, whenTrue, whenFalse, to, e.E.Pos, null);
             }
         }
         if (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup)
@@ -254,7 +254,7 @@ public sealed class Conversions
         if (kind < 0)
         {
             // Conversion to a tuple with different element types (implicitly convertible in C#, but backends do not map it)
-            if (at.Kind != NodeKind.Tuple && IsTupleElementConvertible(from, to)) _c.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), at);
+            if (!(at is TupleSyntax) && IsTupleElementConvertible(from, to)) _c.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), _b.File!, at);
             else if (IsExplicitlyConvertible(from, to))
                 Error("CS0266", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'. An explicit conversion exists (are you missing a cast?)", at);
             else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
@@ -268,7 +268,7 @@ public sealed class Conversions
     }
 
     // A parenthesized lambda is not taken as a lambda: the parentheses are read as a lambda with no parameter whose body is what they hold
-    private Operand ParenthesizedLambda(Operand e, TypeSym del, Node at)
+    private Operand ParenthesizedLambda(Operand e, TypeSym del, Syntax at)
     {
         if (del.Args!.Count != 0) Error("CS1593", "Delegate '" + del.Display() + "' does not take 0 arguments", at);
         else Error("CS1660", "Cannot convert lambda expression to type '" + del.Ret!.Display() + "' because it is not a delegate type", at);
@@ -276,7 +276,7 @@ public sealed class Conversions
     }
 
     // The node of an implicit conversion of the kind given. folded is the value of the conversion of a constant
-    private BoundExpr Implicit(Operand e, TypeSym to, int kind, ConstValue? folded, Node at)
+    private BoundExpr Implicit(Operand e, TypeSym to, int kind, ConstValue? folded, Syntax at)
     {
         var from = e.Type;
         string what = "conversion from " + from.Name + " to " + to.Name;
@@ -347,7 +347,7 @@ public sealed class Conversions
         return No("conversion " + kind, to, e, at);
     }
 
-    private BoundExpr No(string what, TypeSym type, Operand e, Node at)
+    private BoundExpr No(string what, TypeSym type, Operand e, Syntax at)
     {
         // A conversion from or to a type that has an error is so because of that error
         if (type.ContainsError() || e.Type.ContainsError()) _b.Fail(what);
@@ -409,7 +409,7 @@ public sealed class Conversions
     private const int ExplicitIntToChar = 3;
 
     /// <summary>`(to)operand` の変換。cast は cast の構文 (その位置に診断を出す)、at は operand の構文。</summary>
-    public Operand Cast(Node cast, Operand operand, Node at, TypeSym to, int origin)
+    public Operand Cast(Syntax cast, Operand operand, Syntax at, TypeSym to, int origin)
     {
         var from = operand.Type;
         if (from.IsError || to.IsError) return CastNode(cast, operand, operand, at, to, null, origin);
@@ -433,7 +433,7 @@ public sealed class Conversions
             var v = operand.Const;
             // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float). Runtime: a byte is an i32 that does not wrap
             if (to.Kind == TypeKind.Byte && from.Kind == TypeKind.Float && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
+                _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
             int kind = ExplicitSame;
             if (from.Kind == TypeKind.Float && to.IsIntegral) kind = ExplicitFloatToInt;
             else if (from.IsIntegral && to.Kind == TypeKind.Float) kind = ExplicitIntToFloat;
@@ -441,7 +441,7 @@ public sealed class Conversions
             else if (to.Kind == TypeKind.Byte)
             {
                 if (!(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                    _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
+                    _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
             }
             if (v != null)
             {
@@ -461,21 +461,21 @@ public sealed class Conversions
             // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type).
             // An array carries its element type, but .NET casts arrays by covariance (a string[] is an object[]) and by the CLR's equivalent elements
             // (an int[] is a uint[] and an E[]), which the array type of the runtime does not have
-            if (!known) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), cast);
+            if (!known) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, cast);
             // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-            else if (BoundTypes.SharesVmRuntimeType(to)) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), cast);
+            else if (BoundTypes.SharesVmRuntimeType(to)) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, cast);
             return CastNode(cast, operand, operand, at, to, null, origin);
         }
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);
         // Conversion from a number to byte? is not narrowed to 0..255
-        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
+        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
         else Error("CS0030", "Cannot convert type '" + from.Display() + "' to '" + to.Display() + "'", cast);
         return CastNode(cast, operand, operand, at, to, null, origin);
     }
 
     // The node of a cast. written is the operand as it is written, and given the operand after the implicit conversion the cast is (the same operand when it is not one):
     // the node is made from the operand as written, and a cast the binder folded is its constant
-    private Operand CastNode(Node cast, Operand written, Operand given, Node at, TypeSym target, ConstValue? c, int origin)
+    private Operand CastNode(Syntax cast, Operand written, Operand given, Syntax at, TypeSym target, ConstValue? c, int origin)
     {
         var src = written;
         // A function value has no cast: the conversion of a lambda or of a method group to its type is the value
@@ -486,7 +486,7 @@ public sealed class Conversions
         // A cast of null: null is of every type whose values can be null
         if (IsUntypedNull(src) && IsReference(target) && !IsFunction(target))
         {
-            var to = cast.File.NullableEnabled ? target : target.WithoutAnnotation();
+            var to = _b.File!.NullableEnabled ? target : target.WithoutAnnotation();
             built = new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), to, origin), to, origin);
         }
         // `(int?)null`: no value, with the type of the cast (a null literal has no type of its own in the IL)
@@ -501,7 +501,7 @@ public sealed class Conversions
             else
             {
                 // The `?` of the type of a cast is kept only where nullable annotations are on
-                built = CastFor(value, target, IsReference(target) && !cast.File.NullableEnabled ? target.WithoutAnnotation() : target, origin);
+                built = CastFor(value, target, IsReference(target) && !_b.File!.NullableEnabled ? target.WithoutAnnotation() : target, origin);
                 if (built == null) _b.Refuse(what);
             }
         }
@@ -575,7 +575,7 @@ public sealed class Conversions
     }
 
     // Convert a method group to a delegate: a static method the program declares, as the function that calls it
-    private Operand ConvertMethodGroup(Operand e, TypeSym del, Node at)
+    private Operand ConvertMethodGroup(Operand e, TypeSym del, Syntax at)
     {
         var group = BinderState.Methods(e.E);
         if (group == null)
@@ -587,10 +587,10 @@ public sealed class Conversions
         var named = group.Syntax;
         Symbol? found = _b.Overloads.FindMethodForDelegate(cands, del);
         List<TypeSym>? typeArgs = null;
-        if (found == null && named.List != null)
+        // A generic method with explicit type arguments, like Pick<int>
+        var targs = found == null ? _b.Lookup.TypeArgsOf(named) : null;
+        if (targs != null)
         {
-            // A generic method with explicit type arguments, like Pick<int>
-            var targs = _b.Lookup.TypeArgsOf(named)!;
             foreach (var m in cands)
             {
                 if (m.TypeParams == null || m.TypeParams.Count != targs.Count || m.ParamCount != del.Args!.Count) continue;
@@ -614,17 +614,17 @@ public sealed class Conversions
         }
         // TinySystem.Text methods are intrinsics and have no function value
         if (found.Builtin != "" && (found.Builtin.StartsWith("Runes.") || found.Builtin.StartsWith("Utf8Bytes.") || found.BuiltinOwner == "Utf8Bytes"))
-            _c.Refuse(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), at);
-        else if (found.Builtin != "") _c.Refuse(Refusal.Syntax("method group of a library method", Reason.Semantic), at);
+            _c.Refuse(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), _b.File!, at);
+        else if (found.Builtin != "") _c.Refuse(Refusal.Syntax("method group of a library method", Reason.Semantic), _b.File!, at);
         // Instance method values (bound closures) are not mapped
-        else if (!found.IsStatic && found.Kind == SymKind.Method) _c.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), at);
+        else if (!found.IsStatic && found.Kind == SymKind.Method) _c.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), _b.File!, at);
         _b.UseOfHost(named, found, null, 1);
         var origin = _b.Pos(at);
         BoundExpr? built = null;
         if (!IsFunction(del)) _b.Refuse("method group of type " + del.Name, at);
         else if (found.Kind != SymKind.Method || !found.IsStatic || found.Builtin != "" || found.Owner == null || found.Owner.IsRef) _b.Refuse("method group", at);
         else if (found.TypeParams != null && found.TypeParams.Count > 0 && typeArgs == null) _b.Refuse("method group of a generic method without type arguments", at);
-        else built = new BoundMethodGroup(found, OwnerArgs(found, named.Kind == NodeKind.Member && group.Recv != null ? group.Recv.Type : null), typeArgs, del, origin);
+        else built = new BoundMethodGroup(found, OwnerArgs(found, named is MemberAccessSyntax && group.Recv != null ? group.Recv.Type : null), typeArgs, del, origin);
         if (_b.Checks.Checking(at))
         {
             // The name of a method has its symbol from here on
@@ -639,7 +639,7 @@ public sealed class Conversions
     // ---- Text ----
 
     // The text of a value (BoundConversionKind): a string is its own text, and a value of another type is converted. what starts the reason when the type has no text here
-    public BoundExpr Text(Operand operand, Node at, int origin, string what)
+    public BoundExpr Text(Operand operand, Syntax at, int origin, string what)
     {
         var t = operand.Type;
         if (!IsPlain(t))
@@ -660,7 +660,7 @@ public sealed class Conversions
     }
 
     // The text of a number or of an enum in a format (`{n:F2}`, `n.ToString("F2")`). The format is one the type has
-    public BoundExpr Formatted(Operand operand, Node at, string format, int origin, string what)
+    public BoundExpr Formatted(Operand operand, Syntax at, string format, int origin, string what)
     {
         var t = operand.Type;
         if (!IsPlain(t))
@@ -690,10 +690,27 @@ public sealed class Conversions
         var t = value.Type;
         var declared = ToStringOf(t);
         if (declared != null) return DeclaredText(value, declared, origin, temps);
+        if (t.Kind == TypeKind.String) return value;
+        // Its ToString(): the text of its bytes
+        if (t.Kind == TypeKind.Utf8Bytes) return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
         BoundConversionKind kind;
+        if (!TextConversion(t, out kind)) return null;
+        return new BoundConversion(kind, value, TypeSym.StringType, origin);
+    }
+
+    /// <summary>型 t の値が文字列を持つか (TextFor が null を返さないか)。</summary>
+    public static bool HasText(TypeSym t)
+    {
+        BoundConversionKind kind;
+        return ToStringOf(t) != null || t.Kind == TypeKind.String || t.Kind == TypeKind.Utf8Bytes || TextConversion(t, out kind);
+    }
+
+    // The conversion that is the text of a value of t (a number, a bool, a char, a rune, an enum, a T?, an object), or false when t has none
+    private static bool TextConversion(TypeSym t, out BoundConversionKind kind)
+    {
+        kind = BoundConversionKind.HeldToText;
         switch (t.Kind)
         {
-            case TypeKind.String: return value;
             case TypeKind.Int:
             case TypeKind.Byte:
             case TypeKind.UInt:
@@ -707,8 +724,6 @@ public sealed class Conversions
             case TypeKind.Bool: kind = BoundConversionKind.BoolToText; break;
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
-            // Its ToString(): the text of its bytes
-            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
             case TypeKind.Enum: kind = IlTypes.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
             case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
@@ -716,9 +731,9 @@ public sealed class Conversions
             case TypeKind.TypeParam:
                 kind = BoundConversionKind.HeldToText;
                 break;
-            default: return null;
+            default: return false;
         }
-        return new BoundConversion(kind, value, TypeSym.StringType, origin);
+        return true;
     }
 
     // The ToString() a class or a struct of the program declares, or null

@@ -19,7 +19,7 @@ public sealed class CallBinder
         _d = b.D;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     private Operand No(string what, TypeSym type, int origin)
     {
@@ -27,25 +27,36 @@ public sealed class CallBinder
         return new Operand(new BoundBad(type, origin), type, null);
     }
 
-    public Operand Call(Node e, int origin)
+    // The number of arguments a call, a creation or a constructor initializer writes
+    public static int ArgCount(List<ArgSyntax>? args) => args != null ? args.Count : 0;
+
+    // The name a NameSyntax or a MemberAccessSyntax writes ("" for another expression)
+    private static string NameOf(ExprSyntax e)
     {
-        if (e.Text == "with") return With(e, origin);
-        if (IsNameofOperator(e)) return Nameof(e, origin);
-        var callee = e.A!;
+        if (e is NameSyntax name) return name.Name;
+        if (e is MemberAccessSyntax member) return member.Name;
+        return "";
+    }
+
+    public Operand Call(CallSyntax e, int origin)
+    {
+        // The argument of nameof has no out, so it is an expression
+        if (IsNameofOperator(e) && e.Args![0].Value is ExprSyntax written) return Nameof(e, written, origin);
+        var callee = e.Callee;
         int recvTemps = _b.Temps.Count;
         Operand calleeOp;
-        if (callee.Kind == NodeKind.Member && callee.Text == "Invoke" && callee.List == null)
+        if (callee is MemberAccessSyntax invoked && invoked.Name == "Invoke" && invoked.TypeArgs == null)
         {
             // d.Invoke(x) and d?.Invoke(x) are delegate invocations
-            var target = _b.Exprs.BindOpen(callee.A!, null);
-            if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, callee.A!, target, callee.Value == 1, origin);
+            var target = _b.Exprs.BindOpen(invoked.Receiver, null);
+            if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, invoked.Receiver, target, invoked.Conditional, origin);
             // Invoke is a member of something else, named on the receiver that is bound
-            calleeOp = _b.Access.MemberOn(callee, target, false, _c.Diags.Items.Count, _b.Pos(callee));
+            calleeOp = _b.Access.MemberOn(invoked, target, false, _c.Diags.Items.Count, _b.Pos(callee));
         }
         else calleeOp = _b.Exprs.BindOpen(callee, null);
         // list.Count(pred): for a member that cannot be called (a property), look for an extension method
-        if (callee.Kind == NodeKind.Member && (_b.Access.Last.Kind == RefKind.Field || _b.Access.Last.Kind == RefKind.Property) && !(calleeOp.E is BoundMethods) && calleeOp.Type.Kind != TypeKind.Delegate
-            && _c.Extensions.TryGetValue(callee.Text, out var extCands))
+        if (callee is MemberAccessSyntax member && (_b.Access.Last.Kind == RefKind.Field || _b.Access.Last.Kind == RefKind.Property) && !(calleeOp.E is BoundMethods) && calleeOp.Type.Kind != TypeKind.Delegate
+            && _c.Extensions.TryGetValue(member.Name, out var extCands))
         {
             var chain = BinderState.Chain(calleeOp.E);
             var on = _b.Access.LastRecv;
@@ -59,13 +70,13 @@ public sealed class CallBinder
         var ct = calleeOp.Type;
         if (calleeOp.E is BoundMethods group) return MethodCall(e, group, recvTemps, origin);
         if (ct.Kind == TypeKind.Delegate) return Invoke(e, callee, calleeOp, false, origin);
-        if (calleeOp.E is BoundNamespace) Error("CS0234", "The type or namespace name '" + callee.Text + "' does not exist in the namespace", callee);
+        if (calleeOp.E is BoundNamespace) Error("CS0234", "The type or namespace name '" + NameOf(callee) + "' does not exist in the namespace", callee);
         else if (!ct.IsError) Error("CS0149", "Method name expected", callee);
-        if (e.List != null)
+        if (e.Args != null)
         {
-            foreach (var a in e.List)
+            foreach (var a in e.Args)
             {
-                if (a.A != null && a.A.Kind != NodeKind.PatDecl && a.A.Kind != NodeKind.PatDiscard) _b.Exprs.Synthesize(a.A);
+                if (a.Value is ExprSyntax value) _b.Exprs.Synthesize(value);
             }
         }
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.ErrorType);
@@ -73,10 +84,10 @@ public sealed class CallBinder
     }
 
     // A call of one of the methods a name found
-    private Operand MethodCall(Node e, BoundMethods group, int recvTemps, int origin)
+    private Operand MethodCall(CallSyntax e, BoundMethods group, int recvTemps, int origin)
     {
-        var callee = e.A!;
-        Node? receiver = callee.Kind == NodeKind.Member ? callee.A : null;
+        var callee = e.Callee;
+        ExprSyntax? receiver = callee is MemberAccessSyntax access ? access.Receiver : null;
         var chain = BinderState.Chain(group.Recv);
         TypeSym? recvType = receiver != null ? group.RecvType : null;
         // The receiver as a value: inside a chain, what the chain holds
@@ -85,7 +96,7 @@ public sealed class CallBinder
         bool isExt = group.Extension;
         bool typeReceiver = group.Recv is BoundTypeName;
         var cands = group.Cands;
-        var explicitArgs = callee.List != null ? _b.Lookup.TypeArgsOf(callee) : null;
+        var explicitArgs = _b.Lookup.TypeArgsOf(callee);
         int argTemps = _b.Temps.Count;
         Symbol? m;
         ArgList args;
@@ -105,13 +116,13 @@ public sealed class CallBinder
             m = Resolve(cands, args, recvType, callee, explicitArgs);
             // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too)
             if (m != null && m.Builtin == "Enum.ToStringFormat" && !IsEnumFormatConstant(args.Ops[0]))
-                _c.Refuse(Refusal.Api("System.Enum.ToString", Reason.Runtime), receiver != null ? receiver : e);
+                _c.Refuse(Refusal.Api("System.Enum.ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
             // Numeric ToString(format) accepts only constant standard formats (same as interpolation formats)
             else if (m != null && (m.Builtin == "Float.ToStringFormat" || m.Builtin == "Int.ToStringFormat") && !IsNumberFormatConstant(args.Ops[0], m.Builtin == "Float.ToStringFormat"))
-                _c.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), receiver != null ? receiver : e);
+                _c.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
             // If no instance method applies, look for extension methods (C# §12.8.10.3)
-            if (m == null && receiver != null && !typeReceiver && callee.Kind == NodeKind.Member && callee.Value != 1
-                && _c.Extensions.TryGetValue(callee.Text, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
+            if (m == null && receiver != null && !typeReceiver && callee is MemberAccessSyntax named && !named.Conditional
+                && _c.Extensions.TryGetValue(named.Name, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
             {
                 _c.Diags.Truncate(diagMark);
                 // The arguments are bound again: what the first binding noted about them, made and refused goes with its diagnostics
@@ -197,10 +208,9 @@ public sealed class CallBinder
     // It is the nameof operator only when it has one plain argument and the name, looked up as invoked, finds nothing (C# §12.8.23).
     // A verbatim @nameof is never the operator: @ makes it an identifier with no contextual meaning (§6.4.3).
     // A lookup for an invocation drops members that cannot be invoked (§12.5.1), so only a local, a method, or a field or property of delegate type makes it an ordinary call
-    public bool IsNameofOperator(Node call)
+    public bool IsNameofOperator(CallSyntax call)
     {
-        var callee = call.A!;
-        if (callee.Kind != NodeKind.Name || callee.Text != "nameof" || callee.Verbatim || callee.List != null || call.Count != 1 || call.Item(0).Flags != 0) return false;
+        if (!(call.Callee is NameSyntax callee && callee.Name == "nameof" && !_b.File!.Verbatim(callee) && callee.TypeArgs == null) || ArgCount(call.Args) != 1 || call.Args![0].Mods != 0) return false;
         if (_b.LookupLocal("nameof", null) != null) return false;
         var t = _b.Type;
         while (t != null)
@@ -229,9 +239,8 @@ public sealed class CallBinder
 
     // The argument is bound first, and its form is checked only when it binds without a C# error (as Roslyn does),
     // so an error in the expression itself is reported instead of CS8081 / CS8082 / CS8084
-    private Operand Nameof(Node e, int origin)
+    private Operand Nameof(CallSyntax e, ExprSyntax arg, int origin)
     {
-        var arg = e.Item(0).A!;
         var nonName = NonNamePart(arg, true);
         int save = _c.Diags.Items.Count;
         int temps = _b.Temps.Count;
@@ -272,17 +281,17 @@ public sealed class CallBinder
             var group = named.IsBound ? BinderState.Methods(named.E) : null;
             if (nonName == arg) Error("CS8081", "Expression does not have a name.", arg);
             else if (nonName != null) Error("CS8082", "Sub-expression cannot be used in an argument to nameof.", nonName);
-            else if (named.Type!.Kind == TypeKind.MethodGroup && arg.List != null) Error("CS8084", "Type parameters are not allowed on a method group as an argument to 'nameof'.", arg);
+            else if (named.Type!.Kind == TypeKind.MethodGroup && TypeArgsWritten(arg)) Error("CS8084", "Type parameters are not allowed on a method group as an argument to 'nameof'.", arg);
             else if (group != null && group.Extension)
             {
                 // The receiver's type has no member of this name, so the name is only that of extension methods, which nameof cannot name.
                 // When none of them accepts the receiver, the name is not found at all
                 var recvType = group.RecvType!;
                 if (_b.Overloads.AnyExtensionAccepts(group.Cands, recvType)) Error("CS8093", "Extension method groups are not allowed as an argument to 'nameof'.", arg);
-                else Error("CS1061", "'" + recvType.Display() + "' does not contain a definition for '" + arg.Text + "'", arg);
+                else Error("CS1061", "'" + recvType.Display() + "' does not contain a definition for '" + NameOf(arg) + "'", arg);
             }
         }
-        var c = ConstValue.OfString(nonName == null ? arg.Text : "");
+        var c = ConstValue.OfString(nonName == null ? NameOf(arg) : "");
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.StringType);
         // nameof is the name, a constant
         return new Operand(new BoundConst(c, TypeSym.StringType, origin), TypeSym.StringType, c);
@@ -290,58 +299,73 @@ public sealed class CallBinder
 
     // The part of a nameof argument that keeps it from having the form of a name (C# §12.8.23), or null if it has that form.
     // A name is a simple name, or a member access whose receiver is a name, this, or a predefined type. With `!` or ?. it is not a name
-    private static Node? NonNamePart(Node e, bool top)
+    private ExprSyntax? NonNamePart(ExprSyntax e, bool top)
     {
-        if (e.NullForgiving || IsConditionalAccess(e)) return e;
-        switch (e.Kind)
-        {
-            case NodeKind.Name:
-                // A predefined type (int of int.MaxValue) is a Name with Value = 1, and it names nothing on its own
-                return top && e.Value == 1 ? e : null;
-            case NodeKind.Member:
-                return NonNamePart(e.A!, false);
-            case NodeKind.This:
-                return top ? e : null;
-        }
+        if (_b.File!.NullForgiving(e) || IsConditionalAccess(e)) return e;
+        // A predefined type (int of int.MaxValue) names nothing on its own
+        if (e is NameSyntax name) return top && name.Predef ? e : null;
+        if (e is MemberAccessSyntax member) return NonNamePart(member.Receiver, false);
+        if (e is ThisSyntax) return top ? e : null;
         return e;
     }
 
-    // Whether the expression is a ?. / ?[ chain: C# makes the whole chain after the first ?. one conditional access, which is not a member access
-    private static bool IsConditionalAccess(Node e)
+    // Whether the expression is a ?. / ?[ chain: C# makes the whole chain after the first ?. one conditional access, which is not a member access.
+    // The chain goes on through calls (and `x with { }`, which counts as a call)
+    private static bool IsConditionalAccess(ExprSyntax e)
     {
-        for (var n = e; n.Kind == NodeKind.Member || n.Kind == NodeKind.Index || n.Kind == NodeKind.Call; n = n.A!)
+        var n = e;
+        while (true)
         {
-            if (n.Kind != NodeKind.Call && n.Value == 1) return true;
+            if (n is MemberAccessSyntax member)
+            {
+                if (member.Conditional) return true;
+                n = member.Receiver;
+            }
+            else if (n is IndexSyntax index)
+            {
+                if (index.Conditional) return true;
+                n = index.Receiver;
+            }
+            else if (n is CallSyntax call) n = call.Callee;
+            else if (n is WithSyntax copy) n = copy.Value;
+            else return false;
         }
+    }
+
+    // Whether a name (a NameSyntax or a MemberAccessSyntax) is written with type arguments
+    private static bool TypeArgsWritten(ExprSyntax e)
+    {
+        if (e is NameSyntax name) return name.TypeArgs != null;
+        if (e is MemberAccessSyntax member) return member.TypeArgs != null;
         return false;
     }
 
     // ---- with ----
 
     // `src with { M = v, ... }` on a record class or a struct: each member is a field (an auto property is its field)
-    private Operand With(Node e, int origin)
+    public Operand With(WithSyntax e, int origin)
     {
-        var src = _b.Exprs.Synthesize(e.A!);
+        var src = _b.Exprs.Synthesize(e.Value);
         var t = src.Type;
         if (!t.IsError && (t.Decl == null || !t.Decl.IsRecord && !t.Decl.IsStruct))
             Error("CS8858", "The receiver type '" + t.Display() + "' is not a valid record type and is not a struct type", e);
         List<InitItem>? items = null;
-        if (e.B != null && !t.IsError) items = _b.News.Initializer(e.B, t);
+        if (!t.IsError) items = _b.News.Initializer(e.Init, t);
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, t);
-        if (!(IsObject(t) && t.Kind == TypeKind.Class && t.Decl!.IsRecord || IsStruct(t) && t.Kind == TypeKind.Struct) || e.Value == 1) return No("with on " + t.Name, t, origin);
-        var copied = _b.Val(src, e.A!);
+        if (!(IsObject(t) && t.Kind == TypeKind.Class && t.Decl!.IsRecord || IsStruct(t) && t.Kind == TypeKind.Struct)) return No("with on " + t.Name, t, origin);
+        var copied = _b.Val(src, e.Value);
         if (copied.Type.Canon != t.Canon) return No("with on " + copied.Type.Name, t, origin);
         var members = new List<Symbol>();
         var values = new List<BoundExpr>();
-        if (e.B != null && e.B.List != null)
+        if (NewBinder.HasItems(e.Init))
         {
-            if (e.B.Kind != NodeKind.ObjectInit || items == null) return No("with initializer", t, origin);
+            if (!(e.Init is ObjectInitSyntax) || items == null) return No("with initializer", t, origin);
             foreach (var item in items)
             {
                 var s = item.Member;
-                if (item.Syntax.Kind != NodeKind.MemberInit || item.Syntax.A == null || s == null || s.IsStatic || s.Owner != t.Decl || !IsStorage(s)) return No("with member", t, origin);
+                if (!(item.Syntax is MemberInitSyntax) || s == null || s.IsStatic || s.Owner != t.Decl || !IsStorage(s)) return No("with member", t, origin);
                 if (item.Nested != null || !item.Value.IsBound) return No("with member initializer", t, origin);
-                var value = _b.Val(item.Value, item.Syntax.A);
+                var value = _b.Val(item.Value, item.ValueSyntax!);
                 if (!IsPlain(s.Type) || value.Type.Canon != s.Type.Canon) return No("with member of " + value.Type.Name + " for " + s.Type.Name, t, origin);
                 members.Add(s);
                 values.Add(value);
@@ -352,8 +376,8 @@ public sealed class CallBinder
 
     // ---- Arguments ----
 
-    /// <summary>候補 cands から、args.Call の引数に合う method を選び、引数をその parameter へ変換する。recvType は、method を持つ型 (型引数を parameter に入れる)。</summary>
-    public Symbol? Resolve(List<Symbol> cands, ArgList args, TypeSym? recvType, Node at, List<TypeSym>? explicitArgs)
+    /// <summary>候補 cands から、args の引数に合う method を選び、引数をその parameter へ変換する。recvType は、method を持つ型 (型引数を parameter に入れる)。</summary>
+    public Symbol? Resolve(List<Symbol> cands, ArgList args, TypeSym? recvType, Syntax at, List<TypeSym>? explicitArgs)
     {
         PreBind(args);
         var m = _b.Overloads.Choose(cands, args, recvType, at, explicitArgs);
@@ -367,7 +391,7 @@ public sealed class CallBinder
     }
 
     // An extension method called on its receiver is resolved with the receiver as the first argument
-    private Symbol? ResolveExtension(List<Symbol> cands, ArgList args, Operand receiver, Node at, List<TypeSym>? explicitArgs)
+    private Symbol? ResolveExtension(List<Symbol> cands, ArgList args, Operand receiver, Syntax at, List<TypeSym>? explicitArgs)
     {
         var visible = _b.Overloads.VisibleExtensions(cands, receiver.Type);
         if (visible.Count == 0)
@@ -398,24 +422,25 @@ public sealed class CallBinder
             var a = args.Value(i);
             if (args.Has(i, Mods.Out))
             {
-                if (a.Kind == NodeKind.PatDecl)
+                if (a is DeclPatternSyntax declaration)
                 {
-                    bool isVar = a.A!.Kind == NodeKind.TypeName && a.A.Text == "var" && a.A.List == null && a.A.A == null;
-                    args.Ops.Add(new Operand(null!, isVar ? null! : _d.ResolveType(a.A, _b.Scope!), null));
+                    bool isVar = declaration.Type is TypeNameSyntax named && named.Name == "var" && named.Args == null && named.Qualifier == null;
+                    args.Ops.Add(new Operand(null!, isVar ? null! : _d.ResolveType(declaration.Type, _b.Scope!), null));
                 }
-                else if (a.Kind == NodeKind.PatDiscard) args.Ops.Add(new Operand());
-                else args.Ops.Add(_b.Lvalues.Target(a));
+                else if (a is ExprSyntax target) args.Ops.Add(_b.Lvalues.Target(target));
+                // `out _`
+                else args.Ops.Add(new Operand());
                 continue;
             }
-            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _c.Refuse(Refusal.Syntax(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", Reason.Runtime), args.At(i));
-            if (Overloads.IsTargetTyped(a))
+            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _c.Refuse(Refusal.Syntax(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", Reason.Runtime), _b.File!, args.At(i));
+            // An argument without out is an expression. A target-typed one is bound when its parameter is known
+            if (a is ExprSyntax value && !Overloads.IsTargetTyped(value))
             {
-                args.Ops.Add(new Operand());
-                continue;
+                int first = _b.Temps.Count;
+                args.Ops.Add(_b.Exprs.Synthesize(value));
+                NoteTemps(args, i, first);
             }
-            int first = _b.Temps.Count;
-            args.Ops.Add(_b.Exprs.Synthesize(a));
-            NoteTemps(args, i, first);
+            else args.Ops.Add(new Operand());
         }
     }
 
@@ -426,13 +451,13 @@ public sealed class CallBinder
         {
             var a = args.Value(i);
             bool bound = i < args.Ops.Count && (args.Ops[i].IsBound || args.Ops[i].Type != null);
-            if (!bound && a.Kind != NodeKind.PatDecl && a.Kind != NodeKind.PatDiscard && a.Kind != NodeKind.Lambda) _b.Exprs.Synthesize(a);
-            if (a.Kind == NodeKind.PatDecl)
+            if (!bound && a is ExprSyntax value && !(value is LambdaSyntax)) _b.Exprs.Synthesize(value);
+            if (a is DeclPatternSyntax declaration)
             {
                 TypeSym? declared = i < args.Ops.Count ? args.Ops[i].Type : null;
-                var l = new LocalSym(a.Text, declared ?? TypeSym.ErrorType);
+                var l = new LocalSym(declaration.Name, declared ?? TypeSym.ErrorType);
                 BinderState.Track(l);
-                _b.Declare(a, l);
+                _b.Declare(declaration, l);
             }
         }
     }
@@ -452,15 +477,15 @@ public sealed class CallBinder
             var at = args.At(i);
             if (p.IsOut)
             {
-                if (a.Kind == NodeKind.PatDecl)
+                if (a is DeclPatternSyntax declaration)
                 {
                     var lt = args.Ops[i].Type ?? pt;
-                    var l = new LocalSym(a.Text, lt);
+                    var l = new LocalSym(declaration.Name, lt);
                     BinderState.Track(l);
-                    _b.Declare(a, l);
-                    args.Ops[i] = new Operand(_b.Lvalues.Local(l, lt, _b.Pos(a)), lt, null);
+                    _b.Declare(declaration, l);
+                    args.Ops[i] = new Operand(_b.Lvalues.Local(l, lt, _b.Pos(declaration)), lt, null);
                 }
-                else if (a.Kind == NodeKind.PatDiscard)
+                else if (a is DiscardPatternSyntax)
                 {
                     args.Ops[i] = new Operand(null!, pt, null);
                     if (_b.Checks.Checking(a)) _b.Checks.DoubleType(a, pt);
@@ -470,11 +495,12 @@ public sealed class CallBinder
                 continue;
             }
             var op = args.Ops[i];
-            // An argument that is bound already is only converted (rebinding is exponentially slow in nesting depth)
-            if (!op.IsBound)
+            // An argument that is bound already is only converted (rebinding is exponentially slow in nesting depth).
+            // An argument for a parameter that is not out is an expression
+            if (!op.IsBound && a is ExprSyntax value)
             {
                 int first = _b.Temps.Count;
-                op = _b.Exprs.Bind(a, pt);
+                op = _b.Exprs.Bind(value, pt);
                 NoteTemps(args, i, first);
             }
             if (keep) args.Raw!.Add(op);
@@ -505,8 +531,8 @@ public sealed class CallBinder
             _b.Refuse("out argument of type " + type.Name);
             return new BoundBad(type, origin);
         }
-        if (x.Kind == NodeKind.PatDiscard || x.Kind == NodeKind.PatDecl && x.Text == "_") return _b.Lvalues.Discard(type, origin);
-        if (x.Kind == NodeKind.PatDecl)
+        if (x is DiscardPatternSyntax || x is DeclPatternSyntax discarded && discarded.Name == "_") return _b.Lvalues.Discard(type, origin);
+        if (x is DeclPatternSyntax)
         {
             var declared = op.IsBound ? BinderState.Local(op.E) : null;
             if (declared == null || declared.Local.Type.Canon != type.Canon)
@@ -519,7 +545,7 @@ public sealed class CallBinder
             return _b.Lvalues.Local(declared.Local, declared.Local.Type, origin);
         }
         var local = op.IsBound ? BinderState.Local(op.E) : null;
-        if (x.Kind != NodeKind.Name || local == null || local.Local.IsConst)
+        if (!(x is NameSyntax) || local == null || local.Local.IsConst)
         {
             _b.Refuse("out argument that is not a local");
             return new BoundBad(type, origin);
@@ -533,7 +559,7 @@ public sealed class CallBinder
     }
 
     // A value given for a place of the type given. A null literal has no type of its own: it has the type of the place
-    public BoundExpr Given(Operand value, Node at, TypeSym place)
+    public BoundExpr Given(Operand value, Syntax at, TypeSym place)
     {
         if (Conversions.IsUntypedNull(value) && (IsReference(place) || IsNullable(place))) return new BoundConst(new ConstValue(ConstKind.Null), place, _b.Pos(at));
         return _b.Val(value, at);
@@ -542,8 +568,7 @@ public sealed class CallBinder
     /// <summary>呼び出しの引数の node。各引数は parameter の型 (宣言する型の型引数 typeArgs と method の型引数 methodArgs を入れた型) で、先頭の skip 個の parameter は引数を持たない (extension method の receiver)。省いた引数は parameter の default の値。out の引数の場所は outs に入る (out を取らない呼び出しは null を渡す)。</summary>
     public List<BoundExpr>? Arguments(ArgList args, Symbol? method, List<ParamSym>? parameters, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int skip, List<Place>? outs, int origin)
     {
-        var call = args.Call;
-        int count = call.List != null ? call.List.Count : 0;
+        int count = ArgCount(args.Args);
         int shift = args.Recv != null ? 1 : 0;
         if (parameters == null || parameters.Count - skip < count)
         {
@@ -554,15 +579,15 @@ public sealed class CallBinder
         for (int i = skip; i < parameters.Count; i++)
         {
             bool written = i - skip < count;
-            var a = written ? call.List![i - skip] : null;
+            var a = written ? args.Args![i - skip] : null;
             var p = parameters[i];
             var type = typeArgs != null || methodArgs != null ? p.Type.Subst(typeArgs, methodArgs) : p.Type;
-            if (p.IsOut && outs != null && a != null && a.A != null)
+            if (p.IsOut && outs != null && a != null)
             {
                 outs.Add(OutPlace(args, i - skip + shift, type));
                 continue;
             }
-            if (a != null && a.Flags != 0 || p.IsByRef || p.IsOut || a != null && a.A == null)
+            if (a != null && a.Mods != 0 || p.IsByRef || p.IsOut)
             {
                 _b.Refuse("out, ref or in argument");
                 return null;
@@ -578,7 +603,7 @@ public sealed class CallBinder
                 return null;
             }
             BoundExpr arg;
-            if (a != null) arg = Given(args.Ops[i - skip + shift], a.A!, type);
+            if (a != null) arg = Given(args.Ops[i - skip + shift], a.Value, type);
             // The default value of a parameter whose type has a type parameter in it is the default value of the type it has here
             else if (p.Type.ContainsTypeParam())
             {
@@ -591,7 +616,7 @@ public sealed class CallBinder
                 arg = zero;
             }
             // C# takes only a constant, a default value or a new value of a struct as a default: it is built where the call is, as an argument written there would be
-            else arg = _b.Val(_b.Decls.ParameterDefault(method, p, origin), p.Default!);
+            else arg = _b.Decls.ParameterDefault(method, p, origin);
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
             if (arg.Type.Canon != type.Canon)
             {
@@ -606,12 +631,12 @@ public sealed class CallBinder
     // ---- Function values ----
 
     // `f(args)`: a call of a function value, each argument of the type of its parameter. link: `d?.Invoke(args)`, which holds d and calls it when it is not null
-    private Operand Invoke(Node e, Node calleeNode, Operand callee, bool link, int origin)
+    private Operand Invoke(CallSyntax e, ExprSyntax calleeNode, Operand callee, bool link, int origin)
     {
         var chain = BinderState.Chain(callee.E);
         var ct = chain != null ? chain.InnerType : callee.Type;
         // A property with an accessor, named without a receiver, has no bound node as the callee
-        bool property = calleeNode.Kind == NodeKind.Name && callee.E is PropertyPlace;
+        bool property = calleeNode is NameSyntax && callee.E is PropertyPlace;
         // The callee is evaluated, and for `?.` held, before the arguments
         Operand on;
         if (link)
@@ -623,13 +648,13 @@ public sealed class CallBinder
         }
         else on = chain != null ? new Operand(chain.Inner, chain.InnerType, null) : callee;
         var ps = ct.Args!;
-        int n = e.Count;
+        int n = ArgCount(e.Args);
         if (n != ps.Count) Error("CS1593", "Delegate '" + ct.Display() + "' does not take " + n + " arguments", e);
         var given = new List<Operand>();
         for (int i = 0; i < n; i++)
         {
-            var arg = e.Item(i);
-            var value = i < ps.Count ? _b.Exprs.Check(arg.A!, ps[i]) : _b.Exprs.Synthesize(arg.A!);
+            var arg = e.Args![i];
+            var value = _b.Exprs.Argument(arg.Value, i < ps.Count ? ps[i] : null);
             given.Add(value);
             if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
         }
@@ -639,7 +664,7 @@ public sealed class CallBinder
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
 
-    private Operand InvokeNode(Node call, Node calleeNode, Operand on, bool property, List<Operand> given, TypeSym type, int origin)
+    private Operand InvokeNode(CallSyntax call, ExprSyntax calleeNode, Operand on, bool property, List<Operand> given, TypeSym type, int origin)
     {
         var ft = on.Type;
         if (!IsFunction(ft)) return No("call of a delegate of type " + ft.Name, type, origin);
@@ -651,9 +676,9 @@ public sealed class CallBinder
         var args = new List<BoundExpr>();
         for (int i = 0; i < given.Count; i++)
         {
-            var a = call.List![i];
-            if (a.Flags != 0 || a.A == null) return No("out, ref or in argument", type, origin);
-            var arg = _b.Val(given[i], a.A);
+            var a = call.Args![i];
+            if (a.Mods != 0) return No("out, ref or in argument", type, origin);
+            var arg = _b.Val(given[i], a.Value);
             if (arg.Type.Canon != ft.Args[i].Canon) return No("call argument of " + arg.Type.Name + " for " + ft.Args[i].Name, type, origin);
             args.Add(arg);
         }
@@ -664,25 +689,24 @@ public sealed class CallBinder
 
     // The type arguments of the generic type that declares the method a call names: those of the type of its receiver or of the type it is named on (`Box<int>.Of`),
     // and inside the type its own type parameters. Null when the type is not generic
-    private static List<TypeSym>? CalleeOwnerArgs(Node call, Symbol m, TypeSym? recvType)
+    private static List<TypeSym>? CalleeOwnerArgs(CallSyntax call, Symbol m, TypeSym? recvType)
     {
         if (m.Owner == null || m.Owner.TypeParams.Count == 0) return null;
-        var callee = call.A;
-        if (callee != null && callee.Kind == NodeKind.Member && callee.A != null && recvType != null && recvType.Args != null) return recvType.Args;
+        if (call.Callee is MemberAccessSyntax && recvType != null && recvType.Args != null) return recvType.Args;
         return m.Owner.SelfType().Args;
     }
 
-    private Operand UserCall(Node call, Symbol m, ArgList args, bool isExt, Node? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
+    private Operand UserCall(CallSyntax call, Symbol m, ArgList args, bool isExt, ExprSyntax? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
     {
         if (m.Kind != SymKind.Method) return No("call", type, origin);
         var owner = m.Owner;
         if (owner == null) return No("callee", type, origin);
         if (owner.IsRef) return HostCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
         if (type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
-        var callee = call.A!;
+        var callee = call.Callee;
         if (m.TypeParams != null && m.TypeParams.Count > 0 && args.TypeArgs == null) return No("call of a generic method without type arguments", type, origin);
         // An extension method called on its first argument: `xs.Total(f)` is `Agg.Total(xs, f)`
-        bool reduced = isExt && callee.Kind == NodeKind.Member && callee.A != null && !typeReceiver;
+        bool reduced = isExt && callee is MemberAccessSyntax && !typeReceiver;
         var ownerArgs = CalleeOwnerArgs(call, m, receiver != null ? recvOp.Type : null);
         var outs = new List<Place>();
         var given = Arguments(args, m, m.Params, ownerArgs, args.TypeArgs, reduced ? 1 : 0, outs, origin);
@@ -691,7 +715,7 @@ public sealed class CallBinder
         if (reduced)
         {
             if (m.Params == null || m.Params.Count == 0 || !m.IsStatic) return No("call of an extension method", type, origin);
-            var first = _b.Val(recvOp, callee.A!);
+            var first = _b.Val(recvOp, receiver!);
             // The conversion of the receiver to the type of the first parameter is one that keeps the value (to object, to an interface, to a wider number)
             var to = m.Params[0].Type.Subst(ownerArgs, args.TypeArgs);
             if (first.Type.Canon != to.Canon)
@@ -707,11 +731,11 @@ public sealed class CallBinder
         }
         else if (!m.IsStatic)
         {
-            if (callee.Kind == NodeKind.Name) recv = _b.Lvalues.This(owner.SelfType(), origin);
-            else if (callee.Kind == NodeKind.Member && callee.A != null && IsReceiver(recvOp.Type)) recv = _b.Val(recvOp, callee.A);
+            if (callee is NameSyntax) recv = _b.Lvalues.This(owner.SelfType(), origin);
+            else if (callee is MemberAccessSyntax member && IsReceiver(recvOp.Type)) recv = _b.Val(recvOp, member.Receiver);
             else return No("call receiver", type, origin);
         }
-        else if (callee.Kind != NodeKind.Name && !(callee.Kind == NodeKind.Member && callee.A != null && typeReceiver)) return No("static callee", type, origin);
+        else if (!(callee is NameSyntax) && !(callee is MemberAccessSyntax && typeReceiver)) return No("static callee", type, origin);
         BoundExpr built = new BoundCall(recv, m, given, m.IsStatic ? ownerArgs : null, m.TypeParams != null && m.TypeParams.Count > 0 ? args.TypeArgs : null, type, origin);
         if (outs.Count > 0) built = new BoundOutCall(built, outs, type, origin);
         return new Operand(built, type, null);
@@ -719,12 +743,12 @@ public sealed class CallBinder
 
     // A call of a method the host declares (a --ref type). An argument the call omits is not given: the host has its own default.
     // A method of a host object is called on the object, and one of a host struct is a function of the host that takes the struct first
-    private Operand HostCall(Node call, Symbol m, ArgList args, Node? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
+    private Operand HostCall(CallSyntax call, Symbol m, ArgList args, ExprSyntax? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
     {
-        var callee = call.A!;
+        var callee = call.Callee;
         if (m.TypeParams != null || m.IsExtension || m.Owner!.TypeParams.Count > 0) return No("call of a method of a host type", type, origin);
         if (type.Kind != TypeKind.Void && !IsPlain(type) || type.Canon != m.Type.Canon) return No("call of type " + type.Name, type, origin);
-        int count = call.List != null ? call.List.Count : 0;
+        int count = ArgCount(call.Args);
         if (m.Params == null || count > m.Params.Count) return No("call arguments", type, origin);
         var parameters = new List<ParamSym>();
         for (int i = 0; i < count; i++) parameters.Add(m.Params[i]);
@@ -734,15 +758,15 @@ public sealed class CallBinder
         BoundExpr? recv = null;
         if (m.IsStatic)
         {
-            if (callee.Kind != NodeKind.Name && !(callee.Kind == NodeKind.Member && callee.A != null && typeReceiver)) return No("static callee", type, origin);
+            if (!(callee is NameSyntax) && !(callee is MemberAccessSyntax && typeReceiver)) return No("static callee", type, origin);
         }
         else
         {
-            if (callee.Kind != NodeKind.Member || callee.A == null || !IsReceiver(recvOp.Type)) return No("call receiver", type, origin);
-            recv = _b.Val(recvOp, callee.A);
+            if (!(callee is MemberAccessSyntax) || !IsReceiver(recvOp.Type)) return No("call receiver", type, origin);
+            recv = _b.Val(recvOp, receiver!);
         }
         // An out argument is given by a call that names the method on its receiver: the host gives the values after its result
-        if (outs.Count > 0 && callee.Kind != NodeKind.Member) return No("call of a method of a host type with out arguments", type, origin);
+        if (outs.Count > 0 && !(callee is MemberAccessSyntax)) return No("call of a method of a host type with out arguments", type, origin);
         BoundExpr built = new BoundCall(recv, m, given, null, null, type, origin);
         if (outs.Count > 0) built = new BoundOutCall(built, outs, type, origin);
         return new Operand(built, type, null);
@@ -751,13 +775,13 @@ public sealed class CallBinder
     // ---- Methods of built-in types ----
 
     // A method of a built-in type called on a value: `list.Add(x)`, `x.CompareTo(y)`, `rng.Next(6)`, `n.ToString("F2")`
-    private Operand BuiltinCall(Node call, Symbol m, ArgList args, bool isExt, Node? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
+    private Operand BuiltinCall(CallSyntax call, Symbol m, ArgList args, bool isExt, ExprSyntax? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
     {
         if (isExt || m.Kind != SymKind.Method) return No("call", type, origin);
-        var callee = call.A!;
         if (Builtins.HasOut(m)) return OutBuiltinCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
         if (m.IsStatic) return StaticBuiltinCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
-        if (callee.Kind != NodeKind.Member || receiver == null || typeReceiver) return No("call receiver", type, origin);
+        if (!(call.Callee is MemberAccessSyntax) || receiver == null || typeReceiver) return No("call receiver", type, origin);
+        int count = ArgCount(call.Args);
         var rt = recvOp.Type;
         switch (m.Builtin)
         {
@@ -769,30 +793,30 @@ public sealed class CallBinder
             case "Enum.ToString":
             case "Nullable.ToString":
             case "Rune.ToString":
-                if (call.Count != 0 || rt.Kind == TypeKind.String) return No("builtin " + m.Builtin, type, origin);
+                if (count != 0 || rt.Kind == TypeKind.String) return No("builtin " + m.Builtin, type, origin);
                 return new Operand(_b.Conv.Text(recvOp, receiver, origin, "builtin " + m.Builtin + " on "), type, null);
             // ToString() of a value of a type parameter is the ToString() of its argument: the text of a value, the call of the method the argument declares.
             // It faults on null, which the text of a value in a concatenation does not: the value is marked as one that is not null
             case "TypeParam.ToString":
                 {
-                    if (call.Count != 0 || rt.Kind != TypeKind.TypeParam) return No("builtin " + m.Builtin, type, origin);
+                    if (count != 0 || rt.Kind != TypeKind.TypeParam) return No("builtin " + m.Builtin, type, origin);
                     var held = _b.Val(recvOp, receiver);
                     return new Operand(new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin), type, null);
                 }
             case "Object.ToString":
                 {
-                    if (call.Count != 0 || rt.Kind == TypeKind.String) return No("builtin " + m.Builtin, type, origin);
+                    if (count != 0 || rt.Kind == TypeKind.String) return No("builtin " + m.Builtin, type, origin);
                     if (rt.WithoutAnnotation().Kind != TypeKind.Object) return new Operand(_b.Conv.Text(recvOp, receiver, origin, "builtin " + m.Builtin + " on "), type, null);
                     var held = _b.Val(recvOp, receiver);
                     return new Operand(new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin), type, null);
                 }
             // `s.EnumerateRunes()` is what a foreach reads the characters of s from
             case "String.EnumerateRunes":
-                if (call.Count != 0 || rt.Kind != TypeKind.String) return No("builtin " + m.Builtin, type, origin);
+                if (count != 0 || rt.Kind != TypeKind.String) return No("builtin " + m.Builtin, type, origin);
                 return new Operand(new BoundRunes(_b.Val(recvOp, receiver), type, origin), type, null);
             case "String.ToString":
                 {
-                    if (call.Count != 0 || rt.Kind != TypeKind.String) return No("builtin " + m.Builtin, type, origin);
+                    if (count != 0 || rt.Kind != TypeKind.String) return No("builtin " + m.Builtin, type, origin);
                     var text = _b.Val(recvOp, receiver);
                     return new Operand(new BoundNonNull(text, text.Type, origin), type, null);
                 }
@@ -801,7 +825,7 @@ public sealed class CallBinder
             case "Float.ToStringFormat":
             case "Int.ToStringFormat":
                 {
-                    if (call.Count != 1 || call.List![0].Flags != 0 || call.List[0].A == null) return No("builtin " + m.Builtin, type, origin);
+                    if (count != 1 || call.Args![0].Mods != 0) return No("builtin " + m.Builtin, type, origin);
                     var format = args.Ops[0].Const;
                     if (format == null || format.Kind != ConstKind.String) return No("builtin " + m.Builtin + " with a format that is not a constant", type, origin);
                     if (format.S == "" && m.Builtin != "Enum.ToStringFormat") return new Operand(_b.Conv.Text(recvOp, receiver, origin, "builtin " + m.Builtin + " on "), type, null);
@@ -876,23 +900,22 @@ public sealed class CallBinder
     }
 
     // A static method of a built-in type, called on the name of the type: `Console.WriteLine(x)`, `string.Join(sep, list)`, `char.IsDigit(c)`, `MathF.Sqrt(x)`
-    private Operand StaticBuiltinCall(Node call, Symbol m, ArgList args, Node? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
+    private Operand StaticBuiltinCall(CallSyntax call, Symbol m, ArgList args, ExprSyntax? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
     {
-        var callee = call.A!;
-        if (callee.Kind != NodeKind.Member || receiver == null || !typeReceiver) return No("builtin " + m.Builtin, type, origin);
+        if (!(call.Callee is MemberAccessSyntax) || receiver == null || !typeReceiver) return No("builtin " + m.Builtin, type, origin);
         var on = recvOp.Type;
         TypeSym? facade = IsFacade(on) ? on : null;
         if (type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
         if (facade == null && (m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write"))
         {
             var printed = new List<BoundExpr>();
-            if (call.List != null)
+            if (call.Args != null)
             {
-                for (int i = 0; i < call.List.Count; i++)
+                for (int i = 0; i < call.Args.Count; i++)
                 {
-                    var a = call.List[i];
-                    if (a.Flags != 0 || a.A == null) return No("builtin " + m.Builtin, type, origin);
-                    var text = PrintOperand(args.Raw![i], args.Ops[i], a.A, origin);
+                    var a = call.Args[i];
+                    if (a.Mods != 0) return No("builtin " + m.Builtin, type, origin);
+                    var text = PrintOperand(args.Raw![i], args.Ops[i], a.Value, origin);
                     if (text == null) return new Operand(new BoundBad(type, origin), type, null);
                     printed.Add(text);
                 }
@@ -900,7 +923,7 @@ public sealed class CallBinder
             if (printed.Count > 1) return No("builtin " + m.Builtin, type, origin);
             return new Operand(new BoundBuiltinCall(null, m, printed, null, type, origin), type, null);
         }
-        if (Builtins.IsJoin(m) && call.Count == 2) return Join(call, m, args, facade, type, origin);
+        if (Builtins.IsJoin(m) && ArgCount(call.Args) == 2) return Join(call, m, args, facade, type, origin);
         if (m.Row == null && !Builtins.IsJoin(m)) return No("builtin " + m.Builtin, type, origin);
         var given = Arguments(args, m, m.Params, null, args.TypeArgs, 0, null, origin);
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
@@ -910,7 +933,7 @@ public sealed class CallBinder
 
     // What Console.WriteLine writes for an argument: an integer and a string are written as they are, and any other value as its text.
     // The argument is the value converted to object (given); the text is made from the value before that conversion (written)
-    private BoundExpr? PrintOperand(Operand written, Operand given, Node at, int origin)
+    private BoundExpr? PrintOperand(Operand written, Operand given, Syntax at, int origin)
     {
         var inner = _b.Conv.IsBoxing(written.Type, given.Type) ? written : given;
         var t = inner.Type;
@@ -937,18 +960,18 @@ public sealed class CallBinder
     }
 
     // `string.Join(separator, values)`: values is a List, an array, or the keys or the values of a Dictionary
-    private Operand Join(Node call, Symbol m, ArgList args, TypeSym? facade, TypeSym type, int origin)
+    private Operand Join(CallSyntax call, Symbol m, ArgList args, TypeSym? facade, TypeSym type, int origin)
     {
-        var first = call.List![0];
-        var second = call.List[1];
-        if (first.Flags != 0 || second.Flags != 0 || first.A == null || second.A == null) return No("builtin " + m.Builtin, type, origin);
-        var separator = _b.Val(args.Ops[0], first.A);
+        var first = call.Args![0];
+        var second = call.Args[1];
+        if (first.Mods != 0 || second.Mods != 0) return No("builtin " + m.Builtin, type, origin);
+        var separator = _b.Val(args.Ops[0], first.Value);
         if (separator.Type.Kind != TypeKind.String) return No("builtin " + m.Builtin + " with a separator of type " + separator.Type.Name, type, origin);
         // The values as written: a conversion that keeps them as they are is not part of the call
         var joined = args.Raw![1];
         var vt = joined.Type;
         if (!IsPlain(vt)) return No("builtin " + m.Builtin + " of " + vt.Name, type, origin);
-        var values = _b.Val(joined, second.A);
+        var values = _b.Val(joined, second.Value);
         if (values.Type.Canon != vt.Canon) return No("builtin " + m.Builtin + " of " + values.Type.Name, type, origin);
         var list = new List<BoundExpr>();
         list.Add(separator);
@@ -957,11 +980,10 @@ public sealed class CallBinder
     }
 
     // A built-in method that gives a second value through an out parameter: `d.TryGetValue(key, out v)`, `int.TryParse(s, out n)`, `float.TryParse(s, out f)`
-    private Operand OutBuiltinCall(Node call, Symbol m, ArgList args, Node? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
+    private Operand OutBuiltinCall(CallSyntax call, Symbol m, ArgList args, ExprSyntax? receiver, Operand recvOp, bool typeReceiver, TypeSym type, int origin)
     {
-        var callee = call.A!;
-        if (type.Kind != TypeKind.Bool || call.Count != 2 || m.Params == null || m.Params.Count != 2 || !m.Params[1].IsOut) return No("builtin " + m.Builtin, type, origin);
-        if (callee.Kind != NodeKind.Member || receiver == null) return No("call receiver", type, origin);
+        if (type.Kind != TypeKind.Bool || ArgCount(call.Args) != 2 || m.Params == null || m.Params.Count != 2 || !m.Params[1].IsOut) return No("builtin " + m.Builtin, type, origin);
+        if (!(call.Callee is MemberAccessSyntax) || receiver == null) return No("call receiver", type, origin);
         BoundExpr? recv = null;
         List<TypeSym>? typeArgs = null;
         if (m.Builtin == "Dict.TryGetValue")

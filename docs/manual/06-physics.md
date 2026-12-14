@@ -16,7 +16,7 @@ Phys2d.Begin(world);
 var floor = Phys2d.Body(world, "floor", new BodyDesc { Type = Phys2d.BodyType.Static });
 if (floor != null)
 {
-    Phys2d.Box(floor, "box", new BoxDesc { HalfW = 10, HalfH = 0.5f });
+    Phys2d.Box(floor, "box", new BoxDesc { Hx = 10, Hy = 0.5f });
 }
 
 var ball = Phys2d.Body(world, "ball", new BodyDesc
@@ -26,7 +26,7 @@ var ball = Phys2d.Body(world, "ball", new BodyDesc
 });
 if (ball != null)
 {
-    Phys2d.Circle(ball, "col", new CircleDesc { Radius = 0.5f });
+    Phys2d.Circle(ball, "col", new CircleDesc { R = 0.5f });
 }
 
 Phys2d.Step(world, tickDt);

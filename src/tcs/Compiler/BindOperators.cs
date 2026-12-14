@@ -17,7 +17,7 @@ public sealed class OperatorBinder
         _c = b.C;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     private BoundExpr No(string what, TypeSym type, int origin)
     {
@@ -27,14 +27,14 @@ public sealed class OperatorBinder
 
     // ---- Unary ----
 
-    public Operand Unary(Node e)
+    public Operand Unary(UnarySyntax e)
     {
         var origin = _b.Pos(e);
-        string op = e.Text;
+        string op = e.Op;
         Operand a;
-        if (op == "-" && e.A!.Kind == NodeKind.IntLit)
+        if (op == "-" && e.Operand is IntLiteralSyntax)
         {
-            a = _b.Exprs.Synthesize(e.A);
+            a = _b.Exprs.Synthesize(e.Operand);
             if (_b.Exprs.ExactMin)
             {
                 // -2147483648
@@ -42,7 +42,7 @@ public sealed class OperatorBinder
                 return UnaryDone(e, a, TypeSym.IntType, null, min, origin);
             }
         }
-        else a = _b.Exprs.Synthesize(e.A!);
+        else a = _b.Exprs.Synthesize(e.Operand);
         var t = a.Type;
         if (t.IsError) return UnaryDone(e, a, t, null, null, origin);
         if (t.Kind == TypeKind.Nullable && (op == "-" || op == "!" || op == "~" || op == "+"))
@@ -51,7 +51,7 @@ public sealed class OperatorBinder
             var inner = op == "!" ? TypeSym.BoolType : Promote(t.Elem);
             if (inner != null && (op != "!" || t.Elem.Kind == TypeKind.Bool))
             {
-                a = _b.Conv.Coerce(a, _c.Interner.NullableOf(inner), e.A!);
+                a = _b.Conv.Coerce(a, _c.Interner.NullableOf(inner), e.Operand);
                 return UnaryDone(e, a, _c.Interner.NullableOf(inner), null, null, origin);
             }
         }
@@ -59,7 +59,7 @@ public sealed class OperatorBinder
         {
             case "!":
                 {
-                    a = _b.Conv.Coerce(a, TypeSym.BoolType, e.A!);
+                    a = _b.Conv.Coerce(a, TypeSym.BoolType, e.Operand);
                     return UnaryDone(e, a, TypeSym.BoolType, null, Constants.FoldNot(a.Const), origin);
                 }
             case "-":
@@ -76,7 +76,7 @@ public sealed class OperatorBinder
                         Error("CS0023", "Operator '" + op + "' cannot be applied to operand of type '" + t.Display() + "'", e);
                         return UnaryDone(e, a, TypeSym.ErrorType, null, null, origin);
                     }
-                    a = _b.Conv.Coerce(a, pt, e.A!);
+                    a = _b.Conv.Coerce(a, pt, e.Operand);
                     return UnaryDone(e, a, pt, null, Constants.FoldSign(_b, e, a.Const, pt), origin);
                 }
             case "~":
@@ -88,7 +88,7 @@ public sealed class OperatorBinder
                         Error("CS0023", "Operator '~' cannot be applied to operand of type '" + t.Display() + "'", e);
                         return UnaryDone(e, a, TypeSym.ErrorType, null, null, origin);
                     }
-                    a = _b.Conv.Coerce(a, pt, e.A!);
+                    a = _b.Conv.Coerce(a, pt, e.Operand);
                     return UnaryDone(e, a, pt, null, Constants.FoldComplement(a.Const), origin);
                 }
         }
@@ -96,38 +96,38 @@ public sealed class OperatorBinder
         return UnaryDone(e, a, TypeSym.ErrorType, null, null, origin);
     }
 
-    private Operand UnaryDone(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
+    private Operand UnaryDone(UnarySyntax u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
     {
         if (_b.Checks.Checking(u)) _b.Checks.Unary(u, type, sym);
         return new Operand(UnaryNode(u, a, type, sym, c, origin), type, c);
     }
 
-    private BoundExpr UnaryNode(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
+    private BoundExpr UnaryNode(UnarySyntax u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
     {
         if (sym != null && sym.Builtin == "")
         {
             var operands = new List<Operand>();
             operands.Add(a);
-            var nodes = new List<Node>();
-            nodes.Add(u.A!);
+            var nodes = new List<ExprSyntax>();
+            nodes.Add(u.Operand);
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded is its value: what is reachable is decided from it
         if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // int.MinValue is written as the negation of a literal that is not an int
-        if (u.Text == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
+        if (u.Op == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
         var t = a.Type;
         if (!IsPlain(t) || !IsPlain(type)) return No("unary operand", type, origin);
-        if (u.Text == "+") return _b.Val(a, u.A!);
+        if (u.Op == "+") return _b.Val(a, u.Operand);
         var held = IlTypes.UnwrapNullable(t);
         BoundUnaryOp op;
-        if (u.Text == "-" && (held.Kind == TypeKind.Int || held.Kind == TypeKind.UInt)) op = _b.CheckedOps && t.Kind == TypeKind.Int ? BoundUnaryOp.IntNegChecked : BoundUnaryOp.IntNeg;
-        else if (u.Text == "-" && IsFloat(held)) op = BoundUnaryOp.FloatNeg;
-        else if (u.Text == "~" && (held.Kind == TypeKind.Int || held.Kind == TypeKind.UInt || held.Kind == TypeKind.Enum)) op = BoundUnaryOp.IntNot;
-        else if (u.Text == "!" && held.Kind == TypeKind.Bool) op = BoundUnaryOp.BoolNot;
-        else return No("operator " + u.Text + " on " + t.Name, type, origin);
-        var e = _b.Val(a, u.A!);
-        if (e.Type.Canon != t.Canon) return No("operator " + u.Text + " on " + e.Type.Name, type, origin);
+        if (u.Op == "-" && (held.Kind == TypeKind.Int || held.Kind == TypeKind.UInt)) op = _b.CheckedOps && t.Kind == TypeKind.Int ? BoundUnaryOp.IntNegChecked : BoundUnaryOp.IntNeg;
+        else if (u.Op == "-" && IsFloat(held)) op = BoundUnaryOp.FloatNeg;
+        else if (u.Op == "~" && (held.Kind == TypeKind.Int || held.Kind == TypeKind.UInt || held.Kind == TypeKind.Enum)) op = BoundUnaryOp.IntNot;
+        else if (u.Op == "!" && held.Kind == TypeKind.Bool) op = BoundUnaryOp.BoolNot;
+        else return No("operator " + u.Op + " on " + t.Name, type, origin);
+        var e = _b.Val(a, u.Operand);
+        if (e.Type.Canon != t.Canon) return No("operator " + u.Op + " on " + e.Type.Name, type, origin);
         if (IsNullable(t)) return new BoundLiftedUnary(op, e, type, origin);
         return new BoundUnary(op, e, type, origin);
     }
@@ -156,19 +156,19 @@ public sealed class OperatorBinder
 
     // ---- `++` and `--` ----
 
-    // `x++` and `--x`: x = x + 1. The value of the postfix form is x before the write
-    public Operand Step(Node e)
+    // `x++` and `--x`: x = x + 1. The value of the postfix form is x before the write.
+    // e is the PrefixSyntax or the PostfixSyntax (postfix), and text its operator
+    public Operand Step(ExprSyntax e, string text, ExprSyntax operand, bool postfix)
     {
         var origin = _b.Pos(e);
-        var target = _b.Lvalues.Target(e.A!);
+        var target = _b.Lvalues.Target(operand);
         var t = target.Type;
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
-            Error("CS0023", "Operator '" + e.Text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
+            Error("CS0023", "Operator '" + text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
         if (_b.Checks.Checking(e)) _b.Checks.Step(e, t);
-        var place = _b.Lvalues.Place(target, e.A!);
+        var place = _b.Lvalues.Place(target, operand);
         var pt = place.Type;
-        bool up = e.Text == "++";
-        bool old = e.Kind == NodeKind.PostIncDec;
+        bool up = text == "++";
         var held = IlTypes.UnwrapNullable(pt);
         BoundExpr one;
         BoundBinaryOp op;
@@ -184,46 +184,46 @@ public sealed class OperatorBinder
         }
         else return new Operand(No("step on " + pt.Name, t, origin), t, null);
         if (IsNullable(pt)) one = new BoundConversion(BoundConversionKind.ToNullable, one, _c.Interner.NullableOf(one.Type), origin);
-        return new Operand(new BoundCompoundAssign(op, place, one, null, old, pt, origin), t, null);
+        return new Operand(new BoundCompoundAssign(op, place, one, null, postfix, pt, origin), t, null);
     }
 
     // ---- Binary ----
 
     // Whether e is the default literal without a type; parentheses around it leave it the same literal, as in C#
-    private static bool IsDefaultLiteral(Node e) => ExprBinder.IsDefaultLiteral(e);
+    private static bool IsDefaultLiteral(ExprSyntax e) => ExprBinder.IsDefaultLiteral(e);
 
-    public Operand Binary(Node e, TypeSym? expected)
+    public Operand Binary(BinarySyntax e, TypeSym? expected)
     {
         var origin = _b.Pos(e);
-        string op = e.Text;
+        string op = e.Op;
         if (op == "??") return Coalesce(e, expected, origin);
         Operand a;
         Operand b;
         if (op == "&&" || op == "||")
         {
-            a = _b.Exprs.Check(e.A!, TypeSym.BoolType);
-            b = _b.Exprs.Check(e.B!, TypeSym.BoolType);
+            a = _b.Exprs.Check(e.Left, TypeSym.BoolType);
+            b = _b.Exprs.Check(e.Right, TypeSym.BoolType);
             return Done(e, a, b, a, b, TypeSym.BoolType, null, Constants.FoldLogical(op, a.Const, b.Const), origin, 0, 0);
         }
         int afterA;
         // == default / != default: the type of default comes from the other operand
-        if ((op == "==" || op == "!=") && IsDefaultLiteral(e.A!))
+        if ((op == "==" || op == "!=") && IsDefaultLiteral(e.Left))
         {
-            b = _b.Exprs.Synthesize(e.B!);
-            a = _b.Exprs.Bind(e.A!, b.Type);
+            b = _b.Exprs.Synthesize(e.Right);
+            a = _b.Exprs.Bind(e.Left, b.Type);
             afterA = _b.Temps.Count;
         }
-        else if ((op == "==" || op == "!=") && IsDefaultLiteral(e.B!))
+        else if ((op == "==" || op == "!=") && IsDefaultLiteral(e.Right))
         {
-            a = _b.Exprs.Synthesize(e.A!);
+            a = _b.Exprs.Synthesize(e.Left);
             afterA = _b.Temps.Count;
-            b = _b.Exprs.Bind(e.B!, a.Type);
+            b = _b.Exprs.Bind(e.Right, a.Type);
         }
         else
         {
-            a = _b.Exprs.Synthesize(e.A!);
+            a = _b.Exprs.Synthesize(e.Left);
             afterA = _b.Temps.Count;
-            b = _b.Exprs.Synthesize(e.B!);
+            b = _b.Exprs.Synthesize(e.Right);
         }
         int afterB = _b.Temps.Count;
         var x = a;
@@ -235,18 +235,18 @@ public sealed class OperatorBinder
         // Delegate combination (multicast) is not mapped
         if ((op == "+" || op == "-") && lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda))
         {
-            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
+            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
             return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
         }
         // User-defined operators (choose the one that matches the arguments from the operators of both operand types)
         if (lt.Decl != null && lt.Kind != TypeKind.Interface && lt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Interface && rt.Kind != TypeKind.Enum)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(op, 2), e.A!, a, e.B!, b, lt, rt);
+            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(op, 2), e.Left, a, e.Right, b, lt, rt);
             if (cand != null)
             {
                 var oa = _b.Overloads.OperatorOwnerArgs;
-                a = _b.Conv.Coerce(a, cand.Params![0].Type.Subst(oa, null), e.A!);
-                b = _b.Conv.Coerce(b, cand.Params[1].Type.Subst(oa, null), e.B!);
+                a = _b.Conv.Coerce(a, cand.Params![0].Type.Subst(oa, null), e.Left);
+                b = _b.Conv.Coerce(b, cand.Params[1].Type.Subst(oa, null), e.Right);
                 return Done(e, x, y, a, b, cand.Type.Subst(oa, null), cand, null, origin, afterA, afterB);
             }
         }
@@ -255,23 +255,23 @@ public sealed class OperatorBinder
             case "+":
                 if (lt.Kind == TypeKind.String || rt.Kind == TypeKind.String)
                 {
-                    _b.Exprs.CheckStringifiable(a.Type, e.A!);
-                    _b.Exprs.CheckStringifiable(b.Type, e.B!);
+                    _b.Exprs.CheckStringifiable(a.Type, e.Left);
+                    _b.Exprs.CheckStringifiable(b.Type, e.Right);
                     return Done(e, x, y, a, b, TypeSym.StringType, null, Constants.FoldConcat(a.Const, b.Const), origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(b, rt, lt))
                 {
-                    b = _b.Conv.Coerce(b, lt.Decl!.EnumBase!, e.B!);
+                    b = _b.Conv.Coerce(b, lt.Decl!.EnumBase!, e.Right);
                     return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
                 }
                 if (rt.Kind == TypeKind.Enum && ConvertsToEnumBase(a, lt, rt))
                 {
-                    a = _b.Conv.Coerce(a, rt.Decl!.EnumBase!, e.A!);
+                    a = _b.Conv.Coerce(a, rt.Decl!.EnumBase!, e.Left);
                     return Done(e, x, y, a, b, rt, null, null, origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Delegate && rt.Kind == TypeKind.Delegate)
                 {
-                    _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
+                    _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
                     return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
                 }
                 return Arithmetic(e, x, y, origin, afterA, afterB);
@@ -284,7 +284,7 @@ public sealed class OperatorBinder
                 }
                 if (lt.Kind == TypeKind.Enum && ConvertsToEnumBase(b, rt, lt))
                 {
-                    b = _b.Conv.Coerce(b, lt.Decl!.EnumBase!, e.B!);
+                    b = _b.Conv.Coerce(b, lt.Decl!.EnumBase!, e.Right);
                     return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
                 }
                 return Arithmetic(e, x, y, origin, afterA, afterB);
@@ -302,8 +302,8 @@ public sealed class OperatorBinder
                         Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                         return Done(e, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
                     }
-                    a = _b.Conv.Coerce(a, pl, e.A!);
-                    b = _b.Conv.Coerce(b, TypeSym.IntType, e.B!);
+                    a = _b.Conv.Coerce(a, pl, e.Left);
+                    b = _b.Conv.Coerce(b, TypeSym.IntType, e.Right);
                     return Done(e, x, y, a, b, pl, null, Constants.FoldInt(_b, e, a.Const, b.Const, pl), origin, afterA, afterB);
                 }
             case "&":
@@ -312,7 +312,7 @@ public sealed class OperatorBinder
                 if (lt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool)
                 {
                     // Non-short-circuit bool & | ^ are not mapped to the VM / C (and / or short-circuit)
-                    _c.Refuse(Refusal.Syntax("expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), Reason.Semantic), e);
+                    _c.Refuse(Refusal.Syntax("expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), Reason.Semantic), _b.File!, e);
                     return Done(e, x, y, a, b, TypeSym.BoolType, null, null, origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Enum && lt.Canon == rt.Canon) return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
@@ -325,8 +325,8 @@ public sealed class OperatorBinder
                         Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                         return Done(e, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
                     }
-                    a = _b.Conv.Coerce(a, pt, e.A!);
-                    b = _b.Conv.Coerce(b, pt, e.B!);
+                    a = _b.Conv.Coerce(a, pt, e.Left);
+                    b = _b.Conv.Coerce(b, pt, e.Right);
                     return Done(e, x, y, a, b, pt, null, Constants.FoldInt(_b, e, a.Const, b.Const, pt), origin, afterA, afterB);
                 }
             case "==":
@@ -342,12 +342,12 @@ public sealed class OperatorBinder
                     if (pt == null)
                     {
                         if (TryLifted(e, a, b, true)) return Done(e, x, y, _x, _y, _liftedType, null, null, origin, afterA, afterB);
-                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted comparison", Reason.Semantic), e);
+                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted comparison", Reason.Semantic), _b.File!, e);
                         else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                         return Done(e, x, y, a, b, TypeSym.BoolType, null, null, origin, afterA, afterB);
                     }
-                    a = _b.Conv.Coerce(a, pt, e.A!);
-                    b = _b.Conv.Coerce(b, pt, e.B!);
+                    a = _b.Conv.Coerce(a, pt, e.Left);
+                    b = _b.Conv.Coerce(b, pt, e.Right);
                     return Done(e, x, y, a, b, TypeSym.BoolType, null, Constants.FoldCompare(op, a.Const, b.Const), origin, afterA, afterB);
                 }
         }
@@ -357,7 +357,7 @@ public sealed class OperatorBinder
 
     // The operator is decided: x and y are the operands as written, and a and b the operands converted to what the operator takes.
     // afterA and afterB are how many temporaries the body had when each operand was bound
-    private Operand Done(Node e, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
+    private Operand Done(BinarySyntax e, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
     {
         if (_b.Checks.Checking(e)) _b.Checks.Binary(e, x, y, a, b, type, sym);
         return new Operand(BinaryNode(e, a, b, type, sym, c, origin, afterA, afterB), type, c);
@@ -402,7 +402,7 @@ public sealed class OperatorBinder
     private TypeSym _liftedType = TypeSym.ErrorType;
 
     // Operators with T? operands (lifted operators; null if either side is null)
-    private bool TryLifted(Node e, Operand a, Operand b, bool comparison)
+    private bool TryLifted(BinarySyntax e, Operand a, Operand b, bool comparison)
     {
         var lt = a.Type;
         var rt = b.Type;
@@ -411,18 +411,18 @@ public sealed class OperatorBinder
         var ri = rt.Kind == TypeKind.Nullable ? rt.Elem : rt;
         if (lt.Kind == TypeKind.Null || rt.Kind == TypeKind.Null) return false;
         TypeSym? pt;
-        if (li.Kind == TypeKind.Bool && ri.Kind == TypeKind.Bool && (e.Text == "&" || e.Text == "|" || e.Text == "^")) pt = TypeSym.BoolType;
-        else if ((e.Text == "<<" || e.Text == ">>") && Promote(li) != null) pt = Promote(li);
+        if (li.Kind == TypeKind.Bool && ri.Kind == TypeKind.Bool && (e.Op == "&" || e.Op == "|" || e.Op == "^")) pt = TypeSym.BoolType;
+        else if ((e.Op == "<<" || e.Op == ">>") && Promote(li) != null) pt = Promote(li);
         else pt = BinaryPromote(li, ri);
         if (pt == null) return false;
         var npt = _c.Interner.NullableOf(pt);
-        _x = _b.Conv.Coerce(a, npt, e.A!);
-        _y = _b.Conv.Coerce(b, e.Text == ">>" || e.Text == "<<" ? _c.Interner.NullableOf(TypeSym.IntType) : npt, e.B!);
+        _x = _b.Conv.Coerce(a, npt, e.Left);
+        _y = _b.Conv.Coerce(b, e.Op == ">>" || e.Op == "<<" ? _c.Interner.NullableOf(TypeSym.IntType) : npt, e.Right);
         _liftedType = comparison ? TypeSym.BoolType : npt;
         return true;
     }
 
-    private Operand Arithmetic(Node e, Operand a, Operand b, int origin, int afterA, int afterB)
+    private Operand Arithmetic(BinarySyntax e, Operand a, Operand b, int origin, int afterA, int afterB)
     {
         var x = a;
         var y = b;
@@ -432,17 +432,17 @@ public sealed class OperatorBinder
         if (pt == null)
         {
             if (TryLifted(e, a, b, false)) return Done(e, x, y, _x, _y, _liftedType, null, null, origin, afterA, afterB);
-            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted arithmetic", Reason.Semantic), e);
-            else Error("CS0019", "Operator '" + e.Text + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
+            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted arithmetic", Reason.Semantic), _b.File!, e);
+            else Error("CS0019", "Operator '" + e.Op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
             return Done(e, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
         }
-        a = _b.Conv.Coerce(a, pt, e.A!);
-        b = _b.Conv.Coerce(b, pt, e.B!);
-        var c = pt.Kind == TypeKind.Float ? Constants.FoldFloat(e.Text, a.Const, b.Const) : Constants.FoldInt(_b, e, a.Const, b.Const, pt);
+        a = _b.Conv.Coerce(a, pt, e.Left);
+        b = _b.Conv.Coerce(b, pt, e.Right);
+        var c = pt.Kind == TypeKind.Float ? Constants.FoldFloat(e.Op, a.Const, b.Const) : Constants.FoldInt(_b, e, a.Const, b.Const, pt);
         return Done(e, x, y, a, b, pt, null, c, origin, afterA, afterB);
     }
 
-    private Operand Equality(Node e, Operand a, Operand b, int origin, int afterA, int afterB)
+    private Operand Equality(BinarySyntax e, Operand a, Operand b, int origin, int afterA, int afterB)
     {
         var x = a;
         var y = b;
@@ -456,16 +456,16 @@ public sealed class OperatorBinder
             if (!other.IsNullable && other.Kind != TypeKind.Null && other.Kind != TypeKind.TypeParam)
             {
                 // int == null is always false (C# warns)
-                if (other.Kind == TypeKind.Struct) Error("CS0019", "Operator '" + e.Text + "' cannot be applied to operands of type '" + other.Display() + "' and '<null>'", e);
+                if (other.Kind == TypeKind.Struct) Error("CS0019", "Operator '" + e.Op + "' cannot be applied to operands of type '" + other.Display() + "' and '<null>'", e);
             }
             return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
         }
         var pt = BinaryPromoteOperands(a, b, lt, rt);
         if (pt != null)
         {
-            a = _b.Conv.Coerce(a, pt, e.A!);
-            b = _b.Conv.Coerce(b, pt, e.B!);
-            return Done(e, x, y, a, b, type, null, Constants.FoldCompare(e.Text, a.Const, b.Const), origin, afterA, afterB);
+            a = _b.Conv.Coerce(a, pt, e.Left);
+            b = _b.Conv.Coerce(b, pt, e.Right);
+            return Done(e, x, y, a, b, type, null, Constants.FoldCompare(e.Op, a.Const, b.Const), origin, afterA, afterB);
         }
         if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable)
         {
@@ -477,26 +477,26 @@ public sealed class OperatorBinder
                 if (pp != null && !(inner.Canon == pp.Canon && innerR.Canon == pp.Canon))
                 {
                     // int? == float? etc. use a common type with both sides lifted
-                    a = _b.Conv.Coerce(a, _c.Interner.NullableOf(pp), e.A!);
-                    b = _b.Conv.Coerce(b, _c.Interner.NullableOf(pp), e.B!);
+                    a = _b.Conv.Coerce(a, _c.Interner.NullableOf(pp), e.Left);
+                    b = _b.Conv.Coerce(b, _c.Interner.NullableOf(pp), e.Right);
                 }
                 return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
             }
         }
         if (lt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool || lt.Kind == TypeKind.String && rt.Kind == TypeKind.String)
         {
-            return Done(e, x, y, a, b, type, null, Constants.FoldEqual(e.Text, a.Const, b.Const), origin, afterA, afterB);
+            return Done(e, x, y, a, b, type, null, Constants.FoldEqual(e.Op, a.Const, b.Const), origin, afterA, afterB);
         }
         if (lt.Kind == TypeKind.Tuple || rt.Kind == TypeKind.Tuple)
         {
-            _c.Refuse(Refusal.Syntax("TupleEquality", Reason.Semantic), e);
+            _c.Refuse(Refusal.Syntax("TupleEquality", Reason.Semantic), _b.File!, e);
             return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
         }
         // Value equality of record structs
         if (lt.Kind == TypeKind.Struct && lt.Canon == rt.Canon && lt.Decl != null && lt.Decl.IsRecord) return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
         if (lt.Kind == TypeKind.Enum && lt.Canon == rt.Canon)
         {
-            return Done(e, x, y, a, b, type, null, Constants.FoldEqual(e.Text, a.Const, b.Const), origin, afterA, afterB);
+            return Done(e, x, y, a, b, type, null, Constants.FoldEqual(e.Op, a.Const, b.Const), origin, afterA, afterB);
         }
         bool ok = false;
         if (lt.Kind == TypeKind.Enum && b.Const != null && b.Const.Kind == ConstKind.Int && b.Const.I == 0) ok = true;
@@ -507,7 +507,7 @@ public sealed class OperatorBinder
         {
             if (lt.Kind == TypeKind.Struct || rt.Kind == TypeKind.Struct)
             {
-                Error("CS0019", "Operator '" + e.Text + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
+                Error("CS0019", "Operator '" + e.Op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                 ok = true;
             }
             else if (lt.Canon == rt.Canon || _b.Conv.IsImplicitlyConvertible(lt, rt) || _b.Conv.IsImplicitlyConvertible(rt, lt)) ok = true;
@@ -515,30 +515,30 @@ public sealed class OperatorBinder
         }
         // Between type arguments known to be reference types (where T : class), it is a reference comparison
         if (!ok && lt.Kind == TypeKind.TypeParam && lt.Canon == rt.Canon && _b.Conv.IsReferenceTypeParam(lt)) ok = true;
-        if (!ok) Error("CS0019", "Operator '" + e.Text + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
+        if (!ok) Error("CS0019", "Operator '" + e.Op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
         return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
     }
 
-    private Operand Coalesce(Node e, TypeSym? expected, int origin)
+    private Operand Coalesce(BinarySyntax e, TypeSym? expected, int origin)
     {
-        var a = _b.Exprs.Synthesize(e.A!);
+        var a = _b.Exprs.Synthesize(e.Left);
         int afterA = _b.Temps.Count;
         var x = a;
         var lt = a.Type;
         Operand b;
         if (lt.IsError)
         {
-            b = _b.Exprs.Bind(e.B!, expected);
+            b = _b.Exprs.Bind(e.Right, expected);
             return Done(e, x, b, a, b, TypeSym.ErrorType, null, null, origin, afterA, _b.Temps.Count);
         }
         if (!lt.IsNullable)
         {
             Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
-            b = _b.Exprs.Synthesize(e.B!);
+            b = _b.Exprs.Synthesize(e.Right);
             return Done(e, x, b, a, b, lt, null, null, origin, afterA, _b.Temps.Count);
         }
         var inner = lt.Kind == TypeKind.Nullable ? lt.Elem : lt;
-        b = _b.Exprs.Bind(e.B!, inner);
+        b = _b.Exprs.Bind(e.Right, inner);
         int afterB = _b.Temps.Count;
         var y = b;
         var rt = b.Type;
@@ -548,20 +548,20 @@ public sealed class OperatorBinder
             if (_b.Conv.ImplicitKind(b.Const, rt, inner) < 0 && _b.Conv.IsImplicitlyConvertible(inner, rt))
             {
                 // byte? ?? int: the result has the right-hand type
-                a = _b.Conv.Coerce(a, rt.Kind == TypeKind.Nullable ? rt : _c.Interner.NullableOf(rt), e.A!);
+                a = _b.Conv.Coerce(a, rt.Kind == TypeKind.Nullable ? rt : _c.Interner.NullableOf(rt), e.Left);
                 return Done(e, x, y, a, b, rt, null, null, origin, afterA, afterB);
             }
-            b = _b.Conv.Coerce(b, inner, e.B!);
+            b = _b.Conv.Coerce(b, inner, e.Right);
             return Done(e, x, y, a, b, inner, null, null, origin, afterA, afterB);
         }
         if (_b.Conv.IsImplicitlyConvertible(rt, lt) || rt.Kind == TypeKind.Lambda || rt.Kind == TypeKind.MethodGroup)
         {
-            b = _b.Conv.Coerce(b, lt, e.B!);
+            b = _b.Conv.Coerce(b, lt, e.Right);
             return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
         }
         if (_b.Conv.IsImplicitlyConvertible(lt, rt))
         {
-            a = _b.Conv.Coerce(a, rt, e.A!);
+            a = _b.Conv.Coerce(a, rt, e.Left);
             return Done(e, x, y, a, b, rt, null, null, origin, afterA, afterB);
         }
         Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
@@ -569,7 +569,7 @@ public sealed class OperatorBinder
     }
 
     // The node of a binary operator on the operands a and b, converted to what the operator takes: the operator is the one the table has for their types
-    private BoundExpr BinaryNode(Node bin, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
+    private BoundExpr BinaryNode(BinarySyntax bin, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
     {
         var lt = a.Type;
         var rt = b.Type;
@@ -578,62 +578,62 @@ public sealed class OperatorBinder
             var operands = new List<Operand>();
             operands.Add(a);
             operands.Add(b);
-            var nodes = new List<Node>();
-            nodes.Add(bin.A!);
-            nodes.Add(bin.B!);
+            var nodes = new List<ExprSyntax>();
+            nodes.Add(bin.Left);
+            nodes.Add(bin.Right);
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded (a comparison of constants, && and || of constants) is its value: what is reachable is decided from it
         if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the remainder at run time faults on it (il-spec §5)
-        if (bin.Text == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
-        bool equality = bin.Text == "==" || bin.Text == "!=";
+        if (bin.Op == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
+        bool equality = bin.Op == "==" || bin.Op == "!=";
         // `x == null`: the literal has the type of the other operand
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
         {
             var other = lt.Kind == TypeKind.Null ? rt : lt;
             bool never = IsInteger(other) || IsFloat(other) || other.Kind == TypeKind.Bool || other.Kind == TypeKind.Enum;
-            if (!IsReference(other) && !IsNullable(other) && !never) return No("operator " + bin.Text + " on " + other.Name + " and null", type, origin);
-            var value = lt.Kind == TypeKind.Null ? _b.Val(b, bin.B!) : _b.Val(a, bin.A!);
+            if (!IsReference(other) && !IsNullable(other) && !never) return No("operator " + bin.Op + " on " + other.Name + " and null", type, origin);
+            var value = lt.Kind == TypeKind.Null ? _b.Val(b, bin.Right) : _b.Val(a, bin.Left);
             // A value that is never null is compared as the `T?` that has it with none: the value is still evaluated
             if (never)
             {
                 var maybe = _c.Interner.NullableOf(other);
-                if (value.Type.Canon != other.Canon || !IsPlain(maybe)) return No("operator " + bin.Text + " on " + value.Type.Name + " and null", type, origin);
+                if (value.Type.Canon != other.Canon || !IsPlain(maybe)) return No("operator " + bin.Op + " on " + value.Type.Name + " and null", type, origin);
                 BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
                 BoundExpr absent = new BoundConst(new ConstValue(ConstKind.Null), maybe, origin);
-                var same = bin.Text == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
+                var same = bin.Op == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
                 return lt.Kind == TypeKind.Null ? new BoundLifted(same, absent, held, type, origin) : new BoundLifted(same, held, absent, type, origin);
             }
             // A `T?` is not null when it has a value
             if (IsNullable(other))
             {
-                if (value.Type.Canon != other.Canon) return No("operator " + bin.Text + " on " + value.Type.Name + " and null", type, origin);
+                if (value.Type.Canon != other.Canon) return No("operator " + bin.Op + " on " + value.Type.Name + " and null", type, origin);
                 BoundExpr has = new BoundUnary(BoundUnaryOp.HasValue, value, type, origin);
-                return bin.Text == "!=" ? has : new BoundUnary(BoundUnaryOp.BoolNot, has, type, origin);
+                return bin.Op == "!=" ? has : new BoundUnary(BoundUnaryOp.BoolNot, has, type, origin);
             }
             BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), other, origin);
-            var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
+            var nullOp = other.Kind == TypeKind.String ? (bin.Op == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Op == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
             return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, type, origin) : new BoundBinary(nullOp, value, none, type, origin);
         }
-        if (bin.Text == "+" && type.Kind == TypeKind.String)
+        if (bin.Op == "+" && type.Kind == TypeKind.String)
         {
             // Each operand is evaluated, and then made a string, before the next one
             int beforeText = _b.Temps.Count;
-            var first = _b.Conv.Text(a, bin.A!, origin, "operator + on string and ");
+            var first = _b.Conv.Text(a, bin.Left, origin, "operator + on string and ");
             _b.SwapTemps(afterA, beforeText, _b.Temps.Count);
-            var second = _b.Conv.Text(b, bin.B!, origin, "operator + on string and ");
+            var second = _b.Conv.Text(b, bin.Right, origin, "operator + on string and ");
             return new BoundBinary(BoundBinaryOp.StringConcat, first, second, type, origin);
         }
-        if (!IsPlain(type) || !IsPlain(lt) || !IsPlain(rt)) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-        if (bin.Text == "??")
+        if (!IsPlain(type) || !IsPlain(lt) || !IsPlain(rt)) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+        if (bin.Op == "??")
         {
             // On a `T?` the value is the T it has, or the right operand (a T, or a `T?` when the result is one)
             bool held = IsNullable(lt);
             if (!held && (!IsReference(lt) || lt.Canon != rt.Canon || type.Canon != lt.Canon)) return No("operator ?? on " + lt.Name + " and " + rt.Name, type, origin);
             if (held && type.Canon != rt.Canon || held && rt.Canon != lt.Canon && rt.Canon != lt.Elem.Canon) return No("operator ?? on " + lt.Name + " and " + rt.Name, type, origin);
-            var first = _b.Val(a, bin.A!);
-            var second = _b.Val(b, bin.B!);
+            var first = _b.Val(a, bin.Left);
+            var second = _b.Val(b, bin.Right);
             if (first.Type.Canon != lt.Canon || second.Type.Canon != rt.Canon) return No("operator ?? on " + first.Type.Name + " and " + second.Type.Name, type, origin);
             return new BoundBinary(BoundBinaryOp.Coalesce, first, second, type, origin);
         }
@@ -642,49 +642,49 @@ public sealed class OperatorBinder
         if (lt.Kind == TypeKind.Enum || rt.Kind == TypeKind.Enum)
         {
             // An enum is its number: the operators are the ones of ints, between two values of one enum, or of an enum and an integer
-            if (!(lt.Kind == TypeKind.Enum || IsInteger(lt)) || !(rt.Kind == TypeKind.Enum || IsInteger(rt))) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-            if (lt.Kind == TypeKind.Enum && rt.Kind == TypeKind.Enum && lt.Canon != rt.Canon) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-            if (equality) op = bin.Text == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
-            else if (!OperatorOf(bin.Text, TypeKind.Int, out op)) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
-            if (op == BoundBinaryOp.IntMul || op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntShl || op == BoundBinaryOp.IntShr) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
+            if (!(lt.Kind == TypeKind.Enum || IsInteger(lt)) || !(rt.Kind == TypeKind.Enum || IsInteger(rt))) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+            if (lt.Kind == TypeKind.Enum && rt.Kind == TypeKind.Enum && lt.Canon != rt.Canon) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+            if (equality) op = bin.Op == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
+            else if (!OperatorOf(bin.Op, TypeKind.Int, out op)) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
+            if (op == BoundBinaryOp.IntMul || op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntShl || op == BoundBinaryOp.IntShr) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
             if (IlTypes.IsUIntEnum(lt) || IlTypes.IsUIntEnum(rt)) op = Unsigned(op);
         }
         else if (equality && (IsObject(lt) || lt.Kind == TypeKind.Object || lt.Kind == TypeKind.TypeParam) && (IsObject(rt) || rt.Kind == TypeKind.Object || rt.Kind == TypeKind.TypeParam))
         {
             // Two records of one class are compared by their members
-            if (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord && lt.Canon == rt.Canon) op = bin.Text == "==" ? BoundBinaryOp.RecordEq : BoundBinaryOp.RecordNe;
+            if (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord && lt.Canon == rt.Canon) op = bin.Op == "==" ? BoundBinaryOp.RecordEq : BoundBinaryOp.RecordNe;
             // An object of a class and one of an interface, or of object, are compared by identity. A record on either side of two types is compared by the IL as records are
-            else if (lt.Canon != rt.Canon && (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord || rt.Kind == TypeKind.Class && rt.Decl!.IsRecord)) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-            else op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
+            else if (lt.Canon != rt.Canon && (lt.Kind == TypeKind.Class && lt.Decl!.IsRecord || rt.Kind == TypeKind.Class && rt.Decl!.IsRecord)) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+            else op = bin.Op == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
         }
         // A function value is compared only with null (a null that has its type: `f == default`)
         else if (equality && IsFunction(lt) && IsFunction(rt))
         {
-            var f = _b.Val(a, bin.A!);
-            var g = _b.Val(b, bin.B!);
+            var f = _b.Val(a, bin.Left);
+            var g = _b.Val(b, bin.Right);
             bool none = f is BoundConst fl && fl.Value.Kind == ConstKind.Null || g is BoundConst gl && gl.Value.Kind == ConstKind.Null;
-            if (!none) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
-            return new BoundBinary(bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe, f, g, type, origin);
+            if (!none) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
+            return new BoundBinary(bin.Op == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe, f, g, type, origin);
         }
         // A shift counts by an int, whatever integer it shifts
-        else if ((bin.Text == "<<" || bin.Text == ">>") && (lt.Kind == TypeKind.Int || lt.Kind == TypeKind.UInt) && IsInteger(rt)) op = bin.Text == "<<" ? BoundBinaryOp.IntShl : BoundBinaryOp.IntShr;
-        else if (lt.Kind != rt.Kind && !(IsFloat(lt) && IsFloat(rt))) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
+        else if ((bin.Op == "<<" || bin.Op == ">>") && (lt.Kind == TypeKind.Int || lt.Kind == TypeKind.UInt) && IsInteger(rt)) op = bin.Op == "<<" ? BoundBinaryOp.IntShl : BoundBinaryOp.IntShr;
+        else if (lt.Kind != rt.Kind && !(IsFloat(lt) && IsFloat(rt))) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
         // Two collections of one type, and two Randoms, are the same when they are the same object
         else if (equality && (IsCollection(lt) || lt.Kind == TypeKind.Random))
         {
-            if (lt.Canon != rt.Canon) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-            op = bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
+            if (lt.Canon != rt.Canon) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+            op = bin.Op == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe;
         }
         // Two values of one record struct are compared by their members
         else if (equality && IsStruct(lt) && lt.Kind == TypeKind.Struct && lt.Decl!.IsRecord)
         {
-            if (lt.Canon != rt.Canon) return No("operator " + bin.Text + " on " + lt.Name + " and " + rt.Name, type, origin);
-            op = bin.Text == "==" ? BoundBinaryOp.ValueEq : BoundBinaryOp.ValueNe;
+            if (lt.Canon != rt.Canon) return No("operator " + bin.Op + " on " + lt.Name + " and " + rt.Name, type, origin);
+            op = bin.Op == "==" ? BoundBinaryOp.ValueEq : BoundBinaryOp.ValueNe;
         }
-        else if (equality && lt.Kind == TypeKind.String) op = bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe;
-        else if (!OperatorOf(bin.Text, lt.Kind, out op)) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
+        else if (equality && lt.Kind == TypeKind.String) op = bin.Op == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe;
+        else if (!OperatorOf(bin.Op, lt.Kind, out op)) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
         if (_b.CheckedOps && type.Kind == TypeKind.Int) op = Checked(op);
-        return new BoundBinary(op, _b.Val(a, bin.A!), _b.Val(b, bin.B!), type, origin);
+        return new BoundBinary(op, _b.Val(a, bin.Left), _b.Val(b, bin.Right), type, origin);
     }
 
     // + - * in a checked context
@@ -707,31 +707,31 @@ public sealed class OperatorBinder
     }
 
     // An operator on operands of which one is a `T?`: the operator of T on two `T?` (a T operand is the `T?` that has it)
-    private BoundExpr Lifted(Node bin, Operand a, Operand b, TypeSym type, int origin)
+    private BoundExpr Lifted(BinarySyntax bin, Operand a, Operand b, TypeSym type, int origin)
     {
         var lt = a.Type;
         var rt = b.Type;
-        string what = "operator " + bin.Text + " on " + lt.Name + " and " + rt.Name;
+        string what = "operator " + bin.Op + " on " + lt.Name + " and " + rt.Name;
         var held = IlTypes.UnwrapNullable(IsNullable(lt) ? lt : rt);
-        bool comparison = bin.Text == "==" || bin.Text == "!=" || bin.Text == "<" || bin.Text == "<=" || bin.Text == ">" || bin.Text == ">=";
+        bool comparison = bin.Op == "==" || bin.Op == "!=" || bin.Op == "<" || bin.Op == "<=" || bin.Op == ">" || bin.Op == ">=";
         if (IlTypes.UnwrapNullable(lt).Canon != IlTypes.UnwrapNullable(rt).Canon && !(held.Kind == TypeKind.Enum && (IsInteger(IlTypes.UnwrapNullable(lt)) || IsInteger(IlTypes.UnwrapNullable(rt))))) return No(what, type, origin);
         BoundBinaryOp op;
-        if (held.Kind == TypeKind.Bool && bin.Text == "&") op = BoundBinaryOp.TriAnd;
-        else if (held.Kind == TypeKind.Bool && bin.Text == "|") op = BoundBinaryOp.TriOr;
+        if (held.Kind == TypeKind.Bool && bin.Op == "&") op = BoundBinaryOp.TriAnd;
+        else if (held.Kind == TypeKind.Bool && bin.Op == "|") op = BoundBinaryOp.TriOr;
         // ^ on two `bool?` is the lifted ^ of the bits
-        else if (held.Kind == TypeKind.Bool && bin.Text == "^") op = BoundBinaryOp.IntXor;
-        else if (held.Kind == TypeKind.Enum && (bin.Text == "==" || bin.Text == "!=")) op = bin.Text == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
-        else if (!OperatorOf(bin.Text, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op) || op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr) return No(what, type, origin);
+        else if (held.Kind == TypeKind.Bool && bin.Op == "^") op = BoundBinaryOp.IntXor;
+        else if (held.Kind == TypeKind.Enum && (bin.Op == "==" || bin.Op == "!=")) op = bin.Op == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
+        else if (!OperatorOf(bin.Op, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op) || op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr) return No(what, type, origin);
         if (comparison ? type.Kind != TypeKind.Bool : !IsNullable(type)) return No(what, type, origin);
-        var l = _b.Val(a, bin.A!);
-        var r = _b.Val(b, bin.B!);
+        var l = _b.Val(a, bin.Left);
+        var r = _b.Val(b, bin.Right);
         if (!IsNullable(l.Type)) l = new BoundConversion(BoundConversionKind.ToNullable, l, _c.Interner.NullableOf(l.Type), origin);
         if (!IsNullable(r.Type)) r = new BoundConversion(BoundConversionKind.ToNullable, r, _c.Interner.NullableOf(r.Type), origin);
         return new BoundLifted(op, l, r, type, origin);
     }
 
     // An operator the program declares (+ - * / % and the negation) is a call of its method with the operands as arguments
-    private BoundExpr UserOperator(Symbol op, List<Node> nodes, List<Operand> operands, TypeSym type, int origin)
+    private BoundExpr UserOperator(Symbol op, List<ExprSyntax> nodes, List<Operand> operands, TypeSym type, int origin)
     {
         if (op.Kind == SymKind.Method && op.Owner != null && op.Owner.IsRef && op.Decl != null) return HostOperator(op.Operator, nodes, operands, type, origin);
         if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || Names.Operator(op) == null || op.Params == null || op.Params.Count != operands.Count)
@@ -764,7 +764,7 @@ public sealed class OperatorBinder
     }
 
     // An operator of a type of the host: the host computes it
-    private BoundExpr HostOperator(string op, List<Node> nodes, List<Operand> operands, TypeSym type, int origin)
+    private BoundExpr HostOperator(string op, List<ExprSyntax> nodes, List<Operand> operands, TypeSym type, int origin)
     {
         bool known = operands.Count == 1 ? op == "-" : op == "+" || op == "-" || op == "*" || op == "/" || op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
         if (!known || !IsPlain(type)) return No("operator " + op + " of a host type", type, origin);
@@ -844,35 +844,35 @@ public sealed class OperatorBinder
 
     // ---- Assignment ----
 
-    public Operand Assign(Node e)
+    public Operand Assign(AssignSyntax e)
     {
         var origin = _b.Pos(e);
-        string op = e.Text;
-        var targetNode = e.A!;
+        string op = e.Op;
+        var targetNode = e.Target;
         // `_! = expr` is not a discard but an assignment to the name `_`, as in C#
-        if (op == "=" && targetNode.Kind == NodeKind.Name && targetNode.Text == "_" && !targetNode.NullForgiving && _b.LookupLocal("_", null) == null)
+        if (op == "=" && targetNode is NameSyntax name && name.Name == "_" && !_b.File!.NullForgiving(targetNode) && _b.LookupLocal("_", null) == null)
         {
             // `_ = value`: the value is evaluated and dropped
-            var dropped = _b.Exprs.Synthesize(e.B!);
+            var dropped = _b.Exprs.Synthesize(e.Value);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, dropped.Type);
-            var value = _b.Val(dropped, e.B!);
+            var value = _b.Val(dropped, e.Value);
             return new Operand(new BoundAssign(_b.Lvalues.Discard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
         var target = _b.Lvalues.Target(targetNode);
         // C# does not allow the null-forgiving `!` on the target of an assignment (it does on ++ / -- and out arguments)
-        var forgiven = targetNode.NullForgivingNode();
+        var forgiven = _b.File!.NullForgivingNode(targetNode);
         if (forgiven != null) Error("CS8598", "The suppression operator is not allowed in this context", forgiven);
         var tt = target.Type;
         if (op == "=")
         {
-            if (targetNode.Kind == NodeKind.Member && targetNode.Value == 1) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", targetNode);
+            if (targetNode is MemberAccessSyntax member && member.Conditional) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", targetNode);
             Operand value;
-            if (e.B!.Kind == NodeKind.ArrayInit) value = _b.News.ArrayInitializer(e.B, tt);
-            else value = _b.Conv.Coerce(_b.Exprs.Bind(e.B, tt), tt, e.B);
+            if (e.Value is ArrayInitSyntax init) value = _b.News.ArrayInitializer(init, tt);
+            else value = _b.Conv.Coerce(_b.Exprs.Bind(e.Value, tt), tt, e.Value);
             var place = _b.Lvalues.Place(target, targetNode);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, tt);
             var t = place.Type;
-            var given = _b.Val(value, e.B);
+            var given = _b.Val(value, e.Value);
             if (given.Type.Canon != t.Canon) return new Operand(No("assignment of " + given.Type.Name + " to " + t.Name, tt, origin), tt, null);
             return new Operand(new BoundAssign(place, given, t, origin), tt, null);
         }
@@ -880,16 +880,16 @@ public sealed class OperatorBinder
         {
             if (!tt.IsNullable && !tt.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             var inner = tt.Kind == TypeKind.Nullable ? tt.Elem : tt;
-            var fallback = _b.Exprs.Bind(e.B!, inner);
+            var fallback = _b.Exprs.Bind(e.Value, inner);
             // The value of a ??= b (b also T?) is T?
             var type = tt.Kind == TypeKind.Nullable && fallback.Type.Kind == TypeKind.Nullable ? tt : inner;
-            fallback = _b.Conv.Coerce(fallback, type, e.B!);
+            fallback = _b.Conv.Coerce(fallback, type, e.Value);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, type);
             return new Operand(CoalesceAssign(e, target, fallback, type, origin), type, null);
         }
         // Compound assignment: a op= b is a = (T)(a op b)
         string bop = op.Replace("=", "");
-        var b = _b.Exprs.Synthesize(e.B!);
+        var b = _b.Exprs.Synthesize(e.Value);
         var rt = b.Type;
         Symbol? sym = null;
         _compounded = b;
@@ -903,26 +903,26 @@ public sealed class OperatorBinder
     private Operand _compounded;
 
     // Decides the operator of `target bop= b` (reporting when there is none), and leaves the operand converted in _compounded. Gives the operator the program declares, if it is one
-    private Symbol? Compound(Node e, string bop, Operand target, TypeSym tt, Operand b, TypeSym rt)
+    private Symbol? Compound(AssignSyntax e, string bop, Operand target, TypeSym tt, Operand b, TypeSym rt)
     {
-        string op = e.Text;
+        string op = e.Op;
         _compounded = b;
         if (bop == "+" && tt.Kind == TypeKind.String)
         {
-            _b.Exprs.CheckStringifiable(b.Type, e.B!);
+            _b.Exprs.CheckStringifiable(b.Type, e.Value);
             return null;
         }
         if ((bop == "+" || bop == "-") && tt.Kind == TypeKind.Delegate)
         {
-            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
+            _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
             return null;
         }
         if (tt.Decl != null && tt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Enum && rt.Kind != TypeKind.Interface)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(bop, 2), e.A!, target, e.B!, b, tt, rt);
+            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(bop, 2), e.Target, target, e.Value, b, tt, rt);
             if (cand != null)
             {
-                _compounded = _b.Conv.Coerce(b, cand.Params![1].Type, e.B!);
+                _compounded = _b.Conv.Coerce(b, cand.Params![1].Type, e.Value);
                 return cand;
             }
         }
@@ -930,7 +930,7 @@ public sealed class OperatorBinder
         {
             if (bop == "&" || bop == "|" || bop == "^")
             {
-                _compounded = _b.Conv.Coerce(b, tt, e.B!);
+                _compounded = _b.Conv.Coerce(b, tt, e.Value);
                 return null;
             }
             if (bop == "+" || bop == "-")
@@ -942,13 +942,13 @@ public sealed class OperatorBinder
                 if (!applies) Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
                 // A T? operand picks the lifted operator, and then b must convert implicitly to E, which T? does not
                 else if (nullable) Error("CS0266", "Cannot implicitly convert type '" + rt.Display() + "' to '" + tt.Display() + "'. An explicit conversion exists (are you missing a cast?)", e);
-                else _compounded = _b.Conv.Coerce(b, tt.Decl!.EnumBase!, e.B!);
+                else _compounded = _b.Conv.Coerce(b, tt.Decl!.EnumBase!, e.Value);
                 return null;
             }
         }
         if (tt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool && (bop == "&" || bop == "|" || bop == "^"))
         {
-            _c.Refuse(Refusal.Syntax("expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), Reason.Semantic), e);
+            _c.Refuse(Refusal.Syntax("expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), Reason.Semantic), _b.File!, e);
             return null;
         }
         var pt = bop == "<<" || bop == ">>" ? Promote(tt) : BinaryPromote(tt, rt);
@@ -960,30 +960,30 @@ public sealed class OperatorBinder
             if (lp != null || li.Kind == TypeKind.Bool && ri.Kind == TypeKind.Bool)
             {
                 var ip = lp ?? TypeSym.BoolType;
-                _compounded = _b.Conv.Coerce(b, bop == "<<" || bop == ">>" ? _c.Interner.NullableOf(TypeSym.IntType) : _c.Interner.NullableOf(ip), e.B!);
+                _compounded = _b.Conv.Coerce(b, bop == "<<" || bop == ">>" ? _c.Interner.NullableOf(TypeSym.IntType) : _c.Interner.NullableOf(ip), e.Value);
                 return null;
             }
         }
         if (pt == null || !tt.IsNumeric)
         {
-            if (tt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted compound assignment", Reason.Semantic), e);
+            if (tt.Kind == TypeKind.Nullable) _c.Refuse(Refusal.Syntax("lifted compound assignment", Reason.Semantic), _b.File!, e);
             else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
             return null;
         }
-        if (bop == "<<" || bop == ">>") _compounded = _b.Conv.Coerce(b, TypeSym.IntType, e.B!);
-        else _compounded = _b.Conv.Coerce(b, pt, e.B!);
+        if (bop == "<<" || bop == ">>") _compounded = _b.Conv.Coerce(b, TypeSym.IntType, e.Value);
+        else _compounded = _b.Conv.Coerce(b, pt, e.Value);
         if (pt.Kind == TypeKind.Float && tt.Kind != TypeKind.Float && tt.Kind != TypeKind.Double)
             Error("CS0266", "Cannot implicitly convert type 'float' to '" + tt.Display() + "'. An explicit conversion exists (are you missing a cast?)", e);
         return null;
     }
 
     // `x ??= y`: y is evaluated and written only when x is null. The value of the expression is x afterwards (of a `T?`: the T it has)
-    private BoundExpr CoalesceAssign(Node assign, Operand target, Operand value, TypeSym type, int origin)
+    private BoundExpr CoalesceAssign(AssignSyntax assign, Operand target, Operand value, TypeSym type, int origin)
     {
-        var place = _b.Lvalues.Place(target, assign.A!);
+        var place = _b.Lvalues.Place(target, assign.Target);
         var t = place.Type;
         if (!IsReference(t) && !IsNullable(t)) return No("assignment ??= on " + t.Name, type, origin);
-        var fallback = _b.Val(value, assign.B!);
+        var fallback = _b.Val(value, assign.Value);
         if (IsNullable(t) && fallback.Type.Canon == t.Elem.Canon) fallback = new BoundConversion(BoundConversionKind.ToNullable, fallback, t, origin);
         if (fallback.Type.Canon != t.Canon) return No("assignment ??= of " + fallback.Type.Name + " to " + t.Name, type, origin);
         BoundExpr whole = new BoundCompoundAssign(BoundBinaryOp.Coalesce, place, fallback, null, false, t, origin);
@@ -992,9 +992,9 @@ public sealed class OperatorBinder
     }
 
     // `target op= value`: with an operator the program declares, a concatenation on a string, or the operator the table has for the numbers of the target
-    private BoundExpr CompoundNode(Node assign, Operand target, Operand value, Symbol? sym, int origin)
+    private BoundExpr CompoundNode(AssignSyntax assign, Operand target, Operand value, Symbol? sym, int origin)
     {
-        var place = _b.Lvalues.Place(target, assign.A!);
+        var place = _b.Lvalues.Place(target, assign.Target);
         var t = place.Type;
         var type = target.Type;
         // `x op= y` with an operator the program declares
@@ -1007,19 +1007,19 @@ public sealed class OperatorBinder
             var owned = op.Owner.TypeParams.Count > 0 ? t.Args : null;
             if (op.Owner.TypeParams.Count > 0 && (t.Decl != op.Owner || owned == null)) return No("user operator on " + t.Name, type, origin);
             if (op.Params[0].Type.Subst(owned, null).Canon != t.Canon || op.Type.Subst(owned, null).Canon != t.Canon) return No("user operator on " + t.Name, type, origin);
-            var operand = _b.Val(value, assign.B!);
+            var operand = _b.Val(value, assign.Value);
             var second = op.Params[1].Type.Subst(owned, null);
             if (operand.Type.Canon != second.Canon) return No("user operator on " + operand.Type.Name + " for " + second.Name, type, origin);
             return new BoundCompoundAssign(BoundBinaryOp.IntAdd, place, operand, op, false, t, origin);
         }
         // `s += v` on a string is a concatenation
-        if (assign.Text == "+=" && t.Kind == TypeKind.String)
+        if (assign.Op == "+=" && t.Kind == TypeKind.String)
         {
-            var added = _b.Conv.Text(value, assign.B!, origin, "operator + on string and ");
+            var added = _b.Conv.Text(value, assign.Value, origin, "operator + on string and ");
             return new BoundCompoundAssign(BoundBinaryOp.StringConcat, place, added, null, false, t, origin);
         }
         string text = "";
-        switch (assign.Text)
+        switch (assign.Op)
         {
             case "+=": text = "+"; break;
             case "-=": text = "-"; break;
@@ -1036,13 +1036,13 @@ public sealed class OperatorBinder
         var held = IlTypes.UnwrapNullable(t);
         BoundBinaryOp found;
         var kind = IsInteger(held) || held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind;
-        if (text == "" || !OperatorOf(text, kind, out found)) return No("assignment " + assign.Text + " on " + t.Name, type, origin);
-        var right = _b.Val(value, assign.B!);
+        if (text == "" || !OperatorOf(text, kind, out found)) return No("assignment " + assign.Op + " on " + t.Name, type, origin);
+        var right = _b.Val(value, assign.Value);
         var rk = IlTypes.UnwrapNullable(right.Type);
         bool fits = IsFloat(held) ? IsFloat(rk) : (IsInteger(rk) || rk.Kind == TypeKind.Enum);
-        if (!fits) return No("assignment " + assign.Text + " of " + right.Type.Name + " to " + t.Name, type, origin);
+        if (!fits) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
         if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, _c.Interner.NullableOf(right.Type), origin);
-        if (!IsNullable(t) && IsNullable(right.Type)) return No("assignment " + assign.Text + " of " + right.Type.Name + " to " + t.Name, type, origin);
+        if (!IsNullable(t) && IsNullable(right.Type)) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
         return new BoundCompoundAssign(found, place, right, null, false, t, origin);
     }
 }
