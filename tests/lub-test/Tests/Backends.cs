@@ -31,12 +31,49 @@ public static class Backends
             await Refused(run, ["vulkan:lavapipe", "sdlgpu:" + Path.Combine(run.Temp, "missing_icd.json")], "not found", env);
         });
         yield return new Test("backend.device-misfit", Labels, run => Refused(run, ["metal:warp", "openxr:x", "d3d12:lavapipe", "vulkan:warp"], "does not fit"));
-        yield return new Test("backend.unknown", Labels, async run =>
+        yield return new Test("backend.unknown", Labels, run => Refused(run, ["nosuch"], "unknown backend"));
+        yield return new Test("backend.args.vm", Labels, async run =>
         {
-            await Refused(run, ["nosuch"], "unknown backend");
-            var missing = await WithoutFlag(run, "TestIndexedDraw", null, ["--backend"]);
-            run.Check(missing.ExitCode == 1, $"--backend without a value: lub exited with {missing.ExitCode}, not 1");
-            run.Check(missing.Text.Contains("--backend needs", StringComparison.Ordinal), "--backend without a value: expected an error that says what it needs");
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestBitMask", "--headless"]);
+        });
+        // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
+        if (site.Linux)
+        {
+            yield return new Test("backend.args.dotnet", Labels, async run =>
+            {
+                await Prepare.DotnetCsTests(run);
+                await BadArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestBitMask", "--headless"], Prepare.NativeLib(run.Site));
+            });
+        }
+        // lub looks for the entry among the arguments as the player reads them, so the value of --backend before a sample name is not taken for the entry.
+        // The sample is copied, because lub writes what it compiles into .lub/ next to the .csproj
+        yield return new Test("backend.sample-name", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            var sample = Path.Combine(run.Temp, "samples", "00_hello");
+            Directory.CreateDirectory(sample);
+            foreach (var file in Directory.GetFiles(site.Path_("samples", "00_hello"))) File.Copy(file, Path.Combine(sample, Path.GetFileName(file)));
+            var env = await Prepare.TcsEnv(run);
+            env["LUB_CS_LIB"] = site.Path_("cs-lib");
+            var png = Path.Combine(run.Temp, "capture.png");
+            var output = await run.Exec(site.Lub, ["--backend", site.Backend, "00_hello", "--headless", "--capture", png, "--capture-frame", "3"], env, run.Temp,
+                TimeSpan.FromMinutes(10));
+            DrewWith(run, output, site.Backend, png);
+        });
+        // A game shipped as an export snapshot with the player next to it starts with no entry: the player runs the .tcsb next to itself, and --backend still chooses the pair
+        yield return new Test("backend.exported", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            var snapshot = Path.Combine(run.Temp, "snapshot");
+            var noDisplay = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+            await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestIndexedDraw", "-o", snapshot], noDisplay);
+            var png = Path.Combine(run.Temp, "capture.png");
+            var output = await run.Exec(CopyPlayer(site, snapshot), ["--backend", site.Backend, "--headless", "--capture", png, "--capture-frame", "3", "--fixed-dt", CsRuntime.FixedDt],
+                noDisplay, run.Temp, TimeSpan.FromMinutes(10));
+            DrewWith(run, output, site.Backend, png);
         });
         // An XR headset and a browser page are where these draw, so with --headless they stop at startup
         yield return new Test("backend.headless-refused", Labels, async run =>
@@ -82,6 +119,47 @@ public static class Backends
         run.Check(File.Exists(png), "no capture was written");
     }
 
+    /// <summary>The run exited with 0, drew with the backend of the pair, and wrote the capture.</summary>
+    private static void DrewWith(Run run, Output output, string pair, string png)
+    {
+        run.Check(output.Ok, $"exited with {output.ExitCode}");
+        run.Check(output.Text.Contains("backend selected: " + Site.BackendOf(pair), StringComparison.Ordinal), $"expected {Site.BackendOf(pair)} to draw");
+        run.Check(File.Exists(png), "no capture was written");
+    }
+
+    /// <summary>Copies lub into dir with the libraries it loads from next to itself (on Windows), as a player shipped with an export snapshot, and returns the copy.</summary>
+    private static string CopyPlayer(Site site, string dir)
+    {
+        var player = Path.Combine(dir, Path.GetFileName(site.Lub));
+        File.Copy(site.Lub, player);
+        if (site.Windows)
+        {
+            foreach (var dll in Directory.GetFiles(site.Build, "*.dll")) File.Copy(dll, Path.Combine(dir, Path.GetFileName(dll)));
+            Directory.CreateDirectory(Path.Combine(dir, "D3D12"));
+            foreach (var dll in Directory.GetFiles(Path.Combine(site.Build, "D3D12"), "*.dll")) File.Copy(dll, Path.Combine(dir, "D3D12", Path.GetFileName(dll)));
+        }
+        return player;
+    }
+
+    /// <summary>Every host (the tcs VM player, .NET execution, a tcs C game) refuses at startup, with exit code 1 and an error that says why, a --backend without its value
+    /// and a --backend given twice, rather than choosing one of the two. args are what the host needs to start a game that ends by itself, without --backend.</summary>
+    internal static async Task BadArgs(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    {
+        const string needs = "lub: --backend needs <backend>[:<device>]";
+        foreach (var (bad, error) in new[]
+        {
+            (new[] { "--backend" }, needs),
+            (new[] { "--backend", "" }, needs),
+            (new[] { "--backend", "nosuch", "--backend", run.Site.Backend }, "lub: --backend is given twice"),
+        })
+        {
+            var output = await run.Exec(exe, [.. args, .. bad], env, timeout: TimeSpan.FromMinutes(10));
+            var shown = string.Join(" ", bad.Select(a => a.Length == 0 ? "''" : a));
+            run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
+            run.Check(output.Text.Contains(error, StringComparison.Ordinal), $"{shown}: expected `{error}`");
+        }
+    }
+
     /// <summary>lub refuses each value at startup: it exits with 1 and an error that names the device, and starts no backend.</summary>
     private static async Task Refused(Run run, string[] values, string reason, IDictionary<string, string?>? env = null)
     {
@@ -98,11 +176,11 @@ public static class Backends
         }
     }
 
-    /// <summary>Runs one entry of tests/cs with --headless and the arguments given, without the --backend that Run.Headless adds.</summary>
-    private static async Task<Output> WithoutFlag(Run run, string entry, IDictionary<string, string?>? env, string[]? args = null)
+    /// <summary>Runs one entry of tests/cs with --headless, without the --backend that Run.Headless adds.</summary>
+    private static async Task<Output> WithoutFlag(Run run, string entry, IDictionary<string, string?>? env)
     {
         await Prepare.Lub(run);
         await Prepare.CsTests(run);
-        return await run.Exec(run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", entry, "--headless", .. args ?? []], env, timeout: TimeSpan.FromMinutes(10));
+        return await run.Exec(run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", entry, "--headless"], env, timeout: TimeSpan.FromMinutes(10));
     }
 }

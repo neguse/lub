@@ -22,6 +22,7 @@ public static class Bindings
         yield return new Test("bindings.host.link", ["bindings"], HostLink);
         yield return new Test("bindings.host.events", ["bindings"], HostEvents);
         yield return new Test("bindings.host.errors", ["bindings"], HostErrors);
+        yield return new Test("bindings.host.args", ["bindings", "backend"], HostArgs);
         yield return new Test("bindings.lub-gen.entries", ["bindings"], Entries);
         yield return new Test("bindings.vm.main", ["bindings"], VmMain);
         yield return new Test("bindings.vm.struct", ["bindings"], VmStruct);
@@ -142,15 +143,9 @@ public static class Bindings
     /// TCS_GC_STRESS, which collects up to the old generation at every frame boundary: both must print the expected lines.</summary>
     private static async Task HostRun(Run run, string source, string expected, string? stderrHas)
     {
-        var dir = run.Temp;
-        var game = Path.Combine(dir, "game.c");
-        var binding = Path.Combine(dir, "binding.c");
-        await Generate(run, "cs-lib/lub_stub.cs", [source], game, binding);
         foreach (var stress in new[] { false, true })
         {
-            var exe = Path.Combine(dir, stress ? "host-stress" : "host");
-            string[] define = stress ? ["-DTCS_GC_STRESS=1"] : [];
-            await Cc(run, [.. CFlags, "-I" + dir, .. define, .. HostDefines(game, binding), "src/tcs_host.c", "tests/c/tcs_event_host.c", "-lm", "-o", exe]);
+            var exe = await HostProgram(run, source, stress);
             var output = await run.Exec(exe, []);
             var printed = Lines(output);
             // The expected lines end with the exit code when the host is expected to fail
@@ -160,6 +155,22 @@ public static class Bindings
             if (stderrHas != null) run.Check(output.Text.Contains(stderrHas, StringComparison.Ordinal), "no `" + stderrHas + "` in the output");
         }
     }
+
+    /// <summary>src/tcs_host.c built with the game of source against the fake lub_host_* (tests/c/tcs_event_host.c), with TCS_GC_STRESS if stress.</summary>
+    private static async Task<string> HostProgram(Run run, string source, bool stress = false)
+    {
+        var dir = run.Temp;
+        var game = Path.Combine(dir, "game.c");
+        var binding = Path.Combine(dir, "binding.c");
+        await Generate(run, "cs-lib/lub_stub.cs", [source], game, binding);
+        var exe = Path.Combine(dir, stress ? "host-stress" : "host");
+        string[] define = stress ? ["-DTCS_GC_STRESS=1"] : [];
+        await Cc(run, [.. CFlags, "-I" + dir, .. define, .. HostDefines(game, binding), "src/tcs_host.c", "tests/c/tcs_event_host.c", "-lm", "-o", exe]);
+        return exe;
+    }
+
+    // A tcs C game reads --backend as the tcs VM player and .NET execution do
+    private static async Task HostArgs(Run run) => await Backends.BadArgs(run, await HostProgram(run, "tests/c/tcs_event.cs"), []);
 
     // src/tcs_host.c passes polled events to the OnEvent of the entry. After Quit, the remaining events are not passed, and that frame is not run.
     // The game keeps the received EventData in a List across frames. On an iteration where a frame cannot be started (the fake frame_begin returns false once), it waits 16ms
