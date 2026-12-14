@@ -119,7 +119,7 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
 - null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みの操作が呼ぶ関数と Random の引数 (組み込みの操作の表の `fn` と `random`) は、`IlNonNull` を通すか、null にならない式 (receiver の `<this>`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
-  検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。検査は、それを受ける operation の文で、operand を読んだ後に行う。field への代入 (`o.F = v`) と呼び出しは値と引数の後に検査する: 値と引数の operation は前の文で一時の変数 (`__tcs_tN`) に置いてあるので、検査はその後になる。object の中の struct への代入 (`o.S.X = v`) は値の前に検査する: 値に operation があるときは、検査 (`IlNonNull`) を値より前の文にする
+  検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。検査は、それを受ける operation の文で、operand を読んだ後に行う。field への代入 (`o.F = v`) と呼び出しは値と引数の後に検査する: 値と引数の operation は前の文で一時の変数 (`<tN>`) に置いてあるので、検査はその後になる。object の中の struct への代入 (`o.S.X = v`) は値の前に検査する: 値に operation があるときは、検査 (`IlNonNull`) を値より前の文にする
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
 ctor。override は ToString だけ、T246 で契約完成）

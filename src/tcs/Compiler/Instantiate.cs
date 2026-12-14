@@ -1294,7 +1294,7 @@ public sealed class Instantiator : TempSource
         return conv;
     }
 
-    /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。名前は、builder が open な body に作った temporary (`__tcs_bN`) の続き。</summary>
+    /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。名前は、builder が open な body に作った temporary (`<bN>`) の続き。</summary>
     public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
         var local = new LocalSym(Names.Temp("b" + _temps), value.Type);

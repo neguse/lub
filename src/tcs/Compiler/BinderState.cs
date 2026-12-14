@@ -125,7 +125,7 @@ public interface TempSource
 public sealed record BodyRefusal(Diagnostic Diagnostic, Node Statement);
 
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
-// Temps is how many temporaries (`__tcs_bN`) the binder made in it: a pass that makes more goes on from there
+// Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there
 public sealed class BoundBody
 {
     public BoundBlock? Block;
