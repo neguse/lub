@@ -1,5 +1,6 @@
 """Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
-Writes the children of IL nodes (Children) and the text for diagnostics (Dump) in the order of the record members (excluding Origin).
+Writes the children of IL nodes (Children, Each), the text for diagnostics (Dump) in the order of the record members (excluding Origin),
+and the hash of a tree (IlHash).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
 Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty) or its position (Origin) replaced, and the child expressions of an expression.
 Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)
@@ -7,6 +8,7 @@ Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in 
 import os
 import re
 import sys
+import zlib
 
 here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, 'Il.cs'), encoding='utf-8').read()
@@ -112,6 +114,7 @@ def dump_expr(typ, f):
 lines = []
 lines.append('// Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.')
 lines.append('using System.Collections.Generic;')
+lines.append('using TinySystem.Text;')
 lines.append('')
 lines.append('namespace Tcs;')
 lines.append('')
@@ -259,6 +262,165 @@ for ename, members in enums.items():
     lines.append('        return "" + (int)v;')
     lines.append('    }')
 lines.append('}')
+
+# ---- The hash ----
+# Each node is its record (its number in Il.cs), then its members in order. A child is not in the members (the walk gives it after the node, in the order of Each):
+# a list of children is its count, an optional child whether it is there. A part of a node (an arm, a pair, a member that is set) gives its children to the walk in its place,
+# and what else it has (the member of an override) is a member of the node
+PART_CHILDREN = {'IlArm': 2, 'IlPair': 2, 'IlOverride': 1}
+SCALAR = {
+    'string': 'Str({})', 'int': '_h.Int({})', 'float': '_h.Float({})', 'bool': '_h.Int({} ? 1 : 0)',
+    'IlType': 'Type({})', 'IlType?': 'Type({})', 'IlRef': 'Ref({})', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
+    'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})', 'List<IlOverride>': 'Overrides({})',
+    # The operation of a built-in call: its number in the table (BuiltinTable.cs), which the table's hash pins
+    'BuiltinOp': '_h.Int((int){})',
+}
+all_fields = {}
+for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
+    all_fields[m.group(1)] = [tuple(p.strip().rsplit(' ', 1)) for p in m.group(2).split(',') if p.strip()]
+
+
+def il_hash_field(typ, value):
+    b = base(typ)
+    if b in NODE:
+        return f'_h.Int({value} != null ? 1 : 0);' if typ.endswith('?') else None
+    if b in ('List<IlExpr>', 'List<IlStat>', 'List<IlArm>', 'List<IlPair>'):
+        return f'_h.Int({value}.Count);'
+    if b in enums:
+        return f'_h.Int((int){value});'
+    if typ not in SCALAR:
+        raise SystemExit(f'no hash for the member type {typ}')
+    return SCALAR[typ].format(value) + ';'
+
+
+form = '\n'.join(n + '(' + ', '.join(t for t, f in fs) + ')' for n, fs in all_fields.items()) + '\n' + open(os.path.abspath(__file__), encoding='utf-8').read().replace('\r\n', '\n')
+FORMAT = zlib.crc32(form.encode('utf-8')) & 0x7fffffff
+names = list(all_fields)
+lines.append('')
+lines.append('/// <summary>')
+lines.append('/// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
+lines.append('/// 型は表示の text、entity の参照は identity (組み込みの member は持ち主と名前)、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。')
+lines.append('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。')
+lines.append('/// </summary>')
+lines.append('public sealed class IlHash')
+lines.append('{')
+lines.append('    // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash')
+lines.append(f'    public const int Format = {FORMAT};')
+lines.append('    private readonly Hasher _h = new Hasher(Format);')
+lines.append('    private readonly int _anchor;')
+lines.append('    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();')
+lines.append('    // The walk of one child, made once: IlNodes.Each gives it each child of a node')
+lines.append('    private readonly System.Action<object> _tree;')
+lines.append('')
+lines.append('    /// <summary>anchor は body の先頭の byte offset。</summary>')
+lines.append('    public IlHash(int anchor)')
+lines.append('    {')
+lines.append('        _anchor = anchor;')
+lines.append('        _tree = x => Tree(x);')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>node と、その下の木を入れる。</summary>')
+lines.append('    public void Tree(object node)')
+lines.append('    {')
+lines.append('        Members(node);')
+lines.append('        IlNodes.Each(node, _tree);')
+lines.append('    }')
+lines.append('')
+lines.append('    public Hash128 Finish() => _h.Finish();')
+lines.append('')
+lines.append('    /// <summary>node の record と member を入れる (子は入れない)。</summary>')
+lines.append('    public void Members(object node)')
+lines.append('    {')
+for name in common_first(names):
+    if name in PART_CHILDREN:
+        continue
+    stmts = [x for x in (il_hash_field(t, f'n{name}.{f}') for t, f in all_fields[name]) if x]
+    lines.append(f'        if (node is {name}{" n" + name if stmts else ""})')
+    lines.append('        {')
+    lines.append(f'            _h.Int({names.index(name)});')
+    for s in stmts:
+        lines.append(f'            {s}')
+    lines.append('            return;')
+    lines.append('        }')
+lines.append('    }')
+lines.append('''
+    // A type is its kind and its text, which names it whole
+    private void Type(IlType? t)
+    {
+        if (t == null)
+        {
+            _h.Int(-1);
+            return;
+        }
+        _h.Int((int)t.Kind);
+        Str(t.Text);
+    }
+
+    // A reference is what it names in which role: the identity of the member or of the type; a member of a built-in type is its owner and its name
+    private void Ref(IlRef r)
+    {
+        _h.Int((int)r.Kind);
+        if (r.Member != null && r.Member.Id != null)
+        {
+            _h.Int(1);
+            _h.Hash(r.Member.Id.Hash);
+            return;
+        }
+        if (r.Member == null && r.Type != null)
+        {
+            _h.Int(2);
+            _h.Hash(r.Type.Id.Hash);
+            return;
+        }
+        _h.Int(3);
+        Str(r.Owner);
+        Str(r.Name);
+    }
+
+    private void Overrides(List<IlOverride> overrides)
+    {
+        _h.Int(overrides.Count);
+        foreach (var o in overrides) Ref(o.Member);
+    }
+
+    private void Label(IlLabel label)
+    {
+        int n;
+        if (!_labels.TryGetValue(label, out n))
+        {
+            n = _labels.Count;
+            _labels[label] = n;
+        }
+        _h.Int(n);
+    }
+
+    // A position is where it is in the body; none is -1
+    private void Pos(IlPos? p) => _h.Int(p != null ? p.Pos - _anchor : -1);
+
+    private void Strs(List<string> items)
+    {
+        _h.Int(items.Count);
+        foreach (var s in items) Str(s);
+    }
+
+    private void NullableStrs(List<string?> items)
+    {
+        _h.Int(items.Count);
+        foreach (var s in items)
+        {
+            if (s == null) _h.Int(-1);
+            else Str(s);
+        }
+    }
+
+    // A text is its length and its bytes
+    private void Str(string s)
+    {
+        var b = new Utf8Bytes(s);
+        _h.Int(b.Length);
+        _h.Bytes(b);
+    }
+}''')
 outputs = {'IlNodes.cs': '\n'.join(lines) + '\n'}
 
 fields_of = dict(records)

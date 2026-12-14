@@ -69,6 +69,8 @@ public static class Tcs
                 ["TCS_DIFFERENTIAL"] = "1",
                 ["TCS_FUZZ"] = "1",
                 ["TCS_FUZZ_ARTIFACTS"] = run.Temp,
+                // Every compile of the tests checks the tree of each lowering pass (Session.VerifyStages)
+                ["TCS_VERIFY"] = "1",
             };
             string[] select = filter == null ? [] : ["--filter", filter];
             var output = await run.Exec("dotnet", ["test", project, "--no-build", "--verbosity", "minimal", .. select], env, timeout: TimeSpan.FromHours(1));

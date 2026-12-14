@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Tcs;
@@ -55,15 +56,21 @@ public sealed class TcsCompile
         if (!_check) return IlSession(Inputs);
         var session = new Session(Entry);
         session.CheckOnly = true;
+        session.VerifyStages = Verify;
         Inputs.AddTo(session);
         return session;
     }
+
+    // Whether a session checks what each lowering pass gives (Session.VerifyStages): when the environment variable TCS_VERIFY is 1.
+    // The analyzer compiles the compiler's files and may not read the environment, so it is read here
+    public static bool Verify => Environment.GetEnvironmentVariable("TCS_VERIFY") == "1";
 
     // A compile session that builds the IL of inputs
     public static Session IlSession(TcsInputs inputs)
     {
         var session = new Session("");
         session.ExportOnly = true;
+        session.VerifyStages = Verify;
         inputs.AddTo(session);
         return session;
     }

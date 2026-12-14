@@ -1,0 +1,199 @@
+using Tcs;
+
+namespace TinyCs.Tests;
+
+// What the generated code of the node families gives the passes that use it (Compiler/BoundNodes.cs from Bound.cs, Compiler/IlNodes.cs from Il.cs):
+// the hash of a tree, the rewriter that keeps what it does not change, and the verifier of each stage.
+public class NodeFamilyTests
+{
+    // Same is F's text at another place of the file, and the bodies after it differ from F in one thing each
+    private const string Program = """
+        public static class P
+        {
+            public static int F(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
+            public static int Same(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
+            public static int Renamed(int a) { int c = a + 1; if (c > 5) return c; return a * 2; }
+            public static int Constant(int a) { int b = a + 1; if (b > 6) return b; return a * 2; }
+            public static int Moved(int a) { int b = a + 1;  if (b > 5) return b; return a * 2; }
+            public static int Operator(int a) { int b = a + 1; if (b >= 5) return b; return a * 2; }
+            public static void Main() { }
+        }
+        """;
+
+    private static Compilation Bound(string program)
+    {
+        var inputs = new TcsInputs();
+        inputs.Source("p.cs", program);
+        var session = new Session("") { KeepDeclarations = true };
+        inputs.AddTo(session);
+        var result = session.Compile();
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        return session.Declarations!;
+    }
+
+    private static Symbol Method(Compilation c, string name) => c.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name);
+
+    private static BoundBlock Body(Compilation c, string name) => c.Bodies.Body(Method(c, name))!.Block!;
+
+    // The anchor of a body: where its first statement starts
+    private static int Anchor(Compilation c, string name) => ((BoundStat)Body(c, name).Stats[0]).Origin!.Pos;
+
+    private static Hash128 HashOf(BoundBlock body, int anchor)
+    {
+        var h = new BoundHash(anchor);
+        h.Tree(body);
+        return h.Finish();
+    }
+
+    private static Hash128 HashOf(Compilation c, string name) => HashOf(Body(c, name), Anchor(c, name));
+
+    [Fact]
+    public void TheSameBodyAtAnotherPlace_HasTheSameHash()
+    {
+        var c = Bound(Program);
+        Assert.Equal(HashOf(c, "F"), HashOf(c, "Same"));
+    }
+
+    [Theory]
+    [InlineData("Renamed")]
+    [InlineData("Constant")]
+    [InlineData("Moved")]
+    [InlineData("Operator")]
+    public void ABodyThatDiffersInOneThing_HasAnotherHash(string other)
+    {
+        var c = Bound(Program);
+        Assert.NotEqual(HashOf(c, "F"), HashOf(c, other));
+    }
+
+    [Fact]
+    public void AWalkThatHashesEachNodeInTheOrderOfEach_GivesTheHashOfTheTree()
+    {
+        var c = Bound(Program);
+        var body = Body(c, "F");
+        var walked = new BoundHash(Anchor(c, "F"));
+        void Walk(object node)
+        {
+            walked.Members(node);
+            BoundNodes.Each(node, Walk);
+        }
+        Walk(body);
+        Assert.Equal(HashOf(c, "F"), walked.Finish());
+    }
+
+    // Gives every child back, or replaces the int literal From with To
+    private sealed class Literals(int from, int to) : BoundRewriter
+    {
+        public BoundExpr Expr(BoundExpr e)
+        {
+            if (e is BoundLiteral lit && lit.Value.Kind == ConstKind.Int && lit.Value.I == from) return lit with { Value = ConstValue.OfInt(to) };
+            return BoundRewrite.Expr(e, this);
+        }
+
+        public BoundStat Stat(BoundStat s) => BoundRewrite.Stat(s, this);
+        public BoundBlock Block(BoundBlock b) => BoundRewrite.Block(b, this);
+        public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
+    }
+
+    [Fact]
+    public void ARewriterThatChangesNothing_GivesTheTreeItself()
+    {
+        var c = Bound(Program);
+        var body = Body(c, "F");
+        Assert.Same(body, new Literals(7, 8).Block(body));
+    }
+
+    [Fact]
+    public void ARewriterThatChangesOneNode_KeepsTheStatementsAroundIt_AndGivesTheTreeOfThatChange()
+    {
+        var c = Bound(Program);
+        var body = Body(c, "F");
+        var changed = new Literals(5, 6).Block(body);
+        Assert.NotSame(body, changed);
+        // `int b = a + 1;` and `return a * 2;` have no 5 in them
+        // `int b = a + 1;` and `return a * 2;` have no 2 in them
+        Assert.Same(body.Stats[0], changed.Stats[0]);
+        Assert.Same(body.Stats[2], changed.Stats[2]);
+        Assert.NotSame(body.Stats[1], changed.Stats[1]);
+        Assert.Equal(HashOf(c, "Constant"), HashOf(changed, Anchor(c, "F")));
+    }
+
+    private static readonly TypeSym Int = TypeSym.IntType;
+
+    private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, null);
+
+    [Fact]
+    public void AKindThatAPassRemoves_IsNotInATreeOfTheStageAfterIt()
+    {
+        var x = new LocalSym("x", Int);
+        var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new BoundLocal(x, Int, null), Lit(1), null, false, Int, null), null);
+        // Inside a function value too
+        var lambda = new BoundExprStat(new BoundLambda([], new BoundBlock([compound]), Int, null), null);
+        var tree = new BoundBlock([new BoundLocalDecl(x, Lit(0), Int, null), lambda]);
+        Assert.Equal("", BoundVerifier.Violation(BoundStage.Bound, tree));
+        Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
+        Assert.Equal("BoundCompoundAssign is not in a tree of the stage Ordered", BoundVerifier.Violation(BoundStage.Ordered, tree));
+    }
+
+    [Fact]
+    public void AKindThatAPassAdds_IsNotInATreeOfTheStageBeforeIt()
+    {
+        var tree = new BoundBlock([new BoundLabeled(new IlLabel(), new BoundBlock([new BoundLeave(new IlLabel(), null)]), null)]);
+        Assert.Equal("BoundLabeled is not in a tree of the stage Bound", BoundVerifier.Violation(BoundStage.Bound, tree));
+        Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
+    }
+
+    // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport, with Session.VerifyStages):
+    // a tree with a kind its stage does not have is an internal error of the export
+    [Fact]
+    public void EveryCorpusBody_PassesEveryStageVerifier()
+    {
+        var inputs = new TcsInputs();
+        inputs.ReferenceFile(Path.Combine(TestRepo.Root, "src/tcs/Api/TcsFiles.cs"));
+        inputs.ReferenceFile(Path.Combine(TestRepo.Root, "src/tcs/Cli/CliProcess.cs"));
+        foreach (var dir in new[] { "Compiler", "CBackend", "VmBackend", "Api", "Cli" })
+        {
+            foreach (var f in Directory.GetFiles(Path.Combine(TestRepo.Root, "src/tcs", dir), "*.cs").Order(StringComparer.Ordinal))
+            {
+                if (f.EndsWith("TcsFiles.cs") || f.EndsWith("CliProcess.cs")) continue;
+                inputs.SourceFile(f);
+            }
+        }
+        var session = TcsCompile.IlSession(inputs);
+        session.VerifyStages = true;
+        var result = session.Compile();
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics.Take(5)));
+        Assert.Empty(result.Export!.InternalErrors);
+    }
+
+    // ---- IL ----
+
+    private static ExportResult Exported(string program)
+    {
+        var inputs = new TcsInputs();
+        inputs.Source("p.cs", program);
+        var result = TcsCompile.IlSession(inputs).Compile();
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        Assert.Empty(result.Export!.InternalErrors);
+        return result.Export!;
+    }
+
+    private static Hash128 IlHashOf(ExportResult export, string name)
+    {
+        var m = export.Classes.Single(c => c.Name == "P").Methods.Single(x => x.CsName == name);
+        // The anchor: where the first statement starts
+        var h = new IlHash(m.Body!.Stats[0].Origin!.Pos);
+        h.Tree(m.Body!);
+        return h.Finish();
+    }
+
+    [Fact]
+    public void TheIlOfTheSameBodyAtAnotherPlace_HasTheSameHash_AndOfAnotherBody_AnotherOne()
+    {
+        var export = Exported(Program);
+        Assert.Equal(IlHashOf(export, "F"), IlHashOf(export, "Same"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Renamed"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Constant"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Operator"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Moved"));
+    }
+}
