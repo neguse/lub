@@ -182,6 +182,22 @@ iOS の simulator のテストはランナーの `--label ios` (macOS で、`scr
 
 GitHub ActionsのCIにより自動でテスト通過が確認される。
 
+### GPU も display も無い機械で、動いているゲームを確かめる
+
+`lub <Entry>.csproj --headless --control` で起動すると、窓を出さずに、標準入力の命令で frame を進め、入力を入れ、撮り、reload やログの行を待てる。
+命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。`--fixed-dt` と組めば、同じ命令の列は同じ画像を撮る。
+人が見たいときは `--headless` を外すと、同じ命令で窓に描く。
+
+GPU が無いときは、`LUB_BACKEND` で CPU で描く device を選ぶ。
+次の表は、CI と `tests/lub-test` (`Site.cs` の `Backends`、`Tests/Backends.cs`) が描いている組だけを並べている。
+
+| OS | `LUB_BACKEND` | device の入手 |
+| --- | --- | --- |
+| Linux | `sdlgpu:lavapipe`、`vulkan:lavapipe` | Mesa の lavapipe (Arch は `vulkan-swrast`、Debian/Ubuntu は `mesa-vulkan-drivers`) |
+| Linux | `sdlgpu:<path>`、`vulkan:<path>` | lavapipe の代わりの SwiftShader。Chrome に入っている ICD の manifest を path で渡す (`/opt/google/chrome/vk_swiftshader_icd.json`、Playwright の Chromium の `vk_swiftshader_icd.json`) |
+| Windows | `d3d12:warp` | Windows に入っている WARP。足すものは無い |
+| macOS | `metal` | CPU で描く device は無い。機械の GPU で描く (`--headless` なら display は要らない) |
+
 ## API の追加と変更
 
 API の正本は `cs-lib/lub_stub.cs` (`tools/lub-gen/Tool.cs` に規則と生成物一覧)。
