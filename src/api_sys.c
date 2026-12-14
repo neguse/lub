@@ -88,48 +88,8 @@ void lub_app_restart(LubContext *ctx, LubHandle of) {
 // ----------------------------------------------------------------- input
 
 static SDL_Scancode scancode_from_name(LubStr name) {
-  if (name.len <= 0 || !name.ptr)
-    return SDL_SCANCODE_UNKNOWN;
-  char key[32];
-  size_t n = (size_t)name.len;
-  if (n >= sizeof(key))
-    n = sizeof(key) - 1;
-  for (size_t i = 0; i < n; ++i)
-    key[i] = (char)tolower((unsigned char)name.ptr[i]);
-  key[n] = '\0';
-
-  if (n == 1) {
-    if (key[0] >= 'a' && key[0] <= 'z')
-      return (SDL_Scancode)(SDL_SCANCODE_A + (key[0] - 'a'));
-    if (key[0] >= '1' && key[0] <= '9')
-      return (SDL_Scancode)(SDL_SCANCODE_1 + (key[0] - '1'));
-    if (key[0] == '0')
-      return SDL_SCANCODE_0;
-  }
-  if (strcmp(key, "left") == 0 || strcmp(key, "arrowleft") == 0)
-    return SDL_SCANCODE_LEFT;
-  if (strcmp(key, "right") == 0 || strcmp(key, "arrowright") == 0)
-    return SDL_SCANCODE_RIGHT;
-  if (strcmp(key, "up") == 0 || strcmp(key, "arrowup") == 0)
-    return SDL_SCANCODE_UP;
-  if (strcmp(key, "down") == 0 || strcmp(key, "arrowdown") == 0)
-    return SDL_SCANCODE_DOWN;
-  if (strcmp(key, "space") == 0 || strcmp(key, "spacebar") == 0)
-    return SDL_SCANCODE_SPACE;
-  if (strcmp(key, "enter") == 0 || strcmp(key, "return") == 0)
-    return SDL_SCANCODE_RETURN;
-  if (strcmp(key, "escape") == 0 || strcmp(key, "esc") == 0)
-    return SDL_SCANCODE_ESCAPE;
-  if (strcmp(key, "tab") == 0)
-    return SDL_SCANCODE_TAB;
-  if (strcmp(key, "backspace") == 0)
-    return SDL_SCANCODE_BACKSPACE;
-  if (key[0] == 'f' && n >= 2 && n <= 3) {
-    int fn = atoi(key + 1);
-    if (fn >= 1 && fn <= 12)
-      return (SDL_Scancode)(SDL_SCANCODE_F1 + (fn - 1));
-  }
-  return SDL_GetScancodeFromName(key);
+  return name.ptr && name.len > 0 ? input_scancode(name.ptr, (size_t)name.len)
+                                  : SDL_SCANCODE_UNKNOWN;
 }
 
 bool lub_input_key_down(LubContext *ctx, LubStr key) {
@@ -203,12 +163,8 @@ void lub_input_mouse_delta(LubContext *ctx, float *dx, float *dy) {
     *dy = in->mouse_rel_y;
 }
 
-// Without a window (--headless), what drives the game is where input comes
-// from, so it is always focused
 bool lub_input_focused(LubContext *ctx) {
-  App *app = lub_api_app(ctx);
-  return !app->proc->window ||
-         (SDL_GetWindowFlags(app->proc->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+  return lub_api_app(ctx)->input.focused;
 }
 
 // On web, SDL defers the Pointer Lock request until the next input event

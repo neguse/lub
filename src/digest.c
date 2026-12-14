@@ -52,10 +52,14 @@ void digest_i32(App *app, int32_t v) {
 void digest_frame_end(App *app) {
   if (!app->digest.enabled)
     return;
+  uint64_t h = app->digest.h ? app->digest.h : FNV_OFFSET;
+  app->digest.h = 0;
+  if (app->digest.sink) {
+    app->digest.sink(app->digest.sink_user, app->frame_index, h);
+    return;
+  }
   if (trace_enabled())
     printf("\n");
-  printf("digest %" PRIu64 " %016" PRIx64 "\n", app->frame_index,
-         app->digest.h ? app->digest.h : FNV_OFFSET);
+  printf("digest %" PRIu64 " %016" PRIx64 "\n", app->frame_index, h);
   fflush(stdout);
-  app->digest.h = 0;
 }

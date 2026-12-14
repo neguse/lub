@@ -419,6 +419,7 @@ TvmStatus  tvm_call(TvmVm *vm, int32_t f, const TvmSlot *args, size_t nargs, Tvm
 TvmStatus  tvm_invoke(TvmVm *vm, void *closure, const TvmSlot *args, size_t nargs, TvmSlot *rets, size_t nrets);
 void       tvm_frame_end(TvmVm *vm);                   // GC の地点
 const char *tvm_error(TvmVm *vm);                      // エラー、fault (C# の trace)、reload の警告
+void       tvm_set_write(TvmVm *vm, TvmWriteFn fn, void *user);   // Console.Write の行き先 (省くと stdout)
 TvmHandle  tvm_hold(TvmVm *vm, void *object);          // frame を跨いで持つ (tvm_handle_get / tvm_release)
 // host の関数の中で使う: 失敗、VM の object の field (名前で offset を引く)、string
 TvmStatus  tvm_host_fault(TvmVm *vm, const char *message);

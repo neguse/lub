@@ -64,9 +64,10 @@ typedef struct Process {
   SDL_Window *window;
   int cfg_w, cfg_h; // Width / Height from App.Config. 0 = keep the default
   // > 0: the main image has this size instead of the window's drawable. Set
-  // by lub_host_start without a window, and for --capture: a window larger
-  // than the screen gets shrunk, and on Retina the pixels are doubled, so the
-  // window's pixels would make the capture depend on the machine.
+  // by lub_host_start without a window, and for --capture and --control: a
+  // window larger than the screen gets shrunk, and on Retina the pixels are
+  // doubled, so the window's pixels would make the capture depend on the
+  // machine.
   int fixed_w, fixed_h;
   // The main image: the color and depth images every frame's main pass draws
   // into, made by process_frame_begin at the frame's size (last_w, last_h).
@@ -122,6 +123,9 @@ typedef struct Process {
   // Set when the window is closed or the XR session ends (App.Quit uses the
   // App's quit_requested)
   bool quit_requested;
+  // --control: input comes only from the program that drives lub, and the OS
+  // gives only the closing and resizing of the window (src/host_api.c)
+  bool controlled;
   // The last resource handle issued.
   // Apps in the same process share the numbering, so one app's handle never
   // points to another app's resource

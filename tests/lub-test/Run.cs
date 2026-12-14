@@ -142,6 +142,31 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return started;
     }
 
+    /// <summary>Starts a lub game with --headless and --control added to args, drawing as Headless does, and returns the program's end of the protocol.
+    /// Lines both ways go to the log.</summary>
+    public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
+    {
+        var info = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = cwd ?? Site.Root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+        };
+        foreach (var a in args) info.ArgumentList.Add(a);
+        info.ArgumentList.Add("--headless");
+        info.ArgumentList.Add("--control");
+        foreach (var (key, value) in GameEnv(env, null))
+        {
+            if (value == null) info.Environment.Remove(key);
+            else info.Environment[key] = value;
+        }
+        Log("$ (controlled) " + exe + " " + string.Join(" ", info.ArgumentList));
+        var controlled = new Controlled(new Process { StartInfo = info }, Log);
+        cancel.Register(controlled.Kill);
+        return controlled;
+    }
+
     /// <summary>Exec, and the test fails unless the process exits with 0.</summary>
     public async Task<Output> Must(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null,
         TimeSpan? timeout = null)
@@ -178,13 +203,16 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         string? cwd = null, TimeSpan? timeout = null) =>
         Game(exe, args, backend, env, cwd, timeout);
 
-    private async Task<Output> Game(string exe, IEnumerable<string> args, string? backend, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout)
+    private Task<Output> Game(string exe, IEnumerable<string> args, string? backend, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout) =>
+        Exec(exe, args, GameEnv(env, backend), cwd, timeout ?? TimeSpan.FromMinutes(10));
+
+    private Dictionary<string, string?> GameEnv(IDictionary<string, string?>? env, string? backend)
     {
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         if (backend != null) all["LUB_BACKEND"] = backend;
         else if (!all.ContainsKey("LUB_BACKEND") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LUB_BACKEND"))) all["LUB_BACKEND"] = Site.Backend;
         // A failed SDL assertion would otherwise sit in a message box nobody clicks
         if (!all.ContainsKey("SDL_ASSERT") && Environment.GetEnvironmentVariable("SDL_ASSERT") == null) all["SDL_ASSERT"] = "abort";
-        return await Exec(exe, args, all, cwd, timeout ?? TimeSpan.FromMinutes(10));
+        return all;
     }
 }

@@ -172,21 +172,15 @@ extern "C" void ui_new_frame(App *app, float dt, int fb_w, int fb_h) {
   io.DisplaySize = ImVec2((float)w, (float)h);
   io.DeltaTime = dt > 0 ? dt : 1.0f / 60.0f;
 
-  // Mouse: window coordinates → framebuffer px (hidpi / canvas scale
-  // correction). Without a window OS input is not read.
-  float mx = 0, my = 0;
-  Uint32 buttons = app->proc->window ? SDL_GetMouseState(&mx, &my) : 0;
-  int ww = 0, wh = 0;
-  if (app->proc->window)
-    SDL_GetWindowSize(app->proc->window, &ww, &wh);
-  float sx = ww > 0 ? (float)w / (float)ww : 1.0f;
-  float sy = wh > 0 ? (float)h / (float)wh : 1.0f;
-  io.AddMousePosEvent(mx * sx, my * sy);
-  io.AddMouseButtonEvent(0, (buttons & SDL_BUTTON_LMASK) != 0);
-  io.AddMouseButtonEvent(1, (buttons & SDL_BUTTON_RMASK) != 0);
-  io.AddMouseButtonEvent(2, (buttons & SDL_BUTTON_MMASK) != 0);
-  if (app->input.mouse_wheel_x != 0 || app->input.mouse_wheel_y != 0)
-    io.AddMouseWheelEvent(app->input.mouse_wheel_x, app->input.mouse_wheel_y);
+  // The mouse as Input.* sees it (framebuffer px, so input given with
+  // --control reaches the UI too)
+  const InputState *in = &app->input;
+  io.AddMousePosEvent(in->mouse_x, in->mouse_y);
+  io.AddMouseButtonEvent(0, (in->mouse_buttons & input_mouse_bit(1)) != 0);
+  io.AddMouseButtonEvent(1, (in->mouse_buttons & input_mouse_bit(3)) != 0);
+  io.AddMouseButtonEvent(2, (in->mouse_buttons & input_mouse_bit(2)) != 0);
+  if (in->mouse_wheel_x != 0 || in->mouse_wheel_y != 0)
+    io.AddMouseWheelEvent(in->mouse_wheel_x, in->mouse_wheel_y);
 
   ImGui::NewFrame();
   g_frame_open = true;

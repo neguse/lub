@@ -252,7 +252,7 @@ bool app_backend_init(App *app) {
 bool process_frame_waits_for_gpu(Process *proc) {
   if (!capture_state_in_flight(&proc->capture))
     return false;
-  if (capture_state_finish(&proc->capture, false))
+  if (capture_state_finish(&proc->capture, false) && proc->capture.then_exit)
     proc->capture_then_exit = true;
   return true;
 }
@@ -305,7 +305,7 @@ static void process_count_fps(Process *proc) {
 void process_frame_submit(Process *proc) {
   gpu_time_frame_end(proc);
   // The readback is recorded into the frame, so it reads what the frame drew
-  if (capture_state_drain(&proc->capture, proc))
+  if (capture_state_drain(&proc->capture, proc) && proc->capture.then_exit)
     proc->capture_then_exit = true;
   g_backend->end_frame(proc);
   proc->in_frame = false;
@@ -314,7 +314,7 @@ void process_frame_submit(Process *proc) {
   // (process_frame_waits_for_gpu)
   if (capture_state_in_flight(&proc->capture) &&
       !g_backend->cannot_block_on_gpu &&
-      capture_state_finish(&proc->capture, true))
+      capture_state_finish(&proc->capture, true) && proc->capture.then_exit)
     proc->capture_then_exit = true;
 }
 

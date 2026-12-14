@@ -54,6 +54,15 @@ void capture_schedule(CaptureState *c, const char *path, uint64_t at_frame) {
   c->target_frame = at_frame > 0 ? at_frame - 1 : 0;
   c->pending = true;
   c->retries_left = CAPTURE_RETRY_FRAMES;
+  c->then_exit = true;
+  c->outcome = CAPTURE_NONE;
+}
+
+void capture_schedule_exact(CaptureState *c, const char *path,
+                            uint64_t at_frame) {
+  capture_schedule(c, path, at_frame);
+  c->retries_left = 0;
+  c->then_exit = false;
 }
 
 static bool capture_state_due(const CaptureState *c, uint64_t frame_index) {
@@ -86,6 +95,7 @@ bool capture_state_drain(CaptureState *c, struct Process *proc) {
   if (!ok) {
     SDL_Log("capture failed (frame %llu, path=%s)",
             (unsigned long long)proc->frame_index, c->path);
+    c->outcome = CAPTURE_FAILED;
     capture_state_end(c);
     return true;
   }
@@ -113,6 +123,7 @@ bool capture_state_finish(CaptureState *c, bool wait) {
   else
     SDL_Log("capture failed (frame %llu, path=%s)",
             (unsigned long long)c->target_frame, c->path);
+  c->outcome = ok ? CAPTURE_WRITTEN : CAPTURE_FAILED;
   free(res.data);
   g_backend->destroy_readback(c->readback);
   c->readback = 0;

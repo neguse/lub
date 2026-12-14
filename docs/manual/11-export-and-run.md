@@ -28,6 +28,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
+| `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_BACKEND` | グラフィックスバックエンドと、描く device の組 (`<backend>[:<device>]`。下を参照) |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
@@ -50,10 +51,70 @@ ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD �
 display の無い機械 (CI など) でも、`DISPLAY` や `WAYLAND_DISPLAY` が無くても動く。
 
 - どの backend も、メインパスは lub が持つ画像 (メイン画像) に描く。窓があるときは、その画像を毎フレーム窓へ写して見せる。
-- `--headless` か `--capture` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
+- `--headless`、`--capture`、`--control` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
 - `--capture` と `--capture-frame` は、窓の有無によらずメイン画像を読む。
 - `Input.Focused()` は常に true を返す。
 - `LUB_BACKEND` の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
+
+## program から動かす (`--control`)
+
+`lub <Entry>.csproj --control` で起動すると、lub は標準入力から命令を 1 行に 1 つ受け、標準出力に答えを 1 行に 1 つ返す。
+命令も答えも、1 行が 1 つの JSON object。
+ゲームを確かめる program (test や検証の手順) が、人の代わりに入力を入れ、画面を撮り、reload を待つための口。
+
+lub は命令が言うときだけ frame を進め、reload を当てる。
+入力も命令だけから入り、OS の key、mouse、gamepad は届かない (窓を閉じることと大きさを変えることだけは届く)。
+そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
+`--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
+
+```sh
+$ lub Game.csproj --control --fixed-dt 0.02
+{"cmd":"run","frames":10,"capture":"before.png"}
+{"ok":true,"frame":10}
+{"cmd":"key","key":"space","down":true}
+{"ok":true,"frame":10}
+{"cmd":"run","frames":1}
+{"event":"log","frame":11,"text":"flap"}
+{"ok":true,"frame":11}
+{"cmd":"quit"}
+{"ok":true,"frame":11}
+```
+
+命令は来た順に 1 つずつ実行し、答えを返してから次の命令を読む。
+答えは `"ok"` と、それまでに走り終えた frame の数 `"frame"` を持つ。
+失敗した命令の答えは `{"ok":false,"error":"...","frame":N}` で、その命令は何も変えない。
+標準入力が終わると、`quit` と同じに終わる。
+
+| 命令 | すること | 答えに足すもの |
+| --- | --- | --- |
+| `{"cmd":"run","frames":N}` | N frame 進める。`"capture":"<path>.png"` を付けると、最後の frame を PNG に書く | |
+| `{"cmd":"key","key":"space","down":true}` | key を押す (`false` で離す)。名前は `Input.KeyDown` と同じで、修飾 key は SDL の名前 (`"left ctrl"`、`"left shift"`、`"left alt"`)。押していない key は離せない。押している key をもう一度押すと key の repeat になる | |
+| `{"cmd":"text","text":"Hi!"}` | 1 文字ごとに、その文字を打つ key を押して離す (要るときは Shift も)。`\n` は Enter、`\t` は Tab。修飾 key を押している間と、US 配列で打てない文字は失敗 | |
+| `{"cmd":"mouse","x":X,"y":Y}` | mouse を動かす (座標は `Input.MousePos` と同じ) | |
+| `{"cmd":"mouse","button":1,"down":true}` | button を押す (`false` で離す。番号は `Input.MouseDown` と同じ) | |
+| `{"cmd":"mouse","wheel_x":0,"wheel_y":1}` | wheel を回す | |
+| `{"cmd":"pad","slot":0,"connected":true}` | slot に gamepad をつなぐ (`false` で抜く) | |
+| `{"cmd":"pad","slot":0,"button":"South","down":true}` | button を押す (`false` で離す)。名前は `PadButton` | |
+| `{"cmd":"pad","slot":0,"axis":"LeftX","value":0.5}` | 軸を傾ける。名前は `PadAxis`、値は `Input.GamepadAxis` と同じ範囲 | |
+| `{"cmd":"wait","for":"reload"}` | 次の reload が終わるまで待つ (frame は進めない)。reload は、この命令が待つ間にだけ当てる。`"timeout"` に秒を付けると、それまでに終わらなければ失敗 | `"reload"`: `applied` (差分を当てた)、`build_failed` (変換の error。動いているコードはそのまま)、`restarted` (VM を `OnInit` から作り直した)、`failed` (当てられなかった)。`build_failed` と `failed` は `"errors"` に理由 |
+| `{"cmd":"wait","for":"log","text":"...","frames":N}` | text を含む行をゲームが書くまで、最大 N frame 進める。書かなければ失敗 | `"text"`: その行 |
+| `{"cmd":"inspect","path":"Game"}` | `Sys.Inspect` と同じに、値の木の節の子を返す。`"offset"` (何番目の子から) と `"count"` (いくつ。1 から 4096) も付けられる (省くと先頭から 4096 個) | `"nodes"`: 子ごとに `path`、`name`、`text`、`type`、`id`、`count`、`cycle` |
+| `{"cmd":"quit"}` | 窓を閉じたときと同じに終わる (`OnQuit` を呼ぶ) | |
+
+入力の命令は、次に進める frame の前に、OS の入力と同じ道でゲームに届く (`Input.*` が読む状態に入り、`OnEvent` に渡る)。
+key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定によらず US 配列で決まる。
+始めは何も押しておらず、mouse は (0, 0) にあり、窓は入力のフォーカスを持つ。
+
+ゲームが書いたものと、ゲームのエラーは、標準出力に event の行として出る。
+`frame` は、書いたときに走っていた frame の番号 (frame の外で書いたものは、それまでに走り終えた frame の数)。
+
+- `{"event":"log","frame":N,"text":"..."}`: `Console.Write` と `Console.WriteLine` で書いた 1 行
+- `{"event":"digest","frame":N,"hash":"..."}`: `--digest` の値
+- `{"event":"error","frame":N,"in":"OnFrame","text":"..."}`: `in` の callback がエラー (C# の例外にあたるもの) で止まった。`text` は C# の stack trace を含む
+
+標準出力にはこの口の行だけが出る。
+lub 自身のログと、ほかに標準出力へ書かれたものは標準エラーに出る。
+`--capture` とは組めない (撮るのは `run` の `capture`)。
 
 ## 配布物の書き出し (`lub export`)
 

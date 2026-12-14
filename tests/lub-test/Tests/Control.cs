@@ -1,0 +1,213 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace LubTest.Tests;
+
+/// <summary>lub --control (docs/manual/11-export-and-run.md) on the template game (templates/game), as a program that checks a game drives it:
+/// input that changes a frame, captures, waiting for a reload (applied and with build errors), the lines the game writes and its errors, inspect and quit.
+/// The same commands run twice with --fixed-dt give the same lines and the same captures, byte for byte.
+/// The lider player (lider/build/player/lider_player, which links the same player) takes the same commands: keys and text open a file in lider, edit it and save it.</summary>
+public static class Control
+{
+    public static IEnumerable<Test> All(Site site)
+    {
+        yield return new Test("control.template", ["tools", "control", "process"], Template);
+        yield return new Test("control.lider", ["lider", "control"], Lider);
+    }
+
+    private const string FixedDt = "0.02";
+
+    /// <summary>What one run gave: every line of stdout, and the captures by name.</summary>
+    private sealed record Transcript(List<string> Lines, Dictionary<string, byte[]> Captures);
+
+    private static async Task Template(Run run)
+    {
+        await Prepare.Lub(run);
+        var first = await Script(run, flap: true);
+        var second = await Script(run, flap: true);
+        run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
+            + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
+        foreach (var (name, bytes) in first.Captures)
+            run.Check(bytes.AsSpan().SequenceEqual(second.Captures[name]), "two runs of the same commands captured different " + name);
+
+        // The key is what changes the frame: without it, the same frame is another picture
+        var still = await Script(run, flap: false);
+        run.Check(!still.Captures["flap.png"].AsSpan().SequenceEqual(first.Captures["flap.png"]), "the frame after the key is the same without the key");
+        run.Check(still.Captures["before.png"].AsSpan().SequenceEqual(first.Captures["before.png"]), "the frames before the key differ between runs");
+    }
+
+    /// <summary>One run of the commands on a fresh copy of the template, always in the same directory (the diagnostics name its files).</summary>
+    private static async Task<Transcript> Script(Run run, bool flap)
+    {
+        var site = run.Site;
+        var dir = Path.Combine(run.Temp, "game");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        CopyTree(site.Path_("templates", "game"), dir);
+        var source = Path.Combine(dir, "Game.cs");
+        var original = File.ReadAllText(source);
+
+        var env = await Prepare.TcsEnv(run);
+        env["LUB_CS_LIB"] = site.Path_("cs-lib");
+        var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
+        try
+        {
+            var start = await lub.Must("""{"cmd":"run","frames":10,"capture":"before.png"}""", TimeSpan.FromMinutes(5));
+            run.Check(Frame(start) == 10, "run 10 answered frame " + Frame(start));
+            run.Check(Velocity(run, await lub.Must("""{"cmd":"inspect","path":"Game"}""")) < 0, "the cube is not falling before the key");
+
+            // The key goes down for the next frame: KeyPressed is true in it, and the cube flaps
+            if (flap) await lub.Must("""{"cmd":"key","key":"space","down":true}""");
+            var flapped = await lub.Must("""{"cmd":"run","frames":1,"capture":"flap.png"}""");
+            run.Check(Frame(flapped) == 11, "run 1 answered frame " + Frame(flapped));
+            var velocity = Velocity(run, await lub.Must("""{"cmd":"inspect","path":"Game"}"""));
+            run.Check(flap ? velocity > 0 : velocity < 0, $"the velocity after the frame is {velocity}");
+            if (!flap) return await Quit(run, lub, dir);
+            await lub.Must("""{"cmd":"key","key":"space","down":false}""");
+
+            // Misuse is answered with an error, and nothing changes
+            var wrong = await lub.Send("""{"cmd":"key","key":"space","down":false}""");
+            run.Check(wrong["ok"]!.GetValue<bool>() == false && Frame(wrong) == 11, "releasing a key not held: " + wrong.ToJsonString());
+            run.Check((await lub.Send("{\"cmd\":"))["ok"]!.GetValue<bool>() == false, "a broken line was taken");
+
+            // A reload is applied only when the program waits for it, between frames: the next frame is the new code's.
+            // What OnReload writes, and its error, come before the answer
+            File.WriteAllText(source, original
+                .Replace("ClearColor = new float[] { 0.05f, 0.05f, 0.15f, 1.0f }", "ClearColor = new float[] { 1.0f, 0.0f, 0.0f, 1.0f }")
+                .Replace("t = t + dt;", "t = t + dt;\n        Console.WriteLine(\"t=\" + t);")
+                .Replace("public static void OnInit()",
+                    "public static void OnReload()\n    {\n        Console.WriteLine(\"reloaded\");\n        int zero = 0;\n        Console.WriteLine(1 / zero);\n    }\n\n    public static void OnInit()"));
+            var events = lub.Events.Count;
+            var reloaded = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            run.Check(reloaded["reload"]?.GetValue<string>() == "applied" && Frame(reloaded) == 11, "the reload: " + reloaded.ToJsonString());
+            var onReload = lub.Events.Skip(events).ToList();
+            run.Check(onReload.Count == 2 && onReload[0]["event"]?.GetValue<string>() == "log" && onReload[0]["text"]?.GetValue<string>() == "reloaded" && Frame(onReload[0]) == 11
+                && onReload[1]["event"]?.GetValue<string>() == "error" && onReload[1]["in"]?.GetValue<string>() == "OnReload" && Frame(onReload[1]) == 11,
+                "the events of OnReload: " + string.Join(" ", onReload.Select(e => e.ToJsonString())));
+            events = lub.Events.Count;
+            var after = await lub.Must("""{"cmd":"run","frames":2,"capture":"after.png"}""");
+            run.Check(Frame(after) == 13, "run 2 answered frame " + Frame(after));
+            var logs = lub.Events.Skip(events).Where(e => e["event"]?.GetValue<string>() == "log").ToList();
+            run.Check(logs.Count == 2 && Frame(logs[0]) == 12 && Frame(logs[1]) == 13 && logs[0]["text"]!.GetValue<string>().StartsWith("t=", StringComparison.Ordinal),
+                "the lines of the two frames: " + string.Join(" ", logs.Select(l => l.ToJsonString())));
+            var corner = PngDiff.Load(Path.Combine(dir, "after.png")).Rgb(0, 0);
+            run.Check(corner == (255, 0, 0), $"the frame after the reload has the old clear color {corner}");
+            run.Check(PngDiff.Load(Path.Combine(dir, "before.png")).Rgb(0, 0) != (255, 0, 0), "the frame before the reload has the new clear color");
+
+            // wait log runs frames until the game writes a line with the text
+            var line = await lub.Must("""{"cmd":"wait","for":"log","text":"t=","frames":5}""");
+            run.Check(Frame(line) == 14 && line["text"]!.GetValue<string>().StartsWith("t=", StringComparison.Ordinal), "wait log: " + line.ToJsonString());
+            var none = await lub.Send("""{"cmd":"wait","for":"log","text":"never written","frames":3}""");
+            run.Check(none["ok"]!.GetValue<bool>() == false && Frame(none) == 17, "wait log without the line: " + none.ToJsonString());
+
+            // A save that does not build ends the wait with the diagnostics, and the old code keeps running
+            File.WriteAllText(source, original.Replace("score = score + 1;", "score = score + ;"));
+            var broken = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            run.Check(broken["reload"]?.GetValue<string>() == "build_failed" && broken["errors"]?.GetValue<string>().Contains("Game.cs", StringComparison.Ordinal) == true,
+                "the reload of a broken save: " + broken.ToJsonString());
+            await lub.Must("""{"cmd":"text","text":"Hi!"}""");
+            await lub.Must("""{"cmd":"pad","slot":0,"connected":true}""");
+            await lub.Must("""{"cmd":"pad","slot":0,"axis":"LeftX","value":0.5}""");
+            await lub.Must("""{"cmd":"mouse","x":640,"y":360}""");
+            await lub.Must("""{"cmd":"mouse","button":1,"down":true}""");
+            var still = await lub.Must("""{"cmd":"run","frames":1}""");
+            run.Check(lub.Events.Last()["text"]?.GetValue<string>().StartsWith("t=", StringComparison.Ordinal) == true && Frame(still) == 18,
+                "the old code did not run after the broken save");
+            return await Quit(run, lub, dir);
+        }
+        finally
+        {
+            lub.Kill();
+        }
+    }
+
+    private static async Task Lider(Run run)
+    {
+        var player = run.Site.Path_("lider", "build", "player", "lider_player");
+        run.Check(File.Exists(player), player + " is missing (build it with lider/scripts/build-player.sh)");
+        var first = await LiderScript(run, player);
+        var second = await LiderScript(run, player);
+        run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of lider wrote different lines:\n"
+            + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
+        foreach (var (name, bytes) in first.Captures)
+            run.Check(bytes.AsSpan().SequenceEqual(second.Captures[name]), "two runs of lider captured different " + name);
+        run.Check(!first.Captures["start.png"].AsSpan().SequenceEqual(first.Captures["saved.png"]), "the keys did not change what lider shows");
+    }
+
+    /// <summary>lider on a copy of its flappy sample: Ctrl+P, the file name and Enter open Bird.cs, a typed line goes in front, and Ctrl+S saves it.</summary>
+    private static async Task<Transcript> LiderScript(Run run, string player)
+    {
+        var site = run.Site;
+        var dir = Path.Combine(run.Temp, "lider");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        CopyTree(site.Path_("lider", "samples", "flappy"), Path.Combine(dir, "flappy"));
+        var bird = Path.Combine(dir, "flappy", "Bird.cs");
+        var original = File.ReadAllText(bird);
+
+        var env = await Prepare.TcsEnv(run);
+        env["LUB_CS_LIB"] = site.Path_("cs-lib");
+        env["LIDER_GAME"] = Path.Combine(dir, "flappy", "Flappy.csproj");
+        env["LIDER_HOME"] = site.Path_("lider");
+        env["LIDER_ACTIVE"] = "1";
+        env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
+        env["LIDER_JAMO_DICT"] = "";
+        var lider = run.Control(player, [site.Path_("lider", "src", "Lider.csproj"), "--fixed-dt", FixedDt], env, dir);
+        try
+        {
+            await lider.Must("""{"cmd":"run","frames":30,"capture":"start.png"}""", TimeSpan.FromMinutes(5));
+            await Chord(lider, "p");
+            await lider.Must("""{"cmd":"text","text":"Bird.cs\n"}""");
+            await lider.Must("""{"cmd":"run","frames":5}""");
+            var tabs = await lider.Must("""{"cmd":"inspect","path":"Lider.shownFocus.Content.Tabs"}""");
+            var nodes = tabs["nodes"]!.AsArray();
+            run.Check(nodes.Count == 1 && nodes[0]!["type"]!.GetValue<string>() == "LiderCore_Document", "the focused window has no open file: " + tabs.ToJsonString());
+            await lider.Must("""{"cmd":"text","text":"// typed\n"}""");
+            await lider.Must("""{"cmd":"run","frames":2}""");
+            await Chord(lider, "s");
+            await lider.Must("""{"cmd":"run","frames":2,"capture":"saved.png"}""");
+            run.Check(File.ReadAllText(bird) == "// typed\n" + original, "Bird.cs after the save:\n" + File.ReadAllText(bird));
+            return await Quit(run, lider, dir);
+        }
+        finally
+        {
+            lider.Kill();
+        }
+    }
+
+    /// <summary>Ctrl and the key, pressed in one frame and released in the next.</summary>
+    private static async Task Chord(Controlled lub, string key)
+    {
+        await lub.Must("""{"cmd":"key","key":"left ctrl","down":true}""");
+        await lub.Must($$"""{"cmd":"key","key":"{{key}}","down":true}""");
+        await lub.Must("""{"cmd":"run","frames":1}""");
+        await lub.Must($$"""{"cmd":"key","key":"{{key}}","down":false}""");
+        await lub.Must("""{"cmd":"key","key":"left ctrl","down":false}""");
+        await lub.Must("""{"cmd":"run","frames":3}""");
+    }
+
+    private static async Task<Transcript> Quit(Run run, Controlled lub, string dir)
+    {
+        await lub.Must("""{"cmd":"quit"}""");
+        var code = await lub.Exit(TimeSpan.FromMinutes(1));
+        run.Check(code == 0, "lub exited with " + code + " after quit");
+        foreach (var line in lub.Lines)
+            run.Check(JsonNode.Parse(line) is JsonObject, "not a JSON object on stdout: " + line);
+        var captures = Directory.GetFiles(dir, "*.png").ToDictionary(f => Path.GetFileName(f), File.ReadAllBytes);
+        return new Transcript([.. lub.Lines], captures);
+    }
+
+    private static long Frame(JsonObject line) => line["frame"]!.GetValue<long>();
+
+    private static float Velocity(Run run, JsonObject inspect)
+    {
+        var node = inspect["nodes"]!.AsArray().FirstOrDefault(n => n!["name"]!.GetValue<string>() == "velocityY");
+        if (node == null) run.Fail("inspect has no Game.velocityY: " + inspect.ToJsonString());
+        return float.Parse(node!["text"]!.GetValue<string>(), CultureInfo.InvariantCulture);
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        foreach (var dir in Directory.GetDirectories(from)) CopyTree(dir, Path.Combine(to, Path.GetFileName(dir)));
+    }
+}
