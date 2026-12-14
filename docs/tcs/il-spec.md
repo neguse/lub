@@ -22,7 +22,7 @@ module / class / record class / enum / interface / method / field。
 - enum は i32 定数の集合。実行時表現は i32。member の参照は IL を作るときに値の literal にする (--ref の enum も同じで、host には聞かない)。
   基底型に依る意味は IL を作るときに i32 の演算にする。
   8 / 16 bit の基底型への変換と演算の結果は基底型の範囲へ wrap する (符号なしは `v & 0xFF` / `v & 0xFFFF`、符号付きは `(v << 24) >> 24` / `(v << 16) >> 16`)。
-  uint の enum の大小比較は両方の operand の符号の bit を反転してから比べ (`(a ^ int.MinValue) < (b ^ int.MinValue)`)、比較なしの `List.Sort` は同じ比べ方の比較関数を渡す `List.Sort(list, comparison)` にする
+  uint の enum の大小比較は両方の operand の符号の bit を反転してから比べ (`(a ^ int.MinValue) < (b ^ int.MinValue)`)、比較なしの `ListSort` は同じ比べ方の比較関数を渡す `ListSortBy(list, comparison)` にする
 - 入れ子の型は外側の型と独立した型で、名前に外側の型の名前を `_` でつなぐ（`Outer_Inner`）
 - interface は値を作らない型。class / record class は実装する interface の一覧を実行時に持ち、
   interface を対象とする type test（IlIsType）はこの一覧で判定する。
@@ -35,12 +35,12 @@ module / class / record class / enum / interface / method / field。
 `V`（struct / record struct）/ `T?`（Nullable、T は i32 /
 f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dictionary<K,V>` /
 関数型（closure）/ enum (= i32) / char (= i32 の code unit。文字列化は
-`IlCall("__tcs_cstr", [c])` で 1 byte。literal は ASCII のみ、T251)。
+`IlCall(CharToString, [c])` で 1 byte。literal は ASCII のみ、T251)。
 
 - IL は generic を、program が使う閉じた型と method ごとに持つ (単相化)。型引数も閉じていない generic の型も IL には無い。IL ノードはすべて単型（examples 決定 3）
 - null は ref・string・List・Queue・HashSet・Dict・関数型の値。i32 / f32 / bool / V は
   非 null
-- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列と List の要素、Dictionary の値は値なし (null) を持てる (§11)
+- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`ValueToString`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列と List の要素、Dictionary の値は値なし (null) を持てる (§11)
 - double / long はサブセット外（TCS1001。il-design §4）
 
 ## 4. 評価モデル
@@ -48,7 +48,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - 式の operand は**厳密に左→右**で評価する。副作用は逐次で、backend が
   観測可能な並べ替えをしてはならない
 - IL は、operand を評価する順に依らない形で backend に渡る。何かをする node (program の code を走らせる、何かを書く、identity のある object を作る、fault しうる) を operation と呼ぶ。文は operation を高々 1 つ行い、式は何もしない。operation が現れるのは、文の値の全体としてだけである: local の初期値 (`IlLocal`、`IlTemp`)、local への代入の値 (`IlAssign`)、return の値 (`IlReturn`)、式文 (`IlCallStat`)、out を持つ呼び出し (`IlCallOut`)。object の field、要素、static field への代入は、文そのものが operation である。operation の operand と、ほかのすべての式 (if と loop の条件、loop の範囲、foreach の collection、operation である代入の値、引数) は何もしない
-  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、値を作るだけではない `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlArrayOf`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlNewRecord`、`IlWith`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、文字列を作る呼び出し (`__tcs_str` など)、closure は値を作るだけなので入らない
+  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、Effect が Operation の `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlArrayOf`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlNewRecord`、`IlWith`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、Effect が Pure の組み込みの操作 (`IntToString` などの文字列化、書式、`FloatRem`、`RefEq`)、closure は値を作るだけなので入らない。組み込みの操作がどちらかは、組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行の Effect が決め、order も IL の検査もそれを読む
   この形にするのは Compiler (`Compiler/Order.cs`) で、文の値の全体でない operation は、左から順に一時の変数 (`__tcs_tN`) に置く。1 度だけ読まれる一時の変数は `IlTemp` で、同じ block の後ろの文が読む。operation より左にあって、その operation が値を変えうる operand (literal、`self`、その間に書かれない local、一時の変数のどれでもないもの) は、operation より前に一時の変数に置く。backend は文を 1 つずつ写し、式の中で順を決めない
   受け手の null の検査 (`IlNonNull`、§9) は、それを受ける operation 自身のもので、operand (何もしない) を読んだ後に来る。受け手は新しい object (`IlNewObj`) そのものでもよい: object を作ってから operation が走る。struct の instance method の受け手の変数 (場所) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる
   必要な時だけ評価する operand (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) も何もしない。そこに operation がある C# の式は文になる: 条件の位置 (if と loop の条件) では、operand を 1 つずつ test して label の付いた文 (`IlLabeled`) を抜ける (`IlLeave`) 形にし、条件を値にしない。ほかの位置では、if が一時の変数に値を書く
@@ -59,7 +59,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 ## 5. i32 意味論
 
-- 32bit 2 の補数。add / sub / mul は wrap（C# unchecked と同一）。checked 文脈の add / sub / mul と単項 neg は `IlCall("__tcs_cadd" | "__tcs_csub" | "__tcs_cmul" | "__tcs_cneg")` で、結果が i32 の範囲外なら fault（C# の OverflowException 相当）
+- 32bit 2 の補数。add / sub / mul は wrap（C# unchecked と同一）。checked 文脈の add / sub / mul と単項 neg は `IlCall(CheckedAdd | CheckedSub | CheckedMul | CheckedNeg)` で、結果が i32 の範囲外なら fault（C# の OverflowException 相当）
 - div / rem: 0 方向切り捨て、rem の符号は被除数。除数 0 は fault。
   `INT_MIN / -1` および `INT_MIN % -1` は fault（C# の OverflowException 相当）
 - 比較・ビット演算・シフトはサポート演算子集合（support-matrix §4.2 が正）
@@ -118,7 +118,7 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
 - 呼び出しの受け手 (class の instance method、interface、delegate、TinySystem.Random) の null は、受け手と引数を評価した後の呼び出しで fault する。
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
-- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みが呼ぶ関数の引数 (`IlBuiltins` の `fn`) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
+- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みの操作が呼ぶ関数と Random の引数 (組み込みの操作の表の `fn` と `random`) は、`IlNonNull` を通すか、null にならない式 (`self`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
   検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。検査は、それを受ける operation の文で、operand を読んだ後に行う。field への代入 (`o.F = v`) と呼び出しは値と引数の後に検査する: 値と引数の operation は前の文で一時の変数 (`__tcs_tN`) に置いてあるので、検査はその後になる。object の中の struct への代入 (`o.S.X = v`) は値の前に検査する: 値に operation があるときは、検査 (`IlNonNull`) を値より前の文にする
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
@@ -207,7 +207,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   例外がサブセット外のため fault として定義）、
   runtime intrinsic が定義する error
 - 種類の名前と文言の表は `src/tcs-runtime/fault/tcs_fault.h` に 1 つ置く。C は名前を stderr に出して handler に渡し (`TinyC# fault: <名前>`)、tcs VM は名前と文言を `tvm_error` に入れる (`fault: <名前>: <文言>`)。host の関数が自分で起こす fault (`tcs_fault_host`、`tvm_host_fault`) は表に載らない。
-- IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall("__tcs_nomatch")` の文を置く。
+- IL の switch 式の if の連鎖は、discard の arm が無ければ else に `IlCall(NoMatch)` の文を置く。
 - string の明示の `ToString()` は `IlNonNull(s)` で、参照の値をそのまま返し、null なら fault する (補間・連結・Console の null の string は空文字列のまま)。静的型が object の値の明示の `ToString()` も、`IlNonNull` を通してから文字列にするので null なら fault する
 - 同一入力・同一プログラムなら、どの backend・どの lowering モードでも
   同一の観測列の後に fault する（fault の位置も観測の一部）
@@ -221,6 +221,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
 - TinySystem runtime 表面（Math / String / List / Queue / HashSet / Dict / Random / Console）
   の member 集合が intrinsic 集合。member 一覧は support-matrix Part II が正。
   LINQ (TinySystem.Linq) は intrinsic ではなく、`TinySystem/Linq.cs` を user のコードと同じく IL にする
+- intrinsic は 1 つの表 (`Compiler/gen-builtins.py` が書く `Compiler/BuiltinTable.cs`) の行 (`BuiltinOp`) で、行は受ける引数の種類と、operation か値を作るだけか (Effect) を持つ。catalog の member は自分の行を持ち、IL の `IlCall` は行の操作を持つ。操作の番号は表の並びの位置で、tcs VM はその番号で runtime の関数を結び (`.tcsb` の header に表の hash を持つ)、C は操作ごとに runtime の関数か数行の C にする
 - 意味論の規範 = TinySystem dotnet facade + known-differences.json。
   IL 仕様はこれを重複記述しない（conformance sweep / differential が
   実行可能な正本として既に担保している）
@@ -228,10 +229,10 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   i32 は 10 進最短表記。
   f32 は .NET の `float.ToString()`（InvariantCulture）と同じ文字列で、round-trip する最短の桁を、科学表記の指数 X が -5 < X < 9 なら固定小数（`1000000`、`0.0001`）、それ以外は `d.dddE+XX` / `d.dddE-XX`（指数は 2 桁以上。`1E+09`、`1E-05`）で書く。
   -0 は `-0`、NaN は `NaN`、±∞ は `Infinity` / `-Infinity`。
-  bool は `True` / `False`（`IlCall("__tcs_bstr")`、C# の `bool.ToString()` と同じ）。
+  bool は `True` / `False`（`IlCall(BoolToString)`、C# の `bool.ToString()` と同じ）。
   静的型が object の値は中の値で文字列にし (float は f32 の規則)、null は空文字列。string と box (int / float / bool) の他の object は実行時に fault する (`to-string`)。
   runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が文字列を作る (`tcs_format_i32` / `tcs_format_f32` / `tcs_format_bool`。種類で選ぶ `tcs_format_value`)。
-- 補間の f32（と f32 の `T?`）の書式 `G` / `E` / `F` / `N`（小文字と精度つきも。`{f:G3}`、`{f:e2}`、`{f:N}`）は `IlCall("String.FormatFloat", [v, spec])` で、.NET の `float.ToString(format)`（InvariantCulture）と同じ文字列。
+- 補間の f32（と f32 の `T?`）の書式 `G` / `E` / `F` / `N`（小文字と精度つきも。`{f:G3}`、`{f:e2}`、`{f:N}`）は `IlCall(FormatFloat, [v, spec])` で、.NET の `float.ToString(format)`（InvariantCulture）と同じ文字列。
   spec は書式の文字と精度（9 桁までの数。`G03` は `G3` に直す）の string literal。
   `G` と `G0` は上の既定の文字列化と同じ。
   精度 p の `G` は正確な値を有効数字 p 桁に丸め（ちょうど中間は偶数へ）、指数 X が -5 < X < p なら固定小数、それ以外は `d.dddE+XX` で書く（末尾の 0 は書かない）。
@@ -239,48 +240,48 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   `F` / `N` は正確な値を小数部 p 桁（精度が無ければ 2）に同じく丸めた固定小数で、`N` は整数部を 3 桁ごとに `,` で区切る。-0 と、丸めて 0 になる負の値は `-0.00` のように符号を残す。
   `R` / `r` は精度を見ず、精度なしの `G` / `g` と同じ。
   小文字の書式は指数の文字も小文字。NaN と ±∞ は既定の文字列化と同じ、`T?` の値なしは空文字列。
-- 補間の i32（と i32 の `T?`）の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R`（小文字と精度つきも）は `IlCall("String.FormatInt", [v, spec])` で、.NET の `int.ToString(format)`（InvariantCulture）と同じ文字列。
+- 補間の i32（と i32 の `T?`）の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R`（小文字と精度つきも）は `IlCall(FormatInt, [v, spec])` で、.NET の `int.ToString(format)`（InvariantCulture）と同じ文字列。
   `G`、`G0`、`R` は全部の桁。精度 p の `G` は有効数字 p 桁に丸めて、指数 X が X < p なら固定小数、それ以外は `d.dddE+XX` で書く（末尾の 0 は書かない）。`E`、`F`、`N` の形は f32 と同じで、`E` と `G` の丸めのちょうど中間は絶対値の大きい方へ。
   `D` は符号を除いて p 桁以上。`X` は 32 bit の 2 の補数の 16 進で p 桁以上。`T?` の値なしは空文字列。
   runtime/fmt の同じ実装が文字列を作る。
-  補間の配置幅 (`{x,幅}`) は `IlCall("String.Align", [s, 幅])`。s は文字列にした後の値、幅は整数の literal。幅の絶対値まで空白で詰め、正なら左に、負なら右に空白を置く。文字は .NET と同じ数え方 (UTF-16 の単位。`あ` は 1、`😀` は 2)。すでにその長さがあればそのまま。null は空文字列。runtime/fmt の `tcs_align_length` / `tcs_align_write` が作る
-- 文字列→数値（`int.Parse` / `float.Parse` は `IlCall("__tcs_iparse")` / `IlCall("__tcs_fparse")`、TryParse は `Math.TryParseInt` / `Math.TryParseFloat`）は、.NET の `int.Parse(string)` / `float.Parse(string)`（InvariantCulture）と同じ文字列を受けて同じ値を返す。
+  補間の配置幅 (`{x,幅}`) は `IlCall(StringAlign, [s, 幅])`。s は文字列にした後の値、幅は整数の literal。幅の絶対値まで空白で詰め、正なら左に、負なら右に空白を置く。文字は .NET と同じ数え方 (UTF-16 の単位。`あ` は 1、`😀` は 2)。すでにその長さがあればそのまま。null は空文字列。runtime/fmt の `tcs_align_length` / `tcs_align_write` が作る
+- 文字列→数値（`int.Parse` / `float.Parse` は `IlCall(IntParse)` / `IlCall(FloatParse)`、TryParse は `IntTryParse` / `FloatTryParse`）は、.NET の `int.Parse(string)` / `float.Parse(string)`（InvariantCulture）と同じ文字列を受けて同じ値を返す。
   int は NumberStyles.Integer、float は NumberStyles.Float | AllowThousands（小数点、指数、小数点より前で数字の後の桁区切り `,`）。
   前後の空白は空白と HT、LF、VT、FF、CR で、末尾の NUL は読み飛ばす。
   float は数として読めなければ、前後の空白（`char.IsWhiteSpace`）を除いた `Infinity` / `NaN` を大文字小文字を問わずに受け、前に符号を 1 つ置ける。
   float の値は 10 進の正確な値に最も近い f32（ちょうど中間は仮数が偶数の方、範囲を超えれば ±∞）。
   runtime/fmt の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む) が読む。
   Parse は読めない文字列と int の範囲を超える値で fault する（.NET は FormatException / OverflowException）
-- enum (と enum の `T?`) の文字列化は `IlCall("String.FormatEnum", [v, type, format])`。type は enum の型の名前の string literal で、member は module の enum の metadata (`ExEnum`) にある。format は string literal の `"G"` / `"F"` / `"D"`。`T?` の値なしは空文字列
+- enum (と enum の `T?`) の文字列化は `IlCall(FormatEnum, [v, type, format])`。type は enum の型の名前の string literal で、member は module の enum の metadata (`ExEnum`) にある。format は string literal の `"G"` / `"F"` / `"D"`。`T?` の値なしは空文字列
   `G` は値を持つ member の名前、`[Flags]` の enum は名前を `", "` でつないだ組み合わせ。`F` は `[Flags]` でない enum も組み合わせで書く。`D` は値を数で書く。名前で表せない値も数で書き、uint の enum は符号なしの 10 進、それ以外は符号付き。値は実行時の 32 bit の 2 の補数 (uint の 0x80000000 は int.MinValue)
   同じ値の member からどの名前を選ぶかは .NET と同じ。member は .NET の EnumInfo と同じ並び (値の符号なし昇順) で持ち、`[Flags]` でない enum は member が 32 個以下ならその並びで最初のもの、それより多ければ二分探索が当たるもの。組み合わせは並びの後ろから含まれる bit を取る
   値から名前を引くのは runtime/model の 1 つの C の実装 (`tcs_enum_names`。tcs VM は link し、C は生成 C に埋め込む) で、enum ごとの hash の表を引く。1 つの名前は確保せずに返す (C は起動のときに作る string、tcs VM は string の定数)
-  `String.JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
-- `string.Join` は要素の種類を callee の名前に持つ。backend は要素の型を見て選び直さない。
-  `String.JoinString` / `JoinInt` / `JoinFloat` / `JoinBool` / `JoinChar` (sep, values) は List か配列 (Dictionary の Keys / Values は List) の要素を連結と同じ文字列にしてつなぐ。char は 1 byte の文字、byte / short / uint と名前を書かない enum は `JoinInt`。enum は上の `String.JoinEnum`。
-  `String.JoinArgs(sep, a, b, ...)` は引数に並べた string をつなぐ。
+  `JoinEnum(sep, values, type)` は要素ごとに `G` の文字列を作ってつなぐ
+- `string.Join` は要素の種類ごとの操作になる。backend は要素の型を見て選び直さない。
+  `JoinString` / `JoinInt` / `JoinFloat` / `JoinBool` / `JoinChar` (sep, values) は List か配列 (Dictionary の Keys / Values は List) の要素を連結と同じ文字列にしてつなぐ。char は 1 byte の文字、byte / short / uint と名前を書かない enum は `JoinInt`。enum は上の `JoinEnum`。
+  `JoinArgs(sep, a, b, ...)` は引数に並べた string をつなぐ。
   null の separator と null の要素は空文字列。結果が INT32_MAX byte を超えると fault する (`string-length-overflow`)。
   文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は、instantiate がその instance を同じ TCS1001 にする。
   つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
 - List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
-- `GC.Collect()` は `IlCall("__tcs_gc_collect", [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
+- `GC.Collect()` は `IlCall(GcCollect, [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
   C の出力で書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にし、`tcs c` だけを止める)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。tcs VM ではどこに書いてもよい。
   C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct、foreach が回しているもの) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
-- `Dictionary.Add(key, value)` は `IlCall("Dict.Add", [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
+- `Dictionary.Add(key, value)` は `IlCall(DictAdd, [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。
   digest workload は数学関数を使わない（perf の libm 排除方針と同一）
-- TinySystem.Text は `IlCall("TinySystem.Utf8.X")`（`RuneCount` / `RuneSubstring` / `New` / `At` / `Slice` / `ToString`）と `IlField(u, "Length")`。
+- TinySystem.Text は `IlCall` の `RuneCount` / `RuneSubstring` / `Utf8New` / `Utf8At` / `Utf8Slice` / `Utf8ToString` と `IlField(u, "Length")`。
   文字の位置と U+FFFD は runtime/utf8 の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem/Utf8.cs の同じ結果を返す C# 版) が決める。
   壊れた byte 列は .NET の `Encoding.UTF8` と同じく、続けられない位置までを U+FFFD 1 文字に読む。
-  `String.Trim` と引数なしの `String.Split` の空白も runtime/utf8 が決め、.NET の `char.IsWhiteSpace` と同じ集合
+  `StringTrim` と引数なしの Split (`StringSplitWhite`) の空白も runtime/utf8 が決め、.NET の `char.IsWhiteSpace` と同じ集合
 - Random の合意 PRNG は xoshiro256** (64 bit の状態 4 つ) で、runtime/random の 1 つの C の実装 (`tcs_random_*`。tcs VM は link し、C は生成 C に埋め込む) が列を作る。.NET の TinySystem (`src/tcs-system/RuntimeFacades.cs`) は同じ手順の C# 版。
   seed n は状態を `{n, 0xff, 0, 0}` にして先頭の 16 個の出力を捨てる。
   整数の `[low, up]` は出力の下位 32 bit を `up - low` を覆う最小の `2^k - 1` で mask し、`up - low` を超えたら次の出力で取り直して `low` を足す (32 bit の演算。`low > up` は fault)。`Next(min, max)` は `[min, max - 1]` (空の範囲 `max == min` は列から 1 つ引いて min を返し、`max < min` は fault)、`Range(min, max)` は `[min, max]`。`Next()` は `Next(0, 2147483647)`、`Next(max)` は `Next(0, max)` で、builder が `Next(min, max)` の形にする。
   float (`NextFloat` / `NextSingle`) は出力の上位 24 bit に 2^-24 を掛けた `[0, 1)` の値。
   `Random` は System.Random と同じ形 (T248): `Random.Shared` は process に 1 つの instance で、`Random.Seed(n)` は Shared を `new Random(n)` と同じ状態にする。`new Random(seed)` は同じアルゴリズムの独立 instance (tcs VM は状態を持つ object、C は GC object `TcsRandom`)。
-  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlInvoke(r, "Next", [min, max])`、`IlInvoke(r, "Range", [min, max])`、`IlInvoke(r, "NextFloat", [])` (`NextSingle` も)、`IlCall("TinySystem.Random.Shared", [])`、`IlCall("TinySystem.Random.Seed", [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
+  IL は `IlNewObj("TinySystem.Random", [seed?])` と `IlCall(RandomNext, [r, min, max])`、`IlCall(RandomRange, [r, min, max])`、`IlCall(RandomNextFloat, [r])` (`NextSingle` も)、`IlCall(RandomShared, [])`、`IlCall(RandomSeed, [n])`。同じ seed なら instance と Shared、tcs VM と C と .NET の列が bit 一致する。
   seed 未指定時はどの実行でも起動ごと・instance ごとに異なるが、時刻などから作る 32bit の seed なので予測できる。敵対的な用途 (サーバ権威のロールやシャッフルなど) には向かない。
 
 ## 14. migration metadata

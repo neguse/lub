@@ -6,7 +6,12 @@ namespace Tcs;
 // A node names what the program does, not how it was written: it points to symbols, has the checked type of every expression,
 // and has no node for parentheses, for a name or for a member access (those are a local, a field, a call).
 // The passes after binding read this tree and never the syntax tree.
-// BoundNodes.cs (the children of each node) is generated from the records here by gen-boundnodes.py.
+// The records here are the definition of the tree: gen-boundnodes.py reads them and generates BoundNodes.cs (the children of each node,
+// the rewriter that gives the same node when no child changed, the hash of a tree, and the verifier of each stage).
+//
+// Stages. Each lowering pass takes the tree of one stage and gives the tree of the next, with kinds removed or added.
+// A record whose kinds are not in every stage says which on the line before it (`// Stages: to Closed`, `// Stages: from Core`), and the generated verifier
+// (BoundVerifier) finds a kind in a tree of a stage that does not have it.
 //
 // Generic bodies. The body of a generic type or method is bound once, with its type parameters open: a type parameter is a type like any other
 // (a TypeSym of the kind TypeParam), and a node that names a member of a generic (a call, a method group, a static field or property) has the type arguments it names it with.
@@ -25,6 +30,21 @@ public interface BoundExpr
 public interface BoundStat
 {
     IlPos? Origin { get; }
+}
+
+// The stages of a tree, in the order the passes make them
+public enum BoundStage
+{
+    // What the binder gives, for a generic body with its type parameters open
+    Bound,
+    // Instantiate.cs: the tree of one closed instance
+    Closed,
+    // LowerPatterns.cs: no decision over an input is left
+    Core,
+    // Order.cs: no sequence, compound assignment, deconstruction or loop that tests after its body is left
+    Ordered,
+    // Copy.cs: every copy of a value is a BoundCopy
+    Explicit,
 }
 
 // The built-in operators, one entry for each pair of an operator and the type it works on
@@ -233,10 +253,12 @@ public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos
 // With Operator the operation is a call of that operator method of the program on the value read and Value. On a target of a type `T?` the operation is lifted.
 // With the Op Coalesce (`target ??= value`) the value is evaluated and written only when the target is null (a `T?`: has no value), and the value of the
 // expression is what the target has afterwards
+// Stages: to Core
 public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, Symbol? Operator, bool ValueIsOld, TypeSym Type, IlPos? Origin) : BoundExpr;
 // The value of E, which faults when it is null. The order pass places it where C# finds the null
 public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
 // Whether the value of E is an object of the type Target. Null is of no type
+// Stages: from Closed
 public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A function value: its parameters and its body, which is a body of its own nested in the body that makes the value. Making the value runs nothing.
 // The body reads and writes the locals of the bodies around it: it has the variables themselves, not their values, so it sees a later write and its writes are seen.
@@ -259,6 +281,7 @@ public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, 
 // by the builder for what is defined as steps on a value held once (an object with an initializer, `?.`, the text of an object that declares ToString()),
 // and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression).
 // A local that Before declares is read only by Before and by Value
+// Stages: to Core
 public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
 
 // ---- Decisions over one input ----
@@ -266,14 +289,19 @@ public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Typ
 
 // `input is pattern`: whether the value of Input matches. With Local of a reference type, the pattern is tested on Local, which first takes the input
 // as an object of its type (null when it is not one). With Local of a value type (the input is of that type, or a `T?` of it), Local takes the value when the pattern matches
+// Stages: to Closed
 public record BoundIs(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, IlPos? Origin) : BoundExpr;
 // A switch expression: the value of the first arm whose case matches the input. When none matches it faults
+// Stages: to Closed
 public record BoundSwitchValue(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, IlPos? Origin) : BoundExpr;
+// Stages: to Closed
 public record BoundSwitchArm(BoundCase Case, BoundExpr Value);
 // One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIs; Local has its value before the first case is tested
+// Stages: to Closed
 public record BoundCase(BoundPattern Pattern, LocalSym? Local, BoundExpr? When);
 // The cases of a section in order, and the statements that run when one of them matches. The section with Default also runs when no case of any section matches.
 // A break in Body that no loop of Body takes leaves the switch. Control does not reach the end of Body: a section ends with a jump (its last break, a return, a continue)
+// Stages: to Closed
 public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body, IlPos? Origin);
 
 public interface BoundPattern
@@ -283,22 +311,31 @@ public interface BoundPattern
 
 // The input equals Value. A null Value matches a null input (a `T?` that has no value), and a NaN Value a NaN input.
 // On a `T?` input Value is a T: it matches the input that has that value. A string Value on an object input matches a string of that text
+// Stages: to Closed
 public record BoundConstantPattern(BoundLiteral Value, IlPos? Origin) : BoundPattern;
 // The input compares with Value: Op is the <, <=, > or >= of the type of the input (of T for a `T?` input, which does not match when it has no value)
+// Stages: to Closed
 public record BoundRelationalPattern(BoundBinaryOp Op, BoundLiteral Value, IlPos? Origin) : BoundPattern;
 // The input is an object of the type Target. For a value type Target the input is of that type (it always matches) or a `T?` of it (it matches when it has a value)
+// Stages: to Closed
 public record BoundTypePattern(TypeSym Target, IlPos? Origin) : BoundPattern;
 // The input is not null (with Target: it is an object of that type; a `T?`: it has a value), and then each member matches its pattern, in order.
 // An input of a struct type is never null
+// Stages: to Closed
 public record BoundPropertyPattern(TypeSym? Target, List<BoundMemberPattern> Members, IlPos? Origin) : BoundPattern;
 // Member is a field, or with Accessed a property with a get accessor, of the type the property pattern tests
+// Stages: to Closed
 public record BoundMemberPattern(Symbol Member, bool Accessed, TypeSym Type, BoundPattern Pattern);
+// Stages: to Closed
 public record BoundNotPattern(BoundPattern Pattern, IlPos? Origin) : BoundPattern;
 // Right is tested only when Left matches. Narrowed is the type the input has for Right when Left, a pattern that tests a type, matched (null when Left tests none)
+// Stages: to Closed
 public record BoundAndPattern(BoundPattern Left, BoundPattern Right, TypeSym? Narrowed, IlPos? Origin) : BoundPattern;
 // Right is tested only when Left does not match
+// Stages: to Closed
 public record BoundOrPattern(BoundPattern Left, BoundPattern Right, IlPos? Origin) : BoundPattern;
 // Matches every input (`_`)
+// Stages: to Closed
 public record BoundAnyPattern(IlPos? Origin) : BoundPattern;
 
 // ---- Statements ----
@@ -311,6 +348,7 @@ public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? 
 // Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
 public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, IlPos? Origin) : BoundStat;
 // `do body while (cond)`: the body, then the test, and again while it is true. A continue in the body goes to the test
+// Stages: to Core
 public record BoundDoWhile(BoundBlock Body, BoundExpr Cond, IlPos? Origin) : BoundStat;
 // A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
 // The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
@@ -328,14 +366,19 @@ public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
 // A deconstruction: each place of Targets takes the value of Values at the same index, in order, after the operands of every target are evaluated (in order)
 // and then the statements of Before, which evaluate the right side into temporaries. A value is a temporary of Before, a member of one, or a constant.
 // A target that is a discard takes nothing. The order pass opens it into those statements and assignments
+// Stages: to Core
 public record BoundMultiAssign(List<BoundExpr> Targets, BoundBlock Before, List<BoundExpr> Values, IlPos? Origin) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
+// Stages: to Closed
 public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, IlPos? Origin) : BoundStat;
 // The statements of Body, which a BoundLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
+// Stages: from Core
 public record BoundLabeled(IlLabel Label, BoundBlock Body, IlPos? Origin) : BoundStat;
 // Goes to the end of the BoundLabeled of Label, which is around it in the same body
+// Stages: from Core
 public record BoundLeave(IlLabel Label, IlPos? Origin) : BoundStat;
 // The fault of a switch expression none of whose arms matched
+// Stages: from Core
 public record BoundNoMatch(IlPos? Origin) : BoundStat;
 public record BoundBreak(IlPos? Origin) : BoundStat;
 public record BoundContinue(IlPos? Origin) : BoundStat;

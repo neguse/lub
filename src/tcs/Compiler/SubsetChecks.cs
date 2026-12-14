@@ -577,9 +577,9 @@ public sealed class SubsetChecks
         if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.List != null && call.List.Count == 2 && args.Raw != null)
         {
             var values = args.Raw[1].Type;
-            var elem = values != null ? IlBuiltins.JoinElement(values) : null;
+            var elem = values != null ? Builtins.JoinElement(values) : null;
             // A type parameter is decided when the method is closed (Instantiate.cs checks each instance)
-            if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
+            if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && Builtins.JoinRow(elem) == null)
                 Report(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), call.List[1].A!);
         }
         // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)

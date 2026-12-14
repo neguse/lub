@@ -86,7 +86,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 |---|---|
 | `IlBin` の AddNum、Sub、Mul、DivNum、RemNum、Lt、Le、Gt、Ge | 両方が整数か、両方が float (int と float が出会う所は、builder が int を float に変換する。演算は int を float に上げない) |
 | `IlBin` の And、Or | 両方が bool |
-| `IlBin` の Concat | 両方が string (整数は `__tcs_str`、float は `__tcs_fstr` などで文字列にして渡す) |
+| `IlBin` の Concat | 両方が string (整数は `IntToString`、float は `FloatToString` などで文字列にして渡す) |
 | `IlBin` の Eq、Ne | 同じ型。片方が null の literal でもよい。整数の型どうしは違う型でもよい。型の違う参照 (interface と class など) は、両方を `IlUpcast` で object にして比べる |
 | `IlBin` の Coalesce | 同じ型の参照 (右は null の literal でもよい)。左が null でなければ左、null なら右。右は左が null のときだけ評価する |
 | `IlBin` の BitAnd、BitOr、BitXor、Shl、Shr | 両方が整数 |
@@ -107,7 +107,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
 | `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
 | `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
-| `IlCall` の引数 | callee は組み込みの一覧 (`Compiler/IlBuiltins.cs`) にある名前で、引数はその一覧が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal) |
+| `IlCall` の引数 | 組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal。関数と Random は null の検査を通したもの) |
 | `IlStructCopy` の E | struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
 値が入る場所は型を持ち、値の型は場所の型と同じである。builder が値を場所の型に合わせ、backend は行き先を見て値を変えない。同じ検査がこれも見る。参照型の `?` は型を変えない (`string?` と `string` は同じ型。`IlType` の Kind はどちらも Nullable で、IsAnnotation が参照型の `?` を、IsNullableValue が値型の `T?` を表す)。null の literal は場所の型になる。closure と method group は場所の delegate の型になる。
@@ -151,15 +151,15 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlStaticField(Field) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Field の Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
 | IlIndex(Recv, Idx, PlusOne) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key |
 | IlLen(E) | List.Count / 配列の Length |
-| IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr / Coalesce (参照の `??`、および連結の中で null の string を "" にする所)。整数の除算と剰余は IlCall("__tcs_idiv" / "__tcs_irem")、float→int cast は IlCall("__tcs_trunc") (0 方向 truncation)、`(char)x` は IlCall("__tcs_char") (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Coalesce は null の合体 (左が null でなければ左、null なら右を評価する。文字列の連結の operand の null を `""` にする `x Coalesce ""` など)。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
+| IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr / Coalesce (参照の `??`、および連結の中で null の string を "" にする所)。整数の除算と剰余は IlCall(IntDiv / IntRem)、float→int cast は IlCall(FloatToInt) (0 方向 truncation)、`(char)x` は IlCall("__tcs_char") (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Coalesce は null の合体 (左が null でなければ左、null なら右を評価する。文字列の連結の operand の null を `""` にする `x Coalesce ""` など)。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
-| IlCall(Callee, Args) | 組み込みの呼び出し。callee の名前と受ける引数は `Compiler/IlBuiltins.cs` の一覧にあるものだけである (検査が見る)。主なもの (§13: Math.*, String.*, List.* (List.Add、List.RemoveAt は 0 始まりの添字。List.Clear と Dict.Clear は receiver だけを引数に取り、runtime の clear になる), Dict.*, Char.*, TinySystem.*, \_\_tcs_writeline / \_\_tcs_write (Console.WriteLine / Write), \_\_tcs_getenv, \_\_tcs_iparse / \_\_tcs_fparse (int.Parse / float.Parse), \_\_tcs_cstr (char → 1 byte string), \_\_tcs_upper / \_\_tcs_lower, \_\_tcs_fmod (f32 の %), \_\_tcs_refeq (参照の比較), \_\_tcs_gc_collect (GC.Collect), \_\_tcs_idiv, \_\_tcs_irem, \_\_tcs_str / \_\_tcs_fstr / \_\_tcs_bstr / \_\_tcs_nstr (文字列化) など) |
+| IlCall(Op, Args) | 組み込みの runtime の操作。Op は `BuiltinOp` で、受ける引数と、operation か値を作るだけか (Effect) は `Compiler/BuiltinTable.cs` の行が決める (検査が見る)。主なもの (§13: `Math*`、`String*`、`List*` (`ListAdd`、`ListRemoveAt` は 0 始まりの添字。`ListClear` と `DictClear` は receiver だけを引数に取り、runtime の clear になる)、`Dict*`、`HashSet*`、`Queue*`、`Char*`、`Utf8*`、`Random*` (Random を最初の引数に取る)、`WriteLine` / `WriteLineEmpty` / `Write` (Console.WriteLine / Write)、`GetEnv`、`IntParse` / `FloatParse` (int.Parse / float.Parse)、`CharToString` (char → 1 byte string)、`StringToUpper` / `StringToLower`、`FloatRem` (f32 の %)、`RefEq` (参照の比較)、`GcCollect` (GC.Collect)、`IntDiv`、`IntRem`、`IntToString` / `FloatToString` / `BoolToString` / `ValueToString` (文字列化) など)。数の型で違う runtime の関数になる操作は型ごとの行 (`MathMinInt` / `MathMinFloat`) で、省ける引数を持つ method は行が分かれる (`MathRound` / `MathRoundDigits`、`StringSplit` / `StringSplitWhite`、`ListSort` / `ListSortBy`) |
 | IlStaticCall(Callee, Args) | program が宣言した関数の呼び出し。Callee は method、accessor、struct の constructor、struct の等価 (`op_Equality`) への参照で、Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Name はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
 | IlHostCall(Callee, Args) | host の関数 (--ref の型の method) の呼び出し。Callee.Full (`Owner.Name`) が関数の項の名前 (`ExForeignMethod.Name`)。static method は引数だけ、receiver を持つ method は receiver を先頭に取り、host の実装を直接呼ぶ。out を持つ関数は `IlCallOut` の Call に置く |
 | IlHostValue(Value) | host の値 (--ref の型の static field)。読むたびに host に聞く。Value.Full が値の項の名前 (`ExForeignValue.Name`) |
 | IlDynCall(Callee, Args) | 値の式 callee (delegate の変数、field、式) の呼び出し。Callee は IlNonNull を通すか、null にならない式 |
-| IlInvoke(Recv, Method, Args) | Method は method か accessor への参照 (Random の method は組み込みの member)。インスタンスメソッド (interface の呼び出しは実行時型で解決 §9)。Recv は IlNonNull を通すか、null にならない式 |
+| IlInvoke(Recv, Method, Args) | Method は method か accessor への参照 (Random の method は組み込みの操作の `IlCall`)。インスタンスメソッド (interface の呼び出しは実行時型で解決 §9)。Recv は IlNonNull を通すか、null にならない式 |
 | IlNewObj(Ctor, Args) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor への参照で、Owner が型、Name が constructor の名前 (型が宣言なしに持つものは `new`)。struct は引数の無い zero 値 |
 | IlNewList(ElementType, Items) | 新しい List。Items の要素を順に持つ (無ければ空の List) |
 | IlArrayOf(ElementType, Items) | Items の要素を持つ新しい配列 (`new T[] { ... }`) |
@@ -192,7 +192,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlTemp(Name, Init, Type) | 一時の変数。Init の値を持ち、同じ block の後ろの文がちょうど 1 度読む。文の値の全体でない operation の値を order が置く。tcs VM は register を割り当てず、operation に、読む所の register へ値を書かせてよい (vm-design §7.3) |
 | IlLocal(Name, Init?, Type?) | 変数導入 (identity は §7)。Type は宣言型 (var も推論型、is-pattern / out var の前宣言も symbol 型)。Init が null の literal / closure / 派生型のときは backend は Type を優先する |
 | IlAssign(Target, Value) | place への store (§10) |
-| IlCallOut(Targets, Call) | 場所も書く呼び出し (out 引数を持つ呼び出し)。Call が走り、その後で `Targets` = [戻り値 (void なら無し), out...] の local が値を受け取る。Call は out を除いた引数の呼び出しで、out の順は `ExMethod.OutParameters` の順。Math.TryParse* と Dict.TryGet も同じ形 (Targets = [見つかったか, 値]) |
+| IlCallOut(Targets, Call) | 場所も書く呼び出し (out 引数を持つ呼び出し)。Call が走り、その後で `Targets` = [戻り値 (void なら無し), out...] の local が値を受け取る。Call は out を除いた引数の呼び出しで、out の順は `ExMethod.OutParameters` の順。`IntTryParse` / `FloatTryParse` と `DictTryGet` も同じ形 (Targets = [見つかったか, 値]) |
 | IlLabeled(Label, Body) | Body の文の並び。中の `IlLeave(Label)` がこの文の終わりへ進む。Body は scope ではない (中で宣言した local は外の block のもの)。switch 文の途中の break と、operation を持つ条件の短絡 (il-spec §4) がこれになる。tcs VM は終わりの label への jump、C は後ろの label への goto |
 | IlLeave(Label) | それを囲む `IlLabeled(Label)` の終わりへ進む。loop の break / continue とは別で、loop をまたいでもよい |
 | IlCallStat(Call) | 呼び出し文 |
@@ -217,4 +217,4 @@ il-spec 付録 A。
 
 - Body == null の method（診断構文、method group 参照等）
 (2026-07-18 時点で契約は完備: top-level 文は export が作る class (`Result.TopLevelClass`。`TopLevel`) の static な `Main` の本体、entry は `Compiler/IlEntry.cs` が決める (`static void Main()` を持つ class。top-level 文があればそれ)、operator は
-`IlNames.OperatorName` の名前 (`__add(V,V)`、`__mul(V,float)` のように parameter の型を持つ) の static ExMethod として Methods に現れ、呼び出し箇所は IlCall)
+`IlNames.OperatorName` の名前 (`__add(V,V)`、`__mul(V,float)` のように parameter の型を持つ) の static ExMethod として Methods に現れ、呼び出し箇所は IlStaticCall)

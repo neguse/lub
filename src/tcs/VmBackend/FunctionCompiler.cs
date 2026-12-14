@@ -680,11 +680,11 @@ public sealed class FunctionCompiler
         for (int k = 0; k < leaves.Count; k++) Emit(Pick(Op.STF_I32, leaves[k].Kind), cell, v.Regs[k], k);
     }
 
-    // Reference comparison between objects / interfaces (IL's __tcs_refeq. IL writes it as __tcs_refeq to keep it apart from record value equality).
+    // Reference comparison between objects / interfaces (IL's RefEq, kept apart from record value equality).
     // The VM's == compares references, so read it as an Eq binary operation (null if there is none)
     private static IlExpr? RefEq(IlExpr e)
     {
-        if (e is IlCall c && c.Callee == "__tcs_refeq" && c.Args.Count == 2) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], IlType.Bool, null);
+        if (e is IlCall c && c.Op == BuiltinOp.RefEq) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], IlType.Bool, null);
         return null;
     }
 
@@ -1603,7 +1603,7 @@ public sealed class FunctionCompiler
     private Val Expr(IlExpr e, Val? dest = null, bool discard = false)
     {
         // The runtime returns a List where the checked type is an array (String.Split): the value is made an array here, so that every reader sees the checked type
-        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && listCall.Callee == "String.Split")
+        if (e.Ty != null && e.Ty.Kind == IlTypeKind.Array && !discard && e is IlCall listCall && (listCall.Op == BuiltinOp.StringSplit || listCall.Op == BuiltinOp.StringSplitWhite))
         {
             var array = ListToArray(ExprBuilt(e, null, false), _m.Map(e.Ty));
             if (dest == null) return array;
@@ -1937,7 +1937,7 @@ public sealed class FunctionCompiler
     private static int LitBits(IlLit lit, VType type)
     {
         if (VType.Same(type, VType.Float))
-            return TcsC.Constants.FloatBits(lit.Kind == IlLitKind.Float ? lit.F : (float)lit.I);
+            return Floats.Bits(lit.Kind == IlLitKind.Float ? lit.F : (float)lit.I);
         return lit.I;
     }
 
@@ -2029,8 +2029,7 @@ public sealed class FunctionCompiler
     /// <summary>Stringification (il-spec §13): int is decimal, float uses runtime/fmt, bool is True / False, and a null string is the empty string.</summary>
     private Val ToStr(IlExpr e)
     {
-        if (e is IlCall c && (c.Callee == "__tcs_str" || c.Callee == "__tcs_fstr" || c.Callee == "__tcs_bstr" || c.Callee == "__tcs_nstr")
-            && c.Args.Count == 1) e = c.Args[0];
+        if (e is IlCall c && (c.Op == BuiltinOp.IntToString || c.Op == BuiltinOp.FloatToString || c.Op == BuiltinOp.BoolToString || c.Op == BuiltinOp.ValueToString)) e = c.Args[0];
         var t = TypeOf(e);
         if (t.Tag == VT.String || t.Tag == VT.Null) return ExprAs(e, VType.String, null);
         if (t.Tag == VT.Nullable)
@@ -2052,7 +2051,7 @@ public sealed class FunctionCompiler
         {
             var ov = Expr(e, null, false);
             var d1 = Temp(VType.String);
-            Emit(Op.CALLR, ov.Reg, d1.Reg, _m.Intrinsic("object.tostring"));
+            Emit(Op.CALLR, ov.Reg, d1.Reg, _m.Builtin(BuiltinOp.ValueToString));
             return d1;
         }
         if (t.Tag == VT.Class)
@@ -2331,69 +2330,58 @@ public sealed class FunctionCompiler
 
     private Val Call(IlCall c, Val? dest, bool discard)
     {
-        if (c.Callee == "__tcs_irem" || c.Callee == "__tcs_idiv" || c.Callee == "__tcs_cadd" || c.Callee == "__tcs_csub"
-            || c.Callee == "__tcs_cmul")
+        if (c.Op == BuiltinOp.IntRem || c.Op == BuiltinOp.IntDiv || c.Op == BuiltinOp.CheckedAdd || c.Op == BuiltinOp.CheckedSub
+            || c.Op == BuiltinOp.CheckedMul)
         {
             var l = ExprAs(c.Args[0], VType.Int, null);
             var r = ExprAs(c.Args[1], VType.Int, null);
             var d = dest != null ? dest : Temp(VType.Int);
             Op op;
-            if (c.Callee == "__tcs_irem") op = Op.REM_I32;
-            else if (c.Callee == "__tcs_idiv") op = Op.DIV_I32;
-            else if (c.Callee == "__tcs_cadd") op = Op.CADD_I32;
-            else if (c.Callee == "__tcs_csub") op = Op.CSUB_I32;
+            if (c.Op == BuiltinOp.IntRem) op = Op.REM_I32;
+            else if (c.Op == BuiltinOp.IntDiv) op = Op.DIV_I32;
+            else if (c.Op == BuiltinOp.CheckedAdd) op = Op.CADD_I32;
+            else if (c.Op == BuiltinOp.CheckedSub) op = Op.CSUB_I32;
             else op = Op.CMUL_I32;
             Emit(op, d.Reg, l.Reg, r.Reg);
             return d;
         }
-        if (c.Callee == "__tcs_cneg")
+        if (c.Op == BuiltinOp.CheckedNeg)
         {
             var v = ExprAs(c.Args[0], VType.Int, null);
             var d = dest != null ? dest : Temp(VType.Int);
             Emit(Op.CNEG_I32, d.Reg, v.Reg);
             return d;
         }
-        if (c.Callee == "__tcs_trunc")
+        if (c.Op == BuiltinOp.FloatToInt)
         {
             var v = ExprAs(c.Args[0], VType.Float, null);
             var d = dest != null ? dest : Temp(VType.Int);
             Emit(Op.F2I, d.Reg, v.Reg);
             return d;
         }
-        if (c.Callee == "Math.CompareTo")
+        if (c.Op == BuiltinOp.CompareInt || c.Op == BuiltinOp.CompareFloat)
         {
-            var lt = TypeOf(c.Args[0]);
-            var t = VType.Same(lt, VType.Float) || VType.Same(TypeOf(c.Args[1]), VType.Float) ? VType.Float : lt;
-            if (!VType.Same(t, VType.Int) && !VType.Same(t, VType.Float))
-            {
-                _m.Fail.Internal(_f.Name + ": CompareTo on " + t.Display() + " is not in the VM yet");
-                return BadVal();
-            }
+            var t = c.Op == BuiltinOp.CompareFloat ? VType.Float : VType.Int;
             var l = ExprAs(c.Args[0], t, null);
             var r = ExprAs(c.Args[1], t, null);
             var d = dest != null ? dest : Temp(VType.Int);
             Emit(VType.Same(t, VType.Float) ? Op.CMP_F32 : Op.CMP_I32, d.Reg, l.Reg, r.Reg);
             return d;
         }
-        if (c.Callee == "__tcs_str" || c.Callee == "__tcs_fstr" || c.Callee == "__tcs_bstr" || c.Callee == "__tcs_nstr")
+        if (c.Op == BuiltinOp.IntToString || c.Op == BuiltinOp.FloatToString || c.Op == BuiltinOp.BoolToString || c.Op == BuiltinOp.ValueToString)
         {
             var s = ToStr(c);
             if (dest == null) return s;
             Store(dest, s);
             return dest;
         }
-        if (c.Callee == "__tcs_writeline")
+        if (c.Op == BuiltinOp.WriteLine || c.Op == BuiltinOp.WriteLineEmpty)
         {
             Print(c);
             return new Val(VType.Void, new List<int>());
         }
-        if (c.Callee == "List.Add")
+        if (c.Op == BuiltinOp.ListAdd)
         {
-            if (c.Args.Count != 2)
-            {
-                _m.Fail.Internal(_f.Name + ": List.Insert is not in the VM yet");
-                return BadVal();
-            }
             var lt = TypeOf(c.Args[0]);
             if (lt.Tag != VT.List)
             {
@@ -2405,7 +2393,7 @@ public sealed class FunctionCompiler
             ListAdd(list, lt, v);
             return new Val(VType.Void, new List<int>());
         }
-        if (c.Callee == "List.Sort" && c.Args.Count == 2)
+        if (c.Op == BuiltinOp.ListSortBy)
         {
             var lt = TypeOf(c.Args[0]);
             if (lt.Tag != VT.List)
@@ -2421,7 +2409,7 @@ public sealed class FunctionCompiler
             Emit(Op.LIST_SORT, list.Reg, cmp.Reg);
             return new Val(VType.Void, new List<int>());
         }
-        if (c.Callee == "Dict.Count")
+        if (c.Op == BuiltinOp.DictCount)
         {
             if (TypeOf(c.Args[0]).Tag != VT.Dict)
             {
@@ -2433,7 +2421,7 @@ public sealed class FunctionCompiler
             Emit(Op.DICT_LEN, d.Reg, d0.Reg);
             return d;
         }
-        if (c.Callee == "Dict.ContainsKey")
+        if (c.Op == BuiltinOp.DictContainsKey)
         {
             var dt = TypeOf(c.Args[0]);
             if (dt.Tag != VT.Dict)
@@ -2449,7 +2437,7 @@ public sealed class FunctionCompiler
         }
         Val? lib = Library(c, dest);
         if (lib != null) return lib;
-        _m.Fail.Internal($"{_f.Name}: call '{c.Callee}' is not in the VM yet");
+        _m.Fail.Internal($"{_f.Name}: call '{BuiltinTable.Row(c.Op).Name}' is not in the VM yet");
         return BadVal();
     }
 
@@ -2683,7 +2671,6 @@ public sealed class FunctionCompiler
     private Val Invoke(IlInvoke inv, Val? dest)
     {
         var recvType = TypeOf(inv.Recv);
-        if (recvType.Tag == VT.Random) return RandomCall(inv, dest);
         if (recvType.Tag == VT.HostIface)
         {
             // Method of a --ref interface: calls the C module's dispatcher as a host function (the receiver is the first argument)
@@ -2840,7 +2827,7 @@ public sealed class FunctionCompiler
         Fill(all, types, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
-        Emit(Op.CALLR, block, rb, _m.Intrinsic(name));
+        Emit(Op.CALLR, block, rb, _m.Host(name));
         return new Val(VType.Void, P3Regs.Range(rb, retTypes.Count));
     }
 
@@ -2966,7 +2953,7 @@ public sealed class FunctionCompiler
         EmitImm(Op.LDS, d.Reg, slot);
         Jump(Op.JNN, done, d.Reg);
         Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(VType.Random()));
-        Emit(Op.CALLR, d.Reg, 0, _m.Intrinsic("random.autoseed"));
+        Emit(Op.CALLR, d.Reg, 0, _m.Builtin(BuiltinOp.RandomAutoSeed));
         EmitImm(Op.STS, d.Reg, slot);
         Mark(done);
         return d;
@@ -2987,9 +2974,9 @@ public sealed class FunctionCompiler
                 var b = Block(bt);
                 Emit(Op.MOV, b, rd.Reg);
                 ExprAs(n.Args[0], VType.Int, new Val(VType.Int, P3Regs.Range(b + 1, 1)));
-                Emit(Op.CALLR, b, 0, _m.Intrinsic("random.seed"));
+                Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.RandomSeed));
             }
-            else Emit(Op.CALLR, rd.Reg, 0, _m.Intrinsic("random.autoseed"));
+            else Emit(Op.CALLR, rd.Reg, 0, _m.Builtin(BuiltinOp.RandomAutoSeed));
             return rd;
         }
         if (type.Tag == VT.Struct)
@@ -3185,13 +3172,7 @@ public sealed class FunctionCompiler
         EndStatement();
     }
 
-    // ---- TinySystem functions (il-spec §13): runtime functions (CALLR) or dedicated instructions ----
-
-    private static string LibName(string callee)
-    {
-        if (callee.StartsWith("MathF.")) return "Math." + Strings.From(callee, 6);
-        return callee;
-    }
+    // ---- Built-in operations (il-spec §13): runtime functions (CALLR) or dedicated instructions ----
 
     // Lambdas and method groups are determined by the target type, so their type is not checked here (local function A of LibPlan in the C# version)
     private VType LibPlanArg(IlCall c, int i)
@@ -3202,166 +3183,152 @@ public sealed class FunctionCompiler
         return TypeOf(a);
     }
 
+    // The runtime function that does the operation of c, with the types of its arguments and results. Null for an operation the VM does otherwise
     private LibCall? LibPlan(IlCall c)
     {
-        var name = LibName(c.Callee);
-        var n = c.Args.Count;
-        var f = false;
-        for (int i = 0; i < n; i++)
-        {
-            if (VType.Same(LibPlanArg(c, i), VType.Float))
-            {
-                f = true;
-                break;
-            }
-        }
-        var num = f ? VType.Float : VType.Int;
-        var sfx = f ? ".f" : ".i";
         var S = VType.String;
         var I = VType.Int;
         var F = VType.Float;
+        var B = VType.Bool;
         var none = new List<VType>();
-        if (name == "Math.Min" || name == "Math.Max")
-            return new LibCall("math." + Strings.From(name, 5).ToLower() + sfx, P4Lists.Types2(num, num), P4Lists.Types1(num));
-        if (name == "Math.Abs") return new LibCall("math.abs" + sfx, P4Lists.Types1(num), P4Lists.Types1(num));
-        if (name == "Math.Sign") return new LibCall("math.sign" + sfx, P4Lists.Types1(num), P4Lists.Types1(I));
-        if (name == "Math.Clamp") return new LibCall("math.clamp" + sfx, P4Lists.Types3(num, num, num), P4Lists.Types1(num));
-        if (name == "Math.Floor" || name == "Math.Ceiling" || name == "Math.Ceil" || name == "Math.Sqrt" || name == "Math.Sin"
-            || name == "Math.Cos" || name == "Math.Tan" || name == "Math.Exp")
-            return new LibCall("math." + (name == "Math.Ceil" ? "ceiling" : Strings.From(name, 5).ToLower()), P4Lists.Types1(F), P4Lists.Types1(F));
-        if (name == "Math.Log")
+        switch (c.Op)
         {
-            if (n == 1) return new LibCall("math.log", P4Lists.Types1(F), P4Lists.Types1(F));
-            return new LibCall("math.logb", P4Lists.Types2(F, F), P4Lists.Types1(F));
-        }
-        if (name == "Math.Atan2" || name == "Math.Pow")
-            return new LibCall("math." + Strings.From(name, 5).ToLower(), P4Lists.Types2(F, F), P4Lists.Types1(F));
-        if (name == "Math.Round")
-        {
-            if (n == 1) return new LibCall("math.round", P4Lists.Types1(F), P4Lists.Types1(F));
-            return new LibCall("math.round2", P4Lists.Types2(F, I), P4Lists.Types1(F));
-        }
-        if (name == "String.FormatFloat") return new LibCall("string.formatfloat", P4Lists.Types2(F, S), P4Lists.Types1(S));
-        if (name == "String.FormatInt") return new LibCall("string.formatint", P4Lists.Types2(I, S), P4Lists.Types1(S));
-        if (name == "String.FormatEnum") return new LibCall("string.formatenum", P4Lists.Types3(I, I, I), P4Lists.Types1(S));
-        if (name == "String.Align") return new LibCall("string.align", P4Lists.Types2(S, I), P4Lists.Types1(S));
-        if (name == "String.Trim") return new LibCall("string.trim", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "String.ToUpper") return new LibCall("string.toupper", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "String.ToLower") return new LibCall("string.tolower", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "String.Replace") return new LibCall("string.replace", P4Lists.Types3(S, S, S), P4Lists.Types1(S));
-        if (name == "String.Contains") return new LibCall("string.contains", P4Lists.Types2(S, S), P4Lists.Types1(VType.Bool));
-        if (name == "String.StartsWith") return new LibCall("string.startswith", P4Lists.Types2(S, S), P4Lists.Types1(VType.Bool));
-        if (name == "String.EndsWith") return new LibCall("string.endswith", P4Lists.Types2(S, S), P4Lists.Types1(VType.Bool));
-        if (name == "String.IsNullOrEmpty") return new LibCall("string.isnullorempty", P4Lists.Types1(S), P4Lists.Types1(VType.Bool));
-        if (name == "String.CompareOrdinal") return new LibCall("string.compareordinal", P4Lists.Types2(S, S), P4Lists.Types1(I));
-        if (name == "String.JoinString" && n == 2)
-        {
-            var jl = LibPlanArg(c, 1);
-            if (jl.Tag == VT.List) return new LibCall("string.joinstrings", P4Lists.Types2(S, jl), P4Lists.Types1(S));
-        }
-        if (name == "String.JoinValues" && n == 3)
-        {
-            var vl = LibPlanArg(c, 1);
-            if (vl.Tag == VT.List) return new LibCall("string.joinvalues", P4Lists.Types3(S, vl, I), P4Lists.Types1(S));
-        }
-        if (name == "String.Split" && n == 1) return new LibCall("string.splitws", P4Lists.Types1(S), none, VType.OfList(S));
-        if (name == "String.Split" && n == 2) return new LibCall("string.split", P4Lists.Types2(S, S), none, VType.OfList(S));
-        if (name == "Char.ConvertFromUtf32") return new LibCall("char.fromutf32", P4Lists.Types1(I), P4Lists.Types1(S));
-        if (name == "Char.IsDigit" || name == "Char.IsUpper" || name == "Char.IsLower" || name == "Char.IsLetter" || name == "Char.IsLetterOrDigit"
-            || name == "Char.IsWhiteSpace")
-            return new LibCall("char." + Strings.From(name, 5).ToLower(), P4Lists.Types1(I), P4Lists.Types1(VType.Bool));
-        if (name == "Char.ToUpper" || name == "Char.ToLower")
-            return new LibCall("char." + Strings.From(name, 5).ToLower(), P4Lists.Types1(I), P4Lists.Types1(I));
-        if (name == "__tcs_upper") return new LibCall("string.toupper", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "__tcs_lower") return new LibCall("string.tolower", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "String.JoinEnum" && n >= 3)
-        {
-            var el = LibPlanArg(c, 1);
-            if (el.Tag == VT.List) return new LibCall("string.joinenum", P4Lists.Types3(S, el, I), P4Lists.Types1(S));
-        }
-        if (name == "__tcs_fparse") return new LibCall("float.parse", P4Lists.Types1(S), P4Lists.Types1(F));
-        if (name == "__tcs_iparse") return new LibCall("int.parse", P4Lists.Types1(S), P4Lists.Types1(I));
-        if (name == "__tcs_char") return new LibCall("char.cast", P4Lists.Types1(I), P4Lists.Types1(I));
-        if (name == "__tcs_write") return new LibCall("io.write", P4Lists.Types1(S), none);
-        if (name == "__tcs_nomatch") return new LibCall("switch.nomatch", none, none);
-        if (name == "__tcs_queue_empty") return new LibCall("queue.empty", none, none);
-        if (name == "__tcs_getenv") return new LibCall("os.getenv", P4Lists.Types1(S), P4Lists.Types1(S));
-        if (name == "TinySystem.Utf8.RuneCount") return new LibCall("utf8.runecount", P4Lists.Types1(S), P4Lists.Types1(I));
-        if (name == "TinySystem.Utf8.RuneSubstring") return new LibCall("utf8.runesubstring", P4Lists.Types3(S, I, I), P4Lists.Types1(S));
-        if (name == "TinySystem.Utf8.At") return new LibCall("utf8.at", P4Lists.Types2(VType.Utf8(), I), P4Lists.Types1(I));
-        if (name == "TinySystem.Utf8.Slice") return new LibCall("utf8.slice", P4Lists.Types3(VType.Utf8(), I, I), P4Lists.Types1(VType.Utf8()));
-        if (name == "TinySystem.Utf8.ToString") return new LibCall("utf8.tostring", P4Lists.Types1(VType.Utf8()), P4Lists.Types1(S));
-        if (name == "List.GetRange")
-        {
-            var gl = LibPlanArg(c, 0);
-            if (gl.Tag == VT.List) return new LibCall("list.getrange", P4Lists.Types3(gl, I, I), P4Lists.Types1(gl));
-        }
-        if (name == "List.Copy")
-        {
-            var cl = LibPlanArg(c, 0);
-            if (cl.Tag == VT.List) return new LibCall("list.copy", P4Lists.Types1(cl), P4Lists.Types1(cl));
-        }
-        if (name == "List.IndexOf")
-        {
-            var il = LibPlanArg(c, 0);
-            if (il.Tag == VT.List && !il.Elem!.IsAggregate) return new LibCall("list.indexof", P4Lists.Types2(il, il.Elem!), P4Lists.Types1(I));
-        }
-        if (name == "List.Contains")
-        {
-            var ol = LibPlanArg(c, 0);
-            if (ol.Tag == VT.List && !ol.Elem!.IsAggregate)
-                return new LibCall("list.contains", P4Lists.Types2(ol, ol.Elem!), P4Lists.Types1(VType.Bool));
-        }
-        if (name == "List.Remove")
-        {
-            var rl = LibPlanArg(c, 0);
-            if (rl.Tag == VT.List && !rl.Elem!.IsAggregate)
-                return new LibCall("list.remove", P4Lists.Types2(rl, rl.Elem!), P4Lists.Types1(VType.Bool));
-        }
-        if (name == "List.FindIndex")
-        {
-            var fl = LibPlanArg(c, 0);
-            if (fl.Tag == VT.List)
-                return new LibCall("list.findindex", P4Lists.Types2(fl, VType.OfFunc(P4Lists.Types1(fl.Elem!), VType.Bool)), P4Lists.Types1(I));
-        }
-        if (name == "List.RemoveAll")
-        {
-            var al = LibPlanArg(c, 0);
-            if (al.Tag == VT.List)
-                return new LibCall("list.removeall", P4Lists.Types2(al, VType.OfFunc(P4Lists.Types1(al.Elem!), VType.Bool)), P4Lists.Types1(I));
-        }
-        if (name == "List.Sort" && n == 1)
-        {
-            var sl = LibPlanArg(c, 0);
-            if (sl.Tag == VT.List) return new LibCall("list.sort0", P4Lists.Types1(sl), none);
+            case BuiltinOp.MathMinInt:
+            case BuiltinOp.MathMaxInt:
+                return new LibCall(c.Op, P4Lists.Types2(I, I), P4Lists.Types1(I));
+            case BuiltinOp.MathMinFloat:
+            case BuiltinOp.MathMaxFloat:
+            case BuiltinOp.MathLogBase:
+            case BuiltinOp.MathAtan2:
+            case BuiltinOp.MathPow:
+                return new LibCall(c.Op, P4Lists.Types2(F, F), P4Lists.Types1(F));
+            case BuiltinOp.MathAbsInt:
+            case BuiltinOp.MathSignInt:
+            case BuiltinOp.IntToChar:
+            case BuiltinOp.CharToUpper:
+            case BuiltinOp.CharToLower:
+                return new LibCall(c.Op, P4Lists.Types1(I), P4Lists.Types1(I));
+            case BuiltinOp.MathAbsFloat:
+            case BuiltinOp.MathFloor:
+            case BuiltinOp.MathCeiling:
+            case BuiltinOp.MathSqrt:
+            case BuiltinOp.MathSin:
+            case BuiltinOp.MathCos:
+            case BuiltinOp.MathTan:
+            case BuiltinOp.MathExp:
+            case BuiltinOp.MathLog:
+            case BuiltinOp.MathRound:
+                return new LibCall(c.Op, P4Lists.Types1(F), P4Lists.Types1(F));
+            case BuiltinOp.MathSignFloat: return new LibCall(c.Op, P4Lists.Types1(F), P4Lists.Types1(I));
+            case BuiltinOp.MathClampInt: return new LibCall(c.Op, P4Lists.Types3(I, I, I), P4Lists.Types1(I));
+            case BuiltinOp.MathClampFloat: return new LibCall(c.Op, P4Lists.Types3(F, F, F), P4Lists.Types1(F));
+            case BuiltinOp.MathRoundDigits: return new LibCall(c.Op, P4Lists.Types2(F, I), P4Lists.Types1(F));
+            case BuiltinOp.FormatFloat: return new LibCall(c.Op, P4Lists.Types2(F, S), P4Lists.Types1(S));
+            case BuiltinOp.FormatInt: return new LibCall(c.Op, P4Lists.Types2(I, S), P4Lists.Types1(S));
+            case BuiltinOp.FormatEnum: return new LibCall(c.Op, P4Lists.Types3(I, I, I), P4Lists.Types1(S));
+            case BuiltinOp.StringAlign: return new LibCall(c.Op, P4Lists.Types2(S, I), P4Lists.Types1(S));
+            case BuiltinOp.StringTrim:
+            case BuiltinOp.StringToUpper:
+            case BuiltinOp.StringToLower:
+            case BuiltinOp.GetEnv:
+                return new LibCall(c.Op, P4Lists.Types1(S), P4Lists.Types1(S));
+            case BuiltinOp.StringReplace: return new LibCall(c.Op, P4Lists.Types3(S, S, S), P4Lists.Types1(S));
+            case BuiltinOp.StringContains:
+            case BuiltinOp.StringStartsWith:
+            case BuiltinOp.StringEndsWith:
+                return new LibCall(c.Op, P4Lists.Types2(S, S), P4Lists.Types1(B));
+            case BuiltinOp.StringIsNullOrEmpty: return new LibCall(c.Op, P4Lists.Types1(S), P4Lists.Types1(B));
+            case BuiltinOp.StringCompareOrdinal: return new LibCall(c.Op, P4Lists.Types2(S, S), P4Lists.Types1(I));
+            case BuiltinOp.JoinString:
+            case BuiltinOp.JoinInt:
+            case BuiltinOp.JoinFloat:
+            case BuiltinOp.JoinBool:
+            case BuiltinOp.JoinChar:
+                {
+                    var jl = LibPlanArg(c, 1);
+                    if (jl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types2(S, jl), P4Lists.Types1(S));
+                    return null;
+                }
+            case BuiltinOp.JoinEnum:
+                {
+                    var el = LibPlanArg(c, 1);
+                    if (el.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types3(S, el, I), P4Lists.Types1(S));
+                    return null;
+                }
+            case BuiltinOp.StringSplit: return new LibCall(c.Op, P4Lists.Types2(S, S), none, VType.OfList(S));
+            case BuiltinOp.StringSplitWhite: return new LibCall(c.Op, P4Lists.Types1(S), none, VType.OfList(S));
+            // A rune is the code point: its text is the text ConvertFromUtf32 makes
+            case BuiltinOp.CharConvertFromUtf32:
+            case BuiltinOp.RuneToString:
+                return new LibCall(BuiltinOp.CharConvertFromUtf32, P4Lists.Types1(I), P4Lists.Types1(S));
+            case BuiltinOp.CharIsDigit:
+            case BuiltinOp.CharIsUpper:
+            case BuiltinOp.CharIsLower:
+            case BuiltinOp.CharIsLetter:
+            case BuiltinOp.CharIsLetterOrDigit:
+            case BuiltinOp.CharIsWhiteSpace:
+                return new LibCall(c.Op, P4Lists.Types1(I), P4Lists.Types1(B));
+            case BuiltinOp.FloatParse: return new LibCall(c.Op, P4Lists.Types1(S), P4Lists.Types1(F));
+            case BuiltinOp.IntParse:
+            case BuiltinOp.RuneCount:
+                return new LibCall(c.Op, P4Lists.Types1(S), P4Lists.Types1(I));
+            case BuiltinOp.NoMatch:
+            case BuiltinOp.QueueEmpty:
+                return new LibCall(c.Op, none, none);
+            case BuiltinOp.RuneSubstring: return new LibCall(c.Op, P4Lists.Types3(S, I, I), P4Lists.Types1(S));
+            case BuiltinOp.Utf8At: return new LibCall(c.Op, P4Lists.Types2(VType.Utf8(), I), P4Lists.Types1(I));
+            case BuiltinOp.Utf8Slice: return new LibCall(c.Op, P4Lists.Types3(VType.Utf8(), I, I), P4Lists.Types1(VType.Utf8()));
+            case BuiltinOp.Utf8ToString: return new LibCall(c.Op, P4Lists.Types1(VType.Utf8()), P4Lists.Types1(S));
+            case BuiltinOp.ListGetRange:
+                {
+                    var gl = LibPlanArg(c, 0);
+                    if (gl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types3(gl, I, I), P4Lists.Types1(gl));
+                    return null;
+                }
+            case BuiltinOp.ListCopy:
+                {
+                    var cl = LibPlanArg(c, 0);
+                    if (cl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types1(cl), P4Lists.Types1(cl));
+                    return null;
+                }
+            case BuiltinOp.ListIndexOf:
+            case BuiltinOp.ListContains:
+            case BuiltinOp.ListRemove:
+                {
+                    var il = LibPlanArg(c, 0);
+                    if (il.Tag == VT.List && !il.Elem!.IsAggregate) return new LibCall(c.Op, P4Lists.Types2(il, il.Elem!), P4Lists.Types1(c.Op == BuiltinOp.ListIndexOf ? I : B));
+                    return null;
+                }
+            case BuiltinOp.ListFindIndex:
+            case BuiltinOp.ListRemoveAll:
+                {
+                    var fl = LibPlanArg(c, 0);
+                    if (fl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types2(fl, VType.OfFunc(P4Lists.Types1(fl.Elem!), B)), P4Lists.Types1(I));
+                    return null;
+                }
+            case BuiltinOp.ListSort:
+                {
+                    var sl = LibPlanArg(c, 0);
+                    if (sl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types1(sl), none);
+                    return null;
+                }
         }
         return null;
     }
 
     private Val? Library(IlCall c, Val? dest)
     {
-        var lname = LibName(c.Callee);
+        var op = c.Op;
         // The runtime takes the enum type as its index in the type table and the format as a number (il-spec §13)
-        if (lname == "String.FormatEnum" && c.Args.Count == 3 && IsStringLit(c.Args[1]) && IsStringLit(c.Args[2]))
+        if (op == BuiltinOp.FormatEnum && IsStringLit(c.Args[1]) && IsStringLit(c.Args[2]))
         {
             var format = ((IlLit)c.Args[2]).S;
             var withType = P4Lists.ReplaceArg(c.Args, 1, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[1]).S)));
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty, c.Origin);
+            c = new IlCall(op, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty, c.Origin);
         }
-        if (lname == "String.JoinEnum" && c.Args.Count == 3 && IsStringLit(c.Args[2]))
-            c = new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
-        // The runtime takes the kind of the values as a number (TCS_VALUE_* in runtime/fmt)
-        if (c.Args.Count == 2 && (lname == "String.JoinInt" || lname == "String.JoinFloat" || lname == "String.JoinBool" || lname == "String.JoinChar"))
-        {
-            var kind = lname == "String.JoinInt" ? 0 : lname == "String.JoinFloat" ? 1 : lname == "String.JoinBool" ? 2 : 3;
-            var withKind = new List<IlExpr>();
-            withKind.Add(c.Args[0]);
-            withKind.Add(c.Args[1]);
-            withKind.Add(IlLiterals.Int(kind));
-            c = new IlCall("String.JoinValues", withKind, c.Ty, c.Origin);
-            lname = "String.JoinValues";
-        }
-        if (lname == "String.FormatFloat" || lname == "String.FormatInt" || lname == "String.FormatEnum")
+        if (op == BuiltinOp.JoinEnum && IsStringLit(c.Args[2]))
+            c = new IlCall(op, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
+        if (op == BuiltinOp.FormatFloat || op == BuiltinOp.FormatInt || op == BuiltinOp.FormatEnum)
         {
             var fnt = TypeOf(c.Args[0]);
             if (fnt.Tag == VT.Nullable)
@@ -3373,7 +3340,7 @@ public sealed class FunctionCompiler
                 var end = new Label();
                 Jump(Op.JF, none, nv.Regs[0]);
                 var inner = CopyToTemp(new Val(fnt.Inner!, P4Lists.RegsFrom(nv.Regs, 1)));
-                Scoped(inner, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty, null), d));
+                Scoped(inner, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty, null), d));
                 Jump(Op.JMP, end);
                 Mark(none);
                 EmitImm(Op.LDSTR, d.Reg, _m.Const(new List<int>()));
@@ -3381,9 +3348,10 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if ((lname == "List.Copy" || lname == "String.JoinString" || lname == "String.JoinValues" || lname == "String.JoinEnum") && c.Args.Count >= 2 - (lname == "List.Copy" ? 1 : 0))
+        if (op == BuiltinOp.ListCopy || op == BuiltinOp.JoinString || op == BuiltinOp.JoinInt || op == BuiltinOp.JoinFloat || op == BuiltinOp.JoinBool
+            || op == BuiltinOp.JoinChar || op == BuiltinOp.JoinEnum)
         {
-            var ai = lname == "List.Copy" ? 0 : 1;
+            var ai = op == BuiltinOp.ListCopy ? 0 : 1;
             var at = TypeOf(c.Args[ai]);
             if (at.Tag == VT.Array)
             {
@@ -3405,23 +3373,23 @@ public sealed class FunctionCompiler
                 Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
                 Jump(Op.JMP, top);
                 Mark(exit);
-                if (lname == "List.Copy") return dest == null ? list : Store2(dest, list);
-                return Scoped(list, x => Library(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, ai, x), c.Ty, null), dest));
+                if (op == BuiltinOp.ListCopy) return dest == null ? list : Store2(dest, list);
+                return Scoped(list, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, ai, x), c.Ty, null), dest));
             }
         }
-        if (lname == "List.Contains" || lname == "List.IndexOf" || lname == "TcsQueue.Contains")
+        if (op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.QueueContains)
         {
             var slt = TypeOf(c.Args[0]);
-            if (slt.Tag == VT.List && slt.Elem!.IsAggregate) return StructFind(c, slt, lname == "List.IndexOf", dest);
+            if (slt.Tag == VT.List && slt.Elem!.IsAggregate) return StructFind(c, slt, op == BuiltinOp.ListIndexOf, dest);
         }
-        if (lname == "List.Remove")
+        if (op == BuiltinOp.ListRemove)
         {
             var rlt = TypeOf(c.Args[0]);
             if (rlt.Tag == VT.List && rlt.Elem!.IsAggregate)
             {
                 // Remove of a struct element: finds the index by value equality and, if found, does RemoveAt
                 var list = CopyToTemp(Expr(c.Args[0]));
-                var at = Scoped(list, x => StructFind(new IlCall(c.Callee, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
+                var at = Scoped(list, x => StructFind(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
                 var d = dest ?? Temp(VType.Bool);
                 var none = new Label();
                 var end = new Label();
@@ -3437,18 +3405,18 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        var callee = c.Callee;
-        if (callee == "TinySystem.Random.Shared") return SharedRandom(dest);
-        if (callee == "TinySystem.Random.Seed")
+        if (op == BuiltinOp.RandomShared) return SharedRandom(dest);
+        if (op == BuiltinOp.RandomSeed)
         {
             var r = SharedRandom(null);
             var b = Block(P4Lists.Types2(VType.Random(), VType.Int));
             Emit(Op.MOV, b, r.Reg);
             ExprAs(c.Args[0], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
-            Emit(Op.CALLR, b, 0, _m.Intrinsic("random.seed"));
+            Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.RandomSeed));
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsQueue.Enqueue")
+        if (op == BuiltinOp.RandomNext || op == BuiltinOp.RandomRange || op == BuiltinOp.RandomNextFloat) return RandomCall(c, dest);
+        if (op == BuiltinOp.QueueEnqueue)
         {
             var qt = TypeOf(c.Args[0]);
             if (qt.Tag == VT.List)
@@ -3458,7 +3426,7 @@ public sealed class FunctionCompiler
                 return new Val(VType.Void, new List<int>());
             }
         }
-        if (callee == "TcsQueue.Dequeue" || callee == "TcsQueue.Peek")
+        if (op == BuiltinOp.QueueDequeue || op == BuiltinOp.QueuePeek)
         {
             var qt = TypeOf(c.Args[0]);
             if (qt.Tag == VT.List)
@@ -3471,32 +3439,32 @@ public sealed class FunctionCompiler
                 EmitImm(Op.LDK, zero.Reg, 0);
                 var filled = new Label();
                 Jump(Op.JT_LT_I32, filled, zero.Reg, count.Reg);
-                Library(new IlCall("__tcs_queue_empty", new List<IlExpr>(), IlType.Void, null), null);
+                Library(new IlCall(BuiltinOp.QueueEmpty, new List<IlExpr>(), IlType.Void, null), null);
                 Mark(filled);
                 var d = dest ?? Temp(qt.Elem!);
                 LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, zero, 0, qt), d);
-                if (callee == "TcsQueue.Dequeue") Emit(Op.LIST_REMOVE_AT, q.Reg, zero.Reg);
+                if (op == BuiltinOp.QueueDequeue) Emit(Op.LIST_REMOVE_AT, q.Reg, zero.Reg);
                 return d;
             }
         }
-        if (callee == "TcsQueue.Count" || callee == "TcsHashSet.Count")
+        if (op == BuiltinOp.QueueCount || op == BuiltinOp.HashSetCount)
         {
             var q = Expr(c.Args[0]);
             var d = dest ?? Temp(VType.Int);
             Emit(q.Type.Tag == VT.Dict ? Op.DICT_LEN : Op.LIST_LEN, d.Reg, q.Reg);
             return d;
         }
-        if (callee == "__tcs_gc_collect")
+        if (op == BuiltinOp.GcCollect)
         {
             Emit(Op.GC_COLLECT);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsQueue.Clear" || callee == "List.Clear")
+        if (op == BuiltinOp.QueueClear || op == BuiltinOp.ListClear)
         {
             Emit(Op.LIST_CLEAR, Expr(c.Args[0]).Reg);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "Dict.Add" && c.Args.Count == 3)
+        if (op == BuiltinOp.DictAdd)
         {
             // As in C#, evaluates the key and then the value before adding. A key that is already there faults (DICT_ADD)
             var at0 = TypeOf(c.Args[0]);
@@ -3508,17 +3476,19 @@ public sealed class FunctionCompiler
             StorePlace(Place.Make(at0.Value!, "dict", 0, null, addDict, addAt, 0, null), addValue);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsHashSet.Clear" || callee == "Dict.Clear")
+        // A HashSet is a Dictionary here: it is cleared by the function of DictClear
+        if (op == BuiltinOp.HashSetClear || op == BuiltinOp.DictClear)
         {
             var hr = Expr(c.Args[0]).Reg;
-            Emit(Op.CALLR, hr, 0, _m.Intrinsic("dict.clear"));
+            Emit(Op.CALLR, hr, 0, _m.Builtin(BuiltinOp.DictClear));
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "TcsQueue.Contains")
-            return Library(new IlCall("List.Contains", P4Lists.Exprs2(c.Args[0], c.Args[1]), c.Ty, null), dest);
-        if (callee == "TcsHashSet.ToList")
-            return Library(new IlCall("Dict.Keys", P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
-        if (callee == "TcsHashSet.Add" || callee == "TcsHashSet.Remove" || callee == "TcsHashSet.Contains")
+        // A Queue is a List here
+        if (op == BuiltinOp.QueueContains)
+            return Library(new IlCall(BuiltinOp.ListContains, P4Lists.Exprs2(c.Args[0], c.Args[1]), c.Ty, null), dest);
+        if (op == BuiltinOp.HashSetToList)
+            return Library(new IlCall(BuiltinOp.DictKeys, P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
+        if (op == BuiltinOp.HashSetAdd || op == BuiltinOp.HashSetRemove || op == BuiltinOp.HashSetContains)
         {
             var st = TypeOf(c.Args[0]);
             if (st.Tag == VT.Dict)
@@ -3527,24 +3497,24 @@ public sealed class FunctionCompiler
                 ExprAs(c.Args[0], st, new Val(st, P4Lists.Reg(b)));
                 ExprAs(c.Args[1], st.Key!, new Val(st.Key!, P4Lists.Reg(b + 1)));
                 var d = dest ?? Temp(VType.Bool);
-                Emit(Op.CALLR, b, d.Reg, _m.Intrinsic("set." + Strings.From(callee, 11).ToLower()));
+                Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
                 return d;
             }
         }
-        if (callee == "__tcs_write" && c.Args.Count == 1)
+        if (op == BuiltinOp.Write)
         {
             var sv = ToStr(c.Args[0]);
-            Emit(Op.CALLR, sv.Reg, 0, _m.Intrinsic("io.write"));
+            Emit(Op.CALLR, sv.Reg, 0, _m.Builtin(BuiltinOp.Write));
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "__tcs_cstr")
+        if (op == BuiltinOp.CharToString)
         {
             var v = ExprAs(c.Args[0], VType.Int);
             var d = dest ?? Temp(VType.String);
             Emit(Op.CHR, d.Reg, v.Reg);
             return d;
         }
-        if (callee == "__tcs_fmod")
+        if (op == BuiltinOp.FloatRem)
         {
             var l = ExprAs(c.Args[0], VType.Float);
             var r = ExprAs(c.Args[1], VType.Float);
@@ -3552,7 +3522,7 @@ public sealed class FunctionCompiler
             Emit(Op.FMOD_F32, d.Reg, l.Reg, r.Reg);
             return d;
         }
-        if (callee == "List.Insert")
+        if (op == BuiltinOp.ListInsert)
         {
             var lt = TypeOf(c.Args[0]);
             if (lt.Tag == VT.List)
@@ -3565,14 +3535,14 @@ public sealed class FunctionCompiler
                 return new Val(VType.Void, new List<int>());
             }
         }
-        if (callee == "List.RemoveAt" && c.Args.Count == 2 && TypeOf(c.Args[0]).Tag == VT.List)
+        if (op == BuiltinOp.ListRemoveAt && TypeOf(c.Args[0]).Tag == VT.List)
         {
             var list = Expr(c.Args[0]);
             var at = ExprAs(c.Args[1], VType.Int);
             Emit(Op.LIST_REMOVE_AT, list.Reg, at.Reg);
             return new Val(VType.Void, new List<int>());
         }
-        if (callee == "Dict.Remove")
+        if (op == BuiltinOp.DictRemove)
         {
             var dt = TypeOf(c.Args[0]);
             if (dt.Tag == VT.Dict)
@@ -3584,13 +3554,13 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if (callee == "Dict.Keys" || callee == "Dict.Values")
+        if (op == BuiltinOp.DictKeys || op == BuiltinOp.DictValues)
         {
             var dt = TypeOf(c.Args[0]);
             if (dt.Tag == VT.Dict)
             {
                 // A new List of keys / values in insertion order
-                var keys = callee == "Dict.Keys";
+                var keys = op == BuiltinOp.DictKeys;
                 var lt = VType.OfList(keys ? dt.Key! : dt.Value!);
                 var dict = Expr(c.Args[0]);
                 var d = dest ?? Temp(lt);
@@ -3618,16 +3588,16 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if (callee == "TinySystem.Utf8.New")
+        if (op == BuiltinOp.Utf8New)
         {
             var str = ExprAs(c.Args[0], VType.String);
             var d = dest ?? Temp(VType.Utf8());
             Emit(Op.MOV, d.Regs[0], str.Reg);
             EmitImm(Op.LDK, d.Regs[1], 0);
-            Emit(Op.CALLR, str.Reg, d.Regs[2], _m.Intrinsic("string.bytelen"));
+            Emit(Op.CALLR, str.Reg, d.Regs[2], _m.Builtin(BuiltinOp.StringByteLength));
             return d;
         }
-        if (callee == "TinySystem.Utf8.Default")
+        if (op == BuiltinOp.Utf8Default)
         {
             var d = dest ?? Temp(VType.Utf8());
             EmitImm(Op.LDSTR, d.Regs[0], _m.Const(new List<int>()));
@@ -3635,7 +3605,7 @@ public sealed class FunctionCompiler
             EmitImm(Op.LDK, d.Regs[2], 0);
             return d;
         }
-        if (callee == "String.JoinArgs")
+        if (op == BuiltinOp.JoinArgs)
         {
             // Join(sep, a, b, ...): concatenation
             var sep = ToStr(c.Args[0]);
@@ -3674,7 +3644,7 @@ public sealed class FunctionCompiler
         Fill(given, plan.Params, at2);
         var retTypes = LeafTypes(plan.Rets);
         var rb = Block(retTypes);
-        Emit(Op.CALLR, block, rb, _m.Intrinsic(plan.Name));
+        Emit(Op.CALLR, block, rb, _m.Builtin(plan.Function));
         if (newList != null)
         {
             var lv = new Val(newList, P4Lists.Reg(block));
@@ -3742,7 +3712,7 @@ public sealed class FunctionCompiler
         var str = NewVal(VType.String);
         ExprAs(fr.Str, VType.String, str);
         var len = NewVal(VType.Int);
-        Emit(Op.CALLR, str.Reg, len.Reg, _m.Intrinsic("string.bytelen"));
+        Emit(Op.CALLR, str.Reg, len.Reg, _m.Builtin(BuiltinOp.StringByteLength));
         var pos = NewVal(VType.Int);
         EmitImm(Op.LDK, pos.Reg, 0);
         EndStatement();
@@ -3754,7 +3724,7 @@ public sealed class FunctionCompiler
         Emit(Op.MOV, args, str.Reg);
         Emit(Op.MOV, args + 1, pos.Reg);
         var rets = Block(P4Lists.Types2(VType.Int, VType.Int));
-        Emit(Op.CALLR, args, rets, _m.Intrinsic("utf8.runenext"));
+        Emit(Op.CALLR, args, rets, _m.Builtin(BuiltinOp.RuneNext));
         Emit(Op.MOV, pos.Reg, rets);
         _scopes.Add(new Dictionary<string, Var>());
         var rune = new Val(VType.Int, P4Lists.Reg(rets + 1));
@@ -4023,7 +3993,7 @@ public sealed class FunctionCompiler
             }
         }
         if (call0 is IlCall tc
-            && (tc.Callee == "Math.TryParseInt" || tc.Callee == "Math.TryParseFloat" || tc.Callee == "Dict.TryGet")
+            && (tc.Op == BuiltinOp.IntTryParse || tc.Op == BuiltinOp.FloatTryParse || tc.Op == BuiltinOp.DictTryGet)
             && ma.Targets.Count == 2)
         {
             var found = TryCall(tc, out Val value);
@@ -4091,7 +4061,7 @@ public sealed class FunctionCompiler
     /// <summary>Lowering target of TryParse / TryGetValue: (whether it was found, the value, or the default if missing).</summary>
     private Val TryCall(IlCall c, out Val value)
     {
-        if (c.Callee == "Dict.TryGet")
+        if (c.Op == BuiltinOp.DictTryGet)
         {
             var dt = TypeOf(c.Args[0]);
             var dict = Expr(c.Args[0]);
@@ -4113,14 +4083,14 @@ public sealed class FunctionCompiler
             value = value0;
             return found0;
         }
-        var isInt = c.Callee == "Math.TryParseInt";
+        var isInt = c.Op == BuiltinOp.IntTryParse;
         var vt = isInt ? VType.Int : VType.Float;
         var s = ExprAs(c.Args[0], VType.String);
         var bt = new List<VType>();
         bt.Add(VType.Bool);
         bt.Add(vt);
         var rb = Block(bt);
-        Emit(Op.CALLR, s.Reg, rb, _m.Intrinsic(isInt ? "int.tryparse" : "float.tryparse"));
+        Emit(Op.CALLR, s.Reg, rb, _m.Builtin(c.Op));
         var found = CopyToNew(new Val(VType.Bool, P5Regs.One(rb)));
         var value1 = CopyToNew(new Val(vt, P5Regs.One(rb + 1)));
         if (c.Args.Count > 1)
@@ -4334,13 +4304,13 @@ public sealed class FunctionCompiler
         }
         var args = a0.Reg;
         Emit(Op.MOV, args, dict.Reg);
-        Emit(Op.CALLR, args, args + 1, _m.Intrinsic("dict.version"));
+        Emit(Op.CALLR, args, args + 1, _m.Builtin(BuiltinOp.DictVersion));
         EndStatement();
         var top = new Label();
         var cont = new Label();
         var exit = new Label();
         Mark(top);
-        Emit(Op.CALLR, args, 0, _m.Intrinsic("dict.check"));
+        Emit(Op.CALLR, args, 0, _m.Builtin(BuiltinOp.DictCheck));
         Emit(Op.DICT_USED, n.Reg, dict.Reg);
         Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
         Emit(Op.DICT_LIVE, live.Reg, dict.Reg, i.Reg);
@@ -4367,14 +4337,14 @@ public sealed class FunctionCompiler
         _scopes.RemoveAt(_scopes.Count - 1);
     }
 
-    /// <summary>Random instance methods (il-spec §13): NextFloat(), Next(min, max) (the upper end excluded), Range(min, max) (both ends included).</summary>
-    private Val RandomCall(IlInvoke inv, Val? dest)
+    /// <summary>Random instance methods (il-spec §13): NextFloat(), Next(min, max) (the upper end excluded), Range(min, max) (both ends included). The Random is the first argument.</summary>
+    private Val RandomCall(IlCall c, Val? dest)
     {
-        var r = Expr(inv.Recv);
-        if (inv.Method.Name == "NextFloat")
+        var r = Expr(c.Args[0]);
+        if (c.Op == BuiltinOp.RandomNextFloat)
         {
             var df = dest ?? Temp(VType.Float);
-            Emit(Op.CALLR, r.Reg, df.Reg, _m.Intrinsic("random.float"));
+            Emit(Op.CALLR, r.Reg, df.Reg, _m.Builtin(BuiltinOp.RandomNextFloat));
             return df;
         }
         var bt = new List<VType>();
@@ -4383,15 +4353,10 @@ public sealed class FunctionCompiler
         bt.Add(VType.Int);
         var b = Block(bt);
         Emit(Op.MOV, b, r.Reg);
-        if (inv.Args.Count != 2)
-        {
-            _m.Fail.Internal(_f.Name + ": Random." + inv.Method.Name + " expects 2 arguments");
-            return BadVal();
-        }
-        ExprAs(inv.Args[0], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
-        ExprAs(inv.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
+        ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
+        ExprAs(c.Args[2], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
         var d = dest ?? Temp(VType.Int);
-        Emit(Op.CALLR, b, d.Reg, _m.Intrinsic(inv.Method.Name == "Range" ? "random.range" : "random.next"));
+        Emit(Op.CALLR, b, d.Reg, _m.Builtin(c.Op));
         return d;
     }
 
@@ -4425,7 +4390,7 @@ public sealed class FunctionCompiler
             return;
         }
         var arg = c.Args[0];
-        if (arg is IlCall conv && (conv.Callee == "__tcs_fstr" || conv.Callee == "__tcs_bstr" || conv.Callee == "__tcs_str"))
+        if (arg is IlCall conv && (conv.Op == BuiltinOp.FloatToString || conv.Op == BuiltinOp.BoolToString || conv.Op == BuiltinOp.IntToString))
             arg = conv.Args[0];
         var t = TypeOf(arg);
         if (t.Tag != VT.Prim)
@@ -4556,18 +4521,18 @@ public static class P3Regs
     }
 }
 
-/// <summary>Shape of a runtime function call. Params are the parameter types (from the first IL argument), and Rets are the return types.
-/// NewList creates an empty List to add results to and passes it as the first argument (Split, etc.).</summary>
+/// <summary>Shape of a call of a runtime function: the function of the row Function of BuiltinTable. Params are the parameter types (from the first IL argument),
+/// and Rets are the return types. NewList creates an empty List to add results to and passes it as the first argument (Split, etc.).</summary>
 public sealed class LibCall
 {
-    public string Name;
+    public BuiltinOp Function;
     public List<VType> Params;
     public List<VType> Rets;
     public VType? NewList;
 
-    public LibCall(string name, List<VType> parameters, List<VType> rets, VType? newList = null)
+    public LibCall(BuiltinOp function, List<VType> parameters, List<VType> rets, VType? newList = null)
     {
-        Name = name;
+        Function = function;
         Params = parameters;
         Rets = rets;
         NewList = newList;

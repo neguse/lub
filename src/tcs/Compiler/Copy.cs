@@ -18,7 +18,7 @@ namespace Tcs;
 // A new value is not copied: nothing else reads it (IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
 // The source of a `with` on a struct is always copied: the copy is the value the `with` then writes.
 // A value of a readonly struct is never copied, since nothing can write it.
-public sealed class Copy
+public sealed class Copy : BoundRewriter
 {
     private readonly Places _places;
 
@@ -32,33 +32,14 @@ public sealed class Copy
         return Block(body);
     }
 
-    // Each part of the tree is the part itself when nothing in it is copied: a body mostly has no copy point, and is not built again
+    // Each part of the tree is the part itself when nothing in it is copied (BoundRewrite): a body mostly has no copy point, and is not built again
 
-    private BoundBlock Block(BoundBlock block)
-    {
-        List<BoundStat>? acc = null;
-        for (int i = 0; i < block.Stats.Count; i++)
-        {
-            var s = Stat(block.Stats[i]);
-            if (acc == null)
-            {
-                if (s == block.Stats[i]) continue;
-                acc = new List<BoundStat>();
-                for (int j = 0; j < i; j++) acc.Add(block.Stats[j]);
-            }
-            acc.Add(s);
-        }
-        return acc != null ? new BoundBlock(acc) : block;
-    }
+    public BoundBlock Block(BoundBlock block) => BoundRewrite.Block(block, this);
 
-    // Whether a is the block b itself. A block is a record, which `==` compares by what it has
-    private static bool Same(BoundBlock? a, BoundBlock? b)
-    {
-        if (a == null || b == null) return a == null && b == null;
-        return a.Stats == b.Stats;
-    }
+    // No pattern is left after the pattern pass
+    public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
 
-    private BoundStat Stat(BoundStat s)
+    public BoundStat Stat(BoundStat s)
     {
         if (s is BoundLocalDecl decl)
         {
@@ -73,54 +54,13 @@ public sealed class Copy
             else e = Expr(stat.E);
             return e == stat.E ? stat : stat with { E = e };
         }
-        if (s is BoundIf branch)
-        {
-            var cond = Expr(branch.Cond);
-            var then = Block(branch.Then);
-            var otherwise = branch.Else != null ? Block(branch.Else) : null;
-            if (cond == branch.Cond && Same(then, branch.Then) && Same(otherwise, branch.Else)) return branch;
-            return branch with { Cond = cond, Then = then, Else = otherwise };
-        }
-        if (s is BoundWhile loop)
-        {
-            var cond = Expr(loop.Cond);
-            var body = Block(loop.Body);
-            var step = loop.Step != null ? Block(loop.Step) : null;
-            if (cond == loop.Cond && Same(body, loop.Body) && Same(step, loop.Step)) return loop;
-            return loop with { Cond = cond, Body = body, Step = step };
-        }
-        if (s is BoundDoWhile repeat)
-        {
-            var body = Block(repeat.Body);
-            var cond = Expr(repeat.Cond);
-            if (Same(body, repeat.Body) && cond == repeat.Cond) return repeat;
-            return repeat with { Body = body, Cond = cond };
-        }
-        if (s is BoundCount count)
-        {
-            var start = Expr(count.Start);
-            var limit = Expr(count.Limit);
-            var body = Block(count.Body);
-            if (start == count.Start && limit == count.Limit && Same(body, count.Body)) return count;
-            return count with { Start = start, Limit = limit, Body = body };
-        }
-        if (s is BoundScope scope)
-        {
-            var body = Block(scope.Body);
-            return Same(body, scope.Body) ? scope : scope with { Body = body };
-        }
-        if (s is BoundLabeled labeled)
-        {
-            var body = Block(labeled.Body);
-            return Same(body, labeled.Body) ? labeled : labeled with { Body = body };
-        }
         if (s is BoundForeach each)
         {
             var locals = new List<LocalSym>();
             locals.Add(each.Local);
             var collection = Expr(each.Collection);
             var body = Entered(locals, Block(each.Body), each.Origin);
-            if (collection == each.Collection && Same(body, each.Body)) return each;
+            if (collection == each.Collection && body.Stats == each.Body.Stats) return each;
             return each with { Collection = collection, Body = body };
         }
         if (s is BoundReturn ret)
@@ -129,7 +69,7 @@ public sealed class Copy
             var value = Copied(Expr(ret.Value));
             return value == ret.Value ? ret : ret with { Value = value };
         }
-        return s;
+        return BoundRewrite.Stat(s, this);
     }
 
     // The body of a function value or of a foreach, with each of these locals that holds a mutable struct copied first:
@@ -161,17 +101,17 @@ public sealed class Copy
         return target == assign.Target && value == assign.Value ? assign : assign with { Target = target, Value = value };
     }
 
-    private BoundExpr Expr(BoundExpr e)
+    public BoundExpr Expr(BoundExpr e)
     {
         // The nodes a body is mostly made of come first. A node with no operand has no copy point in it
         if (e is BoundLocal || e is BoundLiteral || e is BoundThis) return e;
         if (e is BoundLambda function)
         {
             var body = Entered(function.Params, Block(function.Body), function.Origin);
-            return Same(body, function.Body) ? function : function with { Body = body };
+            return body.Stats == function.Body.Stats ? function : function with { Body = body };
         }
         if (e is BoundAssign assign) return Assign(assign);
-        var mapped = BoundNodes.MapOperands(e, x => Expr(x));
+        var mapped = BoundRewrite.Expr(e, this);
         if (mapped is BoundCall call)
         {
             var recv = call.Recv != null ? Receiver(call.Recv) : null;

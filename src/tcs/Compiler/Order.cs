@@ -812,7 +812,7 @@ public sealed class Order
             {
                 var given = PlaceThen(builtin.Recv, true, builtin.Args, acc, out BoundExpr on);
                 // The IL of these is not a call but an expression over the value of the variable: a read that can fault is an operation of its own
-                if (IlBuiltins.IsExpression(builtin.Method) && Acts(on)) on = Pin(on, acc);
+                if (Builtins.IsExpression(builtin.Method) && Acts(on)) on = Pin(on, acc);
                 return builtin with { Recv = on, Args = given };
             }
             // A method of a Random is called on the object: it finds a null one after the arguments, as a method of the program does
@@ -1063,8 +1063,10 @@ public sealed class Order
         if (e is BoundStaticField || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign) return true;
         // The Key and the Value of a pair read a value that is never null
         if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return Acts(part.Recv);
-        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
-        if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
+        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member faults on a null receiver
+        if (e is BoundElement || e is BoundBuiltinMember || e is BoundOutCall) return true;
+        // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
+        if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
         // What the pattern pass and this pass open: they have statements
         if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
@@ -1081,7 +1083,8 @@ public sealed class Order
 
     // ---- Check of the exit form ----
 
-    /// <summary>order が開くはずの node が残っていないかを確かめる。残っている所の説明を返す (残っていなければ "")。operation が statement であることは IL の上で IlOrderCheck が確かめる。</summary>
+    /// <summary>代入と place を書く call が、文の根の外に残っていないかを確かめる。残っている所の説明を返す (残っていなければ "")。
+    /// order が開く kind が残っていないかは stage Ordered の BoundVerifier が、operation が statement であることは IL の上で IlOrderCheck が確かめる。</summary>
     public static string Violation(BoundBlock block)
     {
         foreach (var s in block.Stats)
@@ -1101,12 +1104,9 @@ public sealed class Order
                 if (v == "") v = Violation(loop.Body);
                 if (v == "" && loop.Step != null) v = Violation(loop.Step);
             }
-            else if (s is BoundDoWhile) v = "a loop that tests after its body is left";
             else if (s is BoundCount count) v = Left(count.Start) != "" ? Left(count.Start) : Violation(count.Body);
             else if (s is BoundScope scope) v = Violation(scope.Body);
             else if (s is BoundLabeled labeled) v = Violation(labeled.Body);
-            else if (s is BoundSwitch) v = "a switch is left";
-            else if (s is BoundMultiAssign) v = "a deconstruction is left";
             else if (s is BoundForeach each) v = Left(each.Collection) != "" ? Left(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {
@@ -1119,14 +1119,12 @@ public sealed class Order
         return "";
     }
 
-    // An assignment and a call that writes places are statements, and a sequence, a decision over an input and a compound assignment are opened
+    // An assignment and a call that writes places are statements
     private static string Left(BoundExpr e)
     {
         if (e is BoundLocal || e is BoundLiteral || e is BoundThis) return "";
         if (e is BoundAssign) return "an assignment in the position of a value is left";
         if (e is BoundOutCall) return "a call that writes places is left in the position of a value";
-        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return "a sequence or a decision over an input is left";
-        if (e is BoundCompoundAssign) return "a compound assignment is left";
         if (e is BoundLambda function) return Violation(function.Body);
         foreach (var x in BoundNodes.Operands(e))
         {
