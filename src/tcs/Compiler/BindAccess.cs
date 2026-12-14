@@ -192,7 +192,7 @@ public sealed class AccessBinder
         if (value.E is BoundMethods) return value;
         chain.Inner = value.E;
         chain.InnerType = value.Type;
-        return new Operand(chain, ExprBinder.Lift(value.Type), value.Const);
+        return new Operand(chain, ExprBinder.Lift(_c.Interner, value.Type), value.Const);
     }
 
     // The member found, read on the receiver on. chain: the chain the receiver is in (the methods found are named on it)

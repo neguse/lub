@@ -61,6 +61,8 @@ public sealed class Compilation
     public List<Node> Units = new List<Node>();
     public Diagnostics Diags = new Diagnostics();
     public List<TypeDeclSym> Types = new List<TypeDeclSym>();
+    // Every type of the compile is made once, here
+    public readonly TypeTable Interner = new TypeTable();
     public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
@@ -254,7 +256,7 @@ public sealed class Declarer
         else full = ns == "" ? n.Text : ns + "." + n.Text;
         // System.ValueTuple (TinySystem/ValueTuple.cs) is a separate type per type argument count, and the IL type names are separate too (System_ValueTuple2 etc.)
         if (n.File.IsLibrary && full == "System.ValueTuple" && n.List2 != null) full = full + n.List2.Count;
-        var t = new TypeDeclSym(n.Text, full, ns, n.Value, n);
+        var t = new TypeDeclSym(_c.Interner, n.Text, full, ns, n.Value, n);
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
         if (n.Has(Mods.Abstract) && (n.Has(Mods.Static) || n.Has(Mods.Sealed))) _c.Error("CS0418", "'" + n.Text + "': an abstract type cannot be sealed or static", n);
@@ -389,7 +391,7 @@ public sealed class Declarer
             case NodeKind.ArrayType:
                 {
                     var elem = ResolveType(n.A!, scope);
-                    if (n.Value != 2) return TypeSym.ArrayOf(elem);
+                    if (n.Value != 2) return _c.Interner.ArrayOf(elem);
                     // A refused type is an error type: what uses it was refused with it
                     _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), n);
                     return TypeSym.ErrorType;
@@ -397,11 +399,11 @@ public sealed class Declarer
             case NodeKind.NullableType:
                 {
                     var inner = ResolveType(n.A!, scope);
-                    if (inner.IsValueType && inner.Kind != TypeKind.Nullable) return TypeSym.NullableOf(inner);
+                    if (inner.IsValueType && inner.Kind != TypeKind.Nullable) return _c.Interner.NullableOf(inner);
                     if (inner.Kind == TypeKind.TypeParam)
                     {
                         // T? with where T : struct is Nullable<T>; any other T? is only an annotation
-                        if (inner.IsStructParam) return TypeSym.NullableOf(inner);
+                        if (inner.IsStructParam) return _c.Interner.NullableOf(inner);
                         return inner.WithAnnotation();
                     }
                     if (inner.IsError) return inner;
@@ -409,14 +411,14 @@ public sealed class Declarer
                 }
             case NodeKind.TupleType:
                 {
-                    var t = new TypeSym(TypeKind.Tuple, "tuple");
-                    t.Args = new List<TypeSym>();
-                    t.Names = new List<string>();
+                    var elements = new List<TypeSym>();
+                    var names = new List<string>();
                     foreach (var e in n.List!)
                     {
-                        t.Args.Add(ResolveType(e.A!, scope));
-                        t.Names.Add(e.Text);
+                        elements.Add(ResolveType(e.A!, scope));
+                        names.Add(e.Text);
                     }
+                    var t = _c.Interner.Tuple(elements, names);
                     // Reject tuples with 8 or more elements. A refused type is an error type: what uses it was refused with it
                     if (n.Count <= 7 || n.File.IsRef || n.File.IsLibrary) return t;
                     _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), n);
@@ -497,9 +499,7 @@ public sealed class Declarer
             var outerType = ResolveType(n.A, scope);
             if (outerType.Kind == TypeKind.Dict && (n.Text == "KeyCollection" || n.Text == "ValueCollection"))
             {
-                var kc = new TypeSym(n.Text == "KeyCollection" ? TypeKind.KeyCollection : TypeKind.ValueCollection, n.Text);
-                kc.Args = outerType.Args;
-                return kc;
+                return _c.Interner.Collection(n.Text == "KeyCollection" ? TypeKind.KeyCollection : TypeKind.ValueCollection, outerType.Args!);
             }
             if (outerType.Decl != null)
             {
@@ -642,7 +642,7 @@ public sealed class Declarer
             return TypeSym.ErrorType;
         }
         if (!IsTypeCheckOnlyBcl(key)) _c.Refuse(Refusal.Api(BclCatalog.TypeDisplay(key) ?? "", Reason.Runtime), at);
-        return TypeSym.Bcl(key);
+        return _c.Interner.Bcl(key);
     }
 
     // Look up by name and type argument count (`Queue` and `Queue<T>` are different types with the same name)
@@ -665,11 +665,7 @@ public sealed class Declarer
             {
                 if (scope.MethodTypeParams[i] == name && arity == 0)
                 {
-                    var tp = new TypeSym(TypeKind.TypeParam, name);
-                    tp.Index = i;
-                    tp.IsMethodParam = true;
-                    tp.IsStructParam = scope.MethodTypeParamStruct != null && i < scope.MethodTypeParamStruct.Count && scope.MethodTypeParamStruct[i];
-                    return tp;
+                    return _c.Interner.TypeParam(name, i, true, scope.MethodTypeParamStruct != null && i < scope.MethodTypeParamStruct.Count && scope.MethodTypeParamStruct[i]);
                 }
             }
         }
@@ -681,16 +677,13 @@ public sealed class Declarer
                 if (cur.TypeParams[i] == name && arity == 0)
                 {
                     if (cur != scope.Type) break;
-                    var tp = new TypeSym(TypeKind.TypeParam, name);
-                    tp.Index = i;
-                    tp.IsStructParam = cur.Decl.List2 != null && i < cur.Decl.List2.Count && (cur.Decl.List2[i].Value & 2) != 0;
-                    return tp;
+                    return _c.Interner.TypeParam(name, i, false, cur.Decl.List2 != null && i < cur.Decl.List2.Count && (cur.Decl.List2[i].Value & 2) != 0);
                 }
             }
-            if (cur.Name == name && cur.TypeParams.Count == arity) return TypeSym.OfDecl(cur, null);
+            if (cur.Name == name && cur.TypeParams.Count == arity) return _c.Interner.OfDecl(cur, null);
             foreach (var nested in cur.Nested)
             {
-                if (nested.Name == name && nested.TypeParams.Count == arity) return TypeSym.OfDecl(nested, null);
+                if (nested.Name == name && nested.TypeParams.Count == arity) return _c.Interner.OfDecl(nested, null);
             }
             cur = cur.Outer;
         }
@@ -704,21 +697,21 @@ public sealed class Declarer
         {
             string full = ns == "" ? name : ns + "." + name;
             var t = TypeByFullName(full, arity);
-            if (t != null && t.Outer == null) return TypeSym.OfDecl(t, null);
+            if (t != null && t.Outer == null) return _c.Interner.OfDecl(t, null);
             if (ns == "") break;
             ns = ParentNamespace(ns);
         }
         foreach (var u in scope.Usings)
         {
             var t = TypeByFullName(u + "." + name, arity);
-            if (t != null && t.Outer == null) return TypeSym.OfDecl(t, null);
+            if (t != null && t.Outer == null) return _c.Interner.OfDecl(t, null);
         }
         // Nested types of using static types
         foreach (var st in StaticUsingTypes(scope))
         {
             foreach (var nested in st.Nested)
             {
-                if (nested.Name == name && nested.TypeParams.Count == arity) return TypeSym.OfDecl(nested, null);
+                if (nested.Name == name && nested.TypeParams.Count == arity) return _c.Interner.OfDecl(nested, null);
             }
         }
         return null;
@@ -734,7 +727,7 @@ public sealed class Declarer
         }
         // Users of a delegate declaration (outside the subset; the declaration is TCS1001) treat it as the delegate type of its signature
         if (decl.Decl.Has(Mods.Delegate) && decl.Decl.C != null && decl.Scope != null) return DelegateOf(decl, args);
-        return TypeSym.OfDecl(decl, args);
+        return _c.Interner.OfDecl(decl, args);
     }
 
     private TypeSym DelegateOf(TypeDeclSym decl, List<TypeSym>? args)
@@ -749,22 +742,22 @@ public sealed class Declarer
             }
         }
         var ret = ResolveReturnType(decl.Decl.C!, decl.Scope!);
-        return TypeSym.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
+        return _c.Interner.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
     }
 
     // Target of a using alias (a user type, or a BCL / TinySystem type)
     public TypeSym? ResolveAlias(string target)
     {
-        if (_c.TypesByFullName.TryGetValue(target, out var t)) return TypeSym.OfDecl(t, null);
+        if (_c.TypesByFullName.TryGetValue(target, out var t)) return _c.Interner.OfDecl(t, null);
         var parts = target.Split('.');
         string last = parts[parts.Length - 1];
         string qual = ParentNamespace(target);
         // TinySystem facade (`using M = TinySystem.Math;`)
         if (qual == "TinySystem" && (last == "Math" || last == "String" || last == "List" || last == "Dict"))
-            return new TypeSym(TypeKind.StaticRef, target);
+            return _c.Interner.StaticRef(target);
         if (IsLibraryNamespace(qual))
         {
-            var st = Builtins.StaticType(last);
+            var st = Builtins.StaticType(_c.Interner, last);
             if (st != null) return st;
             var dummy = new Node(NodeKind.Name, _c.Files[0], 0);
             return BuiltinType(last, null, dummy, qual);
@@ -818,28 +811,28 @@ public sealed class Declarer
         switch (name)
         {
             case "List":
-                if (arity == 1) return TypeSym.ListOf(args![0]);
+                if (arity == 1) return _c.Interner.ListOf(args![0]);
                 break;
             case "Dictionary":
-                if (arity == 2) return TypeSym.DictOf(args![0], args[1]);
+                if (arity == 2) return _c.Interner.DictOf(args![0], args[1]);
                 break;
             case "HashSet":
-                if (arity == 1) return TypeSym.Generic(TypeKind.HashSet, "HashSet", args![0]);
+                if (arity == 1) return _c.Interner.Generic(TypeKind.HashSet, "HashSet", args![0]);
                 break;
             case "Queue":
-                if (arity == 1) return TypeSym.Generic(TypeKind.Queue, "Queue", args![0]);
+                if (arity == 1) return _c.Interner.Generic(TypeKind.Queue, "Queue", args![0]);
                 break;
             case "KeyValuePair":
-                if (arity == 2) return TypeSym.Generic2(TypeKind.KeyValuePair, "KeyValuePair", args![0], args[1]);
+                if (arity == 2) return _c.Interner.Generic2(TypeKind.KeyValuePair, "KeyValuePair", args![0], args[1]);
                 break;
             case "Action":
-                return TypeSym.Delegate(args == null ? new List<TypeSym>() : args, TypeSym.VoidType);
+                return _c.Interner.Delegate(args == null ? new List<TypeSym>() : args, TypeSym.VoidType);
             case "Func":
                 if (arity >= 1)
                 {
                     var ps = new List<TypeSym>();
                     for (int i = 0; i < arity - 1; i++) ps.Add(args![i]);
-                    return TypeSym.Delegate(ps, args![arity - 1]);
+                    return _c.Interner.Delegate(ps, args![arity - 1]);
                 }
                 break;
             case "Comparison":
@@ -848,7 +841,7 @@ public sealed class Declarer
                     var ps = new List<TypeSym>();
                     ps.Add(args![0]);
                     ps.Add(args[0]);
-                    return TypeSym.Delegate(ps, TypeSym.IntType);
+                    return _c.Interner.Delegate(ps, TypeSym.IntType);
                 }
                 break;
             case "Predicate":
@@ -856,7 +849,7 @@ public sealed class Declarer
                 {
                     var ps = new List<TypeSym>();
                     ps.Add(args![0]);
-                    return TypeSym.Delegate(ps, TypeSym.BoolType);
+                    return _c.Interner.Delegate(ps, TypeSym.BoolType);
                 }
                 break;
             case "Utf8Bytes":
@@ -965,7 +958,7 @@ public sealed class Declarer
             {
                 foreach (var em in n.List)
                 {
-                    var s = new Symbol(SymKind.EnumMember, em.Text, TypeSym.OfDecl(t, null));
+                    var s = new Symbol(SymKind.EnumMember, em.Text, _c.Interner.OfDecl(t, null));
                     s.Owner = t;
                     s.IsStatic = true;
                     s.IsConst = true;

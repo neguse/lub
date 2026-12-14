@@ -201,9 +201,9 @@ public sealed class ExprBinder
     // ---- `?.` chains ----
 
     // The type of an expression inside a `?.` chain as the chain gives it: a value type becomes `T?`
-    public static TypeSym Lift(TypeSym t)
+    public static TypeSym Lift(TypeTable types, TypeSym t)
     {
-        if (t.IsValueType && t.Kind != TypeKind.Nullable && t.Kind != TypeKind.Void) return TypeSym.NullableOf(t);
+        if (t.IsValueType && t.Kind != TypeKind.Nullable && t.Kind != TypeKind.Void) return types.NullableOf(t);
         return t;
     }
 
@@ -219,13 +219,13 @@ public sealed class ExprBinder
             // A value of a value type is the `T?` that has it
             if (value.Type.IsValueType && !IsNullable(value.Type))
             {
-                if (!IsPlain(TypeSym.NullableOf(value.Type)))
+                if (!IsPlain(_c.Interner.NullableOf(value.Type)))
                 {
                     _b.Refuse("conditional access of " + value.Type.Name);
                     ok = false;
                     break;
                 }
-                value = new BoundConversion(BoundConversionKind.ToNullable, value, TypeSym.NullableOf(value.Type), origin);
+                value = new BoundConversion(BoundConversionKind.ToNullable, value, _c.Interner.NullableOf(value.Type), origin);
             }
             if (!IsReference(value.Type) && !IsNullable(value.Type))
             {
@@ -378,9 +378,8 @@ public sealed class ExprBinder
     /// <summary>tuple の式 e の要素を bind して elements に入れ、tuple の型を返す。temps には、要素ごとに、それが作った temporary の範囲 (最初と終わり) を入れる。</summary>
     public TypeSym TupleElements(Node e, TypeSym? expected, List<Operand> elements, List<int>? temps)
     {
-        var t = new TypeSym(TypeKind.Tuple, "tuple");
-        t.Args = new List<TypeSym>();
-        t.Names = new List<string>();
+        var types = new List<TypeSym>();
+        var names = new List<string>();
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == e.Count;
         for (int i = 0; i < e.Count; i++)
         {
@@ -398,7 +397,7 @@ public sealed class ExprBinder
                 Error("CS8135", "Tuple with " + e.Count + " elements cannot be converted to type 'object'", e.Item(i));
                 et = TypeSym.ErrorType;
             }
-            t.Args.Add(et);
+            types.Add(et);
             string name = e.List2 != null && i < e.List2.Count ? e.List2[i].Text : "";
             if (name == "" && !target)
             {
@@ -409,10 +408,10 @@ public sealed class ExprBinder
                 // ItemN and Rest are not inferred as element names (C# rule)
                 if (Lookup.IsReservedTupleName(name)) name = "";
             }
-            t.Names.Add(name);
+            names.Add(name);
         }
         // 8 or more elements is TupleArity (Compliance stops it at the syntax level)
-        return target ? expected! : t;
+        return target ? expected! : _c.Interner.Tuple(types, names);
     }
 
     // ---- Interpolation ----
@@ -592,12 +591,12 @@ public sealed class ExprBinder
         // A pair of null and a value type has no natural type, so use the target type if there is one (target-typed; each arm is converted to the target)
         else if (bt.Kind == TypeKind.Null && ct.IsValueType)
         {
-            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(ct, expected) ? expected : TypeSym.NullableOf(ct);
+            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(ct, expected) ? expected : _c.Interner.NullableOf(ct);
             targetTyped = true;
         }
         else if (ct.Kind == TypeKind.Null && bt.IsValueType)
         {
-            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(bt, expected) ? expected : TypeSym.NullableOf(bt);
+            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(bt, expected) ? expected : _c.Interner.NullableOf(bt);
             targetTyped = true;
         }
         else if (Overloads.IsTargetTyped(e.B!) || Overloads.IsTargetTyped(e.C!) || bt.Kind == TypeKind.Lambda || ct.Kind == TypeKind.Lambda) result = expected;
@@ -853,7 +852,7 @@ public sealed class ExprBinder
         int refused = _b.Refused != null ? _b.Refused.Count : 0;
         bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
-        var del = TypeSym.Delegate(ps, TypeSym.ErrorType);
+        var del = _c.Interner.Delegate(ps, TypeSym.ErrorType);
         bool trial = _b.Trial;
         _b.Trial = true;
         _b.Quiet++;

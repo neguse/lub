@@ -49,133 +49,132 @@ public enum TypeKind
     StaticRef,
 }
 
+// A type. Types are interned: a TypeTable makes each one once, and nothing changes a type after it is made (the caches below are filled on the first use).
+// The built-in types that have no parts (int, string, ...) are shared by every compile and have no table; every other type belongs to the table of its compile.
 public sealed class TypeSym
 {
-    public TypeKind Kind;
-    public string Name;
-    public TypeDeclSym? Decl;
-    public List<TypeSym>? Args;
-    public TypeSym? Ret;
-    public int Index;
-    public bool IsMethodParam;
+    // The table that made the type (null for the shared built-in types), and the type's number in it
+    public readonly TypeTable? Table;
+    public readonly int Serial;
+    public readonly TypeKind Kind;
+    public readonly string Name;
+    public readonly TypeDeclSym? Decl;
+    // The type arguments (of a delegate: its parameter types). The list is part of the type and is never changed
+    public readonly List<TypeSym>? Args;
+    public readonly TypeSym? Ret;
+    public readonly int Index;
+    public readonly bool IsMethodParam;
     // A type argument with where T : struct (T? is Nullable<T>)
-    public bool IsStructParam;
+    public readonly bool IsStructParam;
     // Tuple element names
-    public List<string>? Names;
-    // Nullable annotation of a reference type (`string?`). It does not change meaning and appears only in the type notation for the C backend (IlTypes.Display)
-    public bool Annotated;
+    public readonly List<string>? Names;
+    // Nullable annotation of a reference type (`string?`). It does not change meaning and appears only in the type notation for the C backend (IlTypes.Display).
+    // An annotated type holds the type without the annotation (WithoutAnnotation)
+    public readonly bool Annotated;
+    private readonly TypeSym? _plain;
+    // Whether a type parameter or an error type is somewhere in the type
+    private readonly bool _hasTypeParam;
+    private readonly bool _hasError;
+    // The next type of the same key hash in the table
+    public TypeSym? NextInBucket;
+    // The annotated form of a shared type (the table keeps those of its own types)
+    private TypeSym? _annotated;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
     // The type with every generic type in it closed (Instances.Close) when that is another type, made on the first use, and the Instances that made it
     public TypeSym? ClosedForm;
     public Instances? ClosedBy;
 
-    public TypeSym(TypeKind kind, string name)
+    // Only TypeTable and the shared types below make a TypeSym
+    public TypeSym(TypeTable? table, int serial, TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam,
+        bool isStructParam, List<string>? names, TypeSym? plain)
     {
+        Table = table;
+        Serial = serial;
         Kind = kind;
         Name = name;
+        Decl = decl;
+        Args = args;
+        Ret = ret;
+        Index = index;
+        IsMethodParam = isMethodParam;
+        IsStructParam = isStructParam;
+        Names = names;
+        Annotated = plain != null;
+        _plain = plain;
+        bool typeParam = kind == TypeKind.TypeParam;
+        bool error = kind == TypeKind.Error;
+        if (args != null)
+        {
+            foreach (var a in args)
+            {
+                if (a._hasTypeParam) typeParam = true;
+                if (a._hasError) error = true;
+            }
+        }
+        if (ret != null)
+        {
+            if (ret._hasTypeParam) typeParam = true;
+            if (ret._hasError) error = true;
+        }
+        _hasTypeParam = typeParam;
+        _hasError = error;
     }
 
     // The type with the `?` annotation removed
-    public TypeSym WithoutAnnotation()
-    {
-        if (!Annotated) return this;
-        var t = WithAnnotation();
-        t.Annotated = false;
-        return t;
-    }
+    public TypeSym WithoutAnnotation() => _plain != null ? _plain : this;
 
-    // A copy with the `?` annotation added
+    // The type with the `?` annotation added
     public TypeSym WithAnnotation()
     {
-        var t = new TypeSym(Kind, Name);
-        t.Decl = Decl;
-        t.Args = Args;
-        t.Ret = Ret;
-        t.Index = Index;
-        t.IsMethodParam = IsMethodParam;
-        t.IsStructParam = IsStructParam;
-        t.Names = Names;
-        t.Annotated = true;
+        if (Annotated) return this;
+        if (Table == null) return _annotated!;
+        return Table.Annotate(this);
+    }
+
+    private static int _shared;
+
+    // A built-in type every compile shares, with its annotated form
+    private static TypeSym Shared(TypeKind kind, string name)
+    {
+        _shared++;
+        var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null);
+        _shared++;
+        t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t);
         return t;
     }
 
-    public static readonly TypeSym ErrorType = new TypeSym(TypeKind.Error, "?");
-    public static readonly TypeSym VoidType = new TypeSym(TypeKind.Void, "void");
-    public static readonly TypeSym NullType = new TypeSym(TypeKind.Null, "null");
-    public static readonly TypeSym IntType = new TypeSym(TypeKind.Int, "int");
-    public static readonly TypeSym FloatType = new TypeSym(TypeKind.Float, "float");
-    public static readonly TypeSym BoolType = new TypeSym(TypeKind.Bool, "bool");
-    public static readonly TypeSym StringType = new TypeSym(TypeKind.String, "string");
-    public static readonly TypeSym CharType = new TypeSym(TypeKind.Char, "char");
-    public static readonly TypeSym ByteType = new TypeSym(TypeKind.Byte, "byte");
-    public static readonly TypeSym UIntType = new TypeSym(TypeKind.UInt, "uint");
-    public static readonly TypeSym ShortType = new TypeSym(TypeKind.Short, "short");
+    // The serials of the shared types are below this
+    public const int SharedCount = 64;
+
+    public static readonly TypeSym ErrorType = Shared(TypeKind.Error, "?");
+    public static readonly TypeSym VoidType = Shared(TypeKind.Void, "void");
+    public static readonly TypeSym NullType = Shared(TypeKind.Null, "null");
+    public static readonly TypeSym IntType = Shared(TypeKind.Int, "int");
+    public static readonly TypeSym FloatType = Shared(TypeKind.Float, "float");
+    public static readonly TypeSym BoolType = Shared(TypeKind.Bool, "bool");
+    public static readonly TypeSym StringType = Shared(TypeKind.String, "string");
+    public static readonly TypeSym CharType = Shared(TypeKind.Char, "char");
+    public static readonly TypeSym ByteType = Shared(TypeKind.Byte, "byte");
+    public static readonly TypeSym UIntType = Shared(TypeKind.UInt, "uint");
+    public static readonly TypeSym ShortType = Shared(TypeKind.Short, "short");
     // sbyte and ushort have the same Kind as short, and the name tells the width and sign apart (IntegerBits, IsUnsignedInteger)
-    public static readonly TypeSym SByteType = new TypeSym(TypeKind.Short, "sbyte");
-    public static readonly TypeSym UShortType = new TypeSym(TypeKind.Short, "ushort");
-    public static readonly TypeSym ObjectType = new TypeSym(TypeKind.Object, "object");
-    public static readonly TypeSym DoubleType = new TypeSym(TypeKind.Double, "double");
-    public static readonly TypeSym LongType = new TypeSym(TypeKind.Long, "long");
-    public static readonly TypeSym Utf8BytesType = new TypeSym(TypeKind.Utf8Bytes, "Utf8Bytes");
-    public static readonly TypeSym RuneType = new TypeSym(TypeKind.Rune, "Rune");
-    public static readonly TypeSym RandomType = new TypeSym(TypeKind.Random, "Random");
-    public static readonly TypeSym LambdaType = new TypeSym(TypeKind.Lambda, "lambda");
-    public static readonly TypeSym MethodGroupType = new TypeSym(TypeKind.MethodGroup, "method group");
-
-    public static TypeSym Generic(TypeKind kind, string name, TypeSym a)
-    {
-        var t = new TypeSym(kind, name);
-        t.Args = new List<TypeSym>();
-        t.Args.Add(a);
-        return t;
-    }
-
-    public static TypeSym Generic2(TypeKind kind, string name, TypeSym a, TypeSym b)
-    {
-        var t = new TypeSym(kind, name);
-        t.Args = new List<TypeSym>();
-        t.Args.Add(a);
-        t.Args.Add(b);
-        return t;
-    }
-
-    public static TypeSym ListOf(TypeSym e) => Generic(TypeKind.List, "List", e);
-
-    public static TypeSym ArrayOf(TypeSym e) => Generic(TypeKind.Array, "Array", e);
-
-    public static TypeSym NullableOf(TypeSym e) => Generic(TypeKind.Nullable, "Nullable", e);
-
-    public static TypeSym DictOf(TypeSym k, TypeSym v) => Generic2(TypeKind.Dict, "Dictionary", k, v);
-
-    public static TypeSym Delegate(List<TypeSym> parameters, TypeSym ret)
-    {
-        var t = new TypeSym(TypeKind.Delegate, "delegate");
-        t.Args = parameters;
-        t.Ret = ret;
-        return t;
-    }
-
-    public static TypeSym OfDecl(TypeDeclSym decl, List<TypeSym>? args)
-    {
-        TypeKind kind = TypeKind.Class;
-        if (decl.DeclKind == DeclKinds.Struct || decl.DeclKind == DeclKinds.RecordStruct) kind = TypeKind.Struct;
-        else if (decl.DeclKind == DeclKinds.Interface) kind = TypeKind.Interface;
-        else if (decl.DeclKind == DeclKinds.Enum) kind = TypeKind.Enum;
-        var t = new TypeSym(kind, decl.Name);
-        t.Decl = decl;
-        t.Args = args;
-        return t;
-    }
+    public static readonly TypeSym SByteType = Shared(TypeKind.Short, "sbyte");
+    public static readonly TypeSym UShortType = Shared(TypeKind.Short, "ushort");
+    public static readonly TypeSym ObjectType = Shared(TypeKind.Object, "object");
+    public static readonly TypeSym DoubleType = Shared(TypeKind.Double, "double");
+    public static readonly TypeSym LongType = Shared(TypeKind.Long, "long");
+    public static readonly TypeSym Utf8BytesType = Shared(TypeKind.Utf8Bytes, "Utf8Bytes");
+    public static readonly TypeSym RuneType = Shared(TypeKind.Rune, "Rune");
+    public static readonly TypeSym RandomType = Shared(TypeKind.Random, "Random");
+    public static readonly TypeSym LambdaType = Shared(TypeKind.Lambda, "lambda");
+    public static readonly TypeSym MethodGroupType = Shared(TypeKind.MethodGroup, "method group");
 
     public TypeSym Arg(int i) => Args![i];
 
     public TypeSym Elem => Args![0];
 
     public bool IsError => Kind == TypeKind.Error;
-
-    // BCL types that exist in .NET but not in the subset (treated as error types; member references are reported as TCS1002)
-    public static TypeSym Bcl(string metadataName) => new TypeSym(TypeKind.Error, "bcl:" + metadataName);
 
     public bool IsBcl => Kind == TypeKind.Error && Name.StartsWith("bcl:");
 
@@ -363,7 +362,8 @@ public sealed class TypeSym
         return string.Join(", ", parts);
     }
 
-    // The type with type arguments substituted. typeArgs are the type's type arguments, methodArgs the method's
+    // The type with type arguments substituted. typeArgs are the type's type arguments, methodArgs the method's.
+    // A type with parts loses its own `?` annotation (a type argument keeps the annotation it has)
     public TypeSym Subst(List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
     {
         if (Kind == TypeKind.TypeParam)
@@ -377,47 +377,173 @@ public sealed class TypeSym
             return this;
         }
         if (Args == null && Ret == null) return this;
-        var t = new TypeSym(Kind, Name);
-        t.Decl = Decl;
-        t.Index = Index;
-        t.IsMethodParam = IsMethodParam;
-        t.IsStructParam = IsStructParam;
-        t.Names = Names;
-        if (Args != null)
+        var args = Args;
+        if (Args != null && _hasTypeParam)
         {
-            t.Args = new List<TypeSym>();
-            foreach (var a in Args) t.Args.Add(a.Subst(typeArgs, methodArgs));
+            args = new List<TypeSym>();
+            foreach (var a in Args) args.Add(a.Subst(typeArgs, methodArgs));
         }
-        if (Ret != null) t.Ret = Ret.Subst(typeArgs, methodArgs);
+        var ret = Ret != null && _hasTypeParam ? Ret.Subst(typeArgs, methodArgs) : Ret;
+        return Table!.With(this, args, ret);
+    }
+
+    public bool ContainsTypeParam() => _hasTypeParam;
+
+    /// <summary>型が error 型か、error 型を引数に持つ (`List<?>`): どこかで決められなかった型。</summary>
+    public bool ContainsError() => _hasError;
+}
+
+/// <summary>
+/// 型の intern の表。compile ごとに 1 つあり、symbol table (Compilation.Interner) が持つ。
+/// 同じ形 (kind、名前、宣言、引数、注釈、tuple の要素名) の型には同じ object を返し、作った型を変えない。共有の組み込み型 (TypeSym.IntType など) は表に入らない。
+/// </summary>
+public sealed class TypeTable
+{
+    // The types made so far, by the hash of their key; the types of one hash are chained through TypeSym.NextInBucket
+    private readonly Dictionary<int, TypeSym> _buckets = new Dictionary<int, TypeSym>();
+    // The annotated form of each type that has one
+    private readonly Dictionary<TypeSym, TypeSym> _annotated = new Dictionary<TypeSym, TypeSym>();
+    // A number for each name that goes into a key hash
+    private readonly Dictionary<string, int> _names = new Dictionary<string, int>();
+    // A number for each declaration that goes into a key hash
+    private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
+    private int _serial = TypeSym.SharedCount;
+    // The members of the built-in types (Builtins.Catalog), made on the first lookup
+    public Dictionary<string, List<Symbol>>? Catalog;
+
+    public TypeSym OfDecl(TypeDeclSym decl, List<TypeSym>? args)
+    {
+        TypeKind kind = TypeKind.Class;
+        if (decl.DeclKind == DeclKinds.Struct || decl.DeclKind == DeclKinds.RecordStruct) kind = TypeKind.Struct;
+        else if (decl.DeclKind == DeclKinds.Interface) kind = TypeKind.Interface;
+        else if (decl.DeclKind == DeclKinds.Enum) kind = TypeKind.Enum;
+        return Make(kind, decl.Name, decl, args, null, 0, false, false, null);
+    }
+
+    public TypeSym Generic(TypeKind kind, string name, TypeSym a)
+    {
+        var args = new List<TypeSym>();
+        args.Add(a);
+        return Make(kind, name, null, args, null, 0, false, false, null);
+    }
+
+    public TypeSym Generic2(TypeKind kind, string name, TypeSym a, TypeSym b)
+    {
+        var args = new List<TypeSym>();
+        args.Add(a);
+        args.Add(b);
+        return Make(kind, name, null, args, null, 0, false, false, null);
+    }
+
+    public TypeSym ListOf(TypeSym e) => Generic(TypeKind.List, "List", e);
+
+    public TypeSym ArrayOf(TypeSym e) => Generic(TypeKind.Array, "Array", e);
+
+    public TypeSym NullableOf(TypeSym e) => Generic(TypeKind.Nullable, "Nullable", e);
+
+    public TypeSym DictOf(TypeSym k, TypeSym v) => Generic2(TypeKind.Dict, "Dictionary", k, v);
+
+    // Dictionary<K, V>.KeyCollection / ValueCollection
+    public TypeSym Collection(TypeKind kind, List<TypeSym> dictArgs) => Make(kind, kind == TypeKind.KeyCollection ? "KeyCollection" : "ValueCollection", null, dictArgs, null, 0, false, false, null);
+
+    public TypeSym Delegate(List<TypeSym> parameters, TypeSym ret) => Make(TypeKind.Delegate, "delegate", null, parameters, ret, 0, false, false, null);
+
+    // A tuple type; names are the element names ("" for an element without one), or null
+    public TypeSym Tuple(List<TypeSym> elements, List<string>? names) => Make(TypeKind.Tuple, "tuple", null, elements, null, 0, false, false, names);
+
+    // A type parameter: index is its position among the type parameters of its type, or of its method when ofMethod
+    public TypeSym TypeParam(string name, int index, bool ofMethod, bool isStruct) => Make(TypeKind.TypeParam, name, null, null, null, index, ofMethod, isStruct, null);
+
+    // BCL types that exist in .NET but not in the subset (treated as error types; member references are reported as TCS1002)
+    public TypeSym Bcl(string metadataName) => Make(TypeKind.Error, "bcl:" + metadataName, null, null, null, 0, false, false, null);
+
+    // A type name that is not a value: a static class of the library (`Math`, `TinySystem.List`), or the static members of a built-in type (`int.static`)
+    public TypeSym StaticRef(string name) => Make(TypeKind.StaticRef, name, null, null, null, 0, false, false, null);
+
+    /// <summary>t と同じ型で、引数を args、返り値の型を ret にした型 (注釈は無い)。</summary>
+    public TypeSym With(TypeSym t, List<TypeSym>? args, TypeSym? ret) => Make(t.Kind, t.Name, t.Decl, args, ret, t.Index, t.IsMethodParam, t.IsStructParam, t.Names);
+
+    /// <summary>この表の型 t に `?` の注釈を付けた型。</summary>
+    public TypeSym Annotate(TypeSym t)
+    {
+        if (t.Annotated || t.Table != this) return t.WithAnnotation();
+        TypeSym? found;
+        if (_annotated.TryGetValue(t, out found)) return found;
+        _serial++;
+        var r = new TypeSym(this, _serial, t.Kind, t.Name, t.Decl, t.Args, t.Ret, t.Index, t.IsMethodParam, t.IsStructParam, t.Names, t);
+        _annotated[t] = r;
+        return r;
+    }
+
+    private TypeSym Make(TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam, bool isStructParam, List<string>? names)
+    {
+        int h = (int)kind;
+        if (decl != null) h = h * 31 + DeclNumber(decl);
+        if (kind == TypeKind.TypeParam || kind == TypeKind.Error || kind == TypeKind.StaticRef) h = h * 31 + NameNumber(name);
+        if (args != null)
+        {
+            h = h * 31 + args.Count + 1;
+            foreach (var a in args) h = h * 31 + a.Serial;
+        }
+        if (ret != null) h = h * 31 + ret.Serial;
+        h = h * 31 + index;
+        h = h * 4 + (isMethodParam ? 1 : 0) + (isStructParam ? 2 : 0);
+        if (names != null)
+        {
+            foreach (var n in names) h = h * 31 + NameNumber(n);
+        }
+        TypeSym? head;
+        _buckets.TryGetValue(h, out head);
+        for (var cur = head; cur != null; cur = cur.NextInBucket)
+        {
+            if (cur.Kind == kind && cur.Decl == decl && cur.Ret == ret && cur.Index == index && cur.IsMethodParam == isMethodParam && cur.IsStructParam == isStructParam
+                && cur.Name == name && SameList(cur.Args, args) && SameNames(cur.Names, names)) return cur;
+        }
+        _serial++;
+        var t = new TypeSym(this, _serial, kind, name, decl, args, ret, index, isMethodParam, isStructParam, names, null);
+        t.NextInBucket = head;
+        _buckets[h] = t;
         return t;
     }
 
-    public bool ContainsTypeParam()
+    private int NameNumber(string name)
     {
-        if (Kind == TypeKind.TypeParam) return true;
-        if (Args != null)
-        {
-            foreach (var a in Args)
-            {
-                if (a.ContainsTypeParam()) return true;
-            }
-        }
-        if (Ret != null && Ret.ContainsTypeParam()) return true;
-        return false;
+        int n;
+        if (_names.TryGetValue(name, out n)) return n;
+        n = _names.Count + 1;
+        _names[name] = n;
+        return n;
     }
 
-    /// <summary>型が error 型か、error 型を引数に持つ (`List<?>`): どこかで決められなかった型。</summary>
-    public bool ContainsError()
+    private int DeclNumber(TypeDeclSym decl)
     {
-        if (IsError) return true;
-        if (Args != null)
+        int n;
+        if (_decls.TryGetValue(decl, out n)) return n;
+        n = _decls.Count + 1;
+        _decls[decl] = n;
+        return n;
+    }
+
+    private static bool SameList(List<TypeSym>? a, List<TypeSym>? b)
+    {
+        if (a == b) return true;
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
         {
-            foreach (var a in Args)
-            {
-                if (a.ContainsError()) return true;
-            }
+            if (a[i] != b[i]) return false;
         }
-        return Ret != null && Ret.ContainsError();
+        return true;
+    }
+
+    private static bool SameNames(List<string>? a, List<string>? b)
+    {
+        if (a == b) return true;
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
     }
 }
 
@@ -576,6 +702,8 @@ public sealed class Symbol
 // User type declaration
 public sealed class TypeDeclSym
 {
+    // The table of the types of its compile
+    public readonly TypeTable Table;
     public string Name;
     // Scope for resolving names inside the type (created by the Declarer)
     public TypeScope? Scope;
@@ -622,8 +750,9 @@ public sealed class TypeDeclSym
     public List<TypeSym>? OpenArgs;
     public TypeSym? Closed;
 
-    public TypeDeclSym(string name, string fullName, string ns, int declKind, Node decl)
+    public TypeDeclSym(TypeTable table, string name, string fullName, string ns, int declKind, Node decl)
     {
+        Table = table;
         Name = name;
         FullName = fullName;
         Namespace = ns;
@@ -639,7 +768,7 @@ public sealed class TypeDeclSym
     /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
     public TypeDeclSym Close(string name, string fullName, string ns)
     {
-        return new TypeDeclSym(name, fullName, ns, DeclKind, Decl);
+        return new TypeDeclSym(Table, name, fullName, ns, DeclKind, Decl);
     }
 
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;
@@ -694,14 +823,9 @@ public sealed class TypeDeclSym
         if (TypeParams.Count > 0)
         {
             args = new List<TypeSym>();
-            for (int i = 0; i < TypeParams.Count; i++)
-            {
-                var tp = new TypeSym(TypeKind.TypeParam, TypeParams[i]);
-                tp.Index = i;
-                args.Add(tp);
-            }
+            for (int i = 0; i < TypeParams.Count; i++) args.Add(Table.TypeParam(TypeParams[i], i, false, false));
         }
-        return TypeSym.OfDecl(this, args);
+        return Table.OfDecl(this, args);
     }
 
     public bool Implements(TypeDeclSym iface)

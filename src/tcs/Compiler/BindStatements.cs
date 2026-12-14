@@ -397,16 +397,15 @@ public sealed class StatementBinder
             TypeSym? expected = null;
             if (right.Kind == NodeKind.Tuple && right.Count == targets.Count)
             {
-                var all = new TypeSym(TypeKind.Tuple, "tuple");
-                all.Args = new List<TypeSym>();
+                var all = new List<TypeSym>();
                 bool allKnown = true;
                 for (int i = 0; i < targets.Count; i++)
                 {
                     var tt = TargetType(targets.Item(i));
                     if (tt == null) allKnown = false;
-                    all.Args.Add(tt ?? TypeSym.ErrorType);
+                    all.Add(tt ?? TypeSym.ErrorType);
                 }
-                if (allKnown) expected = all;
+                if (allKnown) expected = _c.Interner.Tuple(all, null);
             }
             elements = new List<Operand>();
             elementTemps = new List<int>();
@@ -912,7 +911,7 @@ public sealed class StatementBinder
                 over = TypeKind.Array;
                 break;
             case TypeKind.Dict:
-                elem = TypeSym.Generic2(TypeKind.KeyValuePair, "KeyValuePair", ct.Arg(0), ct.Arg(1));
+                elem = _c.Interner.Generic2(TypeKind.KeyValuePair, "KeyValuePair", ct.Arg(0), ct.Arg(1));
                 over = TypeKind.Dict;
                 break;
             case TypeKind.HashSet:

@@ -580,7 +580,7 @@ public sealed class NewBinder
                     return;
                 }
                 Symbol? add = null;
-                var named = Builtins.Lookup(type, "Add", false);
+                var named = Builtins.Lookup(_c.Interner, type, "Add", false);
                 if (named != null)
                 {
                     foreach (var c in named)
@@ -649,7 +649,7 @@ public sealed class NewBinder
                 inferred = true;
             }
         }
-        var type = TypeSym.ArrayOf(elem);
+        var type = _c.Interner.ArrayOf(elem);
         Operand length = new Operand();
         if (e.B != null) length = _b.Exprs.Check(e.B, TypeSym.IntType);
         List<Operand>? elements = null;
@@ -721,7 +721,7 @@ public sealed class NewBinder
             else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }
-        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, TypeSym.ArrayOf(elem));
+        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, _c.Interner.ArrayOf(elem));
         return elements;
     }
 

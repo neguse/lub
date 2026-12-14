@@ -51,8 +51,8 @@ public sealed class OperatorBinder
             var inner = op == "!" ? TypeSym.BoolType : Promote(t.Elem);
             if (inner != null && (op != "!" || t.Elem.Kind == TypeKind.Bool))
             {
-                a = _b.Conv.Coerce(a, TypeSym.NullableOf(inner), e.A!);
-                return UnaryDone(e, a, TypeSym.NullableOf(inner), null, null, origin);
+                a = _b.Conv.Coerce(a, _c.Interner.NullableOf(inner), e.A!);
+                return UnaryDone(e, a, _c.Interner.NullableOf(inner), null, null, origin);
             }
         }
         switch (op)
@@ -183,7 +183,7 @@ public sealed class OperatorBinder
             op = up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub;
         }
         else return new Operand(No("step on " + pt.Name, t, origin), t, null);
-        if (IsNullable(pt)) one = new BoundConversion(BoundConversionKind.ToNullable, one, TypeSym.NullableOf(one.Type), origin);
+        if (IsNullable(pt)) one = new BoundConversion(BoundConversionKind.ToNullable, one, _c.Interner.NullableOf(one.Type), origin);
         return new Operand(new BoundCompoundAssign(op, place, one, null, old, pt, origin), t, null);
     }
 
@@ -415,9 +415,9 @@ public sealed class OperatorBinder
         else if ((e.Text == "<<" || e.Text == ">>") && Promote(li) != null) pt = Promote(li);
         else pt = BinaryPromote(li, ri);
         if (pt == null) return false;
-        var npt = TypeSym.NullableOf(pt);
+        var npt = _c.Interner.NullableOf(pt);
         _x = _b.Conv.Coerce(a, npt, e.A!);
-        _y = _b.Conv.Coerce(b, e.Text == ">>" || e.Text == "<<" ? TypeSym.NullableOf(TypeSym.IntType) : npt, e.B!);
+        _y = _b.Conv.Coerce(b, e.Text == ">>" || e.Text == "<<" ? _c.Interner.NullableOf(TypeSym.IntType) : npt, e.B!);
         _liftedType = comparison ? TypeSym.BoolType : npt;
         return true;
     }
@@ -477,8 +477,8 @@ public sealed class OperatorBinder
                 if (pp != null && !(TypeSym.Same(inner, pp) && TypeSym.Same(innerR, pp)))
                 {
                     // int? == float? etc. use a common type with both sides lifted
-                    a = _b.Conv.Coerce(a, TypeSym.NullableOf(pp), e.A!);
-                    b = _b.Conv.Coerce(b, TypeSym.NullableOf(pp), e.B!);
+                    a = _b.Conv.Coerce(a, _c.Interner.NullableOf(pp), e.A!);
+                    b = _b.Conv.Coerce(b, _c.Interner.NullableOf(pp), e.B!);
                 }
                 return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
             }
@@ -548,7 +548,7 @@ public sealed class OperatorBinder
             if (_b.Conv.ImplicitKind(b.Const, rt, inner) < 0 && _b.Conv.IsImplicitlyConvertible(inner, rt))
             {
                 // byte? ?? int: the result has the right-hand type
-                a = _b.Conv.Coerce(a, rt.Kind == TypeKind.Nullable ? rt : TypeSym.NullableOf(rt), e.A!);
+                a = _b.Conv.Coerce(a, rt.Kind == TypeKind.Nullable ? rt : _c.Interner.NullableOf(rt), e.A!);
                 return Done(e, x, y, a, b, rt, null, null, origin, afterA, afterB);
             }
             b = _b.Conv.Coerce(b, inner, e.B!);
@@ -598,7 +598,7 @@ public sealed class OperatorBinder
             // A value that is never null is compared as the `T?` that has it with none: the value is still evaluated
             if (never)
             {
-                var maybe = TypeSym.NullableOf(other);
+                var maybe = _c.Interner.NullableOf(other);
                 if (!SameType(value.Type, other) || !IsPlain(maybe)) return No("operator " + bin.Text + " on " + value.Type.Name + " and null", type, origin);
                 BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
                 BoundExpr absent = new BoundLiteral(new ConstValue(ConstKind.Null), maybe, origin);
@@ -725,8 +725,8 @@ public sealed class OperatorBinder
         if (comparison ? type.Kind != TypeKind.Bool : !IsNullable(type)) return No(what, type, origin);
         var l = _b.Val(a, bin.A!);
         var r = _b.Val(b, bin.B!);
-        if (!IsNullable(l.Type)) l = new BoundConversion(BoundConversionKind.ToNullable, l, TypeSym.NullableOf(l.Type), origin);
-        if (!IsNullable(r.Type)) r = new BoundConversion(BoundConversionKind.ToNullable, r, TypeSym.NullableOf(r.Type), origin);
+        if (!IsNullable(l.Type)) l = new BoundConversion(BoundConversionKind.ToNullable, l, _c.Interner.NullableOf(l.Type), origin);
+        if (!IsNullable(r.Type)) r = new BoundConversion(BoundConversionKind.ToNullable, r, _c.Interner.NullableOf(r.Type), origin);
         return new BoundLifted(op, l, r, type, origin);
     }
 
@@ -960,7 +960,7 @@ public sealed class OperatorBinder
             if (lp != null || li.Kind == TypeKind.Bool && ri.Kind == TypeKind.Bool)
             {
                 var ip = lp ?? TypeSym.BoolType;
-                _compounded = _b.Conv.Coerce(b, bop == "<<" || bop == ">>" ? TypeSym.NullableOf(TypeSym.IntType) : TypeSym.NullableOf(ip), e.B!);
+                _compounded = _b.Conv.Coerce(b, bop == "<<" || bop == ">>" ? _c.Interner.NullableOf(TypeSym.IntType) : _c.Interner.NullableOf(ip), e.B!);
                 return null;
             }
         }
@@ -1041,7 +1041,7 @@ public sealed class OperatorBinder
         var rk = IlTypes.UnwrapNullable(right.Type);
         bool fits = IsFloat(held) ? IsFloat(rk) : (IsInteger(rk) || rk.Kind == TypeKind.Enum);
         if (!fits) return No("assignment " + assign.Text + " of " + right.Type.Name + " to " + t.Name, type, origin);
-        if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, TypeSym.NullableOf(right.Type), origin);
+        if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, _c.Interner.NullableOf(right.Type), origin);
         if (!IsNullable(t) && IsNullable(right.Type)) return No("assignment " + assign.Text + " of " + right.Type.Name + " to " + t.Name, type, origin);
         return new BoundCompoundAssign(found, place, right, null, false, t, origin);
     }

@@ -54,7 +54,7 @@ public class InstantiateTests
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Decl(box, Args(TypeSym.IntType)));
-        Assert.Same(closed.Closed, instances.Close(TypeSym.OfDecl(box, Args(TypeSym.IntType))));
+        Assert.Same(closed.Closed, instances.Close(c.Interner.OfDecl(box, Args(TypeSym.IntType))));
         Assert.Equal("Box_of_int", closed.Name);
         Assert.Equal("Box_of_int", closed.IlName);
         Assert.Empty(closed.TypeParams);
@@ -63,10 +63,10 @@ public class InstantiateTests
         // The `?` of a reference type argument does not make another type, at any depth
         var ofString = instances.Decl(box, Args(TypeSym.StringType))!;
         Assert.Same(ofString, instances.Decl(box, Args(TypeSym.StringType.WithAnnotation())));
-        var lists = instances.Decl(box, Args(TypeSym.ListOf(TypeSym.StringType)))!;
-        Assert.Same(lists, instances.Decl(box, Args(TypeSym.ListOf(TypeSym.StringType.WithAnnotation()))));
+        var lists = instances.Decl(box, Args(c.Interner.ListOf(TypeSym.StringType)))!;
+        Assert.Same(lists, instances.Decl(box, Args(c.Interner.ListOf(TypeSym.StringType.WithAnnotation()))));
         // A type argument that is a generic type is its closed instance
-        var nested = instances.Decl(box, Args(TypeSym.OfDecl(box, Args(TypeSym.IntType))))!;
+        var nested = instances.Decl(box, Args(c.Interner.OfDecl(box, Args(TypeSym.IntType))))!;
         Assert.Equal("Box_of_Box_of_int", nested.Name);
         Assert.Same(closed.Closed, nested.OpenArgs![0]);
         Assert.Equal("", instances.Error);
@@ -82,13 +82,13 @@ public class InstantiateTests
         var closed = instances.Close(named);
         Assert.Equal(TypeKind.Struct, closed.Kind);
         Assert.Equal("ValueTuple_of_int_string", closed.Decl!.Name);
-        var unnamed = new TypeSym(TypeKind.Tuple, "tuple") { Args = Args(TypeSym.IntType, TypeSym.StringType) };
+        var unnamed = c.Interner.Tuple(Args(TypeSym.IntType, TypeSym.StringType), null);
         Assert.Same(closed, instances.Close(unnamed));
         Assert.Equal("int", closed.Decl.Lookup("Item1")![0].Type.Name);
         // The closed type is the type the tuple names
         Assert.True(TypeSym.Same(named, closed));
         Assert.True(TypeSym.Same(closed, unnamed));
-        Assert.False(TypeSym.Same(closed, new TypeSym(TypeKind.Tuple, "tuple") { Args = Args(TypeSym.IntType, TypeSym.IntType) }));
+        Assert.False(TypeSym.Same(closed, c.Interner.Tuple(Args(TypeSym.IntType, TypeSym.IntType), null)));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class InstantiateTests
         Assert.Same(TypeSym.IntType, closed.Type);
         Assert.Same(TypeSym.IntType, closed.Params![0].Type);
         Assert.Contains(closed, p.Members);
-        Assert.Equal("Id<global::Box<string>>", instances.Method(id, Args(TypeSym.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
+        Assert.Equal("Id<global::Box<string>>", instances.Method(id, Args(c.Interner.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
     }
 
     [Fact]
@@ -202,10 +202,7 @@ public class InstantiateTests
 
     // ---- Substitution into a bound tree ----
 
-    private static TypeSym T()
-    {
-        return new TypeSym(TypeKind.TypeParam, "T") { Index = 0, IsMethodParam = true };
-    }
+    private static TypeSym T(Compilation c) => c.Interner.TypeParam("T", 0, true, false);
 
     private static BoundExpr Closed(Compilation c, BoundExpr open, TypeSym argument)
     {
@@ -234,7 +231,7 @@ public class InstantiateTests
     public void TheDefaultValueOfATypeParameter_IsTheOneOfItsArgument()
     {
         var c = Bound(Program);
-        var zero = new BoundDefault(T(), null);
+        var zero = new BoundDefault(T(c), null);
         Assert.Equal(0, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.IntType)).Value.I);
         Assert.Equal(ConstKind.Float, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.FloatType)).Value.Kind);
         Assert.Equal(ConstKind.Bool, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.BoolType)).Value.Kind);
@@ -247,7 +244,7 @@ public class InstantiateTests
     public void ANewValueOfATypeParameter_IsMadeByTheArgument()
     {
         var c = Bound(Program);
-        var made = new BoundNew(null, [], T(), null);
+        var made = new BoundNew(null, [], T(c), null);
         var thing = Assert.IsType<BoundNew>(Closed(c, made, TypeOf(c, "Thing").SelfType()));
         Assert.Same(TypeOf(c, "Thing").Ctors[0], thing.Ctor);
         Assert.IsType<BoundDefault>(Closed(c, made, TypeOf(c, "V").SelfType()));
@@ -258,7 +255,7 @@ public class InstantiateTests
     public void TheTextOfAValueOfATypeParameter_IsTheTextOfItsArgument()
     {
         var c = Bound(Program);
-        BoundExpr Text(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.HeldToText, Value(T()), TypeSym.StringType, null), argument);
+        BoundExpr Text(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.HeldToText, Value(T(c)), TypeSym.StringType, null), argument);
         Assert.Equal(BoundConversionKind.IntToText, Assert.IsType<BoundConversion>(Text(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.FloatToText, Assert.IsType<BoundConversion>(Text(TypeSym.FloatType)).Kind);
         Assert.Equal(BoundConversionKind.BoolToText, Assert.IsType<BoundConversion>(Text(TypeSym.BoolType)).Kind);
@@ -275,11 +272,11 @@ public class InstantiateTests
     public void AConversionOfAValueOfATypeParameter_IsTheOneOfItsArgument()
     {
         var c = Bound(Program);
-        BoundExpr Wide(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Reference, Value(T()), TypeSym.ObjectType, null), argument);
+        BoundExpr Wide(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Reference, Value(T(c)), TypeSym.ObjectType, null), argument);
         Assert.Equal(BoundConversionKind.Box, Assert.IsType<BoundConversion>(Wide(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Reference, Assert.IsType<BoundConversion>(Wide(TypeSym.StringType)).Kind);
         Assert.IsType<BoundLocal>(Wide(TypeSym.ObjectType));
-        BoundExpr Narrow(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Cast, Value(TypeSym.ObjectType), T(), null), argument);
+        BoundExpr Narrow(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Cast, Value(TypeSym.ObjectType), T(c), null), argument);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.FloatType)).Kind);
         Assert.Equal(BoundConversionKind.Cast, Assert.IsType<BoundConversion>(Narrow(TypeSym.StringType)).Kind);
@@ -290,13 +287,13 @@ public class InstantiateTests
     public void AComparisonOfAValueOfATypeParameterWithNull_IsNeverTrueForAValue()
     {
         var c = Bound(Program);
-        var none = new BoundLiteral(new ConstValue(ConstKind.Null), T(), null);
-        var test = new BoundBinary(BoundBinaryOp.RefEq, Value(T()), none, TypeSym.BoolType, null);
+        var none = new BoundLiteral(new ConstValue(ConstKind.Null), T(c), null);
+        var test = new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), none, TypeSym.BoolType, null);
         Assert.Equal(BoundBinaryOp.RefEq, Assert.IsType<BoundBinary>(Closed(c, test, TypeSym.StringType)).Op);
         var lifted = Assert.IsType<BoundLifted>(Closed(c, test, TypeSym.IntType));
         Assert.Equal(TypeKind.Nullable, lifted.L.Type.Kind);
         // Two values of a type parameter are compared as objects
-        var same = Assert.IsType<BoundBinary>(Closed(c, new BoundBinary(BoundBinaryOp.RefEq, Value(T()), Value(T()), TypeSym.BoolType, null), TypeOf(c, "Thing").SelfType()));
+        var same = Assert.IsType<BoundBinary>(Closed(c, new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), Value(T(c)), TypeSym.BoolType, null), TypeOf(c, "Thing").SelfType()));
         Assert.Equal(TypeKind.Object, same.L.Type.Kind);
         Assert.Equal(TypeKind.Object, same.R.Type.Kind);
     }

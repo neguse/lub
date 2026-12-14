@@ -651,7 +651,7 @@ public sealed class Conversions
             _b.Refuse(what + value.Type.Name);
             return new BoundBad(TypeSym.StringType, origin);
         }
-        var text = TextFor(value, origin, _b);
+        var text = TextFor(_c.Interner, value, origin, _b);
         if (text != null) return text;
         _b.Refuse(what + t.Name);
         return new BoundBad(TypeSym.StringType, origin);
@@ -683,7 +683,7 @@ public sealed class Conversions
     }
 
     /// <summary>値の文字列。文字列を持たない型の値なら null。temps は、値を 1 度だけ持つための temporary を作る。</summary>
-    public static BoundExpr? TextFor(BoundExpr value, IlPos? origin, TempSource temps)
+    public static BoundExpr? TextFor(TypeTable types, BoundExpr value, IlPos? origin, TempSource temps)
     {
         var t = value.Type;
         var declared = ToStringOf(t);
@@ -706,7 +706,7 @@ public sealed class Conversions
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
             // Its ToString(): the text of its bytes
-            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
+            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
             case TypeKind.Enum: kind = IlNames.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
             case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlNames.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;

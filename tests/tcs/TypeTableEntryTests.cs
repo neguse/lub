@@ -1,5 +1,6 @@
 using Tcs;
 using TcsC;
+using TypeTable = TcsC.TypeTable;
 
 namespace TinyCs.Tests;
 

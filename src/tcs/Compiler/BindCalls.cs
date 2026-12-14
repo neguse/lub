@@ -634,7 +634,7 @@ public sealed class CallBinder
             if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
         }
         var type = ct.Ret!;
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(type) : type);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(_c.Interner, type) : type);
         var built = InvokeNode(e, calleeNode, on, property, given, type, origin);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
@@ -927,7 +927,7 @@ public sealed class CallBinder
         }
         if ((IsInteger(t) && t.Kind != TypeKind.Char || t.Kind == TypeKind.String) && Conversions.ToStringOf(t) == null) return value;
         // A value of a type that has no text is given as it is: the backends say which of them they write
-        var text = Conversions.TextFor(value, origin, _b);
+        var text = Conversions.TextFor(_c.Interner, value, origin, _b);
         return text != null ? text : value;
     }
 

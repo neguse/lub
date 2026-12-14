@@ -56,6 +56,9 @@ public sealed class Instances
     public readonly List<TypeDeclSym> Types = new List<TypeDeclSym>();
     public readonly List<Symbol> Methods = new List<Symbol>();
 
+    // The table the closed types are made in
+    public TypeTable Interner => _c.Interner;
+
     public Instances(Compilation c)
     {
         _c = c;
@@ -151,24 +154,14 @@ public sealed class Instances
         }
         var ret = t.Ret != null ? Close(t.Ret) : null;
         if (args == null && ret == t.Ret) return t;
-        var r = Copy(t);
-        if (args != null) r.Args = args;
-        r.Ret = ret;
-        return r;
+        return Rebuilt(t, args != null ? args : t.Args, ret);
     }
 
-    private static TypeSym Copy(TypeSym t)
+    // t with other parts, and the `?` annotation t has
+    private static TypeSym Rebuilt(TypeSym t, List<TypeSym>? args, TypeSym? ret)
     {
-        var r = new TypeSym(t.Kind, t.Name);
-        r.Decl = t.Decl;
-        r.Args = t.Args;
-        r.Ret = t.Ret;
-        r.Index = t.Index;
-        r.IsMethodParam = t.IsMethodParam;
-        r.IsStructParam = t.IsStructParam;
-        r.Names = t.Names;
-        r.Annotated = t.Annotated;
-        return r;
+        var r = t.Table!.With(t, args, ret);
+        return t.Annotated ? r.WithAnnotation() : r;
     }
 
     /// <summary>t の type parameter に type argument を入れ、closed にした型。typeArgs は型の、methodArgs は method の type argument (無ければ null)。</summary>
@@ -190,14 +183,13 @@ public sealed class Instances
             return a;
         }
         if (t.Args == null && t.Ret == null) return t;
-        var r = Copy(t);
+        List<TypeSym>? substituted = null;
         if (t.Args != null)
         {
-            r.Args = new List<TypeSym>();
-            foreach (var a in t.Args) r.Args.Add(Substituted(a, typeArgs, methodArgs));
+            substituted = new List<TypeSym>();
+            foreach (var a in t.Args) substituted.Add(Substituted(a, typeArgs, methodArgs));
         }
-        if (t.Ret != null) r.Ret = Substituted(t.Ret, typeArgs, methodArgs);
-        return r;
+        return Rebuilt(t, substituted, t.Ret != null ? Substituted(t.Ret, typeArgs, methodArgs) : null);
     }
 
     // The generic declaration a type names: for a tuple, the library's ValueTuple of that many elements
@@ -224,14 +216,13 @@ public sealed class Instances
             }
         }
         if (same) return c;
-        var r = Copy(c);
+        List<TypeSym>? args = null;
         if (c.Args != null)
         {
-            r.Args = new List<TypeSym>();
-            foreach (var a in c.Args) r.Args.Add(Argument(a));
+            args = new List<TypeSym>();
+            foreach (var a in c.Args) args.Add(Argument(a));
         }
-        if (c.Ret != null) r.Ret = Argument(c.Ret);
-        return r;
+        return Rebuilt(c, args, c.Ret != null ? Argument(c.Ret) : null);
     }
 
     /// <summary>generic な型 open を args で閉じた型。同じ (open, args) には同じ TypeDeclSym を返す。作れないときは null (理由は Error)。</summary>
@@ -260,7 +251,7 @@ public sealed class Instances
         t.MembersDeclared = true;
         t.Open = open;
         t.OpenArgs = closedArgs;
-        t.Closed = TypeSym.OfDecl(t, null);
+        t.Closed = _c.Interner.OfDecl(t, null);
         _types[key] = t;
         Types.Add(t);
         foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
@@ -936,7 +927,7 @@ public sealed class Instantiator : TempSource
                     var held = leftNull ? r : l;
                     if (held.Type.IsValueType && held.Type.Kind != TypeKind.Nullable)
                     {
-                        var wide = TypeSym.NullableOf(held.Type);
+                        var wide = _instances.Interner.NullableOf(held.Type);
                         BoundExpr value = new BoundConversion(BoundConversionKind.ToNullable, held, wide, held.Origin);
                         BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), wide, binary.Origin);
                         return new BoundLifted(binary.Op == BoundBinaryOp.RefEq ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe, leftNull ? none : value, leftNull ? value : none, t, binary.Origin);
@@ -1299,7 +1290,7 @@ public sealed class Instantiator : TempSource
             if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Origin);
             if (vt.Kind == TypeKind.String) return checkedValue;
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Origin);
-            var text = Conversions.TextFor(value, conv.Origin, this);
+            var text = Conversions.TextFor(_instances.Interner, value, conv.Origin, this);
             if (text != null) return text;
             No(Refusal.Syntax("ToString() of " + vt.Name, Reason.Semantic), conv.Origin);
             return conv;
@@ -1338,7 +1329,7 @@ public sealed class Instantiator : TempSource
 
     private BoundExpr Text(BoundConversion conv, BoundExpr value)
     {
-        var text = Conversions.TextFor(value, conv.Origin, this);
+        var text = Conversions.TextFor(_instances.Interner, value, conv.Origin, this);
         if (text != null) return text;
         No(Refusal.Syntax("text of " + value.Type.Name, Reason.Semantic), conv.Origin);
         return conv;
