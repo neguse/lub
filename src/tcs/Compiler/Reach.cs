@@ -8,7 +8,7 @@ namespace Tcs;
 // This is the one place that decides what control reaches: the binder asks it for a lambda body whose return type it infers, and the flow pass for every body.
 public sealed class Reach
 {
-    // Where the end of a switch section control reaches is reported (CS0163); null: not reported
+    // Where the end of a switch section control reaches is reported (CS0163), with no file and the position of the section in its body; null: not reported
     private readonly Diagnostics? _diags;
     // For each loop or switch the walk is inside: whether a break to it is reached, and (a loop) whether a continue to it is reached
     private readonly List<bool> _broke = new List<bool>();
@@ -101,8 +101,7 @@ public sealed class Reach
             // Control must not reach the end of a section, so only the breaks in it lead out of the switch
             if (reached && Block(section.Body) && _diags != null)
             {
-                var at = section.Origin;
-                _diags.Error("CS0163", "Control cannot fall through from one case label to another", at != null ? at.Source : null, at != null ? at.Pos : 0);
+                _diags.Error("CS0163", "Control cannot fall through from one case label to another", null, section.Pos);
             }
         }
         return Pop() || !always;
@@ -144,8 +143,8 @@ public sealed class Reach
     // The value of an expression C# takes as a constant where it decides what is reachable: a literal, or a const local. Null for any other expression
     public static ConstValue? ConstantOf(BoundExpr e)
     {
-        if (e is BoundLiteral lit) return lit.Value;
-        if (e is BoundLocal local && local.Local.IsConst) return local.Local.ConstVal;
+        if (e is BoundConst lit) return lit.Value;
+        if (e is LocalPlace local && local.Local.IsConst) return local.Local.ConstVal;
         return null;
     }
 
@@ -168,7 +167,7 @@ public sealed class Reach
     // Whether a pattern matches every input of the type: `var x` and `_`, a value type on an input of that type, and `{ }` on an input of a value type that is not a `T?`
     public static bool AlwaysMatches(BoundPattern pattern, TypeSym input)
     {
-        if (pattern is BoundAnyPattern) return true;
+        if (pattern is BoundDiscardPattern) return true;
         bool value = input.IsValueType && !input.IsNullable;
         if (pattern is BoundTypePattern type) return value && type.Target.Canon == input.Canon;
         if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || property.Target.Canon == input.Canon);
@@ -182,7 +181,7 @@ public sealed class Reach
         int result = 0;
         foreach (var c in section.Cases)
         {
-            var value = c.Pattern is BoundConstantPattern constant ? constant.Value.Value : null;
+            var value = c.Pattern is BoundConstPattern constant ? constant.Value.Value : null;
             if (value == null || value.Kind == ConstKind.Null) return 1;
             if (SameConst(value, v)) result = c.When == null ? 2 : 1;
         }

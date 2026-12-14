@@ -466,13 +466,18 @@ public sealed class Instantiator : TempSource
     private Dictionary<TypeSym, TypeSym>? _substituted;
     private int _temps;
     // The statement being closed: where a refusal is reported
-    private IlPos? _at;
+    private int _at = BoundPos.None;
+    // The file of the body and the anchor its positions are relative to (no file: a refusal has no position)
+    private readonly SourceFile? _file;
+    private readonly int _anchor;
     // What has no closed form for these type arguments, with where it is written
     public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
     // temps is how many temporaries the builder made in the open body
-    public Instantiator(Instances instances, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int temps)
+    public Instantiator(Instances instances, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int temps, SourceFile? file, int anchor)
     {
+        _file = file;
+        _anchor = anchor;
         _temps = temps;
         _instances = instances;
         _typeArgs = typeArgs;
@@ -503,7 +508,7 @@ public sealed class Instantiator : TempSource
         {
             var key = Subset.KeyRefusalIn(r);
             // Runtime: no output has keys of value equality, float or delegate types
-            if (key != null) No(Refusal.Syntax(key, Reason.Runtime), null);
+            if (key != null) No(Refusal.Syntax(key, Reason.Runtime), BoundPos.None);
         }
         _substituted[t] = r;
         return r;
@@ -532,15 +537,19 @@ public sealed class Instantiator : TempSource
         r.Tracked = l.Tracked;
         r.Captured = l.Captured;
         r.Depth = l.Depth;
+        r.Ordinal = l.Ordinal;
+        r.Function = l.Function;
+        r.CapturedAndWritten = l.CapturedAndWritten;
+        r.WrittenInExpression = l.WrittenInExpression;
         _locals[l] = r;
         return r;
     }
 
     // Like the builder, a refusal is reported where the statement it is in starts
-    private void No(Refusal r, IlPos? at)
+    private void No(Refusal r, int at)
     {
-        if (_at != null && _at.Source != null) at = _at;
-        if (at != null && at.Source != null) Refused.Add(Diagnostic.Of(r, at.Source, at.Pos));
+        if (_at != BoundPos.None) at = _at;
+        if (at != BoundPos.None && _file != null) Refused.Add(Diagnostic.Of(r, _file, _anchor + at));
         else if (_instances.Error == "") _instances.Error = r.Message;
     }
 
@@ -615,7 +624,7 @@ public sealed class Instantiator : TempSource
     private BoundStat Stat(BoundStat s)
     {
         var outer = _at;
-        if (s.Origin != null) _at = s.Origin;
+        if (s.Pos != BoundPos.None) _at = s.Pos;
         var r = StatAt(s);
         _at = outer;
         return r;
@@ -635,32 +644,32 @@ public sealed class Instantiator : TempSource
             var type = Type(decl.DeclaredType);
             // A `var` of a type parameter shows the `?` of its context on the parameter, not on the argument
             if (decl.DeclaredType.Kind == TypeKind.TypeParam && decl.DeclaredType.Annotated && !decl.Local.Type.Annotated) type = local.Type;
-            return local == decl.Local && init == decl.Init && type == decl.DeclaredType ? s : new BoundLocalDecl(local, init, type, decl.Origin);
+            return local == decl.Local && init == decl.Init && type == decl.DeclaredType ? s : new BoundLocalDecl(local, init, type, decl.Pos);
         }
         if (s is BoundIf branch)
         {
             var cond = Expr(branch.Cond);
             var then = Block(branch.Then);
             var otherwise = BlockOrNull(branch.Else);
-            return cond == branch.Cond && then == branch.Then && otherwise == branch.Else ? s : new BoundIf(cond, then, otherwise, branch.Origin);
+            return cond == branch.Cond && then == branch.Then && otherwise == branch.Else ? s : new BoundIf(cond, then, otherwise, branch.Pos);
         }
         if (s is BoundReturn ret)
         {
             var value = ret.Value != null ? Expr(ret.Value) : null;
-            return value == ret.Value ? s : new BoundReturn(value, ret.Origin);
+            return value == ret.Value ? s : new BoundReturn(value, ret.Pos);
         }
         if (s is BoundWhile loop)
         {
             var cond = Expr(loop.Cond);
             var body = Block(loop.Body);
             var step = BlockOrNull(loop.Step);
-            return cond == loop.Cond && body == loop.Body && step == loop.Step ? s : new BoundWhile(cond, body, step, loop.Origin);
+            return cond == loop.Cond && body == loop.Body && step == loop.Step ? s : new BoundWhile(cond, body, step, loop.Pos);
         }
         if (s is BoundDoWhile repeat)
         {
             var body = Block(repeat.Body);
             var cond = Expr(repeat.Cond);
-            return cond == repeat.Cond && body == repeat.Body ? s : new BoundDoWhile(body, cond, repeat.Origin);
+            return cond == repeat.Cond && body == repeat.Body ? s : new BoundDoWhile(body, cond, repeat.Pos);
         }
         if (s is BoundCount count)
         {
@@ -668,26 +677,26 @@ public sealed class Instantiator : TempSource
             var start = Expr(count.Start);
             var limit = Expr(count.Limit);
             var body = Block(count.Body);
-            return local == count.Local && start == count.Start && limit == count.Limit && body == count.Body ? s : new BoundCount(local, start, limit, count.Inclusive, body, count.Origin);
+            return local == count.Local && start == count.Start && limit == count.Limit && body == count.Body ? s : new BoundCount(local, start, limit, count.Inclusive, body, count.Pos);
         }
         if (s is BoundScope scope)
         {
             var body = Block(scope.Body);
-            return body == scope.Body ? s : new BoundScope(body, scope.Origin);
+            return body == scope.Body ? s : new BoundScope(body, scope.Pos);
         }
         if (s is BoundForeach each)
         {
             var local = Local(each.Local);
             var collection = Expr(each.Collection);
             var body = Block(each.Body);
-            return local == each.Local && collection == each.Collection && body == each.Body ? s : new BoundForeach(local, collection, body, each.Origin);
+            return local == each.Local && collection == each.Collection && body == each.Body ? s : new BoundForeach(local, collection, body, each.Pos);
         }
-        if (s is BoundMultiAssign multi)
+        if (s is BoundDeconstruct multi)
         {
-            var targets = Exprs(multi.Targets);
+            var targets = Places(multi.Targets);
             var before = Block(multi.Before);
             var values = Exprs(multi.Values);
-            return targets == multi.Targets && before == multi.Before && values == multi.Values ? s : new BoundMultiAssign(targets, before, values, multi.Origin);
+            return targets == multi.Targets && before == multi.Before && values == multi.Values ? s : new BoundDeconstruct(targets, before, values, multi.Pos);
         }
         if (s is BoundSwitch sw)
         {
@@ -704,7 +713,7 @@ public sealed class Instantiator : TempSource
                 }
                 sections.Add(x);
             }
-            return input == sw.Input && sections == null ? s : new BoundSwitch(input, sections != null ? sections : sw.Sections, sw.Origin);
+            return input == sw.Input && sections == null ? s : new BoundSwitch(input, sections != null ? sections : sw.Sections, sw.Pos);
         }
         return s;
     }
@@ -724,7 +733,7 @@ public sealed class Instantiator : TempSource
             cases.Add(x);
         }
         var body = Block(section.Body);
-        return cases == null && body == section.Body ? section : new BoundSwitchSection(cases != null ? cases : section.Cases, section.Default, body, section.Origin);
+        return cases == null && body == section.Body ? section : new BoundSwitchSection(cases != null ? cases : section.Cases, section.Default, body, section.Pos);
     }
 
     private BoundCase Case(BoundCase c, TypeSym on, TypeSym input)
@@ -741,26 +750,26 @@ public sealed class Instantiator : TempSource
     {
         if (local == null || on.Kind != TypeKind.TypeParam || !(pattern is BoundTypePattern typed)) return;
         // A variable of a reference type takes an object: a value of a value type is not one in the IL
-        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No(Refusal.Syntax("pattern variable of " + typed.Target.Name + " on " + input.Name, Reason.Semantic), typed.Origin);
+        if (!BoundTypes.TakesValue(input, typed.Target) || !typed.Target.IsValueType && input.IsValueType) No(Refusal.Syntax("pattern variable of " + typed.Target.Name + " on " + input.Name, Reason.Semantic), typed.Pos);
     }
 
     // A pattern on an input the open body has as the type on, and this body as the type input
     private BoundPattern Pattern(BoundPattern p, TypeSym on, TypeSym input)
     {
-        if (p is BoundConstantPattern constant)
+        if (p is BoundConstPattern constant)
         {
-            var value = (BoundLiteral)Expr(constant.Value);
-            return value == constant.Value ? p : new BoundConstantPattern(value, constant.Origin);
+            var value = (BoundConst)Expr(constant.Value);
+            return value == constant.Value ? p : new BoundConstPattern(value, constant.Pos);
         }
         if (p is BoundRelationalPattern relational)
         {
-            var value = (BoundLiteral)Expr(relational.Value);
-            return value == relational.Value ? p : new BoundRelationalPattern(relational.Op, value, relational.Origin);
+            var value = (BoundConst)Expr(relational.Value);
+            return value == relational.Value ? p : new BoundRelationalPattern(relational.Op, value, relational.Pos);
         }
         if (p is BoundTypePattern typed)
         {
             var target = Type(typed.Target);
-            return target == typed.Target ? p : new BoundTypePattern(target, typed.Origin);
+            return target == typed.Target ? p : new BoundTypePattern(target, typed.Pos);
         }
         if (p is BoundPropertyPattern property)
         {
@@ -783,30 +792,127 @@ public sealed class Instantiator : TempSource
                 }
                 members.Add(x);
             }
-            return target == property.Target && members == null ? p : new BoundPropertyPattern(target, members != null ? members : property.Members, property.Origin);
+            return target == property.Target && members == null ? p : new BoundPropertyPattern(target, members != null ? members : property.Members, property.Pos);
         }
         if (p is BoundNotPattern negated)
         {
             var inner = Pattern(negated.Pattern, on, input);
-            return inner == negated.Pattern ? p : new BoundNotPattern(inner, negated.Origin);
+            return inner == negated.Pattern ? p : new BoundNotPattern(inner, negated.Pos);
         }
         if (p is BoundAndPattern both)
         {
             var left = Pattern(both.Left, on, input);
             var narrowed = both.Narrowed != null ? Type(both.Narrowed) : null;
             var right = Pattern(both.Right, both.Narrowed != null ? both.Narrowed : on, narrowed != null ? narrowed : input);
-            return left == both.Left && right == both.Right && narrowed == both.Narrowed ? p : new BoundAndPattern(left, right, narrowed, both.Origin);
+            return left == both.Left && right == both.Right && narrowed == both.Narrowed ? p : new BoundAndPattern(left, right, narrowed, both.Pos);
         }
         if (p is BoundOrPattern either)
         {
             var left = Pattern(either.Left, on, input);
             var right = Pattern(either.Right, on, input);
-            return left == either.Left && right == either.Right ? p : new BoundOrPattern(left, right, either.Origin);
+            return left == either.Left && right == either.Right ? p : new BoundOrPattern(left, right, either.Pos);
         }
         return p;
     }
 
     // ---- Expressions ----
+
+    // ---- Places: a place stays a place, of the closed types ----
+
+    private Place Place(Place p)
+    {
+        if (p is LocalPlace read) return Read(read);
+        if (p is FieldPlace field) return Field(field);
+        if (p is PropertyPlace property) return Property(property);
+        if (p is StaticPlace stat) return StaticPlaceOf(stat);
+        if (p is ElementPlace element) return Element(element);
+        if (p is IndexerPlace indexed) return Indexer(indexed);
+        if (p is DiscardPlace dropped) return Dropped(dropped);
+        if (p is ThisPlace structThis) return Self(structThis);
+        return p;
+    }
+
+    private List<Place> Places(List<Place> list)
+    {
+        List<Place>? r = null;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var x = Place(list[i]);
+            if (r == null)
+            {
+                if (x == list[i]) continue;
+                r = new List<Place>();
+                for (int j = 0; j < i; j++) r.Add(list[j]);
+            }
+            r.Add(x);
+        }
+        return r != null ? r : list;
+    }
+
+    private LocalPlace Read(LocalPlace read)
+    {
+        var l = Local(read.Local);
+        var t = Type(read.Type);
+        return l == read.Local && t == read.Type ? read : new LocalPlace(l, t, read.Pos);
+    }
+
+    private ThisPlace Self(ThisPlace structThis)
+    {
+        var t = Type(structThis.Type);
+        return t == structThis.Type ? structThis : new ThisPlace(t, structThis.Pos);
+    }
+
+    private FieldPlace Field(FieldPlace field)
+    {
+        var recv = Expr(field.Recv);
+        var s = Instance(field.Field, field.Recv.Type, recv.Type);
+        var t = Type(field.Type);
+        return recv == field.Recv && s == field.Field && t == field.Type ? field : new FieldPlace(recv, s, t, field.Pos);
+    }
+
+    private Place Property(PropertyPlace property)
+    {
+        var t = Type(property.Type);
+        if (property.Recv == null)
+        {
+            var shared = Static(property.Property, property.TypeArgs);
+            return shared == property.Property && t == property.Type ? property : new PropertyPlace(null, shared, null, t, property.Pos);
+        }
+        var recv = Expr(property.Recv);
+        var s = Instance(property.Property, property.Recv.Type, recv.Type);
+        // A property of an interface that the argument implements as a field or as a property without accessors is that storage
+        if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new FieldPlace(recv, s, t, property.Pos);
+        return recv == property.Recv && s == property.Property && t == property.Type ? property : new PropertyPlace(recv, s, null, t, property.Pos);
+    }
+
+    private StaticPlace StaticPlaceOf(StaticPlace stat)
+    {
+        var s = Static(stat.Field, stat.TypeArgs);
+        var t = Type(stat.Type);
+        return s == stat.Field && t == stat.Type ? stat : new StaticPlace(s, null, t, stat.Pos);
+    }
+
+    private ElementPlace Element(ElementPlace element)
+    {
+        var recv = Expr(element.Recv);
+        var index = Expr(element.Index);
+        var t = Type(element.Type);
+        return recv == element.Recv && index == element.Index && t == element.Type ? element : new ElementPlace(recv, index, t, element.Pos);
+    }
+
+    private IndexerPlace Indexer(IndexerPlace indexed)
+    {
+        var recv = Expr(indexed.Recv);
+        var index = Expr(indexed.Index);
+        var t = Type(indexed.Type);
+        return recv == indexed.Recv && index == indexed.Index && t == indexed.Type ? indexed : new IndexerPlace(recv, index, t, indexed.Pos);
+    }
+
+    private DiscardPlace Dropped(DiscardPlace dropped)
+    {
+        var t = Type(dropped.Type);
+        return t == dropped.Type ? dropped : new DiscardPlace(t, dropped.Pos);
+    }
 
     private List<BoundExpr> Exprs(List<BoundExpr> list)
     {
@@ -845,29 +951,18 @@ public sealed class Instantiator : TempSource
     private BoundExpr Expr(BoundExpr e)
     {
         // The nodes a body is mostly made of come first
-        if (e is BoundLiteral lit)
+        if (e is BoundConst lit)
         {
             var t = Type(lit.Type);
             return t == lit.Type ? e : lit with { Type = t };
         }
-        if (e is BoundLocal read)
-        {
-            var l = Local(read.Local);
-            var t = Type(read.Type);
-            return l == read.Local && t == read.Type ? e : new BoundLocal(l, t, read.Origin);
-        }
-        if (e is BoundThis me)
+        if (e is LocalPlace read) return Read(read);
+        if (e is ThisValue me)
         {
             var t = Type(me.Type);
-            return t == me.Type ? e : new BoundThis(t, me.Origin);
+            return t == me.Type ? e : new ThisValue(t, me.Pos);
         }
-        if (e is BoundField field)
-        {
-            var recv = Expr(field.Recv);
-            var s = Instance(field.Field, field.Recv.Type, recv.Type);
-            var t = Type(field.Type);
-            return recv == field.Recv && s == field.Field && t == field.Type ? e : new BoundField(recv, s, t, field.Origin);
-        }
+        if (e is FieldPlace field) return Field(field);
         if (e is BoundCall call) return Call(call);
         if (e is BoundBinary binary)
         {
@@ -878,8 +973,8 @@ public sealed class Instantiator : TempSource
             // `==` between two values of a type parameter is the identity of the two objects, also when the argument is a record (whose own == compares members)
             if ((binary.Op == BoundBinaryOp.RefEq || binary.Op == BoundBinaryOp.RefNe) && binary.L.Type.Kind == TypeKind.TypeParam && binary.R.Type.Kind == TypeKind.TypeParam)
             {
-                bool leftNull = l is BoundLiteral ll && ll.Value.Kind == ConstKind.Null;
-                bool rightNull = r is BoundLiteral rl && rl.Value.Kind == ConstKind.Null;
+                bool leftNull = l is BoundConst ll && ll.Value.Kind == ConstKind.Null;
+                bool rightNull = r is BoundConst rl && rl.Value.Kind == ConstKind.Null;
                 if (leftNull || rightNull)
                 {
                     // A value of a value type compared with null is compared as the `T?` that has it (it is never null)
@@ -887,9 +982,9 @@ public sealed class Instantiator : TempSource
                     if (held.Type.IsValueType && held.Type.Kind != TypeKind.Nullable)
                     {
                         var wide = _instances.Interner.NullableOf(held.Type);
-                        BoundExpr value = new BoundConversion(BoundConversionKind.ToNullable, held, wide, held.Origin);
-                        BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), wide, binary.Origin);
-                        return new BoundLifted(binary.Op == BoundBinaryOp.RefEq ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe, leftNull ? none : value, leftNull ? value : none, t, binary.Origin);
+                        BoundExpr value = new BoundConversion(BoundConversionKind.ToNullable, held, wide, held.Pos);
+                        BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), wide, binary.Pos);
+                        return new BoundLifted(binary.Op == BoundBinaryOp.RefEq ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe, leftNull ? none : value, leftNull ? value : none, t, binary.Pos);
                     }
                 }
                 else
@@ -898,15 +993,15 @@ public sealed class Instantiator : TempSource
                     r = AsObject(r);
                 }
             }
-            return l == binary.L && r == binary.R && t == binary.Type ? e : new BoundBinary(binary.Op, l, r, t, binary.Origin);
+            return l == binary.L && r == binary.R && t == binary.Type ? e : new BoundBinary(binary.Op, l, r, t, binary.Pos);
         }
         if (e is BoundConversion conv) return Conversion(conv);
         if (e is BoundAssign assign)
         {
-            var target = Expr(assign.Target);
+            var target = Place(assign.Target);
             var value = Expr(assign.Value);
             var t = Type(assign.Type);
-            return target == assign.Target && value == assign.Value && t == assign.Type ? e : new BoundAssign(target, value, t, assign.Origin);
+            return target == assign.Target && value == assign.Value && t == assign.Type ? e : new BoundAssign(target, value, t, assign.Pos);
         }
         if (e is BoundNonNull check)
         {
@@ -914,48 +1009,26 @@ public sealed class Instantiator : TempSource
             var t = Type(check.Type);
             // A value of a value type is never null
             if (check.E.Type.Kind == TypeKind.TypeParam && inner.Type.IsValueType && inner.Type.Kind != TypeKind.Nullable) return inner;
-            return inner == check.E && t == check.Type ? e : new BoundNonNull(inner, t, check.Origin);
+            return inner == check.E && t == check.Type ? e : new BoundNonNull(inner, t, check.Pos);
         }
-        if (e is BoundProperty property)
-        {
-            var t = Type(property.Type);
-            if (property.Recv == null)
-            {
-                var shared = Static(property.Property, property.TypeArgs);
-                return shared == property.Property && t == property.Type ? e : new BoundProperty(null, shared, null, t, property.Origin);
-            }
-            var recv = Expr(property.Recv);
-            var s = Instance(property.Property, property.Recv.Type, recv.Type);
-            // A property of an interface that the argument implements as a field or as a property without accessors is that storage
-            if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new BoundField(recv, s, t, property.Origin);
-            return recv == property.Recv && s == property.Property && t == property.Type ? e : new BoundProperty(recv, s, null, t, property.Origin);
-        }
-        if (e is BoundStaticField stat)
-        {
-            var s = Static(stat.Field, stat.TypeArgs);
-            var t = Type(stat.Type);
-            return s == stat.Field && t == stat.Type ? e : new BoundStaticField(s, null, t, stat.Origin);
-        }
+        if (e is PropertyPlace property) return Property(property);
+        if (e is StaticPlace stat) return StaticPlaceOf(stat);
         if (e is BoundConditional choice)
         {
             var cond = Expr(choice.Cond);
             var a = Expr(choice.WhenTrue);
             var b = Expr(choice.WhenFalse);
             var t = Type(choice.Type);
-            return cond == choice.Cond && a == choice.WhenTrue && b == choice.WhenFalse && t == choice.Type ? e : new BoundConditional(cond, a, b, t, choice.Origin);
+            return cond == choice.Cond && a == choice.WhenTrue && b == choice.WhenFalse && t == choice.Type ? e : new BoundConditional(cond, a, b, t, choice.Pos);
         }
-        if (e is BoundElement element)
-        {
-            var recv = Expr(element.Recv);
-            var index = Expr(element.Index);
-            var t = Type(element.Type);
-            return recv == element.Recv && index == element.Index && t == element.Type ? e : new BoundElement(recv, index, t, element.Origin);
-        }
+        if (e is ElementPlace element) return Element(element);
+        if (e is IndexerPlace indexed) return Indexer(indexed);
+        if (e is ThisPlace structThis) return Self(structThis);
         if (e is BoundBuiltinMember member)
         {
             var recv = Expr(member.Recv);
             var t = Type(member.Type);
-            return recv == member.Recv && t == member.Type ? e : new BoundBuiltinMember(recv, member.Member, t, member.Origin);
+            return recv == member.Recv && t == member.Type ? e : new BoundBuiltinMember(recv, member.Member, t, member.Pos);
         }
         if (e is BoundBuiltinCall builtin)
         {
@@ -967,29 +1040,25 @@ public sealed class Instantiator : TempSource
             {
                 var elem = Builtins.JoinElement(args[1].Type);
                 if (elem != null && elem.Kind != TypeKind.TypeParam && IlTypes.EnumTypeRef(elem) == null && Builtins.JoinRow(elem) == null)
-                    No(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), builtin.Origin);
+                    No(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), builtin.Pos);
             }
-            return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Origin);
+            return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Pos);
         }
         if (e is BoundUnary unary)
         {
             var inner = Expr(unary.E);
             var t = Type(unary.Type);
-            return inner == unary.E && t == unary.Type ? e : new BoundUnary(unary.Op, inner, t, unary.Origin);
+            return inner == unary.E && t == unary.Type ? e : new BoundUnary(unary.Op, inner, t, unary.Pos);
         }
         if (e is BoundNew made) return New(made);
         if (e is BoundOutCall outs)
         {
             var inner = Expr(outs.Call);
-            var places = Exprs(outs.Outs);
+            var places = Places(outs.Outs);
             var t = Type(outs.Type);
-            return inner == outs.Call && places == outs.Outs && t == outs.Type ? e : new BoundOutCall(inner, places, t, outs.Origin);
+            return inner == outs.Call && places == outs.Outs && t == outs.Type ? e : new BoundOutCall(inner, places, t, outs.Pos);
         }
-        if (e is BoundDiscard dropped)
-        {
-            var t = Type(dropped.Type);
-            return t == dropped.Type ? e : new BoundDiscard(t, dropped.Origin);
-        }
+        if (e is DiscardPlace dropped) return Dropped(dropped);
         if (e is BoundRecord record)
         {
             var values = Exprs(record.Values);
@@ -1006,49 +1075,49 @@ public sealed class Instantiator : TempSource
             var members = Members(copied.Members, copied.Type, src.Type);
             var values = Exprs(copied.Values);
             var t = Type(copied.Type);
-            return src == copied.Src && members == copied.Members && values == copied.Values && t == copied.Type ? e : new BoundWith(src, members, values, t, copied.Origin);
+            return src == copied.Src && members == copied.Members && values == copied.Values && t == copied.Type ? e : new BoundWith(src, members, values, t, copied.Pos);
         }
         if (e is BoundNewCollection collection)
         {
             var t = Type(collection.Type);
-            return t == collection.Type ? e : new BoundNewCollection(t, collection.Origin);
+            return t == collection.Type ? e : new BoundNewCollection(t, collection.Pos);
         }
         if (e is BoundItems items)
         {
             var list = Exprs(items.Items);
             var t = Type(items.Type);
-            return list == items.Items && t == items.Type ? e : new BoundItems(list, t, items.Origin);
+            return list == items.Items && t == items.Type ? e : new BoundItems(list, t, items.Pos);
         }
         if (e is BoundEntries pairs)
         {
             var list = Exprs(pairs.Pairs);
             var t = Type(pairs.Type);
-            return list == pairs.Pairs && t == pairs.Type ? e : new BoundEntries(list, t, pairs.Origin);
+            return list == pairs.Pairs && t == pairs.Type ? e : new BoundEntries(list, t, pairs.Pos);
         }
         if (e is BoundListCopy copy)
         {
             var source = Expr(copy.Source);
             var t = Type(copy.Type);
-            return source == copy.Source && t == copy.Type ? e : new BoundListCopy(source, t, copy.Origin);
+            return source == copy.Source && t == copy.Type ? e : new BoundListCopy(source, t, copy.Pos);
         }
         if (e is BoundNewArray array)
         {
             var length = Expr(array.Length);
             var t = Type(array.Type);
-            return length == array.Length && t == array.Type ? e : new BoundNewArray(length, t, array.Origin);
+            return length == array.Length && t == array.Type ? e : new BoundNewArray(length, t, array.Pos);
         }
         if (e is BoundLifted lifted)
         {
             var l = Expr(lifted.L);
             var r = Expr(lifted.R);
             var t = Type(lifted.Type);
-            return l == lifted.L && r == lifted.R && t == lifted.Type ? e : new BoundLifted(lifted.Op, l, r, t, lifted.Origin);
+            return l == lifted.L && r == lifted.R && t == lifted.Type ? e : new BoundLifted(lifted.Op, l, r, t, lifted.Pos);
         }
         if (e is BoundLiftedUnary lone)
         {
             var inner = Expr(lone.E);
             var t = Type(lone.Type);
-            return inner == lone.E && t == lone.Type ? e : new BoundLiftedUnary(lone.Op, inner, t, lone.Origin);
+            return inner == lone.E && t == lone.Type ? e : new BoundLiftedUnary(lone.Op, inner, t, lone.Pos);
         }
         if (e is BoundFormat format)
         {
@@ -1062,17 +1131,17 @@ public sealed class Instantiator : TempSource
         }
         if (e is BoundCompoundAssign compound)
         {
-            var target = Expr(compound.Target);
+            var target = Place(compound.Target);
             var value = compound.Op == BoundBinaryOp.StringConcat ? ConcatOperand(compound.Value) : Expr(compound.Value);
             var t = Type(compound.Type);
             var op = compound.Operator != null ? Static(compound.Operator, IlTypes.UnwrapNullable(compound.Target.Type).Args) : null;
-            return target == compound.Target && value == compound.Value && t == compound.Type && op == compound.Operator ? e : new BoundCompoundAssign(compound.Op, target, value, op, compound.ValueIsOld, t, compound.Origin);
+            return target == compound.Target && value == compound.Value && t == compound.Type && op == compound.Operator ? e : new BoundCompoundAssign(compound.Op, target, value, op, compound.ValueIsOld, t, compound.Pos);
         }
         if (e is BoundTypeTest test)
         {
             var inner = Expr(test.E);
             var target = Type(test.Target);
-            return inner == test.E && target == test.Target ? e : new BoundTypeTest(inner, target, test.Type, test.Origin);
+            return inner == test.E && target == test.Target ? e : new BoundTypeTest(inner, target, test.Type, test.Pos);
         }
         if (e is BoundLambda function)
         {
@@ -1090,60 +1159,60 @@ public sealed class Instantiator : TempSource
             }
             var body = Block(function.Body);
             var t = Type(function.Type);
-            return parameters == null && body == function.Body && t == function.Type ? e : new BoundLambda(parameters != null ? parameters : function.Params, body, t, function.Origin);
+            return parameters == null && body == function.Body && t == function.Type ? e : new BoundLambda(function.Lambda, parameters != null ? parameters : function.Params, body, t, function.Pos);
         }
         if (e is BoundMethodGroup group)
         {
             var m = Closed(Static(group.Method, group.OwnerArgs), group.TypeArgs);
             var t = Type(group.Type);
-            return m == group.Method && t == group.Type ? e : new BoundMethodGroup(m, null, null, t, group.Origin);
+            return m == group.Method && t == group.Type ? e : new BoundMethodGroup(m, null, null, t, group.Pos);
         }
         if (e is BoundTuple tuple)
         {
             var list = Exprs(tuple.Items);
             var t = Type(tuple.Type);
             // A tuple is a value of the closed ValueTuple struct, made by its constructor
-            if (t.Kind == TypeKind.Struct && t.Decl != null && t.Decl.Ctors.Count > 0) return new BoundNew(t.Decl.Ctors[0], list, t, tuple.Origin);
-            return list == tuple.Items && t == tuple.Type ? e : new BoundTuple(list, t, tuple.Origin);
+            if (t.Kind == TypeKind.Struct && t.Decl != null && t.Decl.Ctors.Count > 0) return new BoundNew(t.Decl.Ctors[0], list, t, tuple.Pos);
+            return list == tuple.Items && t == tuple.Type ? e : new BoundTuple(list, t, tuple.Pos);
         }
         if (e is BoundDefault zero)
         {
             var t = Type(zero.Type);
             if (t == zero.Type) return e;
-            var value = BoundTypes.DefaultFor(t, zero.Origin);
+            var value = BoundTypes.DefaultFor(t, zero.Pos);
             if (value != null) return value;
-            No(Refusal.Syntax("default of " + t.Name, Reason.Semantic), zero.Origin);
+            No(Refusal.Syntax("default of " + t.Name, Reason.Semantic), zero.Pos);
             return e;
         }
         if (e is BoundCopy own)
         {
             var inner = Expr(own.E);
             var t = Type(own.Type);
-            return inner == own.E && t == own.Type ? e : new BoundCopy(inner, t, own.Origin);
+            return inner == own.E && t == own.Type ? e : new BoundCopy(inner, t, own.Pos);
         }
         if (e is BoundInvoke invoke)
         {
             var callee = Expr(invoke.Callee);
             var args = Exprs(invoke.Args);
             var t = Type(invoke.Type);
-            return callee == invoke.Callee && args == invoke.Args && t == invoke.Type ? e : new BoundInvoke(callee, args, t, invoke.Origin);
+            return callee == invoke.Callee && args == invoke.Args && t == invoke.Type ? e : new BoundInvoke(callee, args, t, invoke.Pos);
         }
         if (e is BoundSequence seq)
         {
             var before = Stats(seq.Before);
             var value = Expr(seq.Value);
             var t = Type(seq.Type);
-            return before == seq.Before && value == seq.Value && t == seq.Type ? e : new BoundSequence(before, value, t, seq.Origin);
+            return before == seq.Before && value == seq.Value && t == seq.Type ? e : new BoundSequence(before, value, t, seq.Pos);
         }
-        if (e is BoundIs matched)
+        if (e is BoundIsPattern matched)
         {
             var input = Expr(matched.Input);
             var pattern = Pattern(matched.Pattern, matched.Input.Type, input.Type);
             var local = matched.Local != null ? Local(matched.Local) : null;
             Variable(pattern, local, matched.Input.Type, input.Type);
-            return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIs(input, pattern, local, matched.Type, matched.Origin);
+            return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIsPattern(input, pattern, local, matched.Type, matched.Pos);
         }
-        if (e is BoundSwitchValue sx)
+        if (e is BoundSwitchExpr sx)
         {
             var input = Expr(sx.Input);
             List<BoundSwitchArm>? arms = null;
@@ -1162,7 +1231,7 @@ public sealed class Instantiator : TempSource
                 arms.Add(x);
             }
             var t = Type(sx.Type);
-            return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchValue(input, arms != null ? arms : sx.Arms, t, sx.Origin);
+            return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchExpr(input, arms != null ? arms : sx.Arms, t, sx.Pos);
         }
         return e;
     }
@@ -1183,7 +1252,7 @@ public sealed class Instantiator : TempSource
         var m = recv != null ? Instance(call.Method, call.Recv!.Type, recv.Type) : Static(call.Method, call.OwnerArgs);
         m = Closed(m, call.TypeArgs);
         if (recv == call.Recv && args == call.Args && t == call.Type && m == call.Method) return call;
-        return new BoundCall(recv, m, args, null, null, t, call.Origin);
+        return new BoundCall(recv, m, args, null, null, t, call.Pos);
     }
 
     private BoundExpr New(BoundNew made)
@@ -1195,7 +1264,7 @@ public sealed class Instantiator : TempSource
             // `new T()`: the default value of a struct, or a new object by the constructor with no parameter
             if (t.IsValueType)
             {
-                var value = BoundTypes.DefaultFor(t, made.Origin);
+                var value = BoundTypes.DefaultFor(t, made.Pos);
                 if (value != null) return value;
             }
             else if (t.Kind == TypeKind.Class && t.Decl != null)
@@ -1205,21 +1274,21 @@ public sealed class Instantiator : TempSource
                 {
                     if (c.ParamCount == 0 && !c.IsPositional) ctor = c;
                 }
-                return new BoundNew(ctor, args, t, made.Origin);
+                return new BoundNew(ctor, args, t, made.Pos);
             }
-            No(Refusal.Syntax("new of " + t.Name, Reason.Semantic), made.Origin);
+            No(Refusal.Syntax("new of " + t.Name, Reason.Semantic), made.Pos);
             return made;
         }
         var ctorOf = made.Ctor;
         if (ctorOf != null && t.Decl != null && t.Decl.Open != null && t.Decl.Open == ctorOf.Owner) ctorOf = t.Decl.Ctors[ctorOf.Slot];
-        return args == made.Args && t == made.Type && ctorOf == made.Ctor ? made : new BoundNew(ctorOf, args, t, made.Origin);
+        return args == made.Args && t == made.Type && ctorOf == made.Ctor ? made : new BoundNew(ctorOf, args, t, made.Pos);
     }
 
     // A value of a reference type as an object
     private static BoundExpr AsObject(BoundExpr value)
     {
         if (value.Type.Kind == TypeKind.Object) return value;
-        return new BoundConversion(BoundConversionKind.Cast, value, TypeSym.ObjectType, value.Origin);
+        return new BoundConversion(BoundConversionKind.Cast, value, TypeSym.ObjectType, value.Pos);
     }
 
     // An operand of a concatenation. The text of a value of a type parameter whose argument is string is the string itself there (a null one is the empty text);
@@ -1245,24 +1314,24 @@ public sealed class Instantiator : TempSource
             var vt = value.Type;
             if (vt.Kind == TypeKind.TypeParam) return conv;
             var declared = Conversions.ToStringOf(vt);
-            BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Origin);
-            if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Origin);
+            BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Pos);
+            if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Pos);
             if (vt.Kind == TypeKind.String) return checkedValue;
-            if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Origin);
-            var text = Conversions.TextFor(_instances.Interner, value, conv.Origin, this);
+            if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Pos);
+            var text = Conversions.TextFor(_instances.Interner, value, conv.Pos, this);
             if (text != null) return text;
-            No(Refusal.Syntax("ToString() of " + vt.Name, Reason.Semantic), conv.Origin);
+            No(Refusal.Syntax("ToString() of " + vt.Name, Reason.Semantic), conv.Pos);
             return conv;
         }
         var inner = Expr(conv.E);
         var t = Type(conv.Type);
-        if (!_substitutes || !conv.E.Type.ContainsTypeParam() && !conv.Type.ContainsTypeParam()) return inner == conv.E && t == conv.Type ? conv : new BoundConversion(conv.Kind, inner, t, conv.Origin);
+        if (!_substitutes || !conv.E.Type.ContainsTypeParam() && !conv.Type.ContainsTypeParam()) return inner == conv.E && t == conv.Type ? conv : new BoundConversion(conv.Kind, inner, t, conv.Pos);
         // null as a value of the type of a cast
-        if (inner is BoundLiteral none && none.Value.Kind == ConstKind.Null) return new BoundConversion(conv.Kind, inner, t, conv.Origin);
+        if (inner is BoundConst none && none.Value.Kind == ConstKind.Null) return new BoundConversion(conv.Kind, inner, t, conv.Pos);
         if (conv.Kind == BoundConversionKind.HeldToText || conv.Kind == BoundConversionKind.EnumToText)
         {
             // The text of a string is the string, and of a null one the empty text
-            if (inner.Type.Kind == TypeKind.String) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, conv.Origin), inner, TypeSym.StringType, conv.Origin);
+            if (inner.Type.Kind == TypeKind.String) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundConst(ConstValue.OfString(""), TypeSym.StringType, conv.Pos), inner, TypeSym.StringType, conv.Pos);
             return Text(conv, inner);
         }
         BoundExpr? closed = null;
@@ -1270,27 +1339,27 @@ public sealed class Instantiator : TempSource
         {
             case BoundConversionKind.Reference:
             case BoundConversionKind.Box:
-                closed = Conversions.WidenedFor(inner, t, conv.Origin);
+                closed = Conversions.WidenedFor(inner, t, conv.Pos);
                 break;
             case BoundConversionKind.Cast:
             case BoundConversionKind.Unbox:
-                closed = Conversions.CastFor(inner, t, t, conv.Origin);
+                closed = Conversions.CastFor(inner, t, t, conv.Pos);
                 break;
             default:
-                closed = new BoundConversion(conv.Kind, inner, t, conv.Origin);
+                closed = new BoundConversion(conv.Kind, inner, t, conv.Pos);
                 break;
         }
         if (closed != null) return closed;
         // Runtime: no output boxes a struct
-        No(Refusal.Syntax("conversion from " + inner.Type.Name + " to " + t.Name, Reason.Runtime), conv.Origin);
+        No(Refusal.Syntax("conversion from " + inner.Type.Name + " to " + t.Name, Reason.Runtime), conv.Pos);
         return conv;
     }
 
     private BoundExpr Text(BoundConversion conv, BoundExpr value)
     {
-        var text = Conversions.TextFor(_instances.Interner, value, conv.Origin, this);
+        var text = Conversions.TextFor(_instances.Interner, value, conv.Pos, this);
         if (text != null) return text;
-        No(Refusal.Syntax("text of " + value.Type.Name, Reason.Semantic), conv.Origin);
+        No(Refusal.Syntax("text of " + value.Type.Name, Reason.Semantic), conv.Pos);
         return conv;
     }
 
@@ -1299,7 +1368,7 @@ public sealed class Instantiator : TempSource
     {
         var local = new LocalSym(Names.Temp("b" + _temps), value.Type);
         _temps++;
-        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
-        return new BoundLocal(local, value.Type, value.Origin);
+        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
+        return new LocalPlace(local, value.Type, value.Pos);
     }
 }

@@ -41,7 +41,7 @@ public sealed class NewBinder
 
     private void Error(string code, string message, Node at) => _c.Error(code, message, at);
 
-    private Operand No(string what, TypeSym type, IlPos origin)
+    private Operand No(string what, TypeSym type, int origin)
     {
         _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
@@ -62,7 +62,7 @@ public sealed class NewBinder
 
     public Operand New(Node e, TypeSym? expected)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         // Anonymous type creation expressions (outside the subset; already reported by syntax)
         if (e.Value == 3) return Done(e, _b.Bad(TypeSym.ErrorType, origin), null);
         TypeSym t;
@@ -240,7 +240,7 @@ public sealed class NewBinder
     }
 
     // The creation itself, without an initializer
-    private Operand Creation(Node creation, TypeSym t, int kind, Symbol? ctor, ArgList? args, Operand single, IlPos origin)
+    private Operand Creation(Node creation, TypeSym t, int kind, Symbol? ctor, ArgList? args, Operand single, int origin)
     {
         int count = creation.List != null ? creation.List.Count : 0;
         // `new List<T>(source)`: a List of the elements of a List or an array of T, or of the keys or the values of a Dictionary
@@ -311,7 +311,7 @@ public sealed class NewBinder
     }
 
     // new T?() is the T? without a value, and new T?(v) holds v. Nullable<T> has one constructor, which takes a T by value, and no members to initialize
-    private Operand NewNullable(Node e, TypeSym t, IlPos origin)
+    private Operand NewNullable(Node e, TypeSym t, int origin)
     {
         int n = e.Count;
         Operand held = new Operand();
@@ -339,7 +339,7 @@ public sealed class NewBinder
         List<InitItem>? items = null;
         if (e.B != null) items = Initializer(e.B, t);
         if (!IsNullable(t) || items != null && items.Count > 0 || n > 1) return No("new of " + t.Name, t, origin);
-        if (n == 0) return new Operand(new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), t, origin), t, origin), t, null);
+        if (n == 0) return new Operand(new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), t, origin), t, origin), t, null);
         var a = e.List![0];
         if (a.Flags != 0 || a.A == null || !held.IsBound) return No("new of " + t.Name, t, origin);
         var value = _b.Val(held, a.A);
@@ -463,7 +463,7 @@ public sealed class NewBinder
     }
 
     // A new List or HashSet that has the elements written, or a new Dictionary that has the pairs written
-    private Operand CollectionWith(Node creation, TypeSym t, int kind, List<InitItem> items, IlPos origin)
+    private Operand CollectionWith(Node creation, TypeSym t, int kind, List<InitItem> items, int origin)
     {
         var init = creation.B!;
         int count = creation.List != null ? creation.List.Count : 0;
@@ -493,7 +493,7 @@ public sealed class NewBinder
     }
 
     // The elements written for a new List or HashSet, each of the type of an element
-    private List<BoundExpr>? Elements(List<InitItem> items, TypeSym type, IlPos origin)
+    private List<BoundExpr>? Elements(List<InitItem> items, TypeSym type, int origin)
     {
         var elements = new List<BoundExpr>();
         foreach (var item in items)
@@ -515,7 +515,7 @@ public sealed class NewBinder
     }
 
     // A new value of a type of the host, with each member written set to its value
-    private Operand HostValue(Node creation, TypeSym t, List<InitItem>? items, IlPos origin)
+    private Operand HostValue(Node creation, TypeSym t, List<InitItem>? items, int origin)
     {
         int count = creation.List != null ? creation.List.Count : 0;
         if (count > 0 || !IsPlain(t)) return No("new of a host type with arguments", t, origin);
@@ -542,7 +542,7 @@ public sealed class NewBinder
         {
             var s = e.Member;
             var syntax = e.Syntax;
-            var origin = BinderState.Origin(syntax);
+            var origin = _b.Pos(syntax);
             if (syntax.Kind != NodeKind.MemberInit || syntax.A == null || s == null || s.IsStatic || s.Builtin != "" || owner.Decl == null || s.Owner != owner.Decl)
             {
                 _b.Refuse("initializer of " + owner.Name);
@@ -554,9 +554,9 @@ public sealed class NewBinder
                 _b.Refuse("initializer member of type " + type.Name);
                 return;
             }
-            BoundExpr member;
-            if (IsAccessed(s)) member = new BoundProperty(target, s, null, type, origin);
-            else if (IsStorage(s)) member = new BoundField(target, s, type, origin);
+            Place member;
+            if (IsAccessed(s)) member = _b.Lvalues.Property(target, s, null, type, origin);
+            else if (IsStorage(s)) member = _b.Lvalues.Field(target, s, type, origin);
             else
             {
                 _b.Refuse("initializer member: " + NotStorage(s));
@@ -632,7 +632,7 @@ public sealed class NewBinder
     // `new T[n]`: n elements of the default value of T. `new T[] { a, b }`: an array of these elements
     public Operand NewArray(Node e, TypeSym? expected)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         TypeSym elem;
         bool inferred = false;
         Operand first = new Operand();
@@ -678,7 +678,7 @@ public sealed class NewBinder
     /// <summary>`{ a, b }` を、型 t の配列を宣言する所の初期値として bind する。</summary>
     public Operand ArrayInitializer(Node init, TypeSym t)
     {
-        var origin = BinderState.Origin(init);
+        var origin = _b.Pos(init);
         if (t.IsError)
         {
             // The elements of an array whose type is an error (a multidimensional array) are bound for what they report
@@ -726,7 +726,7 @@ public sealed class NewBinder
     }
 
     // An array that has the elements written, each of the type of an element
-    private BoundExpr ArrayItems(Node init, List<Operand> elements, TypeSym type, IlPos origin)
+    private BoundExpr ArrayItems(Node init, List<Operand> elements, TypeSym type, int origin)
     {
         var items = new List<BoundExpr>();
         for (int i = 0; i < elements.Count; i++)
@@ -745,7 +745,7 @@ public sealed class NewBinder
     // `[a, b]`: a collection expression has no bound node. It is bound for what its elements report
     public Operand CollectionExpression(Node e, TypeSym? expected)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         if (expected == null || expected.Kind != TypeKind.List && expected.Kind != TypeKind.Array)
         {
             if (expected == null) Error("CS9176", "There is no target type for the collection expression", e);

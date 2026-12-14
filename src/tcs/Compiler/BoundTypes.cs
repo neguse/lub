@@ -239,7 +239,7 @@ public static class BoundTypes
     }
 
     /// <summary>型の default の値。この builder が扱わない型なら null。</summary>
-    public static BoundExpr? DefaultFor(TypeSym type, IlPos? origin)
+    public static BoundExpr? DefaultFor(TypeSym type, int origin)
     {
         if (!IsPlain(type)) return null;
         switch (type.Kind)
@@ -250,19 +250,19 @@ public static class BoundTypes
             case TypeKind.UInt:
             case TypeKind.Short:
             case TypeKind.Enum:
-                return new BoundLiteral(ConstValue.OfInt(0), type, origin);
+                return new BoundConst(ConstValue.OfInt(0), type, origin);
             case TypeKind.Float:
             case TypeKind.Double:
-                return new BoundLiteral(ConstValue.OfFloat(0f), type, origin);
+                return new BoundConst(ConstValue.OfFloat(0f), type, origin);
             case TypeKind.Bool:
-                return new BoundLiteral(ConstValue.OfBool(false), type, origin);
+                return new BoundConst(ConstValue.OfBool(false), type, origin);
             case TypeKind.TypeParam:
             case TypeKind.Utf8Bytes:
             case TypeKind.Struct:
             case TypeKind.Tuple:
                 return new BoundDefault(type, origin);
         }
-        if (IsReference(type) || IsNullable(type)) return new BoundLiteral(new ConstValue(ConstKind.Null), type, origin);
+        if (IsReference(type) || IsNullable(type)) return new BoundConst(new ConstValue(ConstKind.Null), type, origin);
         return null;
     }
 
@@ -271,8 +271,8 @@ public static class BoundTypes
     {
         if (t == null) return false;
         if (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char) return true;
-        var underlying = t.Kind == TypeKind.Enum ? IlTypes.EnumUnderlying(t) : null;
-        return underlying != null && underlying.Kind == TypeKind.Int;
+        if (t.Kind != TypeKind.Enum || t.Decl == null) return false;
+        return t.Decl.EnumBase == null || t.Decl.EnumBase.Kind == TypeKind.Int;
     }
 
     // Types whose IL value is an int (int, char, enum; T? is not included)

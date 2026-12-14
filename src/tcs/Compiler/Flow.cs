@@ -78,7 +78,7 @@ public sealed class Flow
     private List<FlowState?> _breaks = new List<FlowState?>();
     private List<FlowState?> _continues = new List<FlowState?>();
     // The labeled statements the walk is inside, and for each the state where a leave of it left (null when none has)
-    private List<IlLabel> _labels = new List<IlLabel>();
+    private List<BoundLabel> _labels = new List<BoundLabel>();
     private List<FlowState?> _left = new List<FlowState?>();
     private List<bool> _isLoop = new List<bool>();
     // A local is reported once in a body
@@ -145,7 +145,7 @@ public sealed class Flow
             {
                 foreach (var o in _outs)
                 {
-                    if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Origin);
+                    if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Pos);
                 }
             }
             _s = FlowState.None();
@@ -200,7 +200,7 @@ public sealed class Flow
         else if (s is BoundSwitch choice) Switch(choice);
         else if (s is BoundBreak) Jump(_breaks, false);
         else if (s is BoundContinue) Jump(_continues, true);
-        else if (s is BoundMultiAssign multi)
+        else if (s is BoundDeconstruct multi)
         {
             // The operands of the targets are evaluated before the right side, and the targets are written after it
             foreach (var t in multi.Targets) Place(t);
@@ -351,7 +351,7 @@ public sealed class Flow
             t = FlowState.Join(leftTrue, _whenTrue);
             f = _whenFalse;
         }
-        else if (e is BoundIs test)
+        else if (e is BoundIsPattern test)
         {
             // The variable of the pattern has the input when the pattern matched
             Expr(test.Input);
@@ -372,8 +372,8 @@ public sealed class Flow
 
     private void Expr(BoundExpr e)
     {
-        if (e is BoundLiteral) return;
-        if (e is BoundLocal read)
+        if (e is BoundConst) return;
+        if (e is LocalPlace read)
         {
             Read(read);
             return;
@@ -439,12 +439,12 @@ public sealed class Flow
             Lambda(made);
             return;
         }
-        if (e is BoundIs)
+        if (e is BoundIsPattern)
         {
             Cond(e);
             return;
         }
-        if (e is BoundSwitchValue value)
+        if (e is BoundSwitchExpr value)
         {
             SwitchValue(value);
             return;
@@ -463,13 +463,13 @@ public sealed class Flow
     // A place that is written: its operands are evaluated, and a local is not read
     private void Place(BoundExpr target)
     {
-        if (target is BoundLocal || target is BoundDiscard) return;
+        if (target is LocalPlace || target is DiscardPlace) return;
         Expr(target);
     }
 
     private void Written(BoundExpr target)
     {
-        if (target is BoundLocal local) Assign(local.Local);
+        if (target is LocalPlace local) Assign(local.Local);
     }
 
     private void Assign(LocalSym local)
@@ -477,18 +477,19 @@ public sealed class Flow
         if (local.Tracked) _s.Assign(local);
     }
 
-    private void Read(BoundLocal read)
+    private void Read(LocalPlace read)
     {
         var local = read.Local;
         if (!local.Tracked || _s.Has(local) || _reported.Contains(local)) return;
         _reported.Add(local);
-        if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Origin);
-        else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
+        if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Pos);
+        else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Pos);
     }
 
-    private void Report(string code, string message, IlPos? at)
+    // A diagnostic has no file and the position of the node in its body (BoundPos.None for none): the binder places it in the file of the body
+    private void Report(string code, string message, int at)
     {
-        _diags.Error(code, message, at != null ? at.Source : null, at != null ? at.Pos : 0);
+        _diags.Error(code, message, null, at);
     }
 
     // The body of a function value: it starts with the state where the value is made, its jumps stay in it, and what it assigns is not assigned outside.
@@ -508,7 +509,7 @@ public sealed class Flow
         Block(made.Body);
         var gives = made.Type.Ret;
         if (Reach.EndReachable(made.Body, _diags) && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
-            Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Origin);
+            Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Pos);
         _outs = outs;
         _breaks = breaks;
         _continues = continues;
@@ -517,7 +518,7 @@ public sealed class Flow
     }
 
     // A switch expression: each arm starts with the state after the input, and its value is evaluated when its `when` is true
-    private void SwitchValue(BoundSwitchValue choice)
+    private void SwitchValue(BoundSwitchExpr choice)
     {
         Expr(choice.Input);
         var entry = _s.Copy();

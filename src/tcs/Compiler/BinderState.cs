@@ -29,20 +29,21 @@ public interface BoundNonValue
 }
 
 // A name that is a type: `int` in `int.Parse`, `Color` in `Color.Red`. Type is the type, or the StaticRef type of a built-in one
-public record BoundTypeName(TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+public record BoundTypeName(TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // A name that is a namespace: Name is its full name
-public record BoundNamespace(string Name, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+public record BoundNamespace(string Name, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // The methods a name finds, before a call or a conversion to a function value chooses one. Syntax is the name (a Name or a Member), Recv what it is named on
 // (null for a simple name; a BoundTypeName for a type), RecvType the type the methods were looked up on, and Extension says they are extension methods
-public record BoundMethods(Node Syntax, BoundExpr? Recv, TypeSym? RecvType, List<Symbol> Cands, bool Extension, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+public record BoundMethods(Node Syntax, BoundExpr? Recv, TypeSym? RecvType, List<Symbol> Cands, bool Extension, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // A lambda that has no function type yet: it is bound when it is converted to one
-public record BoundUnboundLambda(Node Syntax, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+public record BoundUnboundLambda(Node Syntax, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // A parenthesized name that is not a value: the parentheses keep it from being read as the type, the namespace, the methods or the lambda it names
-public record BoundInert(TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
+public record BoundInert(TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // `s.EnumerateRunes()`: the characters of the string Text, which only a foreach reads
-public record BoundRunes(BoundExpr Text, TypeSym Type, IlPos? Origin) : BoundExpr, BoundNonValue;
-// An expression that has no bound node: one with an error, or one the binder refused (BinderState.Refuse). The body it is in has no bound tree
-public record BoundBad(TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundRunes(BoundExpr Text, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
+// An expression that has no bound node: one with an error, or one the binder refused (BinderState.Refuse). The body it is in has no bound tree.
+// It stands for a place too (a target that cannot be written)
+public record BoundBad(TypeSym Type, int Pos) : Place;
 
 // `a?.b.c(d)` while it is bound. Each `?.` holds its receiver in a temporary (Befores) and tests it (Tests); Inner is what follows the last `?.`, on the receiver it holds.
 // The expression that ends the chain closes it (ExprBinder.Close): a holds, and when it is not null the value is Inner, and else null
@@ -53,9 +54,9 @@ public sealed class BoundChain : BoundExpr
     public BoundExpr Inner;
     // The type Inner has for the binder (the type of the chain is the `T?` of it for a value type)
     public TypeSym InnerType;
-    public IlPos? At;
+    public int At;
 
-    public BoundChain(BoundExpr inner, TypeSym innerType, IlPos? at)
+    public BoundChain(BoundExpr inner, TypeSym innerType, int at)
     {
         Inner = inner;
         InnerType = innerType;
@@ -63,7 +64,7 @@ public sealed class BoundChain : BoundExpr
     }
 
     public TypeSym Type => Inner.Type;
-    public IlPos? Origin => At;
+    public int Pos => At;
 }
 
 // Kinds of implicit conversion (Conversions.ImplicitKind)
@@ -125,20 +126,43 @@ public interface TempSource
 public sealed record BodyRefusal(Diagnostic Diagnostic, Node Statement);
 
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
-// Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there
+// Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there.
+// The positions of its nodes are relative to Anchor, where the body starts in File (its block, its expression, its first statement)
 public sealed class BoundBody
 {
     public BoundBlock? Block;
     public int Temps;
+    public readonly SourceFile? File;
+    public readonly int Anchor;
+    // What the binder writes when the bind ends (LocalFacts): the locals of the body itself in the order of their numbers (the parameters first),
+    // every function value written in it, in the order they are written, and whether `this` of a struct is written inside an expression
+    public List<LocalSym> Locals = new List<LocalSym>();
+    public List<LambdaSym> Lambdas = new List<LambdaSym>();
+    public bool ThisWrittenInExpression;
 
     // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;
     public List<Symbol>? Reads;
 
-    public BoundBody(BoundBlock? block, int temps)
+    public BoundBody(BoundBlock? block, int temps, SourceFile? file, int anchor)
     {
         Block = block;
         Temps = temps;
+        File = file;
+        Anchor = anchor;
+    }
+
+    /// <summary>body の要約: assemble が木を読まずに読む、使う generic な entity と type parameter、entry を名指すか、GC.Collect を呼ぶか。
+    /// 木から必要なときに作り、毎回の compile では作らない。木の無い body は null。</summary>
+    public BodySummary? Summary() => Block != null ? BodySummary.Of(Block) : null;
+
+    /// <summary>木の hash (lowering の memo の key): node の kind、定数、local、位置 (body の先頭から)、型の identity、名指す symbol の identity と Sig。
+    /// 必要なときにだけ作る (毎回の compile では作らない)。</summary>
+    public Hash128 Bound()
+    {
+        var h = new BoundHash();
+        if (Block != null) h.Tree(Block);
+        return h.Finish();
     }
 }
 
@@ -215,7 +239,13 @@ public sealed class BinderState : TempSource
     // The locals the expressions of the statement being bound declare (`out var x`, the variable of a pattern): they are declared before the statement (null: none yet)
     public List<BoundStat>? Declared;
     // The position of the outermost expression of the `?.` chain being bound
-    public IlPos? ChainOrigin;
+    public int ChainPos;
+    // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
+    public int Anchor;
+    public SourceFile? BodyFile;
+    // While a default value of a parameter is bound where a call leaves it out: the position of the call, which every node of the value has
+    // (the value is written in the declaration of the parameter, which may be in another file). BoundPos.None otherwise
+    public int Fixed = BoundPos.None;
     // The static fields and properties the initial value being bound names (null: not an initial value)
     public List<Symbol>? Reads;
     // How deep the expression being bound is nested in the expressions around it
@@ -246,22 +276,15 @@ public sealed class BinderState : TempSource
 
     // ---- Positions ----
 
-    // The position of a syntax node. Every bound node made for one syntax node has the same IlPos: whoever binds the node asks once and passes it on
-    public static IlPos Origin(Node node)
-    {
-        var p = new IlPos(node.File.Path, node.File.LineOf(node.Pos));
-        p.Col = node.File.ColumnOf(node.Pos);
-        p.Source = node.File;
-        p.Pos = node.Pos;
-        return p;
-    }
+    // The position of a syntax node of the body being bound, relative to its anchor
+    public int Pos(Node node) => Fixed != BoundPos.None ? Fixed : node.Pos - Anchor;
 
     // ---- Operands ----
 
     public static Operand Value(BoundExpr e) => new Operand(e, e.Type, null);
 
     // The operand of an expression that has no bound node because of an error reported already: the body has no tree
-    public Operand Bad(TypeSym type, IlPos? origin)
+    public Operand Bad(TypeSym type, int origin)
     {
         Fail("expression of type " + type.Name);
         return new Operand(new BoundBad(type, origin), type, null);
@@ -280,9 +303,9 @@ public sealed class BinderState : TempSource
         return null;
     }
 
-    public static BoundLocal? Local(BoundExpr? e)
+    public static LocalPlace? Local(BoundExpr? e)
     {
-        if (e is BoundLocal local) return local;
+        if (e is LocalPlace local) return local;
         return null;
     }
 
@@ -295,13 +318,13 @@ public sealed class BinderState : TempSource
             if (e is BoundRunes) Refuse("builtin String.EnumerateRunes", at);
             else if (a.Type.ContainsError()) Fail("name of type " + a.Type.Name);
             else Refuse((at.Kind == NodeKind.Member ? "member of type " : at.Kind == NodeKind.Lambda ? "lambda of type " : "name of type ") + a.Type.Name, at);
-            return new BoundBad(a.Type, e.Origin);
+            return new BoundBad(a.Type, e.Pos);
         }
         // A null literal has the type of where it goes: one that goes nowhere has none
-        if (a.Type.Kind == TypeKind.Null && e is BoundLiteral)
+        if (a.Type.Kind == TypeKind.Null && e is BoundConst)
         {
             Refuse("expression NullLit", at);
-            return new BoundBad(a.Type, e.Origin);
+            return new BoundBad(a.Type, e.Pos);
         }
         return e;
     }
@@ -386,7 +409,7 @@ public sealed class BinderState : TempSource
     public int RefusedCount => Refused != null ? Refused.Count : 0;
 
     // Refuses, and gives the operand that stands for what was refused
-    public Operand Refused1(string what, TypeSym type, IlPos? origin)
+    public Operand Refused1(string what, TypeSym type, int origin)
     {
         Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
@@ -399,8 +422,8 @@ public sealed class BinderState : TempSource
     {
         var local = new LocalSym(Names.Temp("b" + Temps.Count), value.Type);
         Temps.Add(local);
-        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
-        return new BoundLocal(local, value.Type, value.Origin);
+        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
+        return Lvalues.Local(local, value.Type, value.Pos);
     }
 
     // A temporary that is not declared by a statement of its own (the element of a foreach that converts)

@@ -554,7 +554,7 @@ public sealed class SubsetChecks
                 for (int i = 0; i < call.List!.Count; i++)
                 {
                     var op = args.Ops[i + shift];
-                    f.Outs.Add(call.List[i].Has(Mods.Out) && op.IsBound && op.E is BoundLocal named ? named.Local : null);
+                    f.Outs.Add(call.List[i].Has(Mods.Out) && op.IsBound && op.E is LocalPlace named ? named.Local : null);
                 }
             }
             _found.Add(f);

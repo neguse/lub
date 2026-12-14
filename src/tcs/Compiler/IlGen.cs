@@ -10,6 +10,42 @@ public sealed class IlGen
 {
     // The labeled statements made so far: each gets the next number
     private int _labels;
+    // How many times the IL made so far reads each temporary of the order pass
+    private readonly Dictionary<LocalSym, int> _tempReads = new Dictionary<LocalSym, int>();
+    // The label of the IL that stands for each label of the tree
+    private readonly Dictionary<BoundLabel, IlLabel> _ilLabels = new Dictionary<BoundLabel, IlLabel>();
+    // The file of the body and the anchor its positions are relative to, and the IL position made for each position of the tree
+    private readonly SourceFile? _file;
+    private readonly int _anchor;
+    private readonly Dictionary<int, IlPos> _positions = new Dictionary<int, IlPos>();
+
+    private int ReadsOf(LocalSym temp)
+    {
+        int n;
+        return _tempReads.TryGetValue(temp, out n) ? n : 0;
+    }
+
+    public IlGen(SourceFile? file, int anchor)
+    {
+        _file = file;
+        _anchor = anchor;
+    }
+
+    // The IL position of a position of the tree: the file, the line and the column of the C# there (null for none).
+    // The nodes made from one position share one IlPos: --trace takes the statements of one position for the parts of one statement
+    private IlPos? At(int pos)
+    {
+        if (pos == BoundPos.None || _file == null) return null;
+        IlPos? p;
+        if (_positions.TryGetValue(pos, out p)) return p;
+        int offset = _anchor + pos;
+        p = new IlPos(_file.Path, _file.LineOf(offset));
+        p.Col = _file.ColumnOf(offset);
+        p.Source = _file;
+        p.Pos = offset;
+        _positions[pos] = p;
+        return p;
+    }
 
     public IlBlock Block(BoundBlock block)
     {
@@ -36,7 +72,7 @@ public sealed class IlGen
         {
             for (int i = 0; i < at.Count; i++)
             {
-                if (temps[i].Reads == 1 && acc[at[i]] is IlLocal local && local.Init != null && local.Type != null) acc[at[i]] = new IlTemp(local.Name, local.Init, local.Type, local.Origin);
+                if (ReadsOf(temps[i]) == 1 && acc[at[i]] is IlLocal local && local.Init != null && local.Type != null) acc[at[i]] = new IlTemp(local.Name, local.Init, local.Type, local.Origin);
             }
         }
         return new IlBlock(acc);
@@ -48,53 +84,56 @@ public sealed class IlGen
         {
             // A double is computed as a float: a temporary that holds one is a float (no local is declared as a double; il-spec §3)
             var type = decl.DeclaredType.Kind == TypeKind.Double ? IlType.Float : IlTypes.Type(decl.DeclaredType);
-            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, decl.Origin);
+            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, At(decl.Pos));
         }
         if (s is BoundExprStat stat)
         {
-            if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, stat.Origin);
+            if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, At(stat.Pos));
             if (stat.E is BoundAssign assign)
             {
-                if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, stat.Origin);
+                if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, At(stat.Pos));
                 // An assignment to a property is a call of its set accessor
-                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), stat.Origin);
+                if (assign.Target is PropertyPlace set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), At(stat.Pos));
                 // A value that is evaluated and dropped
-                if (assign.Target is BoundDiscard) return new IlLocal("_", Expr(assign.Value), null, stat.Origin);
-                return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
+                if (assign.Target is DiscardPlace) return new IlLocal("_", Expr(assign.Value), null, At(stat.Pos));
+                return new IlAssign(Expr(assign.Target), Expr(assign.Value), At(stat.Pos));
             }
-            return new IlCallStat(Expr(stat.E), stat.Origin);
+            return new IlCallStat(Expr(stat.E), At(stat.Pos));
         }
         if (s is BoundIf branch) return If(branch);
-        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, loop.Origin);
-        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), count.Origin);
-        if (s is BoundScope scope) return new IlDo(Block(scope.Body), scope.Origin);
+        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, At(loop.Pos));
+        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), At(count.Pos));
+        if (s is BoundScope scope) return new IlDo(Block(scope.Body), At(scope.Pos));
         if (s is BoundLabeled labeled)
         {
-            labeled.Label.Number = _labels;
+            var label = new IlLabel();
+            label.Number = _labels;
             _labels++;
-            return new IlLabeled(labeled.Label, Block(labeled.Body), labeled.Origin);
+            _ilLabels[labeled.Label] = label;
+            return new IlLabeled(label, Block(labeled.Body), At(labeled.Pos));
         }
-        if (s is BoundLeave leave) return new IlLeave(leave.Label, leave.Origin);
+        // A leave is inside the labeled statement it leaves, which is made first
+        if (s is BoundLeave leave) return new IlLeave(_ilLabels[leave.Label], At(leave.Pos));
         if (s is BoundNoMatch) return new IlCallStat(new IlCall(BuiltinOp.NoMatch, new List<IlExpr>(), IlType.Void, null), null);
         if (s is BoundForeach each)
         {
             var collection = Expr(each.Collection);
-            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), each.Origin);
-            if (each.Collection.Type.Kind == TypeKind.String) return new IlForeachRunes(each.Local.IlName, collection, Block(each.Body), each.Origin);
+            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
+            if (each.Collection.Type.Kind == TypeKind.String) return new IlForeachRunes(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
             if (each.Collection.Type.Kind == TypeKind.HashSet)
             {
                 // The loop goes over the elements the set has when it starts: making their List is an operation, a statement of its own before the loop
                 var elements = HashSetElements(collection);
                 var looped = new List<IlStat>();
-                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, each.Origin));
-                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), each.Origin));
-                return new IlDo(new IlBlock(looped), each.Origin);
+                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, At(each.Pos)));
+                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), At(each.Pos)));
+                return new IlDo(new IlBlock(looped), At(each.Pos));
             }
-            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), each.Origin);
+            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
         }
-        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
-        if (s is BoundBreak) return new IlBreak(s.Origin);
-        return new IlContinue(s.Origin);
+        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, At(ret.Pos));
+        if (s is BoundBreak) return new IlBreak(At(s.Pos));
+        return new IlContinue(At(s.Pos));
     }
 
     // A call that also writes places: the targets are the place of the value of the call (when it gives one), then the places of the out arguments
@@ -115,7 +154,7 @@ public sealed class IlGen
         while (true)
         {
             var cond = Expr(current.Cond);
-            arms.Add(new IlArm(current == first ? cond : IlTyped.WithOrigin(cond, current.Cond.Origin), Block(current.Then)));
+            arms.Add(new IlArm(current == first ? cond : IlTyped.WithOrigin(cond, At(current.Cond.Pos)), Block(current.Then)));
             if (current.Else == null) break;
             if (current.Else.Stats.Count == 1 && current.Else.Stats[0] is BoundIf next)
             {
@@ -125,7 +164,7 @@ public sealed class IlGen
             otherwise = Block(current.Else);
             break;
         }
-        return new IlIf(arms, otherwise, first.Origin);
+        return new IlIf(arms, otherwise, At(first.Pos));
     }
 
     // A closure has its body as an expression when the body is one: the return of a value, or one call whose value is dropped.
@@ -134,6 +173,8 @@ public sealed class IlGen
     {
         var parameters = new List<string>();
         foreach (var p in function.Params) parameters.Add(p.IlName);
+        // The IL numbers its closures in the order it makes them, the ones it makes for a method as a function value among them:
+        // the number of a closure is not the number of its function value in the bound tree (LambdaSym.Ordinal)
         int ordinal = NextClosure();
         // The closures written inside this one are numbered in its body
         int outer = _closures;
@@ -165,20 +206,21 @@ public sealed class IlGen
     private IlExpr Untyped(BoundExpr e)
     {
         // The nodes a body is mostly made of come first
-        if (e is BoundLiteral lit)
+        if (e is BoundConst lit)
         {
             if (lit.Value.Kind == ConstKind.Null) return IlLiterals.Null();
             // An enum member is its number, with the type of the enum
             if (lit.Type.Kind == TypeKind.Enum) return new IlLit(IlLitKind.Int, lit.Value.I, 0f, "", IlTypes.Type(lit.Type), null);
             return IlLiterals.Of(lit.Value);
         }
-        if (e is BoundLocal local)
+        if (e is LocalPlace local)
         {
-            local.Local.Reads++;
+            if (local.Local.IsTemp) _tempReads[local.Local] = ReadsOf(local.Local) + 1;
             return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         }
-        if (e is BoundThis me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);
-        if (e is BoundField field) return new IlField(Expr(field.Recv), IlNames.Field(field.Field), null, null);
+        if (e is ThisValue me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);
+        if (e is ThisPlace structThis) return new IlVar(Names.This, IlTypes.Type(structThis.Type), null);
+        if (e is FieldPlace field) return new IlField(Expr(field.Recv), IlNames.Field(field.Field), null, null);
         if (e is BoundCall call)
         {
             var args = new List<IlExpr>();
@@ -203,8 +245,8 @@ public sealed class IlGen
         if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
-        if (e is BoundProperty shared && shared.Recv == null) return StaticCall(IlNames.Getter(shared.Property), new List<IlExpr>(), null);
-        if (e is BoundProperty get)
+        if (e is PropertyPlace shared && shared.Recv == null) return StaticCall(IlNames.Getter(shared.Property), new List<IlExpr>(), null);
+        if (e is PropertyPlace get)
         {
             // The get accessor of a property of an object, or of a struct (a function of the type that takes the struct)
             if (IlTypes.IsUserStruct(get.Recv!.Type)) return new IlStaticCall(IlNames.Getter(get.Property), One(Expr(get.Recv)), null, null);
@@ -216,7 +258,7 @@ public sealed class IlGen
             var value = Expr(own.E);
             return new IlStructCopy(value, own.Type.Kind == TypeKind.Nullable, value.Ty, null);
         }
-        if (e is BoundStaticField stat) return StaticField(stat.Field);
+        if (e is StaticPlace stat) return StaticField(stat.Field);
         if (e is BoundRecord record)
         {
             var members = new List<IlOverride>();
@@ -250,7 +292,8 @@ public sealed class IlGen
         }
         if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(IlNames.Method(group.Method), null, null));
         if (e is BoundLambda function) return Lambda(function);
-        if (e is BoundElement element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
+        if (e is ElementPlace element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
+        if (e is IndexerPlace indexed) return Element(indexed.Recv.Type, Expr(indexed.Recv), Expr(indexed.Index));
         if (e is BoundBuiltinMember member) return BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
         if (e is BoundBuiltinCall builtin) return Builtin(builtin);
         if (e is BoundFormat format)
@@ -335,7 +378,7 @@ public sealed class IlGen
         if (e is BoundLifted lifted)
         {
             // The comparison of a `T?` with none is the comparison with null: a null literal has no type of its own to lift
-            bool none = lifted.L is BoundLiteral ll && ll.Value.Kind == ConstKind.Null || lifted.R is BoundLiteral rl && rl.Value.Kind == ConstKind.Null;
+            bool none = lifted.L is BoundConst ll && ll.Value.Kind == ConstKind.Null || lifted.R is BoundConst rl && rl.Value.Kind == ConstKind.Null;
             if (none && (Lifted(lifted.Op) == IlLiftedOp.Eq || Lifted(lifted.Op) == IlLiftedOp.Ne)) return IlTyping.Bin(Lifted(lifted.Op) == IlLiftedOp.Eq ? IlBinOp.Eq : IlBinOp.Ne, Expr(lifted.L), Expr(lifted.R), null);
             return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
         }
@@ -381,7 +424,7 @@ public sealed class IlGen
         var op = IlOp(bin.Op);
         if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
         // The identity of two values that may hold a record: == on the IL compares the fields of a record
-        bool literal = bin.L is BoundLiteral || bin.R is BoundLiteral;
+        bool literal = bin.L is BoundConst || bin.R is BoundConst;
         if ((bin.Op == BoundBinaryOp.RefEq || bin.Op == BoundBinaryOp.RefNe) && !literal && IsReferenceEquality(bin.L.Type, bin.R.Type))
         {
             var same = new IlCall(BuiltinOp.RefEq, Two(l, r), IlType.Bool, null);
@@ -539,12 +582,12 @@ public sealed class IlGen
     // The IL of a string operand of a concatenation: a null string is the empty string. A literal, a concatenation and the text of a value are never null
     private static IlExpr Text(BoundExpr operand, IlExpr il)
     {
-        if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
+        if (operand is BoundConst lit && lit.Value.Kind == ConstKind.String) return il;
         if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
         if (operand is BoundConversion conv && IsText(conv.Kind)) return il;
         if (operand is BoundFormat || operand is BoundPad) return il;
         // `text ?? ""` is never null
-        if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundLiteral right && right.Value.Kind == ConstKind.String) return il;
+        if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundConst right && right.Value.Kind == ConstKind.String) return il;
         if (operand is BoundSequence seq) return Text(seq.Value, il);
         return IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null);
     }
@@ -853,7 +896,7 @@ public sealed class IlGen
 
     // The call of the set accessor: of a static property (it has no receiver; of the host, for a property of a host type),
     // of a property of a struct (a function of the type that takes the struct), or of a property of an object
-    private static IlExpr PropSet(BoundProperty set, IlExpr? recv, IlExpr value)
+    private static IlExpr PropSet(PropertyPlace set, IlExpr? recv, IlExpr value)
     {
         var setter = IlNames.Setter(set.Property);
         if (recv == null) return StaticCall(setter, One(value), IlType.Void);
