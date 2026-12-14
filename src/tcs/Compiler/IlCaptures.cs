@@ -12,7 +12,7 @@ public static class IlCaptures
         var free = new List<string>();
         var scopes = new List<List<string>>();
         scopes.Add(new List<string>(parameters));
-        if (body != null) VisitBlock(body, null, null, scopes, free);
+        if (body != null) VisitBlock(body, scopes, free);
         if (exprBody != null) Visit(exprBody, scopes, free);
         return new IlClosure(ordinal, parameters, body, exprBody, free, type, origin);
     }
@@ -53,13 +53,10 @@ public static class IlCaptures
         if (!IsDeclared(scopes, name) && !free.Contains(name)) free.Add(name);
     }
 
-    // The block is a scope. A loop declares its variables (one or two) in the scope of its body
-    private static void VisitBlock(IlBlock block, string? declared1, string? declared2, List<List<string>> scopes, List<string> free)
+    // The block is a scope
+    private static void VisitBlock(IlBlock block, List<List<string>> scopes, List<string> free)
     {
-        var scope = new List<string>();
-        if (declared1 != null) scope.Add(declared1);
-        if (declared2 != null) scope.Add(declared2);
-        scopes.Add(scope);
+        scopes.Add(new List<string>());
         foreach (var stat in block.Stats) Visit(stat, scopes, free);
         scopes.RemoveAt(scopes.Count - 1);
     }
@@ -72,7 +69,7 @@ public static class IlCaptures
                 Use(variable.Name, scopes, free);
                 return;
             case IlBlock block:
-                VisitBlock(block, null, null, scopes, free);
+                VisitBlock(block, scopes, free);
                 return;
             // A local is declared after its initial value is evaluated
             case IlLocal local:
@@ -90,18 +87,6 @@ public static class IlCaptures
             // Of the free names of a nested closure, those not declared here go outward
             case IlClosure nested:
                 foreach (var name in nested.Free) Use(name, scopes, free);
-                return;
-            case IlForeachList each:
-                Visit(each.Coll, scopes, free);
-                VisitBlock(each.Body, each.Var, null, scopes, free);
-                return;
-            case IlForeachDict each:
-                Visit(each.Coll, scopes, free);
-                VisitBlock(each.Body, each.Var, null, scopes, free);
-                return;
-            case IlForeachRunes each:
-                Visit(each.Str, scopes, free);
-                VisitBlock(each.Body, each.Var, null, scopes, free);
                 return;
         }
         foreach (var child in IlNodes.Children(node)) Visit(child, scopes, free);

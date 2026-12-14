@@ -98,6 +98,8 @@
   X(ListCopy, "L", "r", list_copy)                                             \
   X(ListSort, "L", "", list_sort0)                                             \
   X(ListSortBy, "", "", 0)                                                     \
+  X(ListVersion, "", "", 0)                                                    \
+  X(ListCheck, "", "", 0)                                                      \
   X(DictAdd, "", "", 0)                                                        \
   X(DictRemove, "", "", 0)                                                     \
   X(DictContainsKey, "", "", 0)                                                \
@@ -108,6 +110,9 @@
   X(DictValues, "LD", "", dict_values)                                         \
   X(DictVersion, "D", "i", dict_version)                                       \
   X(DictCheck, "Di", "", dict_check)                                           \
+  X(DictUsed, "", "", 0)                                                       \
+  X(DictLive, "", "", 0)                                                       \
+  X(DictPair, "", "", 0)                                                       \
   X(HashSetAdd, "Hk", "b", hashset_add)                                        \
   X(HashSetRemove, "Hk", "b", hashset_remove)                                  \
   X(HashSetContains, "Hk", "b", hashset_contains)                              \

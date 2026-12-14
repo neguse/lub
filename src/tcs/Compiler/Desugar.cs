@@ -48,13 +48,7 @@ public sealed class Desugar : BoundRewriter
         if (s is BoundSwitch choice) Switch(choice, acc);
         else if (s is BoundWhile loop) While(loop, acc);
         else if (s is BoundDoWhile repeat) DoWhile(repeat, acc);
-        else if (s is BoundForeach each)
-        {
-            // A foreach keeps the break and the continue of its body
-            _jumps.Add(new Jumps(null, true) { Kept = true });
-            acc.Add(Stat(s));
-            _jumps.RemoveAt(_jumps.Count - 1);
-        }
+        else if (s is BoundForeach each) Foreach(each, acc);
         else if (s is BoundBreak) acc.Add(Break(s.Pos));
         else if (s is BoundContinue) acc.Add(Continue(s.Pos));
         else acc.Add(Stat(s));
@@ -78,8 +72,6 @@ public sealed class Desugar : BoundRewriter
         // What a continue leaves: the labeled statement around the body of a loop, made when a continue needs it (null for a switch, which a continue goes through)
         public BoundLabel? Continue;
         public readonly bool Loop;
-        // A foreach: its own break and continue stay
-        public bool Kept;
 
         public Jumps(BoundLabel? breaks, bool loop)
         {
@@ -93,22 +85,18 @@ public sealed class Desugar : BoundRewriter
     private BoundStat Break(int origin)
     {
         var top = _jumps[_jumps.Count - 1];
-        if (top.Kept) return new BoundBreak(origin);
         if (top.Break == null) top.Break = new BoundLabel();
         return new BoundLeave(top.Break, origin);
     }
 
+    // A continue leaves the body of the innermost loop (a switch around it is not a loop: C# has a continue only in a loop)
     private BoundStat Continue(int origin)
     {
-        for (int i = _jumps.Count - 1; i >= 0; i--)
-        {
-            var loop = _jumps[i];
-            if (!loop.Loop) continue;
-            if (loop.Kept) return new BoundContinue(origin);
-            if (loop.Continue == null) loop.Continue = new BoundLabel();
-            return new BoundLeave(loop.Continue, origin);
-        }
-        return new BoundContinue(origin);
+        int i = _jumps.Count - 1;
+        while (!_jumps[i].Loop) i--;
+        var loop = _jumps[i];
+        if (loop.Continue == null) loop.Continue = new BoundLabel();
+        return new BoundLeave(loop.Continue, origin);
     }
 
     // ---- Loops ----
@@ -148,15 +136,137 @@ public sealed class Desugar : BoundRewriter
     private void Body(BoundBlock body, BoundLabel label, List<BoundStat> stats, int origin)
     {
         var jumps = new Jumps(label, true);
+        Body(body, jumps, new List<BoundStat>(), stats, origin);
+    }
+
+    // The statements first, then the body, of the loop of jumps into stats: in a labeled statement that a continue leaves, when one does (or when jumps has its label already)
+    private void Body(BoundBlock body, Jumps jumps, List<BoundStat> first, List<BoundStat> stats, int origin)
+    {
         _jumps.Add(jumps);
         var lowered = Block(body);
         _jumps.RemoveAt(_jumps.Count - 1);
+        foreach (var x in lowered.Stats) first.Add(x);
         if (jumps.Continue != null)
         {
-            stats.Add(new BoundLabeled(jumps.Continue, lowered, origin));
+            stats.Add(new BoundLabeled(jumps.Continue, new BoundBlock(first), origin));
             return;
         }
-        foreach (var x in lowered.Stats) stats.Add(x);
+        foreach (var x in first) stats.Add(x);
+    }
+
+    // ---- foreach ----
+
+    // `foreach (x in c) body`: the collection evaluated once into a temporary, and a loop over its elements in which x is declared, so each time round it is
+    // a new variable that takes the element where the body starts. An array, a List, a Queue, the Keys or the Values of a Dictionary (a copy the runtime makes),
+    // and a HashSet (the List of the elements it has when the loop starts) are walked by index: the count is read at the start, and a List and a Queue
+    // check at each step that their version and count are still those (the first step of .NET's enumerator cannot find a change, so there is no check before it).
+    // A Dictionary is walked by the slots of its keys in the order they were added, skipping a removed one, and checks its version at each step.
+    // A string is walked by its runes, each decoded with the position after it
+    private void Foreach(BoundForeach each, List<BoundStat> acc)
+    {
+        var origin = each.Pos;
+        var collection = Expr(each.Collection);
+        var stats = new List<BoundStat>();
+        var label = new BoundLabel();
+        var loop = new List<BoundStat>();
+        var first = new List<BoundStat>();
+        var jumps = new Jumps(label, true);
+        var type = collection.Type;
+        if (type.Kind == TypeKind.String)
+        {
+            var text = Temp(collection, stats);
+            var count = Temp(Op(BuiltinOp.StringByteLength, TypeSym.IntType, origin, text), stats);
+            var at = Zero(origin, stats);
+            loop.Add(LeaveUnless(Less(at, count, origin), label, origin));
+            var outs = new List<Place>();
+            outs.Add((Place)at);
+            first.Add(new BoundLocalDecl(each.Local, new BoundOutCall(Op(BuiltinOp.RuneNext, each.Local.Type, origin, text, at), outs, each.Local.Type, origin), each.Local.Type, origin));
+            Body(each.Body, jumps, first, loop, origin);
+        }
+        else if (type.Kind == TypeKind.Dict)
+        {
+            var dict = Temp(collection, stats);
+            var version = Temp(Op(BuiltinOp.DictVersion, TypeSym.IntType, origin, dict), stats);
+            var count = Temp(Op(BuiltinOp.DictUsed, TypeSym.IntType, origin, dict), stats);
+            var at = Zero(origin, stats);
+            loop.Add(LeaveUnless(Less(at, count, origin), label, origin));
+            // A slot whose key was removed is skipped as a continue is: the labeled statement around the body is left
+            jumps.Continue = new BoundLabel();
+            first.Add(LeaveUnless(Op(BuiltinOp.DictLive, TypeSym.BoolType, origin, dict, at), jumps.Continue, origin));
+            first.Add(new BoundLocalDecl(each.Local, Op(BuiltinOp.DictPair, each.Local.Type, origin, dict, at), each.Local.Type, origin));
+            Body(each.Body, jumps, first, loop, origin);
+            loop.Add(Next(at, origin));
+            loop.Add(new BoundExprStat(Op(BuiltinOp.DictCheck, TypeSym.VoidType, origin, dict, version), origin));
+        }
+        else
+        {
+            var elements = type.Kind == TypeKind.HashSet ? Op(BuiltinOp.HashSetToList, type.Table!.ListOf(type.Elem), origin, collection) : collection;
+            var items = Temp(elements, stats);
+            var count = Temp(Count(items, origin), stats);
+            BoundExpr? version = null;
+            if (type.Kind == TypeKind.List) version = Temp(Op(BuiltinOp.ListVersion, TypeSym.IntType, origin, items), stats);
+            if (type.Kind == TypeKind.Queue) version = Temp(Op(BuiltinOp.QueueVersion, TypeSym.IntType, origin, items), stats);
+            var at = Zero(origin, stats);
+            loop.Add(LeaveUnless(Less(at, count, origin), label, origin));
+            var elem = each.Local.Type;
+            BoundExpr element = type.Kind == TypeKind.Array ? new ElementPlace(items, at, elem, origin)
+                : type.Kind == TypeKind.Queue ? Op(BuiltinOp.QueueAt, elem, origin, items, at) : new IndexerPlace(items, at, elem, origin);
+            first.Add(new BoundLocalDecl(each.Local, element, elem, origin));
+            Body(each.Body, jumps, first, loop, origin);
+            loop.Add(Next(at, origin));
+            if (version != null) loop.Add(new BoundExprStat(Op(type.Kind == TypeKind.List ? BuiltinOp.ListCheck : BuiltinOp.QueueCheck, TypeSym.VoidType, origin, items, version, count), origin));
+        }
+        stats.Add(new BoundLoop(label, new BoundBlock(loop), origin));
+        acc.Add(new BoundScope(new BoundBlock(stats), origin));
+    }
+
+    private static BoundExpr Op(BuiltinOp op, TypeSym type, int origin, BoundExpr a)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        return new BoundOp(op, args, type, origin);
+    }
+
+    private static BoundExpr Op(BuiltinOp op, TypeSym type, int origin, BoundExpr a, BoundExpr b)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        args.Add(b);
+        return new BoundOp(op, args, type, origin);
+    }
+
+    private static BoundExpr Op(BuiltinOp op, TypeSym type, int origin, BoundExpr a, BoundExpr b, BoundExpr c)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        args.Add(b);
+        args.Add(c);
+        return new BoundOp(op, args, type, origin);
+    }
+
+    // The position of a foreach, from 0
+    private BoundExpr Zero(int origin, List<BoundStat> stats)
+    {
+        return Temp(new BoundConst(ConstValue.OfInt(0), TypeSym.IntType, origin), stats);
+    }
+
+    private static BoundExpr Less(BoundExpr a, BoundExpr b, int origin)
+    {
+        return new BoundBinary(BoundBinaryOp.IntLt, a, b, TypeSym.BoolType, origin);
+    }
+
+    // `at = at + 1`
+    private static BoundStat Next(BoundExpr at, int origin)
+    {
+        var next = new BoundBinary(BoundBinaryOp.IntAdd, at, new BoundConst(ConstValue.OfInt(1), TypeSym.IntType, origin), TypeSym.IntType, origin);
+        return new BoundExprStat(new BoundAssign((Place)at, next, TypeSym.IntType, origin), origin);
+    }
+
+    // The count of the elements of an array, a List, a Queue, or the Keys or the Values of a Dictionary (as a C# program reads it)
+    private static BoundExpr Count(BoundExpr items, int origin)
+    {
+        var member = Builtins.Lookup(items.Type.Table!, items.Type, items.Type.Kind == TypeKind.Array ? "Length" : "Count", false)![0];
+        return new BoundBuiltinMember(items, member, TypeSym.IntType, origin);
     }
 
     // `if (!cond) leave label`

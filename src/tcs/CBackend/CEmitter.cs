@@ -18,11 +18,6 @@ public sealed class CEmitter
     private List<Dictionary<string, Variable>> _scopes = new List<Dictionary<string, Variable>>();
     // Declaration order of names per scope (Dictionary enumeration order is unspecified, so traversals that affect the output use this)
     private List<List<string>> _scopeOrder = new List<List<string>>();
-    private List<string?> _continueTargets = new List<string?>();
-    // Break targets: null for a loop that a C `break;` leaves, a label for one that is two C loops (`goto`)
-    private List<string?> _breakTargets = new List<string?>();
-    // Break labels jumped to by goto (unused labels are not emitted: -Wunused-label)
-    private HashSet<string> _usedBreakLabels = new HashSet<string>();
     // The C label after each labeled statement the function being emitted is inside
     private Dictionary<IlLabel, string> _labels = new Dictionary<IlLabel, string>();
     private ExClass _currentClass = new ExClass();
@@ -622,8 +617,6 @@ public sealed class CEmitter
         BeginBody(Names.CMethod(fact.ClassName, method.Name));
         _scopes.Clear();
         _scopeOrder.Clear();
-        _continueTargets.Clear();
-        _breakTargets.Clear();
         if (method.Body != null) CaptureNamesIn(method.Body);
         PushScope();
         if (selfVar != null) AddVariable(Names.This, selfVar);
@@ -670,21 +663,8 @@ public sealed class CEmitter
             case IlCallStat call: Line(RenderExpr(call.Call) + ";"); break;
             case IlIf conditional: EmitIf(conditional); break;
             case IlLoop loop: EmitLoop(loop); break;
-            case IlForeachList loop: EmitForeachList(loop); break;
-            case IlForeachDict loop: EmitForeachDict(loop); break;
-            case IlForeachRunes loop: EmitForeachRunes(loop); break;
-            case IlBreak:
-                if (_breakTargets.Count > 0 && _breakTargets[_breakTargets.Count - 1] != null)
-                {
-                    string breakLabel = _breakTargets[_breakTargets.Count - 1]!;
-                    _usedBreakLabels.Add(breakLabel);
-                    Line("goto " + breakLabel + ";");
-                }
-                else Line("break;");
-                break;
             case IlLabeled labeled: EmitLabeled(labeled); break;
             case IlLeave leave: Line("goto " + _labels[leave.Label] + ";"); break;
-            case IlContinue: EmitContinue(); break;
             case IlCallOut multi: EmitCallOut(multi); break;
             case IlReturn ret: EmitReturn(ret); break;
             case IlScope block: EmitScope(block); break;
@@ -711,6 +691,11 @@ public sealed class CEmitter
             DeclareLocal(local.Name, declared, zero);
             return;
         }
+        if (local.Init is IlCall pair && pair.Op == BuiltinOp.DictPair)
+        {
+            DeclarePair(local.Name, pair);
+            return;
+        }
         // The local has its declared type. Without one, it has the type of its initial value
         var declaredType = local.Type != null ? _facts.TryMap(local.Type) : null;
         var type = declaredType != null ? declaredType : TypeOf(local.Init);
@@ -720,6 +705,30 @@ public sealed class CEmitter
             return;
         }
         DeclareLocal(local.Name, type, RenderAt(local.Init, type));
+    }
+
+    // A KeyValuePair a foreach takes from the slot of a Dictionary: its key and its value in two C locals. One that a closure captures is a copy of the slot alone
+    // (a Dictionary of that one pair), so that what the Dictionary does later does not change it
+    private void DeclarePair(string name, IlCall pair)
+    {
+        var dictType = TypeOf(pair.Args[0]);
+        var valueType = dictType.Element!;
+        var dict = RenderExpr(pair.Args[0]);
+        var slot = RenderExpr(pair.Args[1]);
+        var pairName = "kv_" + Names.C(name) + "_" + _serial;
+        _serial++;
+        var variable = new Variable(pairName, CType.Kvp(dictType.KeyType!, valueType));
+        if (_capturedNames.Contains(name))
+        {
+            variable.Snapshot = true;
+            Line("TcsDict *" + pairName + " = tcs_dict_entry_copy_or_fault((TcsDict *)" + dict + ", " + slot + ");");
+        }
+        else
+        {
+            Line("TcsKey " + pairName + "_key = tcs_dict_entry((TcsDict *)" + dict + ", " + slot + ")->key;");
+            Line(valueType.CName + " " + pairName + "_value = *(" + valueType.CName + " *)tcs_dict_value((TcsDict *)" + dict + ", " + slot + ");");
+        }
+        AddVariable(name, variable);
     }
 
     // Declare a local (including foreach iteration variables). A name captured by a closure gets a new heap cell per declaration (a separate variable per iteration)
@@ -1905,9 +1914,6 @@ public sealed class CEmitter
 
     // GC.Collect() (il-spec §13): passes the locals of this function that hold references to the collection, which rewrites the ones it moves.
     // The binder allows it only in the body of the entry method, so no caller holds references below it.
-    // Besides the variables in scope, a foreach keeps what it walks in a C local of its own (_gcHidden)
-    private readonly List<string> _gcHidden = new List<string>();
-
     private string RenderGcCollect()
     {
         var locals = new List<string>();
@@ -1929,87 +1935,9 @@ public sealed class CEmitter
                 if (layout != "NULL") locals.Add($"{{ &{v.CName}, {layout} }}");
             }
         }
-        foreach (var h in _gcHidden) locals.Add($"{{ &{h}, &tcs_layout_ptr }}");
         if (locals.Count == 0) return "tcs_gc_collect_here(NULL, 0)";
         var temp = Temp("gc_locals");
         return $"({{ const TcsGcLocal {temp}[] = {{ {string.Join(", ", locals)} }}; tcs_gc_collect_here({temp}, {locals.Count}); }})";
-    }
-
-    private void EmitForeachList(IlForeachList loop)
-    {
-        var sequenceType = TypeOf(loop.Coll);
-        if (sequenceType.Kind != CTypeKind.Array && sequenceType.Kind != CTypeKind.List && sequenceType.Kind != CTypeKind.Queue
-            || sequenceType.Element == null)
-        {
-            Fail.Internal("IlForeachList requires a typed array/List/Queue, got " +
-                sequenceType.Display());
-            return;
-        }
-        var sequence = Temp("foreach_sequence");
-        var length = Temp("foreach_length");
-        var index = Temp("foreach_index");
-        var lengthFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_length"
-            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count_or_fault" : "tcs_list_length";
-        var atFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at"
-            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at_or_fault" : "tcs_list_at_or_fault";
-        // A List and a Queue count their changes. The loop reads the count and the length at the start and checks them before each step,
-        // also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET)
-        var changes = sequenceType.Kind == CTypeKind.List ? sequence
-            : sequenceType.Kind == CTypeKind.Queue ? sequence + "->items" : null;
-        var version = Temp("foreach_version");
-
-        Line("{");
-        _indent++;
-        Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(loop.Coll) + ";");
-        _gcHidden.Add(sequence);
-        Line("int32_t " + length + " = " + lengthFunction + "(" + sequence + ");");
-        if (changes != null) Line("uint32_t " + version + " = " + changes + (sequenceType.Kind == CTypeKind.Queue ? ".version;" : "->version;"));
-        Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
-        _indent++;
-        if (sequenceType.Kind == CTypeKind.List) Line("tcs_list_check_or_fault(" + sequence + ", " + version + ", " + length + ");");
-        else if (changes != null) Line("tcs_queue_check_or_fault(" + sequence + ", " + version + ", " + length + ");");
-        Line("if (" + index + " >= " + length + ") break;");
-        PushScope();
-        _continueTargets.Add(null);
-        _breakTargets.Add(null);
-        DeclareLocal(loop.Var, sequenceType.Element!,
-            "*(" + sequenceType.ElementCName + " *)" + atFunction + "(" + sequence + ", " + index + ")");
-        EmitStats(loop.Body.Stats);
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
-        PopScope();
-        _indent--;
-        Line("}");
-        _gcHidden.RemoveAt(_gcHidden.Count - 1);
-        _indent--;
-        Line("}");
-    }
-
-    // string.EnumerateRunes(): binds each codepoint in order
-    private void EmitForeachRunes(IlForeachRunes loop)
-    {
-        var text = Temp("runes");
-        var position = Temp("rune_pos");
-        Line("{");
-        _indent++;
-        Line("TcsString *" + text + " = (TcsString *)tcs_nonnull(" + RenderExpr(loop.Str) + ");");
-        _gcHidden.Add(text);
-        Line("size_t " + position + " = 0;");
-        Line("while (" + position + " < " + text + "->length) {");
-        _indent++;
-        PushScope();
-        _continueTargets.Add(null);
-        _breakTargets.Add(null);
-        DeclareLocal(loop.Var, CType.I32, "tcs_utf8_next(" + text + ", &" + position + ")");
-        EmitStats(loop.Body.Stats);
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
-        PopScope();
-        _indent--;
-        Line("}");
-        _gcHidden.RemoveAt(_gcHidden.Count - 1);
-        _indent--;
-        Line("}");
     }
 
     // IlLoop: the body in a loop of C, then the label a leave of the loop goes to. A foreach inside it is a loop of C of its own,
@@ -2027,69 +1955,6 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line(label + ": ;");
-    }
-
-    private void EmitContinue()
-    {
-        if (_continueTargets.Count == 0)
-        {
-            Fail.Internal("continue outside a loop");
-            return;
-        }
-        var target = _continueTargets[_continueTargets.Count - 1];
-        Line(target == null ? "continue;" : "goto " + target + ";");
-    }
-
-    // foreach over a Dictionary. Iteration order is insertion order (support-matrix §18): the live entries in order, holes skipped.
-    // Adding a key midway faults before the next entry
-    private void EmitForeachDict(IlForeachDict loop)
-    {
-        var dictType = TypeOf(loop.Coll); var valueType = dictType.Element!;
-        var dictTemp = Temp("dict");
-        var entryTemp = Temp("entry");
-        Line("{");
-        _indent++;
-        PushScope();
-        Line("TcsDict *" + dictTemp + " = ({ TcsDict *d = " +
-            RenderExpr(loop.Coll) + "; (TcsDict *)tcs_nonnull(d); });");
-        _gcHidden.Add(dictTemp);
-        var versionTemp = Temp("version");
-        Line("uint32_t " + versionTemp + " = " + dictTemp + "->version;");
-        Line("for (int32_t " + entryTemp + " = 0; " + entryTemp + " < " + dictTemp + "->used; " + entryTemp + "++)");
-        Line("{");
-        _indent++;
-        Line("tcs_dict_check_or_fault(" + dictTemp + ", " + versionTemp + ");");
-        Line("if (!tcs_dict_entry(" + dictTemp + ", " + entryTemp + ")->live) continue;");
-        PushScope();
-        var pairType = CType.Kvp(dictType.KeyType!, valueType);
-        var pairName = "kv_" + Names.C(loop.Var) + "_" + _serial;
-        _serial++;
-        var pair = new Variable(pairName, pairType);
-        if (_capturedNames.Contains(loop.Var))
-        {
-            // A KeyValuePair captured by a closure is a value: a Dictionary of its entry alone, so that changes to the Dictionary after
-            // the iteration are not reflected
-            pair.Snapshot = true;
-            Line("TcsDict *" + pairName + " = tcs_dict_entry_copy_or_fault(" + dictTemp + ", " + entryTemp + ");");
-        }
-        else
-        {
-            Line("TcsKey " + pairName + "_key = tcs_dict_entry(" + dictTemp + ", " + entryTemp + ")->key;");
-            Line(valueType.CName + " " + pairName + "_value = *(" + valueType.CName + " *)tcs_dict_value(" + dictTemp + ", " + entryTemp + ");");
-        }
-        AddVariable(loop.Var, pair);
-        _continueTargets.Add(null);
-        _breakTargets.Add(null);
-        EmitStats(loop.Body.Stats);
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
-        PopScope();
-        _indent--;
-        Line("}");
-        _gcHidden.RemoveAt(_gcHidden.Count - 1);
-        PopScope();
-        _indent--;
-        Line("}");
     }
 
     // IlLabeled: the statements, in the block around them, then a label that a leave goes to
@@ -2490,6 +2355,17 @@ public sealed class CEmitter
     {
         if (EmitForeignCallOut(multi)) return;
         if (EmitUserOutCall(multi)) return;
+        if (multi.Call is IlCall next && next.Op == BuiltinOp.RuneNext && multi.Targets.Count == 2 && multi.Targets[0] is IlVar runeVar && multi.Targets[1] is IlVar atVar)
+        {
+            // [rune, position after it] = RuneNext(text, position): the runtime decodes at a byte position and moves it on
+            var at = Temp("rune_at");
+            var rune = Resolve(runeVar.Name);
+            var position = Resolve(atVar.Name);
+            Line("size_t " + at + " = (size_t)" + RenderExpr(next.Args[1]) + ";");
+            Line(rune.CName + " = tcs_utf8_next((TcsString *)" + RenderExpr(next.Args[0]) + ", &" + at + ");");
+            Line(position.CName + " = (int32_t)" + at + ";");
+            return;
+        }
         IlCall? tryGet = null;
         IlVar? foundVar = null;
         IlVar? valueVar = null;
@@ -2632,6 +2508,16 @@ public sealed class CEmitter
         switch (call.Op)
         {
             case BuiltinOp.RandomShared: return "tcs_random_shared()";
+            case BuiltinOp.ListVersion: return "(int32_t)(" + RenderExpr(args[0]) + ")->version";
+            case BuiltinOp.ListCheck: return "tcs_list_check_or_fault(" + RenderExpr(args[0]) + ", (uint32_t)" + RenderExpr(args[1]) + ", " + RenderExpr(args[2]) + ")";
+            case BuiltinOp.QueueVersion: return "(int32_t)(" + RenderExpr(args[0]) + ")->items.version";
+            case BuiltinOp.QueueCheck: return "tcs_queue_check_or_fault(" + RenderExpr(args[0]) + ", (uint32_t)" + RenderExpr(args[1]) + ", " + RenderExpr(args[2]) + ")";
+            case BuiltinOp.QueueAt: return "*(" + type.CName + " *)tcs_queue_at_or_fault(" + RenderExpr(args[0]) + ", " + RenderExpr(args[1]) + ")";
+            case BuiltinOp.DictVersion: return "(int32_t)((TcsDict *)tcs_nonnull(" + RenderExpr(args[0]) + "))->version";
+            case BuiltinOp.DictCheck: return "tcs_dict_check_or_fault((TcsDict *)" + RenderExpr(args[0]) + ", (uint32_t)" + RenderExpr(args[1]) + ")";
+            case BuiltinOp.StringByteLength: return "(int32_t)((TcsString *)tcs_nonnull(" + RenderExpr(args[0]) + "))->length";
+            case BuiltinOp.DictUsed: return "(int32_t)((TcsDict *)" + RenderExpr(args[0]) + ")->used";
+            case BuiltinOp.DictLive: return "tcs_dict_entry((TcsDict *)" + RenderExpr(args[0]) + ", " + RenderExpr(args[1]) + ")->live";
             case BuiltinOp.RandomSeed: return $"tcs_random_seed_shared((uint32_t)({RenderExpr(args[0])}))";
             case BuiltinOp.RandomNext:
             case BuiltinOp.RandomRange:
@@ -3984,8 +3870,6 @@ public sealed class CEmitter
         _currentMethod = _currentMethodFact.Metadata;
         _scopes.Clear();
         _scopeOrder.Clear();
-        _continueTargets.Clear();
-        _breakTargets.Clear();
         CaptureNamesIn(ctorBody);
         PushScope();
         for (int i = 0; i < parameters.Count; i++)
@@ -4350,8 +4234,6 @@ public sealed class CEmitter
                 _currentClass = cls;
                 _scopes.Clear();
                 _scopeOrder.Clear();
-                _continueTargets.Clear();
-                _breakTargets.Clear();
                 PushScope();
                 var paramFacts = CtorParamFacts(ctor);
                 for (int i = 0; i < paramFacts.Count; i++)

@@ -45,7 +45,7 @@ public class IlCapturesTests
     public void LoopVariablesAndTemporariesAreLocals()
     {
         var loop = new IlLoop(new IlLabel(), Block(new IlLocal("i", Var("from"), IlType.Int, null), new IlAssign(Var("s"), Var("i"), null)), null);
-        var each = new IlForeachList("item", Var("list"), Block(new IlAssign(Var("s"), Var("item"), null)), null);
+        var each = new IlLoop(new IlLabel(), Block(new IlLocal("item", Var("list"), IlType.Int, null), new IlAssign(Var("s"), Var("item"), null)), null);
         var m = new IlTemp("m", Var("pair"), IlType.Int, null);
         var n = new IlLocal("n", Var("m"), IlType.Int, null);
         var body = Block(loop, each, m, n, new IlReturn(Var("n"), null));

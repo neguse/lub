@@ -164,9 +164,6 @@ public static class IlTypeCheck
                 return null;
             case IlIndex index: return IndexRule(index);
             case IlLen len: return IsSequence(len.E.Ty) || IsKind(len.E.Ty, IlTypeKind.String) ? null : "length of " + Show(len.E.Ty);
-            case IlForeachList each: return IsSequence(each.Coll.Ty) || IsKind(each.Coll.Ty, IlTypeKind.HashSet) || IsKind(each.Coll.Ty, IlTypeKind.Queue) ? null : "IlForeachList over " + Show(each.Coll.Ty);
-            case IlForeachDict each: return IsKind(each.Coll.Ty, IlTypeKind.Dict) ? null : "IlForeachDict over " + Show(each.Coll.Ty);
-            case IlForeachRunes each: return IsKind(each.Str.Ty, IlTypeKind.String) ? null : "IlForeachRunes over " + Show(each.Str.Ty);
             case IlIsType test:
                 if (!IsReference(test.E)) return "IlIsType of " + Show(test.E.Ty);
                 return IsKind(test.Target, IlTypeKind.Class) || IsKind(test.Target, IlTypeKind.Interface) || IsKind(test.Target, IlTypeKind.HostInterface) || test.Target.IsTypedCollection
