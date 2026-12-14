@@ -74,7 +74,7 @@ public class IlNullCheckTests
     {
         var export = Exported();
         Assert.Contains("IlField(IlNonNull(IlVar(\"b\"))", Body(export, "P", "Read"));
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlField(IlNonNull(IlVar(\"b\")), \"Next\"), \"Box\"); IlReturn(IlField(IlNonNull(IlVar(\"__tcs_t0\")), \"F\")) }", Body(export, "P", "ReadChain"));
+        Assert.Equal("{ IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"b\")), \"Next\"), \"Box\"); IlReturn(IlField(IlNonNull(IlVar(\"<t0>\")), \"F\")) }", Body(export, "P", "ReadChain"));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class IlNullCheckTests
         var call = Body(Exported(), "P", "CallOwn");
         int made = call.IndexOf("IlNewObj(\"Box\"");
         int argument = call.IndexOf("IlStaticCall(\"P\", \"Arg()\"");
-        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"__tcs_t0\")), \"Plus(int)\"");
+        int invoke = call.IndexOf("IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"Plus(int)\"");
         Assert.True(made >= 0 && made < argument && argument < invoke, call);
     }
 

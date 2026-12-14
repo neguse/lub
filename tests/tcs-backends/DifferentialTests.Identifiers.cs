@@ -1,38 +1,254 @@
 namespace TinyCs.Backends.Tests;
 
-// User identifiers become names in both backends with their C# spelling. Spellings
-// that collide with names reserved by the generated code stop on both backends with the same shared facts diagnostic before
-// IL is produced
+// User identifiers keep their C# spelling on both backends, and no spelling is reserved: the names the compiler makes have their own forms,
+// and the C name of an entity is an injective encoding of its C# path (Compiler/Names.cs). Each program runs as on .NET
 public class IdentifiersDifferentialTests
 {
-    private const string IdentifierProgram = """
-        using System;
-        namespace Game_Core { public class X { } }
-        public class My_Type { public int __hp; }
-        public class P
-        {
-            public void @new() { }
-            public static void Main()
-            {
-                var 速度 = 1;
-                Console.WriteLine(速度);
-            }
-        }
-        """;
-
-    [Fact]
-    public void ReservedIdentifiers_BothBackendsStopWithDiagnostic()
+    // Names that start with `__`: an operator is named by its metadata name (`op_Addition(V,V)`) and the compiler's temporaries `<b0>`, so `__add`, `__tcs_b0` and `__vm_tmp1_0` are the program's own
+    [CFact]
+    public void DoubleUnderscoreNames_RunLikeDotnet()
     {
-        foreach (var run in new Func<object>[]
-                 {
-                     () => Backends.EmitVm([IdentifierProgram], "P"),
-                     () => Backends.EmitC([IdentifierProgram], "P"),
-                 })
-        {
-            var ex = Assert.Throws<InvalidOperationException>(run);
-            Assert.Contains("(3,35): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__hp)", ex.Message);
-            Assert.Contains("(6,5): error TCS1001: unsupported syntax: ReservedClassKey(new)", ex.Message);
-        }
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            public struct V
+            {
+                public int X;
+                public int __hp;
+                public V(int x) { X = x; __hp = 0; }
+                public static V operator +(V a, V b) => new V(a.X + b.X);
+                public static V __add(V a, V b) => new V(a.X * 100 + b.X);
+                public static V operator -(V a) => new V(-a.X);
+                public static V __unm(V a) => new V(a.X + 1000);
+                public V __copy() => new V(X + 7);
+            }
+            public class __T { public int __f = 4; public int __m() => __f + 1; }
+            public static class P
+            {
+                static int __tcs_a(int __tcs_b) => __tcs_b + 1;
+                public static void Main()
+                {
+                    var a = new V(1);
+                    var b = new V(2);
+                    Console.WriteLine((a + b).X);
+                    Console.WriteLine(V.__add(a, b).X);
+                    Console.WriteLine((-a).X + " " + V.__unm(a).X + " " + a.__copy().X);
+                    var __tcs_b0 = 5;
+                    var list = new List<int> { 3, 1, 2 };
+                    int __tcs_b1 = 0;
+                    foreach (var x in list) __tcs_b1 += x * __tcs_b0;
+                    var __tcs_elements = list.Count;
+                    Console.WriteLine(__tcs_b1 + " " + __tcs_elements + " " + __tcs_a(1));
+                    var t = new __T();
+                    Console.WriteLine(t.__m());
+                    int __vm_tmp1_0 = 3; int __a0 = 4; int __tcs_r = 5;
+                    Func<int, int> f = __tcs_a => __tcs_a + __vm_tmp1_0 + __a0 + __tcs_r;
+                    Console.WriteLine(f(1));
+                }
+            }
+            """;
+        Assert.Equal("3\n102\n-1 1001 8\n30 3 2\n5\n13", Backends.AssertParity(program, "P"));
+    }
+
+    // `self` as a type, a field, a parameter and a local: IL names the receiver `<this>`
+    [CFact]
+    public void SelfAsAName_RunsLikeDotnet()
+    {
+        const string program = """
+            using System;
+            public class self { public int v = 1; }
+            public class Thing
+            {
+                public int self = 2;
+                public int N = 3;
+                public int Add(int self) => self + N + this.self;
+                public int Local() { var self = 10; return self + N; }
+                public Func<int, int> Lam() => self => self + N;
+            }
+            public struct Pt
+            {
+                public int X;
+                public Pt(int x) { X = x; }
+                public int Plus(int self) => self + X;
+                public int Get(Pt self) => self.X + X;
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    var t = new Thing();
+                    Console.WriteLine(t.Add(5) + " " + t.Local() + " " + t.Lam()(1));
+                    Console.WriteLine(new self().v);
+                    var p = new Pt(4);
+                    Console.WriteLine(p.Plus(1) + " " + p.Get(new Pt(6)));
+                }
+            }
+            """;
+        Assert.Equal("10 13 4\n1\n5 10", Backends.AssertParity(program, "P"));
+    }
+
+    // Members named `new` and `ctor`: a constructor is `new(int)` and a method `@new(int)`, and the constructor a struct has without declaring one is `ctor` without a parameter list
+    [CFact]
+    public void MembersNamedNewAndCtor_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            public class K
+            {
+                public int V;
+                public K(int v) { V = v; }
+                public int @new(int x) => x + V;
+                public int ctor(int x) => x * V;
+                public static K Make() => new K(3);
+            }
+            public struct S
+            {
+                public int V;
+                public S(int v) { V = v; }
+                public int ctor(int x) => x + V + 100;
+                public int @new() => V * 2;
+            }
+            public record R(int A) { public int @new(int b) => A + b; }
+            public static class P
+            {
+                public static void Main()
+                {
+                    var k = new K(2);
+                    Console.WriteLine(k.@new(1) + " " + k.ctor(5) + " " + K.Make().V);
+                    var s = new S(4);
+                    Console.WriteLine(s.ctor(1) + " " + s.@new());
+                    Console.WriteLine(new R(5).@new(6));
+                }
+            }
+            """;
+        Assert.Equal("3 10 3\n105 8\n11", Backends.AssertParity(program, "P"));
+    }
+
+    // Types named like the runtime's (`Math`, `List`, `String`, ...; `Math` and `TinySystem` in a namespace, as the .NET run of the tests names the library's by those names) and like its macros (`STRING`, `RECORD`, `BOX.I32`): types are named by their paths, built-in operations by their rows, and the runtime has no name in the spaces of the C names of entities
+    [CFact]
+    public void TypesNamedLikeTheRuntime_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            namespace Game { public class Math { public static int Max(int a, int b) => a + b; } public class TinySystem { public int T = 5; } }
+            public class List { public int N = 3; }
+            public class Dict { public int N = 4; }
+            public class String { public string S = "s"; }
+            public class TcsQueue { public int Q = 6; }
+            public class TcsHashSet { public int H = 7; }
+            public class STRING { public int V = 8; }
+            public class RECORD { public int V = 9; }
+            namespace BOX { public class I32 { public int V = 10; } }
+            public static class P
+            {
+                public static void Main()
+                {
+                    Console.WriteLine(Game.Math.Max(1, 2) + " " + System.Math.Max(1, 2));
+                    var l = new List<int> { 1, 2 };
+                    Console.WriteLine(l.Count + new List().N + new Dict().N);
+                    var d = new Dictionary<string, int>();
+                    d["a"] = 1;
+                    Console.WriteLine(d.Count + new String().S + new Game.TinySystem().T + new TcsQueue().Q + new TcsHashSet().H);
+                    var q = new Queue<int>(); q.Enqueue(1);
+                    var h = new HashSet<int> { 1, 2 };
+                    Console.WriteLine(q.Count + h.Count);
+                    Console.WriteLine(new STRING().V + new RECORD().V + new BOX.I32().V);
+                    object o = new RECORD();
+                    Console.WriteLine(o is RECORD);
+                    object s = "x";
+                    Console.WriteLine(s is string);
+                }
+            }
+            """;
+        Assert.Equal("3 2\n9\n1s567\n3\n27\nTrue\nTrue", Backends.AssertParity(program, "P"));
+    }
+
+    // `Math` and `TinySystem` of the program in the global namespace. The .NET run of the tests names the library's by those names,
+    // so the expected stdout is that of a plain .NET run of the same program
+    [CFact]
+    public void GlobalTypesNamedMathAndTinySystem_RunOnBothBackends()
+    {
+        const string program = """
+            using System;
+            public class Math { public static int Max(int a, int b) => a + b; }
+            public class TinySystem { public int T = 5; }
+            public static class P
+            {
+                public static void Main()
+                {
+                    Console.WriteLine(Math.Max(1, 2) + " " + System.Math.Max(1, 2) + " " + new TinySystem().T);
+                }
+            }
+            """;
+        Assert.Equal("3 2 5", Backends.AssertBackendParity(program, "P"));
+    }
+
+    // A generic `List<T>` of the program beside the library's: the text of the program's type in a parameter list is `global::List<int>`, so the two overloads of `M` are two methods
+    [CFact]
+    public void AGenericListOfTheProgram_RunsLikeDotnet()
+    {
+        const string program = """
+            using System;
+            public class List<T> { public T Only; public List(T x) { Only = x; } public int Count => 1; }
+            public class Random { public int Next() => 4; }
+            public static class P
+            {
+                static int M(List<int> a) => a.Count * 10;
+                static int M(System.Collections.Generic.List<int> a) => a.Count;
+                public static void Main()
+                {
+                    var mine = new List<int>(5);
+                    var lib = new System.Collections.Generic.List<int> { 1, 2, 3 };
+                    Console.WriteLine(M(mine) + " " + M(lib) + " " + mine.Only + " " + new Random().Next());
+                    object o = mine;
+                    Console.WriteLine((o is List<int>));
+                }
+            }
+            """;
+        Assert.Equal("10 3 5 4\nTrue", Backends.AssertParity(program, "P"));
+    }
+
+    // Methods that differ only by their type parameter count: the text of a closed generic method has its type arguments
+    [CFact]
+    public void OverloadsByTypeParameterCount_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            public class G
+            {
+                public static string M(int x) => "plain" + x;
+                public static string M<T>(int x) => "generic" + x;
+                public static string M<T, U>(int x) => "two" + x;
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    Console.WriteLine(G.M(1) + G.M<string>(2) + G.M<int, int>(3));
+                }
+            }
+            """;
+        Assert.Equal("plain1generic2two3", Backends.AssertParity(program, "P"));
+    }
+
+    // `Box` beside `Box<T>`: types are looked up by name and type parameter count
+    [CFact]
+    public void TypesThatDifferByTypeParameterCount_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            public class Box { public int V = 1; }
+            public class Box<T> { public T V; public Box(T v) { V = v; } }
+            public static class P
+            {
+                public static void Main()
+                {
+                    Console.WriteLine(new Box().V + " " + new Box<int>(2).V + new Box<string>("s").V);
+                }
+            }
+            """;
+        Assert.Equal("1 2s", Backends.AssertParity(program, "P"));
     }
 
     // Non-ASCII names of namespaces, types, members, enum members, record parameters, locals and lambdas run as on .NET:

@@ -171,15 +171,14 @@ public static class Subset
         return count;
     }
 
-    // Overloads get a separate key by appending the parameter types to the name. A declaration whose resulting name has the same spelling as another member of the same type is left out
-    public static bool IsCollidingOverload(TypeDeclSym t, Symbol m)
+    // Whether m implements a method of a --ref interface (its text is its C# name, Names.Method) that another method of t also implements under that name
+    public static bool ImplementsRefInterfaceOverload(TypeDeclSym t, Symbol m)
     {
         var name = Names.Method(m);
+        if (name != m.Name) return false;
         foreach (var other in t.Members)
         {
-            if (other == m) continue;
-            var otherName = other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" ? Names.Method(other) : other.Name;
-            if (otherName == name) return true;
+            if (other != m && other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" && Names.Method(other) == name) return true;
         }
         return false;
     }

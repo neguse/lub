@@ -367,7 +367,7 @@ public sealed class ExprBinder
         for (int i = 0; i < elements.Count; i++) items.Add(_b.Val(elements[i], e.Item(i)));
         if (!IsStruct(type)) return new Operand(_b.Refused1("tuple of type " + type.Name, type, origin).E, type, null);
         // A tuple is a value of the library's ValueTuple struct: without the library among the sources it has no declaration to be a value of
-        if (!_b.C.TypesByFullName.ContainsKey("System.ValueTuple" + items.Count)) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
+        if (!_b.C.TypesByFullName.ContainsKey(Compilation.TupleKey(items.Count))) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
         for (int i = 0; i < items.Count; i++)
         {
             if (items[i].Type.Canon != type.Args![i].Canon) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);

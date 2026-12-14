@@ -395,7 +395,7 @@ public sealed class BinderState : TempSource
     /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。</summary>
     public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
-        var local = new LocalSym("__tcs_b" + Temps.Count, value.Type);
+        var local = new LocalSym(Names.Temp("b" + Temps.Count), value.Type);
         Temps.Add(local);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
         return new BoundLocal(local, value.Type, value.Origin);
@@ -404,7 +404,7 @@ public sealed class BinderState : TempSource
     // A temporary that is not declared by a statement of its own (the element of a foreach that converts)
     public LocalSym TempLocal(TypeSym type)
     {
-        var local = new LocalSym("__tcs_b" + Temps.Count, type);
+        var local = new LocalSym(Names.Temp("b" + Temps.Count), type);
         Temps.Add(local);
         return local;
     }
@@ -427,7 +427,7 @@ public sealed class BinderState : TempSource
         {
             var l = moved[i];
             // The element of a foreach that converts has no name of its own
-            l.IlName = "__tcs_b" + (first + i);
+            l.IlName = Names.Temp("b" + (first + i));
             if (l.Name != "") l.Name = l.IlName;
             Temps[first + i] = l;
         }
@@ -469,7 +469,7 @@ public sealed class BinderState : TempSource
         {
             var l = moved[i];
             // The element of a foreach that converts has no name of its own
-            l.IlName = "__tcs_b" + (first + i);
+            l.IlName = Names.Temp("b" + (first + i));
             if (l.Name != "") l.Name = l.IlName;
             Temps[first + i] = l;
         }
@@ -521,15 +521,7 @@ public sealed class BinderState : TempSource
         if (Checks.Checking(at)) Checks.DoubleLocal(l, at);
         if (l.Name == "_") return;
         CheckClash(l.Name, at);
-        // Avoid names IL refers to by their bare name (LocalNames.IsReserved) and global type names (IL refers to types by name).
-        // A renamed name must not collide with other identifiers in the file
-        string ln = l.Name;
-        if (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln))
-        {
-            ln = ln + "_";
-            while (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln) || at.File.Identifiers.Contains(ln)) ln = ln + "_";
-        }
-        l.IlName = ln;
+        l.IlName = l.Name;
         l.Depth = Depth;
         Locals!.Vars[l.Name] = l;
     }

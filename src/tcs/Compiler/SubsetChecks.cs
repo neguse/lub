@@ -669,12 +669,13 @@ public sealed class SubsetChecks
             if (i.Decl != null && i.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), BaseTypeNode(t, i.Decl));
         }
         if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
-        // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
-        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
         foreach (var m in t.Members)
         {
-            if (m.Kind == SymKind.Method && m.Decl != null && m.Decl.Kind == NodeKind.Method && Subset.IsCollidingOverload(t, m)) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl);
+            // Runtime: the host calls a method of a --ref interface by its C# name, so a type implements one method of each name of it
+            if (m.Kind == SymKind.Method && m.Decl != null && m.Decl.Kind == NodeKind.Method && Subset.ImplementsRefInterfaceOverload(t, m)) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl);
         }
+        // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
     }
 
     // Whether the interface members are implemented (CS0535)

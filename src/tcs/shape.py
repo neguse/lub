@@ -519,7 +519,7 @@ PREDICATES = [
      lambda: find(files(COMPILER, ".cs"), r"AbstractClass|GenericStaticField|ArrayInitializerExpression|IsRecordClassMember|CheckGenericTypeTest"
                   r"|StructInterfaceConstraint|IsCollidingOverload|GenericArityOverload|Utf8Bytes in string conversion|\"TCS1003\"", strings=True)),
     ("no-reserved-names", "名前の text が衝突しないので、予約名の制約 (List や Math などの型名、new、ctor、self、__ で始まる名前、"
-     "_ を含む型名、ASCII でない識別子) が無い", False,
+     "_ を含む型名、ASCII でない識別子) が無い", True,
      lambda: find(files(COMPILER, ".cs"), r"NonAsciiIdentifier|DoubleUnderscoreIdentifier|Underscore(Namespace|Type)Name|ReservedIdentifier"
                   r"|RuntimeGlobal|ReservedClassKey", strings=True)),
 

@@ -625,7 +625,7 @@ public sealed class CEmitter
         _breakTargets.Clear();
         if (method.Body != null) CaptureNamesIn(method.Body);
         PushScope();
-        if (selfVar != null) AddVariable("self", selfVar);
+        if (selfVar != null) AddVariable(Names.This, selfVar);
         for (int i = 0; i < _currentMethodFact.Parameters.Count; i++)
         {
             var parameter = _currentMethodFact.Parameters[i];
@@ -3717,7 +3717,7 @@ public sealed class CEmitter
     {
         if (expr is IlVar v)
         {
-            if (v.Name == "self" && _structSelfOwner)
+            if (v.Name == Names.This && _structSelfOwner)
             {
                 var selfPlace = RenderStructPlace(v);
                 owner = "v_owner";
@@ -4027,7 +4027,7 @@ public sealed class CEmitter
                     parameters[i].Type));
         var selfVariable = new Variable("v_self", type);
         selfVariable.Boxed = true;
-        AddVariable("self", selfVariable);
+        AddVariable(Names.This, selfVariable);
         BeginBody(StructCtorFunction(st, ctor));
         Line($"static {type.CName}");
         var declared = new List<string>();
@@ -4413,7 +4413,7 @@ public sealed class CEmitter
                     if (!f.IsStatic) AddCapturedNames(f.Init);
                 }
                 if (ctor != null) AddCapturedNames(ctor.Body);
-                AddVariable("self", new Variable("object", CType.Ref(cls.Name)));
+                AddVariable(Names.This, new Variable("object", CType.Ref(cls.Name)));
                 BoxCapturedParameters();
                 string? baseName = cls.BaseName;
                 if (baseName != null)

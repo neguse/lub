@@ -29,7 +29,6 @@ public class SelfHostDiagnosticsTests
     [InlineData("CS1032", "public class C { }\n#define X\n")]
     [InlineData("CS0144", "public abstract class A { } public static class P { public static object F() => new A(); }")]
     [InlineData("CS0418", "public abstract sealed class A { }")]
-    [InlineData("TCS1001", "public class C { private int __x; }")]
     [InlineData("TCS1001", "public class C { public C(int a) : this() { } public C() { } }")]
     [InlineData("TCS1001", "public class C { long x; }")]
     [InlineData("TCS1001", "public interface I<T> { } public interface J : I<string[,]> { }")]

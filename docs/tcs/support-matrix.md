@@ -155,7 +155,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `interface` | **Y** | 値を作らない型。実装する interface の一覧は class / record の実行時の型が持つ (il-spec §2)。class の `is I` / `as I` / 型 switch は §型パターンの行。property は実装の形 (自動 property、custom、式本体、record の positional) によらず interface 経由なら `get_X` / `set_X` を呼ぶ。継承した interface の member も派生した interface の型から呼べる。実装のない property は C# と同じ CS0535 で、field では実装できない |
 | `enum` | **Y** | initializer 無しの field / auto property / `default(E)` の既定値は member 値に依らず 0。member の値は基底型 (byte / sbyte / short / ushort / int / uint) の定数を実行時の 32 bit の 2 の補数に写す (uint の 0x80000000 は int.MinValue)。8 / 16 bit の基底型の enum への変換 (cast と、定数の `unchecked((E)x)`) と演算 (`++` `--` `~`、enum と整数の `+` `-`、enum どうしの `-`、`+=` `-=`) は C# の unchecked と同じく基底型の範囲へ wrap する (byte の 255 の `++` は 0)。uint の enum の大小 (`<` `<=` `>` `>=` と関係パターン) と比較なしの `List.Sort()` は符号なしの値の順。文字列化 (`ToString()`・文字列連結・補間・`Console.WriteLine`、`E?` も) は Enum.ToString と同じく member 名、`[Flags]` は名前の `", "` 連結、表せない値は数値 (uint の enum は符号なし。`String.FormatEnum`、名前の表は文字列化する地点にだけ出す。`--ref` の enum は stub の名前)。書式は `ToString("G" / "F" / "D")` と補間の `{e:G}` / `{e:F}` (名前 / 名前の組み合わせ) と `{e:D}` (数値。uint の enum は符号なしで `2147483648`)。`ToString` の他の書式 (`"X"` 等、定数でない書式) は TCS1002、補間の他の書式は TCS1001 `UnsupportedFormatSpecifier`。generic の `T` に入れた enum (単相化した IL の `String.FormatEnum`) と `string.Join` に渡した enum の List / 配列 (`String.JoinEnum`) も member 名。`object` に入れた enum は数値のまま (実行時の値が enum の型を持たない) |
 | `delegate` 型定義 | **N/A** | Action/Func で代替 |
-| ネストされた型 (class / struct / record / record struct / enum / interface の中の型) | **Y** | 独立の型で、IL の名前は外側の型の名前を `_` でつなぐ (`Outer.Inner` → `Outer_Inner`、`Game.Outer.Inner` → `Game_Outer_Inner`)。C も同じ名前。外側の型の private を読める。generic な型の中の型は TCS1001 `NestedTypeInGenericType`。generic でない型の中の generic な型は可 |
+| ネストされた型 (class / struct / record / record struct / enum / interface の中の型) | **Y** | 独立の型で、IL の名前は外側の型の名前と `.` でつないだ C# の path (`Outer.Inner`、`Game.Outer.Inner`)。C の名前は `Tcs_Game_Outer_Inner` (§28)。外側の型の private を読める。generic な型の中の型は TCS1001 `NestedTypeInGenericType`。generic でない型の中の generic な型は可 |
 
 ---
 
@@ -165,7 +165,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 
 | 機能 | 状態 | 備考 |
 |------|:----:|------|
-| `namespace N { }` (ブロック) | **Y** | IL の型の名前は平ら。namespace の中の型は namespace 修飾名を `_` でつないだ名前 (`A.Color` → `A_Color`、`Game.Gfx.Color` → `Game_Gfx_Color`)、namespace に属さない型は simple 名。型の IL の名前は他の型の有無に左右されない。`--ref` 型は namespace と入れ子の型名を全小文字で `.` でつないだ host の path (`Lub.Gfx` → `lub.gfx`)、enum はその型か namespace の下に平らに置く |
+| `namespace N { }` (ブロック) | **Y** | IL の型の名前は C# の path (`A.Color`、`Game.Gfx.Color`、namespace の中の generic な型を閉じた `N.Box<int>`)、namespace に属さない型は simple 名。型の IL の名前は他の型の有無に左右されない (§28)。`--ref` 型の host の名前は namespace と入れ子の型名を全小文字で `.` でつないだ path (`Lub.Gfx` → `lub.gfx`)、enum はその型か namespace の下に平らに置く |
 | `namespace N;` (ファイルスコープ, C# 10) | **Y** | |
 | `using System;` | **Y** | Roslyn 解決 |
 | `using static` (C# 6) | **-** | |
@@ -202,12 +202,12 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | インスタンスメソッド | **Y** | |
 | 静的メソッド | **Y** | |
 | メソッドの overload | **Y** | IL の名前は C# の名前と引数の型 (`Sum(List<T>,Func<T,int>)`、§28) で、overload の数に依らない。interface の method を実装する method は interface の method の名前 (interface 経由の呼び出しと同じ名前)。別の interface の同じ名前の method (`IA.F(int)` と `IB.F(string)`、`IHandle<int>` と `IHandle<string>`) は別の method として実装できる。`--ref` の型の overload の呼び出しと、`--ref` の interface の overload の実装は TCS1001 `MethodOverload` (host は C# の名前で呼ぶ) |
-| コンストラクタ | **Y** | 複数書ける。IL の名前は class が `new`、struct が `ctor` で、method と同じく引数の型を持つ (`C.new(int)`、`S.ctor(float,float)`)。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
+| コンストラクタ | **Y** | 複数書ける。IL の名前は `new` と引数の型 (`C.new(int)`、`S.new(float,float)`) で、`new` という名前の method (`@new(int)`) とは別の名前である。呼び出し箇所は束縛で選んだ constructor を直接呼ぶ。`: this(...)` は TCS1001 `ThisConstructorInitializer` |
 | 静的コンストラクタ | **-** | |
 | デストラクタ / ファイナライザ | **N/A** | |
 | イベント | **-** | |
 | インデクサ (`this[int]`) | **-** | |
-| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.__add` / `V.__sub` / `V.__mul` / `V.__div` / `V.__mod` / `V.__unm` に parameter の型を付けた名前: `V.__mul(V,V)`、`V.__mul(V,float)`) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
+| 演算子オーバーロード | **P** | 二項 `+ - * / %` と単項 `-`。IL は static 関数 (`V.op_Addition` / `V.op_Subtraction` / `V.op_Multiply` / `V.op_Division` / `V.op_Modulus` / `V.op_UnaryNegation` に parameter の型を付けた名前: `V.op_Multiply(V,V)`、`V.op_Multiply(V,float)`。C# は同じ parameter のこの名前の method を書かせない) で、呼び出し箇所が束縛で選んだ overload を直接呼ぶ (実行時の振り分けは無い)。`==`/`!=`/比較系は TCS1001 (record の値の等価は合成する) |
 | 暗黙/明示変換演算子 | **-** | TCS1001 |
 | ローカル関数 (C# 7) | **-** | unsupported 診断あり |
 | 静的ローカル関数 (C# 8) | **-** | unsupported 診断あり |
@@ -441,7 +441,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 |------|:----:|------|
 | 組み込み `List<T>`, `Dictionary<K,V>` | **Y** | 単相化した要素型で持つ |
 | `Action<T>` / `Func<T,R>` | **P** | closure (tcs VM は proto と捕捉の列、C は lifted 関数と捕捉の cell) |
-| ユーザー定義ジェネリック型 (class / record / struct / record struct / interface) | **Y** | IL では、使う型引数ごとの閉じた型になる (単相化。top level の型と、generic でない型の中の型だけ)。static field / static auto property は TCS1001 `GenericStaticField` (const は可)。外から `Box<int>.M()` のように static member を呼ぶ形は対象外 |
+| ユーザー定義ジェネリック型 (class / record / struct / record struct / interface) | **Y** | IL では、使う型引数ごとの閉じた型 (`N.Box<int>`) になる (単相化)。名前と型 parameter の数で区別するので、`Box` と `Box<T>` を並べて書ける。static field / static auto property は TCS1001 `GenericStaticField` (const は可)。外から `Box<int>.M()` のように static member を呼ぶ形は対象外 |
 | ジェネリックメソッド | **Y** | tcs VM と C は閉じた method に特殊化する。method group (`G.Id<int>`、型引数を推論させた `G.Id`) も。interface の generic method は、interface と実装する型に同じ名前の閉じた method を作る |
 | 型制約 (`where T : ...`) | **Y** | Roslyn が検査し、interface 制約の member 呼び出しは実装の method を呼ぶ。`IComparable<T>` 経由の比較などは API 側で TCS1002 (§12) |
 | 共変性/反変性 (`in`/`out`, C# 4) | **-** | |
@@ -540,9 +540,9 @@ C# の予約語でない名前は、他の言語の予約語と同じ綴り (`en
 
 | 識別子 | 状態 | 備考 |
 |--------|:----:|------|
-| `self` と同名の宣言 | **-** | TCS1001 `ReservedIdentifier(self)` (ローカル束縛も写さずに止める)。IL は instance member の receiver を `self` と呼ぶ。`__tcs_` を含む `__` で始まる名前は `DoubleUnderscoreIdentifier` (§28) |
-| runtime の型と同名の型宣言 (`TinySystem`, `List`, `Dict`, `Math`, `String`, `TcsQueue`, `TcsHashSet`) | **-** | TCS1001 `RuntimeGlobalIdentifier(name)`。build を止める error (§24)。namespace の中の型も同じ。集合は `Compliance.RuntimeGlobals`。interface と `Random` は対象外 |
-| ユーザ型と同名のローカル束縛 (`static int Sum(V a, int V)` 等) | **Y** | IL の local の名前は `V` → `V_` に写す (IL は型を名前で参照する: `V.new`、operator の `V.__add`、型内 static member)。写した先がユーザ型名か、同じ member body (lambda 連鎖を含む) の識別子と同じなら更に `_` を足す。宣言と全参照 (closure 内含む) を同じ symbol として写す (`LocalNames`) |
+| `self`、`__` で始まる名前 (`__hp`、`__tcs_b0`) | **Y** | 名前のまま。IL は instance member の receiver を `<this>`、compiler が作る一時の変数を `<t0>` のように呼び、識別子はこれを綴れない (§28) |
+| runtime や library の型と同名の型宣言 (`TinySystem`, `List`, `Dict`, `Math`, `String`, `TcsQueue`, `TcsHashSet`, `STRING`) | **Y** | program の型。型は path で、組み込みの操作は表の行で名指し、C の runtime は entity の C の名前の prefix の外に名前を持つ (§28)。generic な型は名前と type parameter の数で引くので、`List` を宣言しても `List<int>` は library の型である |
+| ユーザ型と同名のローカル束縛 (`static int Sum(V a, int V)` 等) | **Y** | IL の local の名前も `V` のまま (IL は型を path で名指す)。同じ member の同じ名前の pattern 変数だけは `x_2` のように分ける (`LocalNames`) |
 | verbatim 識別子 (`@float`, `@out` 等) | **Y** | `@` を除いた名前 |
 
 ---
@@ -975,14 +975,14 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。tcs VM だけが持てない形 (List、Queue、HashSet、`Dictionary<K, bool>` への cast と型 test) は `tcs vm` だけを止める。analyzer は warning のまま (`.editorconfig` で上書き可能)。TCS1003 は予約した code で、出すものは無い (配列と Dictionary の値も .NET と同じく null を持つ) |
 | 未対応 BCL API の診断 | **Y** | TCS1002 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有。core API allowlist は完全シグネチャ単位で、member 外に加えて名前だけ一致する未実装 overload も検出する。完全修飾型qualifierはmemberとして重複診断しない |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
-| namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` は IL 名 `A_Color`) |
+| namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` も C# の path `A.Color`) |
 | entry (`static void Main()`) | **Y** | 引数も戻り値も無い `static void Main()` を持つ class が entry になる (tcs vm と C で同じ規則)。top-level 文があれば、`--entry` の指定が無い限りそれが entry。`Main(string[] args)` や `int Main()` は entry にならず、その class を `--entry` に指定すると `no static void Main() entry point in <class>` で止まる。指定なしで複数あると C は `multiple Main entry points; pass --entry CLASS` で止まり、tcs vm は entry の無い module を作る |
 | CLI | **Y** | `tcs check a.cs b.cs [--ref stub.cs]`, `tcs vm ... -o out.tcsb`, `tcs c ... -o out.c`, `--help`, `--version`。subcommand の無い呼び出しは usage と exit 1 |
 | CI gate | **Y** | GitHub Actions でテストのランナーの label `tcs` (`dotnet test`、sample の `tcs check`、analyzer demo) |
 | 実行 trace | **Y** | `tcs vm --trace <path-prefix>` で対象ファイルの文と代入を記録する (prefix は path の segment 単位。README) |
 | watch モード | **Y** | `tcs vm --watch` でファイル監視、reload の batch か restart を標準出力に書く (README) |
 | 依存 lock / publish runtime 同梱 | **Y** | package pin + packages.lock.json + `tcs c` が埋め込む runtime の C |
-| 予約された綴りの識別子 | **Y** | `self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` は error (§28。非 ASCII は `tcs c` だけを止める)。analyzer / `tcs check` は TCS1001 `ReservedIdentifier(self)` / `DoubleUnderscoreIdentifier(__x)` 等 |
+| 予約された綴りの識別子 | **Y** | 予約された綴りは無い。`self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` も書ける (§28) |
 
 ## 25. 許容される C# エラー (TinyC# 固有)
 
@@ -1025,41 +1025,32 @@ C# と tcs VM の意味論差のうち、正規化 (bool 表記) で吸収でき
 
 ## 28. 名前規則
 
-名前は表を持たず規則で写す (`Compiler/Declarer.cs` の `HostNames` と `IlNames.cs`)。user の型 (入力の tree に宣言された型) の
-member は C# の識別子をそのまま IL / C の名前にし、`--ref` の型 (host) の member だけ
-host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) は写さない。
-`--ref` の型の path は host の関数の名前 (IL の foreign 関数、C の `tcs_host_<path を _ 連結>`) になる。
+名前の text は `Compiler/Names.cs` の 1 つの module が、entity の identity (宣言の名前、持ち主、parameter の型) から作る。text は 4 つの形を持つ。
 
-| C# | IL の名前 | 規則 |
-|----|-----|------|
-| user の field / property `hp`, `_maxHp`, `XMLValue` | `hp`, `_maxHp`, `XMLValue` | C# の識別子のまま |
-| user の enum メンバ `BigValue`, `RGBA8` | `BigValue`, `RGBA8` | C# の識別子のまま |
-| method `BeginPass()`, `Show(int)`, `Take(out int, int[])`, `Total<T>(List<T>, Func<T, float>)` を `int` で閉じたもの | `BeginPass()`, `Show(int)`, `Take(out int,int[])`, `Total<int>(List<int>,Func<int,float>)` | C# の名前と引数の型。overload の数に依らない (overload を足しても元の method の名前は変わらない)。宣言した型は IL の型の名前、参照型の `?` は付けない。interface の method を実装する method は interface の method の名前。host は C# の名前で引ける: tcs VM は `tvm_find(vm, "Game.Show")` (その名前の method が 1 つのとき)、C の `--lib` は `tcs_entry_<Class>_<Method>` (class にその名前の method が 1 つのとき。overload は引数の型を付けた C の名前) |
-| 入れ子の型 `Outer.Inner`、namespace の中の `Game.Outer.Inner` | `Outer_Inner`、`Game_Outer_Inner` | 外側の型と namespace の名前を `_` でつなぐ。型名の `_` は TCS1001 なので、別の型と同じ名前にならない |
-| ユーザ型と同名のローカル束縛 `V` | `V_` | `_` を後置。同じ member body に `V_` があれば `V__` のように足す |
-| custom property `Width` | `get_Width` / `set_Width` | accessor 名の接頭辞に C# の名前 |
-| record の positional parameter `PosX` | field `PosX` (ctor 引数も C# 名) | そのまま |
-| entry の callback `OnInit`, `OnFrame`, `OnReload` | `OnInit`, `OnFrame`, `OnReload` | host は C# の名前で呼ぶ |
-| `--ref` 型の member `BeginPass`, `_maxHp` | `begin_pass`, `_max_hp` | 先頭を小文字にし、以降の大文字の前に `_` を入れて小文字化。先頭の `_` は保つ。小文字を含まない名前 (`CLEAR`) は既に snake_case とみなす |
-| `--ref` 型の enum メンバ `DontCare`, `Depth24Stencil8` | `DONT_CARE`, `DEPTH24_STENCIL8` | 上の結果を全大文字 |
-| `--ref` 型の static アクセス `Lub.Gfx.BeginPass` | `lub.gfx.begin_pass` | 入れ子の型名を全小文字で `.` 結合 |
-| `--ref` 型に入れ子の enum `Lub.Gfx.PixelFormat.Rgba8` | `lub.gfx.RGBA8` | enum 名を省いて親の下に平らに置く |
-| `--ref` 型のパスの先頭と同名のローカル束縛 `lub` | `lub_` | ユーザ型と同名のローカル束縛と同じ規則 |
-| `const` field (enum メンバ以外) | 値を inline | C# の意味論どおり |
-| BCL / TinySystem のメンバ (`List.Add`, `Math.Min`) | runtime の名前のまま | source に宣言の無い symbol は写さない |
+- display: C# の書き方の path。型は namespace と外側の型を `.` でつなぎ (`Game.Outer.Inner`)、閉じた generic は型引数を付ける (`N.Box<int>`)。member は名前と引数の型 (`Game.Show(int)`)。tcs VM の関数と型の名前、trace、message がこれを使う。
+- short: 引数の型を書かない C# の名前 (`Game.Show`)。host は overload の無い method をこれで引く。
+- host: `--ref` の型と member の wire name (snake_case)。lub-gen も同じ関数を呼ぶ。
+- C: display を C の識別子にした単射の符号化。`Names.CDecode` が display に戻す。
 
-user の field と property は C# の識別子のまま、method は C# の名前と引数の型が IL の名前になるので、同じ型の中で名前が衝突することは無い (識別子は `(` を持てない)。C の識別子は、method の名前の後に `__` と引数の型を置く (`tcs_m_Game_Show__int`。型の中の `,` `<` `>` `[]` などは `Z` と 1 文字で書く: `tcs_m_Game_Take__intZcListZlintZg`)。
+| C# | display (IL、tcs VM) | C | 規則 |
+|----|-----|-----|------|
+| 型 `Game.Player`、入れ子の `Outer.Inner` | `Game.Player`、`Outer.Inner` | `Tcs_Game_Player`、`Tcs_Outer_Inner` | namespace と外側の型を `.` でつなぐ。C は `.` を `_` にする |
+| `_` を含む名前 `A.B_C`、`A_B.C` | `A.B_C`、`A_B.C` | `Tcs_A_B_0C`、`Tcs_A_0B_C` | C は名前の `_` を `_0` と書くので、区切りの `_` と混ざらない |
+| 非 ASCII の名前 `速度` | `速度` | `_1e9_180_19f...` | C は UTF-8 の 1 byte を `_1` と 16 進 2 桁で書く |
+| C# の keyword と同じ綴りの名前 `@event.C` | `@event.C` | `Tcs__140event_C` | display は `@` を付ける |
+| 閉じた generic `N.Box<int>`、`(int, float)` | `N.Box<int>`、`System.ValueTuple<int,float>` | `Tcs_N_Box_2int_3` | C は `<` `>` `,` `[` `]` `?` `(` `)` を `_2`〜`_9` と書く |
+| method `BeginPass()`、`Show(int)`、`Take(out int, int[])`、`Total<T>(List<T>, Func<T, float>)` を `int` で閉じたもの | `BeginPass()`、`Show(int)`、`Take(out int,int[])`、`Total<int>(List<int>,Func<int,float>)` | `tcs_m_Game_Show__int`、`tcs_m_Game_Take__outZsintZcintZa` | C# の名前と引数の型。overload の数に依らない。宣言した型は path で、組み込みの型と同じ綴りなら `global::` を付ける。C は引数の並びを `__` の後に置き、その中では `.` を `_`、ほかの記号を `Z` と 1 文字 (`Zc` は `,`、`Zu` は `_`) で書く |
+| constructor `new C(1)`、struct の値を作る constructor | `new(int)`、宣言なしに持つものは `new` / `ctor` | | 型の中の名前は `new`。`new` という名前の method は `@new(int)` なので別の名前である |
+| operator `V + V` | `op_Addition(V,V)` | | metadata の名前と引数の型 |
+| property `Width` の accessor | `get_Width` / `set_Width` | | |
+| instance member の receiver、compiler が作る一時の変数 | `<this>`、`<t0>` | | 識別子は `<` を持てないので、program の local と同じ名前にならない |
+| entry の callback `OnInit`, `OnFrame`, `OnReload` | `Game.OnInit()` | `tcs_entry_Game_OnInit` | host は short で呼ぶ: tcs VM は `tvm_find(vm, "Game.OnInit")`、C の `--lib` は `tcs_entry_<型>_<method>` (その名前の method が 1 つのとき。overload は引数の型を付けた名前) |
+| `--ref` 型の member `BeginPass`, `_maxHp` | `begin_pass`, `_max_hp` | `f_begin_0pass` | 先頭を小文字にし、以降の大文字の前に `_` を入れて小文字化。先頭の `_` は保つ。小文字を含まない名前 (`CLEAR`) は既に snake_case とみなす |
+| `--ref` 型の enum メンバ `DontCare`, `Depth24Stencil8` | `DONT_CARE`, `DEPTH24_STENCIL8` | | 上の結果を全大文字 |
+| `--ref` 型の static アクセス `Lub.Gfx.BeginPass` | `lub.gfx.begin_pass` | `tcs_host_lub_gfx_begin_pass` | 入れ子の型名を全小文字で `.` 結合。C は host が実装する名前で、`.` を `_` にする |
+| `--ref` 型に入れ子の enum `Lub.Gfx.PixelFormat.Rgba8` | `lub.gfx.RGBA8` | | enum 名を省いて親の下に平らに置く |
+| `const` field (enum メンバ以外) | 値を inline | | C# の意味論どおり |
+| BCL / TinySystem のメンバ (`List.Add`, `Math.Min`) | 組み込みの操作の表の行 | | source に宣言の無い symbol は名前を持たない |
 
-user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。非 ASCII の識別子だけは、C の識別子にできないので `tcs c` だけを止め、`tcs vm` は止めない。`--ref` の型は対象外。
-
-| 識別子 | 診断 | 備考 |
-|----|-----|------|
-| `self` と同名の宣言 (member / 型 / local / parameter) | `ReservedIdentifier(self)` | IL は instance member の receiver を `self` と呼ぶ (§11) |
-| `__` で始まる識別子 (member / 型 / namespace / local / parameter) `__hp` | `DoubleUnderscoreIdentifier(__hp)` | IL が作る名前 (operator の `__add`、`__copy`、一時の変数の `__tcs_*`) の領域 |
-| 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する。C の識別子は ASCII なので `tcs c` だけを止める。tcs VM は名前を UTF-8 の text で持つ |
-| constructor の IL の名前と同名の member `@new`, `ctor` | `ReservedClassKey(new)` | IL の constructor は class が `new`、struct が `ctor` (§2.3) |
-| 型名の `_` `My_Type` | `UnderscoreTypeName(My_Type)` | namespace の中の型の IL の名前は namespace 修飾名を `_` で結合した平らな名前 (`A.B.C` → `A_B_C`) なので、`_` を含む名前は別の修飾名と同じ名前になり得る |
-| namespace 名の `_` `A.B_C` | `UnderscoreNamespaceName(B_C)` | 同上 |
-| `--ref` の interface の実装 `class Impl : IHostHook` | `RefInterfaceImplementation(IHostHook)` | interface 経由の呼び出しは host の名前 (`do_thing`)、実装は C# の名前 (`DoThing`) で届かない。`tcs vm` は止めないが、interface 経由の呼び出しは host の関数を呼ぶ。user の interface の実装と、host の interface を値として受け渡すだけなら可 |
-
-member 名と local 名の `_` (`max_hp`、`_init`、`a_b`) はそのまま書ける。
+entity の C の名前は、種類ごとの prefix (`Tcs_`、`tcs_m_`、`tcs_entry_`、`tcs_new_`、`TCS_TYPE_` など、`Names.CPrefixes`) と display の符号化である。どの prefix もほかの prefix の始まりでなく、runtime と出力が自分で持つ名前はこれらの prefix の外にある (`TCS_TYPEID_STRING`、`TCS_TYPEFLAG_RECORD`、`tcs_gc_new_object` など)。
+宣言の名前と local の名前に予約された綴りは無い。`--ref` の interface の実装は TCS1001 `RefInterfaceImplementation(IHostHook)` で `tcs c` だけを止める (interface 経由の呼び出しは host の名前 (`do_thing`)、実装は C# の名前 (`DoThing`) で届かない)。

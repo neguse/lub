@@ -1,9 +1,8 @@
 namespace TinyCs.Tests;
 
-// Identifiers of user declarations become IL names with their C# spelling. Spellings that collide with
-// reserved names of generated code (starting with `__`, the IL constructor names
-// `new` / `ctor`, `_` in type and namespace names) are build-stopping TCS1001, and
-// check exits 1. --ref types are out of scope
+// Identifiers of user declarations keep their C# spelling. No spelling is reserved: the names the compiler makes (constructors,
+// operators, the receiver, temporaries) have their own forms, and the C name of an entity escapes what C does not have (Compiler/Names.cs).
+// --ref types are out of scope
 [Collection(ConsoleCollection.Name)]
 public class IdentifierDiagnosticTests
 {
@@ -17,37 +16,30 @@ public class IdentifierDiagnosticTests
             public int 速度;
             public void @new() { }
             public int ctor { get; set; }
+            public int self;
             public static int F(int __a)
             {
                 var __b = __a;
                 foreach (var __c in new[] { 1 }) { }
-                return __b;
+                var __tcs_b0 = 1;
+                return __b + __tcs_b0;
             }
         }
         public record R(int __v);
+        public class Math { }
+        public class List { }
         """;
 
-    private static readonly string[] Expected =
-    [
-        "(6,16): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__hp)",
-        "(8,5): error TCS1001: unsupported syntax: ReservedClassKey(new)",
-        "(9,5): error TCS1001: unsupported syntax: ReservedClassKey(ctor)",
-        "(10,25): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__a)",
-        "(12,13): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__b)",
-        "(13,9): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__c)",
-        "(17,17): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__v)",
-    ];
-
     [Fact]
-    public void Transpile_ReservedIdentifiersAreBuildBlockingErrors()
+    public void Transpile_SpellingsOnceReservedAreAccepted()
     {
         var result = Checker.Check([Source]);
 
-        Assert.Equal(Expected, result.Errors);
+        Assert.Empty(result.Errors);
     }
 
     [Fact]
-    public void Check_ReservedIdentifiersExit1()
+    public void Check_SpellingsOnceReservedExit0()
     {
         var dir = Directory.CreateTempSubdirectory("tcs_identifiers_");
         try
@@ -56,9 +48,8 @@ public class IdentifierDiagnosticTests
             File.WriteAllText(input, Source);
             var (exitCode, _, stderr) =
                 ConsoleCapture.Run(() => Tcs.Program.Main(["check", input]));
-            Assert.Equal(1, exitCode);
-            foreach (var line in Expected)
-                Assert.Contains("input.cs" + line, stderr);
+            Assert.Equal(0, exitCode);
+            Assert.DoesNotContain("TCS1001", stderr);
         }
         finally
         {
@@ -66,40 +57,27 @@ public class IdentifierDiagnosticTests
         }
     }
 
-    // A local with the same spelling as a generated temp (`__tcs_*`) is also stopped by the `__` rule
+    // A local spelled like a temporary the compiler makes (`__tcs_b0`, `__init`) is the program's own: the compiler's temporaries are named `<b0>`
     [Fact]
-    public void LocalWithGeneratedTempPrefix_IsError()
+    public void LocalsSpelledLikeTemporaries_RunAsWritten()
     {
-        var result = Checker.Check(["""
-            public class Holder
+        const string source = """
+            public class Point { public int X; }
+            public static class P
             {
-                public int Get()
+                public static int Test()
                 {
-                    var __tcs_value = 3;
-                    return __tcs_value;
+                    var __init = 5;
+                    var __tcs_b0 = 2;
+                    var p = new Point { X = __init };
+                    int total = 0;
+                    foreach (var __tcs_elements in new[] { 1, 2 }) total += __tcs_elements * __tcs_b0;
+                    return p.X + total;
                 }
             }
-            """]);
-
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, e => e.Contains(
-            "error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__tcs_value)"));
-    }
-
-    // A user local with the same spelling as an old temp name (`__init` / `__ret`) is also stopped by the `__` rule
-    // (it used to pass)
-    [Fact]
-    public void LocalNamedLikeOldInitializerTemp_IsError()
-    {
-        var result = Checker.Check(["""
-            var __init = 5;
-            var p = new Point { X = __init };
-            public class Point { public int X; }
-            """]);
-
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, e => e.Contains(
-            "error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__init)"));
+            """;
+        Assert.Empty(Checker.Check([source]).Errors);
+        Assert.Equal("11", TestHelper.CompileAndRunVm(source, "P.Test()"));
     }
 
     // `_` in member and local names, names starting with a single `_`, `.`-separated namespaces,

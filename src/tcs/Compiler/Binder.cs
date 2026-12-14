@@ -93,11 +93,10 @@ public sealed class Binder
         CheckFlow();
         _b.Checks.Program();
         ReportRefused();
-        // The names of the locals in the IL (a local that shares a name with a type or a global is renamed)
-        var reserved = LocalNames.ReservedTypeNames(_c);
+        // The names of the locals in the IL (pattern variables of one name in one member are told apart)
         for (int i = 0; i < _c.Units.Count; i++)
         {
-            if (!_c.Files[i].IsRef) LocalNames.AssignUnit(_c.Units[i], reserved, _b.Declarations);
+            if (!_c.Files[i].IsRef) LocalNames.AssignUnit(_c.Units[i], _b.Declarations);
         }
     }
 

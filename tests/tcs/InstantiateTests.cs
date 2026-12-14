@@ -273,7 +273,7 @@ public class InstantiateTests
         Assert.Equal(BoundBinaryOp.StringConcat, Assert.IsType<BoundBinary>(Text(TypeSym.StringType)).Op);
         // A type that declares ToString() gives its text: the object is held once, and a null one has the empty text
         var declared = Assert.IsType<BoundSequence>(Text(TypeOf(c, "Thing").SelfType()));
-        Assert.Equal("__tcs_b0", Assert.IsType<BoundLocalDecl>(declared.Before[0]).Local.IlName);
+        Assert.Equal("<b0>", Assert.IsType<BoundLocalDecl>(declared.Before[0]).Local.IlName);
     }
 
     [Fact]

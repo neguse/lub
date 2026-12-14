@@ -545,61 +545,29 @@ public class IdentifierTests
         Assert.Equal("TwiceGetGet2", output);
     }
 
-    // IL uses `self` as the name of a method's receiver. Declaring it
-    // breaks the receiver, so it is TCS1001 (the generated temp `__tcs_` falls under the rule for identifiers starting with `__`;
-    // see IdentifierDiagnosticTests).
-    private static void AssertReservedIdentifierError(CheckResult result,
-        string name)
-    {
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, e =>
-            e.Contains($"error {TinyCsDiagnosticIds.UnsupportedSyntax}:")
-            && e.Contains($"ReservedIdentifier({name})"));
-    }
-
+    // `self` is a name like any other: IL names a method's receiver `<this>`, which no identifier spells
     [Fact]
-    public void LocalNamedSelf_ReportsUnsupportedSyntax()
+    public void Self_IsAnOrdinaryName()
     {
-        var result = Checker.Check(["""
+        var output = TestHelper.CompileAndRunVm("""
+            public class self { public int X = 1; }
             public class Counter
             {
                 public int Value = 5;
-
                 public int Get()
                 {
                     var self = 1;
                     return Value + self;
                 }
+                public int Blend(int self) => self + Value;
             }
-            """]);
-
-        AssertReservedIdentifierError(result, "self");
-    }
-
-    [Fact]
-    public void ParameterNamedSelf_ReportsUnsupportedSyntax()
-    {
-        var result = Checker.Check(["""
-            public class Mixer
+            public static class P
             {
-                public int Blend(int self) => self;
+                public static int Test() => new Counter().Get() + new Counter().Blend(10) + new self().X;
             }
-            """]);
+            """, "P.Test()");
 
-        AssertReservedIdentifierError(result, "self");
-    }
-
-    [Fact]
-    public void ClassNamedSelf_ReportsUnsupportedSyntax()
-    {
-        var result = Checker.Check(["""
-            public class self
-            {
-                public int X;
-            }
-            """]);
-
-        AssertReservedIdentifierError(result, "self");
+        Assert.Equal("22", output);
     }
 
     [Fact]
@@ -637,80 +605,34 @@ public class IdentifierTests
         Assert.Equal("2", output);
     }
 
-    // Types with the same name as runtime names that IL references by bare name (TinySystem / List / Dict / Math / String, etc.) are made a build-stopping error
-    private static void AssertRuntimeGlobalError(CheckResult result,
-        string name)
-    {
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, e =>
-            e.Contains($"error {TinyCsDiagnosticIds.UnsupportedSyntax}:")
-            && e.Contains($"RuntimeGlobalIdentifier({name})"));
-    }
-
+    // Types named like the runtime's types and the library's (TinySystem / List / Dict / Math / String / TcsQueue / TcsHashSet) are the program's own:
+    // a type is named by its path, built-in operations by their row, and a generic type is looked up by its name and its type parameter count
     [Fact]
-    public void ClassNamedMath_IsBuildBlockingError()
+    public void TypesNamedLikeRuntimeTypes_AreTheProgramsOwn()
     {
-        var result = Checker.Check(["""
-            public class Math
-            {
-                public static int Twice(int x) => x * 2;
-            }
-            """]);
-
-        AssertRuntimeGlobalError(result, "Math");
-    }
-
-    [Fact]
-    public void TypesNamedLikeRuntimeGlobals_InNamespace_AreErrors()
-    {
-        var result = Checker.Check(["""
+        var output = TestHelper.CompileAndRunVm("""
+            using System.Collections.Generic;
+            public class List { public int N = 3; }
             namespace Game
             {
-                public class Dict { }
+                public class Math { public static int Max(int a, int b) => a + b; }
+                public class Dict { public int N = 4; }
                 public struct String { public int X; }
-                public enum List { A }
-                public class TinySystem { }
+                public class TinySystem { public int T = 5; }
             }
-            """]);
-
-        AssertRuntimeGlobalError(result, "Dict");
-        AssertRuntimeGlobalError(result, "String");
-        AssertRuntimeGlobalError(result, "List");
-        AssertRuntimeGlobalError(result, "TinySystem");
-        Assert.Equal(4, result.Errors.Count);
-    }
-
-    [Fact]
-    public void NonGlobalTypeNamesAndInterfaces_HaveNoRuntimeGlobalError()
-    {
-        // Interfaces, member names (`self.Math`), enum members (`E.List`), and `Random` are out of scope
-        var result = Checker.Check(["""
-            namespace Game
+            public class TcsQueue { public int Q = 6; }
+            public class TcsHashSet { public int H = 7; }
+            public static class P
             {
-                public interface Dict { }
-                public record Random(int Seed);
-                public enum Kind { List, Math }
-                public class MathUtil
+                public static int Test()
                 {
-                    public int Math = 1;
-                    public static int Twice(int x) => x * 2;
-                    public int String() => Math;
+                    var l = new List<int> { 1, 2 };
+                    return Game.Math.Max(1, 2) * 100 + System.Math.Max(1, 2) + l.Count + new List().N + new Game.Dict().N + new Game.String().X
+                        + new Game.TinySystem().T + new TcsQueue().Q + new TcsHashSet().H;
                 }
             }
-            """]);
+            """, "P.Test()");
 
-        Assert.True(result.Success, string.Join("\n", result.Errors));
-        Assert.DoesNotContain(result.Warnings,
-            w => w.Contains("RuntimeGlobalIdentifier"));
-    }
-
-    // Pins down the set of reserved type names (Compliance.RuntimeGlobals). A type with any of these names is an error
-    [Fact]
-    public void RuntimeGlobals_AreTheReservedTypeNames()
-    {
-        string[] names = ["TinySystem", "List", "Dict", "Math", "String", "TcsQueue", "TcsHashSet"];
-        Assert.Equal(names, Tcs.Compliance.RuntimeGlobals);
-        foreach (var name in names)
-            AssertRuntimeGlobalError(Checker.Check([$"public class {name} {{ }}"]), name);
+        Assert.Equal("329", output);
     }
 }

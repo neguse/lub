@@ -293,7 +293,7 @@ public sealed class IlOrderCheck
             case IlRefCast: return true;
             // The zero value of a struct is a value
             case IlNewObj made:
-                return !(made.Ctor.Name == "new" && IsStruct(made.Ty));
+                return !(made.Ctor.Name == Names.New && IsStruct(made.Ty));
             // The equality of two structs compares their fields
             case IlStaticCall stat: return stat.Callee.Name != "op_Equality";
             // A built-in operation is one when its row says so (BuiltinTable)

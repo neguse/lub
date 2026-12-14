@@ -702,7 +702,7 @@ public sealed class Order
     // A temporary with no value yet
     private BoundExpr Declare(TypeSym type, IlPos? origin, List<BoundStat> acc)
     {
-        var temp = new LocalSym("__tcs_t" + _temps, type);
+        var temp = new LocalSym(Names.Temp("t" + _temps), type);
         _temps++;
         acc.Add(new BoundLocalDecl(temp, null, type, origin));
         return new BoundLocal(temp, type, origin);
@@ -964,7 +964,7 @@ public sealed class Order
 
     private BoundExpr Pin(BoundExpr e, List<BoundStat> acc)
     {
-        var temp = new LocalSym("__tcs_t" + _temps, e.Type);
+        var temp = new LocalSym(Names.Temp("t" + _temps), e.Type);
         temp.IsTemp = true;
         _temps++;
         acc.Add(new BoundLocalDecl(temp, e, e.Type, e.Origin));

@@ -196,7 +196,7 @@ public sealed class Instances
     {
         if (t.Kind != TypeKind.Tuple) return t.Decl;
         TypeDeclSym? vt;
-        if (t.Args != null && _c.TypesByFullName.TryGetValue("System.ValueTuple" + t.Args.Count, out vt)) return vt;
+        if (t.Args != null && _c.TypesByFullName.TryGetValue(Compilation.TupleKey(t.Args.Count), out vt)) return vt;
         return null;
     }
 
@@ -1297,7 +1297,7 @@ public sealed class Instantiator : TempSource
     /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。名前は、builder が open な body に作った temporary (`__tcs_bN`) の続き。</summary>
     public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
-        var local = new LocalSym("__tcs_b" + _temps, value.Type);
+        var local = new LocalSym(Names.Temp("b" + _temps), value.Type);
         _temps++;
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
         return new BoundLocal(local, value.Type, value.Origin);

@@ -97,7 +97,7 @@ public class IlStaticRefTests
     [InlineData("int", "Game.Tools.Stored", "Game.Tools", "get_Stored", 0)]
     [InlineData("int", "new Game.Point(1).Plus(2)", "Game.Point", "Plus(int)", 2)]
     [InlineData("int", "new Game.Point(1).Size", "Game.Point", "get_Size", 1)]
-    [InlineData("Game.Point", "new Game.Point(1)", "Game.Point", "ctor(int)", 1)]
+    [InlineData("Game.Point", "new Game.Point(1)", "Game.Point", "new(int)", 1)]
     // A user type named like a built-in owner is still the user's
     [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit(int)", 1)]
     public void CallOfAFunctionOfTheProgramNamesItsOwnerAndMethod(string type, string expr, string owner, string method, int args)

@@ -171,8 +171,17 @@ public static class Names
     /// <summary>型が宣言なしに持つ、新しい object を作る constructor (record の positional な constructor も。struct なら 0 の値) の型の中の text。</summary>
     public const string New = "new";
 
-    /// <summary>struct が宣言なしに持つ、値を作る constructor (record の positional な constructor も) の型の中の text。</summary>
+    /// <summary>struct が宣言なしに持つ、値を作る constructor (record の positional な constructor も) の型の中の text。括弧を持たないので method の text とは別である。</summary>
     public const string StructCtor = "ctor";
+
+    /// <summary>instance member の receiver の、IL の local の名前。`&lt;` を持つので、program の local の名前とは別である。</summary>
+    public const string This = "<this>";
+
+    /// <summary>compiler が作る local (一時の値、compiler が作る関数の parameter) の名前: `&lt;` と role (`&lt;t3&gt;`)。program の local の名前とは別である。</summary>
+    public static string Temp(string role) => "<" + role + ">";
+
+    /// <summary>local の名前が compiler の作ったもの (receiver か Temp) か。</summary>
+    public static bool IsMade(string local) => Strings.ByteLength(local) > 0 && new Utf8Bytes(local)[0] == '<';
 
     /// <summary>struct の member ごとの等価 (型の関数) の型の中の text。</summary>
     public const string Equality = "op_Equality";
@@ -238,7 +247,7 @@ public static class Names
         var parts = new List<string>();
         if (m.MethodArgs != null && m.Open != null)
         {
-            parts.Add(m.Open.Name);
+            parts.Add(Strings.IsKeyword(m.Open.Name) ? "@" + m.Open.Name : m.Open.Name);
             parts.Add("<");
             for (int i = 0; i < m.MethodArgs.Count; i++)
             {
@@ -247,7 +256,7 @@ public static class Names
             }
             parts.Add(">");
         }
-        else parts.Add(m.Name);
+        else parts.Add(Strings.IsKeyword(m.Name) ? "@" + m.Name : m.Name);
         string closed = Signature(m, null);
         parts.Add("(");
         parts.Add(m.MethodArgs == null && m.Open != null && m.Open.Owner != null ? Closed(closed, Signature(m.Open, m.Open.Owner.TypeParams)) : closed);
@@ -398,15 +407,15 @@ public static class Names
     }
 
     /// <summary>
-    /// 型が宣言する constructor の text: class は `new`、struct は `ctor` と、parameter の型の text (`new(int,float)`)。
-    /// 型が宣言なしに持つ constructor と record の positional な constructor は、`new` と `ctor` だけである (IlNames.New、IlNames.StructCtor)。
+    /// 型が宣言する constructor の text: `new` と parameter の型の text (`new(int,float)`)。member の text は C# の keyword を `@` 付きで書くので、
+    /// `@new` という名前の method とは別の text である。型が宣言なしに持つ constructor と record の positional な constructor は、New と StructCtor である。
     /// </summary>
     public static string Ctor(Symbol ctor)
     {
-        return (ctor.Owner!.IsStruct ? "ctor" : "new") + "(" + Signature(ctor, null) + ")";
+        return "new(" + Signature(ctor, null) + ")";
     }
 
-    // The base of an operator name (binary + - * / % and unary -). null otherwise
+    // The name of an operator as C# names it in metadata (binary + - * / % and unary -), which C# does not let a method of the same parameters have. null otherwise
     private static string? BaseOperatorName(Symbol op)
     {
         int arity = op.ParamCount;
@@ -414,19 +423,19 @@ public static class Names
         {
             switch (op.Operator)
             {
-                case "+": return "__add";
-                case "-": return "__sub";
-                case "*": return "__mul";
-                case "/": return "__div";
-                case "%": return "__mod";
+                case "+": return "op_Addition";
+                case "-": return "op_Subtraction";
+                case "*": return "op_Multiply";
+                case "/": return "op_Division";
+                case "%": return "op_Modulus";
             }
         }
-        if (arity == 1 && op.Operator == "-") return "__unm";
+        if (arity == 1 && op.Operator == "-") return "op_UnaryNegation";
         return null;
     }
 
     /// <summary>
-    /// 型が宣言する operator の text: 基の名前と parameter の型の text (`__mul(Vec,float)`)。基の名前の無い operator には null。
+    /// 型が宣言する operator の text: metadata の名前と parameter の型の text (`op_Multiply(Vec,float)`)。その名前の無い operator には null。
     /// sym は型の member としての operator (closed な型なら閉じた parameter の型を持つ)。
     /// </summary>
     public static string? Operator(Symbol sym)

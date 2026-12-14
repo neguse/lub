@@ -52,7 +52,7 @@ public sealed class ExCtor
     public IlBlock? Body;
     public List<IlExpr> BaseArgs = new List<IlExpr>();
     public List<IlExpr?> ParameterDefaults = new List<IlExpr?>();
-    public string Name = "new";
+    public string Name = Names.New;
 }
 
 // class / record class / interface / external class (from --ref)
@@ -1130,7 +1130,7 @@ public sealed class IlExporter
                         g.CsName = g.Name;
                         g.ReturnType = type;
                         var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
+                        body.Add(new IlReturn(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
                         g.Body = new IlBlock(body);
                         methods.Add(g);
                     }
@@ -1143,7 +1143,7 @@ public sealed class IlExporter
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), new IlVar("value", type, null), null));
+                        body.Add(new IlAssign(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), new IlVar("value", type, null), null));
                         s.Body = new IlBlock(body);
                         methods.Add(s);
                     }
@@ -1193,7 +1193,7 @@ public sealed class IlExporter
             x.Body = Lowered(_c.Bodies.Getter(declared));
             methods.Add(x);
         }
-        // A user operator is a static method with an IL name (`__add`; overloads are `__mul__V__float` …)
+        // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
         foreach (var declared in Declared(open))
         {
             if (declared.Kind != SymKind.Method || declared.Operator == "") continue;
@@ -1316,12 +1316,12 @@ public sealed class IlExporter
                 string name = open.RecordParams[i].Name;
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
                 ctor.ParameterFields.Add(RecordFieldName(t, name));
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                body.Add(new IlAssign(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);
             foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_c.Bodies.Default(p)));
-            ctor.Name = t.IsStruct ? "ctor" : "new";
+            ctor.Name = t.IsStruct ? Names.StructCtor : Names.New;
             r.Add(ctor);
             return r;
         }

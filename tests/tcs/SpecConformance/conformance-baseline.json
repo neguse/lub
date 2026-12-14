@@ -336,7 +336,7 @@
     "category": "InCompile"
   },
   "classes.md:AutomaticProperties4": {
-    "category": "Diag"
+    "category": "InCompile"
   },
   "classes.md:AutomaticProperties5": {
     "category": "InCompile"
@@ -405,7 +405,7 @@
     "category": "InCompile"
   },
   "classes.md:DeclaredAccessibility": {
-    "category": "Diag"
+    "category": "InCompile"
   },
   "classes.md:DefaultConstructors3": {
     "category": "InCompile"
@@ -1727,7 +1727,7 @@
     "category": "InCompile"
   },
   "types.md:ConstructedTypes1": {
-    "category": "Diag"
+    "category": "InCompile"
   },
   "types.md:ConstructedTypes2": {
     "category": "Diag"

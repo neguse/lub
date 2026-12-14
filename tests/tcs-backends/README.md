@@ -172,7 +172,7 @@ strict f32 build では `-ffp-contract=off`、`-fwrapv`、
 
 ## 配列 / 引数 / 数値 / generic (master 系列の取り込み)
 
-- **generic class の単相化**: top-level の generic class は、IL では使用型ごとの閉じた class (`Box_of_int` のように、generic の宣言と型引数から決まる名前) になる (`Compiler/Instantiate.cs`)。instance ごとに field / static
+- **generic class の単相化**: top-level の generic class は、IL では使用型ごとの閉じた class (`Box<int>` のように、generic の宣言と型引数から決まる名前) になる (`Compiler/Instantiate.cs`)。instance ごとに field / static
   を別に持ち、制約付き基底・配列・factory lambda は具体型のまま。
   入れ子 / partial / open な generic は対象外、上限は 256 instance
 - **interface**: `ExClass.IsInterface`。interface 型の receiver への呼び

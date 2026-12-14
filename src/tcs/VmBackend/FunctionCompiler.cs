@@ -17,7 +17,7 @@ public sealed class FunctionCompiler
     private List<int> _lo = new List<int>();
     private List<int> _hi = new List<int>();
     private List<Dictionary<string, Var>> _scopes = new List<Dictionary<string, Var>>();
-    // Type of a local without a written type (`IlLocal("__tcs_ret", null, null)`): determined from the left-hand side of a later multiple assignment in the same statement sequence
+    // Type of a local without a written type (`IlLocal("<ret>", null, null)`): determined from the left-hand side of a later multiple assignment in the same statement sequence
     // Free temp registers (RegInfo.Key() → in push order; the last pushed is used first)
     private Dictionary<string, List<int>> _free = new Dictionary<string, List<int>>();
     private List<int> _temps = new List<int>();
@@ -131,7 +131,7 @@ public sealed class FunctionCompiler
             string name = ctor.Parameters[i];
             _scopes[0][name] = _captured.Contains(name) ? NewCell(parameters[i]) : Var.OfReg(parameters[i]);
         }
-        var selfVar = Declare("self", selfType, null);
+        var selfVar = Declare(Names.This, selfType, null);
         _extraRets.Add(selfVar);
         EndStatement();
         foreach (var field in initializers) InitField(field);
@@ -218,7 +218,7 @@ public sealed class FunctionCompiler
             for (int i = 0; i < positional.Parameters.Count; i++)
             {
                 var type = positional.ParameterTypes[i];
-                var stored = new IlField(new IlVar("self", null, null), IlNames.Named(IlRefKind.Field, _className, positional.ParameterFields[i]), type, null);
+                var stored = new IlField(new IlVar(Names.This, null, null), IlNames.Named(IlRefKind.Field, _className, positional.ParameterFields[i]), type, null);
                 Stat(new IlLocal(positional.Parameters[i], stored, type, null));
             }
         }
@@ -269,7 +269,7 @@ public sealed class FunctionCompiler
         _traceSelf = 0;
         if (selfType != null)
         {
-            pnames.Add("self");
+            pnames.Add(Names.This);
             pvals.Add(NewVal(selfType));
             // A class's self stays in the parameter register for the whole call (a struct's self is a value, so it has no identity)
             if (selfType.Tag == VT.Class) _traceSelf = pvals[0].Regs[0] + 1;
@@ -297,7 +297,7 @@ public sealed class FunctionCompiler
         }
         if (selfOut)
         {
-            _extraRets.Add(_scopes[0]["self"]);
+            _extraRets.Add(_scopes[0][Names.This]);
             foreach (var l in _m.Leaves(selfType!)) _f.Rets.Add(_m.Info(l.Type));
         }
         EndStatement();
@@ -749,13 +749,13 @@ public sealed class FunctionCompiler
     {
         if (e is IlVar v)
         {
-            if (v.Name.StartsWith("__tcs") || v.Name == "self") return "";
+            if (Names.IsMade(v.Name)) return "";
             return v.Name;
         }
         if (e is IlStaticField own) return own.Field.Owner == _className ? own.Field.Name : Names.Display(own.Field.Owner, own.Field.Name);
         if (e is IlField f)
         {
-            if (f.Recv is IlVar owner && owner.Name == "self") return f.Field.Name;
+            if (f.Recv is IlVar owner && owner.Name == Names.This) return f.Field.Name;
             string recv = TraceLabel(f.Recv);
             return recv == "" ? "" : recv + "." + f.Field.Name;
         }
@@ -2563,11 +2563,11 @@ public sealed class FunctionCompiler
     {
         _returnType = ft.Ret!;
         var names = new List<string>();
-        for (int i = 0; i < ft.Params.Count; i++) names.Add("__a" + i);
+        for (int i = 0; i < ft.Params.Count; i++) names.Add(Names.Temp("a" + i));
         var implTypes = new List<VType>();
         foreach (var p in impl.ParameterTypes) implTypes.Add(_m.Map(p));
         var args = new List<IlExpr>();
-        args.Add(new IlVar("self", null, null));
+        args.Add(new IlVar(Names.This, null, null));
         for (int i = 0; i < names.Count; i++)
         {
             if (!VType.Same(implTypes[i], ft.Params[i]))
@@ -2577,7 +2577,7 @@ public sealed class FunctionCompiler
         }
         var invokeArgs = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) invokeArgs.Add(args[i]);
-        IlExpr call = new IlInvoke(new IlVar("self", null, null), IlNames.Named(IlRefKind.Method, _className, impl.Name), invokeArgs, impl.ReturnType, null);
+        IlExpr call = new IlInvoke(new IlVar(Names.This, null, null), IlNames.Named(IlRefKind.Method, _className, impl.Name), invokeArgs, impl.ReturnType, null);
         IlStat body;
         if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, null);
         else body = new IlReturn(call, null);
@@ -2660,7 +2660,7 @@ public sealed class FunctionCompiler
         withSelf.Receiver = fm.Receiver;
         withSelf.MethodName = fm.MethodName;
         withSelf.Parameters = new List<ExForeignParameter>();
-        withSelf.Parameters.Add(new ExForeignParameter("self", inv.Recv.Ty!, false, null));
+        withSelf.Parameters.Add(new ExForeignParameter(Names.This, inv.Recv.Ty!, false, null));
         foreach (var fp in fm.Parameters) withSelf.Parameters.Add(fp);
         var hostArgs = new List<IlExpr>();
         hostArgs.Add(inv.Recv);
@@ -3165,7 +3165,7 @@ public sealed class FunctionCompiler
     {
         _body = Names.Display(_className, field.Name);
         _scopes.Add(new Dictionary<string, Var>());
-        var place = PlaceOf(new IlField(new IlVar("self", null, null), IlNames.Named(IlRefKind.Field, _className, field.Name), field.Type, null));
+        var place = PlaceOf(new IlField(new IlVar(Names.This, null, null), IlNames.Named(IlRefKind.Field, _className, field.Name), field.Type, null));
         StorePlace(place, InitValue(field.Init!, place.Type, null));
         _scopes.RemoveAt(_scopes.Count - 1);
         _body = "";
@@ -3660,7 +3660,7 @@ public sealed class FunctionCompiler
     /// <summary>Passes a value to IL under a temporary name (rebuilds the IL expression and emits it through the same path).</summary>
     private Val Scoped(Val v, System.Func<IlExpr, Val?> body)
     {
-        var name = $"__vm_tmp{_scopes.Count}_{CodeCount}";
+        var name = Names.Temp("vm" + _scopes.Count + "_" + CodeCount);
         var scope = new Dictionary<string, Var>();
         scope[name] = Var.OfReg(v);
         _scopes.Add(scope);

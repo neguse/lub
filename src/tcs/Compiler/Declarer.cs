@@ -65,13 +65,21 @@ public sealed class Compilation
     public readonly TypeTable Interner;
     // The identities of the entities (the session's)
     public readonly Identity Ids;
+    // The types the program declares, by full name and type parameter count (TypeKey: `Box` and `Box<T>` are two types)
     public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
+
+    /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
+    public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
+
+    /// <summary>
+    /// library の System.ValueTuple (TinySystem/ValueTuple.cs) の、要素の数 count の型の TypesByFullName の key。program は tuple を tuple の構文で書くので、
+    /// この key は名前では引けない (名前で書いた System.ValueTuple は ValueTupleName として断る)。
+    /// </summary>
+    public static string TupleKey(int count) => "(" + count + ")";
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
     // Extension methods of static classes (by name)
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
-    // Global type names (names that refer to types in IL; local variable names must not shadow them)
-    public HashSet<string> TypeIlNames = new HashSet<string>();
     // The bodies of the program after binding
     public Bodies Bodies = new Bodies();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
@@ -262,8 +270,6 @@ public sealed class Declarer
         string full;
         if (outer != null) full = outer.FullName + "." + n.Text;
         else full = ns == "" ? n.Text : ns + "." + n.Text;
-        // System.ValueTuple (TinySystem/ValueTuple.cs) is a separate type per type argument count, and the IL type names are separate too (System_ValueTuple2 etc.)
-        if (n.File.IsLibrary && full == "System.ValueTuple" && n.List2 != null) full = full + n.List2.Count;
         var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Text, n.List2 != null ? n.List2.Count : 0), n.Text, full, ns, n.Value, n);
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
@@ -274,18 +280,15 @@ public sealed class Declarer
         {
             foreach (var tp in n.List2) t.TypeParams.Add(tp.Text);
         }
-        if (_c.TypesByFullName.ContainsKey(full))
+        string key = n.File.IsLibrary && full == "System.ValueTuple" ? Compilation.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
+        if (_c.TypesByFullName.ContainsKey(key))
         {
             if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
-            // Types with the same name but a different number of type arguments are separate types in C#, but the self-host looks up by name, so they are not handled
-            // SelfHost: the compiler keys its table of types by name without arity
-            else if (_c.TypesByFullName[full].TypeParams.Count != t.TypeParams.Count) _c.Refuse(Refusal.Declaration("GenericArityOverload(" + t.Name + ")", Reason.SelfHost), n);
             else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Text + "'", n);
             return;
         }
         if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
-        _c.TypesByFullName[full] = t;
-        _c.TypeIlNames.Add(t.IlName);
+        _c.TypesByFullName[key] = t;
         _c.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
         var scope = new TypeScope(n.File, ns, usings);
@@ -511,8 +514,8 @@ public sealed class Declarer
             if (qual != null)
             {
                 TypeDeclSym? decl;
-                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(qual + "." + n.Text, out decl);
-                else decl = FindTypeInNamespaceOrType(qual, n.Text, scope);
+                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Text, arity), out decl);
+                else decl = FindTypeInNamespaceOrType(qual, n.Text, arity, scope);
                 if (decl != null) return Instantiate(decl, args, n);
                 if (IsLibraryNamespace(qual))
                 {
@@ -531,7 +534,7 @@ public sealed class Declarer
             {
                 foreach (var nested in outerType.Decl.Nested)
                 {
-                    if (nested.Name == n.Text) return Instantiate(nested, args, n);
+                    if (nested.Name == n.Text && nested.TypeParams.Count == arity) return Instantiate(nested, args, n);
                 }
             }
             _c.Error("CS0246", "The type or namespace name '" + n.Text + "' could not be found", n);
@@ -539,7 +542,7 @@ public sealed class Declarer
         }
         if (n.Value == 1)
         {
-            if (_c.TypesByFullName.TryGetValue(n.Text, out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, n);
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Text, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, n);
             var rootBuiltin = BuiltinType(n.Text, args, n, null);
             if (rootBuiltin != null) return rootBuiltin;
             _c.Error("CS0400", "The type or namespace name '" + n.Text + "' could not be found in the global namespace", n);
@@ -593,7 +596,7 @@ public sealed class Declarer
         return null;
     }
 
-    private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, TypeScope scope)
+    private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, int arity, TypeScope scope)
     {
         // If the head of the qualification is a using alias, replace it with the alias target (namespace or type)
         if (scope.Aliases != null)
@@ -605,12 +608,12 @@ public sealed class Declarer
                 qual = string.Join(".", parts);
             }
         }
-        if (_c.TypesByFullName.TryGetValue(qual + "." + name, out var t)) return t;
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + name, arity), out var t)) return t;
         // Relative to the current namespace
         string ns = scope.Namespace;
         while (ns != "")
         {
-            if (_c.TypesByFullName.TryGetValue(ns + "." + qual + "." + name, out var t2)) return t2;
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(ns + "." + qual + "." + name, arity), out var t2)) return t2;
             ns = ParentNamespace(ns);
         }
         return null;
@@ -674,13 +677,7 @@ public sealed class Declarer
     // Look up by name and type argument count (`Queue` and `Queue<T>` are different types with the same name)
     private TypeDeclSym? TypeByFullName(string full, int arity)
     {
-        if (!_c.TypesByFullName.TryGetValue(full, out var t)) return null;
-        if (t.TypeParams.Count == arity) return t;
-        foreach (var other in _c.Types)
-        {
-            if (other.FullName == full && other.TypeParams.Count == arity) return other;
-        }
-        return t;
+        return _c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, arity), out var t) ? t : null;
     }
 
     public TypeSym? LookupTypeByName(string name, int arity, TypeScope scope)

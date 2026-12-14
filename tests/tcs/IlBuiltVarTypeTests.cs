@@ -72,7 +72,7 @@ public class IlBuiltVarTypeTests
         var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "Init").Body!;
         var vars = new List<IlVar>();
         CollectVars(body, vars);
-        var init = vars.First(v => v.Name == "__tcs_b0");
+        var init = vars.First(v => v.Name == "<b0>");
         Assert.Equal(IlTypeKind.Class, init.Ty!.Kind);
         Assert.Equal("Item", init.Ty.Name);
     }
@@ -81,7 +81,7 @@ public class IlBuiltVarTypeTests
     [InlineData("Outs", "a", "Int")]
     [InlineData("Outs", "b", "String")]
     // What `out _` drops goes to a temporary of the type of the parameter
-    [InlineData("Outs", "__tcs_t0", "Int")]
+    [InlineData("Outs", "<t0>", "Int")]
     [InlineData("Decon", "a", "Int")]
     [InlineData("Decon", "d", "String")]
     [InlineData("Decon", "e", "Float")]

@@ -212,7 +212,7 @@ public class IlExportTests
         var top = result.Classes.Single(c => c.Name == result.TopLevelClass);
         Assert.True(top.Methods.Single().Body!.Stats.Count >= 2);
         var add = result.Classes.Single(c => c.Name != result.TopLevelClass).Methods
-            .Single(m => m.Name.StartsWith("__add("));
+            .Single(m => m.Name.StartsWith("op_Addition("));
         Assert.True(add.IsStatic);
         Assert.NotNull(add.Body);
         Assert.Equal(2, add.ParameterTypes.Count);
@@ -235,13 +235,13 @@ public class IlExportTests
             }
             """]);
         var cls = result.Classes.Single();
-        Assert.Equal(["__mul(Vec,Vec)", "__mul(Vec,float)", "__unm(Vec)"],
-            cls.Methods.Where(m => m.Name.StartsWith("__")).Select(m => m.Name));
+        Assert.Equal(["op_Multiply(Vec,Vec)", "op_Multiply(Vec,float)", "op_UnaryNegation(Vec)"],
+            cls.Methods.Where(m => m.Name.StartsWith("op_")).Select(m => m.Name));
         var scale = cls.Methods.Single(m => m.CsName == "Scale");
         var mul = Assert.IsType<IlStaticCall>(IlShape.Returned(scale.Body!));
-        Assert.Equal("Vec.__mul(Vec,float)", mul.Callee.Owner + "." + mul.Callee.Name);
+        Assert.Equal("Vec.op_Multiply(Vec,float)", mul.Callee.Owner + "." + mul.Callee.Name);
         var neg = Assert.IsType<IlStaticCall>(mul.Args[0]);
-        Assert.Equal("Vec.__unm(Vec)", neg.Callee.Owner + "." + neg.Callee.Name);
+        Assert.Equal("Vec.op_UnaryNegation(Vec)", neg.Callee.Owner + "." + neg.Callee.Name);
     }
 
     [Fact]

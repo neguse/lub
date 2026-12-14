@@ -402,7 +402,7 @@ public sealed class TypeTable
     // A number for each declaration that goes into a key hash
     private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
     private int _serial = TypeSym.SharedCount;
-    // The types the program declares, by full name (where the library's System.ValueTupleN is)
+    // The types the program declares, by Compilation.TypeKey (where the library's System.ValueTuple of each arity is)
     private readonly Dictionary<string, TypeDeclSym>? _declared;
     // The members of the built-in types (Builtins.Catalog), made on the first lookup
     public Dictionary<string, List<Symbol>>? Catalog;
@@ -493,7 +493,7 @@ public sealed class TypeTable
             case TypeKind.Tuple:
                 {
                     TypeDeclSym? vt = null;
-                    if (_declared != null) _declared.TryGetValue("System.ValueTuple" + t.Args!.Count, out vt);
+                    if (_declared != null) _declared.TryGetValue(Compilation.TupleKey(t.Args!.Count), out vt);
                     if (vt != null) return OfDecl(vt, t.Args).Canon;
                     break;
                 }

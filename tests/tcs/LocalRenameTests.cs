@@ -1,10 +1,7 @@
 namespace TinyCs.Tests;
 
-// A local binding with the same name as a type name or as a name the IL references by its bare name has its declaration and all references
-// (including inside closures) mapped to a different name in IL (`V_`, adding `_` on collision). No diagnostic is reported, and it runs on the VM the same as in C#.
-// A local binding with the same name as a reserved word of another language (local / end / nil ...) works under its own name.
-// self stays reserved and is not handled here (it is rejected as ReservedIdentifier; a name starting with `__` is
-// a DoubleUnderscoreIdentifier error).
+// A local binding keeps its C# name in IL, whatever type, member or name of another language it is spelled like: IL names types by their paths,
+// and the receiver and the locals the compiler makes by names no identifier has (`<this>`, `<t0>`). It runs on the VM the same as in C#.
 public class LocalRenameTests
 {
     [Fact]
@@ -155,25 +152,18 @@ public class LocalRenameTests
     }
 
     [Fact]
-    public void ReservedIdentifiers_StayRejected()
+    public void ParameterNamedSelf_Runs()
     {
-        var result = Checker.Check(["""
+        Assert.Equal("7", TestHelper.CompileAndRunVm("""
             public class Holder
             {
-                public int Get(int self)
-                {
-                    return self;
-                }
+                public int Base = 4;
+                public int Get(int self) => self + Base;
             }
-            """]);
-
-        Assert.False(result.Success);
-        Assert.Contains(result.Errors, e => e.Contains("ReservedIdentifier(self)"));
+            """, "new Holder().Get(3)"));
     }
 
-    // A local binding with the same name as a type name hides IL type references (operator static
-    // calls `V.__add(a, b)` / `V.new(...)` / static member references inside the type),
-    // so it is mapped to a different name.
+    // A local binding with the same name as a type name does not hide the type: IL names the type by its path
     [Fact]
     public void ParameterNamedLikeOperatorOwnerType_Runs()
     {

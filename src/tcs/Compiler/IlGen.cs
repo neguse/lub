@@ -86,8 +86,8 @@ public sealed class IlGen
                 // The loop goes over the elements the set has when it starts: making their List is an operation, a statement of its own before the loop
                 var elements = HashSetElements(collection);
                 var looped = new List<IlStat>();
-                looped.Add(new IlTemp("__tcs_elements", elements, elements.Ty!, each.Origin));
-                looped.Add(new IlForeachList(each.Local.IlName, new IlVar("__tcs_elements", elements.Ty, null), Block(each.Body), each.Origin));
+                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, each.Origin));
+                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), each.Origin));
                 return new IlDo(new IlBlock(looped), each.Origin);
             }
             return new IlForeachList(each.Local.IlName, collection, Block(each.Body), each.Origin);
@@ -177,7 +177,7 @@ public sealed class IlGen
             local.Local.Reads++;
             return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         }
-        if (e is BoundThis me) return new IlVar("self", IlTypes.Type(me.Type), null);
+        if (e is BoundThis me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);
         if (e is BoundField field) return new IlField(Expr(field.Recv), IlNames.Field(field.Field), null, null);
         if (e is BoundCall call)
         {
@@ -268,7 +268,7 @@ public sealed class IlGen
             foreach (var a in made.Args) args.Add(Expr(a));
             if (IlTypes.IsUtf8Bytes(made.Type)) return NewUtf8Bytes(made.Type, args);
             // A Random is an object of the runtime (il-spec §13)
-            if (made.Type.Kind == TypeKind.Random) return new IlNewObj(IlNames.Named(IlRefKind.Constructor, "TinySystem.Random", "new"), args, IlType.Random, null);
+            if (made.Type.Kind == TypeKind.Random) return new IlNewObj(IlNames.Named(IlRefKind.Constructor, "TinySystem.Random", Names.New), args, IlType.Random, null);
             if (IlTypes.IsUserStruct(made.Type)) return NewStruct(made.Type, made.Ctor, args);
             return NewObject(made.Type, made.Ctor, args);
         }
@@ -639,9 +639,9 @@ public sealed class IlGen
         var elem = IlTypes.ElementOf(listType);
         if (elem == null || elem.Kind != TypeKind.Enum || !IlTypes.IsUIntEnum(elem)) return new IlCall(BuiltinOp.ListSort, args, null, null);
         var parameters = new List<string>();
-        parameters.Add("__tcs_a");
-        parameters.Add("__tcs_b");
-        var compare = new IlCall(BuiltinOp.CompareInt, Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), IlType.Int, null);
+        parameters.Add(Names.Temp("a"));
+        parameters.Add(Names.Temp("b"));
+        var compare = new IlCall(BuiltinOp.CompareInt, Two(FlipSignBit(new IlVar(Names.Temp("a"), IlTypes.Type(elem), null)), FlipSignBit(new IlVar(Names.Temp("b"), IlTypes.Type(elem), null))), IlType.Int, null);
         var elemType = IlTypes.Type(elem);
         var comparison = new IlType(IlTypeKind.Func, "System.Func<" + elemType.Text + ", " + elemType.Text + ", int>");
         comparison.Args.Add(elemType);
@@ -952,7 +952,7 @@ public sealed class IlGen
         var args = new List<IlExpr>();
         for (int i = 0; i < method.ParamCount; i++)
         {
-            var pn = "__tcs_a" + i;
+            var pn = Names.Temp("a" + i);
             parameters.Add(pn);
             var param = method.Params![i];
             IlExpr arg = new IlVar(pn, ValueTypeOf(param.Type), null);
@@ -961,8 +961,8 @@ public sealed class IlGen
         // The call is the operation of one statement, and the value it gives is returned as the type of the delegate
         IlExpr call = StaticCall(IlNames.Method(method), args, ValueTypeOf(method.Type));
         var body = new List<IlStat>();
-        body.Add(new IlTemp("__tcs_r", call, call.Ty!, null));
-        body.Add(new IlReturn(new IlUpcast(new IlVar("__tcs_r", call.Ty, null), WithoutAnnotation(IlTypes.ValueType(target.Ret)), null), null));
+        body.Add(new IlTemp(Names.Temp("r"), call, call.Ty!, null));
+        body.Add(new IlReturn(new IlUpcast(new IlVar(Names.Temp("r"), call.Ty, null), WithoutAnnotation(IlTypes.ValueType(target.Ret)), null), null));
         return IlCaptures.Closure(NextClosure(), parameters, new IlBlock(body), null, null, null);
     }
 
