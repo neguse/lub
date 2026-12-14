@@ -37,6 +37,7 @@ tcs/
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
     Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
+    Signatures.cs        宣言の行の hash (Sig): 宣言を名指す body がそこから読むもの (kind、flag、名前、signature の型の identity。型は各 member の identity と Sig も)。bound body の hash が、名指す symbol ごとに入れる
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表。runtime の操作である member は BuiltinTable の行を持つ。数の書式と string.Join の要素の扱い
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
@@ -47,6 +48,7 @@ tcs/
     Overloads.cs         overload 解決と generic の型推論
     Conversions.cs       変換 (暗黙と明示の分類、変換の node)
     Lvalues.cs           代入の先と、書ける場所かどうか
+    BodySummary.cs       body の要約: 使う generic な entity と type parameter (位置と一緒に)、entry の Main を名指すか、GC.Collect を呼ぶか。assemble が木を読まずに要る instance を集めるためのもので、木の hash (BoundBody.Bound) と同じく必要なときだけ作る
     LocalFacts.cs        body の bind の終わりに、local と lambda に番号と、何が書くか (式の途中で書かれる、別の lambda が書く) を書く。order の pass が読む
     Constants.cs         literal の値と constant folding
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
