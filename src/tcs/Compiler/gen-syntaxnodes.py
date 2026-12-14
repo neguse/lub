@@ -71,37 +71,41 @@ w('{')
 w('    /// <summary>Gives each child of a node to f, in the order of the record fields. A walk of every node uses this: it makes no list for a node.</summary>')
 w('    public static void Each(Syntax node, System.Action<Syntax> f)')
 w('    {')
+# Each only finds the record, and the children of each record are given by a function of its own: a walk calls Each for every node,
+# and a function that held the locals of every record would have that many to clear on each call
 first = True
+with_children = []
 for name in ORDER:
     r = BY_NAME[name]
     children = [(t, f) for t, f in r['fields'] if is_child(t)]
     # A record with no child is tested in its place too: a node of a frequent one is answered by its test instead of failing the test of every record
     if not children:
         if name in COMMON:
-            w(f'        {"if" if first else "else if"} (node is {name})')
+            w(f'        {"if" if first else "else if"} (node is {name}) {{ }}')
             first = False
-            w('        {')
-            w('        }')
         continue
-    v = var(name)
-    w(f'        {"if" if first else "else if"} (node is {name} {v})')
+    w(f'        {"if" if first else "else if"} (node is {name}) Each{name[:-len("Syntax")]}(({name})node, f);')
     first = False
-    w('        {')
+    with_children.append((name, children))
+w('    }')
+for name, children in with_children:
+    w('')
+    w(f'    private static void Each{name[:-len("Syntax")]}({name} node, System.Action<Syntax> f)')
+    w('    {')
     for typ, fname in children:
         if typ.startswith('List<'):
             if typ.endswith('?'):
-                w(f'            if ({v}.{fname} != null)')
-                w('            {')
-                w(f'                foreach (var x in {v}.{fname}) f(x);')
-                w('            }')
+                w(f'        if (node.{fname} != null)')
+                w('        {')
+                w(f'            foreach (var x in node.{fname}) f(x);')
+                w('        }')
             else:
-                w(f'            foreach (var x in {v}.{fname}) f(x);')
+                w(f'        foreach (var x in node.{fname}) f(x);')
         elif typ.endswith('?'):
-            w(f'            if ({v}.{fname} != null) f({v}.{fname});')
+            w(f'        if (node.{fname} != null) f(node.{fname});')
         else:
-            w(f'            f({v}.{fname});')
-    w('        }')
-w('    }')
+            w(f'        f(node.{fname});')
+    w('    }')
 w('')
 w('    /// <summary>The index of the token a node is reported at.</summary>')
 w('    public static int At(Syntax node)')

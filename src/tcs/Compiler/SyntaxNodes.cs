@@ -8,539 +8,677 @@ public static class SyntaxNodes
     /// <summary>Gives each child of a node to f, in the order of the record fields. A walk of every node uses this: it makes no list for a node.</summary>
     public static void Each(Syntax node, System.Action<Syntax> f)
     {
-        if (node is NameSyntax nameNode)
-        {
-            if (nameNode.TypeArgs != null)
-            {
-                foreach (var x in nameNode.TypeArgs) f(x);
-            }
-        }
-        else if (node is MemberAccessSyntax memberaccessNode)
-        {
-            f(memberaccessNode.Receiver);
-            if (memberaccessNode.TypeArgs != null)
-            {
-                foreach (var x in memberaccessNode.TypeArgs) f(x);
-            }
-        }
-        else if (node is ArgSyntax argNode)
-        {
-            f(argNode.Value);
-        }
-        else if (node is TypeNameSyntax typenameNode)
-        {
-            if (typenameNode.Qualifier != null) f(typenameNode.Qualifier);
-            if (typenameNode.Args != null)
-            {
-                foreach (var x in typenameNode.Args) f(x);
-            }
-        }
-        else if (node is BinarySyntax binaryNode)
-        {
-            f(binaryNode.Left);
-            f(binaryNode.Right);
-        }
-        else if (node is CallSyntax callNode)
-        {
-            f(callNode.Callee);
-            if (callNode.Args != null)
-            {
-                foreach (var x in callNode.Args) f(x);
-            }
-        }
-        else if (node is ExprStmtSyntax exprstmtNode)
-        {
-            f(exprstmtNode.Expr);
-        }
-        else if (node is StringLiteralSyntax)
-        {
-        }
-        else if (node is IfSyntax ifNode)
-        {
-            f(ifNode.Cond);
-            f(ifNode.Then);
-            if (ifNode.Else != null) f(ifNode.Else);
-        }
-        else if (node is VarDeclaratorSyntax vardeclaratorNode)
-        {
-            if (vardeclaratorNode.Init != null) f(vardeclaratorNode.Init);
-        }
-        else if (node is ReturnSyntax returnNode)
-        {
-            if (returnNode.Value != null) f(returnNode.Value);
-        }
-        else if (node is BlockSyntax blockNode)
-        {
-            if (blockNode.Stmts != null)
-            {
-                foreach (var x in blockNode.Stmts) f(x);
-            }
-        }
-        else if (node is LocalDeclSyntax localdeclNode)
-        {
-            f(localdeclNode.Type);
-            foreach (var x in localdeclNode.Vars) f(x);
-        }
-        else if (node is PredefTypeSyntax)
-        {
-        }
-        else if (node is ParamSyntax paramNode)
-        {
-            if (paramNode.Attrs != null)
-            {
-                foreach (var x in paramNode.Attrs) f(x);
-            }
-            if (paramNode.Type != null) f(paramNode.Type);
-            if (paramNode.Default != null) f(paramNode.Default);
-        }
-        else if (node is NullLiteralSyntax)
-        {
-        }
-        else if (node is AssignSyntax assignNode)
-        {
-            f(assignNode.Target);
-            f(assignNode.Value);
-        }
-        else if (node is IntLiteralSyntax)
-        {
-        }
-        else if (node is NewSyntax newNode)
-        {
-            if (newNode.Type != null) f(newNode.Type);
-            if (newNode.Args != null)
-            {
-                foreach (var x in newNode.Args) f(x);
-            }
-            if (newNode.Init != null) f(newNode.Init);
-        }
-        else if (node is BodySyntax bodyNode)
-        {
-            if (bodyNode.Block != null) f(bodyNode.Block);
-            if (bodyNode.Arrow != null) f(bodyNode.Arrow);
-        }
-        else if (node is IndexSyntax indexNode)
-        {
-            f(indexNode.Receiver);
-            foreach (var x in indexNode.Indices) f(x);
-        }
-        else if (node is MethodSyntax methodNode)
-        {
-            if (methodNode.Attrs != null)
-            {
-                foreach (var x in methodNode.Attrs) f(x);
-            }
-            f(methodNode.Return);
-            if (methodNode.TypeParams != null)
-            {
-                foreach (var x in methodNode.TypeParams) f(x);
-            }
-            if (methodNode.Params != null)
-            {
-                foreach (var x in methodNode.Params) f(x);
-            }
-            if (methodNode.Constraints != null)
-            {
-                foreach (var x in methodNode.Constraints) f(x);
-            }
-            if (methodNode.Body != null) f(methodNode.Body);
-        }
-        else if (node is CaseLabelSyntax caselabelNode)
-        {
-            f(caselabelNode.Pattern);
-            if (caselabelNode.When != null) f(caselabelNode.When);
-        }
-        else if (node is IsSyntax isNode)
-        {
-            f(isNode.Value);
-            f(isNode.Pattern);
-        }
-        else if (node is TypePatternSyntax typepatternNode)
-        {
-            f(typepatternNode.Type);
-        }
-        else if (node is BoolLiteralSyntax)
-        {
-        }
-        else if (node is DeclPatternSyntax declpatternNode)
-        {
-            f(declpatternNode.Type);
-        }
-        else if (node is SwitchSectionSyntax switchsectionNode)
-        {
-            foreach (var x in switchsectionNode.Labels) f(x);
-            if (switchsectionNode.Stmts != null)
-            {
-                foreach (var x in switchsectionNode.Stmts) f(x);
-            }
-        }
-        else if (node is NullableTypeSyntax nullabletypeNode)
-        {
-            f(nullabletypeNode.Elem);
-        }
-        else if (node is UnarySyntax unaryNode)
-        {
-            f(unaryNode.Operand);
-        }
-        else if (node is FieldSyntax fieldNode)
-        {
-            if (fieldNode.Attrs != null)
-            {
-                foreach (var x in fieldNode.Attrs) f(x);
-            }
-            f(fieldNode.Type);
-            foreach (var x in fieldNode.Vars) f(x);
-        }
-        else if (node is ConditionalSyntax conditionalNode)
-        {
-            f(conditionalNode.Cond);
-            f(conditionalNode.WhenTrue);
-            f(conditionalNode.WhenFalse);
-        }
-        else if (node is ForeachSyntax foreachNode)
-        {
-            if (foreachNode.Type != null) f(foreachNode.Type);
-            if (foreachNode.Targets != null)
-            {
-                foreach (var x in foreachNode.Targets) f(x);
-            }
-            f(foreachNode.Collection);
-            f(foreachNode.Body);
-        }
-        else if (node is InterpTextSyntax)
-        {
-        }
-        else if (node is InterpHoleSyntax interpholeNode)
-        {
-            f(interpholeNode.Expr);
-            if (interpholeNode.Align != null) f(interpholeNode.Align);
-        }
-        else if (node is EnumMemberSyntax enummemberNode)
-        {
-            if (enummemberNode.Value != null) f(enummemberNode.Value);
-        }
-        else if (node is PostfixSyntax postfixNode)
-        {
-            f(postfixNode.Operand);
-        }
-        else if (node is ParenSyntax parenNode)
-        {
-            f(parenNode.Inner);
-        }
-        else if (node is ConstPatternSyntax constpatternNode)
-        {
-            f(constpatternNode.Value);
-        }
-        else if (node is CharLiteralSyntax)
-        {
-        }
-        else if (node is InterpolatedSyntax interpolatedNode)
-        {
-            if (interpolatedNode.Parts != null)
-            {
-                foreach (var x in interpolatedNode.Parts) f(x);
-            }
-        }
-        else if (node is BreakSyntax)
-        {
-        }
-        else if (node is ForSyntax forNode)
-        {
-            if (forNode.Init != null)
-            {
-                foreach (var x in forNode.Init) f(x);
-            }
-            if (forNode.Cond != null) f(forNode.Cond);
-            if (forNode.Updates != null)
-            {
-                foreach (var x in forNode.Updates) f(x);
-            }
-            f(forNode.Body);
-        }
-        else if (node is TypeDeclSyntax typedeclNode)
-        {
-            if (typedeclNode.Attrs != null)
-            {
-                foreach (var x in typedeclNode.Attrs) f(x);
-            }
-            if (typedeclNode.TypeParams != null)
-            {
-                foreach (var x in typedeclNode.TypeParams) f(x);
-            }
-            if (typedeclNode.Positional != null) f(typedeclNode.Positional);
-            if (typedeclNode.Bases != null)
-            {
-                foreach (var x in typedeclNode.Bases) f(x);
-            }
-            if (typedeclNode.Constraints != null)
-            {
-                foreach (var x in typedeclNode.Constraints) f(x);
-            }
-            if (typedeclNode.Members != null)
-            {
-                foreach (var x in typedeclNode.Members) f(x);
-            }
-            if (typedeclNode.DelegateReturn != null) f(typedeclNode.DelegateReturn);
-            if (typedeclNode.DelegateParams != null) f(typedeclNode.DelegateParams);
-        }
-        else if (node is MemberInitSyntax memberinitNode)
-        {
-            f(memberinitNode.Value);
-        }
-        else if (node is ContinueSyntax)
-        {
-        }
-        else if (node is WithSyntax withNode)
-        {
-            f(withNode.Value);
-            f(withNode.Init);
-        }
-        else if (node is ObjectInitSyntax objectinitNode)
-        {
-            if (objectinitNode.Members != null)
-            {
-                foreach (var x in objectinitNode.Members) f(x);
-            }
-        }
-        else if (node is WhileSyntax whileNode)
-        {
-            f(whileNode.Cond);
-            f(whileNode.Body);
-        }
-        else if (node is SwitchSyntax switchNode)
-        {
-            f(switchNode.Value);
-            if (switchNode.Sections != null)
-            {
-                foreach (var x in switchNode.Sections) f(x);
-            }
-        }
-        else if (node is CompilationUnitSyntax compilationunitNode)
-        {
-            if (compilationunitNode.Usings != null)
-            {
-                foreach (var x in compilationunitNode.Usings) f(x);
-            }
-            if (compilationunitNode.Members != null)
-            {
-                foreach (var x in compilationunitNode.Members) f(x);
-            }
-            if (compilationunitNode.Statements != null)
-            {
-                foreach (var x in compilationunitNode.Statements) f(x);
-            }
-        }
-        else if (node is NamespaceSyntax namespaceNode)
-        {
-            if (namespaceNode.Usings != null)
-            {
-                foreach (var x in namespaceNode.Usings) f(x);
-            }
-            if (namespaceNode.Members != null)
-            {
-                foreach (var x in namespaceNode.Members) f(x);
-            }
-        }
-        else if (node is AttributeSyntax attributeNode)
-        {
-            if (attributeNode.Args != null)
-            {
-                foreach (var x in attributeNode.Args) f(x);
-            }
-        }
-        else if (node is ConstraintSyntax constraintNode)
-        {
-            if (constraintNode.Types != null)
-            {
-                foreach (var x in constraintNode.Types) f(x);
-            }
-        }
-        else if (node is ParamListSyntax paramlistNode)
-        {
-            if (paramlistNode.Params != null)
-            {
-                foreach (var x in paramlistNode.Params) f(x);
-            }
-        }
-        else if (node is PropertySyntax propertyNode)
-        {
-            f(propertyNode.Type);
-            if (propertyNode.Get != null) f(propertyNode.Get);
-            if (propertyNode.Set != null) f(propertyNode.Set);
-            if (propertyNode.Init != null) f(propertyNode.Init);
-        }
-        else if (node is AccessorSyntax accessorNode)
-        {
-            if (accessorNode.Body != null) f(accessorNode.Body);
-        }
-        else if (node is CtorSyntax ctorNode)
-        {
-            if (ctorNode.Params != null)
-            {
-                foreach (var x in ctorNode.Params) f(x);
-            }
-            if (ctorNode.Init != null) f(ctorNode.Init);
-            if (ctorNode.Body != null) f(ctorNode.Body);
-        }
-        else if (node is CtorInitSyntax ctorinitNode)
-        {
-            if (ctorinitNode.Args != null)
-            {
-                foreach (var x in ctorinitNode.Args) f(x);
-            }
-        }
-        else if (node is OperatorSyntax operatorNode)
-        {
-            f(operatorNode.Return);
-            if (operatorNode.Params != null)
-            {
-                foreach (var x in operatorNode.Params) f(x);
-            }
-            if (operatorNode.Body != null) f(operatorNode.Body);
-        }
-        else if (node is ArrayTypeSyntax arraytypeNode)
-        {
-            f(arraytypeNode.Elem);
-        }
-        else if (node is TupleTypeSyntax tupletypeNode)
-        {
-            foreach (var x in tupletypeNode.Elems) f(x);
-        }
-        else if (node is DeconstructSyntax deconstructNode)
-        {
-            if (deconstructNode.Targets != null)
-            {
-                foreach (var x in deconstructNode.Targets) f(x);
-            }
-            if (deconstructNode.Value != null) f(deconstructNode.Value);
-        }
-        else if (node is DoSyntax doNode)
-        {
-            f(doNode.Body);
-            f(doNode.Cond);
-        }
-        else if (node is TargetSyntax targetNode)
-        {
-            if (targetNode.Type != null) f(targetNode.Type);
-        }
-        else if (node is UnsupportedSyntax unsupportedNode)
-        {
-            if (unsupportedNode.Function != null) f(unsupportedNode.Function);
-        }
-        else if (node is DefaultSyntax defaultNode)
-        {
-            if (defaultNode.Type != null) f(defaultNode.Type);
-        }
-        else if (node is NewArraySyntax newarrayNode)
-        {
-            if (newarrayNode.Elem != null) f(newarrayNode.Elem);
-            if (newarrayNode.Length != null) f(newarrayNode.Length);
-            if (newarrayNode.Init != null) f(newarrayNode.Init);
-        }
-        else if (node is ArrayInitSyntax arrayinitNode)
-        {
-            if (arrayinitNode.Elems != null)
-            {
-                foreach (var x in arrayinitNode.Elems) f(x);
-            }
-        }
-        else if (node is IndexInitSyntax indexinitNode)
-        {
-            f(indexinitNode.Key);
-            f(indexinitNode.Value);
-        }
-        else if (node is CollectionInitSyntax collectioninitNode)
-        {
-            if (collectioninitNode.Elems != null)
-            {
-                foreach (var x in collectioninitNode.Elems) f(x);
-            }
-        }
-        else if (node is CollectionExprSyntax collectionexprNode)
-        {
-            if (collectionexprNode.Elems != null)
-            {
-                foreach (var x in collectionexprNode.Elems) f(x);
-            }
-        }
-        else if (node is PrefixSyntax prefixNode)
-        {
-            f(prefixNode.Operand);
-        }
-        else if (node is AsSyntax asNode)
-        {
-            f(asNode.Value);
-            f(asNode.Type);
-        }
-        else if (node is CastSyntax castNode)
-        {
-            f(castNode.Type);
-            f(castNode.Value);
-        }
-        else if (node is LambdaSyntax lambdaNode)
-        {
-            if (lambdaNode.Params != null)
-            {
-                foreach (var x in lambdaNode.Params) f(x);
-            }
-            if (lambdaNode.Expr != null) f(lambdaNode.Expr);
-            if (lambdaNode.Block != null) f(lambdaNode.Block);
-        }
-        else if (node is SwitchExprSyntax switchexprNode)
-        {
-            f(switchexprNode.Value);
-            if (switchexprNode.Arms != null)
-            {
-                foreach (var x in switchexprNode.Arms) f(x);
-            }
-        }
-        else if (node is SwitchArmSyntax switcharmNode)
-        {
-            f(switcharmNode.Pattern);
-            if (switcharmNode.When != null) f(switcharmNode.When);
-            f(switcharmNode.Value);
-        }
-        else if (node is TupleSyntax tupleNode)
-        {
-            foreach (var x in tupleNode.Elems) f(x);
-        }
-        else if (node is TypeofSyntax typeofNode)
-        {
-            f(typeofNode.Type);
-        }
-        else if (node is CheckedSyntax checkedNode)
-        {
-            f(checkedNode.Inner);
-        }
-        else if (node is RelPatternSyntax relpatternNode)
-        {
-            f(relpatternNode.Value);
-        }
-        else if (node is NotPatternSyntax notpatternNode)
-        {
-            f(notpatternNode.Inner);
-        }
-        else if (node is AndPatternSyntax andpatternNode)
-        {
-            f(andpatternNode.Left);
-            f(andpatternNode.Right);
-        }
-        else if (node is OrPatternSyntax orpatternNode)
-        {
-            f(orpatternNode.Left);
-            f(orpatternNode.Right);
-        }
-        else if (node is PropertyPatternSyntax propertypatternNode)
-        {
-            if (propertypatternNode.Type != null) f(propertypatternNode.Type);
-            if (propertypatternNode.Subs != null)
-            {
-                foreach (var x in propertypatternNode.Subs) f(x);
-            }
-        }
-        else if (node is SubpatternSyntax subpatternNode)
-        {
-            f(subpatternNode.Pattern);
-        }
+        if (node is NameSyntax) EachName((NameSyntax)node, f);
+        else if (node is MemberAccessSyntax) EachMemberAccess((MemberAccessSyntax)node, f);
+        else if (node is ArgSyntax) EachArg((ArgSyntax)node, f);
+        else if (node is TypeNameSyntax) EachTypeName((TypeNameSyntax)node, f);
+        else if (node is BinarySyntax) EachBinary((BinarySyntax)node, f);
+        else if (node is CallSyntax) EachCall((CallSyntax)node, f);
+        else if (node is ExprStmtSyntax) EachExprStmt((ExprStmtSyntax)node, f);
+        else if (node is StringLiteralSyntax) { }
+        else if (node is IfSyntax) EachIf((IfSyntax)node, f);
+        else if (node is VarDeclaratorSyntax) EachVarDeclarator((VarDeclaratorSyntax)node, f);
+        else if (node is ReturnSyntax) EachReturn((ReturnSyntax)node, f);
+        else if (node is BlockSyntax) EachBlock((BlockSyntax)node, f);
+        else if (node is LocalDeclSyntax) EachLocalDecl((LocalDeclSyntax)node, f);
+        else if (node is PredefTypeSyntax) { }
+        else if (node is ParamSyntax) EachParam((ParamSyntax)node, f);
+        else if (node is NullLiteralSyntax) { }
+        else if (node is AssignSyntax) EachAssign((AssignSyntax)node, f);
+        else if (node is IntLiteralSyntax) { }
+        else if (node is NewSyntax) EachNew((NewSyntax)node, f);
+        else if (node is BodySyntax) EachBody((BodySyntax)node, f);
+        else if (node is IndexSyntax) EachIndex((IndexSyntax)node, f);
+        else if (node is MethodSyntax) EachMethod((MethodSyntax)node, f);
+        else if (node is CaseLabelSyntax) EachCaseLabel((CaseLabelSyntax)node, f);
+        else if (node is IsSyntax) EachIs((IsSyntax)node, f);
+        else if (node is TypePatternSyntax) EachTypePattern((TypePatternSyntax)node, f);
+        else if (node is BoolLiteralSyntax) { }
+        else if (node is DeclPatternSyntax) EachDeclPattern((DeclPatternSyntax)node, f);
+        else if (node is SwitchSectionSyntax) EachSwitchSection((SwitchSectionSyntax)node, f);
+        else if (node is NullableTypeSyntax) EachNullableType((NullableTypeSyntax)node, f);
+        else if (node is UnarySyntax) EachUnary((UnarySyntax)node, f);
+        else if (node is FieldSyntax) EachField((FieldSyntax)node, f);
+        else if (node is ConditionalSyntax) EachConditional((ConditionalSyntax)node, f);
+        else if (node is ForeachSyntax) EachForeach((ForeachSyntax)node, f);
+        else if (node is InterpTextSyntax) { }
+        else if (node is InterpHoleSyntax) EachInterpHole((InterpHoleSyntax)node, f);
+        else if (node is EnumMemberSyntax) EachEnumMember((EnumMemberSyntax)node, f);
+        else if (node is PostfixSyntax) EachPostfix((PostfixSyntax)node, f);
+        else if (node is ParenSyntax) EachParen((ParenSyntax)node, f);
+        else if (node is ConstPatternSyntax) EachConstPattern((ConstPatternSyntax)node, f);
+        else if (node is CharLiteralSyntax) { }
+        else if (node is InterpolatedSyntax) EachInterpolated((InterpolatedSyntax)node, f);
+        else if (node is BreakSyntax) { }
+        else if (node is ForSyntax) EachFor((ForSyntax)node, f);
+        else if (node is TypeDeclSyntax) EachTypeDecl((TypeDeclSyntax)node, f);
+        else if (node is MemberInitSyntax) EachMemberInit((MemberInitSyntax)node, f);
+        else if (node is ContinueSyntax) { }
+        else if (node is WithSyntax) EachWith((WithSyntax)node, f);
+        else if (node is ObjectInitSyntax) EachObjectInit((ObjectInitSyntax)node, f);
+        else if (node is WhileSyntax) EachWhile((WhileSyntax)node, f);
+        else if (node is SwitchSyntax) EachSwitch((SwitchSyntax)node, f);
+        else if (node is CompilationUnitSyntax) EachCompilationUnit((CompilationUnitSyntax)node, f);
+        else if (node is NamespaceSyntax) EachNamespace((NamespaceSyntax)node, f);
+        else if (node is AttributeSyntax) EachAttribute((AttributeSyntax)node, f);
+        else if (node is ConstraintSyntax) EachConstraint((ConstraintSyntax)node, f);
+        else if (node is ParamListSyntax) EachParamList((ParamListSyntax)node, f);
+        else if (node is PropertySyntax) EachProperty((PropertySyntax)node, f);
+        else if (node is AccessorSyntax) EachAccessor((AccessorSyntax)node, f);
+        else if (node is CtorSyntax) EachCtor((CtorSyntax)node, f);
+        else if (node is CtorInitSyntax) EachCtorInit((CtorInitSyntax)node, f);
+        else if (node is OperatorSyntax) EachOperator((OperatorSyntax)node, f);
+        else if (node is ArrayTypeSyntax) EachArrayType((ArrayTypeSyntax)node, f);
+        else if (node is TupleTypeSyntax) EachTupleType((TupleTypeSyntax)node, f);
+        else if (node is DeconstructSyntax) EachDeconstruct((DeconstructSyntax)node, f);
+        else if (node is DoSyntax) EachDo((DoSyntax)node, f);
+        else if (node is TargetSyntax) EachTarget((TargetSyntax)node, f);
+        else if (node is UnsupportedSyntax) EachUnsupported((UnsupportedSyntax)node, f);
+        else if (node is DefaultSyntax) EachDefault((DefaultSyntax)node, f);
+        else if (node is NewArraySyntax) EachNewArray((NewArraySyntax)node, f);
+        else if (node is ArrayInitSyntax) EachArrayInit((ArrayInitSyntax)node, f);
+        else if (node is IndexInitSyntax) EachIndexInit((IndexInitSyntax)node, f);
+        else if (node is CollectionInitSyntax) EachCollectionInit((CollectionInitSyntax)node, f);
+        else if (node is CollectionExprSyntax) EachCollectionExpr((CollectionExprSyntax)node, f);
+        else if (node is PrefixSyntax) EachPrefix((PrefixSyntax)node, f);
+        else if (node is AsSyntax) EachAs((AsSyntax)node, f);
+        else if (node is CastSyntax) EachCast((CastSyntax)node, f);
+        else if (node is LambdaSyntax) EachLambda((LambdaSyntax)node, f);
+        else if (node is SwitchExprSyntax) EachSwitchExpr((SwitchExprSyntax)node, f);
+        else if (node is SwitchArmSyntax) EachSwitchArm((SwitchArmSyntax)node, f);
+        else if (node is TupleSyntax) EachTuple((TupleSyntax)node, f);
+        else if (node is TypeofSyntax) EachTypeof((TypeofSyntax)node, f);
+        else if (node is CheckedSyntax) EachChecked((CheckedSyntax)node, f);
+        else if (node is RelPatternSyntax) EachRelPattern((RelPatternSyntax)node, f);
+        else if (node is NotPatternSyntax) EachNotPattern((NotPatternSyntax)node, f);
+        else if (node is AndPatternSyntax) EachAndPattern((AndPatternSyntax)node, f);
+        else if (node is OrPatternSyntax) EachOrPattern((OrPatternSyntax)node, f);
+        else if (node is PropertyPatternSyntax) EachPropertyPattern((PropertyPatternSyntax)node, f);
+        else if (node is SubpatternSyntax) EachSubpattern((SubpatternSyntax)node, f);
+    }
+
+    private static void EachName(NameSyntax node, System.Action<Syntax> f)
+    {
+        if (node.TypeArgs != null)
+        {
+            foreach (var x in node.TypeArgs) f(x);
+        }
+    }
+
+    private static void EachMemberAccess(MemberAccessSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Receiver);
+        if (node.TypeArgs != null)
+        {
+            foreach (var x in node.TypeArgs) f(x);
+        }
+    }
+
+    private static void EachArg(ArgSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachTypeName(TypeNameSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Qualifier != null) f(node.Qualifier);
+        if (node.Args != null)
+        {
+            foreach (var x in node.Args) f(x);
+        }
+    }
+
+    private static void EachBinary(BinarySyntax node, System.Action<Syntax> f)
+    {
+        f(node.Left);
+        f(node.Right);
+    }
+
+    private static void EachCall(CallSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Callee);
+        if (node.Args != null)
+        {
+            foreach (var x in node.Args) f(x);
+        }
+    }
+
+    private static void EachExprStmt(ExprStmtSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Expr);
+    }
+
+    private static void EachIf(IfSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Cond);
+        f(node.Then);
+        if (node.Else != null) f(node.Else);
+    }
+
+    private static void EachVarDeclarator(VarDeclaratorSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Init != null) f(node.Init);
+    }
+
+    private static void EachReturn(ReturnSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Value != null) f(node.Value);
+    }
+
+    private static void EachBlock(BlockSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Stmts != null)
+        {
+            foreach (var x in node.Stmts) f(x);
+        }
+    }
+
+    private static void EachLocalDecl(LocalDeclSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+        foreach (var x in node.Vars) f(x);
+    }
+
+    private static void EachParam(ParamSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Attrs != null)
+        {
+            foreach (var x in node.Attrs) f(x);
+        }
+        if (node.Type != null) f(node.Type);
+        if (node.Default != null) f(node.Default);
+    }
+
+    private static void EachAssign(AssignSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Target);
+        f(node.Value);
+    }
+
+    private static void EachNew(NewSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+        if (node.Args != null)
+        {
+            foreach (var x in node.Args) f(x);
+        }
+        if (node.Init != null) f(node.Init);
+    }
+
+    private static void EachBody(BodySyntax node, System.Action<Syntax> f)
+    {
+        if (node.Block != null) f(node.Block);
+        if (node.Arrow != null) f(node.Arrow);
+    }
+
+    private static void EachIndex(IndexSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Receiver);
+        foreach (var x in node.Indices) f(x);
+    }
+
+    private static void EachMethod(MethodSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Attrs != null)
+        {
+            foreach (var x in node.Attrs) f(x);
+        }
+        f(node.Return);
+        if (node.TypeParams != null)
+        {
+            foreach (var x in node.TypeParams) f(x);
+        }
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Constraints != null)
+        {
+            foreach (var x in node.Constraints) f(x);
+        }
+        if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachCaseLabel(CaseLabelSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Pattern);
+        if (node.When != null) f(node.When);
+    }
+
+    private static void EachIs(IsSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        f(node.Pattern);
+    }
+
+    private static void EachTypePattern(TypePatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+    }
+
+    private static void EachDeclPattern(DeclPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+    }
+
+    private static void EachSwitchSection(SwitchSectionSyntax node, System.Action<Syntax> f)
+    {
+        foreach (var x in node.Labels) f(x);
+        if (node.Stmts != null)
+        {
+            foreach (var x in node.Stmts) f(x);
+        }
+    }
+
+    private static void EachNullableType(NullableTypeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Elem);
+    }
+
+    private static void EachUnary(UnarySyntax node, System.Action<Syntax> f)
+    {
+        f(node.Operand);
+    }
+
+    private static void EachField(FieldSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Attrs != null)
+        {
+            foreach (var x in node.Attrs) f(x);
+        }
+        f(node.Type);
+        foreach (var x in node.Vars) f(x);
+    }
+
+    private static void EachConditional(ConditionalSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Cond);
+        f(node.WhenTrue);
+        f(node.WhenFalse);
+    }
+
+    private static void EachForeach(ForeachSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+        if (node.Targets != null)
+        {
+            foreach (var x in node.Targets) f(x);
+        }
+        f(node.Collection);
+        f(node.Body);
+    }
+
+    private static void EachInterpHole(InterpHoleSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Expr);
+        if (node.Align != null) f(node.Align);
+    }
+
+    private static void EachEnumMember(EnumMemberSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Value != null) f(node.Value);
+    }
+
+    private static void EachPostfix(PostfixSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Operand);
+    }
+
+    private static void EachParen(ParenSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Inner);
+    }
+
+    private static void EachConstPattern(ConstPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachInterpolated(InterpolatedSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Parts != null)
+        {
+            foreach (var x in node.Parts) f(x);
+        }
+    }
+
+    private static void EachFor(ForSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Init != null)
+        {
+            foreach (var x in node.Init) f(x);
+        }
+        if (node.Cond != null) f(node.Cond);
+        if (node.Updates != null)
+        {
+            foreach (var x in node.Updates) f(x);
+        }
+        f(node.Body);
+    }
+
+    private static void EachTypeDecl(TypeDeclSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Attrs != null)
+        {
+            foreach (var x in node.Attrs) f(x);
+        }
+        if (node.TypeParams != null)
+        {
+            foreach (var x in node.TypeParams) f(x);
+        }
+        if (node.Positional != null) f(node.Positional);
+        if (node.Bases != null)
+        {
+            foreach (var x in node.Bases) f(x);
+        }
+        if (node.Constraints != null)
+        {
+            foreach (var x in node.Constraints) f(x);
+        }
+        if (node.Members != null)
+        {
+            foreach (var x in node.Members) f(x);
+        }
+        if (node.DelegateReturn != null) f(node.DelegateReturn);
+        if (node.DelegateParams != null) f(node.DelegateParams);
+    }
+
+    private static void EachMemberInit(MemberInitSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachWith(WithSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        f(node.Init);
+    }
+
+    private static void EachObjectInit(ObjectInitSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Members != null)
+        {
+            foreach (var x in node.Members) f(x);
+        }
+    }
+
+    private static void EachWhile(WhileSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Cond);
+        f(node.Body);
+    }
+
+    private static void EachSwitch(SwitchSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        if (node.Sections != null)
+        {
+            foreach (var x in node.Sections) f(x);
+        }
+    }
+
+    private static void EachCompilationUnit(CompilationUnitSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Usings != null)
+        {
+            foreach (var x in node.Usings) f(x);
+        }
+        if (node.Members != null)
+        {
+            foreach (var x in node.Members) f(x);
+        }
+        if (node.Statements != null)
+        {
+            foreach (var x in node.Statements) f(x);
+        }
+    }
+
+    private static void EachNamespace(NamespaceSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Usings != null)
+        {
+            foreach (var x in node.Usings) f(x);
+        }
+        if (node.Members != null)
+        {
+            foreach (var x in node.Members) f(x);
+        }
+    }
+
+    private static void EachAttribute(AttributeSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Args != null)
+        {
+            foreach (var x in node.Args) f(x);
+        }
+    }
+
+    private static void EachConstraint(ConstraintSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Types != null)
+        {
+            foreach (var x in node.Types) f(x);
+        }
+    }
+
+    private static void EachParamList(ParamListSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+    }
+
+    private static void EachProperty(PropertySyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+        if (node.Get != null) f(node.Get);
+        if (node.Set != null) f(node.Set);
+        if (node.Init != null) f(node.Init);
+    }
+
+    private static void EachAccessor(AccessorSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachCtor(CtorSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Init != null) f(node.Init);
+        if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachCtorInit(CtorInitSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Args != null)
+        {
+            foreach (var x in node.Args) f(x);
+        }
+    }
+
+    private static void EachOperator(OperatorSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Return);
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachArrayType(ArrayTypeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Elem);
+    }
+
+    private static void EachTupleType(TupleTypeSyntax node, System.Action<Syntax> f)
+    {
+        foreach (var x in node.Elems) f(x);
+    }
+
+    private static void EachDeconstruct(DeconstructSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Targets != null)
+        {
+            foreach (var x in node.Targets) f(x);
+        }
+        if (node.Value != null) f(node.Value);
+    }
+
+    private static void EachDo(DoSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Body);
+        f(node.Cond);
+    }
+
+    private static void EachTarget(TargetSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+    }
+
+    private static void EachUnsupported(UnsupportedSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Function != null) f(node.Function);
+    }
+
+    private static void EachDefault(DefaultSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+    }
+
+    private static void EachNewArray(NewArraySyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elem != null) f(node.Elem);
+        if (node.Length != null) f(node.Length);
+        if (node.Init != null) f(node.Init);
+    }
+
+    private static void EachArrayInit(ArrayInitSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elems != null)
+        {
+            foreach (var x in node.Elems) f(x);
+        }
+    }
+
+    private static void EachIndexInit(IndexInitSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Key);
+        f(node.Value);
+    }
+
+    private static void EachCollectionInit(CollectionInitSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elems != null)
+        {
+            foreach (var x in node.Elems) f(x);
+        }
+    }
+
+    private static void EachCollectionExpr(CollectionExprSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elems != null)
+        {
+            foreach (var x in node.Elems) f(x);
+        }
+    }
+
+    private static void EachPrefix(PrefixSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Operand);
+    }
+
+    private static void EachAs(AsSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        f(node.Type);
+    }
+
+    private static void EachCast(CastSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+        f(node.Value);
+    }
+
+    private static void EachLambda(LambdaSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Expr != null) f(node.Expr);
+        if (node.Block != null) f(node.Block);
+    }
+
+    private static void EachSwitchExpr(SwitchExprSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        if (node.Arms != null)
+        {
+            foreach (var x in node.Arms) f(x);
+        }
+    }
+
+    private static void EachSwitchArm(SwitchArmSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Pattern);
+        if (node.When != null) f(node.When);
+        f(node.Value);
+    }
+
+    private static void EachTuple(TupleSyntax node, System.Action<Syntax> f)
+    {
+        foreach (var x in node.Elems) f(x);
+    }
+
+    private static void EachTypeof(TypeofSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+    }
+
+    private static void EachChecked(CheckedSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Inner);
+    }
+
+    private static void EachRelPattern(RelPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachNotPattern(NotPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Inner);
+    }
+
+    private static void EachAndPattern(AndPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Left);
+        f(node.Right);
+    }
+
+    private static void EachOrPattern(OrPatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Left);
+        f(node.Right);
+    }
+
+    private static void EachPropertyPattern(PropertyPatternSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+        if (node.Subs != null)
+        {
+            foreach (var x in node.Subs) f(x);
+        }
+    }
+
+    private static void EachSubpattern(SubpatternSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Pattern);
     }
 
     /// <summary>The index of the token a node is reported at.</summary>
