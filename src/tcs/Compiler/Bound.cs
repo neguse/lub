@@ -271,7 +271,7 @@ public record DiscardPlace(TypeSym Type, int Pos) : Place;
 // ---- Expressions ----
 
 // A constant: a literal, or a const the binder folded
-public record BoundLiteral(ConstValue Value, TypeSym Type, int Pos) : BoundExpr;
+public record BoundConst(ConstValue Value, TypeSym Type, int Pos) : BoundExpr;
 // `this` of a class: the object the method is called on (a value: `this` of a struct is ThisPlace)
 public record ThisValue(TypeSym Type, int Pos) : BoundExpr;
 // A call of a method the program declares, or of a method the host declares (a --ref type). Recv is null for a static method.
@@ -370,13 +370,13 @@ public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Typ
 // `input is pattern`: whether the value of Input matches. With Local of a reference type, the pattern is tested on Local, which first takes the input
 // as an object of its type (null when it is not one). With Local of a value type (the input is of that type, or a `T?` of it), Local takes the value when the pattern matches
 // Stages: to Closed
-public record BoundIs(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, int Pos) : BoundExpr;
+public record BoundIsPattern(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, int Pos) : BoundExpr;
 // A switch expression: the value of the first arm whose case matches the input. When none matches it faults
 // Stages: to Closed
-public record BoundSwitchValue(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, int Pos) : BoundExpr;
+public record BoundSwitchExpr(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, int Pos) : BoundExpr;
 // Stages: to Closed
 public record BoundSwitchArm(BoundCase Case, BoundExpr Value);
-// One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIs; Local has its value before the first case is tested
+// One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIsPattern; Local has its value before the first case is tested
 // Stages: to Closed
 public record BoundCase(BoundPattern Pattern, LocalSym? Local, BoundExpr? When);
 // The cases of a section in order, and the statements that run when one of them matches. The section with Default also runs when no case of any section matches.
@@ -392,10 +392,10 @@ public interface BoundPattern
 // The input equals Value. A null Value matches a null input (a `T?` that has no value), and a NaN Value a NaN input.
 // On a `T?` input Value is a T: it matches the input that has that value. A string Value on an object input matches a string of that text
 // Stages: to Closed
-public record BoundConstantPattern(BoundLiteral Value, int Pos) : BoundPattern;
+public record BoundConstPattern(BoundConst Value, int Pos) : BoundPattern;
 // The input compares with Value: Op is the <, <=, > or >= of the type of the input (of T for a `T?` input, which does not match when it has no value)
 // Stages: to Closed
-public record BoundRelationalPattern(BoundBinaryOp Op, BoundLiteral Value, int Pos) : BoundPattern;
+public record BoundRelationalPattern(BoundBinaryOp Op, BoundConst Value, int Pos) : BoundPattern;
 // The input is an object of the type Target. For a value type Target the input is of that type (it always matches) or a `T?` of it (it matches when it has a value)
 // Stages: to Closed
 public record BoundTypePattern(TypeSym Target, int Pos) : BoundPattern;
@@ -416,7 +416,7 @@ public record BoundAndPattern(BoundPattern Left, BoundPattern Right, TypeSym? Na
 public record BoundOrPattern(BoundPattern Left, BoundPattern Right, int Pos) : BoundPattern;
 // Matches every input (`_`)
 // Stages: to Closed
-public record BoundAnyPattern(int Pos) : BoundPattern;
+public record BoundDiscardPattern(int Pos) : BoundPattern;
 
 // ---- Statements ----
 
@@ -447,7 +447,7 @@ public record BoundReturn(BoundExpr? Value, int Pos) : BoundStat;
 // and then the statements of Before, which evaluate the right side into temporaries. A value is a temporary of Before, a member of one, or a constant.
 // A target that is a discard takes nothing. The order pass opens it into those statements and assignments
 // Stages: to Core
-public record BoundMultiAssign(List<Place> Targets, BoundBlock Before, List<BoundExpr> Values, int Pos) : BoundStat;
+public record BoundDeconstruct(List<Place> Targets, BoundBlock Before, List<BoundExpr> Values, int Pos) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
 // Stages: to Closed
 public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, int Pos) : BoundStat;

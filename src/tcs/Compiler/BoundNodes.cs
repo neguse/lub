@@ -13,7 +13,7 @@ public static class BoundNodes
         if (node is LocalPlace)
         {
         }
-        else if (node is BoundLiteral)
+        else if (node is BoundConst)
         {
         }
         else if (node is FieldPlace fieldplaceNode)
@@ -64,9 +64,9 @@ public static class BoundNodes
         {
             foreach (var x in newNode.Args) r.Add(x);
         }
-        else if (node is BoundIs isNode)
+        else if (node is BoundIsPattern ispatternNode)
         {
-            r.Add(isNode.Input);
+            r.Add(ispatternNode.Input);
         }
         else if (node is BoundUnary unaryNode)
         {
@@ -185,9 +185,9 @@ public static class BoundNodes
         {
             r.Add(sequenceNode.Value);
         }
-        else if (node is BoundSwitchValue switchvalueNode)
+        else if (node is BoundSwitchExpr switchexprNode)
         {
-            r.Add(switchvalueNode.Input);
+            r.Add(switchexprNode.Input);
         }
         return r;
     }
@@ -199,7 +199,7 @@ public static class BoundNodes
         if (node is LocalPlace)
         {
         }
-        else if (node is BoundLiteral)
+        else if (node is BoundConst)
         {
         }
         else if (node is FieldPlace fieldplaceNode)
@@ -280,14 +280,14 @@ public static class BoundNodes
         {
             foreach (var x in newNode.Args) f(x);
         }
-        else if (node is BoundConstantPattern constantpatternNode)
+        else if (node is BoundConstPattern constpatternNode)
         {
-            f(constantpatternNode.Value);
+            f(constpatternNode.Value);
         }
-        else if (node is BoundIs isNode)
+        else if (node is BoundIsPattern ispatternNode)
         {
-            f(isNode.Input);
-            f(isNode.Pattern);
+            f(ispatternNode.Input);
+            f(ispatternNode.Pattern);
         }
         else if (node is BoundSwitchSection switchsectionNode)
         {
@@ -439,10 +439,10 @@ public static class BoundNodes
             foreach (var x in sequenceNode.Before) f(x);
             f(sequenceNode.Value);
         }
-        else if (node is BoundSwitchValue switchvalueNode)
+        else if (node is BoundSwitchExpr switchexprNode)
         {
-            f(switchvalueNode.Input);
-            foreach (var x in switchvalueNode.Arms) f(x);
+            f(switchexprNode.Input);
+            foreach (var x in switchexprNode.Arms) f(x);
         }
         else if (node is BoundSwitchArm switcharmNode)
         {
@@ -475,7 +475,7 @@ public static class BoundNodes
             f(orpatternNode.Left);
             f(orpatternNode.Right);
         }
-        else if (node is BoundAnyPattern)
+        else if (node is BoundDiscardPattern)
         {
         }
         else if (node is BoundDoWhile dowhileNode)
@@ -489,11 +489,11 @@ public static class BoundNodes
             f(countNode.Limit);
             f(countNode.Body);
         }
-        else if (node is BoundMultiAssign multiassignNode)
+        else if (node is BoundDeconstruct deconstructNode)
         {
-            foreach (var x in multiassignNode.Targets) f(x);
-            f(multiassignNode.Before);
-            foreach (var x in multiassignNode.Values) f(x);
+            foreach (var x in deconstructNode.Targets) f(x);
+            f(deconstructNode.Before);
+            foreach (var x in deconstructNode.Values) f(x);
         }
         else if (node is BoundLabeled labeledNode)
         {
@@ -511,7 +511,7 @@ public static class BoundNodes
     public static string Name(object node)
     {
         if (node is LocalPlace) return "LocalPlace";
-        if (node is BoundLiteral) return "BoundLiteral";
+        if (node is BoundConst) return "BoundConst";
         if (node is FieldPlace) return "FieldPlace";
         if (node is BoundBinary) return "BoundBinary";
         if (node is BoundBlock) return "BoundBlock";
@@ -530,8 +530,8 @@ public static class BoundNodes
         if (node is BoundCase) return "BoundCase";
         if (node is BoundTypePattern) return "BoundTypePattern";
         if (node is BoundNew) return "BoundNew";
-        if (node is BoundConstantPattern) return "BoundConstantPattern";
-        if (node is BoundIs) return "BoundIs";
+        if (node is BoundConstPattern) return "BoundConstPattern";
+        if (node is BoundIsPattern) return "BoundIsPattern";
         if (node is BoundSwitchSection) return "BoundSwitchSection";
         if (node is BoundUnary) return "BoundUnary";
         if (node is BoundBuiltinMember) return "BoundBuiltinMember";
@@ -568,7 +568,7 @@ public static class BoundNodes
         if (node is BoundDefault) return "BoundDefault";
         if (node is BoundCopy) return "BoundCopy";
         if (node is BoundSequence) return "BoundSequence";
-        if (node is BoundSwitchValue) return "BoundSwitchValue";
+        if (node is BoundSwitchExpr) return "BoundSwitchExpr";
         if (node is BoundSwitchArm) return "BoundSwitchArm";
         if (node is BoundRelationalPattern) return "BoundRelationalPattern";
         if (node is BoundPropertyPattern) return "BoundPropertyPattern";
@@ -576,10 +576,10 @@ public static class BoundNodes
         if (node is BoundNotPattern) return "BoundNotPattern";
         if (node is BoundAndPattern) return "BoundAndPattern";
         if (node is BoundOrPattern) return "BoundOrPattern";
-        if (node is BoundAnyPattern) return "BoundAnyPattern";
+        if (node is BoundDiscardPattern) return "BoundDiscardPattern";
         if (node is BoundDoWhile) return "BoundDoWhile";
         if (node is BoundCount) return "BoundCount";
-        if (node is BoundMultiAssign) return "BoundMultiAssign";
+        if (node is BoundDeconstruct) return "BoundDeconstruct";
         if (node is BoundLabeled) return "BoundLabeled";
         if (node is BoundLeave) return "BoundLeave";
         if (node is BoundNoMatch) return "BoundNoMatch";
@@ -604,7 +604,7 @@ public static class BoundRewrite
     public static BoundExpr Expr(BoundExpr e, BoundRewriter r)
     {
         if (e is LocalPlace) return e;
-        if (e is BoundLiteral) return e;
+        if (e is BoundConst) return e;
         if (e is FieldPlace fieldplaceNode)
         {
             var newRecv = r.Expr(fieldplaceNode.Recv);
@@ -671,12 +671,12 @@ public static class BoundRewrite
             if (newArgs == newNode.Args) return newNode;
             return newNode with { Args = newArgs };
         }
-        if (e is BoundIs isNode)
+        if (e is BoundIsPattern ispatternNode)
         {
-            var newInput = r.Expr(isNode.Input);
-            var newPattern = r.Pattern(isNode.Pattern);
-            if (newInput == isNode.Input && newPattern == isNode.Pattern) return isNode;
-            return isNode with { Input = newInput, Pattern = newPattern };
+            var newInput = r.Expr(ispatternNode.Input);
+            var newPattern = r.Pattern(ispatternNode.Pattern);
+            if (newInput == ispatternNode.Input && newPattern == ispatternNode.Pattern) return ispatternNode;
+            return ispatternNode with { Input = newInput, Pattern = newPattern };
         }
         if (e is BoundUnary unaryNode)
         {
@@ -828,12 +828,12 @@ public static class BoundRewrite
             if (newBefore == sequenceNode.Before && newValue == sequenceNode.Value) return sequenceNode;
             return sequenceNode with { Before = newBefore, Value = newValue };
         }
-        if (e is BoundSwitchValue switchvalueNode)
+        if (e is BoundSwitchExpr switchexprNode)
         {
-            var newInput = r.Expr(switchvalueNode.Input);
-            var newArms = SwitchArms(switchvalueNode.Arms, r);
-            if (newInput == switchvalueNode.Input && newArms == switchvalueNode.Arms) return switchvalueNode;
-            return switchvalueNode with { Input = newInput, Arms = newArms };
+            var newInput = r.Expr(switchexprNode.Input);
+            var newArms = SwitchArms(switchexprNode.Arms, r);
+            if (newInput == switchexprNode.Input && newArms == switchexprNode.Arms) return switchexprNode;
+            return switchexprNode with { Input = newInput, Arms = newArms };
         }
         return e;
     }
@@ -945,13 +945,13 @@ public static class BoundRewrite
             if (newStart == countNode.Start && newLimit == countNode.Limit && newBody.Stats == countNode.Body.Stats) return countNode;
             return countNode with { Start = newStart, Limit = newLimit, Body = newBody };
         }
-        if (s is BoundMultiAssign multiassignNode)
+        if (s is BoundDeconstruct deconstructNode)
         {
-            var newTargets = Places(multiassignNode.Targets, r);
-            var newBefore = r.Block(multiassignNode.Before);
-            var newValues = Exprs(multiassignNode.Values, r);
-            if (newTargets == multiassignNode.Targets && newBefore.Stats == multiassignNode.Before.Stats && newValues == multiassignNode.Values) return multiassignNode;
-            return multiassignNode with { Targets = newTargets, Before = newBefore, Values = newValues };
+            var newTargets = Places(deconstructNode.Targets, r);
+            var newBefore = r.Block(deconstructNode.Before);
+            var newValues = Exprs(deconstructNode.Values, r);
+            if (newTargets == deconstructNode.Targets && newBefore.Stats == deconstructNode.Before.Stats && newValues == deconstructNode.Values) return deconstructNode;
+            return deconstructNode with { Targets = newTargets, Before = newBefore, Values = newValues };
         }
         if (s is BoundLabeled labeledNode)
         {
@@ -965,7 +965,7 @@ public static class BoundRewrite
     public static BoundPattern Pattern(BoundPattern p, BoundRewriter r)
     {
         if (p is BoundTypePattern) return p;
-        if (p is BoundConstantPattern) return p;
+        if (p is BoundConstPattern) return p;
         if (p is BoundPropertyPattern propertypatternNode)
         {
             var newMembers = MemberPatterns(propertypatternNode.Members, r);
@@ -1179,7 +1179,7 @@ public static class BoundRewrite
 public sealed class BoundHash
 {
     // The format of the hash: gen-boundnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 909211665;
+    public const int Format = 1602163013;
     private readonly Hasher _h = new Hasher(Format);
     private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();
     private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();
@@ -1199,12 +1199,12 @@ public sealed class BoundHash
             _h.Int(localplaceNode.Pos);
             return;
         }
-        if (node is BoundLiteral literalNode)
+        if (node is BoundConst constNode)
         {
             _h.Int(8);
-            Const(literalNode.Value);
-            Type(literalNode.Type);
-            _h.Int(literalNode.Pos);
+            Const(constNode.Value);
+            Type(constNode.Type);
+            _h.Int(constNode.Pos);
             return;
         }
         if (node is FieldPlace fieldplaceNode)
@@ -1374,21 +1374,21 @@ public sealed class BoundHash
             foreach (var x in newNode.Args) Tree(x);
             return;
         }
-        if (node is BoundConstantPattern constantpatternNode)
+        if (node is BoundConstPattern constpatternNode)
         {
             _h.Int(47);
-            _h.Int(constantpatternNode.Pos);
-            Tree(constantpatternNode.Value);
+            _h.Int(constpatternNode.Pos);
+            Tree(constpatternNode.Value);
             return;
         }
-        if (node is BoundIs isNode)
+        if (node is BoundIsPattern ispatternNode)
         {
             _h.Int(42);
-            LocalOrNone(isNode.Local);
-            Type(isNode.Type);
-            _h.Int(isNode.Pos);
-            Tree(isNode.Input);
-            Tree(isNode.Pattern);
+            LocalOrNone(ispatternNode.Local);
+            Type(ispatternNode.Type);
+            _h.Int(ispatternNode.Pos);
+            Tree(ispatternNode.Input);
+            Tree(ispatternNode.Pattern);
             return;
         }
         if (node is BoundSwitchSection switchsectionNode)
@@ -1712,14 +1712,14 @@ public sealed class BoundHash
             Tree(sequenceNode.Value);
             return;
         }
-        if (node is BoundSwitchValue switchvalueNode)
+        if (node is BoundSwitchExpr switchexprNode)
         {
             _h.Int(43);
-            _h.Int(switchvalueNode.Arms.Count);
-            Type(switchvalueNode.Type);
-            _h.Int(switchvalueNode.Pos);
-            Tree(switchvalueNode.Input);
-            foreach (var x in switchvalueNode.Arms) Tree(x);
+            _h.Int(switchexprNode.Arms.Count);
+            Type(switchexprNode.Type);
+            _h.Int(switchexprNode.Pos);
+            Tree(switchexprNode.Input);
+            foreach (var x in switchexprNode.Arms) Tree(x);
             return;
         }
         if (node is BoundSwitchArm switcharmNode)
@@ -1779,10 +1779,10 @@ public sealed class BoundHash
             Tree(orpatternNode.Right);
             return;
         }
-        if (node is BoundAnyPattern anypatternNode)
+        if (node is BoundDiscardPattern discardpatternNode)
         {
             _h.Int(55);
-            _h.Int(anypatternNode.Pos);
+            _h.Int(discardpatternNode.Pos);
             return;
         }
         if (node is BoundDoWhile dowhileNode)
@@ -1804,15 +1804,15 @@ public sealed class BoundHash
             Tree(countNode.Body);
             return;
         }
-        if (node is BoundMultiAssign multiassignNode)
+        if (node is BoundDeconstruct deconstructNode)
         {
             _h.Int(66);
-            _h.Int(multiassignNode.Targets.Count);
-            _h.Int(multiassignNode.Values.Count);
-            _h.Int(multiassignNode.Pos);
-            foreach (var x in multiassignNode.Targets) Tree(x);
-            Tree(multiassignNode.Before);
-            foreach (var x in multiassignNode.Values) Tree(x);
+            _h.Int(deconstructNode.Targets.Count);
+            _h.Int(deconstructNode.Values.Count);
+            _h.Int(deconstructNode.Pos);
+            foreach (var x in deconstructNode.Targets) Tree(x);
+            Tree(deconstructNode.Before);
+            foreach (var x in deconstructNode.Values) Tree(x);
             return;
         }
         if (node is BoundLabeled labeledNode)
@@ -1849,12 +1849,12 @@ public sealed class BoundHash
             _h.Int(localplaceNode.Pos);
             return;
         }
-        if (node is BoundLiteral literalNode)
+        if (node is BoundConst constNode)
         {
             _h.Int(8);
-            Const(literalNode.Value);
-            Type(literalNode.Type);
-            _h.Int(literalNode.Pos);
+            Const(constNode.Value);
+            Type(constNode.Type);
+            _h.Int(constNode.Pos);
             return;
         }
         if (node is FieldPlace fieldplaceNode)
@@ -2000,18 +2000,18 @@ public sealed class BoundHash
             _h.Int(newNode.Pos);
             return;
         }
-        if (node is BoundConstantPattern constantpatternNode)
+        if (node is BoundConstPattern constpatternNode)
         {
             _h.Int(47);
-            _h.Int(constantpatternNode.Pos);
+            _h.Int(constpatternNode.Pos);
             return;
         }
-        if (node is BoundIs isNode)
+        if (node is BoundIsPattern ispatternNode)
         {
             _h.Int(42);
-            LocalOrNone(isNode.Local);
-            Type(isNode.Type);
-            _h.Int(isNode.Pos);
+            LocalOrNone(ispatternNode.Local);
+            Type(ispatternNode.Type);
+            _h.Int(ispatternNode.Pos);
             return;
         }
         if (node is BoundSwitchSection switchsectionNode)
@@ -2293,12 +2293,12 @@ public sealed class BoundHash
             _h.Int(sequenceNode.Pos);
             return;
         }
-        if (node is BoundSwitchValue switchvalueNode)
+        if (node is BoundSwitchExpr switchexprNode)
         {
             _h.Int(43);
-            _h.Int(switchvalueNode.Arms.Count);
-            Type(switchvalueNode.Type);
-            _h.Int(switchvalueNode.Pos);
+            _h.Int(switchexprNode.Arms.Count);
+            Type(switchexprNode.Type);
+            _h.Int(switchexprNode.Pos);
             return;
         }
         if (node is BoundSwitchArm)
@@ -2348,10 +2348,10 @@ public sealed class BoundHash
             _h.Int(orpatternNode.Pos);
             return;
         }
-        if (node is BoundAnyPattern anypatternNode)
+        if (node is BoundDiscardPattern discardpatternNode)
         {
             _h.Int(55);
-            _h.Int(anypatternNode.Pos);
+            _h.Int(discardpatternNode.Pos);
             return;
         }
         if (node is BoundDoWhile dowhileNode)
@@ -2368,12 +2368,12 @@ public sealed class BoundHash
             _h.Int(countNode.Pos);
             return;
         }
-        if (node is BoundMultiAssign multiassignNode)
+        if (node is BoundDeconstruct deconstructNode)
         {
             _h.Int(66);
-            _h.Int(multiassignNode.Targets.Count);
-            _h.Int(multiassignNode.Values.Count);
-            _h.Int(multiassignNode.Pos);
+            _h.Int(deconstructNode.Targets.Count);
+            _h.Int(deconstructNode.Values.Count);
+            _h.Int(deconstructNode.Pos);
             return;
         }
         if (node is BoundLabeled labeledNode)
@@ -2545,7 +2545,7 @@ public sealed class BoundVerifier
     private void Walk(object node)
     {
         if (node is LocalPlace) return;
-        if (node is BoundLiteral) return;
+        if (node is BoundConst) return;
         if (node is FieldPlace fieldplaceNode)
         {
             Walk(fieldplaceNode.Recv);
@@ -2641,17 +2641,17 @@ public sealed class BoundVerifier
             foreach (var x in newNode.Args) Walk(x);
             return;
         }
-        if (node is BoundConstantPattern constantpatternNode)
+        if (node is BoundConstPattern constpatternNode)
         {
             if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
-            Walk(constantpatternNode.Value);
+            Walk(constpatternNode.Value);
             return;
         }
-        if (node is BoundIs isNode)
+        if (node is BoundIsPattern ispatternNode)
         {
             if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
-            Walk(isNode.Input);
-            Walk(isNode.Pattern);
+            Walk(ispatternNode.Input);
+            Walk(ispatternNode.Pattern);
             return;
         }
         if (node is BoundSwitchSection switchsectionNode)
@@ -2818,11 +2818,11 @@ public sealed class BoundVerifier
             Walk(sequenceNode.Value);
             return;
         }
-        if (node is BoundSwitchValue switchvalueNode)
+        if (node is BoundSwitchExpr switchexprNode)
         {
             if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
-            Walk(switchvalueNode.Input);
-            foreach (var x in switchvalueNode.Arms) Walk(x);
+            Walk(switchexprNode.Input);
+            foreach (var x in switchexprNode.Arms) Walk(x);
             return;
         }
         if (node is BoundSwitchArm switcharmNode)
@@ -2870,7 +2870,7 @@ public sealed class BoundVerifier
             Walk(orpatternNode.Right);
             return;
         }
-        if (node is BoundAnyPattern)
+        if (node is BoundDiscardPattern)
         {
             if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
             return;
@@ -2889,12 +2889,12 @@ public sealed class BoundVerifier
             Walk(countNode.Body);
             return;
         }
-        if (node is BoundMultiAssign multiassignNode)
+        if (node is BoundDeconstruct deconstructNode)
         {
             if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed || _stage == BoundStage.Core)) Found(node);
-            foreach (var x in multiassignNode.Targets) Walk(x);
-            Walk(multiassignNode.Before);
-            foreach (var x in multiassignNode.Values) Walk(x);
+            foreach (var x in deconstructNode.Targets) Walk(x);
+            Walk(deconstructNode.Before);
+            foreach (var x in deconstructNode.Values) Walk(x);
             return;
         }
         if (node is BoundLabeled labeledNode)

@@ -691,12 +691,12 @@ public sealed class Instantiator : TempSource
             var body = Block(each.Body);
             return local == each.Local && collection == each.Collection && body == each.Body ? s : new BoundForeach(local, collection, body, each.Pos);
         }
-        if (s is BoundMultiAssign multi)
+        if (s is BoundDeconstruct multi)
         {
             var targets = Places(multi.Targets);
             var before = Block(multi.Before);
             var values = Exprs(multi.Values);
-            return targets == multi.Targets && before == multi.Before && values == multi.Values ? s : new BoundMultiAssign(targets, before, values, multi.Pos);
+            return targets == multi.Targets && before == multi.Before && values == multi.Values ? s : new BoundDeconstruct(targets, before, values, multi.Pos);
         }
         if (s is BoundSwitch sw)
         {
@@ -756,14 +756,14 @@ public sealed class Instantiator : TempSource
     // A pattern on an input the open body has as the type on, and this body as the type input
     private BoundPattern Pattern(BoundPattern p, TypeSym on, TypeSym input)
     {
-        if (p is BoundConstantPattern constant)
+        if (p is BoundConstPattern constant)
         {
-            var value = (BoundLiteral)Expr(constant.Value);
-            return value == constant.Value ? p : new BoundConstantPattern(value, constant.Pos);
+            var value = (BoundConst)Expr(constant.Value);
+            return value == constant.Value ? p : new BoundConstPattern(value, constant.Pos);
         }
         if (p is BoundRelationalPattern relational)
         {
-            var value = (BoundLiteral)Expr(relational.Value);
+            var value = (BoundConst)Expr(relational.Value);
             return value == relational.Value ? p : new BoundRelationalPattern(relational.Op, value, relational.Pos);
         }
         if (p is BoundTypePattern typed)
@@ -951,7 +951,7 @@ public sealed class Instantiator : TempSource
     private BoundExpr Expr(BoundExpr e)
     {
         // The nodes a body is mostly made of come first
-        if (e is BoundLiteral lit)
+        if (e is BoundConst lit)
         {
             var t = Type(lit.Type);
             return t == lit.Type ? e : lit with { Type = t };
@@ -973,8 +973,8 @@ public sealed class Instantiator : TempSource
             // `==` between two values of a type parameter is the identity of the two objects, also when the argument is a record (whose own == compares members)
             if ((binary.Op == BoundBinaryOp.RefEq || binary.Op == BoundBinaryOp.RefNe) && binary.L.Type.Kind == TypeKind.TypeParam && binary.R.Type.Kind == TypeKind.TypeParam)
             {
-                bool leftNull = l is BoundLiteral ll && ll.Value.Kind == ConstKind.Null;
-                bool rightNull = r is BoundLiteral rl && rl.Value.Kind == ConstKind.Null;
+                bool leftNull = l is BoundConst ll && ll.Value.Kind == ConstKind.Null;
+                bool rightNull = r is BoundConst rl && rl.Value.Kind == ConstKind.Null;
                 if (leftNull || rightNull)
                 {
                     // A value of a value type compared with null is compared as the `T?` that has it (it is never null)
@@ -983,7 +983,7 @@ public sealed class Instantiator : TempSource
                     {
                         var wide = _instances.Interner.NullableOf(held.Type);
                         BoundExpr value = new BoundConversion(BoundConversionKind.ToNullable, held, wide, held.Pos);
-                        BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), wide, binary.Pos);
+                        BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), wide, binary.Pos);
                         return new BoundLifted(binary.Op == BoundBinaryOp.RefEq ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe, leftNull ? none : value, leftNull ? value : none, t, binary.Pos);
                     }
                 }
@@ -1204,15 +1204,15 @@ public sealed class Instantiator : TempSource
             var t = Type(seq.Type);
             return before == seq.Before && value == seq.Value && t == seq.Type ? e : new BoundSequence(before, value, t, seq.Pos);
         }
-        if (e is BoundIs matched)
+        if (e is BoundIsPattern matched)
         {
             var input = Expr(matched.Input);
             var pattern = Pattern(matched.Pattern, matched.Input.Type, input.Type);
             var local = matched.Local != null ? Local(matched.Local) : null;
             Variable(pattern, local, matched.Input.Type, input.Type);
-            return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIs(input, pattern, local, matched.Type, matched.Pos);
+            return input == matched.Input && pattern == matched.Pattern && local == matched.Local ? e : new BoundIsPattern(input, pattern, local, matched.Type, matched.Pos);
         }
-        if (e is BoundSwitchValue sx)
+        if (e is BoundSwitchExpr sx)
         {
             var input = Expr(sx.Input);
             List<BoundSwitchArm>? arms = null;
@@ -1231,7 +1231,7 @@ public sealed class Instantiator : TempSource
                 arms.Add(x);
             }
             var t = Type(sx.Type);
-            return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchValue(input, arms != null ? arms : sx.Arms, t, sx.Pos);
+            return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchExpr(input, arms != null ? arms : sx.Arms, t, sx.Pos);
         }
         return e;
     }
@@ -1327,11 +1327,11 @@ public sealed class Instantiator : TempSource
         var t = Type(conv.Type);
         if (!_substitutes || !conv.E.Type.ContainsTypeParam() && !conv.Type.ContainsTypeParam()) return inner == conv.E && t == conv.Type ? conv : new BoundConversion(conv.Kind, inner, t, conv.Pos);
         // null as a value of the type of a cast
-        if (inner is BoundLiteral none && none.Value.Kind == ConstKind.Null) return new BoundConversion(conv.Kind, inner, t, conv.Pos);
+        if (inner is BoundConst none && none.Value.Kind == ConstKind.Null) return new BoundConversion(conv.Kind, inner, t, conv.Pos);
         if (conv.Kind == BoundConversionKind.HeldToText || conv.Kind == BoundConversionKind.EnumToText)
         {
             // The text of a string is the string, and of a null one the empty text
-            if (inner.Type.Kind == TypeKind.String) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, conv.Pos), inner, TypeSym.StringType, conv.Pos);
+            if (inner.Type.Kind == TypeKind.String) return new BoundBinary(BoundBinaryOp.StringConcat, new BoundConst(ConstValue.OfString(""), TypeSym.StringType, conv.Pos), inner, TypeSym.StringType, conv.Pos);
             return Text(conv, inner);
         }
         BoundExpr? closed = null;

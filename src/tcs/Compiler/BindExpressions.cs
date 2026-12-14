@@ -108,27 +108,27 @@ public sealed class ExprBinder
             case NodeKind.FloatLit:
                 {
                     var c = Constants.FloatLiteral(_b, e);
-                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.FloatType, _b.Pos(e)), TypeSym.FloatType, c));
+                    return Bound(e, new Operand(new BoundConst(c, TypeSym.FloatType, _b.Pos(e)), TypeSym.FloatType, c));
                 }
             case NodeKind.StringLit:
                 {
                     var c = ConstValue.OfString(e.Text);
-                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.StringType, _b.Pos(e)), TypeSym.StringType, c));
+                    return Bound(e, new Operand(new BoundConst(c, TypeSym.StringType, _b.Pos(e)), TypeSym.StringType, c));
                 }
             case NodeKind.CharLit:
                 {
                     var c = ConstValue.OfInt(e.Value);
-                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.CharType, _b.Pos(e)), TypeSym.CharType, c));
+                    return Bound(e, new Operand(new BoundConst(c, TypeSym.CharType, _b.Pos(e)), TypeSym.CharType, c));
                 }
             case NodeKind.BoolLit:
                 {
                     var c = ConstValue.OfBool(e.Value != 0);
-                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.BoolType, _b.Pos(e)), TypeSym.BoolType, c));
+                    return Bound(e, new Operand(new BoundConst(c, TypeSym.BoolType, _b.Pos(e)), TypeSym.BoolType, c));
                 }
             case NodeKind.NullLit:
                 {
                     var c = new ConstValue(ConstKind.Null);
-                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.NullType, _b.Pos(e)), TypeSym.NullType, c));
+                    return Bound(e, new Operand(new BoundConst(c, TypeSym.NullType, _b.Pos(e)), TypeSym.NullType, c));
                 }
             case NodeKind.DefaultLit: return Bound(e, Default(e, expected));
             case NodeKind.InterpString: return Bound(e, Interpolation(e));
@@ -233,7 +233,7 @@ public sealed class ExprBinder
                 ok = false;
                 break;
             }
-            BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), value.Type, origin);
+            BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
             value = new BoundSequence(chain.Befores[i], new BoundConditional(chain.Tests[i], value, none, value.Type, origin), value.Type, origin);
         }
         if (ok && value.Type.Canon != whole.Canon)
@@ -334,7 +334,7 @@ public sealed class ExprBinder
             _b.Checks.Bound(e, type, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
-        return new Operand(new BoundLiteral(c, type, origin), type, c);
+        return new Operand(new BoundConst(c, type, origin), type, c);
     }
 
     private Operand Default(Node e, TypeSym? expected)
@@ -434,7 +434,7 @@ public sealed class ExprBinder
                 if (part.Kind != NodeKind.InterpHole)
                 {
                     folded += part.Text;
-                    piece = new BoundLiteral(ConstValue.OfString(part.Text), TypeSym.StringType, origin);
+                    piece = new BoundConst(ConstValue.OfString(part.Text), TypeSym.StringType, origin);
                     text = true;
                 }
                 else
@@ -474,9 +474,9 @@ public sealed class ExprBinder
                 result = result == null ? piece : new BoundBinary(BoundBinaryOp.StringConcat, result, piece, TypeSym.StringType, origin);
             }
         }
-        if (result == null) result = new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin);
+        if (result == null) result = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
         // One hole that is a string: the concatenation with the empty text makes a null string the empty text
-        else if (parts == 1 && !text) result = new BoundBinary(BoundBinaryOp.StringConcat, new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin), result, TypeSym.StringType, origin);
+        else if (parts == 1 && !text) result = new BoundBinary(BoundBinaryOp.StringConcat, new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin), result, TypeSym.StringType, origin);
         return new Operand(result, TypeSym.StringType, constant ? ConstValue.OfString(folded) : null);
     }
 

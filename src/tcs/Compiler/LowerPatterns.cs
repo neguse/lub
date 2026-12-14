@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The pattern pass: bound tree → bound tree with no decision over an input left (BoundIs, BoundSwitchValue, BoundSwitch).
+// The pattern pass: bound tree → bound tree with no decision over an input left (BoundIsPattern, BoundSwitchExpr, BoundSwitch).
 // A pattern becomes a test that is an ordinary expression (==, <, a type test, && and ||), a switch statement a chain of ifs, and a switch expression
 // a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary.
 //
@@ -149,8 +149,8 @@ public sealed class LowerPatterns : BoundRewriter
 
     public BoundExpr Expr(BoundExpr e)
     {
-        if (e is BoundIs test) return Is(test);
-        if (e is BoundSwitchValue choice) return SwitchValue(choice);
+        if (e is BoundIsPattern test) return Is(test);
+        if (e is BoundSwitchExpr choice) return SwitchValue(choice);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -161,11 +161,11 @@ public sealed class LowerPatterns : BoundRewriter
     }
 
     // `input is pattern`
-    private BoundExpr Is(BoundIs test)
+    private BoundExpr Is(BoundIsPattern test)
     {
         var input = Expr(test.Input);
         var before = new List<BoundStat>();
-        bool simple = input is LocalPlace || input is ThisValue || input is ThisPlace || input is BoundLiteral;
+        bool simple = input is LocalPlace || input is ThisValue || input is ThisPlace || input is BoundConst;
         BoundExpr subject;
         if (test.Local != null && !test.Local.Type.IsValueType)
         {
@@ -194,14 +194,14 @@ public sealed class LowerPatterns : BoundRewriter
         BoundExpr value = subject.Type.Kind == TypeKind.Nullable ? new BoundConversion(BoundConversionKind.FromNullable, subject, local.Type, origin) : subject;
         var write = new List<BoundStat>();
         write.Add(new BoundExprStat(new BoundAssign(new LocalPlace(local, local.Type, origin), value, local.Type, origin), origin));
-        BoundExpr taken = new BoundSequence(write, new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, origin), TypeSym.BoolType, origin);
-        if (matched is BoundLiteral always && always.Value.Kind == ConstKind.Bool && always.Value.B) return taken;
+        BoundExpr taken = new BoundSequence(write, new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin), TypeSym.BoolType, origin);
+        if (matched is BoundConst always && always.Value.Kind == ConstKind.Bool && always.Value.B) return taken;
         return new BoundBinary(BoundBinaryOp.BoolAnd, matched, taken, TypeSym.BoolType, origin);
     }
 
     // A switch expression: the input in a temporary, the variables of the cases, then a chain of ifs where the first arm that matches writes its value to a temporary.
     // An arm that matches everything is the last else, and without one the last else is the fault
-    private BoundExpr SwitchValue(BoundSwitchValue choice)
+    private BoundExpr SwitchValue(BoundSwitchExpr choice)
     {
         var before = new List<BoundStat>();
         var input = Temp(Expr(choice.Input), before);
@@ -214,7 +214,7 @@ public sealed class LowerPatterns : BoundRewriter
             var c = arm.Case;
             var write = new List<BoundStat>();
             write.Add(new BoundExprStat(new BoundAssign(result, Expr(arm.Value), choice.Type, arm.Value.Pos), arm.Value.Pos));
-            if (c.Pattern is BoundAnyPattern && c.Local == null && c.When == null)
+            if (c.Pattern is BoundDiscardPattern && c.Local == null && c.When == null)
             {
                 // The arms after one that matches everything are never chosen
                 otherwise = new BoundBlock(write);
@@ -265,11 +265,11 @@ public sealed class LowerPatterns : BoundRewriter
     private static int Reads(BoundPattern p, TypeSym input)
     {
         bool none = input.Kind == TypeKind.Nullable;
-        if (p is BoundConstantPattern constant) return constant.Value.Value.Kind == ConstKind.Float && constant.Value.Value.IsNaN() ? (none ? 3 : 2) : 1;
+        if (p is BoundConstPattern constant) return constant.Value.Value.Kind == ConstKind.Float && constant.Value.Value.IsNaN() ? (none ? 3 : 2) : 1;
         if (p is BoundNotPattern negated) return Reads(negated.Pattern, input);
         if (p is BoundAndPattern both) return Reads(both.Left, input) + Reads(both.Right, both.Narrowed != null ? both.Narrowed : input);
         if (p is BoundOrPattern either) return Reads(either.Left, input) + Reads(either.Right, input);
-        if (p is BoundAnyPattern) return 0;
+        if (p is BoundDiscardPattern) return 0;
         // A value is always of its own type: the test does not read it
         if (p is BoundTypePattern type) return type.Target.IsValueType && type.Target.Kind != TypeKind.Nullable && type.Target.Canon == input.Canon ? 0 : 1;
         if (p is BoundPropertyPattern property)
@@ -293,7 +293,7 @@ public sealed class LowerPatterns : BoundRewriter
         var origin = p.Pos;
         var type = TypeSym.BoolType;
         bool none = subject.Type.Kind == TypeKind.Nullable;
-        if (p is BoundConstantPattern constant)
+        if (p is BoundConstPattern constant)
         {
             var c = constant.Value;
             if (c.Value.Kind == ConstKind.Null)
@@ -324,7 +324,7 @@ public sealed class LowerPatterns : BoundRewriter
         {
             // `is T?` tests what `is T` tests: a `T?` that has no value is not one
             var target = test.Target.Kind == TypeKind.Nullable ? test.Target.Elem : test.Target;
-            if (target.IsValueType && target.Canon == subject.Type.Canon) return new BoundLiteral(ConstValue.OfBool(true), type, origin);
+            if (target.IsValueType && target.Canon == subject.Type.Canon) return new BoundConst(ConstValue.OfBool(true), type, origin);
             if (none && target.Canon == subject.Type.Elem.Canon) return new BoundUnary(BoundUnaryOp.HasValue, subject, type, origin);
             return new BoundTypeTest(subject, target, type, origin);
         }
@@ -332,7 +332,7 @@ public sealed class LowerPatterns : BoundRewriter
         if (p is BoundAndPattern both) return new BoundBinary(BoundBinaryOp.BoolAnd, Test(subject, both.Left), Test(Narrowed(subject, both.Narrowed, origin), both.Right), type, origin);
         if (p is BoundOrPattern either) return new BoundBinary(BoundBinaryOp.BoolOr, Test(subject, either.Left), Test(subject, either.Right), type, origin);
         if (p is BoundPropertyPattern property) return Property(subject, property);
-        return new BoundLiteral(ConstValue.OfBool(true), type, origin);
+        return new BoundConst(ConstValue.OfBool(true), type, origin);
     }
 
     // The input as a value of the type a pattern that matched narrowed it to: the value a `T?` has, or the object as one of that type
@@ -372,7 +372,7 @@ public sealed class LowerPatterns : BoundRewriter
             holder = new BoundConversion(BoundConversionKind.FromNullable, subject, subject.Type.Elem, origin);
         }
         else if (subject.Type.IsValueType) test = null;
-        else if (p.Target == null) test = new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundLiteral(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
+        else if (p.Target == null) test = new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundConst(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
         else
         {
             if (p.Target.Canon != subject.Type.Canon) holder = Temp(new BoundConversion(BoundConversionKind.As, subject, p.Target, origin), before);
@@ -394,7 +394,7 @@ public sealed class LowerPatterns : BoundRewriter
             }
             test = test == null ? matched : new BoundBinary(BoundBinaryOp.BoolAnd, test, matched, type, origin);
         }
-        if (test == null) test = new BoundLiteral(ConstValue.OfBool(true), type, origin);
+        if (test == null) test = new BoundConst(ConstValue.OfBool(true), type, origin);
         return before.Count == 0 ? test : new BoundSequence(before, test, type, origin);
     }
 

@@ -80,7 +80,7 @@ public sealed class PatternBinder
             if (_b.Declared == null) _b.Declared = new List<BoundStat>();
             _b.Declared.Add(new BoundLocalDecl(c.Local, null, c.Local.Type, origin));
         }
-        return new Operand(new BoundIs(_b.Val(input, e.A!), c.Pattern, c.Local, TypeSym.BoolType, origin), TypeSym.BoolType, null);
+        return new Operand(new BoundIsPattern(_b.Val(input, e.A!), c.Pattern, c.Local, TypeSym.BoolType, origin), TypeSym.BoolType, null);
     }
 
     // The type the patterns of a decision are built for: the type of the input as it is evaluated
@@ -148,7 +148,7 @@ public sealed class PatternBinder
             }
             arms.Add(new BoundSwitchArm(cases[i], value));
         }
-        return new Operand(new BoundSwitchValue(_b.Val(input, e.A!), arms, result, origin), result, null);
+        return new Operand(new BoundSwitchExpr(_b.Val(input, e.A!), arms, result, origin), result, null);
     }
 
     // ---- Patterns ----
@@ -227,7 +227,7 @@ public sealed class PatternBinder
     // Member of a host (--ref) enum. It is a constant in C#, but the host holds the value, so it is not folded to a constant
     private static bool IsHostEnumMember(Operand e)
     {
-        return e.Const == null && e.E is BoundLiteral && e.Type.Kind == TypeKind.Enum && e.Type.Decl != null && e.Type.Decl.IsRef;
+        return e.Const == null && e.E is BoundConst && e.Type.Kind == TypeKind.Enum && e.Type.Decl != null && e.Type.Decl.IsRef;
     }
 
     // Whether C# narrows a nullable value type input to its underlying type for the pattern that follows p in an `and`: a match of p proves the input has a value.
@@ -313,7 +313,7 @@ public sealed class PatternBinder
                     var r = new Pat(p, NodeKind.PatRel, input);
                     r.Value = value;
                     r.ValueSyntax = p.A;
-                    if (host) r.HostValue = ((BoundLiteral)given.E).Value;
+                    if (host) r.HostValue = ((BoundConst)given.E).Value;
                     return r;
                 }
             case NodeKind.PatNot:
@@ -396,7 +396,7 @@ public sealed class PatternBinder
             if (!vt.IsError) Error("CS0150", "A constant value is expected", valueSyntax);
             return r;
         }
-        if (host) r.HostValue = ((BoundLiteral)written.E).Value;
+        if (host) r.HostValue = ((BoundConst)written.E).Value;
         if (vt.Kind == TypeKind.Null)
         {
             if (!input.IsNullable && !input.IsError) Error("CS8520", "The given expression always matches the provided constant", p);
@@ -463,13 +463,13 @@ public sealed class PatternBinder
     private BoundCase NoCase(string what, Node at)
     {
         _b.Refuse(what, at);
-        return new BoundCase(new BoundAnyPattern(BoundPos.None), null, null);
+        return new BoundCase(new BoundDiscardPattern(BoundPos.None), null, null);
     }
 
     private BoundPattern NoPattern(string what, Node at)
     {
         _b.Refuse(what, at);
-        return new BoundAnyPattern(BoundPos.None);
+        return new BoundDiscardPattern(BoundPos.None);
     }
 
     /// <summary>根の位置の pattern (is の右、case、arm) と、その `when`。根の pattern は変数を持てる。input は入力の型。</summary>
@@ -496,7 +496,7 @@ public sealed class PatternBinder
         // `var x` takes the input as it is
         else if (p.Kind == NodeKind.PatVar)
         {
-            pattern = new BoundAnyPattern(_b.Pos(syntax));
+            pattern = new BoundDiscardPattern(_b.Pos(syntax));
             if (named)
             {
                 if (p.Local!.Type.Canon != input.Canon) return NoCase("pattern variable", syntax);
@@ -534,12 +534,12 @@ public sealed class PatternBinder
         switch (p.Kind)
         {
             case NodeKind.PatDiscard:
-                return new BoundAnyPattern(origin);
+                return new BoundDiscardPattern(origin);
             case NodeKind.PatConst:
                 {
                     var value = PatternConstant(p, input);
-                    if (value == null) return new BoundAnyPattern(origin);
-                    return new BoundConstantPattern(value, origin);
+                    if (value == null) return new BoundDiscardPattern(origin);
+                    return new BoundConstPattern(value, origin);
                 }
             case NodeKind.PatRel:
                 {
@@ -550,7 +550,7 @@ public sealed class PatternBinder
                     if (!known || !IsPlain(input) || !OperatorBinder.OperatorOf(text, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op)) return NoPattern("pattern " + text + " on " + input.Name, syntax);
                     if (IlTypes.IsUIntEnum(held)) op = Unsigned(op);
                     var value = PatternConstant(p, input);
-                    if (value == null) return new BoundAnyPattern(origin);
+                    if (value == null) return new BoundDiscardPattern(origin);
                     if (value.Value.Kind == ConstKind.Null) return NoPattern("pattern " + text + " null", syntax);
                     return new BoundRelationalPattern(op, value, origin);
                 }
@@ -591,7 +591,7 @@ public sealed class PatternBinder
     }
 
     // The constant of a constant or relational pattern, of the type of the input (of T for a `T?` input; a string for an object input). null has the type of the input
-    private BoundLiteral? PatternConstant(Pat p, TypeSym input)
+    private BoundConst? PatternConstant(Pat p, TypeSym input)
     {
         var value = p.ValueSyntax!;
         var origin = _b.Pos(value);
@@ -609,16 +609,16 @@ public sealed class PatternBinder
         var held = IlTypes.UnwrapNullable(input);
         if (c.Kind == ConstKind.Null)
         {
-            if (IsReference(input) || IsNullable(input)) return new BoundLiteral(c, input, origin);
+            if (IsReference(input) || IsNullable(input)) return new BoundConst(c, input, origin);
         }
         else
         {
-            if (IsInteger(held) && c.Kind == ConstKind.Int) return new BoundLiteral(c, held, origin);
-            if (held.Kind == TypeKind.Enum && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfInt(c.I), held, origin);
-            if (IsFloat(held) && c.Kind == ConstKind.Float) return new BoundLiteral(c, held, origin);
-            if (IsFloat(held) && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfFloat((float)c.I), held, origin);
-            if (held.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundLiteral(c, held, origin);
-            if ((held.Kind == TypeKind.String || held.Kind == TypeKind.Object) && c.Kind == ConstKind.String) return new BoundLiteral(c, TypeSym.StringType, origin);
+            if (IsInteger(held) && c.Kind == ConstKind.Int) return new BoundConst(c, held, origin);
+            if (held.Kind == TypeKind.Enum && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfInt(c.I), held, origin);
+            if (IsFloat(held) && c.Kind == ConstKind.Float) return new BoundConst(c, held, origin);
+            if (IsFloat(held) && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)c.I), held, origin);
+            if (held.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundConst(c, held, origin);
+            if ((held.Kind == TypeKind.String || held.Kind == TypeKind.Object) && c.Kind == ConstKind.String) return new BoundConst(c, TypeSym.StringType, origin);
         }
         _b.Refuse("pattern constant " + c.Kind + " on " + input.Name, value);
         return null;

@@ -82,7 +82,7 @@ public class NodeFamilyTests
     {
         public BoundExpr Expr(BoundExpr e)
         {
-            if (e is BoundLiteral lit && lit.Value.Kind == ConstKind.Int && lit.Value.I == from) return lit with { Value = ConstValue.OfInt(to) };
+            if (e is BoundConst lit && lit.Value.Kind == ConstKind.Int && lit.Value.I == from) return lit with { Value = ConstValue.OfInt(to) };
             return BoundRewrite.Expr(e, this);
         }
 
@@ -117,7 +117,7 @@ public class NodeFamilyTests
 
     private static readonly TypeSym Int = TypeSym.IntType;
 
-    private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, BoundPos.None);
+    private static BoundExpr Lit(int v) => new BoundConst(ConstValue.OfInt(v), Int, BoundPos.None);
 
     [Fact]
     public void AKindThatAPassRemoves_IsNotInATreeOfTheStageAfterIt()

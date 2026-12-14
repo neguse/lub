@@ -206,7 +206,7 @@ public sealed class IlGen
     private IlExpr Untyped(BoundExpr e)
     {
         // The nodes a body is mostly made of come first
-        if (e is BoundLiteral lit)
+        if (e is BoundConst lit)
         {
             if (lit.Value.Kind == ConstKind.Null) return IlLiterals.Null();
             // An enum member is its number, with the type of the enum
@@ -378,7 +378,7 @@ public sealed class IlGen
         if (e is BoundLifted lifted)
         {
             // The comparison of a `T?` with none is the comparison with null: a null literal has no type of its own to lift
-            bool none = lifted.L is BoundLiteral ll && ll.Value.Kind == ConstKind.Null || lifted.R is BoundLiteral rl && rl.Value.Kind == ConstKind.Null;
+            bool none = lifted.L is BoundConst ll && ll.Value.Kind == ConstKind.Null || lifted.R is BoundConst rl && rl.Value.Kind == ConstKind.Null;
             if (none && (Lifted(lifted.Op) == IlLiftedOp.Eq || Lifted(lifted.Op) == IlLiftedOp.Ne)) return IlTyping.Bin(Lifted(lifted.Op) == IlLiftedOp.Eq ? IlBinOp.Eq : IlBinOp.Ne, Expr(lifted.L), Expr(lifted.R), null);
             return IlTyping.LiftedBin(Lifted(lifted.Op), Expr(lifted.L), Expr(lifted.R), null);
         }
@@ -424,7 +424,7 @@ public sealed class IlGen
         var op = IlOp(bin.Op);
         if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
         // The identity of two values that may hold a record: == on the IL compares the fields of a record
-        bool literal = bin.L is BoundLiteral || bin.R is BoundLiteral;
+        bool literal = bin.L is BoundConst || bin.R is BoundConst;
         if ((bin.Op == BoundBinaryOp.RefEq || bin.Op == BoundBinaryOp.RefNe) && !literal && IsReferenceEquality(bin.L.Type, bin.R.Type))
         {
             var same = new IlCall(BuiltinOp.RefEq, Two(l, r), IlType.Bool, null);
@@ -582,12 +582,12 @@ public sealed class IlGen
     // The IL of a string operand of a concatenation: a null string is the empty string. A literal, a concatenation and the text of a value are never null
     private static IlExpr Text(BoundExpr operand, IlExpr il)
     {
-        if (operand is BoundLiteral lit && lit.Value.Kind == ConstKind.String) return il;
+        if (operand is BoundConst lit && lit.Value.Kind == ConstKind.String) return il;
         if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
         if (operand is BoundConversion conv && IsText(conv.Kind)) return il;
         if (operand is BoundFormat || operand is BoundPad) return il;
         // `text ?? ""` is never null
-        if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundLiteral right && right.Value.Kind == ConstKind.String) return il;
+        if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundConst right && right.Value.Kind == ConstKind.String) return il;
         if (operand is BoundSequence seq) return Text(seq.Value, il);
         return IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null);
     }

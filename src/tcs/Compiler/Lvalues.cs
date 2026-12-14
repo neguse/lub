@@ -207,7 +207,7 @@ public sealed class Lvalues
                         return r.A != null && bound is FieldPlace held ? NonWritableStructSource(r.A, held.Recv) : Source(r, bound);
                     }
                     // A type, a namespace, a constant and a name that has an error are no value to write to; anything else a name gives is a value (a property, methods)
-                    if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundLiteral) return false;
+                    if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundConst) return false;
                     return Source(r, bound);
                 }
             case NodeKind.Index:

@@ -100,7 +100,7 @@ public sealed class Order
             // The statements of the condition run before every test: `while (true) { statements; if (!cond) break; body }`
             if (cond != null) test.Add(LeaveUnless(cond, null, loop.Pos));
             foreach (var b in body.Stats) test.Add(b);
-            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, loop.Cond.Pos), Body = new BoundBlock(test), Step = step });
+            acc.Add(loop with { Cond = new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, loop.Cond.Pos), Body = new BoundBlock(test), Step = step });
         }
         else if (s is BoundDoWhile repeat)
         {
@@ -109,7 +109,7 @@ public sealed class Order
             var after = new List<BoundStat>();
             var cond = Condition(repeat.Cond, null, after);
             if (cond != null) after.Add(LeaveUnless(cond, null, repeat.Cond.Pos));
-            acc.Add(new BoundWhile(new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, repeat.Cond.Pos), body, new BoundBlock(after), repeat.Pos));
+            acc.Add(new BoundWhile(new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, repeat.Cond.Pos), body, new BoundBlock(after), repeat.Pos));
         }
         else if (s is BoundCount count)
         {
@@ -129,7 +129,7 @@ public sealed class Order
         {
             acc.Add(ret.Value == null ? ret : ret with { Value = Value(ret.Value, acc) });
         }
-        else if (s is BoundMultiAssign multi) MultiAssign(multi, acc);
+        else if (s is BoundDeconstruct multi) MultiAssign(multi, acc);
         else acc.Add(s);
     }
 
@@ -233,7 +233,7 @@ public sealed class Order
 
     // A deconstruction: the operands of every target, in order (each one evaluated now, into a temporary unless it is stable); then the right side;
     // then one assignment for each target, in order
-    private void MultiAssign(BoundMultiAssign multi, List<BoundStat> acc)
+    private void MultiAssign(BoundDeconstruct multi, List<BoundStat> acc)
     {
         var places = new List<Place>();
         foreach (var target in multi.Targets)
@@ -417,7 +417,7 @@ public sealed class Order
     {
         var ordered = Assign(assign, acc);
         var value = ordered.Value;
-        if (!IsStable(value) || value is BoundLiteral lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
+        if (!IsStable(value) || value is BoundConst lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
         acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Pos));
         return value;
     }
@@ -481,7 +481,7 @@ public sealed class Order
         var origin = compound.Pos;
         BoundExpr none;
         if (compound.Type.Kind == TypeKind.Nullable) none = new BoundUnary(BoundUnaryOp.BoolNot, new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, origin), TypeSym.BoolType, origin);
-        else none = new BoundBinary(compound.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, held, new BoundLiteral(new ConstValue(ConstKind.Null), compound.Type, origin), TypeSym.BoolType, origin);
+        else none = new BoundBinary(compound.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, held, new BoundConst(new ConstValue(ConstKind.Null), compound.Type, origin), TypeSym.BoolType, origin);
         var inner = new List<BoundStat>();
         var value = Value(compound.Value, inner);
         if (used)
@@ -555,7 +555,7 @@ public sealed class Order
     private BoundExpr Value(BoundExpr e, List<BoundStat> acc)
     {
         // The nodes a body is mostly made of come first. A node with no operand has nothing to order
-        if (e is LocalPlace || e is BoundLiteral || e is ThisValue || e is ThisPlace) return e;
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return e;
         if (e is FieldPlace field) return field with { Recv = Receiver(field.Recv, acc) };
         // The get accessor is a call with no arguments: it finds a null receiver right after the receiver.
         // On a variable of a struct it is called on the variable
@@ -725,7 +725,7 @@ public sealed class Order
         BoundExpr test = result;
         if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Pos);
         else if (bin.Op == BoundBinaryOp.Coalesce)
-            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundLiteral(new ConstValue(ConstKind.Null), bin.Type, bin.Pos), TypeSym.BoolType, bin.Pos);
+            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundConst(new ConstValue(ConstKind.Null), bin.Type, bin.Pos), TypeSym.BoolType, bin.Pos);
         acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Pos));
         return result;
     }
@@ -860,7 +860,7 @@ public sealed class Order
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
     public bool IsStable(BoundExpr e)
     {
-        if (e is BoundLiteral) return true;
+        if (e is BoundConst) return true;
         if (e is LocalPlace local) return !local.Local.WrittenInExpression && !local.Local.CapturedAndWritten;
         if (e is ThisValue) return true;
         if (e is ThisPlace) return !_thisUnstable;
@@ -898,7 +898,7 @@ public sealed class Order
     public static bool Acts(BoundExpr e)
     {
         // The nodes a body is mostly made of come first
-        if (e is LocalPlace || e is BoundLiteral || e is ThisValue || e is ThisPlace) return false;
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return false;
         // A field read does nothing itself: what can fault is the check of its receiver, which every object but `this` gets
         // (this answers the same before the check is put, so that a field of an object is known to be an operation before it is ordered)
         if (e is FieldPlace field) return !field.Recv.Type.IsValueType && !(field.Recv is ThisValue) || Acts(field.Recv);
@@ -918,7 +918,7 @@ public sealed class Order
         // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
         if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
         // What the pattern pass and this pass open: they have statements
-        if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
+        if (e is BoundSequence || e is BoundIsPattern || e is BoundSwitchExpr) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
         if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith || e is BoundItems || e is BoundEntries || e is BoundListCopy || e is BoundRecord) return true;
         if (e is BoundLifted lifted && Faults(lifted.Op)) return true;
@@ -972,7 +972,7 @@ public sealed class Order
     // An assignment and a call that writes places are statements
     private static string Left(BoundExpr e)
     {
-        if (e is LocalPlace || e is BoundLiteral || e is ThisValue || e is ThisPlace) return "";
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return "";
         if (e is BoundAssign) return "an assignment in the position of a value is left";
         if (e is BoundOutCall) return "a call that writes places is left in the position of a value";
         if (e is BoundLambda function) return Violation(function.Body);
