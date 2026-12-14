@@ -56,7 +56,7 @@ public class InstantiateTests
         Assert.Same(closed, instances.Decl(box, Args(TypeSym.IntType)));
         Assert.Same(closed.Closed, instances.Close(c.Interner.OfDecl(box, Args(TypeSym.IntType))));
         Assert.Equal("Box<int>", closed.Name);
-        Assert.Equal("Box<int>", closed.IlName);
+        Assert.Equal("Box<int>", Names.Type(closed));
         Assert.Empty(closed.TypeParams);
         Assert.Same(box, closed.Open);
         Assert.NotSame(closed, instances.Decl(box, Args(TypeSym.StringType)));

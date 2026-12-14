@@ -84,8 +84,6 @@ public sealed class TypeSym
     private Hash128 _id;
     // The annotated form of a shared type (the table keeps those of its own types)
     private TypeSym? _annotated;
-    // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
-    public IlType? Il;
 
     // Only TypeTable and the shared types below make a TypeSym
     public TypeSym(TypeTable? table, int serial, TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam,
@@ -720,8 +718,6 @@ public sealed class Symbol
     public SyntaxFile? DeclFile;
     // Names of the method's type arguments
     public List<string>? TypeParams;
-    // Name in IL (overload-distinguished name for methods, host name for members of --ref types, renamed name for locals)
-    public string IlName;
     public bool IsConst;
     public ConstValue? ConstVal;
     // property: which accessors exist, and whether it is auto-implemented without a body
@@ -776,12 +772,6 @@ public sealed class Symbol
     public bool IsExpressionBodied;
     // A property whose set accessor is written before its get accessor
     public bool SetterFirst;
-    // The name IlNames.MethodName gives a method, kept once it is made: it follows from the declarations alone
-    public string? MethodText;
-    // The references IL nodes hold to this member (IlNames makes each once): the member itself, and the accessors of a property
-    public IlRef? Ref;
-    public IlRef? GetterRef;
-    public IlRef? SetterRef;
     // Where the initial value of a field or of an auto property is written (the byte offsets of its expression in the file of the type; InitEnd is 0 when it has none)
     public int InitPos;
     public int InitEnd;
@@ -808,7 +798,6 @@ public sealed class Symbol
         Kind = kind;
         Name = name;
         Type = type;
-        IlName = name;
     }
 
     /// <summary>open を閉じた member の symbol (Assemble.cs が作る)。methodArgs は closed な generic method の type argument (型の member なら null)。</summary>
@@ -817,7 +806,6 @@ public sealed class Symbol
         Kind = kind;
         Name = name;
         Type = type;
-        IlName = name;
         Open = open;
         MethodArgs = methodArgs;
     }
@@ -865,13 +853,8 @@ public sealed class TypeDeclSym
     // Name with the namespace and outer types joined by .
     public string FullName;
     public string Namespace;
-    // The name of the type in IL and in the export: its C# path (Names.TypePath, Names.ClosedType)
-    public string IlName;
-    // The references IL nodes hold to this type (IlNames makes each once): the type, the constructor it has without declaring one (of a new object, of a struct), its equality
-    public IlRef? Ref;
-    public IlRef? NewRef;
-    public IlRef? CtorRef;
-    public IlRef? EqualityRef;
+    // Whether a part of FullName is spelled like a C# keyword, so that the display path writes it with @ (Names.Type): almost no name has one
+    public readonly bool PathHasKeyword;
     public int DeclKind;
     public TypeDeclSyntax Decl;
     // The file the declaration is written in
@@ -914,7 +897,7 @@ public sealed class TypeDeclSym
         Name = name;
         FullName = fullName;
         Namespace = ns;
-        IlName = Names.TypePath(fullName);
+        PathHasKeyword = Names.TypePath(fullName) != fullName;
         DeclKind = declKind;
         Decl = decl;
     }
@@ -942,7 +925,6 @@ public sealed class TypeDeclSym
         Name = name;
         FullName = fullName;
         Namespace = open.Namespace;
-        IlName = Names.ClosedType(open, args);
         DeclKind = open.DeclKind;
         Decl = open.Decl;
         Outer = open.Outer;

@@ -95,7 +95,7 @@ public sealed class Assemble
     // they are made (the types first), then the interfaces, until nothing is new; then the top-level statements and the defaults of host methods
     private void Run(List<SourceFile> files, List<TypeDeclSym> types)
     {
-        _instances.CloseDeclarations();
+        _instances.SignatureInstances();
         var emitted = Emitted(files);
         foreach (var f in emitted)
         {
@@ -489,31 +489,32 @@ public sealed class Instances
         return false;
     }
 
-    /// <summary>program が宣言する generic でない型の signature (member の型、parameter の型、実装する interface) を closed にする。closed な tree が指す symbol は closed な型だけを持つ。</summary>
-    public void CloseDeclarations()
+    /// <summary>
+    /// program が宣言する generic でない型の signature (member の型、parameter の型、実装する interface) が名指す closed な instance を作る。signature は宣言のまま変えない:
+    /// 後の段は、signature の型の closed な形を Close で引く。
+    /// </summary>
+    public void SignatureInstances()
     {
         foreach (var t in _declared)
         {
             if (t.TypeParams.Count > 0 || t.IsRef) continue;
             At(t.File, t.Pos);
-            for (int i = 0; i < t.Interfaces.Count; i++) t.Interfaces[i] = Close(t.Interfaces[i]);
+            foreach (var i in t.Interfaces) Close(i);
             if (t.RecordParams != null)
             {
-                foreach (var p in t.RecordParams) p.Type = Close(p.Type);
+                foreach (var p in t.RecordParams) Close(p.Type);
             }
-            // A closed generic method made on the way is closed already
-            int members = t.Members.Count;
-            for (int i = 0; i < members; i++) CloseSignature(t, t.Members[i]);
-            foreach (var ctor in t.Ctors) CloseSignature(t, ctor);
+            foreach (var m in t.Members) SignatureInstances(t, m);
+            foreach (var ctor in t.Ctors) SignatureInstances(t, ctor);
         }
     }
 
-    private void CloseSignature(TypeDeclSym t, Symbol s)
+    private void SignatureInstances(TypeDeclSym t, Symbol s)
     {
         At(t.File, s.Pos);
-        s.Type = Close(s.Type);
+        Close(s.Type);
         if (s.Params == null) return;
-        foreach (var p in s.Params) p.Type = Close(p.Type);
+        foreach (var p in s.Params) Close(p.Type);
     }
 
     /// <summary>型 t の member: 宣言した member (closed な型なら、それを閉じた member) と、t の中に作った closed な generic method (作った順)。</summary>

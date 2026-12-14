@@ -168,7 +168,7 @@ public sealed class Declarer
         foreach (var t in _c.Types) DeclareMembers(t);
         foreach (var t in _c.Types) MarkPrivate(t);
         foreach (var t in _c.Types) CheckReadonlyStruct(t);
-        foreach (var t in _c.Types) AssignIlNames(t);
+        foreach (var t in _c.Types) MarkImmutable(t);
         CheckHostNames();
         CheckStructCycles();
     }
@@ -1451,9 +1451,8 @@ public sealed class Declarer
         return result;
     }
 
-    // ---- IL names (IlName) ----
-
-    private void AssignIlNames(TypeDeclSym t)
+    // A struct none of whose instance fields and auto properties can be written after it is made (IsImmutable)
+    private static void MarkImmutable(TypeDeclSym t)
     {
         if (t.IsStruct)
         {
@@ -1469,21 +1468,6 @@ public sealed class Declarer
                 }
             }
             t.IsImmutable = immutable;
-        }
-        foreach (var m in t.Members)
-        {
-            if (m.Kind == SymKind.Field || m.Kind == SymKind.Property || m.Kind == SymKind.EnumMember) m.IlName = m.Name;
-        }
-        if (t.IsRef) AssignHostNames(t);
-    }
-
-    // The members of --ref types (host) have their host names (Names.HostMember, Names.HostConst)
-    private static void AssignHostNames(TypeDeclSym t)
-    {
-        foreach (var m in t.Members)
-        {
-            if (m.Kind == SymKind.EnumMember) m.IlName = Names.HostConst(m.Name);
-            else m.IlName = Names.HostMember(m.Name);
         }
     }
 

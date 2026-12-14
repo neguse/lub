@@ -50,10 +50,19 @@ public static class Names
         return path;
     }
 
+    /// <summary>
+    /// 宣言した型の display の path (TypePath)、closed な型ならその path (ClosedType)。export の項の名前で、VM の型の名前で、C の型名の元である。
+    /// </summary>
+    public static string Type(TypeDeclSym t)
+    {
+        if (t.Open != null) return ClosedType(t.Open, t.OpenArgs!);
+        return t.PathHasKeyword ? TypePath(t.FullName) : t.FullName;
+    }
+
     /// <summary>generic な型 open を args で閉じた型の display の path (`N.Box&lt;int,List&lt;string&gt;&gt;`)。</summary>
     public static string ClosedType(TypeDeclSym open, List<TypeSym> args)
     {
-        return Path(open.Outer != null ? open.Outer.IlName : TypePath(open.Namespace), open.Name) + "<" + TypeTexts(args, null, null) + ">";
+        return Path(open.Outer != null ? Type(open.Outer) : TypePath(open.Namespace), open.Name) + "<" + TypeTexts(args, null, null) + ">";
     }
 
     /// <summary>generic な型 open を args で閉じた型の、symbol table の中の名前 (`Box&lt;int&gt;`)。</summary>
@@ -140,7 +149,7 @@ public static class Names
                 }
                 if (t.Decl != null)
                 {
-                    var name = t.Decl.IlName;
+                    var name = Type(t.Decl);
                     if (t.Args != null && t.Args.Count > 0)
                     {
                         var parts = new List<string>();
@@ -164,13 +173,19 @@ public static class Names
     public static string Owner(Symbol member)
     {
         if (member.Owner == null) return "";
-        return member.Owner.IsRef ? HostPath(member.Owner) : member.Owner.IlName;
+        return member.Owner.IsRef ? HostPath(member.Owner) : Type(member.Owner);
     }
 
     /// <summary>method でない member (field、property、enum の member) の型の中の text: C# の名前 (--ref の型の member は host の名前)。</summary>
     public static string Member(Symbol member)
     {
-        return member.Owner != null && member.Owner.IsRef ? member.IlName : member.Name;
+        return member.Owner != null && member.Owner.IsRef ? Host(member) : member.Name;
+    }
+
+    // The host name of a member of a --ref type: of an enum member its constant (HostConst), of any other member HostMember
+    private static string Host(Symbol member)
+    {
+        return member.Kind == SymKind.EnumMember ? HostConst(member.Name) : HostMember(member.Name);
     }
 
     /// <summary>property の get accessor の型の中の text。</summary>
@@ -235,8 +250,7 @@ public static class Names
             var op = Operator(m);
             if (op != null) return op;
         }
-        if (m.MethodText == null) m.MethodText = MethodText(m);
-        return m.MethodText;
+        return MethodText(m);
     }
 
     /// <summary>method の short: parameter の型を書かない C# の名前 (closed な generic method なら generic な method の名前)。host は overload の無い method をこれで名指す。</summary>
@@ -247,7 +261,7 @@ public static class Names
 
     private static string MethodText(Symbol m)
     {
-        if (m.Owner != null && m.Owner.IsRef) return m.IlName;
+        if (m.Owner != null && m.Owner.IsRef) return Host(m);
         if (m.Owner == null) return m.Name;
         var implemented = ImplementedInterfaceMethod(m, out bool closes);
         // Methods of a --ref interface use the C# name (not the host name; tcs check stops at RefInterfaceImplementation, and the tcs VM and C call by the C# name)
@@ -400,7 +414,7 @@ public static class Names
         string name = t.Name;
         if (t.Decl != null)
         {
-            name = t.Decl.IlName;
+            name = Type(t.Decl);
             var top = t.Decl;
             while (top.Outer != null) top = top.Outer;
             if (top.Namespace == "" && IsBuiltinText(top.Open != null ? top.Open.Name : top.Name)) name = "global::" + name;
