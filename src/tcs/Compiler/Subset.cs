@@ -36,13 +36,6 @@ public static class Subset
         return t.Kind == TypeKind.Object || t.Kind == TypeKind.Interface;
     }
 
-    // Types whose default value is nil (reference types, Nullable, type arguments)
-    public static bool CanDefaultToNil(TypeSym? t)
-    {
-        if (t == null || t.IsError) return false;
-        return !t.IsValueType || t.IsNullable || t.Kind == TypeKind.TypeParam;
-    }
-
     // C#'s implicit numeric conversions (the value range widens)
     public static bool IsWideningNumeric(TypeKind from, TypeKind to)
     {

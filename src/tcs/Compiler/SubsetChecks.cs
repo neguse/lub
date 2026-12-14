@@ -210,14 +210,9 @@ public sealed class SubsetChecks
         Double(n, target, null, null);
     }
 
-    /// <summary>代入。target は代入先の型、indexed は代入先が要素のときの collection の型、written は代入する値の変換前の型、type は式の型。</summary>
-    public void Assign(Node n, TypeSym target, TypeSym? indexed, TypeSym? written, TypeSym type)
+    /// <summary>代入。target は代入先の型、type は式の型。</summary>
+    public void Assign(Node n, TypeSym target, TypeSym type)
     {
-        if (n.Text == "=" && n.A != null && n.A.Kind == NodeKind.Index && n.B != null && indexed != null && NilLiteralOrDefault(n.B, written))
-        {
-            if (indexed.Kind == TypeKind.Dict) CollectionNull(DictMessage, n);
-            else if (indexed.Kind == TypeKind.Array) CollectionNull(indexed.Display() + " cannot store null elements", n);
-        }
         if (_b.CheckedOps && n.Text != "=" && n.Text != "??=" && IlTypes.IsIntegral(target) && n.Text != "&=" && n.Text != "|=" && n.Text != "^=") Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
@@ -502,82 +497,16 @@ public sealed class SubsetChecks
 
     // ---- Checks: creation ----
 
-    private const string DictMessage = "Dictionary<K,V> cannot store null values";
-
-    /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数、items は bind した initializer。</summary>
-    public void New(Node n, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
+    /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数。</summary>
+    public void New(Node n, TypeSym created, List<TypeSym>? typeArgs)
     {
-        // Warns about null Dictionary values (TCS1003)
-        if (created.Kind == TypeKind.Dict && n.B != null && n.B.List != null)
-        {
-            foreach (var item in n.B.List)
-            {
-                Node? value = null;
-                if (item.Kind == NodeKind.ArrayInit && item.List != null && item.List.Count == 2) value = item.List[1];
-                else if (item.Kind == NodeKind.IndexInit) value = item.B;
-                if (value != null && NilLiteralOrDefault(value, created.Arg(1)))
-                {
-                    CollectionNull(DictMessage, n);
-                    break;
-                }
-            }
-        }
         Double(n, created, null, typeArgs);
     }
 
-    /// <summary>配列の `new`。type は配列の型、length は長さが定数のときの値。null の要素と、default が null の要素の配列を長さで作る形を警告する (TCS1003)。</summary>
-    public void NewArray(Node n, TypeSym type, ConstValue? length)
+    /// <summary>配列の `new`。type は配列の型。</summary>
+    public void NewArray(Node n, TypeSym type)
     {
-        if (type.Kind == TypeKind.Array)
-        {
-            if (n.C != null)
-            {
-                if (HasNilElement(n.C, type.Elem)) CollectionNull(type.Display() + " cannot store null elements", n);
-            }
-            else if (!(n.B == null || length != null && length.Kind == ConstKind.Int && length.I == 0) && Subset.CanDefaultToNil(type.Elem))
-                CollectionNull(type.Display() + " created by size would start with null elements, which an array cannot store", n);
-        }
         Double(n, type, null, null);
-    }
-
-    private void CollectionNull(string message, Node at)
-    {
-        Found(new Diagnostic("TCS1003", "unsupported collection null: " + message, at.File, at.Pos, false));
-    }
-
-    private bool HasNilElement(Node init, TypeSym elem)
-    {
-        if (init.List == null) return false;
-        foreach (var e in init.List)
-        {
-            if (NilLiteralOrDefault(e, elem)) return true;
-        }
-        return false;
-    }
-
-    // null, or the default of a type that becomes nil (judged by the type before conversion; default(int) is not null even when converted to int? / object).
-    // type is the type the expression has for a `default` that takes its type from where it is written
-    private bool NilLiteralOrDefault(Node e, TypeSym? type)
-    {
-        e = Unwrap(e);
-        while (e.Kind == NodeKind.Cast && e.B != null)
-        {
-            type = WrittenType(e.A!);
-            e = Unwrap(e.B);
-        }
-        if (e.Kind == NodeKind.NullLit) return true;
-        if (e.Kind != NodeKind.DefaultLit) return false;
-        if (e.A != null) type = WrittenType(e.A);
-        return type != null && Subset.CanDefaultToNil(type);
-    }
-
-    // The type a type syntax names (what it reports was reported where the expression was bound)
-    private TypeSym WrittenType(Node syntax)
-    {
-        int save = _c.Diags.Items.Count;
-        var t = _b.D.ResolveType(syntax, _b.Scope!);
-        _c.Diags.Truncate(save);
-        return t;
     }
 
     // ---- Checks: calls ----
@@ -594,8 +523,6 @@ public sealed class SubsetChecks
     private void Method(Node call, Symbol m, ArgList args, TypeSym? recvType)
     {
         int shift = args.Recv != null ? 1 : 0;
-        if (m.Name == "Add" && m.BuiltinOwner == "Dictionary" && call.Count >= 2 && call.Item(1).A != null && NilLiteralOrDefault(call.Item(1).A!, args.Ops[1 + shift].Type))
-            CollectionNull(DictMessage, call);
         // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
         // the only place where every reference the running code holds is a local of one known function (il-spec §13).
         // Runtime, C output only: the collection of the C output knows only those locals. The VM saves its frames, whose registers are roots

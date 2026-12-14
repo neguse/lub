@@ -609,70 +609,14 @@ public partial class TinyCsComplianceAnalyzerTests
             d => d.GetMessage().Contains("System.Math.E"));
     }
 
+    // tcs VM and C store null in arrays and as Dictionary values as .NET does: TCS1003 has no producer, and nothing else reports these
+    // (the same source as DiagnosticTests.CollectionNullSource on the compiler side)
     [Fact]
-    public async Task CollectionNulls_ReportUnsupportedCollectionNull()
-    {
-        var diagnostics = await AnalyzeAsync("""
-            using System.Collections.Generic;
-
-            public class Demo
-            {
-                public static void Run()
-                {
-                    var list = new List<string> { null };
-                    list.Add(default);
-                    list[0] = null;
-
-                    var dict = new Dictionary<string, string>
-                    {
-                        { "a", null }
-                    };
-                    dict["b"] = default;
-                }
-            }
-            """);
-
-        var collectionNulls = diagnostics
-            .Where(d => d.Id == TinyCsDiagnosticIds.UnsupportedCollectionNull)
-            .ToArray();
-
-        Assert.Equal(2, collectionNulls.Length);
-        Assert.All(collectionNulls,
-            d => Assert.Contains("null storage", d.GetMessage()));
-        Assert.All(collectionNulls,
-            d => Assert.Contains("Dictionary<K,V>", d.GetMessage()));
-    }
-
-    [Fact]
-    public async Task NullOutsideCollections_HasNoCollectionNullDiagnostic()
-    {
-        var diagnostics = await AnalyzeAsync("""
-            public class Demo
-            {
-                public static bool Run()
-                {
-                    string value = null;
-                    return value == null;
-                }
-            }
-            """);
-
-        Assert.DoesNotContain(diagnostics,
-            d => d.Id == TinyCsDiagnosticIds.UnsupportedCollectionNull);
-    }
-
-    // #20: `new T[n]`, whose element default becomes nil, null elements in initializers,
-    // and `a[i] = null` are TCS1003. Arrays of value-type elements, and int? / object conversions of
-    // `default(int)`, are out of scope
-    // (the same source as DiagnosticTests.ArrayNullSource on the transpiler side)
-    [Fact]
-    public async Task ArrayNulls_ReportUnsupportedCollectionNull()
+    public async Task CollectionNulls_ReportNothing()
     {
         var diagnostics = await AnalyzeAsync("""
             using System.Collections.Generic;
             public class Foo { public int V; }
-            public struct S { public int X; }
-            public enum E { A = 3 }
             public class Pool<T> { public T[] Items = new T[2]; }
             public class Box<T> where T : struct { public T[] Make(int n) => new T[n]; }
             public class Bag<T>
@@ -692,41 +636,17 @@ public partial class TinyCsComplianceAnalyzerTests
                     var withNull = new string[] { "a", null };
                     var implicitNull = new[] { "a", (string)null };
                     strings[0] = null;
-
-                    var ints = new int[3];
-                    var structs = new S[2];
-                    var enums = new E[2];
-                    var chars = new char[2];
-                    var flags = new bool[2];
-                    var fine = new string[] { "a", "b" };
-                    fine[0] = "c";
-                    var inner = new int[][] { new int[2], new int[3] };
-                    var liftedZero = new int?[] { default(int) };
-                    var boxedZero = new object[] { default(int) };
-                    var list = new List<string>();
+                    var list = new List<string> { null };
+                    list.Add(default);
+                    list[0] = null;
+                    var dict = new Dictionary<string, string> { { "a", null } };
+                    dict["b"] = default;
+                    dict.Add("c", null);
                 }
             }
             """);
 
-        var collectionNulls = diagnostics
-            .Where(d => d.Id == TinyCsDiagnosticIds.UnsupportedCollectionNull)
-            .ToArray();
-
-        Assert.Equal(11, collectionNulls.Length);
-        Assert.DoesNotContain(diagnostics,
-            d => d.Id != TinyCsDiagnosticIds.UnsupportedCollectionNull);
-        Assert.All(collectionNulls,
-            d => Assert.Contains("null elements", d.GetMessage()));
-        Assert.Contains(collectionNulls,
-            d => d.GetMessage().Contains("int[][] created by size"));
-        Assert.Equal(3, collectionNulls.Count(
-            d => d.GetMessage().Contains("string[] cannot store null elements")));
-        Assert.Equal(2, collectionNulls.Count(
-            d => d.GetMessage().Contains("T[] created by size")));
-        Assert.Equal(2, collectionNulls.Count(
-            d => d.GetMessage().Contains("T[] cannot store null elements")));
-        Assert.DoesNotContain(collectionNulls,
-            d => d.GetMessage().Contains("List<T>"));
+        Assert.Empty(diagnostics);
     }
 
     [Fact]

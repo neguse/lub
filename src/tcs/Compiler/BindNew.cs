@@ -64,12 +64,12 @@ public sealed class NewBinder
     {
         var origin = BinderState.Origin(e);
         // Anonymous type creation expressions (outside the subset; already reported by syntax)
-        if (e.Value == 3) return Done(e, _b.Bad(TypeSym.ErrorType, origin), null, null);
+        if (e.Value == 3) return Done(e, _b.Bad(TypeSym.ErrorType, origin), null);
         TypeSym t;
         if (e.A != null)
         {
             t = _d.ResolveType(e.A, _b.Scope!);
-            if (t.Kind == TypeKind.Nullable) return Done(e, NewNullable(e, t, origin), null, null);
+            if (t.Kind == TypeKind.Nullable) return Done(e, NewNullable(e, t, origin), null);
             // A written T? that did not resolve to Nullable<T> is a nullable reference type (or a type parameter not known to be a struct)
             if (e.A.Kind == NodeKind.NullableType && !t.IsError) Error("CS8628", "Cannot use a nullable reference type in object creation.", e);
         }
@@ -209,33 +209,33 @@ public sealed class NewBinder
         if (init != null && (kind == KindList || kind == KindHashSet || kind == KindDict))
         {
             var items = Initializer(init, t);
-            return Done(e, CollectionWith(e, t, kind, items, origin), args, items);
+            return Done(e, CollectionWith(e, t, kind, items, origin), args);
         }
         // A new value of a type of the host: its members by name (the host makes the value; a constructor with arguments is not called)
         if (t.Decl != null && t.Decl.IsRef && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct))
         {
             var items = init != null ? Initializer(init, t) : null;
-            return Done(e, HostValue(e, t, items, origin), args, items);
+            return Done(e, HostValue(e, t, items, origin), args);
         }
         // `new T(args) { M = v }`: the object, then each member set in order
         if (init != null && (kind != KindClass && kind != KindStruct || !IsObject(t) && !IsStruct(t)))
         {
             var items = Initializer(init, t);
-            return Done(e, No("initializer of " + t.Name, t, origin), args, items);
+            return Done(e, No("initializer of " + t.Name, t, origin), args);
         }
         var made = Creation(e, t, kind, ctor, args, single, origin);
-        if (init == null) return Done(e, made, args, null);
+        if (init == null) return Done(e, made, args);
         var before = new List<BoundStat>();
         var held = _b.Temp(_b.Val(made, e), before);
         var members = Initializer(init, t);
         Members(held, members, before);
-        return Done(e, new Operand(new BoundSequence(before, held, t, origin), t, null), args, members);
+        return Done(e, new Operand(new BoundSequence(before, held, t, origin), t, null), args);
     }
 
     // What the subset leaves out of a creation is looked for once it is bound
-    private Operand Done(Node e, Operand made, ArgList? args, List<InitItem>? items)
+    private Operand Done(Node e, Operand made, ArgList? args)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.New(e, made.Type, args != null ? args.TypeArgs : null, items);
+        if (_b.Checks.Checking(e)) _b.Checks.New(e, made.Type, args != null ? args.TypeArgs : null);
         return made;
     }
 
@@ -662,7 +662,7 @@ public sealed class NewBinder
             if (length.Const == null) Error("CS0150", "A constant value is expected", e.B);
             else if (length.Const.Kind == ConstKind.Int && length.Const.I != e.C.Count) Error("CS0847", "An array initializer of length '" + length.Const.I + "' is expected", e.C);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, type, e.B != null ? length.Const : null);
+        if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, type);
         if (elem.IsError) return _b.Bad(TypeSym.ErrorType, origin);
         if (e.C != null)
         {

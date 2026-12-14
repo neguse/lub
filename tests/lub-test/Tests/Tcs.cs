@@ -37,10 +37,9 @@ public static class Tcs
             var built = await run.Must("dotnet", ["build", "tests/tcs-analyzers-demo/tcs-analyzers-demo.csproj", "--no-incremental"], timeout: TimeSpan.FromMinutes(20));
             var lines = built.Text.Split('\n').Distinct().ToList();
             int Count(string id) => lines.Count(l => l.Contains("warning " + id + ":", StringComparison.Ordinal));
-            run.Check(Count("TCS1001") == 5 && Count("TCS1002") == 1 && Count("TCS1003") == 1,
-                $"expected TCS1001 x5, TCS1002 x1, TCS1003 x1; got x{Count("TCS1001")}, x{Count("TCS1002")}, x{Count("TCS1003")}");
-            foreach (var text in new[] { "StructMember", "LocalFunctionStatement", "TryStatement", "ThrowStatement", "ListPattern", "System.IO.File.ReadAllText",
-                         "Dictionary<K,V> cannot store null values" })
+            run.Check(Count("TCS1001") == 5 && Count("TCS1002") == 1 && Count("TCS1003") == 0,
+                $"expected TCS1001 x5, TCS1002 x1, TCS1003 x0; got x{Count("TCS1001")}, x{Count("TCS1002")}, x{Count("TCS1003")}");
+            foreach (var text in new[] { "StructMember", "LocalFunctionStatement", "TryStatement", "ThrowStatement", "ListPattern", "System.IO.File.ReadAllText" })
                 run.Check(built.Text.Contains(text, StringComparison.Ordinal), "the analyzer output has no " + text);
         });
 

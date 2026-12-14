@@ -137,7 +137,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | Nullable 値型 (`int?`) | **Y** | `null`/値/HasValue/Value/GetValueOrDefault (`GetValueOrDefault(x)` の受け手が変数なら、x を評価した後のその変数の値を見る)/`??`/`??=`/`?.` (receiver が `S?` の member / method、結果の `T?` wrap)/null 比較/lifted 演算子 (算術・bit・比較・`bool?` の三値 `&` `\|`)。IL は明示ノード (il-spec §3)、C backend は `{ has, v }`。`.Value` の値なしは fault、文字列化は空文字列 |
 | Nullable 参照型 (`string?`) | **N/A** | 注釈は型の検査だけに使う。参照型は注釈によらず null を持てる |
 | タプル `(int, string)` | **Y** | 戻り値、分解、`(a, b) = (b, a)`、変数と field への保持、`List<(int, int)>`、配列、`T?`。7 要素まで (8 要素以上は TCS1001 `TupleArity`)。tcs VM と C は struct、.NET は ValueTuple |
-| 配列 `int[]` | **P** | 初期化子 (`new[] { 1, 2 }`、`new int[] { 1, 2 }`、宣言の初期値の `{ 1, 2 }`)、index、Length。`new T[n]` の要素は default で埋める (値型は default の値、参照型は null)。null が default になる要素型 (参照型 / `T?` / 型パラメータ (`where T : struct` も含む)、`new int[n][]` を含む) の `new T[n]` と、初期化子・代入の null / 型パラメータの `default` 要素は TCS1003 の警告 (`tcs check` は exit 1。`new T[0]` は対象外)。tcs VM と C はこれらの null の要素を持ち、Length と foreach と添字は .NET と同じ結果になる。多次元配列 (`int[,]`、`new int[5, 2]`) は TCS1001 `MultiDimensionalArray` (jagged 配列 `int[][]` は可)。List\<T\> を推奨 |
+| 配列 `int[]` | **P** | 初期化子 (`new[] { 1, 2 }`、`new int[] { 1, 2 }`、宣言の初期値の `{ 1, 2 }`)、index、Length。`new T[n]` の要素は default で埋める (値型は default の値、参照型 / `T?` / 型パラメータの要素と `new int[n][]` は null)。初期化子と代入の null も要素に持ち、Length と foreach と添字は .NET と同じ結果になる。多次元配列 (`int[,]`、`new int[5, 2]`) は TCS1001 `MultiDimensionalArray` (jagged 配列 `int[][]` は可)。List\<T\> を推奨 |
 | 匿名型 `new { }` | **-** | |
 | `Span<T>` / `ReadOnlySpan<T>` | **N/A** | |
 | ポインタ型 `int*` | **N/A** | |
@@ -574,7 +574,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | `Array` | **-** | | List で代替。`Array.Sort` などの member (配列の `Length` 以外) は TCS1002 |
 | `Tuple` | **-** | | |
 | `ValueTuple` | **-** | タプルの構文で書く。型名を書くのは TCS1001 `ValueTupleName` | |
-| `Nullable<T>` | **Y** | `int?` 等 (Part I 参照) | 配列と Dictionary の値の null は TCS1003。List の要素は null を持てる |
+| `Nullable<T>` | **Y** | `int?` 等 (Part I 参照) | 配列と List の要素、Dictionary の値は null を持てる |
 | `Enum` (静的メソッド) | **-** | | TCS1002 |
 | `Exception` (全サブクラス) | **-** | | try/catch 未対応 |
 | `IDisposable` | **-** | | |
@@ -718,7 +718,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 型 | 状態 | 備考 |
 |----|:----:|------|
 | `List<T>` | **Y** | 要素は null を持てる (§17) |
-| `Dictionary<TKey, TValue>` | **Y** | null 値は TCS1003 の警告 (§18)。値で比べる key (struct / record)、`T?`、float、delegate、object の key は TCS1001 で build を止める |
+| `Dictionary<TKey, TValue>` | **Y** | 値は null を持てる (§18)。値で比べる key (struct / record)、`T?`、float、delegate、object の key は TCS1001 で build を止める |
 | `HashSet<T>` | **Y** | 値で比べる要素 (struct / record)、`T?`、float、delegate、object は TCS1001 (§17c) |
 | `Queue<T>` | **Y** | §17b |
 | `Stack<T>` | **-** | |
@@ -827,8 +827,7 @@ C backend の class の要素の hash は address で、若い object を入れ�
 - HashSet も挿入順。HashSet の `foreach` は始めた時点の要素を回り、途中の変更は列挙に影響しない
 - C backend、VM、.NET (tcs-system.props が入れる `src/tcs-system/Collections.cs` の Dictionary / HashSet が BCL の同じ名前の型を隠す) が同じ順になる (`tests/tcs-backends` の `DictOrder_*`)
 
-値の `null` (直接の `null` / 参照型の `default`) は TCS1003 の警告 (`tcs check` は exit 1)。
-tcs VM と C は null の値を持ち、`Count`、`ContainsKey`、`TryGetValue`、列挙は .NET と同じ結果になる。
+値は `null` (直接の `null` / 参照型の `default`) を持て、`Count`、`ContainsKey`、`TryGetValue`、列挙は .NET と同じ結果になる。
 
 float と double の key の Dictionary は対応外。
 .NET (`EqualityComparer<float>.Default`) は NaN どうしを同じ key とみなすが、C backend は float の key を持たず、VM は NaN の key と列挙を持たない。
@@ -973,9 +972,8 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 |------|:----:|------|
 | C# コンパイルエラー報告 | **Y** | ソース位置付き |
 | 未対応構文の診断 | **Y** | TCS1001 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有 (`struct` / `record struct` / `partial` 型 / `lock` / `nameof` など) |
-| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。TCS1003 は warning で、`tcs check` だけが exit 1 にする。analyzer は warning のまま (`.editorconfig` で上書き可能) |
+| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。tcs VM だけが持てない形 (List、Queue、HashSet、`Dictionary<K, bool>` への cast と型 test) は `tcs vm` だけを止める。analyzer は warning のまま (`.editorconfig` で上書き可能)。TCS1003 は予約した code で、出すものは無い (配列と Dictionary の値も .NET と同じく null を持つ) |
 | 未対応 BCL API の診断 | **Y** | TCS1002 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有。core API allowlist は完全シグネチャ単位で、member 外に加えて名前だけ一致する未実装 overload も検出する。完全修飾型qualifierはmemberとして重複診断しない |
-| collection null 保存の警告 | **Y** | TCS1003 / analyzer と `tcs check` で共有 |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
 | namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` は IL 名 `A_Color`) |
 | entry (`static void Main()`) | **Y** | 引数も戻り値も無い `static void Main()` を持つ class が entry になる (tcs vm と C で同じ規則)。top-level 文があれば、`--entry` の指定が無い限りそれが entry。`Main(string[] args)` や `int Main()` は entry にならず、その class を `--entry` に指定すると `no static void Main() entry point in <class>` で止まる。指定なしで複数あると C は `multiple Main entry points; pass --entry CLASS` で止まり、tcs vm は entry の無い module を作る |

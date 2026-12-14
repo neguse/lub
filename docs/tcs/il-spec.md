@@ -40,7 +40,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - IL は generic を、program が使う閉じた型と method ごとに持つ (単相化)。型引数も閉じていない generic の型も IL には無い。IL ノードはすべて単型（examples 決定 3）
 - null は ref・string・List・Queue・HashSet・Dict・関数型の値。i32 / f32 / bool / V は
   非 null
-- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列の要素と Dictionary の値に値なし (null) を入れる形は TCS1003 で止める (§11)。List の要素は値なしを持てる
+- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列と List の要素、Dictionary の値は値なし (null) を持てる (§11)
 - double / long はサブセット外（TCS1001。il-design §4）
 
 ## 4. 評価モデル
@@ -185,7 +185,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 
 - `T[]`: 固定長、**0-based**。範囲外 index は fault。`new T[n]` は
   default 値で初期化
-- List / Queue / HashSet / Dict: IL は runtime 型として扱い、メンバー呼び出しは intrinsic call (§13)。意味論の規範は TinySystem dotnet facade（T209 で System 委譲実装済み）+ `known-differences.json`。List の要素は null を持てる。配列の要素に null を入れる形 (null の要素の initializer と代入)、要素の default が null の配列を長さで作る形 (参照型 / `T?` の要素の `new T[n]`)、Dictionary の値に null を入れる形は TCS1003 で止める
+- List / Queue / HashSet / Dict: IL は runtime 型として扱い、メンバー呼び出しは intrinsic call (§13)。意味論の規範は TinySystem dotnet facade（T209 で System 委譲実装済み）+ `known-differences.json`。配列と List の要素、Dictionary の値は null を持てる (長さで作る配列の要素は default で、参照型 / `T?` / 型引数の要素は null)
 - string: **不変の octet 列**で、UTF-8 と定める。source literal は UTF-8 符号化で octet 列へ写す。孤立 surrogate を含む literal はこの写像が存在しないためサブセット外（診断）。
   .NET の string だけが UTF-16 で位置を扱う API の結果が backend で揃わないので、Length・index・IndexOf・Substring・`foreach (char c in s)` はサブセット外（TCS1002）。
   文字と byte の位置は TinySystem.Text（§13）。
