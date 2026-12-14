@@ -114,104 +114,92 @@ public sealed class ExprBinder
     // The forms are tested one after another, the most frequent in tcs itself first (as SyntaxNodes does)
     private Operand BindKind(ExprSyntax e, TypeSym? expected, int at)
     {
-        switch (e)
+        if (e is NameSyntax name) return Bound(e, _b.Access.Name(name, _b.Pos(e)));
+        if (e is MemberAccessSyntax member) return Bound(e, _b.Access.Member(member, at != BoundPos.None ? at : _b.Pos(e)));
+        if (e is CallSyntax call) return _b.Calls.Call(call, at != BoundPos.None ? at : _b.Pos(e));
+        if (e is BinarySyntax binary) return _b.Ops.Binary(binary, expected);
+        if (e is StringLiteralSyntax text) return Literal(e, ConstValue.OfString(text.Value), TypeSym.StringType);
+        if (e is IntLiteralSyntax integer) return IntLit(integer);
+        if (e is AssignSyntax assign) return _b.Ops.Assign(assign);
+        if (e is UnarySyntax unary) return _b.Ops.Unary(unary);
+        if (e is ThisSyntax self) return Bound(e, This(self));
+        if (e is BoolLiteralSyntax boolean) return Literal(e, ConstValue.OfBool(boolean.Value), TypeSym.BoolType);
+        if (e is NullLiteralSyntax) return Literal(e, new ConstValue(ConstKind.Null), TypeSym.NullType);
+        if (e is IndexSyntax index) return Bound(e, _b.Access.Index(index, at != BoundPos.None ? at : _b.Pos(e)));
+        if (e is ParenSyntax paren) return Bound(e, Paren(paren, expected));
+        if (e is NewSyntax creation) return _b.News.New(creation, expected);
+        if (e is PostfixSyntax postfix) return _b.Ops.Step(postfix, postfix.Op, postfix.Operand, true);
+        if (e is ConditionalSyntax conditional) return Bound(e, BindConditional(conditional, expected));
+        if (e is IsSyntax isTest) return _b.Pats.Is(isTest);
+        if (e is CastSyntax cast) return Cast(cast);
+        if (e is LambdaSyntax lambda)
         {
-            case NameSyntax name: return Bound(e, _b.Access.Name(name, _b.Pos(e)));
-            case MemberAccessSyntax member: return Bound(e, _b.Access.Member(member, at != BoundPos.None ? at : _b.Pos(e)));
-            case CallSyntax call: return _b.Calls.Call(call, at != BoundPos.None ? at : _b.Pos(e));
-            case BinarySyntax binary: return _b.Ops.Binary(binary, expected);
-            case StringLiteralSyntax text:
-                {
-                    var c = ConstValue.OfString(text.Value);
-                    return Bound(e, new Operand(new BoundConst(c, TypeSym.StringType, _b.Pos(e)), TypeSym.StringType, c));
-                }
-            case IntLiteralSyntax integer: return IntLit(integer);
-            case AssignSyntax assign: return _b.Ops.Assign(assign);
-            case UnarySyntax unary: return _b.Ops.Unary(unary);
-            case ThisSyntax self:
-                {
-                    var origin = _b.Pos(self);
-                    if (_b.Static || _b.Type == null)
-                    {
-                        Error("CS0026", "Keyword 'this' is not valid in a static property, static method, or static field initializer", self);
-                        return Bound(e, _b.Bad(TypeSym.ErrorType, origin));
-                    }
-                    if (_b.InstanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", self);
-                    _b.Lookup.CheckThisInLambda(self);
-                    var type = _b.Type.SelfType();
-                    if (!IsObject(type) && !IsStruct(type)) return Bound(e, _b.Refused1("this of type " + type.Name, type, origin));
-                    return Bound(e, new Operand(_b.Lvalues.This(type, origin), type, null));
-                }
-            case BoolLiteralSyntax boolean:
-                {
-                    var c = ConstValue.OfBool(boolean.Value);
-                    return Bound(e, new Operand(new BoundConst(c, TypeSym.BoolType, _b.Pos(e)), TypeSym.BoolType, c));
-                }
-            case NullLiteralSyntax none:
-                {
-                    var c = new ConstValue(ConstKind.Null);
-                    return Bound(e, new Operand(new BoundConst(c, TypeSym.NullType, _b.Pos(none)), TypeSym.NullType, c));
-                }
-            case IndexSyntax index: return Bound(e, _b.Access.Index(index, at != BoundPos.None ? at : _b.Pos(e)));
-            case ParenSyntax paren:
-                {
-                    var inner = Bind(paren.Inner, expected);
-                    // The parentheses keep a name from being read as what it names
-                    if (inner.E is BoundNonValue) inner = new Operand(new BoundInert(inner.Type, inner.E.Pos), inner.Type, inner.Const);
-                    return Bound(e, inner);
-                }
-            case NewSyntax creation: return _b.News.New(creation, expected);
-            case PostfixSyntax postfix: return _b.Ops.Step(postfix, postfix.Op, postfix.Operand, true);
-            case ConditionalSyntax conditional: return Bound(e, BindConditional(conditional, expected));
-            case IsSyntax test: return _b.Pats.Is(test);
-            case CastSyntax cast: return Cast(cast);
-            case LambdaSyntax lambda:
-                // A lambda is looked at where it gets its function type (BindLambda)
-                if (expected != null && expected.Kind == TypeKind.Delegate) return BindLambda(lambda, expected);
-                return new Operand(new BoundUnboundLambda(lambda, TypeSym.LambdaType, BoundPos.None), TypeSym.LambdaType, null);
-            case InterpolatedSyntax interpolated: return Bound(e, Interpolation(interpolated));
-            case CharLiteralSyntax character:
-                {
-                    var c = ConstValue.OfInt(character.Value);
-                    return Bound(e, new Operand(new BoundConst(c, TypeSym.CharType, _b.Pos(e)), TypeSym.CharType, c));
-                }
-            case DefaultSyntax value: return Bound(e, Default(value, expected));
-            case PrefixSyntax prefix: return _b.Ops.Step(prefix, prefix.Op, prefix.Operand, false);
-            case FloatLiteralSyntax number:
-                {
-                    var c = Constants.FloatLiteral(_b, number);
-                    return Bound(e, new Operand(new BoundConst(c, TypeSym.FloatType, _b.Pos(e)), TypeSym.FloatType, c));
-                }
-            case NewArraySyntax array: return _b.News.NewArray(array, expected);
-            case TupleSyntax tuple: return Bound(e, Tuple(tuple, expected));
-            case SwitchExprSyntax choice: return _b.Pats.SwitchValue(choice, expected);
-            case WithSyntax copy: return _b.Calls.With(copy, at != BoundPos.None ? at : _b.Pos(e));
-            case AsSyntax test: return As(test);
-            case CheckedSyntax context:
-                {
-                    // Constant expressions inside unchecked(...) do not treat overflow as an error (checked(...) restores it).
-                    // checked sets the context of the + - * and the negations of ints written inside it
-                    bool saveUnchecked = _b.Unchecked;
-                    bool saveChecked = _b.CheckedOps;
-                    _b.Unchecked = !context.Checked;
-                    _b.CheckedOps = context.Checked;
-                    var inner = Bind(context.Inner, expected);
-                    _b.Unchecked = saveUnchecked;
-                    _b.CheckedOps = saveChecked;
-                    return Bound(e, inner);
-                }
-            case CollectionExprSyntax collection: return Bound(e, _b.News.CollectionExpression(collection, expected));
-            case TypeofSyntax type:
-                return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(type)));
-            case ArrayInitSyntax elements:
-                Error("CS0622", "Can only use array initializer expressions to assign to array types", elements);
-                return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
-            // What the parser could not read, or read and refused: it reported it
-            case UnsupportedSyntax unsupported:
-                return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(unsupported)));
+            // A lambda is looked at where it gets its function type (BindLambda)
+            if (expected != null && expected.Kind == TypeKind.Delegate) return BindLambda(lambda, expected);
+            return new Operand(new BoundUnboundLambda(lambda, TypeSym.LambdaType, BoundPos.None), TypeSym.LambdaType, null);
         }
+        if (e is InterpolatedSyntax interpolated) return Bound(e, Interpolation(interpolated));
+        if (e is CharLiteralSyntax character) return Literal(e, ConstValue.OfInt(character.Value), TypeSym.CharType);
+        if (e is DefaultSyntax value) return Bound(e, Default(value, expected));
+        if (e is PrefixSyntax prefix) return _b.Ops.Step(prefix, prefix.Op, prefix.Operand, false);
+        if (e is FloatLiteralSyntax number) return Literal(e, Constants.FloatLiteral(_b, number), TypeSym.FloatType);
+        if (e is NewArraySyntax array) return _b.News.NewArray(array, expected);
+        if (e is TupleSyntax tuple) return Bound(e, Tuple(tuple, expected));
+        if (e is SwitchExprSyntax choice) return _b.Pats.SwitchValue(choice, expected);
+        if (e is WithSyntax copy) return _b.Calls.With(copy, at != BoundPos.None ? at : _b.Pos(e));
+        if (e is AsSyntax asTest) return As(asTest);
+        if (e is CheckedSyntax context) return Bound(e, Checked(context, expected));
+        if (e is CollectionExprSyntax collection) return Bound(e, _b.News.CollectionExpression(collection, expected));
+        if (e is TypeofSyntax typeOf) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(typeOf)));
+        if (e is ArrayInitSyntax elements)
+        {
+            Error("CS0622", "Can only use array initializer expressions to assign to array types", elements);
+            return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
+        }
+        // What the parser could not read, or read and refused: it reported it
+        if (e is UnsupportedSyntax unsupported) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(unsupported)));
         Error("CS1525", "Invalid expression term", e);
         return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
+    }
+
+    // A literal: its value is its constant
+    private Operand Literal(ExprSyntax e, ConstValue c, TypeSym type) => Bound(e, new Operand(new BoundConst(c, type, _b.Pos(e)), type, c));
+
+    private Operand This(ThisSyntax e)
+    {
+        var origin = _b.Pos(e);
+        if (_b.Static || _b.Type == null)
+        {
+            Error("CS0026", "Keyword 'this' is not valid in a static property, static method, or static field initializer", e);
+            return _b.Bad(TypeSym.ErrorType, origin);
+        }
+        if (_b.InstanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
+        _b.Lookup.CheckThisInLambda(e);
+        var type = _b.Type.SelfType();
+        if (!IsObject(type) && !IsStruct(type)) return _b.Refused1("this of type " + type.Name, type, origin);
+        return new Operand(_b.Lvalues.This(type, origin), type, null);
+    }
+
+    private Operand Paren(ParenSyntax e, TypeSym? expected)
+    {
+        var inner = Bind(e.Inner, expected);
+        // The parentheses keep a name from being read as what it names
+        if (inner.E is BoundNonValue) inner = new Operand(new BoundInert(inner.Type, inner.E.Pos), inner.Type, inner.Const);
+        return inner;
+    }
+
+    // Constant expressions inside unchecked(...) do not treat overflow as an error (checked(...) restores it).
+    // checked sets the context of the + - * and the negations of ints written inside it
+    private Operand Checked(CheckedSyntax e, TypeSym? expected)
+    {
+        bool saveUnchecked = _b.Unchecked;
+        bool saveChecked = _b.CheckedOps;
+        _b.Unchecked = !e.Checked;
+        _b.CheckedOps = e.Checked;
+        var inner = Bind(e.Inner, expected);
+        _b.Unchecked = saveUnchecked;
+        _b.CheckedOps = saveChecked;
+        return inner;
     }
 
     // The name a refusal gives the form of an expression, or of an item of an object initializer (`x with { }` counts as a call)
