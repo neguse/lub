@@ -254,7 +254,6 @@ public sealed class SubsetChecks
     {
         if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), n);
-        CheckGenericTypeTest(src, to, n, "UnverifiableCast");
         CheckRefTypeTest(src, to, n, true);
     }
 
@@ -308,7 +307,6 @@ public sealed class SubsetChecks
     public void As(Node n, TypeSym src, TypeSym to)
     {
         CheckInterfaceTypeTest(src, to, n);
-        CheckGenericTypeTest(src, to, n, "UnverifiableTypeTest");
         CheckRefTypeTest(src, to, n, false);
         Double(n, to, null, null);
     }
@@ -372,14 +370,12 @@ public sealed class SubsetChecks
             case NodeKind.PatType:
             case NodeKind.PatDecl:
                 CheckInterfaceTypeTest(input, p.Type, p.Syntax);
-                CheckGenericTypeTest(input, p.Type, p.Syntax, "UnverifiableTypeTest");
                 CheckRefTypeTest(input, p.Type, p.Syntax, false);
                 return;
             case NodeKind.PatProp:
                 if (p.Typed)
                 {
                     CheckInterfaceTypeTest(input, p.Type, p.Syntax);
-                    CheckGenericTypeTest(input, p.Type, p.Syntax, "UnverifiableTypeTest");
                     CheckRefTypeTest(input, p.Type, p.Syntax, false);
                 }
                 if (p.Members != null)
@@ -467,16 +463,19 @@ public sealed class SubsetChecks
         else if (!refInput || generic || type.Decl == null) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
     }
 
-    // Type tests and casts to non-generic --ref classes (and interfaces for casts). tcs check and tcs c reject them, and the tcs VM decides by the type table.
-    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
+    // Type tests and casts to --ref classes (and to non-generic --ref interfaces for casts), where the value is inspected at run time (a reference-type or
+    // type-argument input with no implicit conversion). A generic --ref class has no runtime type in either output. A non-generic one is rejected by tcs check
+    // and tcs c, and the tcs VM decides by the type table
     private void CheckRefTypeTest(TypeSym? input, TypeSym? type, Node at, bool cast)
     {
-        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef || type.Decl.TypeParams.Count > 0) return;
-        if (type.Kind != TypeKind.Class && !(cast && type.Kind == TypeKind.Interface)) return;
+        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef) return;
+        bool generic = type.Decl.TypeParams.Count > 0;
+        if (type.Kind != TypeKind.Class && !(cast && !generic && type.Kind == TypeKind.Interface)) return;
         bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
             || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
-        if (!runtime || Subset.ImplicitReference(input, type)) return;
-        Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
+        if (!runtime || TypeSym.Same(input, type) || Subset.ImplicitReference(input, type)) return;
+        if (generic) Report(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), at);
+        else Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
     }
 
     // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound
@@ -486,29 +485,6 @@ public sealed class SubsetChecks
         if (tp.IsMethodParam) holder = _b.Member != null && _b.Member.Decl != null && _b.Member.Decl.Kind == NodeKind.Method ? _b.Member.Decl : null;
         if (holder == null || holder.List2 == null || tp.Index >= holder.List2.Count) return false;
         return (holder.List2[tp.Index].Value & 1) != 0;
-    }
-
-    // Type checks / casts to generic classes are left out.
-    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
-    private void CheckGenericTypeTest(TypeSym? input, TypeSym? type, Node at, string name)
-    {
-        if (type == null || type.Kind != TypeKind.Class || type.Decl == null) return;
-        if (type.Args == null || type.Args.Count == 0) return;
-        if (input == null) return;
-        bool runtime = input.Kind == TypeKind.TypeParam || input.Kind == TypeKind.Object || input.Kind == TypeKind.Interface || input.Kind == TypeKind.Class;
-        if (!runtime || TypeSym.Same(input, type)) return;
-        if (input.Decl != null && type.Decl != null && input.Decl != type.Decl)
-        {
-            TypeDeclSym? cur = input.Decl;
-            while (cur != null)
-            {
-                if (cur == type.Decl) return;
-                cur = cur.BaseClass;
-            }
-        }
-        // Generic --ref types have no runtime type representation
-        if (name == "UnverifiableTypeTest" && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
-        else Report(Refusal.Syntax(name + "(" + type.FullDisplay() + ")", Reason.Runtime), at);
     }
 
     // ---- Checks: creation ----

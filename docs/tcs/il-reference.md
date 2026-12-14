@@ -170,7 +170,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlNumericConvert(Value, TargetType, Unbox) | 数の変換 (TargetType は int / float)。object の値からなら unbox で、実行時の型が違えば fault。Unbox はその印で、tcs VM と C は読まない (Value の型と TargetType から検査を作る) |
 | IlRefCast(Value, TargetType) | 参照の値の cast。tcs VM と C は TargetType から実行時の型の検査を作る |
 | IlStructCopy(E, Nullable) | 値型の copy 地点 (§10)。Nullable は E が struct の T? (値があるときだけ中を copy)。tcs VM は register の move か heap との間の葉の load / store、C は素の値代入 |
-| IlIsType(E, Target) | 型 test (null 偽 §9)。Target は Class (T またはその派生)、Interface か HostInterface (実装の test) |
+| IlIsType(E, Target) | 型 test (null 偽 §9)。Target は Class (T またはその派生)、Interface か HostInterface (実装の test)、List (要素の型まで同じ List) |
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
 | IlClosure(Ordinal, Params, Body / ExprBody, Free) | closure。Ordinal は、それが書かれた body の closure のうち何番目か (書かれた順。入れ子の closure は外側の closure の body の中で数える) で、その body の identity と合わせて関数の identity になる (tcs VM の関数の名前は `外側の関数<lambdaN:本文の指紋>`、C は `tcs_closureN_of_外側の関数`。field の初期値の body の closure は `型.field` を外側の名前にする)。診断用のテキストと本文の指紋には入らない。capture は変数単位 (§7)。Free は外から捕捉する変数の名前 (初めて現れる順。入れ子の closure が捕捉するものも含む)。builder が closure を作るときに決め (`Compiler/IlCaptures.cs`)、backend は Free に載った名前の変数を cell に置く。ExprBody は変数を宣言しない。order した後の body が値の return 1 つか、値を捨てる式 1 つなら ExprBody (その式は文の値の全体なので operation でもよい)、それ以外 (一時の変数や、`is` の pattern と `out var` の local を持つものを含む) は Body になる |
 | IlMethodGroup(Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |

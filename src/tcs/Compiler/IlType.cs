@@ -67,6 +67,9 @@ public sealed class IlType
 
     public bool IsNullableValue => Kind == IlTypeKind.Nullable && !IsAnnotation;
 
+    // A collection whose object carries its type arguments at run time, so that a cast and a type test check them (an array does not take those: Conversions.Cast)
+    public bool IsTypedCollection => Kind == IlTypeKind.List || Kind == IlTypeKind.Dict || Kind == IlTypeKind.HashSet || Kind == IlTypeKind.Queue;
+
     // The integer types: they all run as one integer in both backends (an enum is its value)
     public bool IsInteger => Kind == IlTypeKind.Int || Kind == IlTypeKind.Char || Kind == IlTypeKind.Byte || Kind == IlTypeKind.UInt
         || Kind == IlTypeKind.Short || Kind == IlTypeKind.Enum;

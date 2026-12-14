@@ -131,6 +131,19 @@ public static class BoundTypes
         return "";
     }
 
+    /// <summary>実行時に型引数を持つ collection (List、Dictionary、HashSet、Queue)。cast と型の検査は型引数まで確かめる。配列は持たない (Conversions.Cast)。</summary>
+    public static bool IsTypedCollection(TypeSym t)
+    {
+        return IsPlain(t) && (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue);
+    }
+
+    /// <summary>tcs VM の実行時の型が別の型と同じ collection。VM は Queue&lt;T&gt; を List&lt;T&gt; として、HashSet&lt;T&gt; を Dictionary&lt;T, bool&gt; として持つので、
+    /// その値がこの型か、同じ形の他方かを確かめられない。</summary>
+    public static bool SharesVmRuntimeType(TypeSym t)
+    {
+        return t.Kind == TypeKind.List || t.Kind == TypeKind.Queue || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Dict && t.Arg(1).Kind == TypeKind.Bool;
+    }
+
     public static bool IsObject(TypeSym? t)
     {
         return t != null && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Interface) && IsPlain(t);
@@ -219,6 +232,7 @@ public static class BoundTypes
         if (target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target))) return true;
         // A char has no test: the IL does not tell a char in a box from another number
         if (target.Kind == TypeKind.String || target.Kind == TypeKind.Bool || target.Kind == TypeKind.Enum || IsInteger(target) && target.Kind != TypeKind.Char || IsFloat(target)) return true;
+        if (IsTypedCollection(target)) return true;
         if (IsCollection(target)) return SameType(input, target);
         return false;
     }

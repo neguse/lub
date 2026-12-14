@@ -454,10 +454,14 @@ public sealed class Conversions
         if (from.Kind == TypeKind.Nullable && TypeSym.Same(from.Elem, to)) return CastNode(cast, operand, operand, at, to, null, origin);
         if (from.Kind == TypeKind.Object || from.Kind == TypeKind.Interface || from.Kind == TypeKind.TypeParam)
         {
-            bool known = to.Kind == TypeKind.Class || to.Kind == TypeKind.Interface
+            bool known = to.Kind == TypeKind.Class || to.Kind == TypeKind.Interface || BoundTypes.IsTypedCollection(to)
                 || from.Kind == TypeKind.Object && (to.Kind == TypeKind.Int || to.Kind == TypeKind.Float || to.Kind == TypeKind.Bool || to.Kind == TypeKind.String);
-            // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type)
+            // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type).
+            // An array carries its element type, but .NET casts arrays by covariance (a string[] is an object[]) and by the CLR's equivalent elements
+            // (an int[] is a uint[] and an E[]), which the array type of the runtime does not have
             if (!known) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), cast);
+            // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
+            else if (BoundTypes.SharesVmRuntimeType(to)) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), cast);
             return CastNode(cast, operand, operand, at, to, null, origin);
         }
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);

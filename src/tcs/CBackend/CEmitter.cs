@@ -1110,14 +1110,18 @@ public sealed class CEmitter
     {
         var value = RenderExpr(typeTest.E);
         string target = typeTest.Target.Name;
-        if (IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
+        bool collection = typeTest.Target.IsTypedCollection;
+        if (!collection && IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
+        // A class is the range of its type ids; a collection is the one id of its type arguments
+        string low = collection ? RuntimeTypeId(_facts.Map(typeTest.Target)) : Names.TypeId(target);
+        string high = collection ? low : Names.TypeIdMax(target);
         // C names the operand twice (null, then the type): one that does something is evaluated once, into a variable
         if (!IsInert(typeTest.E))
         {
             var held = Temp("is");
-            return "({ " + TypeOf(typeTest.E).CName + " " + held + " = " + value + "; " + RangeTest(held, target) + "; })";
+            return "({ " + TypeOf(typeTest.E).CName + " " + held + " = " + value + "; " + RangeTest(held, low, high) + "; })";
         }
-        return RangeTest(value, target);
+        return RangeTest(value, low, high);
     }
 
     // An expression C can name twice: it does nothing but give a value (it runs no code, changes nothing and cannot fault)
@@ -1140,10 +1144,9 @@ public sealed class CEmitter
         return false;
     }
 
-    private string RangeTest(string value, string target)
+    private static string RangeTest(string value, string low, string high)
     {
-        return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, "
-            + Names.TypeId(target) + ", " + Names.TypeIdMax(target) + "))";
+        return "(" + value + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + value + ")->type_id, " + low + ", " + high + "))";
     }
 
     private static CType TypeOfLiteral(IlLit literal)
@@ -1227,14 +1230,16 @@ public sealed class CEmitter
         var temp = Temp("as_object");
         if (target.Kind == CTypeKind.String)
             return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + temp + " != NULL && TCS_GC_HEADER(" + temp + ")->type_id == TCS_TYPE_STRING ? (" + target.CName + ")" + temp + " : NULL; })";
-        if (target.Kind != CTypeKind.Ref)
+        string test;
+        // A collection is the one type id of its type arguments
+        if (narrowed.Ty != null && narrowed.Ty.IsTypedCollection) test = RangeTest(temp, RuntimeTypeId(target), RuntimeTypeId(target));
+        else if (target.Kind != CTypeKind.Ref)
         {
             Fail.Internal("IlAs to " + target.Display());
             return "";
         }
-        string test = IsInterface(target.Name!)
-            ? Names.InterfaceCheck(target.Name!) + "(" + temp + ")"
-            : "(" + temp + " != NULL && tcs_type_in_range(TCS_GC_HEADER(" + temp + ")->type_id, " + Names.TypeId(target.Name!) + ", " + Names.TypeIdMax(target.Name!) + "))";
+        else if (IsInterface(target.Name!)) test = Names.InterfaceCheck(target.Name!) + "(" + temp + ")";
+        else test = RangeTest(temp, Names.TypeId(target.Name!), Names.TypeIdMax(target.Name!));
         return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + test + " ? (" + target.CName + ")" + temp + " : NULL; })";
     }
 
