@@ -33,7 +33,7 @@ tcs/
     Text.cs              ソース (Utf8Bytes)、行の表、診断
     BuiltinTable.cs      組み込みの runtime の操作の表 (BuiltinOp と、行ごとの引数の種類と Effect)。番号は VM の runtime 関数の番号 (gen-builtins.py が tcsvm_builtins.h と一緒に作る。古いとテスト tools.gen-builtins が落ちる)
     Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)。file の token を並列の配列 (TokenList) に書く
-    Syntax.cs            構文木の定義 (family の interface と、種類ごとの record) と、parse した file (SyntaxFile: token と木)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
+    Syntax.cs            構文木の定義 (family の interface と、種類ごとの record) と、parse した file (SyntaxFile: token、木、宣言の一覧、token の hash)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
     SyntaxNodes.cs       Syntax.cs から gen-syntaxnodes.py が作る: 子の列挙、node を報告する token、子の token が親の中にあることの検査 (古いとテスト tools.gen-syntaxnodes が落ちる)
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
@@ -116,7 +116,8 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 - 誤りは診断に積んで読み進める (例外は無い)
 - token は file ごとに 1 つの並列の配列 (`TokenList`: 種類、開始、終了、読んだ text) に入る。trivia (空白、comment、directive) は token でない。補間文字列は、開始、文字列の部分、穴 (穴の開始、式の token、穴の終わりの `End`、書式)、終わりの token の列になる
 - 構文木は family の interface (`ExprSyntax`、`StmtSyntax`、`TypeSyntax`、`PatternSyntax`、`MemberSyntax`) と種類ごとの record で、`Syntax.cs` がその定義である。node は位置を token の番号 (`First`、`Last`) で持ち、file を持たない。名前、演算子、literal の値は読んだ text として持つ。束縛の結果は持たない
-- parse は source の text だけの関数で、`SyntaxFile` (token、木、診断) を作る。file の役割 (--ref、library) は読まない。サブセットの外の形の報告は別に持ち、session が --ref の file では報告しない
+- parse は source の text だけの関数で、`SyntaxFile` (token、木、宣言の一覧、診断) を作る。file の役割 (--ref、library) は読まない。サブセットの外の形の報告は別に持ち、session が --ref の file では報告しない
+- 宣言の signature と body は token の hash (`SyntaxFile.SigHash`、`BodyHash`) を持つ。token の種類と書いたままの text の hash で、位置と trivia を入れないので、空白と comment の編集はどの hash も変えない (`>` `>` と `?` `[` が接しているかは parser の読み方を変えるので入れる)。hash は求められたときに作る
 - サブセットの外の構文 (try / throw、goto、local function など) も読み、TCS1001 で報告する。読み飛ばした式と文は、報告したことを表す node (`Unsupported`) として残り、宣言と束縛を続けて中の API と構文を報告する。断った local function の名前は、その block の中で型が error の local である
 - C# の構文の誤りがある program は、宣言も束縛もしない。parser は読めなかった所の node を持たないので、名前、型、本体が欠けて、その欠けがまた報告されるためである
 
