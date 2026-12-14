@@ -27,9 +27,7 @@ public static class IlTyped
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Ty = ty };
         if (e is IlNewObj nIlNewObj) return nIlNewObj with { Ty = ty };
         if (e is IlNewList nIlNewList) return nIlNewList with { Ty = ty };
-        if (e is IlArrayOf nIlArrayOf) return nIlArrayOf with { Ty = ty };
         if (e is IlNewDict nIlNewDict) return nIlNewDict with { Ty = ty };
-        if (e is IlNewRecord nIlNewRecord) return nIlNewRecord with { Ty = ty };
         if (e is IlNewArray nIlNewArray) return nIlNewArray with { Ty = ty };
         if (e is IlNewQueue nIlNewQueue) return nIlNewQueue with { Ty = ty };
         if (e is IlNewHashSet nIlNewHashSet) return nIlNewHashSet with { Ty = ty };
@@ -49,7 +47,7 @@ public static class IlTyped
         if (e is IlLiftedBin nIlLiftedBin) return nIlLiftedBin with { Ty = ty };
         if (e is IlLiftedUn nIlLiftedUn) return nIlLiftedUn with { Ty = ty };
         if (e is IlCast nIlCast) return nIlCast with { Ty = ty };
-        if (e is IlWith nIlWith) return nIlWith with { Ty = ty };
+        if (e is IlClone nIlClone) return nIlClone with { Ty = ty };
         return e;
     }
 
@@ -74,9 +72,7 @@ public static class IlTyped
         if (e is IlInvoke nIlInvoke) return nIlInvoke with { Origin = origin };
         if (e is IlNewObj nIlNewObj) return nIlNewObj with { Origin = origin };
         if (e is IlNewList nIlNewList) return nIlNewList with { Origin = origin };
-        if (e is IlArrayOf nIlArrayOf) return nIlArrayOf with { Origin = origin };
         if (e is IlNewDict nIlNewDict) return nIlNewDict with { Origin = origin };
-        if (e is IlNewRecord nIlNewRecord) return nIlNewRecord with { Origin = origin };
         if (e is IlNewArray nIlNewArray) return nIlNewArray with { Origin = origin };
         if (e is IlNewQueue nIlNewQueue) return nIlNewQueue with { Origin = origin };
         if (e is IlNewHashSet nIlNewHashSet) return nIlNewHashSet with { Origin = origin };
@@ -96,7 +92,7 @@ public static class IlTyped
         if (e is IlLiftedBin nIlLiftedBin) return nIlLiftedBin with { Origin = origin };
         if (e is IlLiftedUn nIlLiftedUn) return nIlLiftedUn with { Origin = origin };
         if (e is IlCast nIlCast) return nIlCast with { Origin = origin };
-        if (e is IlWith nIlWith) return nIlWith with { Origin = origin };
+        if (e is IlClone nIlClone) return nIlClone with { Origin = origin };
         return e;
     }
 
@@ -208,34 +204,6 @@ public static class IlTyped
             foreach (var x in n.Args) r.Add(x);
             return r;
         }
-        if (e is IlNewList nIlNewList)
-        {
-            var n = nIlNewList;
-            foreach (var x in n.Items) r.Add(x);
-            return r;
-        }
-        if (e is IlArrayOf nIlArrayOf)
-        {
-            var n = nIlArrayOf;
-            foreach (var x in n.Items) r.Add(x);
-            return r;
-        }
-        if (e is IlNewDict nIlNewDict)
-        {
-            var n = nIlNewDict;
-            foreach (var x in n.Pairs)
-            {
-                r.Add(x.Key);
-                r.Add(x.Value);
-            }
-            return r;
-        }
-        if (e is IlNewRecord nIlNewRecord)
-        {
-            var n = nIlNewRecord;
-            foreach (var x in n.Members) r.Add(x.Value);
-            return r;
-        }
         if (e is IlNewArray nIlNewArray)
         {
             var n = nIlNewArray;
@@ -328,11 +296,10 @@ public static class IlTyped
             r.Add(n.E);
             return r;
         }
-        if (e is IlWith nIlWith)
+        if (e is IlClone nIlClone)
         {
-            var n = nIlWith;
-            r.Add(n.Src);
-            foreach (var x in n.Overrides) r.Add(x.Value);
+            var n = nIlClone;
+            r.Add(n.E);
             return r;
         }
         return r;

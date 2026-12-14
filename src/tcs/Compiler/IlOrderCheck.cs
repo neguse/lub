@@ -127,9 +127,8 @@ public sealed class IlOrderCheck
                 Receiver(invoke.Recv, at);
                 foreach (var a in invoke.Args) Checked(a, at);
                 return;
-            case IlWith with:
-                Receiver(with.Src, at);
-                foreach (var o in with.Overrides) Checked(o.Value, at);
+            case IlClone clone:
+                Receiver(clone.E, at);
                 return;
             // A check that is the whole value checks an expression that does nothing
             case IlNonNull check:
@@ -260,11 +259,9 @@ public sealed class IlOrderCheck
             case IlNewArray:
             case IlNewQueue:
             case IlNewHashSet:
-            case IlWith:
+            case IlClone:
             case IlNewList:
-            case IlArrayOf:
             case IlNewDict:
-            case IlNewRecord:
                 return true;
             // A field read does nothing itself: what can fault is the check of its receiver, and the read of the place a struct it is a field of is in.
             // A field of a new object is read after the object is made

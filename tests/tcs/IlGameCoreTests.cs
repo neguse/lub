@@ -17,6 +17,7 @@ public class IlGameCoreTests
         Assert.Equal(4294967295f, value.F);
     }
 
+    // An array initializer is a new array of its length and a store of each element; a List initializer a new List and an Add of each element
     [Fact]
     public void ArrayInitializersRetainFixedLengthStorageKind()
     {
@@ -28,12 +29,12 @@ public class IlGameCoreTests
             }
             """]);
         var methods = program.Classes.Single().Methods;
-        var array = Assert.IsType<IlArrayOf>(Assert.IsType<IlReturn>(methods[0].Body!.Stats[0]).Value);
-        var list = Assert.IsType<IlNewList>(Assert.IsType<IlReturn>(methods[1].Body!.Stats[0]).Value);
-        Assert.Equal(2, array.Items.Count);
-        Assert.Equal(2, list.Items.Count);
-        Assert.Equal("float", array.ElementType.Text);
-        Assert.Equal("float", list.ElementType.Text);
+        var array = IlNodes.Dump(methods[0].Body!);
+        var list = IlNodes.Dump(methods[1].Body!);
+        Assert.Contains("IlNewArray(\"float\", IlLit(Int, 2))", array);
+        Assert.Contains("IlAssign(IlIndex(IlVar(\"<p0>\"), IlLit(Int, 1), True), IlLit(Float, 2.0))", array);
+        Assert.Contains("IlNewList(\"float\")", list);
+        Assert.Equal(2, list.Split("ListAdd").Length - 1);
     }
 
     [Fact]

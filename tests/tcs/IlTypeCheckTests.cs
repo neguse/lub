@@ -443,31 +443,11 @@ public class IlTypeCheckTests
     }
 
     [Fact]
-    public void ArmOfAConditionalAndElementOfALiteralHaveTheTypeOfTheirPlace()
+    public void ArmOfAConditionalHasTheTypeOfItsPlace()
     {
         var cond = new IlLit(IlLitKind.Bool, 1, 0, "", IlType.Bool, null);
         var ternary = new IlTernary(cond, new IlVar("o", ObjectType, null), IlLiterals.Int(1), ObjectType, null);
         var program = ProgramDeclaring(new IlLocal("x", ternary, ObjectType, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
-
-        var list = IlType.Of1(IlTypeKind.List, "List<object>", ObjectType);
-        var table = new IlNewList(ObjectType, new List<IlExpr> { IlLiterals.Int(1) }, list, null);
-        program = ProgramDeclaring(new IlLocal("x", table, list, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
-
-        var objects = IlType.Of1(IlTypeKind.Array, "object[]", ObjectType);
-        var elements = new IlArrayOf(ObjectType, new List<IlExpr> { IlLiterals.Int(1) }, objects, null);
-        program = ProgramDeclaring(new IlLocal("x", elements, objects, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
-
-        var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, object>");
-        dict.Args.Add(IlType.String);
-        dict.Args.Add(ObjectType);
-        var pairs = new IlNewDict(IlType.String, ObjectType, new List<IlPair> { new IlPair(IlLiterals.Str("k"), IlLiterals.Int(1)) }, dict, null);
-        program = ProgramDeclaring(new IlLocal("x", pairs, dict, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
     }
@@ -588,23 +568,6 @@ public class IlTypeCheckTests
         AssertOneNode(new IlLocal("x", new IlStructCopy(wrapped, false, wrapped.Ty, null), wrapped.Ty, null), "copy of S?");
     }
 
-    [Fact]
-    public void OverrideOfAWithAndFieldOfAnInitializerHaveTheTypeOfTheField()
-    {
-        var holder = new IlType(IlTypeKind.Class, "Holder");
-        holder.Name = "Holder";
-        var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
-        var with = new IlWith(new IlNonNull(new IlVar("h", holder, null), holder, null), new List<IlOverride> { new IlOverride(IlNames.Named(IlRefKind.Field, "", "N"), floating) }, holder, null);
-        var program = ProgramDeclaring(new IlLocal("x", with, holder, null));
-        program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
-        AssertOnePlace(program, "float goes to a place of int");
-
-        var table = new IlNewRecord(holder, new List<IlOverride> { new IlOverride(IlNames.Named(IlRefKind.Field, "", "N"), floating) }, holder, null);
-        program = ProgramDeclaring(new IlLocal("x", table, holder, null));
-        program.Classes[0].Fields.Add(new ExField("N", IlType.Int, false, null, null));
-        AssertOnePlace(program, "float goes to a place of int");
-    }
-
     // An int operand of float arithmetic is converted in the IL, and the step of ++ on a float is a float
     [Fact]
     public void IntThatMeetsAFloatIsConvertedInTheIl()
@@ -695,7 +658,7 @@ public class IlTypeCheckTests
         AssertNode(new IlLocal("x", new IlRefCast(number, holder, holder, null), holder, null), "IlRefCast of int");
         AssertNode(new IlLocal("x", new IlNumericConvert(text, IlType.Int, false, IlType.Int, null), IlType.Int, null), "IlNumericConvert of string");
         AssertNode(new IlLocal("x", new IlNullableWrap(text, IlType.String, IlType.Of1(IlTypeKind.Nullable, "string?", IlType.String), null), IlType.String, null), "IlNullableWrap of string");
-        AssertNode(new IlLocal("x", new IlWith(number, new List<IlOverride>(), IlType.Int, null), IlType.Int, null), "with of int");
+        AssertNode(new IlLocal("x", new IlClone(number, IlType.Int, null), IlType.Int, null), "clone of int");
         AssertNode(new IlLocal("x", new IlDynCall(number, new List<IlExpr>(), IlType.Int, null), IlType.Int, null), "call of int");
 
         var boxed = new IlVar("o", ObjectType, null);

@@ -31,7 +31,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   .IsRecord: record class (T243)。positional parameter が Fields の先頭に
 //     並び (base へ渡すだけの parameter は C# 同様に合成しない)、Ctors の 1 つは
 //     それらへの代入 + base 引数。==/!= は構造等価 (backend が field 比較を
-//     生成、型が違えば false)、with は IlWith (実行時型の shallow copy)
+//     生成、型が違えば false)、with は IlClone (実行時型の shallow copy) と member の代入
 //   .Interfaces: 実装する program の interface (継承したものも含む)。export の項の名前
 //   .HostInterfaces: 実装する --ref の module の interface。host での名前
 //   .HostValue: object が field の前に host の値を持つ (その class か base が --ref の data class。object-model §3)。
@@ -98,7 +98,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlNullableWrap` の Type | 値型 (`--ref` の型は名前で引くので通す) |
 | `IlIsType`、`IlCast`、`IlAs` の E、`IlRefCast` の Value | 参照 (null の literal も可)。値を自分の型へ cast する所に node は無く、値そのものになる |
 | `IlNumericConvert` の Value | 数値、数値の `T?`、object、型引数の値 |
-| `IlWith` の Src | class か struct (`--ref` の型は名前で引くので通す) |
+| `IlClone` の E | class |
 | `IlDynCall` の Callee | delegate |
 | `IlTernary`、`IlIf` の枝 | bool |
 | `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
@@ -119,10 +119,8 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | base の constructor の引数 (`ExCtor.BaseArgs`) | base の constructor の仮引数の型 |
 | 仮引数の省略時の値 (`ParameterDefaults`) | 仮引数の型 |
 | `IlTernary` の 2 つの枝 | `IlTernary` の `Ty` |
-| `IlNewList`、`IlArrayOf` の要素、`IlNewDict` の key と value | ElementType、KeyType と ValueType |
 | `IlNullableWrap` の E | Type |
 | `IlNullableGetOrDefault` の Default | `IlNullableGetOrDefault` の `Ty` |
-| `IlWith` の上書きの値、`IlNewRecord` の member の値 | その名前の field の型 |
 
 型を変えるのは次の node である。
 
@@ -157,10 +155,8 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlDynCall(Callee, Args) | 値の式 callee (delegate の変数、field、式) の呼び出し。Callee は IlNonNull を通すか、null にならない式 |
 | IlInvoke(Recv, Method, Args) | Method は method か accessor への参照 (Random の method は組み込みの操作の `IlCall`)。インスタンスメソッド (interface の呼び出しは実行時型で解決 §9)。Recv は IlNonNull を通すか、null にならない式 |
 | IlNewObj(Ctor, Args) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor への参照で、Owner が型、Name が constructor の名前 (型が宣言なしに持つものは `new`)。struct は引数の無い zero 値 |
-| IlNewList(ElementType, Items) | 新しい List。Items の要素を順に持つ (無ければ空の List) |
-| IlArrayOf(ElementType, Items) | Items の要素を持つ新しい配列 (`new T[] { ... }`) |
-| IlNewDict(KeyType, ValueType, Pairs) | 新しい Dictionary。Pairs の key と value の組を順に Add と同じに足す (同じ key が 2 度あれば fault。無ければ空の Dictionary) |
-| IlNewRecord(ObjectType, Members) | host が宣言した型 (`--ref` の data class か struct) の新しい値。Members は名前と値の組 (`name = v`) で、順に書く |
+| IlNewList(ElementType) | 新しい空の List。初期化子の要素は、作った List への `ListAdd` の呼び出しになる |
+| IlNewDict(KeyType, ValueType) | 新しい空の Dictionary。初期化子の組は、作った Dictionary への `DictAdd` の呼び出しになる (同じ key が 2 度あれば fault) |
 | IlNewArray(ElementType, Length) | 固定長配列生成 (§11)。要素は ElementType の default 値 (zero、struct の zero 値、null) で、tcs VM と C は zero で初期化する |
 | IlNewQueue(Type) / IlNewHashSet(Type) | 空の Queue / HashSet の生成。Type は作る型 |
 | IlNumericConvert(Value, TargetType, Unbox) | 数の変換 (TargetType は int / float)。object の値からなら unbox で、実行時の型が違えば fault。Unbox はその印で、tcs VM と C は読まない (Value の型と TargetType から検査を作る) |
@@ -170,7 +166,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
 | IlClosure(Ordinal, Params, Body / ExprBody, Free) | closure。Ordinal は、それが書かれた body の closure のうち何番目か (書かれた順。入れ子の closure は外側の closure の body の中で数える) で、その body の identity と合わせて関数の identity になる (tcs VM の関数の名前は `外側の関数<lambdaN:本文の指紋>`、C は `tcs_closureN_of_外側の関数`。field の初期値の body の closure は `型.field` を外側の名前にする)。診断用のテキストと本文の指紋には入らない。capture は変数単位 (§7)。Free は外から捕捉する変数の名前 (初めて現れる順。入れ子の closure が捕捉するものも含む)。builder が closure を作るときに決め (`Compiler/IlCaptures.cs`)、backend は Free に載った名前の変数を cell に置く。ExprBody は変数を宣言しない。order した後の body が値の return 1 つか、値を捨てる式 1 つなら ExprBody (その式は文の値の全体なので operation でもよい)、それ以外 (一時の変数や、`is` の pattern と `out var` の local を持つものを含む) は Body になる |
 | IlMethodGroup(Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
-| IlWith(Src, Overrides) | record with (shallow copy + 上書き)。Overrides は member (field への参照) と値の組。record class なら実行時型の layout で copy、record struct なら値 copy |
+| IlClone(E) | record class の object の shallow copy (実行時の型の layout と型の番号)。`with` は、これを一時変数に置き、member を順に代入する。record struct の `with` は値の copy への代入である |
 | IlNullableWrap(E, Type) | T → T? (Type = T) |
 | IlUpcast(E) | 広い型への暗黙の変換。`Ty` が行き先の型: class → 基底 class、class → 実装する interface、interface → 継承元の interface、参照 → object、値 → object (box) |
 | IlAs(E) | 狭い型への変換 (C# の `as`)。`Ty` が行き先の class、interface、string: 実行時の型がそれに合えばその参照、合わなければ null。型の test でもあり、入力をその型の object として読む pattern (変数、property、`and` の右) は、入力の型をこれで 1 度だけ test し、その後は null でないかだけを test する |

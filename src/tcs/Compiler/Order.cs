@@ -457,34 +457,6 @@ public sealed class Order
         return used ? held : null;
     }
 
-    // `src with { M = v, ... }`: the source, its copy (which finds a null source), then each value and its write to the copy, in order.
-    // The copy is taken before the first value is evaluated: a value that changes the source does not change the copy.
-    // So a value never goes to a temporary before the node. When no value has an operation, the node stays whole;
-    // otherwise the copy goes to a temporary and each member is an assignment to it
-    private BoundExpr With(BoundWith copied, List<BoundStat> acc)
-    {
-        var src = Receiver(copied.Src, acc);
-        bool whole = true;
-        foreach (var v in copied.Values)
-        {
-            if (Acts(v)) whole = false;
-        }
-        if (whole)
-        {
-            var values = new List<BoundExpr>();
-            foreach (var v in copied.Values) values.Add(Value(v, acc));
-            return copied with { Src = src, Values = values };
-        }
-        var copy = Pin(copied with { Src = src, Members = new List<Symbol>(), Values = new List<BoundExpr>() }, acc);
-        for (int i = 0; i < copied.Members.Count; i++)
-        {
-            var value = copied.Values[i];
-            var write = new BoundAssign(new FieldPlace(copy, copied.Members[i], value.Type, value.Pos), value, value.Type, value.Pos);
-            acc.Add(new BoundExprStat(Assign(write, acc), value.Pos));
-        }
-        return copy;
-    }
-
     // A call that also writes places: the operands of the call, then one statement that calls and writes the value of the call to a temporary and the other values to the places.
     // The value is the temporary (null for a call that gives none). What a discard drops goes to a temporary nothing reads
     private BoundExpr? OutCall(BoundOutCall call, List<BoundStat> acc)
@@ -583,7 +555,8 @@ public sealed class Order
         if (e is BoundConditional choice) return Conditional(choice, acc);
         if (e is BoundAssign assign) return AssignValue(assign, acc);
         if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
-        if (e is BoundWith copied) return With(copied, acc);
+        // The copy of a record object finds a null source right after it is evaluated
+        if (e is BoundClone clone) return clone with { E = Receiver(clone.E, acc) };
         if (e is BoundOutCall outs) return OutCall(outs, acc)!;
         // The body of a function value is a body of its own: its statements stay in it
         if (e is BoundLambda function) return function with { Body = Block(function.Body) };
@@ -638,23 +611,7 @@ public sealed class Order
         if (e is BoundNew made) return made with { Args = Operands(made.Args, acc) };
         if (e is BoundOp op) return op with { Args = Operands(op.Args, acc) };
         if (e is BoundNewArray array) return array with { Length = Pure(array.Length, acc) };
-        if (e is BoundItems items)
-        {
-            if (items.Type.Kind != TypeKind.HashSet) return items with { Items = Operands(items.Items, acc) };
-            // A HashSet takes each element as Add does, one after another: the set goes to a temporary, and each element is a call of Add on it
-            var set = Pin(new BoundNewCollection(items.Type, items.Pos), acc);
-            var add = Builtins.Lookup(items.Type.Table!, items.Type, "Add", false)![0];
-            foreach (var item in items.Items)
-            {
-                var given = new List<BoundExpr>();
-                given.Add(Pure(item, acc));
-                acc.Add(new BoundExprStat(new BoundBuiltinCall(set, add, given, null, TypeSym.BoolType, item.Pos), item.Pos));
-            }
-            return set;
-        }
-        if (e is BoundRecord record) return record with { Values = Operands(record.Values, acc) };
         if (e is BoundHostOperator computed) return computed with { Operands = Operands(computed.Operands, acc) };
-        if (e is BoundEntries entries) return entries with { Pairs = Operands(entries.Pairs, acc) };
         if (e is BoundListCopy copy) return copy with { Source = Pure(copy.Source, acc) };
         return e;
     }
@@ -871,7 +828,7 @@ public sealed class Order
         // What a lowering pass opens: it has statements
         if (e is BoundSequence) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith || e is BoundItems || e is BoundEntries || e is BoundListCopy || e is BoundRecord) return true;
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundClone || e is BoundListCopy) return true;
         if (e is BoundLifted lifted && Faults(lifted.Op)) return true;
         if (e is BoundUnary unary && unary.Op == BoundUnaryOp.IntNegChecked) return true;
         if (e is BoundConversion conv && Faults(conv.Kind)) return true;

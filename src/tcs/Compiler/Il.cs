@@ -192,20 +192,11 @@ public record IlInvoke(IlExpr Recv, IlRef Method, List<IlExpr> Args, IlType? Ty,
 // Class creation: a new object of the type of Ctor, made by that constructor with args (the zero value, for a struct: its constructors are functions, IlStaticCall)
 public record IlNewObj(IlRef Ctor, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// A new List that has these elements, in this order (none: an empty List). ElementType is the type of an element
-public record IlNewList(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
+// A new empty List. ElementType is the type of an element
+public record IlNewList(IlType ElementType, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// A new array that has these elements (`new T[] { ... }`)
-public record IlArrayOf(IlType ElementType, List<IlExpr> Items, IlType? Ty, IlPos? Origin) : IlExpr;
-
-// One pair of a new Dictionary
-public record IlPair(IlExpr Key, IlExpr Value);
-
-// A new Dictionary that has these pairs (none: an empty Dictionary). Each pair is added as Add does: a key that is there already faults
-public record IlNewDict(IlType KeyType, IlType ValueType, List<IlPair> Pairs, IlType? Ty, IlPos? Origin) : IlExpr;
-
-// A new value of a type the host declares (a data class or a struct of a --ref module), with each member of Members set to its value
-public record IlNewRecord(IlType ObjectType, List<IlOverride> Members, IlType? Ty, IlPos? Origin) : IlExpr;
+// A new empty Dictionary
+public record IlNewDict(IlType KeyType, IlType ValueType, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Fixed-length array `new T[n]`. Its elements are the default value of T (zero, the zero value of a struct, null)
 public record IlNewArray(IlType ElementType, IlExpr Length, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -306,11 +297,8 @@ public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExp
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
 public record IlCast(IlExpr E, IlRef Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// A member and the value it is set to (of a with expression, of a new value of a host type)
-public record IlOverride(IlRef Member, IlExpr Value);
-
-// Record with expression (shallow copy and overrides). If Src is an IlStructCopy, it is already copied (with on a struct)
-public record IlWith(IlExpr Src, List<IlOverride> Overrides, IlType? Ty, IlPos? Origin) : IlExpr;
+// A new object of the record class of E with the members E has (the copy a `with` makes before it sets members): of its type at run time
+public record IlClone(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Statements ----
 

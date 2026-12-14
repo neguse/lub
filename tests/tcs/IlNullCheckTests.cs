@@ -158,13 +158,13 @@ public class IlNullCheckTests
         Assert.True(made >= 0 && made < argument && argument < invoke, call);
     }
 
-    // `o with { .. }` copies o first, and a built-in that calls a function it is given finds a null one where it is given
+    // `o with { .. }` copies o first (which finds a null one; a new object is not checked), and a built-in that calls a function it is given finds a null one where it is given
     [Fact]
     public void WithAndFunctionArgument_AreChecked()
     {
         var export = Exported();
-        Assert.Contains("IlWith(IlNonNull(IlVar(\"r\"))", Body(export, "P", "Copy"));
-        Assert.DoesNotContain("IlNonNull", Body(export, "P", "CopyNew"));
+        Assert.Contains("IlClone(IlNonNull(IlVar(\"r\")))", Body(export, "P", "Copy"));
+        Assert.DoesNotContain("IlClone(IlNonNull", Body(export, "P", "CopyNew"));
         Assert.Contains("IlNonNull(IlVar(\"p\"))", Body(export, "P", "Find"));
         Assert.DoesNotContain("IlNonNull", Body(export, "P", "FindLambda"));
     }

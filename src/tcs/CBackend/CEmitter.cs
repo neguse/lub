@@ -1339,9 +1339,7 @@ public sealed class CEmitter
             case IlInvoke invoke: return RenderInvoke(invoke);
             case IlNewObj creation: return RenderNew(creation);
             case IlNewList list: return RenderNewList(list);
-            case IlArrayOf array: return RenderArrayLiteral(array, TypeOf(array));
             case IlNewDict dict: return RenderNewDict(dict);
-            case IlNewRecord record: return RenderObjectInitializer(record, TypeOf(record));
             case IlNewArray array: return RenderNewArray(array);
             case IlNewQueue queue: return RenderNewQueue(queue);
             case IlNewHashSet set: return RenderNewHashSet(set);
@@ -1360,7 +1358,7 @@ public sealed class CEmitter
             case IlNullableGetOrDefault gd: return RenderNullableGetOrDefault(gd);
             case IlLiftedBin lifted: return RenderLiftedBin(lifted);
             case IlLiftedUn liftedUn: return RenderLiftedUn(liftedUn);
-            case IlWith with: return RenderWith(with);
+            case IlClone clone: return RenderClone(clone);
         }
         return Unsupported(expr);
     }
@@ -2313,24 +2311,7 @@ public sealed class CEmitter
             Fail.Internal($"Dictionary key type not supported: {type.KeyType!.Display()}");
             return "";
         }
-        var dictTemp = Temp("dict");
-        var sb = new List<string>();
-        sb.Add($"TcsDict *{dictTemp} = tcs_typed(tcs_dict_new(" +
-            $"{_facts.KeyKind(type.KeyType!)}, " +
-            $"sizeof({type.Element!.CName}), {LayoutRef(type.Element)}), {RuntimeTypeId(type)}); ");
-        // Evaluate key → value in that order, as in C#
-        foreach (var entry in table.Pairs)
-        {
-            var keyTemp = Temp("dict_key");
-            sb.Add($"{type.KeyType!.CName} {keyTemp} = {RenderExpr(entry.Key)}; ");
-            var valueTemp = Temp("dict_value");
-            sb.Add($"{type.Element!.CName} {valueTemp} = " +
-                $"{RenderAt(entry.Value, type.Element!)}; ");
-            // A pair of an initializer is an Add: the same key twice faults
-            sb.Add($"*({type.Element!.CName} *)tcs_dict_add_or_fault({dictTemp}, " +
-                $"{DictKey(type.KeyType!, keyTemp)}) = {valueTemp}; ");
-        }
-        return $"({{ {JoinParts(sb)}{dictTemp}; }})";
+        return $"tcs_typed(tcs_dict_new({_facts.KeyKind(type.KeyType!)}, sizeof({type.Element!.CName}), {LayoutRef(type.Element)}), {RuntimeTypeId(type)})";
     }
 
     private string RenderDictSimple(IlCall call, string function)
@@ -3663,7 +3644,7 @@ public sealed class CEmitter
             return "";
         }
         if (expr is IlNullableValue || expr is IlCall || expr is IlStaticCall || expr is IlHostCall || expr is IlHostValue || expr is IlInvoke || expr is IlDynCall
-            || expr is IlWith || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
+            || expr is IlClone || expr is IlStructCopy || expr is IlNewObj || expr is IlTernary)
             // rvalue struct (read only; C can read members of an rvalue struct)
             return "(" + RenderExpr(expr) + ")";
         Fail.Internal(
@@ -4006,20 +3987,6 @@ public sealed class CEmitter
         return false;
     }
 
-    // Write overrides on top of a value copy (with on a record struct)
-    private string RenderStructWith(IlWith with, CType type)
-    {
-        var copy = Temp("with_copy");
-        var sb = new List<string>();
-        sb.Add($"{type.CName} {copy} = " + RenderExpr(with.Src) + "; ");
-        foreach (var o in with.Overrides)
-        {
-            var fieldType = _facts.StructField(type.Name!, o.Member.Name);
-            sb.Add($"{copy}.{Names.CField(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
-        }
-        return "({ " + string.Join("", sb) + copy + "; })";
-    }
-
     // ==== tcs2c/CEmitter.Records.cs ====
     // record class: structural equality (==/!=) and with expressions. In C these become a comparison function per record type and
     // a copy using the runtime layout (runtime type).
@@ -4192,27 +4159,15 @@ public sealed class CEmitter
         }
     }
 
-    // The shallow copy uses the runtime type's layout (with on a derived record also keeps the type)
-    private string RenderWith(IlWith with)
+    // IlClone: a new object of the layout and the type of the source at run time, with its bytes
+    private string RenderClone(IlClone clone)
     {
-        var type = TypeOf(with);
-        if (type.Kind == CTypeKind.StructVal) return RenderStructWith(with, type);
-        if (type.Kind != CTypeKind.Ref) return "";
-        var src = Temp("with_src");
-        var copy = Temp("with_copy");
-        var header = Temp("with_header");
-        var sb = new List<string>();
-        sb.Add($"{type.CName} {src} = {RenderExpr(with.Src)}; ");
-        sb.Add($"TcsGcHeader *{header} = TCS_GC_HEADER({src}); ");
-        sb.Add($"{type.CName} {copy} = tcs_gc_new_object({header}->layout); ");
-        sb.Add($"memcpy({copy}, {src}, {header}->layout->size); ");
-        sb.Add($"TCS_GC_HEADER({copy})->type_id = {header}->type_id; ");
-        foreach (var o in with.Overrides)
-        {
-            var fieldType = FieldInChain(type.Name!, o.Member.Name).Type;
-            sb.Add($"{copy}->{Names.CField(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
-        }
-        return "({ " + string.Join("", sb) + copy + "; })";
+        var type = TypeOf(clone);
+        var src = Temp("clone_src");
+        var copy = Temp("clone");
+        var header = Temp("clone_header");
+        return $"({{ {type.CName} {src} = {RenderExpr(clone.E)}; TcsGcHeader *{header} = TCS_GC_HEADER({src}); {type.CName} {copy} = tcs_gc_new_object({header}->layout); "
+            + $"memcpy({copy}, {src}, {header}->layout->size); TCS_GC_HEADER({copy})->type_id = {header}->type_id; {copy}; }})";
     }
 
     // ==== tcs2c/CEmitter.Construct.cs ====
@@ -4560,20 +4515,6 @@ public sealed class CEmitter
         return RenderArgumentsCall(function, CType.Ref(cls.Name), values);
     }
 
-    // Fixed-length array literal (new T[] { ... }): allocate by element count and store in order
-    private string RenderArrayLiteral(IlArrayOf table, CType type)
-    {
-        var array = Temp("array");
-        var statements = new List<string>();
-        statements.Add(
-            $"TcsArray *{array} = tcs_typed(tcs_array_new({table.Items.Count}, " +
-            $"sizeof({type.ElementCName}), {LayoutRef(type.Element!)}), {RuntimeTypeId(type)}); ");
-        for (int i = 0; i < table.Items.Count; i++)
-            statements.Add($"(({type.ElementCName} *){array}->data)[{i}] = " +
-                RenderAt(table.Items[i], type.Element!) + "; ");
-        return "({ " + string.Join("", statements) + array + "; })";
-    }
-
     private string RenderNewList(IlNewList table)
     {
         var type = TypeOf(table);
@@ -4584,33 +4525,9 @@ public sealed class CEmitter
             return "";
         }
         if (type.Kind != CTypeKind.List) return "";
-        var list = Temp("list");
         var elementSize = type.Element == null ? "0" : $"sizeof({type.ElementCName})";
         var layout = type.Element == null ? "NULL" : LayoutRef(type.Element);
-        var statements = new List<string>();
-        statements.Add(
-            $"TcsList *{list} = tcs_typed(tcs_list_new({elementSize}, {layout}), " +
-            $"{RuntimeTypeId(type)}); ");
-        foreach (var item in table.Items)
-        {
-            var value = Temp("list_item");
-            statements.Add(type.ElementCName);
-            statements.Add(" ");
-            statements.Add(value);
-            statements.Add(" = ");
-            statements.Add(RenderAt(item, type.Element!));
-            statements.Add("; ");
-            statements.Add("tcs_list_add_or_fault(");
-            statements.Add(list);
-            statements.Add(", &");
-            statements.Add(value);
-            statements.Add(", sizeof(");
-            statements.Add(value);
-            statements.Add("), ");
-            statements.Add(HasRefs(type.Element!));
-            statements.Add("); ");
-        }
-        return "({ " + string.Join("", statements) + list + "; })";
+        return $"tcs_typed(tcs_list_new({elementSize}, {layout}), {RuntimeTypeId(type)})";
     }
 
     private string RenderNewQueue(IlNewQueue queue)
@@ -4878,48 +4795,6 @@ public sealed class CEmitter
     {
         type = _facts.Map(value.Type);
         return HostName(value.Name) + "()";
-    }
-
-    // External data class created with an object initializer (new Options { X = ... })
-    private string RenderObjectInitializer(IlNewRecord table, CType type)
-    {
-        if (type.Kind == CTypeKind.StructVal) return RenderStructInitializer(table, type);
-        if (type.Kind != CTypeKind.Ref)
-        {
-            Fail.Internal("object initializer of non-class type: " + type.Display());
-            return "";
-        }
-        var cls = _classes[type.Name!];
-        if (cls.Ctors.Count > 0)
-        {
-            Fail.Internal("object initializer needs a parameterless class: " + cls.Name);
-            return "";
-        }
-        var name = Temp("object");
-        var text = new List<string>();
-        text.Add(type.CName + " " + name + " = " + Names.CNew(cls.Name) + "(); ");
-        foreach (var entry in table.Members)
-        {
-            string key = entry.Member.Name;
-            var field = FieldInChain(cls.Name, key);
-            text.Add(name + "->" + Names.CField(key) + " = " + RenderAt(entry.Value, field.Type) + "; ");
-        }
-        return "({ " + string.Join("", text) + name + "; })";
-    }
-
-    // Value of a --ref struct created with an object initializer (new Vec2 { X = ... }): start from the zero value and set the fields in the written order
-    private string RenderStructInitializer(IlNewRecord table, CType type)
-    {
-        var name = Temp("value");
-        var text = new List<string>();
-        text.Add(type.CName + " " + name + " = {0}; ");
-        foreach (var entry in table.Members)
-        {
-            string key = entry.Member.Name;
-            var fieldType = _facts.StructField(type.Name!, key);
-            text.Add(name + "." + Names.CField(key) + " = " + RenderAt(entry.Value, fieldType) + "; ");
-        }
-        return "({ " + string.Join("", text) + name + "; })";
     }
 
     // Foreign call with out parameters: (a, b) = api.poll(args), or (ret, a, b) = api.try(args) if there is a return value.

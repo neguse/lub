@@ -48,7 +48,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - 式の operand は**厳密に左→右**で評価する。副作用は逐次で、backend が
   観測可能な並べ替えをしてはならない
 - IL は、operand を評価する順に依らない形で backend に渡る。何かをする node (program の code を走らせる、何かを書く、identity のある object を作る、fault しうる) を operation と呼ぶ。文は operation を高々 1 つ行い、式は何もしない。operation が現れるのは、文の値の全体としてだけである: local の初期値 (`IlLocal`、`IlTemp`)、local への代入の値 (`IlAssign`)、return の値 (`IlReturn`)、式文 (`IlCallStat`)、out を持つ呼び出し (`IlCallOut`)。object の field、要素、static field への代入は、文そのものが operation である。operation の operand と、ほかのすべての式 (if と loop の条件、loop の範囲、foreach の collection、operation である代入の値、引数) は何もしない
-  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、Effect が Operation の `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlArrayOf`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlNewRecord`、`IlWith`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、Effect が Pure の組み込みの操作 (`IntToString` などの文字列化、書式、`FloatRem`、`RefEq`)、closure は値を作るだけなので入らない。組み込みの操作がどちらかは、組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行の Effect が決め、order も IL の検査もそれを読む
+  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、Effect が Operation の `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlClone`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、Effect が Pure の組み込みの操作 (`IntToString` などの文字列化、書式、`FloatRem`、`RefEq`)、closure は値を作るだけなので入らない。組み込みの操作がどちらかは、組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行の Effect が決め、order も IL の検査もそれを読む
   この形にするのは Compiler (`Compiler/Order.cs`) で、文の値の全体でない operation は、左から順に一時の変数 (`<tN>`) に置く。1 度だけ読まれる一時の変数は `IlTemp` で、同じ block の後ろの文が読む。operation より左にあって、その operation が値を変えうる operand (literal、`self`、その間に書かれない local、一時の変数のどれでもないもの) は、operation より前に一時の変数に置く。backend は文を 1 つずつ写し、式の中で順を決めない
   受け手の null の検査 (`IlNonNull`、§9) は、それを受ける operation 自身のもので、operand (何もしない) を読んだ後に来る。受け手は新しい object (`IlNewObj`) そのものでもよい: object を作ってから operation が走る。struct の instance method の受け手の変数 (場所) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる
   必要な時だけ評価する operand (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) も何もしない。そこに operation がある C# の式は文になる: 条件の位置 (if と loop の条件) では、operand を 1 つずつ test して label の付いた文 (`IlLabeled`) を抜ける (`IlLeave`) 形にし、条件を値にしない。ほかの位置では、if が一時の変数に値を書く
@@ -118,7 +118,7 @@ goto は無い。例外機構は無い — try / throw はサブセット外（T
 - 呼び出しの受け手 (class の instance method、interface、delegate、TinySystem.Random) の null は、受け手と引数を評価した後の呼び出しで fault する。
   class の field への代入 (`o.F = v`) の受け手と Dictionary への代入 (`d[k] = v`) の受け手の null も、値を評価した後に fault する (C# と同じ順序)
   object や配列の中の struct への代入 (`o.S.X = v`、`a[i].X = v`) は、struct の場所を先に求めるので、null の object、null の配列、範囲外の添字は値を評価する前に fault する (C# と同じ順序)。IL では値より前に検査 (`IlNonNull` か、要素の読み捨て) が来る
-- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、record class の `IlWith` の Src、組み込みの操作が呼ぶ関数と Random の引数 (組み込みの操作の表の `fn` と `random`) は、`IlNonNull` を通すか、null にならない式 (receiver の `<this>`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
+- null の検査は IL の node `IlNonNull(e)` が持つ (e が null なら fault、そうでなければ e の値)。class の field の読み書き (`IlField`) の受け手、呼び出しの受け手 (`IlInvoke` の Recv、`IlDynCall` の Callee)、`IlClone` の E、組み込みの操作が呼ぶ関数と Random の引数 (組み込みの操作の表の `fn` と `random`) は、`IlNonNull` を通すか、null にならない式 (receiver の `<this>`、`IlNewObj`、`IlClosure`、`IlMethodGroup`、`IlNonNull`) である。IL の検査がこれを確かめ、backend はこれらの受け手を自分では確かめない。IL が証明するのは class の object と関数の値 (delegate) の参照で、string、List、Dictionary などの組み込みの型の値は、それを受ける操作 (runtime の関数や VM の命令) 自身が確かめる
   検査を置くのは Compiler (`Compiler/Order.cs`) で、いつ検査するかを IL の形に書く。検査は、それを受ける operation の文で、operand を読んだ後に行う。field への代入 (`o.F = v`) と呼び出しは値と引数の後に検査する: 値と引数の operation は前の文で一時の変数 (`<tN>`) に置いてあるので、検査はその後になる。object の中の struct への代入 (`o.S.X = v`) は値の前に検査する: 値に operation があるときは、検査 (`IlNonNull`) を値より前の文にする
 
 ## 10. place と値型（struct / record struct。field + member + static + operator +
@@ -178,7 +178,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 - 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
   は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
   IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
-  (backend が要素の型から決める)。record struct の `with` は IlWith (値 copy + 上書き)
+  (backend が要素の型から決める)。record struct の `with` は値の copy の一時変数と member への代入
 - `new S[n]` / `new int[n]` の要素は default 値 (struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string

@@ -1622,10 +1622,7 @@ public sealed class FunctionCompiler
             Emit(Op.NEWARR, d.Reg, alen.Reg, _m.TypeIndex(type));
             return d;
         }
-        if (e is IlNewList nl) return NewList(nl, TypeOf(nl), dest);
-        if (e is IlArrayOf ao) return ArrayOf(ao, TypeOf(ao), dest);
-        if (e is IlNewDict made) return NewDict(made, TypeOf(made), dest);
-        if (e is IlNewRecord nr) return NewRecord(nr, TypeOf(nr), dest);
+        if (e is IlNewList || e is IlNewDict) return NewCollection(TypeOf(e), dest);
         if (e is IlTernary tn)
         {
             var type = TypeOf(tn);
@@ -1823,8 +1820,13 @@ public sealed class FunctionCompiler
             return LiftedBin(lb, dest);
         if (e is IlLiftedUn lu)
             return LiftedUn(lu, dest);
-        if (e is IlWith wi)
-            return With(wi, dest);
+        if (e is IlClone clone)
+        {
+            var src = Expr(clone.E);
+            var d0 = dest ?? Temp(TypeOf(e));
+            Emit(Op.CLONE, d0.Reg, src.Reg);
+            return d0;
+        }
         if (e is IlClosure || e is IlMethodGroup)
         {
             _m.Fail.Internal(_f.Name + ": delegate without a target type");
@@ -2975,89 +2977,11 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    // A new List with its elements added in order
-    private Val NewList(IlNewList t, VType type, Val? dest)
+    // A new empty List or Dictionary
+    private Val NewCollection(VType type, Val? dest)
     {
         var d = dest != null ? dest : Temp(type);
-        Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(type));
-        foreach (var item in t.Items) ListAdd(d, type, ExprAs(item, type.Elem!, null));
-        return d;
-    }
-
-    // A new array of the length of its elements, each stored at its index
-    private Val ArrayOf(IlArrayOf t, VType type, Val? dest)
-    {
-        var d = dest != null ? dest : Temp(type);
-        var len = Temp(VType.Int);
-        EmitImm(Op.LDK, len.Reg, t.Items.Count);
-        Emit(Op.NEWARR, d.Reg, len.Reg, _m.TypeIndex(type));
-        for (int i = 0; i < t.Items.Count; i++)
-        {
-            var idx = Temp(VType.Int);
-            EmitImm(Op.LDK, idx.Reg, i);
-            var v = ExprAs(t.Items[i], type.Elem!, null);
-            StorePlace(Place.Make(type.Elem!, "elem", 0, null, d, idx, 0, type), v);
-        }
-        return d;
-    }
-
-    private Val NewDict(IlNewDict t, VType type, Val? dest)
-    {
-        var d = dest != null ? dest : Temp(type);
-        Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(type));
-        foreach (var e in t.Pairs)
-        {
-            var key = ExprAs(e.Key, type.Key!, null);
-            var v = ExprAs(e.Value, type.Value!, null);
-            var slotAt = Temp(VType.Int);
-            // A pair of an initializer is an Add: the same key twice faults
-            Emit(Op.DICT_ADD, slotAt.Reg, d.Reg, key.Reg);
-            StorePlace(Place.Make(type.Value!, "dict", 0, null, d, slotAt, 0, null), v);
-        }
-        return d;
-    }
-
-    // A new value of a host type. A data class (a record of a --ref stub): writes the named members to fields, and a field without one gets its initial value.
-    // A struct: puts the named fields into a zero value in the order written (built as a temporary value, which dest takes whole)
-    private Val NewRecord(IlNewRecord t, VType type, Val? dest)
-    {
-        if (type.Tag == VT.Struct)
-        {
-            var tmp = Temp(type);
-            EmitZero(tmp);
-            var leaves = _m.Leaves(type);
-            foreach (var e in t.Members)
-            {
-                var ft = _m.FieldType(type, e.Member.Name);
-                var n = _m.Leaves(ft).Count;
-                ExprAs(e.Value, ft, new Val(ft, P5Regs.Slice(tmp.Regs, LeafIndex(leaves, e.Member.Name), n)));
-            }
-            return dest == null ? tmp : Store2(dest, tmp);
-        }
-        if (type.Tag != VT.Class || !_m.Classes.TryGetValue(type.Name, out ExClass? ci) || !ci.IsExternal)
-        {
-            _m.Fail.Internal(_f.Name + ": new value of " + type.Display());
-            return BadVal();
-        }
-        var d = dest != null ? dest : Temp(type);
-        Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(type));
-        foreach (var field in ci.Fields)
-        {
-            if (field.IsStatic) continue;
-            IlOverride? member = null;
-            foreach (var e in t.Members)
-            {
-                if (e.Member.Name == field.Name)
-                {
-                    member = e;
-                    break;
-                }
-            }
-            if (member == null && field.Init == null) continue;
-            var ft = _m.Map(field.Type);
-            var v = member != null ? ExprAs(member.Value, ft, null) : InitValue(field.Init!, ft, null);
-            StorePlace(Place.Make(ft, "field", 0, d, null, null, LeafIndex(_m.ObjectLeaves(type), field.Name), null), v);
-        }
+        Emit(type.Tag == VT.Dict ? Op.NEWDICT : Op.NEWLIST, d.Reg, 0, _m.TypeIndex(type));
         return d;
     }
 
@@ -3908,33 +3832,6 @@ public sealed class FunctionCompiler
     }
 
     // ---- record with ----
-
-    private Val With(IlWith w, Val? dest)
-    {
-        var type = TypeOf(w.Src);
-        var src = Expr(w.Src);
-        if (type.Tag == VT.Class)
-        {
-            var d0 = dest ?? Temp(type);
-            Emit(Op.CLONE, d0.Reg, src.Reg);
-            foreach (var o in w.Overrides)
-            {
-                var v = ExprAs(o.Value, _m.FieldType(type, o.Member.Name));
-                StorePlace(Place.Make(_m.FieldType(type, o.Member.Name), "field", 0, d0, null, null, LeafIndex(_m.ObjectLeaves(type), o.Member.Name), null), v);
-            }
-            return d0;
-        }
-        // struct: overwrite a copy of the value
-        var d = NewVal(type);
-        Store(d, src);
-        foreach (var o in w.Overrides)
-        {
-            var ft = _m.FieldType(type, o.Member.Name);
-            var v = ExprAs(o.Value, ft);
-            StorePlace(Place.Make(ft, "local", 0, d, null, null, LeafIndex(_m.Leaves(type), o.Member.Name), null), v);
-        }
-        return dest == null ? d : Store2(dest, d);
-    }
 
     // ---- Multiple assignment (out arguments, deconstruction) ----
 

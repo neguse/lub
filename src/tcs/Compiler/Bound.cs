@@ -151,7 +151,7 @@ public enum BoundStage
     Bound,
     // Instantiate.cs: the tree of one closed instance
     Closed,
-    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, a loop, a foreach, `??`)
+    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, a loop, a foreach, `??`, `with`, an initializer)
     Core,
     // Order.cs: no sequence, compound assignment or deconstruction is left
     Ordered,
@@ -343,18 +343,24 @@ public record BoundOutCall(BoundExpr Call, List<Place> Outs, TypeSym Type, int P
 // Also `new T()` of a type parameter: a new value of its argument (Ctor is null)
 public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // A new value of a type the host declares (a --ref type), with each member of Members set to the value of Values at the same index, evaluated in order
+// Stages: to Closed
 public record BoundRecord(List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, int Pos) : BoundExpr;
 // An operator the host declares on its types (`a + b`, `a == b`, `-a`): the host computes it from the operands, evaluated in order. Op is the operator as written
 public record BoundHostOperator(string Op, List<BoundExpr> Operands, TypeSym Type, int Pos) : BoundExpr;
 // `src with { M = v, ... }`: a copy of the record object Src, with each member of Members set to the value of Values at the same index.
-// Src is evaluated and copied (it faults when it is null) before the first value is evaluated, and the values are evaluated in order.
-// When the values depend on their order, the order pass opens it into the copy (a BoundWith with no values) and one assignment for each member
+// Src is evaluated and copied (it faults when it is null) before the first value is evaluated, and the values are evaluated in order
+// Stages: to Closed
 public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, int Pos) : BoundExpr;
+// A new object of the record class of E with the members E has: the copy a `with` makes before it sets members. It faults when E is null
+// Stages: from Core
+public record BoundClone(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue
 public record BoundNewCollection(TypeSym Type, int Pos) : BoundExpr;
 // A new List, array or HashSet that has these elements, evaluated in order (a HashSet takes each one as Add does: one that is there already is dropped)
+// Stages: to Closed
 public record BoundItems(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundExpr;
 // A new Dictionary that has these pairs: Pairs is the key and then the value of each pair, evaluated in that order
+// Stages: to Closed
 public record BoundEntries(List<BoundExpr> Pairs, TypeSym Type, int Pos) : BoundExpr;
 // A new List that has the elements of Source: a List or an array, or the keys or the values of a Dictionary. It faults when Source is null
 public record BoundListCopy(BoundExpr Source, TypeSym Type, int Pos) : BoundExpr;
