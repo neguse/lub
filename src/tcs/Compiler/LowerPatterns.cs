@@ -14,7 +14,7 @@ namespace Tcs;
 // The input is evaluated once: into the pattern variable, or into a temporary, or in place when the test reads it once.
 // A local is read in place by `is` however many times the test reads it: nothing between two reads of one test can write it.
 // A switch always takes its input into a temporary, because a `when` between two tests can write the local.
-public sealed class LowerPatterns
+public sealed class LowerPatterns : BoundRewriter
 {
     private int _temps;
 
@@ -26,35 +26,24 @@ public sealed class LowerPatterns
 
     // ---- Statements ----
 
-    private BoundBlock Block(BoundBlock block)
+    public BoundBlock Block(BoundBlock block)
     {
         var acc = new List<BoundStat>();
         foreach (var s in block.Stats) Stat(s, acc);
         return new BoundBlock(acc);
     }
 
+    // A switch is the statements that decide it; any other statement is one statement, with its children lowered (BoundRewrite)
     private void Stat(BoundStat s, List<BoundStat> acc)
     {
-        if (s is BoundLocalDecl decl) acc.Add(decl.Init == null ? decl : decl with { Init = Expr(decl.Init) });
-        else if (s is BoundExprStat stat) acc.Add(stat with { E = Expr(stat.E) });
-        else if (s is BoundIf branch) acc.Add(branch with { Cond = Expr(branch.Cond), Then = Block(branch.Then), Else = branch.Else != null ? Block(branch.Else) : null });
-        else if (s is BoundWhile loop) acc.Add(loop with { Cond = Expr(loop.Cond), Body = Block(loop.Body), Step = loop.Step != null ? Block(loop.Step) : null });
-        else if (s is BoundDoWhile repeat) acc.Add(repeat with { Body = Block(repeat.Body), Cond = Expr(repeat.Cond) });
-        else if (s is BoundCount count) acc.Add(count with { Start = Expr(count.Start), Limit = Expr(count.Limit), Body = Block(count.Body) });
-        else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
-        else if (s is BoundForeach each) acc.Add(each with { Collection = Expr(each.Collection), Body = Block(each.Body) });
-        else if (s is BoundReturn ret) acc.Add(ret.Value == null ? ret : ret with { Value = Expr(ret.Value) });
-        else if (s is BoundSwitch choice) Switch(choice, acc);
-        else if (s is BoundMultiAssign multi)
-        {
-            var targets = new List<BoundExpr>();
-            foreach (var t in multi.Targets) targets.Add(Expr(t));
-            var values = new List<BoundExpr>();
-            foreach (var v in multi.Values) values.Add(Expr(v));
-            acc.Add(multi with { Targets = targets, Before = Block(multi.Before), Values = values });
-        }
-        else acc.Add(s);
+        if (s is BoundSwitch choice) Switch(choice, acc);
+        else acc.Add(Stat(s));
     }
+
+    public BoundStat Stat(BoundStat s) => BoundRewrite.Stat(s, this);
+
+    // A pattern is lowered with the decision it is in (Is, SwitchValue, Switch)
+    public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
 
     // A switch statement: the input in a temporary, the variables of the cases, then one if for each section in order, and the default section as the last else.
     // When a section has a break left (one that is not its end), the whole is a labeled statement that the break leaves
@@ -154,7 +143,7 @@ public sealed class LowerPatterns
 
     // ---- Expressions ----
 
-    private BoundExpr Expr(BoundExpr e)
+    public BoundExpr Expr(BoundExpr e)
     {
         if (e is BoundIs test) return Is(test);
         if (e is BoundSwitchValue choice) return SwitchValue(choice);
@@ -164,9 +153,7 @@ public sealed class LowerPatterns
             foreach (var s in seq.Before) Stat(s, before);
             return seq with { Before = before, Value = Expr(seq.Value) };
         }
-        // The body of a function value is a body of its own
-        if (e is BoundLambda made) return made with { Body = Block(made.Body) };
-        return BoundNodes.MapOperands(e, x => Expr(x));
+        return BoundRewrite.Expr(e, this);
     }
 
     // `input is pattern`

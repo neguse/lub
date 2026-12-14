@@ -753,26 +753,43 @@ public sealed class IlExporter
 
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null)
+    // Each goes bound tree → closed instance → patterns → order → copies → IL, and the tree each pass gives is checked against its stage (BoundVerifier).
+    // One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBlock? bound)
     {
-        if (bound == null || _openOnly) return null;
+        if (bound == null || _openOnly || !Verified(BoundStage.Bound, bound, BoundStage.Bound, null)) return null;
+        var closed = bound;
         if (Instances.Any)
         {
             var closing = new Instantiator(Instances, TypeArgs, MethodArgs, _temps);
-            bound = closing.Body(bound);
+            closed = closing.Body(bound);
             foreach (var r in closing.Refused) Refused.Add(r);
-            if (closing.Refused.Count > 0 || Instances.Error != "") return null;
+            if (closing.Refused.Count > 0 || Instances.Error != "" || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
         }
-        var order = new Order(_function);
-        var ordered = order.Body(new LowerPatterns().Body(bound));
+        var core = new LowerPatterns().Body(closed);
+        if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
+        var ordered = new Order(_function).Body(core);
         var broken = Order.Violation(ordered);
         if (broken != "")
         {
             _internal.Add("order: " + broken);
             return null;
         }
-        return new IlGen().Block(new Copy(_function).Body(ordered));
+        if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core)) return null;
+        var copied = new Copy(_function).Body(ordered);
+        if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered)) return null;
+        return new IlGen().Block(copied);
+    }
+
+    // Whether the tree a pass gave has only kinds of its stage. A tree with another kind is a bug of the pass that made it: an internal error, and no IL.
+    // A pass that gave back the tree it took (input, of the stage from) changed nothing, and that tree is of this stage when this stage has every kind of that one
+    private bool Verified(BoundStage stage, BoundBlock tree, BoundStage from, BoundBlock? input)
+    {
+        if (input != null && tree.Stats == input.Stats && BoundVerifier.Keeps(from, stage)) return true;
+        var broken = BoundVerifier.Violation(stage, tree);
+        if (broken == "") return true;
+        _internal.Add(broken);
+        return false;
     }
 
     // The IL of a body the binder bound

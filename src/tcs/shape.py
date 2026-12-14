@@ -526,7 +526,7 @@ PREDICATES = [
     # lowering and IL
     ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", False,
      lambda: find(layer("image"), r"\bnew\s+(Refusal|Diagnostic)\s*\(|\bDiagnostics\.Add\(|\.Error\(")),
-    ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", False,
+    ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", True,
      lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
     ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", False,
      lambda: test_named("LoweringAnEqualInput_GivesAnEqualIlFunction")),

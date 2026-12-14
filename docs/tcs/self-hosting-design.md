@@ -49,7 +49,7 @@ tcs/
     Constants.cs         literal の値と constant folding
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
     Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
-    Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
+    Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。Bound.cs の record が木の定義で、各 kind が持てる stage (binder、instantiate、pattern、order、copy の出口) も record の前の行に書く。BoundNodes.cs (node の子の列挙、子が変わらなければ同じ node を返す書き換え、木の hash、stage ごとの検査) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
     Reach.cs             bound tree の上で、制御が届くか (C# §13.2。文、break と continue、全体が定数の条件) を決める。body の終わり (CS0161、CS1643) と switch の section の終わり (CS0163)。binder (lambda の戻り値の型の推論) と flow の pass が読む
     Flow.cs              bound tree の上の flow analysis。local が代入済みかを評価の順にたどり、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
@@ -147,7 +147,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.5 IL
 
-- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。binder が断った形を含む単位は IL を持たない (その報告は §5.4)。IL を作るのは C# の error の無い program だけで、断った形はあってもよい (`tcs check` もそうして、instance ごとに断る形、entry、compiler の内部の誤りまで報告する)。generic な宣言の本体は、閉じた instance ごとに IL になる。field と property の初期値は、文の並びと最後の値の return を持つ body のまま export する (parameter の default 値は C# が定数に限るので、式 1 つである)。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。各 pass が出した木は、その stage の kind だけを持つことを生成した検査 (`BoundVerifier`) が確かめ、持たない kind があれば compiler の内部の誤りにする。binder が断った形を含む単位は IL を持たない (その報告は §5.4)。IL を作るのは C# の error の無い program だけで、断った形はあってもよい (`tcs check` もそうして、instance ごとに断る形、entry、compiler の内部の誤りまで報告する)。generic な宣言の本体は、閉じた instance ごとに IL になる。field と property の初期値は、文の並びと最後の値の return を持つ body のまま export する (parameter の default 値は C# が定数に限るので、式 1 つである)。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は instantiate する (`Instantiate.cs`)。generic な型と method は型引数が開いたまま 1 度だけ bind し、program が使う閉じた instance ごとに、bind した結果に型引数を substitute する。syntax は複製せず、binder も呼び直さない
   - 閉じた型 (`Box<int>`。tuple は library の `System.ValueTuple` の閉じた型) は、型引数を持たない型の symbol で、member は generic な型の同じ位置の member の型を置き換えたもの。閉じた generic method は、宣言する型の member の symbol。名前は generic の宣言と型引数だけから決まる (`Box_of_int`、`Id_of_int`)。同じ (generic, 型引数) には同じ symbol を返すので、どこから名指しても同じ型になる。型引数の参照型の `?` と tuple の要素名は別の型を作らない
   - instance は名指されたときに作る。generic でない型と method の signature と body を閉じ、そこが名指す instance を作り、その body がさらに名指す instance を、新しいものが無くなるまで作る。閉じた型はその member を全部持つ。interface の generic method の instance は、その interface を実装する型すべてに同じ名前で作る。instance が 256 を超える program (`class A<T> { A<List<T>> next; }`) は error で止める
@@ -193,7 +193,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` の誤りは 2 種類である: 出力の上限と command が指す入口 (`Limit`。型、関数、register の数、jump の届く範囲、struct の入れ子の深さと、program に無い entry や export。IL についてではなく、この出力についての誤り) と、IL の検査 (`IlTypeCheck`、`IlOrderCheck`、組み込みの呼び出しの決まり) を通った IL では起きないはずのもの (`Internal`。`internal:` で始まる compiler の不具合)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
-| reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する |
+| reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する。bound tree のノードの子の列挙、書き換え、hash、stage ごとの検査は `gen-boundnodes.py` が `Bound.cs` の record から生成する |
 | C backend の Dictionary の key は int と string と host の class | compiler は int と string を key にする Dictionary だけを使い、symbol に付ける情報は symbol や Node の field に持つ |
 | double / long が無い | int の定数式の overflow の検出は手で書く (`checked` は fault するだけで捕まえられない)。uint の 16 進リテラルは 32 bit の 2 の補数で持つ |
 
