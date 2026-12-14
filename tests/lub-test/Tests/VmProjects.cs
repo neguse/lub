@@ -2,7 +2,7 @@ namespace LubTest.Tests;
 
 /// <summary>The path where the tcs VM player runs from a .csproj (tests/vm/&lt;name&gt;/): tcs vm --watch, hot reload, OnBuildFailed, the inspection entries of apps opened with App.Use, native extensions.
 /// A test rewrites its files, so it is copied to a temporary directory and run there.
-/// If the test has an `env` file, its lines (NAME=VALUE) are added to the environment.
+/// If the test has an `env` file, its lines (NAME=VALUE) are added to the environment, and with a `backend` file it draws with that backend (Run.DirBackend).
 /// With expect.txt the run must exit with 0 and each of its lines must appear in the output; with expect-crash.txt the run must fail and each of its lines must appear.</summary>
 public static class VmProjects
 {
@@ -42,7 +42,7 @@ public static class VmProjects
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj")], env: env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj")], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;

@@ -205,6 +205,18 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
     private Task<Output> Game(string exe, IEnumerable<string> args, string? backend, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout) =>
         Exec(exe, GameArgs(args, backend), GameEnv(env), cwd, timeout ?? TimeSpan.FromMinutes(10));
 
+    /// <summary>The pair of Site.Backends for the backend that a test directory names in its file `backend` (a test that needs what only that backend does,
+    /// such as GPU pass times), else null for the first pair. The test fails if no pair has that backend.</summary>
+    public string? DirBackend(string dir)
+    {
+        var file = Path.Combine(dir, "backend");
+        if (!File.Exists(file)) return null;
+        var backend = File.ReadAllText(file).Trim();
+        var pair = Site.Pair(backend);
+        Check(pair != null, $"{file} asks for {backend}, and no --backend pair draws with it");
+        return pair;
+    }
+
     /// <summary>The arguments of a lub game with --backend added: the pair given, else the first of Site.Backends.</summary>
     public string[] GameArgs(IEnumerable<string> args, string? backend) => [.. args, "--backend", backend ?? Site.Backend];
 
