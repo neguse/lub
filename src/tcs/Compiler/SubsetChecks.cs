@@ -507,14 +507,6 @@ public sealed class SubsetChecks
     /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数、items は bind した initializer。</summary>
     public void New(Node n, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
     {
-        if (created.Decl != null && created.Args != null)
-        {
-            var constraints = created.Decl.TypeParamConstraints;
-            for (int i = 0; i < created.Args.Count && i < constraints.Count; i++)
-            {
-                if (Subset.IsStructForInterface(created.Args[i], constraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + created.Args[i].FullDisplay() + ")", Reason.Runtime), n);
-            }
-        }
         // Warns about null Dictionary values (TCS1003)
         if (created.Kind == TypeKind.Dict && n.B != null && n.B.List != null)
         {
@@ -668,14 +660,6 @@ public sealed class SubsetChecks
         {
             if (recvType != null && recvType.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(recvType.Elem))
                 Found(Diagnostic.Of(Refusal.Api("System.Collections.Generic.List<T>." + m.Name, Reason.Semantic), call.A.File, call.A.Pos));
-        }
-        // Calls that pass a struct to a type argument with an interface constraint are left out
-        if (m.Kind == SymKind.Method && m.Builtin == "" && m.TypeParams != null && args.TypeArgs != null && m.TypeParamConstraints != null)
-        {
-            for (int i = 0; i < args.TypeArgs.Count && i < m.TypeParamConstraints.Count; i++)
-            {
-                if (Subset.IsStructForInterface(args.TypeArgs[i], m.TypeParamConstraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + args.TypeArgs[i].FullDisplay() + ")", Reason.Runtime), call.A != null ? call.A : call);
-            }
         }
         if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), call.A != null ? call.A : call);
     }
