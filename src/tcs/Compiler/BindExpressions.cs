@@ -504,7 +504,6 @@ public sealed class ExprBinder
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
             _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
-        if (t.Kind == TypeKind.Utf8Bytes) _c.Refuse(Refusal.Syntax("Utf8Bytes in string conversion (call ToString())", Reason.Semantic), e);
     }
 
     private static bool HasToString(TypeSym t)

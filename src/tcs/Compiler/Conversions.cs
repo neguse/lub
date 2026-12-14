@@ -705,6 +705,8 @@ public sealed class Conversions
             case TypeKind.Bool: kind = BoundConversionKind.BoolToText; break;
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
+            // Its ToString(): the text of its bytes
+            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
             case TypeKind.Enum: kind = IlNames.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
             case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlNames.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;

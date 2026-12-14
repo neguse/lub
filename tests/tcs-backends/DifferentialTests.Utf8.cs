@@ -101,6 +101,30 @@ public class Utf8DifferentialTests
             """.ReplaceLineEndings("\n"), output);
     }
 
+    // A Utf8Bytes written as text (concatenation, interpolation, Console.WriteLine) is its ToString(): the text of its bytes, also of a default view.
+    // A generic method closed by Utf8Bytes writes it the same way
+    [CFact]
+    public void Utf8Bytes_WrittenAsText_IsItsToString()
+    {
+        var output = Backends.AssertParity(Utf8Program(Utf8Corpus + """
+            foreach (var s in corpus)
+            {
+                var u = new Utf8Bytes(s);
+                Console.WriteLine("[" + u + "] " + u.Length + $" <{u}> {u,8}|" + u.Slice(0, u.Length / 2) + "|" + (u + "!") + new Holder().Bytes);
+                Console.WriteLine(u);
+            }
+            var w = new Wrap { U = new Utf8Bytes("ab") };
+            Console.WriteLine("w" + w.U + Show(new Utf8Bytes("g")) + Show(5));
+            """).Replace("public static void Main()", "static string Show<T>(T x) => \"<\" + x + \">\";\n    public static void Main()"), "P");
+        Assert.Equal(string.Join("\n", new[] { "", "abc", "é", "日本語", "\U0001F600", "a\U0001F600béc", "éé日\U0001F600\U0001F600" }
+            .Select(s =>
+            {
+                var bytes = Encoding.UTF8.GetBytes(s);
+                var half = Encoding.UTF8.GetString(bytes, 0, bytes.Length / 2);
+                return $"[{s}] {bytes.Length} <{s}> {s,8}|{half}|{s}!\n{s}";
+            }).Append("wab<g><5>")), output);
+    }
+
     [CFact]
     public void Utf8Bytes_DefaultIsAnEmptyViewEverywhere()
     {
@@ -206,9 +230,7 @@ public class Utf8DifferentialTests
     [InlineData("Func<string, int> f = Runes.RuneCount;", "TCS1001")]
     [InlineData("Func<int> f = \"\".RuneSubstring(0, 0).RuneCount;", "TCS1001")]
     [InlineData("Func<int, int, Utf8Bytes> f = new Utf8Bytes(\"\").Slice;", "TCS1001")]
-    [InlineData("Console.WriteLine(\"\" + new Utf8Bytes(\"\"));", "TCS1001")]
-    [InlineData("Console.WriteLine($\"{new Utf8Bytes(\"\")}\");", "TCS1001")]
-    [InlineData("Console.WriteLine(new Utf8Bytes(\"\"));", "TCS1001")]
+    [InlineData("Utf8Bytes? n = null; Console.WriteLine(\"\" + n);", "StructBoxing")]
     [InlineData("object o = new Utf8Bytes(\"\");", "StructBoxing")]
     [InlineData("Utf8Bytes? n = null; object o = n;", "StructBoxing")]
     [InlineData("var o = (object)new Utf8Bytes(\"\");", "StructBoxing")]
