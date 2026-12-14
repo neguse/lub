@@ -669,8 +669,7 @@ public sealed class CEmitter
             case IlAssign assign: EmitAssign(assign); break;
             case IlCallStat call: Line(RenderExpr(call.Call) + ";"); break;
             case IlIf conditional: EmitIf(conditional); break;
-            case IlWhile loop: EmitWhile(loop); break;
-            case IlNumericFor loop: EmitNumericFor(loop); break;
+            case IlLoop loop: EmitLoop(loop); break;
             case IlForeachList loop: EmitForeachList(loop); break;
             case IlForeachDict loop: EmitForeachDict(loop); break;
             case IlForeachRunes loop: EmitForeachRunes(loop); break;
@@ -688,7 +687,7 @@ public sealed class CEmitter
             case IlContinue: EmitContinue(); break;
             case IlCallOut multi: EmitCallOut(multi); break;
             case IlReturn ret: EmitReturn(ret); break;
-            case IlDo block: EmitDo(block); break;
+            case IlScope block: EmitScope(block); break;
             default:
                 Unsupported(stat);
                 break;
@@ -861,7 +860,7 @@ public sealed class CEmitter
         Line("return " + RenderAt(ret.Value, _currentMethodFact.ReturnType) + ";");
     }
 
-    private void EmitDo(IlDo block)
+    private void EmitScope(IlScope block)
     {
         Line("{");
         _indent++;
@@ -1904,34 +1903,6 @@ public sealed class CEmitter
         }
     }
 
-    private void EmitNumericFor(IlNumericFor loop)
-    {
-        var start = Temp("for_start");
-        var limit = Temp("for_limit");
-        var variableName = "v_" + Names.C(loop.Var) + "_" + _serial;
-        _serial++;
-        var variable = new Variable(variableName, CType.I32);
-        Line("{");
-        _indent++;
-        Line("int32_t " + start + " = " + RenderExpr(loop.Start) + ";");
-        Line("int32_t " + limit + " = " + RenderExpr(loop.Limit) + ";");
-        Line("for (int32_t " + variable.CName + " = " + start + "; " + variable.CName + (loop.Inclusive ? " <= " : " < ") + limit + "; " +
-            variable.CName + " = " + variable.CName + " + INT32_C(1)) {");
-        _indent++;
-        PushScope();
-        AddVariable(loop.Var, variable);
-        _continueTargets.Add(null);
-        _breakTargets.Add(null);
-        EmitStats(loop.Body.Stats);
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
-        PopScope();
-        _indent--;
-        Line("}");
-        _indent--;
-        Line("}");
-    }
-
     // GC.Collect() (il-spec §13): passes the locals of this function that hold references to the collection, which rewrites the ones it moves.
     // The binder allows it only in the body of the entry method, so no caller holds references below it.
     // Besides the variables in scope, a foreach keeps what it walks in a C local of its own (_gcHidden)
@@ -2041,33 +2012,21 @@ public sealed class CEmitter
         Line("}");
     }
 
-    private void EmitWhile(IlWhile loop)
+    // IlLoop: the body in a loop of C, then the label a leave of the loop goes to. A foreach inside it is a loop of C of its own,
+    // so the loop is left by its label and not by a break
+    private void EmitLoop(IlLoop loop)
     {
-        string? label = null;
-        if (loop.Trailer != null) label = Temp("continue");
-        Line("while (" + RenderExpr(loop.Cond) + ") {");
+        var label = "tcs_l_" + _serial;
+        _serial++;
+        _labels[loop.Label] = label;
+        Line("for (;;) {");
         _indent++;
-        _continueTargets.Add(label);
-        _breakTargets.Add(null);
         PushScope();
-        if (label != null) Line("{");
-        if (label != null) _indent++;
         EmitStats(loop.Body.Stats);
-        if (label != null) _indent--;
-        if (label != null) Line("}");
         PopScope();
-        if (label != null)
-        {
-            Line(label + ":");
-            PushScope();
-            EmitStats(loop.Trailer!.Stats);
-            PopScope();
-            Line(";");
-        }
-        _continueTargets.RemoveAt(_continueTargets.Count - 1);
-        _breakTargets.RemoveAt(_breakTargets.Count - 1);
         _indent--;
         Line("}");
+        Line(label + ": ;");
     }
 
     private void EmitContinue()

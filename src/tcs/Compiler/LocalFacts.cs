@@ -109,13 +109,6 @@ public sealed class LocalFacts
             Stats(repeat.Body.Stats, own);
             Value(repeat.Cond);
         }
-        else if (s is BoundCount count)
-        {
-            Declared(count.Local);
-            Value(count.Start);
-            Value(count.Limit);
-            Stats(count.Body.Stats, own);
-        }
         else if (s is BoundScope scope) Stats(scope.Body.Stats, own);
         else if (s is BoundLabeled labeled) Stats(labeled.Body.Stats, own);
         else if (s is BoundForeach each)

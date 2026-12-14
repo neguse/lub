@@ -332,13 +332,9 @@ public record IlArm(IlExpr Cond, IlBlock Body);
 
 public record IlIf(List<IlArm> Arms, IlBlock? Else, IlPos? Origin) : IlStat;
 
-// while. Trailer runs after the body and before the next test, also when the body continues (the increment of a for, the test of a loop that tests after its body).
-// A break in Trailer leaves the loop
-public record IlWhile(IlExpr Cond, IlBlock Body, IlBlock? Trailer, IlPos? Origin) : IlStat;
-
-// Numeric for: sets the int Var to Start and, while Var < Limit (Var <= Limit when Inclusive), repeats, incrementing Var by 1 (wrapping) after the body.
-// Limit is evaluated only once, after Start. The builder creates it only when it knows that Limit does not change during the for and that the body neither writes to Var nor captures it
-public record IlNumericFor(string Var, IlExpr Start, IlExpr Limit, bool Inclusive, IlBlock Body, IlPos? Origin) : IlStat;
+// Body again and again, until an IlLeave of Label inside it leaves it (or a return). Body is a scope that each time round starts anew:
+// a local declared in it is a new variable each time (a closure that captures it captures that one). Every loop of C# is one, whose test is an IlIf that leaves it
+public record IlLoop(IlLabel Label, IlBlock Body, IlPos? Origin) : IlStat;
 
 // foreach (List / array)
 public record IlForeachList(string Var, IlExpr Coll, IlBlock Body, IlPos? Origin) : IlStat;
@@ -355,13 +351,13 @@ public record IlContinue(IlPos? Origin) : IlStat;
 
 public record IlReturn(IlExpr? Value, IlPos? Origin) : IlStat;
 
-// Block scope (closes temp locals)
-public record IlDo(IlBlock Body, IlPos? Origin) : IlStat;
+// The statements of Body in a scope of their own: a local declared in it ends with it
+public record IlScope(IlBlock Body, IlPos? Origin) : IlStat;
 
 // The statements of Body, which an IlLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
 public record IlLabeled(IlLabel Label, IlBlock Body, IlPos? Origin) : IlStat;
 
-// Goes to the end of the IlLabeled of Label, which is around it in the same body
+// Goes to the end of the IlLabeled or the IlLoop of Label, which is around it in the same body
 public record IlLeave(IlLabel Label, IlPos? Origin) : IlStat;
 
 // A call that also writes places (a call with out arguments): Call runs, and then Targets take what it gives.

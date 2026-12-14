@@ -9,7 +9,7 @@ namespace Tcs;
 // An operation in any other position goes to a temporary, in order; an operand to its left whose value it could change (one that is not stable:
 // not a literal, `this`, a local nothing writes meanwhile, a temporary) goes to a temporary before it.
 // The right operand of `&&` and `||` and the arms of `?:` are evaluated only when they are needed: when one has an operation, the choice becomes
-// statements. In the position of a condition (of an if or of a loop) it is a jump: each operand is tested in turn and leaves a labeled statement,
+// statements. In the position of a condition (of an if) it is a jump: each operand is tested in turn and leaves a labeled statement,
 // so the condition is never made a value. Anywhere else the value goes to a temporary that an if writes.
 // The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
 // A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
@@ -86,37 +86,7 @@ public sealed class Order
             }
         }
         else if (s is BoundIf branch) If(branch, acc);
-        else if (s is BoundWhile loop)
-        {
-            var test = new List<BoundStat>();
-            var cond = Condition(loop.Cond, null, test);
-            var body = Block(loop.Body);
-            var step = loop.Step != null ? Block(loop.Step) : null;
-            if (test.Count == 0)
-            {
-                acc.Add(loop with { Cond = cond!, Body = body, Step = step });
-                return;
-            }
-            // The statements of the condition run before every test: `while (true) { statements; if (!cond) break; body }`
-            if (cond != null) test.Add(LeaveUnless(cond, null, loop.Pos));
-            foreach (var b in body.Stats) test.Add(b);
-            acc.Add(loop with { Cond = new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, loop.Cond.Pos), Body = new BoundBlock(test), Step = step });
-        }
-        else if (s is BoundDoWhile repeat)
-        {
-            // The test runs after the body, also when the body continues: it is the step of a loop that it leaves
-            var body = Block(repeat.Body);
-            var after = new List<BoundStat>();
-            var cond = Condition(repeat.Cond, null, after);
-            if (cond != null) after.Add(LeaveUnless(cond, null, repeat.Cond.Pos));
-            acc.Add(new BoundWhile(new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, repeat.Cond.Pos), body, new BoundBlock(after), repeat.Pos));
-        }
-        else if (s is BoundCount count)
-        {
-            // The start is evaluated once: its statements run before the loop. The limit is a literal or a local
-            var start = Pure(count.Start, acc);
-            acc.Add(count with { Start = start, Body = Block(count.Body) });
-        }
+        else if (s is BoundLoop loop) acc.Add(loop with { Body = Block(loop.Body) });
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
         else if (s is BoundLabeled labeled) acc.Add(labeled with { Body = Block(labeled.Body) });
         else if (s is BoundForeach each)
@@ -180,9 +150,9 @@ public sealed class Order
         return Acts(bin.R) || Jumps(bin.L);
     }
 
-    // The statements that test cond and leave `target` when it is false (target null: the loop the condition is of, by a break), up to its last test:
+    // The statements that test cond and leave `target` when it is false, up to its last test:
     // returns the expression of the last test, which the caller tests (null when the statements have tested everything)
-    private BoundExpr? Condition(BoundExpr cond, BoundLabel? target, List<BoundStat> acc)
+    private BoundExpr? Condition(BoundExpr cond, BoundLabel target, List<BoundStat> acc)
     {
         if (!Jumps(cond)) return Pure(cond, acc);
         Jump(cond, false, target, acc);
@@ -190,7 +160,7 @@ public sealed class Order
     }
 
     // The statements that leave `target` when cond is `when`, and go on otherwise
-    private void Jump(BoundExpr cond, bool when, BoundLabel? target, List<BoundStat> acc)
+    private void Jump(BoundExpr cond, bool when, BoundLabel target, List<BoundStat> acc)
     {
         if (cond is BoundUnary not && not.Op == BoundUnaryOp.BoolNot && Jumps(not.E))
         {
@@ -218,16 +188,15 @@ public sealed class Order
         acc.Add(when ? LeaveIf(test, target, cond.Pos) : LeaveUnless(test, target, cond.Pos));
     }
 
-    private static BoundStat LeaveUnless(BoundExpr cond, BoundLabel? target, int origin)
+    private static BoundStat LeaveUnless(BoundExpr cond, BoundLabel target, int origin)
     {
         return LeaveIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, TypeSym.BoolType, cond.Pos), target, origin);
     }
 
-    private static BoundStat LeaveIf(BoundExpr cond, BoundLabel? target, int origin)
+    private static BoundStat LeaveIf(BoundExpr cond, BoundLabel target, int origin)
     {
         var leave = new List<BoundStat>();
-        if (target == null) leave.Add(new BoundBreak(origin));
-        else leave.Add(new BoundLeave(target, origin));
+        leave.Add(new BoundLeave(target, origin));
         return new BoundIf(cond, new BoundBlock(leave), null, origin);
     }
 
@@ -934,13 +903,7 @@ public sealed class Order
                 else v = Left(stat.E);
             }
             else if (s is BoundReturn ret && ret.Value != null) v = Left(ret.Value);
-            else if (s is BoundWhile loop)
-            {
-                v = Left(loop.Cond);
-                if (v == "") v = Violation(loop.Body);
-                if (v == "" && loop.Step != null) v = Violation(loop.Step);
-            }
-            else if (s is BoundCount count) v = Left(count.Start) != "" ? Left(count.Start) : Violation(count.Body);
+            else if (s is BoundLoop loop) v = Violation(loop.Body);
             else if (s is BoundScope scope) v = Violation(scope.Body);
             else if (s is BoundLabeled labeled) v = Violation(labeled.Body);
             else if (s is BoundForeach each) v = Left(each.Collection) != "" ? Left(each.Collection) : Violation(each.Body);

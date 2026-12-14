@@ -41,10 +41,22 @@ public sealed class Desugar : BoundRewriter
         return new BoundBlock(acc);
     }
 
-    // A switch is the statements that decide it; any other statement is one statement, with its children lowered (BoundRewrite)
+    // A switch and a loop are the statements that decide and repeat, and a break and a continue a leave of the statement they go out of;
+    // any other statement is one statement, with its children lowered (BoundRewrite)
     private void Stat(BoundStat s, List<BoundStat> acc)
     {
         if (s is BoundSwitch choice) Switch(choice, acc);
+        else if (s is BoundWhile loop) While(loop, acc);
+        else if (s is BoundDoWhile repeat) DoWhile(repeat, acc);
+        else if (s is BoundForeach each)
+        {
+            // A foreach keeps the break and the continue of its body
+            _jumps.Add(new Jumps(null, true) { Kept = true });
+            acc.Add(Stat(s));
+            _jumps.RemoveAt(_jumps.Count - 1);
+        }
+        else if (s is BoundBreak) acc.Add(Break(s.Pos));
+        else if (s is BoundContinue) acc.Add(Continue(s.Pos));
         else acc.Add(Stat(s));
     }
 
@@ -55,6 +67,123 @@ public sealed class Desugar : BoundRewriter
     // A pattern is lowered with the decision it is in (Is, SwitchValue, Switch)
     public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
 
+    // ---- Jumps ----
+
+    // A statement a break inside it goes out of: a loop, which a continue also goes round, or a switch. A body is entered with none:
+    // C# has no break or continue out of a function value
+    private sealed class Jumps
+    {
+        // What a break leaves (a switch makes it only when a break needs it)
+        public BoundLabel? Break;
+        // What a continue leaves: the labeled statement around the body of a loop, made when a continue needs it (null for a switch, which a continue goes through)
+        public BoundLabel? Continue;
+        public readonly bool Loop;
+        // A foreach: its own break and continue stay
+        public bool Kept;
+
+        public Jumps(BoundLabel? breaks, bool loop)
+        {
+            Break = breaks;
+            Loop = loop;
+        }
+    }
+
+    private List<Jumps> _jumps = new List<Jumps>();
+
+    private BoundStat Break(int origin)
+    {
+        var top = _jumps[_jumps.Count - 1];
+        if (top.Kept) return new BoundBreak(origin);
+        if (top.Break == null) top.Break = new BoundLabel();
+        return new BoundLeave(top.Break, origin);
+    }
+
+    private BoundStat Continue(int origin)
+    {
+        for (int i = _jumps.Count - 1; i >= 0; i--)
+        {
+            var loop = _jumps[i];
+            if (!loop.Loop) continue;
+            if (loop.Kept) return new BoundContinue(origin);
+            if (loop.Continue == null) loop.Continue = new BoundLabel();
+            return new BoundLeave(loop.Continue, origin);
+        }
+        return new BoundContinue(origin);
+    }
+
+    // ---- Loops ----
+
+    // `while (cond) body` and `for (...; cond; step) body`: a loop that first leaves unless cond holds, then runs the body and the step.
+    // A continue leaves the body, so the step runs after it as after the end of the body
+    private void While(BoundWhile loop, List<BoundStat> acc)
+    {
+        var label = new BoundLabel();
+        var stats = new List<BoundStat>();
+        if (!IsTrue(loop.Cond)) stats.Add(LeaveUnless(Expr(loop.Cond), label, loop.Pos));
+        Body(loop.Body, label, stats, loop.Pos);
+        if (loop.Step != null)
+        {
+            // The step has a scope of its own: the body is not in it
+            var step = Block(loop.Step);
+            if (Declares(step)) stats.Add(new BoundScope(step, loop.Pos));
+            else
+            {
+                foreach (var x in step.Stats) stats.Add(x);
+            }
+        }
+        acc.Add(new BoundLoop(label, new BoundBlock(stats), loop.Pos));
+    }
+
+    // `do body while (cond)`: a loop that runs the body, then leaves unless cond holds. A continue leaves the body, so it goes to the test
+    private void DoWhile(BoundDoWhile repeat, List<BoundStat> acc)
+    {
+        var label = new BoundLabel();
+        var stats = new List<BoundStat>();
+        Body(repeat.Body, label, stats, repeat.Pos);
+        if (!IsTrue(repeat.Cond)) stats.Add(LeaveUnless(Expr(repeat.Cond), label, repeat.Cond.Pos));
+        acc.Add(new BoundLoop(label, new BoundBlock(stats), repeat.Pos));
+    }
+
+    // The body of the loop of label into stats: in a labeled statement that a continue leaves, when one does
+    private void Body(BoundBlock body, BoundLabel label, List<BoundStat> stats, int origin)
+    {
+        var jumps = new Jumps(label, true);
+        _jumps.Add(jumps);
+        var lowered = Block(body);
+        _jumps.RemoveAt(_jumps.Count - 1);
+        if (jumps.Continue != null)
+        {
+            stats.Add(new BoundLabeled(jumps.Continue, lowered, origin));
+            return;
+        }
+        foreach (var x in lowered.Stats) stats.Add(x);
+    }
+
+    // `if (!cond) leave label`
+    private static BoundStat LeaveUnless(BoundExpr cond, BoundLabel label, int origin)
+    {
+        var leave = new List<BoundStat>();
+        leave.Add(new BoundLeave(label, origin));
+        BoundExpr not = cond is BoundUnary negated && negated.Op == BoundUnaryOp.BoolNot ? negated.E : new BoundUnary(BoundUnaryOp.BoolNot, cond, TypeSym.BoolType, cond.Pos);
+        return new BoundIf(not, new BoundBlock(leave), null, origin);
+    }
+
+    private static bool IsTrue(BoundExpr cond)
+    {
+        return cond is BoundConst lit && lit.Value.Kind == ConstKind.Bool && lit.Value.B;
+    }
+
+    private static bool Declares(BoundBlock block)
+    {
+        foreach (var s in block.Stats)
+        {
+            if (s is BoundLocalDecl) return true;
+        }
+        return false;
+    }
+
+    // ---- Switch ----
+
     // A switch statement: the input in a temporary, the variables of the cases, then one if for each section in order, and the default section as the last else.
     // When a section has a break left (one that is not its end), the whole is a labeled statement that the break leaves
     private void Switch(BoundSwitch choice, List<BoundStat> acc)
@@ -64,7 +193,7 @@ public sealed class Desugar : BoundRewriter
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
-        BoundLabel? end = null;
+        var jumps = new Jumps(null, false);
         foreach (var section in choice.Sections)
         {
             BoundExpr? cond = null;
@@ -74,12 +203,9 @@ public sealed class Desugar : BoundRewriter
                 cond = cond == null ? one : new BoundBinary(BoundBinaryOp.BoolOr, cond, one, TypeSym.BoolType, one.Pos);
             }
             // The break that ends a section leaves the chain of ifs by reaching the end of its branch
+            _jumps.Add(jumps);
             var body = Block(WithoutLastBreak(section.Body));
-            if (LeavesByBreak(body))
-            {
-                if (end == null) end = new BoundLabel();
-                body = Leaving(body, end);
-            }
+            _jumps.RemoveAt(_jumps.Count - 1);
             if (section.Default) otherwise = body;
             if (cond == null) continue;
             conds.Add(cond);
@@ -87,12 +213,12 @@ public sealed class Desugar : BoundRewriter
         }
         if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Pos));
         else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Pos));
-        if (end != null)
+        if (jumps.Break != null)
         {
             // The temporaries and the variables of the cases are those of the switch
             var scope = new List<BoundStat>();
             scope.Add(new BoundScope(new BoundBlock(stats), choice.Pos));
-            acc.Add(new BoundLabeled(end, new BoundBlock(scope), choice.Pos));
+            acc.Add(new BoundLabeled(jumps.Break, new BoundBlock(scope), choice.Pos));
         }
         else
         {
@@ -119,35 +245,6 @@ public sealed class Desugar : BoundRewriter
         if (n == 0 || !(body.Stats[n - 1] is BoundBreak)) return body;
         var stats = new List<BoundStat>();
         for (int i = 0; i < n - 1; i++) stats.Add(body.Stats[i]);
-        return new BoundBlock(stats);
-    }
-
-    // Whether a break in the block leaves the block: one that no loop inside it takes (a switch inside it has taken its own breaks already)
-    private static bool LeavesByBreak(BoundBlock block)
-    {
-        foreach (var s in block.Stats)
-        {
-            if (s is BoundBreak) return true;
-            if (s is BoundIf branch && (LeavesByBreak(branch.Then) || branch.Else != null && LeavesByBreak(branch.Else))) return true;
-            if (s is BoundScope scope && LeavesByBreak(scope.Body)) return true;
-            if (s is BoundLabeled labeled && LeavesByBreak(labeled.Body)) return true;
-        }
-        return false;
-    }
-
-    // The block with each break that leaves it made a leave of `end`
-    private static BoundBlock Leaving(BoundBlock block, BoundLabel end)
-    {
-        if (!LeavesByBreak(block)) return block;
-        var stats = new List<BoundStat>();
-        foreach (var s in block.Stats)
-        {
-            if (s is BoundBreak) stats.Add(new BoundLeave(end, s.Pos));
-            else if (s is BoundIf branch) stats.Add(branch with { Then = Leaving(branch.Then, end), Else = branch.Else != null ? Leaving(branch.Else, end) : null });
-            else if (s is BoundScope scope) stats.Add(scope with { Body = Leaving(scope.Body, end) });
-            else if (s is BoundLabeled labeled) stats.Add(labeled with { Body = Leaving(labeled.Body, end) });
-            else stats.Add(s);
-        }
         return new BoundBlock(stats);
     }
 

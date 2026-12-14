@@ -101,18 +101,10 @@ public sealed class IlGen
             return new IlCallStat(Expr(stat.E), At(stat.Pos));
         }
         if (s is BoundIf branch) return If(branch);
-        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, At(loop.Pos));
-        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), At(count.Pos));
-        if (s is BoundScope scope) return new IlDo(Block(scope.Body), At(scope.Pos));
-        if (s is BoundLabeled labeled)
-        {
-            var label = new IlLabel();
-            label.Number = _labels;
-            _labels++;
-            _ilLabels[labeled.Label] = label;
-            return new IlLabeled(label, Block(labeled.Body), At(labeled.Pos));
-        }
-        // A leave is inside the labeled statement it leaves, which is made first
+        if (s is BoundScope scope) return new IlScope(Block(scope.Body), At(scope.Pos));
+        // A leave is inside the labeled statement or the loop it leaves, which is made first
+        if (s is BoundLabeled labeled) return new IlLabeled(Label(labeled.Label), Block(labeled.Body), At(labeled.Pos));
+        if (s is BoundLoop loop) return new IlLoop(Label(loop.Label), Block(loop.Body), At(loop.Pos));
         if (s is BoundLeave leave) return new IlLeave(_ilLabels[leave.Label], At(leave.Pos));
         if (s is BoundNoMatch) return new IlCallStat(new IlCall(BuiltinOp.NoMatch, new List<IlExpr>(), IlType.Void, null), null);
         if (s is BoundForeach each)
@@ -127,13 +119,23 @@ public sealed class IlGen
                 var looped = new List<IlStat>();
                 looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, At(each.Pos)));
                 looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), At(each.Pos)));
-                return new IlDo(new IlBlock(looped), At(each.Pos));
+                return new IlScope(new IlBlock(looped), At(each.Pos));
             }
             return new IlForeachList(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
         }
         if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, At(ret.Pos));
         if (s is BoundBreak) return new IlBreak(At(s.Pos));
         return new IlContinue(At(s.Pos));
+    }
+
+    // The IL label of a label of the tree, numbered in the order they are made
+    private IlLabel Label(BoundLabel bound)
+    {
+        var label = new IlLabel();
+        label.Number = _labels;
+        _labels++;
+        _ilLabels[bound] = label;
+        return label;
     }
 
     // A call that also writes places: the targets are the place of the value of the call (when it gives one), then the places of the out arguments

@@ -279,15 +279,6 @@ public class FlowTests
     }
 
     [Fact]
-    public void Count_EvaluatesItsStartAndLimit_AndMayNotRunItsBody()
-    {
-        var i = Local("i", Int, false);
-        Assert.True(AssignedAfter(new BoundCount(i, Set(x), Lit(3), false, Block(), BoundPos.None)));
-        Assert.False(AssignedAfter(new BoundCount(i, Lit(0), Read(n), false, Block(Do(Set(x))), BoundPos.None)));
-        Assert.Equal(["y"], Unassigned(new BoundLocalDecl(y, null, Int, BoundPos.None), new BoundCount(i, Lit(0), Read(y), false, Block(), BoundPos.None)));
-    }
-
-    [Fact]
     public void Foreach_MayNotRunItsBody()
     {
         var item = Local("item", Int, false);
@@ -448,7 +439,6 @@ public class FlowTests
         // do { if (c) continue; return; } while (c): the continue reaches the test
         Assert.True(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(BoundPos.None))), Return()), Read(c), BoundPos.None)));
         Assert.False(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(BoundPos.None))), Return()), Lit(true), BoundPos.None)));
-        Assert.True(EndReachable(new BoundCount(Local("i", Int, false), Lit(0), Read(n), false, Block(Return()), BoundPos.None)));
         Assert.True(EndReachable(new BoundForeach(Local("item", Int, false), new BoundItems([], types.ListOf(Int), BoundPos.None), Block(Return()), BoundPos.None)));
     }
 

@@ -91,11 +91,6 @@ public static class IlCaptures
             case IlClosure nested:
                 foreach (var name in nested.Free) Use(name, scopes, free);
                 return;
-            case IlNumericFor loop:
-                Visit(loop.Start, scopes, free);
-                Visit(loop.Limit, scopes, free);
-                VisitBlock(loop.Body, loop.Var, null, scopes, free);
-                return;
             case IlForeachList each:
                 Visit(each.Coll, scopes, free);
                 VisitBlock(each.Body, each.Var, null, scopes, free);

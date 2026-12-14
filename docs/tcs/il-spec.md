@@ -98,8 +98,8 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 ## 8. 制御フロー
 
-block / if / while / break / continue / return と、label の付いた文 (`IlLabeled`) とそれを抜ける `IlLeave` のみ（examples 決定 6）。
-`IlLabeled` は文の並びで、中の `IlLeave` がその終わりへ進む (前へしか進まない)。switch 文の途中の break と、operation を持つ条件の短絡がこれになる。do-while は、body の後に test して抜ける `IlWhile` (条件は true、Trailer が test) である。
+block / if / loop (`IlLoop`) / return と、label の付いた文 (`IlLabeled`) と、それと loop を抜ける `IlLeave` のみ（examples 決定 6）。foreach だけが、最も内側の foreach の break / continue を持つ。
+`IlLabeled` は文の並びで、中の `IlLeave` がその終わりへ進む (前へしか進まない)。switch 文の途中の break、loop の continue (body を囲む `IlLabeled` を抜ける)、operation を持つ条件の短絡がこれになる。while、for、do は、条件を満たさなければ抜ける `IlIf` を body の先頭 (do は最後) に持つ `IlLoop` である。
 goto は無い。例外機構は無い — try / throw はサブセット外（TCS1001 維持）で、
 実行時の異常は fault (§12) として扱う。
 

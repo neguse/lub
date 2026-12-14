@@ -832,42 +832,9 @@ public sealed class FunctionCompiler
             if (iff.Else != null) Block(iff.Else);
             Mark(end);
         }
-        else if (s is IlWhile w)
+        else if (s is IlLoop loop)
         {
-            var top = new Label();
-            var cont = new Label();
-            var exit = new Label();
-            Mark(top);
-            // The condition is evaluated on every iteration, so the line is recorded each time (separately from the marker of the first statement)
-            if (!(w.Cond is IlLit)) TracePoint(w.Origin);
-            Cond(w.Cond, false, exit);
-            EndStatement();
-            _loops.Add(new LoopLabels(exit, cont));
-            Block(w.Body);
-            Mark(cont);
-            // A trailer that ends by leaving the loop on a condition goes back to the top on the opposite one
-            IlStat? end = w.Trailer != null && w.Trailer.Stats.Count > 0 ? w.Trailer.Stats[w.Trailer.Stats.Count - 1] : null;
-            if (end is IlIf last && last.Arms.Count == 1 && last.Else == null && last.Arms[0].Body.Stats.Count == 1 && last.Arms[0].Body.Stats[0] is IlBreak)
-            {
-                _scopes.Add(new Dictionary<string, Var>());
-                for (int i = 0; i < w.Trailer!.Stats.Count - 1; i++) Stat(w.Trailer.Stats[i]);
-                LineS(last);
-                TraceStat(last);
-                Cond(last.Arms[0].Cond, false, top);
-                EndStatement();
-                _scopes.RemoveAt(_scopes.Count - 1);
-            }
-            else
-            {
-                if (w.Trailer != null) Block(w.Trailer);
-                Jump(Op.JMP, top);
-            }
-            _loops.RemoveAt(_loops.Count - 1);
-            Mark(exit);
-        }
-        else if (s is IlNumericFor nf)
-        {
-            NumericFor(nf);
+            Loop(loop);
         }
         else if (s is IlForeachList fl)
         {
@@ -907,9 +874,9 @@ public sealed class FunctionCompiler
         {
             ForeachRunes(fr);
         }
-        else if (s is IlDo d)
+        else if (s is IlScope scope)
         {
-            Block(d.Body);
+            Block(scope.Body);
         }
         else if (s is IlLabeled labeled)
         {
@@ -978,43 +945,82 @@ public sealed class FunctionCompiler
         return LoadPlace(Place.Make(v.Type, "field", 0, new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
     }
 
-    /// <summary>Numeric for (IlNumericFor: sets v to start and, while v is less than limit (at most limit when Inclusive), repeats, incrementing v by 1 after the body).
-    /// limit is evaluated only once.
-    /// After the increment it still compares with the C# condition, and the increment wraps (il-reference: IlNumericFor).
-    /// The body does not write to v (the builder guarantees it), so v is the counter register itself.
-    /// Only when the same name is captured in the function or clashes with a local of the body, v in the body is a per-iteration copy of the counter</summary>
-    private void NumericFor(IlNumericFor nf)
+    /// <summary>A loop. One whose first statement leaves it on a condition tests it before the loop and then at the bottom, going back to the top
+    /// while it holds; one whose last statement leaves it on a condition goes back to the top on the opposite one. Either way one jump goes round.
+    /// The test at the bottom is the same condition again: an IL condition does nothing (IlOrderCheck), so it can be evaluated in two places.</summary>
+    private void Loop(IlLoop loop)
     {
-        _scopes.Add(new Dictionary<string, Var>());
-        var assigned = AssignsVar(nf.Body, nf.Var) || _captured.Contains(nf.Var);
-        var limit = NewVal(VType.Int);
-        var counter = NewVal(VType.Int);
-        ExprAs(nf.Start, VType.Int, counter);
-        ExprAs(nf.Limit, VType.Int, limit);
-        EndStatement();
-        var top = new Label();
-        var cont = new Label();
         var exit = new Label();
-        Jump(nf.Inclusive ? Op.JF_LE_I32 : Op.JF_LT_I32, exit, counter.Reg, limit.Reg);
-        Mark(top);
-        TracePoint(nf.Origin);
+        _labelEnds[loop.Label] = exit;
+        var stats = loop.Body.Stats;
+        int n = stats.Count;
+        var top = new Label();
         _scopes.Add(new Dictionary<string, Var>());
-        if (assigned)
+        var last = n > 1 ? LeavesOn(stats[n - 1], loop.Label) : null;
+        var first = last == null && n > 0 ? LeavesOn(stats[0], loop.Label) : null;
+        if (last != null)
         {
-            var v = Declare(nf.Var, VType.Int, null);
-            WriteVar(v, counter);
+            Mark(top);
+            for (int i = 0; i < n - 1; i++) Stat(stats[i]);
+            Test(stats[n - 1], last, false, top);
         }
-        else _scopes[_scopes.Count - 1][nf.Var] = Var.OfReg(counter);
-        EndStatement();
-        _loops.Add(new LoopLabels(exit, cont));
-        Block(nf.Body);
-        _loops.RemoveAt(_loops.Count - 1);
+        else if (first != null)
+        {
+            // A number the test compares with is loaded once, before the loop
+            first = Preloaded(first);
+            Test(stats[0], first, true, exit);
+            Mark(top);
+            // The statements after the test are a scope of their own: the test at the bottom reads only what the one at the top reads
+            _scopes.Add(new Dictionary<string, Var>());
+            for (int i = 1; i < n; i++) Stat(stats[i]);
+            _scopes.RemoveAt(_scopes.Count - 1);
+            Test(stats[0], first, false, top);
+        }
+        else
+        {
+            Mark(top);
+            foreach (var x in stats) Stat(x);
+            Jump(Op.JMP, top);
+        }
         _scopes.RemoveAt(_scopes.Count - 1);
-        Mark(cont);
-        Emit(Op.ADDI_I32, counter.Reg, counter.Reg, 1);
-        Jump(nf.Inclusive ? Op.JT_LE_I32 : Op.JT_LT_I32, top, counter.Reg, limit.Reg);
         Mark(exit);
-        _scopes.RemoveAt(_scopes.Count - 1);
+    }
+
+    // The loop tests made so far that read a number from a local of their own
+    private int _preloaded;
+
+    // The test cond with each number it compares with read from a local of the loop scope, which takes the number before the loop
+    private IlExpr Preloaded(IlExpr cond)
+    {
+        if (cond is IlUn not && not.Op == IlUnOp.Not) return not with { E = Preloaded(not.E) };
+        if (!(cond is IlBin b) || b.Op != IlBinOp.Lt && b.Op != IlBinOp.Le && b.Op != IlBinOp.Gt && b.Op != IlBinOp.Ge) return cond;
+        return b with { L = Preloaded1(b.L), R = Preloaded1(b.R) };
+    }
+
+    private IlExpr Preloaded1(IlExpr side)
+    {
+        if (!(side is IlLit lit) || lit.Kind != IlLitKind.Int && lit.Kind != IlLitKind.Float) return side;
+        var name = "<limit" + _preloaded + ">";
+        _preloaded++;
+        Declare(name, LitType(lit), lit);
+        return new IlVar(name, lit.Ty, lit.Origin);
+    }
+
+    // The condition of `if (cond) leave label` (an if that only leaves the loop of label), and null for any other statement
+    private static IlExpr? LeavesOn(IlStat s, IlLabel label)
+    {
+        if (s is IlIf iff && iff.Arms.Count == 1 && iff.Else == null && iff.Arms[0].Body.Stats.Count == 1 && iff.Arms[0].Body.Stats[0] is IlLeave leave && leave.Label == label)
+            return iff.Arms[0].Cond;
+        return null;
+    }
+
+    // The test of the if s, whose condition is cond, as a jump to target when it is jumpIf. The line and the trace point are those of the if, each time it is tested
+    private void Test(IlStat s, IlExpr cond, bool jumpIf, Label target)
+    {
+        LineS(s);
+        TracePoint(s.Origin);
+        Cond(cond, jumpIf, target);
+        EndStatement();
     }
 
     /// <summary>foreach (List / array). The iteration variable is new for each iteration (il-spec §7).
@@ -1139,7 +1145,6 @@ public sealed class FunctionCompiler
             }
         }
         if (node is IlLocal local && local.Name == name) return true;
-        if (node is IlNumericFor numeric && numeric.Var == name) return true;
         if (node is IlForeachList each && each.Var == name) return true;
         foreach (var child in IlNodes.Children(node))
         {
@@ -2042,6 +2047,8 @@ public sealed class FunctionCompiler
             if (negate) Emit(Op.NOT_B, d.Reg, d.Reg);
             return d;
         }
+        var step = Step(b, dest);
+        if (step != null) return step;
         var al = Operands(b, out Val ar, out VType at);
         var ad = dest != null ? dest : Temp(resultType);
         var fl = VType.Same(at, VType.Float);
@@ -2065,6 +2072,27 @@ public sealed class FunctionCompiler
         }
         Emit(aop, ad.Reg, al.Reg, ar.Reg);
         return ad;
+    }
+
+    // An int plus or minus an int literal that fits in 16 bits is one instruction (ADDI_I32), and null for any other operation
+    private Val? Step(IlBin b, Val? dest)
+    {
+        if (b.Op != IlBinOp.AddNum && b.Op != IlBinOp.Sub) return null;
+        IlLit? literal = null;
+        var other = b.L;
+        if (b.R is IlLit right) literal = right;
+        else if (b.L is IlLit left && b.Op == IlBinOp.AddNum)
+        {
+            literal = left;
+            other = b.R;
+        }
+        if (literal == null || literal.Kind != IlLitKind.Int || !VType.Same(TypeOf(other), VType.Int) || !VType.Same(TypeOf(b), VType.Int)) return null;
+        int step = b.Op == IlBinOp.Sub ? -literal.I : literal.I;
+        if (step < -32768 || step > 32767) return null;
+        var x = ExprAs(other, VType.Int, null);
+        var d = dest != null ? dest : Temp(VType.Int);
+        Emit(Op.ADDI_I32, d.Reg, x.Reg, step & 0xFFFF);
+        return d;
     }
 
     /// <summary>Stringification (il-spec §13): int is decimal, float uses runtime/fmt, bool is True / False, and a null string is the empty string.</summary>

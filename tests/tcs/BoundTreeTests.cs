@@ -208,7 +208,7 @@ public class BoundTreeTests
     [Fact]
     public void TheStatementsOfALoopCondition_RunEveryTime()
     {
-        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlWhile(IlLit(Bool, true), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlVar(\"n\"))), { IlBreak() })], null); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlLit(Int, 1))) }, null); IlReturn(IlVar(\"n\")) }", Body("Loop"));
+        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"b\")), \"F\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlVar(\"n\"))), { IlLeave(L0) })], null); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlLit(Int, 1))) }); IlReturn(IlVar(\"n\")) }", Body("Loop"));
     }
 
     // ---- Arrays, Lists, Dictionaries, HashSets and Queues ----
@@ -513,25 +513,22 @@ public class BoundTreeTests
         Assert.Equal("{ IlLocal(\"t\", IlLit(String, \"t\"), \"string\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlVar(\"t\"), IlVar(\"a\"))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlVar(\"t\"), IlCall(\"IntToString\", [IlVar(\"<t0>\")]))); IlReturn(IlVar(\"t\")) }", Body(Members, "Append"));
     }
 
-    // `for (int i = a; i < n; i++)` whose n nothing writes and whose body does not write i is a counting loop. The start is evaluated once, before it
+    // A for is its init, then a loop that leaves unless the condition holds, runs the body and then the step, in a scope when the init declares.
+    // The start is evaluated once, before the loop, and the condition each time round
     [Fact]
-    public void AForThatCounts_IsANumericFor()
+    public void AFor_IsALoopWithItsTestFirstAndItsStepLast()
     {
-        var count = Body(Members, "Count");
-        Assert.DoesNotContain("IlWhile", count);
-        Assert.Contains("IlNumericFor(\"i\", IlLit(Int, 0), IlVar(\"n\"), False, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"i\"))) })", count);
-        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlNumericFor(\"i\", IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlLit(Int, 3), True, { IlTemp(\"<t2>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"<t2>\"))) }); IlReturn(IlVar(\"s\")) }", Body(Members, "CountFromCalls"));
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlScope({ IlLocal(\"i\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"i\"), IlVar(\"n\"))), { IlLeave(L0) })], null); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"i\"))); IlAssign(IlVar(\"i\"), IlBin(AddNum, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"s\")) }", Body(Members, "Count"));
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlScope({ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlLocal(\"i\", IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Le, IlVar(\"i\"), IlLit(Int, 3))), { IlLeave(L0) })], null); IlTemp(\"<t2>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"<t2>\"))); IlAssign(IlVar(\"i\"), IlBin(AddNum, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"s\")) }", Body(Members, "CountFromCalls"));
     }
 
-    // Any other for is its init, then a while whose step runs after the body and on continue, in a scope when the init declares
+    // A continue leaves the body, so the step runs after it as after the end of the body. A for with no condition only leaves by a break
     [Fact]
-    public void AnyOtherFor_IsAWhileWithAStep()
+    public void AContinue_LeavesTheBody_AndABreakTheLoop()
     {
-        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlDo({ IlTemp(\"<t0>\", IlLen(IlVar(\"l\")), \"int\"); IlLocal(\"i\", IlBin(Sub, IlVar(\"<t0>\"), IlLit(Int, 1)), \"int\"); IlWhile(IlBin(Ge, IlVar(\"i\"), IlLit(Int, 0)), { IlTemp(\"<t1>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlIf([(IlBin(Eq, IlVar(\"<t1>\"), IlLit(Int, 0)), { IlContinue() })], null); IlTemp(\"<t2>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"<t2>\"))) }, { IlAssign(IlVar(\"i\"), IlBin(Sub, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"s\")) }", Body(Members, "Down"));
-        var written = Body(Members, "LimitWritten");
-        Assert.DoesNotContain("IlNumericFor", written);
-        Assert.Contains("IlWhile(IlBin(Lt, IlVar(\"i\"), IlVar(\"n\")), {", written);
-        InOrder(Body(Members, "Forever"), "IlWhile(IlLit(Bool, true), {", "IlBreak", "}, {  })");
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlScope({ IlTemp(\"<t0>\", IlLen(IlVar(\"l\")), \"int\"); IlLocal(\"i\", IlBin(Sub, IlVar(\"<t0>\"), IlLit(Int, 1)), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Ge, IlVar(\"i\"), IlLit(Int, 0))), { IlLeave(L0) })], null); IlLabeled(L1, { IlTemp(\"<t1>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlIf([(IlBin(Eq, IlVar(\"<t1>\"), IlLit(Int, 0)), { IlLeave(L1) })], null); IlTemp(\"<t2>\", IlIndex(IlVar(\"l\"), IlVar(\"i\"), True), \"int\"); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlVar(\"<t2>\"))) }); IlAssign(IlVar(\"i\"), IlBin(Sub, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"s\")) }", Body(Members, "Down"));
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlScope({ IlLocal(\"i\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"i\"), IlVar(\"n\"))), { IlLeave(L0) })], null); IlAssign(IlVar(\"n\"), IlBin(Sub, IlVar(\"n\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"i\"), IlBin(AddNum, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"s\")) }", Body(Members, "LimitWritten"));
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlIf([(IlBin(Gt, IlVar(\"s\"), IlLit(Int, 3)), { IlLeave(L0) })], null) }); IlReturn(IlVar(\"s\")) }", Body(Members, "Forever"));
     }
 
     // The statements of the condition run before every test, and the step after the body
@@ -539,8 +536,8 @@ public class BoundTreeTests
     public void TheConditionOfAFor_IsEvaluatedEveryTime()
     {
         var body = Body(Members, "ForOfCalls");
-        Assert.DoesNotContain("IlDo", body);
-        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlAssign(IlVar(\"s\"), IlStaticCall(\"P\", \"Arg()\", [])); IlWhile(IlLit(Bool, true), { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"S(Shape)\", [IlVar(\"sh\")]), \"Shape\"); IlTemp(\"<t1>\", IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"get_Sides\", []), \"int\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\")), IlVar(\"s\"))), { IlBreak() })], null) }, { IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) }); IlReturn(IlVar(\"s\")) }", body);
+        Assert.DoesNotContain("IlScope", body);
+        Assert.Equal("{ IlLocal(\"s\", IlLit(Int, 0), \"int\"); IlAssign(IlVar(\"s\"), IlStaticCall(\"P\", \"Arg()\", [])); IlLoop(L0, { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"S(Shape)\", [IlVar(\"sh\")]), \"Shape\"); IlTemp(\"<t1>\", IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"get_Sides\", []), \"int\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\")), IlVar(\"s\"))), { IlLeave(L0) })], null); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 1))); IlAssign(IlVar(\"s\"), IlBin(AddNum, IlVar(\"s\"), IlLit(Int, 2))) }); IlReturn(IlVar(\"s\")) }", body);
     }
 
     [Fact]
@@ -646,7 +643,7 @@ public class BoundTreeTests
     [Fact]
     public void AnAssignmentInALoopCondition_RunsBeforeEveryTest()
     {
-        InOrder(Body(Values, "Loop"), "IlWhile(IlLit(Bool, true), { IlLocal(\"<t0>\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1))", "IlAssign(IlVar(\"x\"), IlVar(\"<t0>\"))", "IlBreak");
+        Assert.Equal("{ IlLoop(L0, { IlLocal(\"<t0>\", IlBin(Sub, IlVar(\"x\"), IlLit(Int, 1)), \"int\"); IlAssign(IlVar(\"x\"), IlVar(\"<t0>\")); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlLit(Int, 0))), { IlLeave(L0) })], null) }); IlReturn(IlVar(\"x\")) }", Body(Values, "Loop"));
     }
 
     // ---- is, switch statements, switch expressions ----
@@ -715,7 +712,7 @@ public class BoundTreeTests
     public void ASwitchStatement_IsAChainOfIfs()
     {
         var sections = Body(Patterns, "Sections");
-        Assert.Equal("{ IlLabeled(L0, { IlDo({ IlLocal(\"<p0>\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 2))), { IlIf([(IlBin(Gt, IlVar(\"x\"), IlLit(Int, 5)), { IlLeave(L0) })], null); IlAssign(IlVar(\"x\"), IlStaticCall(\"P\", \"Arg()\", [])) })], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) }) }); IlReturn(IlVar(\"x\")) }", sections);
+        Assert.Equal("{ IlLabeled(L0, { IlScope({ IlLocal(\"<p0>\", IlVar(\"k\"), \"K\"); IlIf([(IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 0)), { IlAssign(IlVar(\"x\"), IlLit(Int, 1)) }), (IlBin(Or, IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 1)), IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 2))), { IlIf([(IlBin(Gt, IlVar(\"x\"), IlLit(Int, 5)), { IlLeave(L0) })], null); IlAssign(IlVar(\"x\"), IlStaticCall(\"P\", \"Arg()\", [])) })], { IlAssign(IlVar(\"x\"), IlLit(Int, 3)) }) }) }); IlReturn(IlVar(\"x\")) }", sections);
         Assert.Equal(1, sections.Split("IlLeave(L0)").Length - 1);
         var plain = Body(Patterns, "NoBreak");
         Assert.DoesNotContain("IlLabeled", plain);
@@ -726,7 +723,7 @@ public class BoundTreeTests
     [Fact]
     public void ACase_TakesItsVariableWhenTheDecisionReachesIt()
     {
-        Assert.Equal("{ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", null, \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"<p0>\"))); IlIf([(IlUn(Not, IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlDo({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlDo({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", null, \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"<p0>\"))); IlIf([(IlUn(Not, IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlScope({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlScope({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
     }
 
     // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
@@ -796,7 +793,7 @@ public class BoundTreeTests
     [Fact]
     public void Utf8Bytes_AreReadByTheRuntime()
     {
-        Assert.Equal("{ IlLocal(\"u\", IlCall(\"Utf8New\", [IlVar(\"s\")]), \"TinySystem.Text.Utf8Bytes\"); IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlDo({ IlLocal(\"i\", IlLit(Int, 0), \"int\"); IlWhile(IlLit(Bool, true), { IlTemp(\"<t0>\", IlField(IlVar(\"u\"), \"Length\"), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"i\"), IlVar(\"<t0>\"))), { IlBreak() })], null); IlLabeled(L0, { IlTemp(\"<t1>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlIf([(IlUn(Not, IlBin(Ge, IlVar(\"<t1>\"), IlLit(Int, 48))), { IlLeave(L0) })], null); IlTemp(\"<t2>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlIf([(IlUn(Not, IlBin(Le, IlVar(\"<t2>\"), IlLit(Int, 57))), { IlLeave(L0) })], null); IlDo({ IlTemp(\"<t3>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlBin(Sub, IlVar(\"<t3>\"), IlLit(Int, 48)))) }) }) }, { IlAssign(IlVar(\"i\"), IlBin(AddNum, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlTemp(\"<t4>\", IlCall(\"Utf8Slice\", [IlVar(\"u\"), IlLit(Int, 1), IlLit(Int, 2)]), \"TinySystem.Text.Utf8Bytes\"); IlTemp(\"<t5>\", IlCall(\"Utf8ToString\", [IlVar(\"<t4>\")]), \"string\"); IlTemp(\"<t6>\", IlCall(\"StringSplit\", [IlVar(\"<t5>\"), IlCall(\"CharToString\", [IlLit(Int, 44)])]), \"string[]\"); IlTemp(\"<t7>\", IlLen(IlVar(\"<t6>\")), \"int\"); IlTemp(\"<t8>\", IlCall(\"Utf8Default\", []), \"TinySystem.Text.Utf8Bytes\"); IlTemp(\"<t9>\", IlField(IlVar(\"<t8>\"), \"Length\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"n\"), IlVar(\"<t7>\")), IlVar(\"<t9>\"))) }", Body(Texts, "Bytes"));
+        Assert.Equal("{ IlLocal(\"u\", IlCall(\"Utf8New\", [IlVar(\"s\")]), \"TinySystem.Text.Utf8Bytes\"); IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlScope({ IlLocal(\"i\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlTemp(\"<t0>\", IlField(IlVar(\"u\"), \"Length\"), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"i\"), IlVar(\"<t0>\"))), { IlLeave(L0) })], null); IlLabeled(L1, { IlTemp(\"<t1>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlIf([(IlUn(Not, IlBin(Ge, IlVar(\"<t1>\"), IlLit(Int, 48))), { IlLeave(L1) })], null); IlTemp(\"<t2>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlIf([(IlUn(Not, IlBin(Le, IlVar(\"<t2>\"), IlLit(Int, 57))), { IlLeave(L1) })], null); IlScope({ IlTemp(\"<t3>\", IlCall(\"Utf8At\", [IlVar(\"u\"), IlVar(\"i\")]), \"byte\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlBin(Sub, IlVar(\"<t3>\"), IlLit(Int, 48)))) }) }); IlAssign(IlVar(\"i\"), IlBin(AddNum, IlVar(\"i\"), IlLit(Int, 1))) }) }); IlTemp(\"<t4>\", IlCall(\"Utf8Slice\", [IlVar(\"u\"), IlLit(Int, 1), IlLit(Int, 2)]), \"TinySystem.Text.Utf8Bytes\"); IlTemp(\"<t5>\", IlCall(\"Utf8ToString\", [IlVar(\"<t4>\")]), \"string\"); IlTemp(\"<t6>\", IlCall(\"StringSplit\", [IlVar(\"<t5>\"), IlCall(\"CharToString\", [IlLit(Int, 44)])]), \"string[]\"); IlTemp(\"<t7>\", IlLen(IlVar(\"<t6>\")), \"int\"); IlTemp(\"<t8>\", IlCall(\"Utf8Default\", []), \"TinySystem.Text.Utf8Bytes\"); IlTemp(\"<t9>\", IlField(IlVar(\"<t8>\"), \"Length\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"n\"), IlVar(\"<t7>\")), IlVar(\"<t9>\"))) }", Body(Texts, "Bytes"));
     }
 
     // ToString() of a value is its text. Of a string it is the string, which faults when it is null
@@ -1146,7 +1143,7 @@ public class BoundTreeTests
     public void AReadBeforeAnOutArgumentWritesTheLocal_GoesToATemporary()
     {
         Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlLocal(\"r\", null, \"int\"); IlTemp(\"<t1>\", IlVar(\"x\"), \"int\"); IlLocal(\"<t0>\", null, \"bool\"); IlCallOut([IlVar(\"<t0>\"), IlVar(\"x\"), IlVar(\"r\")], IlStaticCall(\"P\", \"Div(int,int,out int,out int)\", [IlVar(\"x\"), IlLit(Int, 2)])); IlReturn(IlBin(AddNum, IlVar(\"<t1>\"), IlTernary(IlVar(\"<t0>\"), IlVar(\"x\"), IlVar(\"r\")))) }", Body(Outs, "ReadThenOut"));
-        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlWhile(IlLit(Bool, true), { IlLocal(\"<t0>\", null, \"int\"); IlLocal(\"<t1>\", null, \"bool\"); IlCallOut([IlVar(\"<t1>\"), IlVar(\"x\"), IlVar(\"<t0>\")], IlStaticCall(\"P\", \"Div(int,int,out int,out int)\", [IlVar(\"x\"), IlLit(Int, 2)])); IlIf([(IlUn(Not, IlVar(\"<t1>\")), { IlBreak() })], null) }, null); IlReturn(IlVar(\"x\")) }", Body(Outs, "InALoop"));
+        Assert.Equal("{ IlLocal(\"x\", IlVar(\"y\"), \"int\"); IlLoop(L0, { IlLocal(\"<t0>\", null, \"int\"); IlLocal(\"<t1>\", null, \"bool\"); IlCallOut([IlVar(\"<t1>\"), IlVar(\"x\"), IlVar(\"<t0>\")], IlStaticCall(\"P\", \"Div(int,int,out int,out int)\", [IlVar(\"x\"), IlLit(Int, 2)])); IlIf([(IlUn(Not, IlVar(\"<t1>\")), { IlLeave(L0) })], null) }); IlReturn(IlVar(\"x\")) }", Body(Outs, "InALoop"));
     }
 
     // An out argument that is not a local is a form the compile stops
@@ -1288,7 +1285,7 @@ public class BoundTreeTests
     [Fact]
     public void Foreach_OverASetAndADictionary()
     {
-        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlDo({ IlTemp(\"<elements>\", IlCall(\"HashSetToList\", [IlVar(\"h\")]), \"System.Collections.Generic.List<int>\"); IlForeachList(\"v\", IlVar(\"<elements>\"), { IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"v\"))) }) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverASet"));
+        Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlScope({ IlTemp(\"<elements>\", IlCall(\"HashSetToList\", [IlVar(\"h\")]), \"System.Collections.Generic.List<int>\"); IlForeachList(\"v\", IlVar(\"<elements>\"), { IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"v\"))) }) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverASet"));
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlForeachDict(\"kv\", IlVar(\"d\"), { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlCall(\"StringSplit\", [IlField(IlVar(\"kv\"), \"Key\"), IlCall(\"CharToString\", [IlLit(Int, 32)])]), \"string[]\"); IlTemp(\"<t2>\", IlLen(IlVar(\"<t1>\")), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"kv\"), \"Value\"), IlVar(\"<t0>\")), IlVar(\"<t2>\")))) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverPairs"));
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlTemp(\"<t0>\", IlCall(\"DictKeys\", [IlVar(\"d\")]), \"System.Collections.Generic.Dictionary<string, int>.KeyCollection\"); IlForeachList(\"k\", IlVar(\"<t0>\"), { IlTemp(\"<t1>\", IlIndex(IlVar(\"d\"), IlVar(\"k\"), False), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"<t1>\"))) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverKeys"));
     }
@@ -1307,12 +1304,12 @@ public class BoundTreeTests
         Assert.Equal("{ IlTemp(\"<t0>\", IlCall(\"CheckedNeg\", [IlVar(\"a\")]), \"int\"); IlTemp(\"<t1>\", IlCall(\"CheckedMul\", [IlVar(\"b\"), IlVar(\"<t0>\")]), \"int\"); IlTemp(\"<t2>\", IlCall(\"CheckedAdd\", [IlVar(\"a\"), IlVar(\"<t1>\")]), \"int\"); IlTemp(\"<t3>\", IlCall(\"CheckedSub\", [IlVar(\"a\"), IlVar(\"b\")]), \"int\"); IlReturn(IlBin(Sub, IlBin(AddNum, IlVar(\"<t2>\"), IlBin(AddNum, IlVar(\"a\"), IlVar(\"b\"))), IlVar(\"<t3>\"))) }", Body(More, "Checked"));
     }
 
-    // A condition that needs statements runs them after the body, where a continue goes: the step of a while on a temporary
+    // A do is a loop whose test is last, where a continue goes. A condition that needs statements runs them there
     [Fact]
-    public void DoWhile_IsARepeat_OrAWhileWithAStep()
+    public void DoWhile_IsALoopWithItsTestLast()
     {
-        Assert.Equal("{ IlWhile(IlLit(Bool, true), { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"x\"), IlLit(Int, 10))), { IlBreak() })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "Repeat"));
-        Assert.Equal("{ IlWhile(IlLit(Bool, true), { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlCall(\"IntDiv\", [IlVar(\"x\"), IlVar(\"<t0>\")]), \"int\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\")), IlLit(Int, 20))), { IlBreak() })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "RepeatWithStatements"));
+        Assert.Equal("{ IlLoop(L0, { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"x\"), IlLit(Int, 10))), { IlLeave(L0) })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "Repeat"));
+        Assert.Equal("{ IlLoop(L0, { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlCall(\"IntDiv\", [IlVar(\"x\"), IlVar(\"<t0>\")]), \"int\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Lt, IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\")), IlLit(Int, 20))), { IlLeave(L0) })], null) }); IlReturn(IlVar(\"x\")) }", Body(More, "RepeatWithStatements"));
     }
 
     // A T? is a value in a wrap or null. Its value faults when it has none, so it is an operand that acts
@@ -1320,7 +1317,7 @@ public class BoundTreeTests
     public void ANullableValue_IsWrappedTestedAndRead()
     {
         InOrder(Body(More, "Wrapped"), "IlReturn(IlLit(Null, null))", "IlReturn(IlNullableWrap(IlTernary(IlBin(Gt, IlVar(\"v\"), IlLit(Int, 0)), IlLit(Int, 1), IlLit(Int, 2)), \"K\"))");
-        Assert.Equal("{ IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"k\"))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), \"K?\"); IlIf([(IlUn(Not, IlUn(Not, IlNullableHasValue(IlVar(\"<t0>\")))), { IlLeave(L0) })], null) }); IlDo({ IlReturn(IlLit(Int, 0)) }) }); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), IlNullableWrap(IlLit(Int, 0), \"K\")); IlTemp(\"<t1>\", IlNullableValue(IlVar(\"k\")), \"K\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\"))) }", Body(More, "Held"));
+        Assert.Equal("{ IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlNullableHasValue(IlVar(\"k\"))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), \"K?\"); IlIf([(IlUn(Not, IlUn(Not, IlNullableHasValue(IlVar(\"<t0>\")))), { IlLeave(L0) })], null) }); IlScope({ IlReturn(IlLit(Int, 0)) }) }); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Kind\"), IlNullableWrap(IlLit(Int, 0), \"K\")); IlTemp(\"<t1>\", IlNullableValue(IlVar(\"k\")), \"K\"); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t2>\"))) }", Body(More, "Held"));
         Assert.Contains("IlReturn(IlRefCast(IlLit(Null, null), \"Bag\"))", Body(More, "Null"));
     }
 

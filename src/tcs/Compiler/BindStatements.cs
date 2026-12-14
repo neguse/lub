@@ -644,7 +644,7 @@ public sealed class StatementBinder
     // ---- for ----
 
     // The initializers, the condition and the iterators are inside the loop, as its body is: a break or continue in a lambda there jumps out of the lambda.
-    // `for (init; cond; step) body`: a counting loop when IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
+    // `for (init; cond; step) body`: the init, then a while with the step, in a scope when the init declares
     private void For(ForSyntax s, int origin, List<BoundStat> acc)
     {
         var saveBreak = _b.BreakTarget;
@@ -655,7 +655,6 @@ public sealed class StatementBinder
         LocalDeclSyntax? declaration = null;
         if (s.Init != null && s.Init.Count == 1 && s.Init[0] is LocalDeclSyntax only) declaration = only;
         var loop = declaration != null ? new List<BoundStat>() : acc;
-        int refusals = _b.Refusals;
         if (s.Init != null)
         {
             foreach (var init in s.Init)
@@ -674,7 +673,6 @@ public sealed class StatementBinder
                 else if (init is ExprStmtSyntax statement) _b.Exprs.ExprStatement(statement.Expr, origin, loop);
             }
         }
-        bool initRefused = _b.Refusals > refusals;
         Operand cond = new Operand();
         if (s.Cond != null) cond = _b.Exprs.BindCondition(s.Cond);
         _b.Depth++;
@@ -693,153 +691,8 @@ public sealed class StatementBinder
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
         BoundExpr test = s.Cond != null ? _b.Val(cond, s.Cond) : new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
-        if (declaration != null && !initRefused && loop.Count == 1 && loop[0] is BoundLocalDecl counter && IsNumericFor(s, declaration, counter, test, step))
-        {
-            Count(counter, (BoundBinary)test, body, origin, acc);
-            return;
-        }
         loop.Add(new BoundWhile(test, body, new BoundBlock(step), origin));
         if (declaration != null) acc.Add(new BoundScope(new BoundBlock(loop), origin));
-    }
-
-    // A numeric for over an int: the variable, its start and its limit are where IsNumericFor found them
-    private void Count(BoundLocalDecl counter, BoundBinary compare, BoundBlock body, int origin, List<BoundStat> acc)
-    {
-        var local = counter.Local;
-        // The variable is an int, a char or an enum of ints: a number the loop adds one to
-        if (!IsPlain(local.Type) || !IsInteger(local.Type) && local.Type.Kind != TypeKind.Enum)
-        {
-            _b.Refuse("for over " + local.Type.Name);
-            return;
-        }
-        var start = counter.Init!;
-        var limit = compare.R;
-        if (!IsInteger(start.Type) && start.Type.Kind != TypeKind.Enum || !IsInteger(limit.Type) && limit.Type.Kind != TypeKind.Enum)
-        {
-            _b.Refuse("for from " + start.Type.Name + " to " + limit.Type.Name);
-            return;
-        }
-        // The limit is read at every test: it is a value nothing changes
-        if (!(limit is BoundConst || limit is LocalPlace))
-        {
-            _b.Refuse("for limit");
-            return;
-        }
-        acc.Add(new BoundCount(local, start, limit, compare.Op == BoundBinaryOp.IntLe || compare.Op == BoundBinaryOp.UIntLe, body, origin));
-    }
-
-    // Whether a for is a numeric for: `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) whose limit does not change and whose body neither writes nor captures i.
-    // declNode is its one declaration, counter the declaration of the one variable as it was bound, test the condition and step the iterators, as they were bound
-    private bool IsNumericFor(ForSyntax forStmt, LocalDeclSyntax declNode, BoundLocalDecl counter, BoundExpr test, List<BoundStat> step)
-    {
-        if (declNode.Vars.Count != 1) return false;
-        var decl = declNode.Vars[0];
-        // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
-        if (decl.Init == null || counter.Init == null || !IncrementsAsInt32(counter.Local.Type)) return false;
-        var varName = decl.Name;
-        var condNode = forStmt.Cond is BinarySyntax binary ? binary : null;
-        if (condNode == null || (condNode.Op != "<" && condNode.Op != "<=")) return false;
-        // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
-        BoundBinary? compare = null;
-        if (test is BoundBinary tested) compare = tested;
-        if (compare == null || compare.Op != BoundBinaryOp.IntLt && compare.Op != BoundBinaryOp.IntLe && compare.Op != BoundBinaryOp.UIntLt && compare.Op != BoundBinaryOp.UIntLe) return false;
-        if (!IsIntValueType(compare.L.Type) || !IsIntValueType(compare.R.Type)) return false;
-        if (!IsName(condNode.Left, varName)) return false;
-        if (forStmt.Updates == null || forStmt.Updates.Count != 1) return false;
-        var inc = forStmt.Updates[0];
-        // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
-        if (inc is PostfixSyntax post && post.Op == "++")
-        {
-            if (!IsName(post.Operand, varName)) return false;
-        }
-        else if (inc is AssignSyntax add && add.Op == "+=" && add.Value is IntLiteralSyntax && _b.File!.Text(add.Value) == "1")
-        {
-            if (!IsName(add.Target, varName)) return false;
-        }
-        else return false;
-        if (step.Count != 1 || !(step[0] is BoundExprStat stepped && stepped.E is BoundCompoundAssign written && written.Target is LocalPlace target && target.Local == counter.Local)) return false;
-        if (!IsLoopInvariantBound(condNode.Right, compare.R)) return false;
-        if (IsAssignedWithin(forStmt.Body, varName)) return false;
-        if (IsCapturedByLambdaWithin(forStmt.Body, varName)) return false;
-        return true;
-    }
-
-    private static bool IsName(Syntax e, string name) => e is NameSyntax written && written.Name == name;
-
-    // Whether the upper bound of a for stays unchanged during the for: a constant, or a local variable that nothing writes to.
-    // A local variable can also be written from another lambda that captured it, so even for a for inside a lambda the whole member body (including lambdas) is examined
-    private bool IsLoopInvariantBound(ExprSyntax bound, BoundExpr limit)
-    {
-        if (bound is IntLiteralSyntax || bound is CharLiteralSyntax) return true;
-        if (bound is NameSyntax name && limit is LocalPlace && _b.MemberSyntax != null) return !IsAssignedWithin(_b.MemberSyntax, name.Name);
-        return false;
-    }
-
-    // Whether name (an identifier with that spelling) is written in scope (the target of an assignment or a deconstructing assignment, ++ / --, a ref / out / in argument)
-    private static bool IsAssignedWithin(Syntax scope, string name)
-    {
-        switch (scope)
-        {
-            case AssignSyntax assign:
-                if (IsNameTarget(assign.Target, name)) return true;
-                break;
-            case PostfixSyntax post:
-                if (IsNameTarget(post.Operand, name)) return true;
-                break;
-            case PrefixSyntax pre:
-                if (IsNameTarget(pre.Operand, name)) return true;
-                break;
-            case DeconstructSyntax deconstruct:
-                // The list of deconstruction targets (a nested deconstruction is seen as a child DeconstructSyntax)
-                if (deconstruct.Targets == null) break;
-                foreach (var target in deconstruct.Targets)
-                {
-                    if (IsNameTarget(target, name)) return true;
-                }
-                break;
-            case ArgSyntax arg:
-                if ((arg.Mods & (Mods.Ref | Mods.Out | Mods.In)) != 0 && IsNameTarget(arg.Value, name)) return true;
-                break;
-        }
-        return AnyChild(scope, c => IsAssignedWithin(c, name));
-    }
-
-    // Whether the write target is the variable name (also when parenthesized as `(name)`)
-    private static bool IsNameTarget(Syntax target, string name)
-    {
-        var t = target;
-        while (t is ParenSyntax paren) t = paren.Inner;
-        return IsName(t, name);
-    }
-
-    // Whether a lambda in scope contains name (an identifier with that spelling)
-    private static bool IsCapturedByLambdaWithin(Syntax scope, string name)
-    {
-        if (scope is LambdaSyntax) return ContainsIdentifier(scope, name);
-        return AnyChild(scope, c => IsCapturedByLambdaWithin(c, name));
-    }
-
-    // Whether n has name written as a name: of an expression, of a member, of a type, of an element of a tuple, of a target of a foreach, of a type parameter of a local function
-    private static bool ContainsIdentifier(Syntax n, string name)
-    {
-        if (n is NameSyntax simple && simple.Name == name) return true;
-        if (n is MemberAccessSyntax member && member.Name == name) return true;
-        if (n is TypeNameSyntax type && type.Name == name) return true;
-        if (n is TupleSyntax tuple && tuple.Names.Contains(name)) return true;
-        if (n is TargetSyntax target && target.Name == name) return true;
-        if (n is TypeParamSyntax typeParam && typeParam.Name == name) return true;
-        return AnyChild(n, c => ContainsIdentifier(c, name));
-    }
-
-    // Whether f holds for a child of n (the children after the first it holds for are not looked at)
-    private static bool AnyChild(Syntax n, System.Func<Syntax, bool> f)
-    {
-        bool any = false;
-        SyntaxNodes.Each(n, c =>
-        {
-            if (!any && f(c)) any = true;
-        });
-        return any;
     }
 
     // ---- foreach ----

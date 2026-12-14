@@ -211,16 +211,6 @@ public sealed class Flow
             Cond(repeat.Cond);
             _s = JoinBreaks(PopTarget(), _whenFalse);
         }
-        else if (s is BoundCount count)
-        {
-            Expr(count.Start);
-            Assign(count.Local);
-            Expr(count.Limit);
-            var exit = _s.Copy();
-            PushTarget(true);
-            Block(count.Body);
-            _s = JoinBreaks(PopTarget(), exit);
-        }
         else if (s is BoundScope scope) Block(scope.Body);
         else if (s is BoundForeach each)
         {
