@@ -1120,7 +1120,7 @@ public sealed class IlExporter
                 {
                     if (p.Kind != SymKind.Property) continue;
                     var impl = ImplementingMember(t, p.Name);
-                    if (impl == null || IlTypes.IsCustomProperty(impl)) continue;
+                    if (impl == null || impl.IsCustomProperty) continue;
                     var type = IlTypes.Type(impl.Type);
                     if (p.HasGetter && !done.Contains("get_" + p.Name))
                     {

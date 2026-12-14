@@ -749,6 +749,10 @@ public sealed class Symbol
     public bool IsPositional;
     // A property declaration none of whose accessors has a body: it is its field
     public bool IsBodiless;
+    // A property reached through its accessors: one of an interface, or one the program declares with an accessor that has a body / expression body
+    // (an auto-implemented property, a positional member of a record and a property of a built-in type are their fields)
+    public bool IsCustomProperty => Kind == SymKind.Property
+        && (Owner != null && Owner.IsInterface || IsDeclared && !IsPositional && !(IsBodiless || !HasGetter && !HasSetter && !IsInit));
     // A property written as `T P => e;`
     public bool IsExpressionBodied;
     // A property whose set accessor is written before its get accessor

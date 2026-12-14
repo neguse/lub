@@ -312,17 +312,6 @@ public static class IlTypes
         }
         return false;
     }
-
-
-    // Whether there is an accessor with a body / expression body (false for auto-implemented and built-in properties)
-    public static bool IsCustomProperty(Symbol p)
-    {
-        if (p.Kind != SymKind.Property) return false;
-        if (p.Owner != null && p.Owner.IsInterface) return true;
-        // A property the program declares with an accessor that has a body (a positional member of a record and a property of a built-in type have none)
-        if (!p.IsDeclared || p.IsPositional) return false;
-        return !(p.IsBodiless || !p.HasGetter && !p.HasSetter && !p.IsInit);
-    }
 }
 
 // A member that makes up a struct value (name and type)

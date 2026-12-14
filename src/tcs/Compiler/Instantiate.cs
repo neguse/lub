@@ -927,7 +927,7 @@ public sealed class Instantiator : TempSource
             var recv = Expr(property.Recv);
             var s = Instance(property.Property, property.Recv.Type, recv.Type);
             // A property of an interface that the argument implements as a field or as a property without accessors is that storage
-            if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !IlTypes.IsCustomProperty(s)) return new BoundField(recv, s, t, property.Origin);
+            if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new BoundField(recv, s, t, property.Origin);
             return recv == property.Recv && s == property.Property && t == property.Type ? e : new BoundProperty(recv, s, null, t, property.Origin);
         }
         if (e is BoundStaticField stat)
