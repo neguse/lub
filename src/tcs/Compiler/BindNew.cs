@@ -339,7 +339,7 @@ public sealed class NewBinder
         List<InitItem>? items = null;
         if (e.B != null) items = Initializer(e.B, t);
         if (!IsNullable(t) || items != null && items.Count > 0 || n > 1) return No("new of " + t.Name, t, origin);
-        if (n == 0) return new Operand(new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), t, origin), t, origin), t, null);
+        if (n == 0) return new Operand(new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), t, origin), t, origin), t, null);
         var a = e.List![0];
         if (a.Flags != 0 || a.A == null || !held.IsBound) return No("new of " + t.Name, t, origin);
         var value = _b.Val(held, a.A);

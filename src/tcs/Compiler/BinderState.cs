@@ -321,7 +321,7 @@ public sealed class BinderState : TempSource
             return new BoundBad(a.Type, e.Pos);
         }
         // A null literal has the type of where it goes: one that goes nowhere has none
-        if (a.Type.Kind == TypeKind.Null && e is BoundLiteral)
+        if (a.Type.Kind == TypeKind.Null && e is BoundConst)
         {
             Refuse("expression NullLit", at);
             return new BoundBad(a.Type, e.Pos);

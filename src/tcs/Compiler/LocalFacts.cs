@@ -128,7 +128,7 @@ public sealed class LocalFacts
         {
             if (ret.Value != null) Value(ret.Value);
         }
-        else if (s is BoundMultiAssign multi)
+        else if (s is BoundDeconstruct multi)
         {
             // The writes run after the operands of every target are evaluated: a local one target writes and another reads to find its place is written inside an expression
             foreach (var target in multi.Targets)
@@ -184,7 +184,7 @@ public sealed class LocalFacts
             _nested = outerNested + 1;
             return;
         }
-        if (e is BoundIs test)
+        if (e is BoundIsPattern test)
         {
             // The pattern pass writes the variable inside the test
             Value(test.Input);
@@ -192,7 +192,7 @@ public sealed class LocalFacts
             Pattern(test.Pattern, test.Input);
             return;
         }
-        if (e is BoundSwitchValue choice)
+        if (e is BoundSwitchExpr choice)
         {
             Value(choice.Input);
             foreach (var arm in choice.Arms)

@@ -24,8 +24,8 @@ public class FlowTests
     private readonly LocalSym c = Local("c", Bool, false);
     private readonly LocalSym n = Local("n", Int, false);
 
-    private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, BoundPos.None);
-    private static BoundExpr Lit(bool v) => new BoundLiteral(ConstValue.OfBool(v), Bool, BoundPos.None);
+    private static BoundExpr Lit(int v) => new BoundConst(ConstValue.OfInt(v), Int, BoundPos.None);
+    private static BoundExpr Lit(bool v) => new BoundConst(ConstValue.OfBool(v), Bool, BoundPos.None);
     private static LocalPlace Read(LocalSym l) => new LocalPlace(l, l.Type, BoundPos.None);
     // `l = 1`, an int
     private static BoundExpr Set(LocalSym l) => new BoundAssign(Read(l), Lit(1), Int, BoundPos.None);
@@ -110,20 +110,20 @@ public class FlowTests
         var list = new BoundItems([], types.ListOf(Int), BoundPos.None);
         // (x, list[x]) = (1, 2): the index is read before x is written
         Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None),
-            new BoundMultiAssign([Read(x), new IndexerPlace(list, Read(x), Int, BoundPos.None)], Block(), [Lit(1), Lit(2)], BoundPos.None)));
+            new BoundDeconstruct([Read(x), new IndexerPlace(list, Read(x), Int, BoundPos.None)], Block(), [Lit(1), Lit(2)], BoundPos.None)));
         // (list[x = 1], y) = (x, 2): the right side is evaluated after the operands of the targets
         Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), new BoundLocalDecl(y, null, Int, BoundPos.None),
-            new BoundMultiAssign([new IndexerPlace(list, Set(x), Int, BoundPos.None), Read(y)], Block(), [Read(x), Lit(2)], BoundPos.None)));
+            new BoundDeconstruct([new IndexerPlace(list, Set(x), Int, BoundPos.None), Read(y)], Block(), [Read(x), Lit(2)], BoundPos.None)));
         // (x, y) = (y, 1): the right side is evaluated before the targets are written
         Assert.Equal(["y"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), new BoundLocalDecl(y, null, Int, BoundPos.None),
-            new BoundMultiAssign([Read(x), Read(y)], Block(), [Read(y), Lit(1)], BoundPos.None)));
+            new BoundDeconstruct([Read(x), Read(y)], Block(), [Read(y), Lit(1)], BoundPos.None)));
     }
 
     [Fact]
     public void MultiAssign_AssignsItsTargets()
     {
         Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), new BoundLocalDecl(y, null, Int, BoundPos.None),
-            new BoundMultiAssign([Read(x), Read(y)], Block(), [Lit(1), Lit(2)], BoundPos.None), Do(Read(x)), Do(Read(y))));
+            new BoundDeconstruct([Read(x), Read(y)], Block(), [Lit(1), Lit(2)], BoundPos.None), Do(Read(x)), Do(Read(y))));
     }
 
     // ---- Operands: what an operand assigns is assigned after the node ----
@@ -149,7 +149,7 @@ public class FlowTests
             new BoundInvoke(Read(n), [Set(x)], Int, BoundPos.None),
             new FieldPlace(new BoundSequence([Do(Set(x))], new ThisValue(TypeSym.ObjectType, BoundPos.None), TypeSym.ObjectType, BoundPos.None), f, Int, BoundPos.None),
             new BoundSequence([Do(Set(x))], Lit(1), Int, BoundPos.None),
-            new BoundIs(Set(x), new BoundAnyPattern(BoundPos.None), null, Bool, BoundPos.None),
+            new BoundIsPattern(Set(x), new BoundDiscardPattern(BoundPos.None), null, Bool, BoundPos.None),
             new BoundAssign(new IndexerPlace(new BoundItems([], list, BoundPos.None), Set(x), Int, BoundPos.None), Lit(1), Int, BoundPos.None),
         ];
         foreach (var node in nodes) Assert.True(AssignedAfter(Do(node)), node.GetType().Name);
@@ -291,7 +291,7 @@ public class FlowTests
         Assert.True(AssignedAfter(new BoundForeach(item, new BoundSequence([Do(Set(x))], list, list.Type, BoundPos.None), Block(), BoundPos.None)));
     }
 
-    private static BoundCase Case(int v, BoundExpr? when = null) => new BoundCase(new BoundConstantPattern((BoundLiteral)Lit(v), BoundPos.None), null, when);
+    private static BoundCase Case(int v, BoundExpr? when = null) => new BoundCase(new BoundConstPattern((BoundConst)Lit(v), BoundPos.None), null, when);
 
     private static BoundSwitchSection Section(BoundCase[] cases, bool isDefault, params BoundStat[] body) => new([.. cases], isDefault, Block(body), BoundPos.None);
 
@@ -308,7 +308,7 @@ public class FlowTests
         // The input is evaluated first
         Assert.True(AssignedAfter(new BoundSwitch(Set(x), [Section([Case(1)], false, breaks)], BoundPos.None)));
         // `case _` with no `when` is a default
-        var any = new BoundCase(new BoundAnyPattern(BoundPos.None), null, null);
+        var any = new BoundCase(new BoundDiscardPattern(BoundPos.None), null, null);
         Assert.True(AssignedAfter(new BoundSwitch(Read(n), [Section([any], false, Do(Set(x)), breaks)], BoundPos.None)));
     }
 
@@ -361,7 +361,7 @@ public class FlowTests
         var q = Local("q", Int, true);
         var o = Local("o", TypeSym.ObjectType, false);
         var decl = new BoundLocalDecl(q, null, Int, BoundPos.None);
-        var test = new BoundIs(Read(o), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None);
+        var test = new BoundIsPattern(Read(o), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None);
         Assert.Empty(Unassigned(decl, If(test, Block(Do(Read(q))))));
         Assert.Equal(["q"], Unassigned(decl, If(test, Block(), Block(Do(Read(q))))));
         Assert.Equal(["q"], Unassigned(decl, If(test, Block()), Do(Read(q))));
@@ -370,24 +370,24 @@ public class FlowTests
         Assert.Empty(Unassigned(decl, Do(new BoundConditional(test, Read(q), Lit(0), Int, BoundPos.None))));
         Assert.Empty(Unassigned(decl, If(And(test, new BoundBinary(BoundBinaryOp.IntGt, Read(q), Lit(0), Bool, BoundPos.None)), Block())));
         // A pattern that matches every input is never false: `n is var q`, `n is int q` on an int
-        Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundAnyPattern(BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
-        Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
+        Assert.Empty(Unassigned(decl, Do(new BoundIsPattern(Read(n), new BoundDiscardPattern(BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
+        Assert.Empty(Unassigned(decl, Do(new BoundIsPattern(Read(n), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
         var maybe = Local("m", types.NullableOf(Int), false);
-        Assert.Equal(["q"], Unassigned(decl, Do(new BoundIs(Read(maybe), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
+        Assert.Equal(["q"], Unassigned(decl, Do(new BoundIsPattern(Read(maybe), new BoundTypePattern(Int, BoundPos.None), q, Bool, BoundPos.None)), Do(Read(q))));
     }
 
     [Fact]
     public void SwitchValue_JoinsItsArms()
     {
-        var any = new BoundCase(new BoundAnyPattern(BoundPos.None), null, null);
-        Assert.True(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Set(x))], Int, BoundPos.None))));
-        Assert.False(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Lit(2))], Int, BoundPos.None))));
+        var any = new BoundCase(new BoundDiscardPattern(BoundPos.None), null, null);
+        Assert.True(AssignedAfter(Do(new BoundSwitchExpr(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Set(x))], Int, BoundPos.None))));
+        Assert.False(AssignedAfter(Do(new BoundSwitchExpr(Read(n), [new BoundSwitchArm(Case(1), Set(x)), new BoundSwitchArm(any, Lit(2))], Int, BoundPos.None))));
         // The value of an arm is evaluated when its case matched: its variable has the input
         var q = Local("q", Int, true);
         var typed = new BoundCase(new BoundTypePattern(Int, BoundPos.None), q, null);
-        Assert.Empty(Unassigned(new BoundLocalDecl(q, null, Int, BoundPos.None), Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(typed, Read(q)), new BoundSwitchArm(any, Lit(2))], Int, BoundPos.None))));
+        Assert.Empty(Unassigned(new BoundLocalDecl(q, null, Int, BoundPos.None), Do(new BoundSwitchExpr(Read(n), [new BoundSwitchArm(typed, Read(q)), new BoundSwitchArm(any, Lit(2))], Int, BoundPos.None))));
         // The value of an arm is evaluated when its `when` is true
-        Assert.True(AssignedAfter(Do(new BoundSwitchValue(Read(n), [new BoundSwitchArm(Case(1, And(Read(c), SetIs(x))), Read(x)), new BoundSwitchArm(any, Set(x))], Int, BoundPos.None))));
+        Assert.True(AssignedAfter(Do(new BoundSwitchExpr(Read(n), [new BoundSwitchArm(Case(1, And(Read(c), SetIs(x))), Read(x)), new BoundSwitchArm(any, Set(x))], Int, BoundPos.None))));
     }
 
     [Fact]
@@ -455,7 +455,7 @@ public class FlowTests
         Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([], true, breaks)], BoundPos.None)));
         // A case whose pattern matches every input, with no `when`, is a default: `case var q`, `case int q` on an int
         var q = Local("q", Int, true);
-        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([new BoundCase(new BoundAnyPattern(BoundPos.None), q, null)], false, Return())], BoundPos.None)));
+        Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([Case(1)], false, Return()), Section([new BoundCase(new BoundDiscardPattern(BoundPos.None), q, null)], false, Return())], BoundPos.None)));
         Assert.False(EndReachable(new BoundSwitch(Read(n), [Section([new BoundCase(new BoundTypePattern(Int, BoundPos.None), q, null)], false, Return())], BoundPos.None)));
         Assert.True(EndReachable(new BoundSwitch(Read(n), [Section([new BoundCase(new BoundTypePattern(Int, BoundPos.None), q, Read(c))], false, Return())], BoundPos.None)));
         // A break of a loop in a section is not a break of the switch

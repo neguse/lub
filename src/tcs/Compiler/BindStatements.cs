@@ -450,7 +450,7 @@ public sealed class StatementBinder
         }
         if (!ok) return;
         _b.OrderTemps(order);
-        acc.Add(new BoundMultiAssign(places, new BoundBlock(before), values, origin));
+        acc.Add(new BoundDeconstruct(places, new BoundBlock(before), values, origin));
     }
 
     // The temporaries made since there were first of them are the next ones in the order of evaluation
@@ -717,7 +717,7 @@ public sealed class StatementBinder
         _b.PopScope();
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        BoundExpr test = s.A != null ? _b.Val(cond, s.A) : new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, origin);
+        BoundExpr test = s.A != null ? _b.Val(cond, s.A) : new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
         if (declaration != null && !initRefused && loop.Count == 1 && loop[0] is BoundLocalDecl counter && IsNumericFor(s, counter, test, step))
         {
             Count(s, counter, (BoundBinary)test, body, origin, acc);
@@ -745,7 +745,7 @@ public sealed class StatementBinder
             return;
         }
         // The limit is read at every test: it is a value nothing changes
-        if (!(limit is BoundLiteral || limit is LocalPlace))
+        if (!(limit is BoundConst || limit is LocalPlace))
         {
             _b.Refuse("for limit");
             return;

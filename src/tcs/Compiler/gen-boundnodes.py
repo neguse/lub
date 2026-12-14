@@ -63,9 +63,9 @@ def is_child(typ):
 
 # The records in the order of how often they are in the bodies of tcs itself (the program the selfbench compiles), the most frequent first:
 # a node is found by testing one record after another. The records not named here come after them, in the order of Bound.cs
-COMMON = ['LocalPlace', 'BoundLiteral', 'FieldPlace', 'BoundBinary', 'BoundBlock', 'BoundCall', 'ThisValue', 'BoundExprStat', 'BoundReturn', 'BoundIf',
+COMMON = ['LocalPlace', 'BoundConst', 'FieldPlace', 'BoundBinary', 'BoundBlock', 'BoundCall', 'ThisValue', 'BoundExprStat', 'BoundReturn', 'BoundIf',
           'BoundLocalDecl', 'BoundAssign', 'BoundNonNull', 'PropertyPlace', 'BoundBuiltinCall', 'ElementPlace', 'BoundConversion', 'BoundCase',
-          'BoundTypePattern', 'BoundNew', 'BoundConstantPattern', 'BoundIs', 'BoundSwitchSection', 'BoundUnary', 'BoundBuiltinMember', 'BoundConditional',
+          'BoundTypePattern', 'BoundNew', 'BoundConstPattern', 'BoundIsPattern', 'BoundSwitchSection', 'BoundUnary', 'BoundBuiltinMember', 'BoundConditional',
           'BoundForeach', 'BoundNewCollection', 'StaticPlace', 'BoundCompoundAssign', 'BoundWhile', 'BoundBreak', 'BoundScope', 'BoundContinue',
           'BoundWith', 'BoundSwitch', 'BoundOutCall', 'BoundInvoke', 'ThisPlace', 'IndexerPlace']
 ORDER = [n for n in COMMON if n in NAMES] + [r['name'] for r in records if r['name'] not in COMMON]
@@ -187,7 +187,7 @@ def rewrite_body(r, v, out):
     for typ, fname in r['fields']:
         b = base(typ)
         # The constant of a pattern has no child: the rewriter is not given it
-        if not is_child(typ) or b == 'BoundLiteral':
+        if not is_child(typ) or b == 'BoundConst':
             continue
         local, old = 'new' + fname, f'{v}.{fname}'
         if is_list(typ):

@@ -58,7 +58,7 @@ public sealed class AccessBinder
         if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
         if (f.Kind == RefKind.Local) return new Operand(_b.Lvalues.Local(f.Local!, type, origin), type, f.Const);
-        if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
+        if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundConst(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
         if (f.Kind == RefKind.Field || f.Kind == RefKind.Property)
         {
             if (f.Kind == RefKind.Property && IsAccessed(s))
@@ -80,13 +80,13 @@ public sealed class AccessBinder
         var c = s.ConstVal!;
         if (s.Type.Kind == type.Kind)
         {
-            if ((type.Kind == TypeKind.Int || type.Kind == TypeKind.Char || type.Kind == TypeKind.Byte) && c.Kind == ConstKind.Int) return new BoundLiteral(c, type, origin);
-            if (IsFloat(type) && c.Kind == ConstKind.Float) return new BoundLiteral(c, type, origin);
+            if ((type.Kind == TypeKind.Int || type.Kind == TypeKind.Char || type.Kind == TypeKind.Byte) && c.Kind == ConstKind.Int) return new BoundConst(c, type, origin);
+            if (IsFloat(type) && c.Kind == ConstKind.Float) return new BoundConst(c, type, origin);
             // A float const written as an integer
-            if (IsFloat(type) && c.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfFloat((float)c.I), type, origin);
-            if ((type.Kind == TypeKind.UInt || type.Kind == TypeKind.Short) && c.Kind == ConstKind.Int) return new BoundLiteral(c, type, origin);
-            if (type.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundLiteral(c, type, origin);
-            if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundLiteral(c, type, origin);
+            if (IsFloat(type) && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)c.I), type, origin);
+            if ((type.Kind == TypeKind.UInt || type.Kind == TypeKind.Short) && c.Kind == ConstKind.Int) return new BoundConst(c, type, origin);
+            if (type.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundConst(c, type, origin);
+            if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundConst(c, type, origin);
         }
         _b.Refuse("const of type " + s.Type.Name);
         return new BoundBad(type, origin);
@@ -178,7 +178,7 @@ public sealed class AccessBinder
             some = new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, at);
             on = new BoundConversion(BoundConversionKind.FromNullable, held, rt.Elem, at);
         }
-        else some = new BoundBinary(rt.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, held, new BoundLiteral(new ConstValue(ConstKind.Null), rt, at), TypeSym.BoolType, at);
+        else some = new BoundBinary(rt.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, held, new BoundConst(new ConstValue(ConstKind.Null), rt, at), TypeSym.BoolType, at);
         chain.Befores.Add(before);
         chain.Tests.Add(some);
         chain.Inner = on;
@@ -214,7 +214,7 @@ public sealed class AccessBinder
         var recvNode = ma.A!;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
         if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
-        if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
+        if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundConst(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
         if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
         if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
         if (f.Kind == RefKind.Property && IsAccessed(s))

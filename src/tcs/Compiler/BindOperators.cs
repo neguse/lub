@@ -113,9 +113,9 @@ public sealed class OperatorBinder
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded is its value: what is reachable is decided from it
-        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundLiteral(c, type, origin);
+        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // int.MinValue is written as the negation of a literal that is not an int
-        if (u.Text == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundLiteral(c, type, origin);
+        if (u.Text == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
         var t = a.Type;
         if (!IsPlain(t) || !IsPlain(type)) return No("unary operand", type, origin);
         if (u.Text == "+") return _b.Val(a, u.A!);
@@ -174,12 +174,12 @@ public sealed class OperatorBinder
         BoundBinaryOp op;
         if (IsInteger(held) || held.Kind == TypeKind.Enum)
         {
-            one = new BoundLiteral(ConstValue.OfInt(1), TypeSym.IntType, origin);
+            one = new BoundConst(ConstValue.OfInt(1), TypeSym.IntType, origin);
             op = up ? BoundBinaryOp.IntAdd : BoundBinaryOp.IntSub;
         }
         else if (IsFloat(held))
         {
-            one = new BoundLiteral(ConstValue.OfFloat(1f), TypeSym.FloatType, origin);
+            one = new BoundConst(ConstValue.OfFloat(1f), TypeSym.FloatType, origin);
             op = up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub;
         }
         else return new Operand(No("step on " + pt.Name, t, origin), t, null);
@@ -584,9 +584,9 @@ public sealed class OperatorBinder
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded (a comparison of constants, && and || of constants) is its value: what is reachable is decided from it
-        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundLiteral(c, type, origin);
+        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the remainder at run time faults on it (il-spec §5)
-        if (bin.Text == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundLiteral(c, type, origin);
+        if (bin.Text == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
         bool equality = bin.Text == "==" || bin.Text == "!=";
         // `x == null`: the literal has the type of the other operand
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
@@ -601,7 +601,7 @@ public sealed class OperatorBinder
                 var maybe = _c.Interner.NullableOf(other);
                 if (value.Type.Canon != other.Canon || !IsPlain(maybe)) return No("operator " + bin.Text + " on " + value.Type.Name + " and null", type, origin);
                 BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
-                BoundExpr absent = new BoundLiteral(new ConstValue(ConstKind.Null), maybe, origin);
+                BoundExpr absent = new BoundConst(new ConstValue(ConstKind.Null), maybe, origin);
                 var same = bin.Text == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
                 return lt.Kind == TypeKind.Null ? new BoundLifted(same, absent, held, type, origin) : new BoundLifted(same, held, absent, type, origin);
             }
@@ -612,7 +612,7 @@ public sealed class OperatorBinder
                 BoundExpr has = new BoundUnary(BoundUnaryOp.HasValue, value, type, origin);
                 return bin.Text == "!=" ? has : new BoundUnary(BoundUnaryOp.BoolNot, has, type, origin);
             }
-            BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
+            BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), other, origin);
             var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
             return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, type, origin) : new BoundBinary(nullOp, value, none, type, origin);
         }
@@ -662,7 +662,7 @@ public sealed class OperatorBinder
         {
             var f = _b.Val(a, bin.A!);
             var g = _b.Val(b, bin.B!);
-            bool none = f is BoundLiteral fl && fl.Value.Kind == ConstKind.Null || g is BoundLiteral gl && gl.Value.Kind == ConstKind.Null;
+            bool none = f is BoundConst fl && fl.Value.Kind == ConstKind.Null || g is BoundConst gl && gl.Value.Kind == ConstKind.Null;
             if (!none) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
             return new BoundBinary(bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe, f, g, type, origin);
         }

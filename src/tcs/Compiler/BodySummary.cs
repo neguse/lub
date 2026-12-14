@@ -170,8 +170,8 @@ public sealed class UseWalk
             else Use(UseKind.Convert, conv.E.Type.ContainsTypeParam() ? conv.E.Type : conv.Type, null, conv.Pos);
         }
         else if (node is BoundBinary bin && bin.L.Type.ContainsTypeParam() && IsEquality(bin.Op)) Use(UseKind.Equality, bin.L.Type, null, bin.Pos);
-        else if (node is BoundIs isTest && isTest.Input.Type.ContainsTypeParam()) Use(UseKind.Pattern, isTest.Input.Type, null, isTest.Pos);
-        else if (node is BoundSwitchValue choice && choice.Input.Type.ContainsTypeParam()) Use(UseKind.Pattern, choice.Input.Type, null, choice.Pos);
+        else if (node is BoundIsPattern isTest && isTest.Input.Type.ContainsTypeParam()) Use(UseKind.Pattern, isTest.Input.Type, null, isTest.Pos);
+        else if (node is BoundSwitchExpr choice && choice.Input.Type.ContainsTypeParam()) Use(UseKind.Pattern, choice.Input.Type, null, choice.Pos);
         else if (node is BoundSwitch section && section.Input.Type.ContainsTypeParam()) Use(UseKind.Pattern, section.Input.Type, null, section.Pos);
         else if (node is BoundLocalDecl decl && BodySummary.Generic(decl.DeclaredType)) Use(UseKind.Type, decl.DeclaredType, null, decl.Pos);
         BoundNodes.Each(node, _walk);

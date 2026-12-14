@@ -285,7 +285,7 @@ public sealed class CallBinder
         var c = ConstValue.OfString(nonName == null ? arg.Text : "");
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.StringType);
         // nameof is the name, a constant
-        return new Operand(new BoundLiteral(c, TypeSym.StringType, origin), TypeSym.StringType, c);
+        return new Operand(new BoundConst(c, TypeSym.StringType, origin), TypeSym.StringType, c);
     }
 
     // The part of a nameof argument that keeps it from having the form of a name (C# §12.8.23), or null if it has that form.
@@ -535,7 +535,7 @@ public sealed class CallBinder
     // A value given for a place of the type given. A null literal has no type of its own: it has the type of the place
     public BoundExpr Given(Operand value, Node at, TypeSym place)
     {
-        if (Conversions.IsUntypedNull(value) && (IsReference(place) || IsNullable(place))) return new BoundLiteral(new ConstValue(ConstKind.Null), place, _b.Pos(at));
+        if (Conversions.IsUntypedNull(value) && (IsReference(place) || IsNullable(place))) return new BoundConst(new ConstValue(ConstKind.Null), place, _b.Pos(at));
         return _b.Val(value, at);
     }
 

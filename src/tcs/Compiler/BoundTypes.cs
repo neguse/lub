@@ -250,19 +250,19 @@ public static class BoundTypes
             case TypeKind.UInt:
             case TypeKind.Short:
             case TypeKind.Enum:
-                return new BoundLiteral(ConstValue.OfInt(0), type, origin);
+                return new BoundConst(ConstValue.OfInt(0), type, origin);
             case TypeKind.Float:
             case TypeKind.Double:
-                return new BoundLiteral(ConstValue.OfFloat(0f), type, origin);
+                return new BoundConst(ConstValue.OfFloat(0f), type, origin);
             case TypeKind.Bool:
-                return new BoundLiteral(ConstValue.OfBool(false), type, origin);
+                return new BoundConst(ConstValue.OfBool(false), type, origin);
             case TypeKind.TypeParam:
             case TypeKind.Utf8Bytes:
             case TypeKind.Struct:
             case TypeKind.Tuple:
                 return new BoundDefault(type, origin);
         }
-        if (IsReference(type) || IsNullable(type)) return new BoundLiteral(new ConstValue(ConstKind.Null), type, origin);
+        if (IsReference(type) || IsNullable(type)) return new BoundConst(new ConstValue(ConstKind.Null), type, origin);
         return null;
     }
 

@@ -143,7 +143,7 @@ public sealed class Reach
     // The value of an expression C# takes as a constant where it decides what is reachable: a literal, or a const local. Null for any other expression
     public static ConstValue? ConstantOf(BoundExpr e)
     {
-        if (e is BoundLiteral lit) return lit.Value;
+        if (e is BoundConst lit) return lit.Value;
         if (e is LocalPlace local && local.Local.IsConst) return local.Local.ConstVal;
         return null;
     }
@@ -167,7 +167,7 @@ public sealed class Reach
     // Whether a pattern matches every input of the type: `var x` and `_`, a value type on an input of that type, and `{ }` on an input of a value type that is not a `T?`
     public static bool AlwaysMatches(BoundPattern pattern, TypeSym input)
     {
-        if (pattern is BoundAnyPattern) return true;
+        if (pattern is BoundDiscardPattern) return true;
         bool value = input.IsValueType && !input.IsNullable;
         if (pattern is BoundTypePattern type) return value && type.Target.Canon == input.Canon;
         if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || property.Target.Canon == input.Canon);
@@ -181,7 +181,7 @@ public sealed class Reach
         int result = 0;
         foreach (var c in section.Cases)
         {
-            var value = c.Pattern is BoundConstantPattern constant ? constant.Value.Value : null;
+            var value = c.Pattern is BoundConstPattern constant ? constant.Value.Value : null;
             if (value == null || value.Kind == ConstKind.Null) return 1;
             if (SameConst(value, v)) result = c.When == null ? 2 : 1;
         }

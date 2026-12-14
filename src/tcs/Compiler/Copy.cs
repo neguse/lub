@@ -104,7 +104,7 @@ public sealed class Copy : BoundRewriter
     public BoundExpr Expr(BoundExpr e)
     {
         // The nodes a body is mostly made of come first. A node with no operand has no copy point in it
-        if (e is LocalPlace || e is BoundLiteral || e is ThisValue || e is ThisPlace) return e;
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return e;
         if (e is BoundLambda function)
         {
             var body = Entered(function.Params, Block(function.Body), function.Pos);
@@ -223,7 +223,7 @@ public sealed class Copy : BoundRewriter
     public static bool IsFresh(BoundExpr e)
     {
         if (e is BoundNew || e is BoundCopy || e is BoundWith || e is BoundDefault || e is BoundTuple) return true;
-        if (e is BoundLiteral lit) return lit.Value.Kind == ConstKind.Null;
+        if (e is BoundConst lit) return lit.Value.Kind == ConstKind.Null;
         if (e is BoundConversion conv && conv.Kind == BoundConversionKind.ToNullable) return IsFresh(conv.E);
         return false;
     }

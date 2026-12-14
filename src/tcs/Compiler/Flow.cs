@@ -200,7 +200,7 @@ public sealed class Flow
         else if (s is BoundSwitch choice) Switch(choice);
         else if (s is BoundBreak) Jump(_breaks, false);
         else if (s is BoundContinue) Jump(_continues, true);
-        else if (s is BoundMultiAssign multi)
+        else if (s is BoundDeconstruct multi)
         {
             // The operands of the targets are evaluated before the right side, and the targets are written after it
             foreach (var t in multi.Targets) Place(t);
@@ -351,7 +351,7 @@ public sealed class Flow
             t = FlowState.Join(leftTrue, _whenTrue);
             f = _whenFalse;
         }
-        else if (e is BoundIs test)
+        else if (e is BoundIsPattern test)
         {
             // The variable of the pattern has the input when the pattern matched
             Expr(test.Input);
@@ -372,7 +372,7 @@ public sealed class Flow
 
     private void Expr(BoundExpr e)
     {
-        if (e is BoundLiteral) return;
+        if (e is BoundConst) return;
         if (e is LocalPlace read)
         {
             Read(read);
@@ -439,12 +439,12 @@ public sealed class Flow
             Lambda(made);
             return;
         }
-        if (e is BoundIs)
+        if (e is BoundIsPattern)
         {
             Cond(e);
             return;
         }
-        if (e is BoundSwitchValue value)
+        if (e is BoundSwitchExpr value)
         {
             SwitchValue(value);
             return;
@@ -518,7 +518,7 @@ public sealed class Flow
     }
 
     // A switch expression: each arm starts with the state after the input, and its value is evaluated when its `when` is true
-    private void SwitchValue(BoundSwitchValue choice)
+    private void SwitchValue(BoundSwitchExpr choice)
     {
         Expr(choice.Input);
         var entry = _s.Copy();
