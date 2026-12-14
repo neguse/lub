@@ -90,7 +90,8 @@ public sealed class Conversions
         return -1;
     }
 
-    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, byte to short and ushort but not to sbyte, and only ushort converts to uint
+    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, byte to short and ushort but not to sbyte,
+    // sbyte to short, and only ushort converts to uint
     private static int NumericImplicit(TypeSym from, TypeSym to)
     {
         switch (from.Kind)
@@ -109,6 +110,7 @@ public sealed class Conversions
                 break;
             case TypeKind.Short:
                 if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long || to.Kind == TypeKind.UInt && IlTypes.IsUnsignedInteger(from)) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Short && IlTypes.IntegerBits(from) == 8 && IlTypes.IntegerBits(to) == 16 && !IlTypes.IsUnsignedInteger(to)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.UInt:

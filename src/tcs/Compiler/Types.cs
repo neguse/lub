@@ -167,20 +167,17 @@ public sealed class TypeSym
     private static int _shared;
 
     // A built-in type every compile shares, with its annotated form
-    private static TypeSym Shared(TypeKind kind, string name) => SharedAs(kind, name, null);
-
-    // A shared type whose identity is canon (itself when null)
-    private static TypeSym SharedAs(TypeKind kind, string name, TypeSym? canon)
+    private static TypeSym Shared(TypeKind kind, string name)
     {
         _shared++;
         var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null);
-        t._canon = canon != null ? canon : t;
+        t._canon = t;
         // Made here, once: compiles on other threads read the shared types
-        t._id = canon != null ? canon.Id : TypeTable.IdOf(t);
+        t._id = TypeTable.IdOf(t);
         t._hasId = true;
         _shared++;
         t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t);
-        t._annotated._canon = t._canon;
+        t._annotated._canon = t;
         return t;
     }
 
@@ -198,10 +195,9 @@ public sealed class TypeSym
     public static readonly TypeSym ByteType = Shared(TypeKind.Byte, "byte");
     public static readonly TypeSym UIntType = Shared(TypeKind.UInt, "uint");
     public static readonly TypeSym ShortType = Shared(TypeKind.Short, "short");
-    // sbyte and ushort have the same Kind as short, and the name tells the width and sign apart (IntegerBits, IsUnsignedInteger).
-    // Their identity is short's: tcs has compared types by Kind, under which the three are one type
-    public static readonly TypeSym SByteType = SharedAs(TypeKind.Short, "sbyte", ShortType);
-    public static readonly TypeSym UShortType = SharedAs(TypeKind.Short, "ushort", ShortType);
+    // sbyte and ushort have the same Kind as short, and the name tells the width and sign apart (IntegerBits, IsUnsignedInteger)
+    public static readonly TypeSym SByteType = Shared(TypeKind.Short, "sbyte");
+    public static readonly TypeSym UShortType = Shared(TypeKind.Short, "ushort");
     public static readonly TypeSym ObjectType = Shared(TypeKind.Object, "object");
     public static readonly TypeSym DoubleType = Shared(TypeKind.Double, "double");
     public static readonly TypeSym LongType = Shared(TypeKind.Long, "long");
@@ -420,7 +416,7 @@ public sealed class TypeTable
     private const int IdFormat = 1;
 
     /// <summary>
-    /// canonical な型 t の identity。組み込み型は kind、type parameter は持ち主の method か型か、位置と名前、宣言した型は宣言の EntityId と引数の Id、
+    /// canonical な型 t の identity。組み込み型は kind と名前、type parameter は持ち主の method か型か、位置と名前、宣言した型は宣言の EntityId と引数の Id、
     /// delegate は parameter と返り値の型の Id、組み込みの generic な型 (List など) と配列と Nullable は kind と引数の Id で決まる。
     /// </summary>
     public static Hash128 IdOf(TypeSym t)
@@ -430,6 +426,7 @@ public sealed class TypeTable
         {
             h.Int(1);
             h.Int((int)t.Kind);
+            Name(h, t.Name);
             return h.Finish();
         }
         switch (t.Kind)
@@ -439,9 +436,7 @@ public sealed class TypeTable
                     h.Int(2);
                     h.Int(t.IsMethodParam ? 1 : 0);
                     h.Int(t.Index);
-                    var name = new Utf8Bytes(t.Name);
-                    h.Int(name.Length);
-                    h.Bytes(name);
+                    Name(h, t.Name);
                     return h.Finish();
                 }
             case TypeKind.Class:
@@ -463,6 +458,13 @@ public sealed class TypeTable
         h.Int((int)t.Kind);
         ArgIds(h, t.Args);
         return h.Finish();
+    }
+
+    private static void Name(Hasher h, string name)
+    {
+        var bytes = new Utf8Bytes(name);
+        h.Int(bytes.Length);
+        h.Bytes(bytes);
     }
 
     private static void ArgIds(Hasher h, List<TypeSym>? args)
