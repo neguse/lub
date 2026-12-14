@@ -1,6 +1,8 @@
 // --control in the frame loop (src/controller.h). The program that drives lub
 // sends one command per line on stdin and reads one line per answer or event
-// on stdout. Commands run in order, each over as many iterations as it takes.
+// on stdout; on the web the page passes the lines to lub_control and takes the
+// lines lub writes with Module.onControlLine. Commands run in order, each over
+// as many iterations as it takes.
 // No frame runs and no reload is applied unless a command says so, and the
 // input comes only from the commands, so with --fixed-dt the same commands give
 // the same frames.
@@ -16,18 +18,18 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#else
 #include <unistd.h>
 #endif
 
-#ifndef __EMSCRIPTEN__
-// A line read from stdin
+// A line from the program, not yet taken
 typedef struct ControlPending {
   struct ControlPending *next;
   size_t len;
   char text[];
 } ControlPending;
-#endif
 
 typedef struct Controller {
   bool on;
@@ -57,13 +59,16 @@ typedef struct Controller {
   char *partial;
   size_t partial_len, partial_cap;
   ControlLine line;
+  // The lines from the program, in order, and whether no more will come (the
+  // end of stdin; the page never ends them)
+  ControlPending *head, *tail;
+  bool eof;
 #ifndef __EMSCRIPTEN__
   // The stdout of the lines (-1 once it cannot be written)
   int out;
+  // The reader of stdin is a thread of its own
   SDL_Mutex *lock;
   SDL_Condition *arrived;
-  ControlPending *head, *tail;
-  bool eof;
 #endif
 } Controller;
 
@@ -78,13 +83,28 @@ static int64_t control_frame(void) {
   return (int64_t)app->frame_index + (g_ctl.stepping ? 1 : 0);
 }
 
+#ifdef __EMSCRIPTEN__
+// The page takes each line with Module.onControlLine (web/player/main.ts)
+// clang-format off
+EM_JS(void, control_line_to_page, (const char *text, size_t len), {
+  if (Module["onControlLine"])
+    Module["onControlLine"](UTF8ToString(text, len));
+})
+// clang-format on
+#endif
+
 // Writes the line whole. A write that waits on a full pipe is cut short by a
 // signal (SDL's SIGINT and SIGTERM handlers do not restart it), and it goes on
 // with the rest, so that the line the program reads next is never lost or cut.
 // If stdout cannot be written, no program reads the answers, so lub ends.
 static void control_send(void) {
   ControlLine *l = &g_ctl.line;
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+  // The page's callback runs before this returns, so the lines reach the page
+  // in the order lub writes them
+  if (!l->failed)
+    control_line_to_page(l->p, l->len);
+#else
   control_line_printf(l, "\n");
   for (size_t done = 0; !l->failed && g_ctl.out >= 0 && done < l->len;) {
 #ifdef _WIN32
@@ -165,7 +185,20 @@ static void control_digest(void *user, uint64_t frame, uint64_t hash) {
   control_send();
 }
 
+// The queue of lines is shared with the reader of stdin on native; the page
+// calls lub_control on the thread of the frame loop
+static void queue_lock(void) {
 #ifndef __EMSCRIPTEN__
+  SDL_LockMutex(g_ctl.lock);
+#endif
+}
+
+static void queue_unlock(void) {
+#ifndef __EMSCRIPTEN__
+  SDL_UnlockMutex(g_ctl.lock);
+#endif
+}
+
 static void control_arrive(const char *text, size_t len) {
   if (len > 0 && text[len - 1] == '\r')
     len--;
@@ -177,16 +210,40 @@ static void control_arrive(const char *text, size_t len) {
   line->len = len;
   memcpy(line->text, text, len);
   line->text[len] = '\0';
-  SDL_LockMutex(g_ctl.lock);
+  queue_lock();
   if (g_ctl.tail)
     g_ctl.tail->next = line;
   else
     g_ctl.head = line;
   g_ctl.tail = line;
+#ifndef __EMSCRIPTEN__
   SDL_SignalCondition(g_ctl.arrived);
-  SDL_UnlockMutex(g_ctl.lock);
+#endif
+  queue_unlock();
 }
 
+// Every line of text, as stdin gives them: one command per line, and text
+// after the last newline is a line too
+static void control_arrive_lines(const char *text, size_t len) {
+  size_t start = 0;
+  for (size_t i = 0; i < len; i++) {
+    if (text[i] != '\n')
+      continue;
+    control_arrive(text + start, i - start);
+    start = i + 1;
+  }
+  if (start < len)
+    control_arrive(text + start, len - start);
+}
+
+#ifdef __EMSCRIPTEN__
+// The page's end of the protocol (web/player/main.ts): queues the command
+// lines of text (UTF-8), which run as the frame loop takes them. Lines that
+// come before --control started wait for it.
+EMSCRIPTEN_KEEPALIVE void lub_control(const char *text) {
+  control_arrive_lines(text, strlen(text));
+}
+#else
 // Reads stdin into lines for the frame loop. Every line is answered, a blank
 // one too: a program that waits for one answer per line would hang on a line
 // that gets none. At the end of stdin the run ends as with quit.
@@ -225,9 +282,8 @@ static int SDLCALL control_reader(void *data) {
     memmove(buf, buf + start, len - start);
     len -= start;
   }
-  // Text after the last newline is a line too
   if (len)
-    control_arrive(buf, len);
+    control_arrive_lines(buf, len);
   SDL_free(buf);
   SDL_LockMutex(g_ctl.lock);
   g_ctl.eof = true;
@@ -235,20 +291,24 @@ static int SDLCALL control_reader(void *data) {
   SDL_UnlockMutex(g_ctl.lock);
   return 0;
 }
+#endif
 
-static bool control_stdin_ended(void) {
-  SDL_LockMutex(g_ctl.lock);
+static bool control_input_ended(void) {
+  queue_lock();
   bool eof = g_ctl.eof;
-  SDL_UnlockMutex(g_ctl.lock);
+  queue_unlock();
   return eof;
 }
 
-// The next line (free it with SDL_free), waiting a little for one. NULL if
-// none came; *eof then says whether none will.
+// The next line (free it with SDL_free), waiting a little for one on native
+// (on the web the browser paces the loop). NULL if none came; *eof then says
+// whether none will.
 static ControlPending *control_take(bool *eof) {
-  SDL_LockMutex(g_ctl.lock);
+  queue_lock();
+#ifndef __EMSCRIPTEN__
   if (!g_ctl.head && !g_ctl.eof)
     SDL_WaitConditionTimeout(g_ctl.arrived, g_ctl.lock, 10);
+#endif
   ControlPending *line = g_ctl.head;
   if (line) {
     g_ctl.head = line->next;
@@ -256,30 +316,23 @@ static ControlPending *control_take(bool *eof) {
       g_ctl.tail = NULL;
   }
   *eof = !line && g_ctl.eof;
-  SDL_UnlockMutex(g_ctl.lock);
+  queue_unlock();
   return line;
 }
-#endif
 
 bool control_drained(void) {
-#ifdef __EMSCRIPTEN__
-  return false;
-#else
-  SDL_LockMutex(g_ctl.lock);
+  queue_lock();
   bool drained = g_ctl.eof && !g_ctl.head;
-  SDL_UnlockMutex(g_ctl.lock);
+  queue_unlock();
   return drained;
-#endif
 }
 
-bool control_start(LubContext *ctx, const ControlPlayer *player) {
+// Native: stdout is kept for the lines, and whatever else writes to it goes to
+// stderr; a thread reads stdin
+static bool control_open_stdio(void) {
 #ifdef __EMSCRIPTEN__
-  (void)ctx;
-  (void)player;
-  SDL_Log("lub: --control is for the native players");
-  return false;
+  return true;
 #else
-  App *app = lub_api_app(ctx);
   fflush(stdout);
 #ifdef _WIN32
   _setmode(0, _O_BINARY);
@@ -307,6 +360,14 @@ bool control_start(LubContext *ctx, const ControlPlayer *player) {
   }
   // It blocks on stdin until the end, so nobody waits for it
   SDL_DetachThread(reader);
+  return true;
+#endif
+}
+
+bool control_start(LubContext *ctx, const ControlPlayer *player) {
+  if (!control_open_stdio())
+    return false;
+  App *app = lub_api_app(ctx);
   g_ctl.on = true;
   g_ctl.ctx = ctx;
   g_ctl.player = *player;
@@ -315,7 +376,6 @@ bool control_start(LubContext *ctx, const ControlPlayer *player) {
   memset(&app->input, 0, sizeof(app->input));
   input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
   return true;
-#endif
 }
 
 static void control_finish(void) {
@@ -515,17 +575,15 @@ static const char *const reload_ends[] = {"", "applied", "build_failed",
                                           "restarted", "failed"};
 
 static void control_wait_reload(void) {
-#ifndef __EMSCRIPTEN__
   // Once stdin has ended no program is left to wait for the reload, and lub
   // must not outlive it waiting on the files
-  if (control_stdin_ended()) {
+  if (control_input_ended()) {
     control_line_error(&g_ctl.line, control_frame(),
                        "stdin ended, so no reload is waited for");
     control_send();
     control_finish();
     return;
   }
-#endif
   const char *why = NULL;
   ReloadEnd end = g_ctl.player.reload(g_ctl.player.user, &why);
   if (end != RELOAD_NONE) {
@@ -548,7 +606,10 @@ static void control_wait_reload(void) {
     control_finish();
     return;
   }
+#ifndef __EMSCRIPTEN__
+  // On the web the browser paces the loop, and a delay would only spin
   SDL_Delay(10);
+#endif
 }
 
 // RUN and WAIT_LOG: one frame per call, then the capture of RUN
@@ -602,7 +663,6 @@ static void control_frames(void) {
 
 void control_iterate(void) {
   Process *proc = lub_api_app(g_ctl.ctx)->proc;
-#ifndef __EMSCRIPTEN__
   if (!g_ctl.busy) {
     bool eof = false;
     ControlPending *line = control_take(&eof);
@@ -612,7 +672,6 @@ void control_iterate(void) {
       proc->quit_requested = true;
     SDL_free(line);
   }
-#endif
   if (g_ctl.busy && !lub_host_quit_requested(g_ctl.ctx)) {
     if (g_ctl.cmd.kind == CONTROL_WAIT_RELOAD)
       control_wait_reload();

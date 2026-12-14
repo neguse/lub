@@ -1,8 +1,9 @@
 #pragma once
 // The side of --control that runs in a player's frame loop
 // (docs/manual/11-export-and-run.md). It takes the lines of the program that
-// drives lub (stdin), runs each command over as many iterations of the loop as
-// it takes, and writes the answers and the events (stdout). src/control.c reads
+// drives lub (stdin; on the web, lub_control from the page), runs each command
+// over as many iterations of the loop as it takes, and writes the answers and
+// the events (stdout; on the web, Module.onControlLine). src/control.c reads
 // a line and builds the lines that go back; the player gives the frames, the
 // callbacks of its game, and its reloads (ControlPlayer). Every player that
 // takes --control (the tcs VM player, src/vm_player.c, and the tcs C host,
@@ -40,15 +41,16 @@ typedef struct ControlPlayer {
 
 // Whether --control was started
 bool control_on(void);
-// Starts --control before the game's first callback: stdout is kept for the
-// lines, and whatever else writes to it goes to stderr. The input of the game
-// starts empty, with the window focused, and only the commands give it.
+// Starts --control before the game's first callback: on native, stdout is kept
+// for the lines, and whatever else writes to it goes to stderr. The input of
+// the game starts empty, with the window focused, and only the commands give
+// it.
 bool control_start(LubContext *ctx, const ControlPlayer *player);
 // Console output of the game: one log event per line
 void control_write(void *user, const char *text, size_t len);
 // A callback of the game failed (a fault, the equivalent of a C# exception)
 void control_fault(const char *in, const char *text);
-// stdin ended, and every line it gave was taken
+// stdin ended, and every line it gave was taken (never on the web)
 bool control_drained(void);
 // One iteration of the frame loop: takes the next line when no command runs,
 // and moves the command that runs by one frame or one look for a reload. Ends

@@ -184,6 +184,30 @@ lub 自身のログと、ほかに標準出力へ書かれたものは標準エ�
 - `wait` の `reload`: tcs C の実行ファイルは reload しない。
 - `inspect`: 値の木は tcs VM の player だけが持つ。
 
+### Web の player から動かす
+
+Web の player の page (`web/player.html`) も、`--control` を付けて起動すると同じ命令を受け、同じ形の行を返す。
+標準入力と標準出力の代わりに、page の `window.lubControl` を使う。
+
+```js
+// 1 行の命令を渡し、lub が書いた行のうち、前の答えの後からこの命令の答えまでを順に受け取る (最後の行が答え)
+const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"/ten.png"}');
+// [..., '{"event":"log","frame":10,"text":"..."}', '{"ok":true,"frame":10}']
+```
+
+- player は postMessage の `setFiles` で起動し、`argv` に `--control` を入れる (`["Game.tcsb", "--control", "--fixed-dt", "0.02"]`)。`--control` が無い player への `send` は reject される。
+- 命令は 1 行ずつ渡す。改行を含む文字列は reject される。
+- `OnInit` が書いた行など、最初の答えより前の行は、最初の命令の結果に入る。
+- `capture` の path と reload で見る file は、page の file system (MEMFS) の path。撮った PNG は `window.FS.readFile(path)` で読む。
+- page は命令を順に受け、答えも順に返すので、答えを待たずに次の命令を送ってもよい。
+- 標準入力の終わりにあたるものは無い。終えるときは `quit` を送る。
+
+lub は browser の frame loop (`requestAnimationFrame`) の 1 回ごとに、命令が無ければ待ち、`run` なら 1 frame 進め、`wait` の `reload` なら 1 度 file を見る。
+browser では GPU から画像を読むのを待って止まれないので、`capture` は画像が届いた後の回で答える。
+`send` が渡した行は次の回に取られ、答えは lub がその行を書いたときに `send` の結果になる。
+そのため page と lub の間で frame がずれることはなく、`--fixed-dt` と組めば同じ命令の列は同じ行と同じ画像を返す。
+描く device が違うので、画像は native の player と同じ byte にはならない。
+
 ## 配布物の書き出し (`lub export`)
 
 `lub export` は GPU やウィンドウを使わずに `OnInit` → `OnExport` を 1 回実行し、対象プラットフォーム向けの配布スナップショットを書き出す:

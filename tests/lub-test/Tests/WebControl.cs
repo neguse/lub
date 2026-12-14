@@ -1,0 +1,159 @@
+#if WEB
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Playwright;
+
+namespace LubTest.Tests;
+
+/// <summary>--control on the web player page (player.html): the page's window.lubControl.send takes the same lines as stdin of the native players,
+/// and resolves with the lines lub writes up to the answer, in the same form (docs/manual/11-export-and-run.md).
+/// A small game writes a line in its callbacks and clears the screen to a color that a held key and the time choose: the commands run its frames, give it input, capture,
+/// wait for a line, inspect, and quit, and two runs of the same commands give the same lines and the same captures, byte for byte.
+/// The site must be served (--web-url), as for the other tests of label web. Built only with -p:Web=true.</summary>
+public static class WebControl
+{
+    public static IEnumerable<Test> All(Site site)
+    {
+        yield return new Test("web.control", ["web"], Control) { Timeout = TimeSpan.FromMinutes(10) };
+    }
+
+    private const string Game = """
+        using System;
+        using Lub;
+
+        public static class Game
+        {
+            static float t = 0;
+
+            public static void OnInit()
+            {
+                App.Config(new ConfigOpts { Width = 64, Height = 64 });
+                Console.WriteLine("init");
+            }
+
+            public static void OnEvent(EventData e)
+            {
+                if (e.Kind == EventKind.MouseMotion) Console.WriteLine("move " + e.Dx + "," + e.Dy);
+            }
+
+            public static void OnFrame(float dt)
+            {
+                t = t + dt;
+                Console.WriteLine("t=" + t);
+                var held = Input.KeyDown("space");
+                Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { held ? 1.0f : 0.0f, t, 0.5f, 1.0f } });
+                Gfx.EndPass();
+            }
+
+            public static void OnQuit()
+            {
+                Console.Write("bye");
+            }
+        }
+        """;
+
+    private sealed record Transcript(List<string> Lines, Dictionary<string, byte[]> Captures);
+
+    private static async Task Control(Run run)
+    {
+        run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
+        var dir = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Game.cs"), Game);
+        var module = Path.Combine(dir, "Game.tcsb");
+        await run.MustTcs(["vm", Path.Combine(dir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", module]);
+        var bytes = Convert.ToBase64String(File.ReadAllBytes(module));
+        var context = await Web.Context(run);
+
+        var first = await Script(run, context, bytes);
+        var second = await Script(run, context, bytes);
+        run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
+            + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
+        foreach (var (name, png) in first.Captures)
+            run.Check(png.AsSpan().SequenceEqual(second.Captures[name]), "two runs of the same commands captured different " + name);
+        run.Check(!first.Captures["/ten.png"].AsSpan().SequenceEqual(first.Captures["/held.png"]), "the held key did not change the frame");
+    }
+
+    private static async Task<Transcript> Script(Run run, IBrowserContext context, string module)
+    {
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+        page.PageError += (_, e) =>
+        {
+            lock (errors) errors.Add(e);
+        };
+        var lines = new List<string>();
+        try
+        {
+            await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+            await page.EvaluateAsync("""
+                (module) => window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
+                  argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*")
+                """, module);
+
+            // One command: its line, then the lines lub wrote up to its answer, which is the last
+            async Task<List<JsonObject>> Send(string line)
+            {
+                run.Log("> " + line);
+                var got = await page.EvaluateAsync<string[]>("(line) => window.lubControl.send(line)", line);
+                foreach (var l in got) run.Log("< " + l);
+                lines.AddRange(got);
+                var parsed = got.Select(l => JsonNode.Parse(l) as JsonObject ?? throw new TestFailed("not a JSON object: " + l)).ToList();
+                run.Check(parsed.Count > 0 && parsed[^1].ContainsKey("ok") && parsed.Take(parsed.Count - 1).All(p => p.ContainsKey("event")),
+                    line + " was answered with: " + string.Join(" ", got));
+                return parsed;
+            }
+            async Task<List<JsonObject>> Must(string line)
+            {
+                var got = await Send(line);
+                run.Check(got[^1]["ok"]!.GetValue<bool>(), line + " failed: " + got[^1].ToJsonString());
+                return got;
+            }
+            static long Frame(JsonObject o) => o["frame"]!.GetValue<long>();
+            static string? Text(JsonObject o) => o["text"]?.GetValue<string>();
+
+            var ten = await Must("""{"cmd":"run","frames":10,"capture":"/ten.png"}""");
+            run.Check(Text(ten[0]) == "init" && Frame(ten[0]) == 0, "the first line is not what OnInit wrote: " + ten[0].ToJsonString());
+            run.Check(ten.Count == 12 && ten.Skip(1).Take(10).Select(Frame).SequenceEqual(Enumerable.Range(1, 10).Select(f => (long)f)) && Frame(ten[^1]) == 10,
+                "the lines of 10 frames: " + string.Join(" ", ten.Select(l => l.ToJsonString())));
+
+            await Must("""{"cmd":"key","key":"space","down":true}""");
+            run.Check(Frame((await Must("""{"cmd":"run","frames":1,"capture":"/held.png"}"""))[^1]) == 11, "run 1 after the key");
+            await Must("""{"cmd":"key","key":"space","down":false}""");
+            await Must("""{"cmd":"mouse","x":10,"y":20}""");
+            var moved = await Must("""{"cmd":"run","frames":1}""");
+            run.Check(moved.Any(l => Text(l) == "move 10,20" && Frame(l) == 12), "no line of the mouse move in frame 12");
+
+            var waited = await Must("""{"cmd":"wait","for":"log","text":"t=","frames":5}""");
+            run.Check(Frame(waited[^1]) == 13 && Text(waited[^1])?.StartsWith("t=", StringComparison.Ordinal) == true, "wait log: " + waited[^1].ToJsonString());
+            var inspected = await Must("""{"cmd":"inspect","path":"Game"}""");
+            run.Check(inspected[^1]["nodes"]!.AsArray().Any(n => n!["name"]!.GetValue<string>() == "t"), "inspect has no Game.t: " + inspected[^1].ToJsonString());
+
+            // A failed command changes nothing, and the files did not change, so no reload ends
+            var wrong = await Send("""{"cmd":"key","key":"space","down":false}""");
+            run.Check(!wrong[^1]["ok"]!.GetValue<bool>() && Frame(wrong[^1]) == 13, "releasing a key not held: " + wrong[^1].ToJsonString());
+            var noReload = await Send("""{"cmd":"wait","for":"reload","timeout":0.5}""");
+            run.Check(!noReload[^1]["ok"]!.GetValue<bool>() && Frame(noReload[^1]) == 13, "a reload ended with no change: " + noReload[^1].ToJsonString());
+
+            var captures = new Dictionary<string, byte[]>();
+            foreach (var name in new[] { "/ten.png", "/held.png" })
+                captures[name] = Convert.FromBase64String(await page.EvaluateAsync<string>("""
+                    (name) => { const b = window.FS.readFile(name); let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s); }
+                    """, name));
+            foreach (var (name, png) in captures)
+                run.Check(png.Length > 8 && png[1] == (byte)'P' && png[2] == (byte)'N' && png[3] == (byte)'G', name + " is not a PNG");
+
+            // The answer to quit is the last line, after what OnQuit wrote
+            var quit = await Must("""{"cmd":"quit"}""");
+            run.Check(quit.Count == 2 && Text(quit[0]) == "bye" && Frame(quit[0]) == 13, "the lines of quit: " + string.Join(" ", quit.Select(l => l.ToJsonString())));
+            lock (errors) run.Check(errors.Count == 0, "page errors: " + string.Join("; ", errors));
+            return new Transcript(lines, captures);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+}
+#endif

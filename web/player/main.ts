@@ -5,6 +5,7 @@
 //   3. Creates the WebGPU device and passes it to lub.js via Module.preinitializedWebGPUDevice.
 //   4. Receives `setFiles` (start: files, entry, argv, env) and `syncFiles` (re-place files after start).
 //   5. Places files a sample may read into MEMFS before main (the runtime's Io only looks at MEMFS).
+//   6. With --control in argv, window.lubControl.send(line) drives the player with the lines of the protocol (docs/manual/11-export-and-run.md).
 // The C side checks the entry's .batch and the module mtime every frame (src/vm_player.c), and Io checks the mtime when reading (src/api_io.c), so syncFiles only needs to rewrite the files.
 
 import { initSlang } from "../lib/slang-bridge";
@@ -20,6 +21,7 @@ declare global {
       entry: string,
       stage: number,
     ) => { wgsl: string; reflectJson: string } | { error: string };
+    lubControl?: { send(line: string): Promise<string[]> };
   }
 }
 
@@ -248,6 +250,11 @@ async function startWasm() {
     locateFile: (path: string) => import.meta.env.BASE_URL + wasmDir + path,
     preRun: [],
     arguments: pendingArgv ?? [pendingEntry || "01_triangle"],
+    onControlLine: controlLine,
+    onRuntimeInitialized: () => {
+      controlReady = true;
+      controlFlush();
+    },
   };
   const env = Object.entries(pendingEnv);
   if (env.length > 0) {
@@ -295,6 +302,46 @@ async function startWasm() {
   document.body.appendChild(s);
   watchRuntimeReady();
 }
+
+// --control: the program's end of the protocol, as stdin and stdout are on native.
+// send(line) gives lub one command line, and resolves with the lines lub writes from the answer before it up to its answer (the last one):
+// the events of the frames it ran, then the answer. Lines lub writes before the first answer (OnInit) come with the first command.
+// One answer comes per line, in order, so the page matches answers to commands by order.
+// lub takes the next command in a later iteration of the browser's frame loop, so a run of N frames is answered after N animation frames at least.
+const controlLines: string[] = [];
+const controlWaiting: ((lines: string[]) => void)[] = [];
+const controlQueued: string[] = [];
+// lub takes lines once its runtime is up (lines before main wait in lub for --control to start)
+let controlReady = false;
+
+function controlLine(line: string) {
+  controlLines.push(line);
+  if (!line.startsWith('{"ok":')) return;
+  controlWaiting.shift()?.(controlLines.splice(0));
+}
+
+function controlFlush() {
+  if (!controlReady) return;
+  for (const line of controlQueued.splice(0))
+    window.Module.ccall("lub_control", null, ["string"], [line + "\n"]);
+}
+
+window.lubControl = {
+  send(line: string): Promise<string[]> {
+    if (!pendingArgv?.includes("--control"))
+      return Promise.reject(
+        new Error("the player was not started with --control"),
+      );
+    if (line.includes("\n"))
+      return Promise.reject(new Error("a command is one line"));
+    const answered = new Promise<string[]>((resolve) =>
+      controlWaiting.push(resolve),
+    );
+    controlQueued.push(line);
+    controlFlush();
+    return answered;
+  },
+};
 
 window.addEventListener("message", (e: MessageEvent) => {
   const d = (e.data || {}) as {

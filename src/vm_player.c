@@ -1733,6 +1733,7 @@ EMSCRIPTEN_KEEPALIVE void lub_vm_shutdown(void) {
   p->shutting_down = true;
   emscripten_cancel_main_loop();
   call_quit(p);
+  control_end();
   free_vm(p);
   lub_host_destroy(p->ctx);
   p->ctx = NULL;
