@@ -1291,6 +1291,7 @@ public sealed class IlExporter
         return type == IlType.Unknown ? null : type;
     }
 
+    // The positional constructor of a record with a parameter list (the Declarer makes one for each)
     private static Symbol PositionalCtor(TypeDeclSym t)
     {
         foreach (var c in t.Ctors)

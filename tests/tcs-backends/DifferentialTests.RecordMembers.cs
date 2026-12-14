@@ -26,7 +26,7 @@ public class RecordMembersDifferentialTests
                 public List<int> Items = new List<int>();
                 public Func<int> Get = () => X + 100;
             }
-            public record G<T>(T First) { public T Second; public int Count { get; set; } }
+            public record G<T>(T First) { public T Second; public int Count { get; set; } public T Copy = First; }
             public record struct S(int X) { public int Y = X * 3; public string Z { get; set; } = "s" + X; }
             public static class P
             {
@@ -64,7 +64,7 @@ public class RecordMembersDifferentialTests
                     g2.Second = "c";
                     Console.WriteLine(g1 == g2);
                     var g3 = g1 with { Count = 7 };
-                    Console.WriteLine(g3.First + g3.Second + g3.Count);
+                    Console.WriteLine(g3.First + g3.Second + g3.Count + g3.Copy);
                     var s = new S(4);
                     var s2 = s with { X = 1 };
                     Console.WriteLine(s.Y + s.Z + " " + s2.X + s2.Y + s2.Z + " " + (s == s2));
@@ -85,7 +85,7 @@ public class RecordMembersDifferentialTests
             1
             True b2
             False
-            ab7
+            ab7a
             12s4 112s4 False
             """.ReplaceLineEndings("\n"), output);
     }
