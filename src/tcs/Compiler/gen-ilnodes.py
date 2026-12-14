@@ -272,6 +272,8 @@ SCALAR = {
     'string': 'Str({})', 'int': '_h.Int({})', 'float': '_h.Float({})', 'bool': '_h.Int({} ? 1 : 0)',
     'IlType': 'Type({})', 'IlType?': 'Type({})', 'IlRef': 'Ref({})', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
     'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})', 'List<IlOverride>': 'Overrides({})',
+    # The operation of a built-in call: its number in the table (BuiltinTable.cs), which the table's hash pins
+    'BuiltinOp': '_h.Int((int){})',
 }
 all_fields = {}
 for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):

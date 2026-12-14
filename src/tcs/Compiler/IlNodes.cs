@@ -1162,7 +1162,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1289170958;
+    public const int Format = 273271907;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
@@ -1257,7 +1257,7 @@ public sealed class IlHash
         if (node is IlCall nIlCall)
         {
             _h.Int(9);
-            Str(nIlCall.Callee);
+            _h.Int((int)nIlCall.Op);
             _h.Int(nIlCall.Args.Count);
             Type(nIlCall.Ty);
             Pos(nIlCall.Origin);
