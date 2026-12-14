@@ -3,8 +3,8 @@ using static Tcs.BoundTypes;
 
 namespace Tcs;
 
-// Names, member accesses and element accesses as values: what Lookup finds, read. A local is a BoundLocal, a field a BoundField on its receiver (`this` for a simple name),
-// a property with accessors a BoundProperty, a constant its value; a type, a namespace and methods are operands that are not values (BinderState).
+// Names, member accesses and element accesses as values: what Lookup finds, read. A local is a LocalPlace, a field a FieldPlace on its receiver (`this` for a simple name),
+// a property with accessors a PropertyPlace, a constant its value; a type, a namespace and methods are operands that are not values (BinderState).
 // `a?.b` starts a chain (BoundChain), and a member, an element or a call on a chain goes on with it.
 public sealed class AccessBinder
 {
@@ -57,19 +57,19 @@ public sealed class AccessBinder
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
         if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
-        if (f.Kind == RefKind.Local) return new Operand(new BoundLocal(f.Local!, type, origin), type, f.Const);
+        if (f.Kind == RefKind.Local) return new Operand(_b.Lvalues.Local(f.Local!, type, origin), type, f.Const);
         if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
         if (f.Kind == RefKind.Field || f.Kind == RefKind.Property)
         {
             if (f.Kind == RefKind.Property && IsAccessed(s))
             {
-                if (s!.IsStatic) return new Operand(new BoundProperty(null, s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
+                if (s!.IsStatic) return new Operand(_b.Lvalues.Property(null, s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
                 if (s.Owner!.IsInterface) return No(NotStorage(s), type, origin, f.Const);
-                return new Operand(new BoundProperty(new BoundThis(s.Owner.SelfType(), origin), s, null, type, origin), type, f.Const);
+                return new Operand(_b.Lvalues.Property(_b.Lvalues.This(s.Owner.SelfType(), origin), s, null, type, origin), type, f.Const);
             }
             if (!IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
-            if (s!.IsStatic) return new Operand(new BoundStaticField(s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
-            return new Operand(new BoundField(new BoundThis(s.Owner!.SelfType(), origin), s, type, origin), type, f.Const);
+            if (s!.IsStatic) return new Operand(_b.Lvalues.Static(s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
+            return new Operand(_b.Lvalues.Field(_b.Lvalues.This(s.Owner!.SelfType(), origin), s, type, origin), type, f.Const);
         }
         return No("name", type, origin, f.Const);
     }
@@ -219,18 +219,18 @@ public sealed class AccessBinder
         if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
         if (f.Kind == RefKind.Property && IsAccessed(s))
         {
-            if (s.IsStatic) return new Operand(new BoundProperty(null, s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
+            if (s.IsStatic) return new Operand(_b.Lvalues.Property(null, s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
             if (!IsReceiver(on.Type)) _b.Refuse("member receiver");
-            return new Operand(new BoundProperty(_b.Val(on, recvNode), s, null, type, origin), type, f.Const);
+            return new Operand(_b.Lvalues.Property(_b.Val(on, recvNode), s, null, type, origin), type, f.Const);
         }
         // An element of a tuple is its field ItemN, whatever name the tuple type gives it
         bool element = s.Kind == SymKind.Field && s.Owner == null && !s.IsStatic && on.Type.Kind == TypeKind.Tuple;
         if (!element && !IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
-        if (s.IsStatic) return new Operand(new BoundStaticField(s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
+        if (s.IsStatic) return new Operand(_b.Lvalues.Static(s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
         if (!(IsObject(on.Type) && on.Type.Kind == TypeKind.Class || IsStruct(on.Type))) _b.Refuse("member receiver");
         var recv = _b.Val(on, recvNode);
         if (recv.Type.Canon != on.Type.Canon) _b.Refuse("member receiver of " + recv.Type.Name);
-        return new Operand(new BoundField(recv, s, type, origin), type, f.Const);
+        return new Operand(_b.Lvalues.Field(recv, s, type, origin), type, f.Const);
     }
 
     private BoundExpr NoMember(Symbol s, TypeSym type, int origin)
@@ -405,6 +405,6 @@ public sealed class AccessBinder
         var recv = _b.Val(on, ea.A!);
         var at = _b.Val(index, ea.Item(0));
         if (at.Type.Canon != key.Canon) return No("index of type " + at.Type.Name, type, origin, null);
-        return new Operand(new BoundElement(recv, at, type, origin), type, null);
+        return new Operand(_b.Lvalues.Element(recv, at, type, origin), type, null);
     }
 }

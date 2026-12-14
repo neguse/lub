@@ -47,7 +47,7 @@ tcs/
     Lookup.cs            名前と member の lookup (候補を全部返す)
     Overloads.cs         overload 解決と generic の型推論
     Conversions.cs       変換 (暗黙と明示の分類、変換の node)
-    Lvalues.cs           代入の先と、書ける場所かどうか
+    Lvalues.cs           代入の先と、書ける場所かどうか。bound tree の place (変数を表す node: local、struct の this、field、static field、property、配列の要素、List と Dictionary の要素、discard) は、binder がここでだけ作る
     BodySummary.cs       body の要約: 使う generic な entity と type parameter (位置と一緒に)、entry の Main を名指すか、GC.Collect を呼ぶか。assemble が木を読まずに要る instance を集めるためのもので、木の hash (BoundBody.Bound) と同じく必要なときだけ作る
     LocalFacts.cs        body の bind の終わりに、local と lambda に番号と、何が書くか (式の途中で書かれる、別の lambda が書く) を書く。order の pass が読む
     Constants.cs         literal の値と constant folding
@@ -58,7 +58,7 @@ tcs/
     Flow.cs              bound tree の上の flow analysis。local が代入済みかを評価の順にたどり、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
-    Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
+    Places.cs            bound tree の place が実行の時に変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
     Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
     Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、IlNames.cs が作る。名前の text は Names.cs (名前の text を作る唯一の module。C# の表示、host の名前、C の識別子) が作る。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある

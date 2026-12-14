@@ -86,6 +86,7 @@ public class NodeFamilyTests
             return BoundRewrite.Expr(e, this);
         }
 
+        public Place Place(Place p) => BoundRewrite.Place(p, this);
         public BoundStat Stat(BoundStat s) => BoundRewrite.Stat(s, this);
         public BoundBlock Block(BoundBlock b) => BoundRewrite.Block(b, this);
         public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
@@ -122,7 +123,7 @@ public class NodeFamilyTests
     public void AKindThatAPassRemoves_IsNotInATreeOfTheStageAfterIt()
     {
         var x = new LocalSym("x", Int);
-        var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new BoundLocal(x, Int, BoundPos.None), Lit(1), null, false, Int, BoundPos.None), BoundPos.None);
+        var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new LocalPlace(x, Int, BoundPos.None), Lit(1), null, false, Int, BoundPos.None), BoundPos.None);
         // Inside a function value too
         var lambda = new BoundExprStat(new BoundLambda(new LambdaSym(BoundPos.None), [], new BoundBlock([compound]), Int, BoundPos.None), BoundPos.None);
         var tree = new BoundBlock([new BoundLocalDecl(x, Lit(0), Int, BoundPos.None), lambda]);

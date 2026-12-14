@@ -693,7 +693,7 @@ public sealed class Instantiator : TempSource
         }
         if (s is BoundMultiAssign multi)
         {
-            var targets = Exprs(multi.Targets);
+            var targets = Places(multi.Targets);
             var before = Block(multi.Before);
             var values = Exprs(multi.Values);
             return targets == multi.Targets && before == multi.Before && values == multi.Values ? s : new BoundMultiAssign(targets, before, values, multi.Pos);
@@ -817,6 +817,103 @@ public sealed class Instantiator : TempSource
 
     // ---- Expressions ----
 
+    // ---- Places: a place stays a place, of the closed types ----
+
+    private Place Place(Place p)
+    {
+        if (p is LocalPlace read) return Read(read);
+        if (p is FieldPlace field) return Field(field);
+        if (p is PropertyPlace property) return Property(property);
+        if (p is StaticPlace stat) return StaticPlaceOf(stat);
+        if (p is ElementPlace element) return Element(element);
+        if (p is IndexerPlace indexed) return Indexer(indexed);
+        if (p is DiscardPlace dropped) return Dropped(dropped);
+        if (p is ThisPlace structThis) return Self(structThis);
+        return p;
+    }
+
+    private List<Place> Places(List<Place> list)
+    {
+        List<Place>? r = null;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var x = Place(list[i]);
+            if (r == null)
+            {
+                if (x == list[i]) continue;
+                r = new List<Place>();
+                for (int j = 0; j < i; j++) r.Add(list[j]);
+            }
+            r.Add(x);
+        }
+        return r != null ? r : list;
+    }
+
+    private LocalPlace Read(LocalPlace read)
+    {
+        var l = Local(read.Local);
+        var t = Type(read.Type);
+        return l == read.Local && t == read.Type ? read : new LocalPlace(l, t, read.Pos);
+    }
+
+    private ThisPlace Self(ThisPlace structThis)
+    {
+        var t = Type(structThis.Type);
+        return t == structThis.Type ? structThis : new ThisPlace(t, structThis.Pos);
+    }
+
+    private FieldPlace Field(FieldPlace field)
+    {
+        var recv = Expr(field.Recv);
+        var s = Instance(field.Field, field.Recv.Type, recv.Type);
+        var t = Type(field.Type);
+        return recv == field.Recv && s == field.Field && t == field.Type ? field : new FieldPlace(recv, s, t, field.Pos);
+    }
+
+    private Place Property(PropertyPlace property)
+    {
+        var t = Type(property.Type);
+        if (property.Recv == null)
+        {
+            var shared = Static(property.Property, property.TypeArgs);
+            return shared == property.Property && t == property.Type ? property : new PropertyPlace(null, shared, null, t, property.Pos);
+        }
+        var recv = Expr(property.Recv);
+        var s = Instance(property.Property, property.Recv.Type, recv.Type);
+        // A property of an interface that the argument implements as a field or as a property without accessors is that storage
+        if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new FieldPlace(recv, s, t, property.Pos);
+        return recv == property.Recv && s == property.Property && t == property.Type ? property : new PropertyPlace(recv, s, null, t, property.Pos);
+    }
+
+    private StaticPlace StaticPlaceOf(StaticPlace stat)
+    {
+        var s = Static(stat.Field, stat.TypeArgs);
+        var t = Type(stat.Type);
+        return s == stat.Field && t == stat.Type ? stat : new StaticPlace(s, null, t, stat.Pos);
+    }
+
+    private ElementPlace Element(ElementPlace element)
+    {
+        var recv = Expr(element.Recv);
+        var index = Expr(element.Index);
+        var t = Type(element.Type);
+        return recv == element.Recv && index == element.Index && t == element.Type ? element : new ElementPlace(recv, index, t, element.Pos);
+    }
+
+    private IndexerPlace Indexer(IndexerPlace indexed)
+    {
+        var recv = Expr(indexed.Recv);
+        var index = Expr(indexed.Index);
+        var t = Type(indexed.Type);
+        return recv == indexed.Recv && index == indexed.Index && t == indexed.Type ? indexed : new IndexerPlace(recv, index, t, indexed.Pos);
+    }
+
+    private DiscardPlace Dropped(DiscardPlace dropped)
+    {
+        var t = Type(dropped.Type);
+        return t == dropped.Type ? dropped : new DiscardPlace(t, dropped.Pos);
+    }
+
     private List<BoundExpr> Exprs(List<BoundExpr> list)
     {
         List<BoundExpr>? r = null;
@@ -859,24 +956,13 @@ public sealed class Instantiator : TempSource
             var t = Type(lit.Type);
             return t == lit.Type ? e : lit with { Type = t };
         }
-        if (e is BoundLocal read)
-        {
-            var l = Local(read.Local);
-            var t = Type(read.Type);
-            return l == read.Local && t == read.Type ? e : new BoundLocal(l, t, read.Pos);
-        }
-        if (e is BoundThis me)
+        if (e is LocalPlace read) return Read(read);
+        if (e is ThisValue me)
         {
             var t = Type(me.Type);
-            return t == me.Type ? e : new BoundThis(t, me.Pos);
+            return t == me.Type ? e : new ThisValue(t, me.Pos);
         }
-        if (e is BoundField field)
-        {
-            var recv = Expr(field.Recv);
-            var s = Instance(field.Field, field.Recv.Type, recv.Type);
-            var t = Type(field.Type);
-            return recv == field.Recv && s == field.Field && t == field.Type ? e : new BoundField(recv, s, t, field.Pos);
-        }
+        if (e is FieldPlace field) return Field(field);
         if (e is BoundCall call) return Call(call);
         if (e is BoundBinary binary)
         {
@@ -912,7 +998,7 @@ public sealed class Instantiator : TempSource
         if (e is BoundConversion conv) return Conversion(conv);
         if (e is BoundAssign assign)
         {
-            var target = Expr(assign.Target);
+            var target = Place(assign.Target);
             var value = Expr(assign.Value);
             var t = Type(assign.Type);
             return target == assign.Target && value == assign.Value && t == assign.Type ? e : new BoundAssign(target, value, t, assign.Pos);
@@ -925,26 +1011,8 @@ public sealed class Instantiator : TempSource
             if (check.E.Type.Kind == TypeKind.TypeParam && inner.Type.IsValueType && inner.Type.Kind != TypeKind.Nullable) return inner;
             return inner == check.E && t == check.Type ? e : new BoundNonNull(inner, t, check.Pos);
         }
-        if (e is BoundProperty property)
-        {
-            var t = Type(property.Type);
-            if (property.Recv == null)
-            {
-                var shared = Static(property.Property, property.TypeArgs);
-                return shared == property.Property && t == property.Type ? e : new BoundProperty(null, shared, null, t, property.Pos);
-            }
-            var recv = Expr(property.Recv);
-            var s = Instance(property.Property, property.Recv.Type, recv.Type);
-            // A property of an interface that the argument implements as a field or as a property without accessors is that storage
-            if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new BoundField(recv, s, t, property.Pos);
-            return recv == property.Recv && s == property.Property && t == property.Type ? e : new BoundProperty(recv, s, null, t, property.Pos);
-        }
-        if (e is BoundStaticField stat)
-        {
-            var s = Static(stat.Field, stat.TypeArgs);
-            var t = Type(stat.Type);
-            return s == stat.Field && t == stat.Type ? e : new BoundStaticField(s, null, t, stat.Pos);
-        }
+        if (e is PropertyPlace property) return Property(property);
+        if (e is StaticPlace stat) return StaticPlaceOf(stat);
         if (e is BoundConditional choice)
         {
             var cond = Expr(choice.Cond);
@@ -953,13 +1021,9 @@ public sealed class Instantiator : TempSource
             var t = Type(choice.Type);
             return cond == choice.Cond && a == choice.WhenTrue && b == choice.WhenFalse && t == choice.Type ? e : new BoundConditional(cond, a, b, t, choice.Pos);
         }
-        if (e is BoundElement element)
-        {
-            var recv = Expr(element.Recv);
-            var index = Expr(element.Index);
-            var t = Type(element.Type);
-            return recv == element.Recv && index == element.Index && t == element.Type ? e : new BoundElement(recv, index, t, element.Pos);
-        }
+        if (e is ElementPlace element) return Element(element);
+        if (e is IndexerPlace indexed) return Indexer(indexed);
+        if (e is ThisPlace structThis) return Self(structThis);
         if (e is BoundBuiltinMember member)
         {
             var recv = Expr(member.Recv);
@@ -990,15 +1054,11 @@ public sealed class Instantiator : TempSource
         if (e is BoundOutCall outs)
         {
             var inner = Expr(outs.Call);
-            var places = Exprs(outs.Outs);
+            var places = Places(outs.Outs);
             var t = Type(outs.Type);
             return inner == outs.Call && places == outs.Outs && t == outs.Type ? e : new BoundOutCall(inner, places, t, outs.Pos);
         }
-        if (e is BoundDiscard dropped)
-        {
-            var t = Type(dropped.Type);
-            return t == dropped.Type ? e : new BoundDiscard(t, dropped.Pos);
-        }
+        if (e is DiscardPlace dropped) return Dropped(dropped);
         if (e is BoundRecord record)
         {
             var values = Exprs(record.Values);
@@ -1071,7 +1131,7 @@ public sealed class Instantiator : TempSource
         }
         if (e is BoundCompoundAssign compound)
         {
-            var target = Expr(compound.Target);
+            var target = Place(compound.Target);
             var value = compound.Op == BoundBinaryOp.StringConcat ? ConcatOperand(compound.Value) : Expr(compound.Value);
             var t = Type(compound.Type);
             var op = compound.Operator != null ? Static(compound.Operator, IlTypes.UnwrapNullable(compound.Target.Type).Args) : null;
@@ -1309,6 +1369,6 @@ public sealed class Instantiator : TempSource
         var local = new LocalSym(Names.Temp("b" + _temps), value.Type);
         _temps++;
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
-        return new BoundLocal(local, value.Type, value.Pos);
+        return new LocalPlace(local, value.Type, value.Pos);
     }
 }

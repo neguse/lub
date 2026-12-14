@@ -458,7 +458,7 @@ public sealed class CallBinder
                     var l = new LocalSym(a.Text, lt);
                     BinderState.Track(l);
                     _b.Declare(a, l);
-                    args.Ops[i] = new Operand(new BoundLocal(l, lt, _b.Pos(a)), lt, null);
+                    args.Ops[i] = new Operand(_b.Lvalues.Local(l, lt, _b.Pos(a)), lt, null);
                 }
                 else if (a.Kind == NodeKind.PatDiscard)
                 {
@@ -490,7 +490,7 @@ public sealed class CallBinder
     }
 
     // The place an out argument names, of the type of its parameter: a local (`out x`, or `out var x`, which declares it before the statement) or a discard
-    private BoundExpr OutPlace(ArgList args, int i, TypeSym type)
+    private Place OutPlace(ArgList args, int i, TypeSym type)
     {
         var x = args.Value(i);
         var op = args.Ops[i];
@@ -505,7 +505,7 @@ public sealed class CallBinder
             _b.Refuse("out argument of type " + type.Name);
             return new BoundBad(type, origin);
         }
-        if (x.Kind == NodeKind.PatDiscard || x.Kind == NodeKind.PatDecl && x.Text == "_") return new BoundDiscard(type, origin);
+        if (x.Kind == NodeKind.PatDiscard || x.Kind == NodeKind.PatDecl && x.Text == "_") return _b.Lvalues.Discard(type, origin);
         if (x.Kind == NodeKind.PatDecl)
         {
             var declared = op.IsBound ? BinderState.Local(op.E) : null;
@@ -516,7 +516,7 @@ public sealed class CallBinder
             }
             if (_b.Declared == null) _b.Declared = new List<BoundStat>();
             _b.Declared.Add(new BoundLocalDecl(declared.Local, null, declared.Local.Type, origin));
-            return new BoundLocal(declared.Local, declared.Local.Type, origin);
+            return _b.Lvalues.Local(declared.Local, declared.Local.Type, origin);
         }
         var local = op.IsBound ? BinderState.Local(op.E) : null;
         if (x.Kind != NodeKind.Name || local == null || local.Local.IsConst)
@@ -529,7 +529,7 @@ public sealed class CallBinder
             _b.Refuse("out argument of " + local.Local.Type.Name + " for " + type.Name);
             return new BoundBad(type, origin);
         }
-        return new BoundLocal(local.Local, local.Local.Type, origin);
+        return _b.Lvalues.Local(local.Local, local.Local.Type, origin);
     }
 
     // A value given for a place of the type given. A null literal has no type of its own: it has the type of the place
@@ -540,7 +540,7 @@ public sealed class CallBinder
     }
 
     /// <summary>呼び出しの引数の node。各引数は parameter の型 (宣言する型の型引数 typeArgs と method の型引数 methodArgs を入れた型) で、先頭の skip 個の parameter は引数を持たない (extension method の receiver)。省いた引数は parameter の default の値。out の引数の場所は outs に入る (out を取らない呼び出しは null を渡す)。</summary>
-    public List<BoundExpr>? Arguments(ArgList args, Symbol? method, List<ParamSym>? parameters, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int skip, List<BoundExpr>? outs, int origin)
+    public List<BoundExpr>? Arguments(ArgList args, Symbol? method, List<ParamSym>? parameters, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs, int skip, List<Place>? outs, int origin)
     {
         var call = args.Call;
         int count = call.List != null ? call.List.Count : 0;
@@ -611,7 +611,7 @@ public sealed class CallBinder
         var chain = BinderState.Chain(callee.E);
         var ct = chain != null ? chain.InnerType : callee.Type;
         // A property with an accessor, named without a receiver, has no bound node as the callee
-        bool property = calleeNode.Kind == NodeKind.Name && callee.E is BoundProperty;
+        bool property = calleeNode.Kind == NodeKind.Name && callee.E is PropertyPlace;
         // The callee is evaluated, and for `?.` held, before the arguments
         Operand on;
         if (link)
@@ -684,7 +684,7 @@ public sealed class CallBinder
         // An extension method called on its first argument: `xs.Total(f)` is `Agg.Total(xs, f)`
         bool reduced = isExt && callee.Kind == NodeKind.Member && callee.A != null && !typeReceiver;
         var ownerArgs = CalleeOwnerArgs(call, m, receiver != null ? recvOp.Type : null);
-        var outs = new List<BoundExpr>();
+        var outs = new List<Place>();
         var given = Arguments(args, m, m.Params, ownerArgs, args.TypeArgs, reduced ? 1 : 0, outs, origin);
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
         BoundExpr? recv = null;
@@ -707,7 +707,7 @@ public sealed class CallBinder
         }
         else if (!m.IsStatic)
         {
-            if (callee.Kind == NodeKind.Name) recv = new BoundThis(owner.SelfType(), origin);
+            if (callee.Kind == NodeKind.Name) recv = _b.Lvalues.This(owner.SelfType(), origin);
             else if (callee.Kind == NodeKind.Member && callee.A != null && IsReceiver(recvOp.Type)) recv = _b.Val(recvOp, callee.A);
             else return No("call receiver", type, origin);
         }
@@ -728,7 +728,7 @@ public sealed class CallBinder
         if (m.Params == null || count > m.Params.Count) return No("call arguments", type, origin);
         var parameters = new List<ParamSym>();
         for (int i = 0; i < count; i++) parameters.Add(m.Params[i]);
-        var outs = new List<BoundExpr>();
+        var outs = new List<Place>();
         var given = Arguments(args, m, parameters, null, null, 0, outs, origin);
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
         BoundExpr? recv = null;
@@ -973,7 +973,7 @@ public sealed class CallBinder
             typeArgs = rt.Args;
         }
         else if (!m.IsStatic || !typeReceiver) return No("builtin " + m.Builtin, type, origin);
-        var outs = new List<BoundExpr>();
+        var outs = new List<Place>();
         var given = Arguments(args, m, m.Params, typeArgs, null, 0, outs, origin);
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
         if (given.Count != 1 || outs.Count != 1) return No("builtin " + m.Builtin, type, origin);

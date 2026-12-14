@@ -93,9 +93,9 @@ public sealed class IlGen
             {
                 if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, At(stat.Pos));
                 // An assignment to a property is a call of its set accessor
-                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), At(stat.Pos));
+                if (assign.Target is PropertyPlace set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), At(stat.Pos));
                 // A value that is evaluated and dropped
-                if (assign.Target is BoundDiscard) return new IlLocal("_", Expr(assign.Value), null, At(stat.Pos));
+                if (assign.Target is DiscardPlace) return new IlLocal("_", Expr(assign.Value), null, At(stat.Pos));
                 return new IlAssign(Expr(assign.Target), Expr(assign.Value), At(stat.Pos));
             }
             return new IlCallStat(Expr(stat.E), At(stat.Pos));
@@ -213,13 +213,14 @@ public sealed class IlGen
             if (lit.Type.Kind == TypeKind.Enum) return new IlLit(IlLitKind.Int, lit.Value.I, 0f, "", IlTypes.Type(lit.Type), null);
             return IlLiterals.Of(lit.Value);
         }
-        if (e is BoundLocal local)
+        if (e is LocalPlace local)
         {
             if (local.Local.IsTemp) _tempReads[local.Local] = ReadsOf(local.Local) + 1;
             return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         }
-        if (e is BoundThis me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);
-        if (e is BoundField field) return new IlField(Expr(field.Recv), IlNames.Field(field.Field), null, null);
+        if (e is ThisValue me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);
+        if (e is ThisPlace structThis) return new IlVar(Names.This, IlTypes.Type(structThis.Type), null);
+        if (e is FieldPlace field) return new IlField(Expr(field.Recv), IlNames.Field(field.Field), null, null);
         if (e is BoundCall call)
         {
             var args = new List<IlExpr>();
@@ -244,8 +245,8 @@ public sealed class IlGen
         if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
-        if (e is BoundProperty shared && shared.Recv == null) return StaticCall(IlNames.Getter(shared.Property), new List<IlExpr>(), null);
-        if (e is BoundProperty get)
+        if (e is PropertyPlace shared && shared.Recv == null) return StaticCall(IlNames.Getter(shared.Property), new List<IlExpr>(), null);
+        if (e is PropertyPlace get)
         {
             // The get accessor of a property of an object, or of a struct (a function of the type that takes the struct)
             if (IlTypes.IsUserStruct(get.Recv!.Type)) return new IlStaticCall(IlNames.Getter(get.Property), One(Expr(get.Recv)), null, null);
@@ -257,7 +258,7 @@ public sealed class IlGen
             var value = Expr(own.E);
             return new IlStructCopy(value, own.Type.Kind == TypeKind.Nullable, value.Ty, null);
         }
-        if (e is BoundStaticField stat) return StaticField(stat.Field);
+        if (e is StaticPlace stat) return StaticField(stat.Field);
         if (e is BoundRecord record)
         {
             var members = new List<IlOverride>();
@@ -291,7 +292,8 @@ public sealed class IlGen
         }
         if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(IlNames.Method(group.Method), null, null));
         if (e is BoundLambda function) return Lambda(function);
-        if (e is BoundElement element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
+        if (e is ElementPlace element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
+        if (e is IndexerPlace indexed) return Element(indexed.Recv.Type, Expr(indexed.Recv), Expr(indexed.Index));
         if (e is BoundBuiltinMember member) return BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
         if (e is BoundBuiltinCall builtin) return Builtin(builtin);
         if (e is BoundFormat format)
@@ -894,7 +896,7 @@ public sealed class IlGen
 
     // The call of the set accessor: of a static property (it has no receiver; of the host, for a property of a host type),
     // of a property of a struct (a function of the type that takes the struct), or of a property of an object
-    private static IlExpr PropSet(BoundProperty set, IlExpr? recv, IlExpr value)
+    private static IlExpr PropSet(PropertyPlace set, IlExpr? recv, IlExpr value)
     {
         var setter = IlNames.Setter(set.Property);
         if (recv == null) return StaticCall(setter, One(value), IlType.Void);

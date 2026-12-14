@@ -151,9 +151,9 @@ public sealed class UseWalk
             if (builtin.Method.Builtin == "GC.Collect") Collects = true;
             if (builtin.Recv != null && builtin.Recv.Type.Kind == TypeKind.TypeParam) Use(UseKind.ConstrainedCall, builtin.Recv.Type, builtin.Method, builtin.Pos);
         }
-        else if (node is BoundField field) Entity(field.Field, ArgsOf(field.Recv.Type), null, field.Pos);
-        else if (node is BoundStaticField stat) Entity(stat.Field, stat.TypeArgs, null, stat.Pos);
-        else if (node is BoundProperty property)
+        else if (node is FieldPlace field) Entity(field.Field, ArgsOf(field.Recv.Type), null, field.Pos);
+        else if (node is StaticPlace stat) Entity(stat.Field, stat.TypeArgs, null, stat.Pos);
+        else if (node is PropertyPlace property)
         {
             Entity(property.Property, property.Recv != null ? ArgsOf(property.Recv.Type) : property.TypeArgs, null, property.Pos);
             if (property.Recv != null && property.Recv.Type.Kind == TypeKind.TypeParam) Use(UseKind.ConstrainedCall, property.Recv.Type, property.Property, property.Pos);

@@ -80,7 +80,7 @@ public sealed class Copy : BoundRewriter
         foreach (var local in locals)
         {
             if (!IlTypes.IsMutableStruct(local.Type)) continue;
-            var read = new BoundLocal(local, local.Type, origin);
+            var read = new LocalPlace(local, local.Type, origin);
             stats.Add(new BoundExprStat(new BoundAssign(read, new BoundCopy(read, local.Type, origin), local.Type, origin), origin));
         }
         if (stats.Count == 0) return body;
@@ -91,10 +91,10 @@ public sealed class Copy : BoundRewriter
     // `target = value`: the target is a place (its operands are values), and the value goes into it
     private BoundExpr Assign(BoundAssign assign)
     {
-        var target = Expr(assign.Target);
+        var target = Place(assign.Target);
         var value = Expr(assign.Value);
         // What is read only to find a fault is dropped, and a call that writes places gives its values to the places itself
-        if (!(target is BoundDiscard || value is BoundOutCall))
+        if (!(target is DiscardPlace || value is BoundOutCall))
         {
             value = Copied(value);
         }
@@ -104,7 +104,7 @@ public sealed class Copy : BoundRewriter
     public BoundExpr Expr(BoundExpr e)
     {
         // The nodes a body is mostly made of come first. A node with no operand has no copy point in it
-        if (e is BoundLocal || e is BoundLiteral || e is BoundThis) return e;
+        if (e is LocalPlace || e is BoundLiteral || e is ThisValue || e is ThisPlace) return e;
         if (e is BoundLambda function)
         {
             var body = Entered(function.Params, Block(function.Body), function.Pos);
@@ -118,12 +118,7 @@ public sealed class Copy : BoundRewriter
             var args = Passed(call.Args);
             return recv == call.Recv && args == call.Args ? call : call with { Recv = recv, Args = args };
         }
-        if (mapped is BoundProperty property)
-        {
-            if (property.Recv == null) return property;
-            var recv = Receiver(property.Recv);
-            return recv == property.Recv ? property : property with { Recv = recv };
-        }
+        if (mapped is PropertyPlace property) return Property(property);
         if (mapped is BoundNew made)
         {
             var args = Passed(made.Args);
@@ -173,6 +168,21 @@ public sealed class Copy : BoundRewriter
             return copied with { Src = src, Values = Passed(copied.Values) };
         }
         return mapped;
+    }
+
+    // A place: its operands are values, and a property of a struct value is called on a copy of it
+    public Place Place(Place p)
+    {
+        var mapped = BoundRewrite.Place(p, this);
+        if (mapped is PropertyPlace property) return Property(property);
+        return mapped;
+    }
+
+    private PropertyPlace Property(PropertyPlace property)
+    {
+        if (property.Recv == null) return property;
+        var recv = Receiver(property.Recv);
+        return recv == property.Recv ? property : property with { Recv = recv };
     }
 
     private static List<BoundExpr> Passed(List<BoundExpr> values)

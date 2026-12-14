@@ -26,7 +26,7 @@ public class FlowTests
 
     private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, BoundPos.None);
     private static BoundExpr Lit(bool v) => new BoundLiteral(ConstValue.OfBool(v), Bool, BoundPos.None);
-    private static BoundExpr Read(LocalSym l) => new BoundLocal(l, l.Type, BoundPos.None);
+    private static LocalPlace Read(LocalSym l) => new LocalPlace(l, l.Type, BoundPos.None);
     // `l = 1`, an int
     private static BoundExpr Set(LocalSym l) => new BoundAssign(Read(l), Lit(1), Int, BoundPos.None);
     // `(l = 1) > 0`, a bool that assigns l when it is evaluated
@@ -110,10 +110,10 @@ public class FlowTests
         var list = new BoundItems([], types.ListOf(Int), BoundPos.None);
         // (x, list[x]) = (1, 2): the index is read before x is written
         Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None),
-            new BoundMultiAssign([Read(x), new BoundElement(list, Read(x), Int, BoundPos.None)], Block(), [Lit(1), Lit(2)], BoundPos.None)));
+            new BoundMultiAssign([Read(x), new IndexerPlace(list, Read(x), Int, BoundPos.None)], Block(), [Lit(1), Lit(2)], BoundPos.None)));
         // (list[x = 1], y) = (x, 2): the right side is evaluated after the operands of the targets
         Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), new BoundLocalDecl(y, null, Int, BoundPos.None),
-            new BoundMultiAssign([new BoundElement(list, Set(x), Int, BoundPos.None), Read(y)], Block(), [Read(x), Lit(2)], BoundPos.None)));
+            new BoundMultiAssign([new IndexerPlace(list, Set(x), Int, BoundPos.None), Read(y)], Block(), [Read(x), Lit(2)], BoundPos.None)));
         // (x, y) = (y, 1): the right side is evaluated before the targets are written
         Assert.Equal(["y"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), new BoundLocalDecl(y, null, Int, BoundPos.None),
             new BoundMultiAssign([Read(x), Read(y)], Block(), [Read(y), Lit(1)], BoundPos.None)));
@@ -142,15 +142,15 @@ public class FlowTests
             new BoundBinary(BoundBinaryOp.IntAdd, Lit(1), Set(x), Int, BoundPos.None),
             new BoundUnary(BoundUnaryOp.IntNeg, Set(x), Int, BoundPos.None),
             new BoundConversion(BoundConversionKind.IntToFloat, Set(x), TypeSym.FloatType, BoundPos.None),
-            new BoundElement(new BoundItems([], list, BoundPos.None), Set(x), Int, BoundPos.None),
+            new IndexerPlace(new BoundItems([], list, BoundPos.None), Set(x), Int, BoundPos.None),
             new BoundItems([Lit(1), Set(x)], list, BoundPos.None),
             new BoundNewArray(Set(x), types.ArrayOf(Int), BoundPos.None),
             new BoundTuple([Lit(1), Set(x)], TypeSym.ObjectType, BoundPos.None),
             new BoundInvoke(Read(n), [Set(x)], Int, BoundPos.None),
-            new BoundField(new BoundSequence([Do(Set(x))], new BoundThis(TypeSym.ObjectType, BoundPos.None), TypeSym.ObjectType, BoundPos.None), f, Int, BoundPos.None),
+            new FieldPlace(new BoundSequence([Do(Set(x))], new ThisValue(TypeSym.ObjectType, BoundPos.None), TypeSym.ObjectType, BoundPos.None), f, Int, BoundPos.None),
             new BoundSequence([Do(Set(x))], Lit(1), Int, BoundPos.None),
             new BoundIs(Set(x), new BoundAnyPattern(BoundPos.None), null, Bool, BoundPos.None),
-            new BoundAssign(new BoundElement(new BoundItems([], list, BoundPos.None), Set(x), Int, BoundPos.None), Lit(1), Int, BoundPos.None),
+            new BoundAssign(new IndexerPlace(new BoundItems([], list, BoundPos.None), Set(x), Int, BoundPos.None), Lit(1), Int, BoundPos.None),
         ];
         foreach (var node in nodes) Assert.True(AssignedAfter(Do(node)), node.GetType().Name);
     }
