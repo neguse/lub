@@ -259,23 +259,22 @@ public sealed class Flow
         // Whether some section always runs: then control leaves the switch only by a break
         bool always = false;
         // On a constant input, a section none of whose cases is the constant is not reachable, and one with a case that is it always runs
-        var constant = ConstantOf(choice.Input);
+        var constant = Reach.ConstantOf(choice.Input);
         foreach (var section in choice.Sections)
         {
             _s = entry.Copy();
             if (constant != null)
             {
-                int match = SectionMatch(section, constant);
+                int match = Reach.SectionMatch(section, constant);
                 if (match == 0) _s = FlowState.Dead();
                 else if (match == 2) always = true;
             }
-            if (section.Default) always = true;
+            if (section.Default || Reach.AlwaysRuns(section, choice.Input.Type)) always = true;
             // The body starts where the ways into the section meet: each case that matched (its variable assigned, its `when` true), and the default
             var start = section.Default ? _s.Copy() : null;
             var before = _s;
             foreach (var c in section.Cases)
             {
-                if (c.When == null && AlwaysMatches(c.Pattern, choice.Input.Type)) always = true;
                 _s = before.Copy();
                 Matched(c);
                 start = start == null ? _s : FlowState.Join(start, _s);
@@ -289,16 +288,6 @@ public sealed class Flow
         if (left != null) _s = FlowState.Join(_s, left);
     }
 
-    // Whether a pattern matches every input of the type: `var x` and `_`, a value type on an input of that type, and `{ }` on an input of a value type that is not a `T?`
-    private static bool AlwaysMatches(BoundPattern pattern, TypeSym input)
-    {
-        if (pattern is BoundAnyPattern) return true;
-        bool value = input.IsValueType && !input.IsNullable;
-        if (pattern is BoundTypePattern type) return value && TypeSym.Same(type.Target, input);
-        if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || TypeSym.Same(property.Target, input));
-        return false;
-    }
-
     // The state after a case matched: its variable has the input, and its `when` was true
     private void Matched(BoundCase c)
     {
@@ -308,42 +297,6 @@ public sealed class Flow
             Cond(c.When);
             _s = _whenTrue;
         }
-    }
-
-    // The value of an expression C# takes as a constant where it decides what is reachable: a literal, or a const local. Null for any other expression
-    private static ConstValue? ConstantOf(BoundExpr e)
-    {
-        if (e is BoundLiteral lit) return lit.Value;
-        if (e is BoundLocal local && local.Local.IsConst) return local.Local.ConstVal;
-        return null;
-    }
-
-    // The cases of a section against the constant input v: 0 when none is v, 1 when one may match, 2 when one is v with no `when`
-    private static int SectionMatch(BoundSwitchSection section, ConstValue v)
-    {
-        if (section.Default) return 1;
-        int result = 0;
-        foreach (var c in section.Cases)
-        {
-            var value = c.Pattern is BoundConstantPattern constant ? constant.Value.Value : null;
-            if (value == null || value.Kind == ConstKind.Null) return 1;
-            if (SameConst(value, v)) result = c.When == null ? 2 : 1;
-        }
-        return result;
-    }
-
-    private static bool SameConst(ConstValue a, ConstValue b)
-    {
-        if (a.Kind != b.Kind) return false;
-        switch (a.Kind)
-        {
-            case ConstKind.Int: return a.I == b.I;
-            case ConstKind.Bool: return a.B == b.B;
-            case ConstKind.String: return a.S == b.S;
-            // A constant pattern compares as object.Equals does: NaN is NaN
-            case ConstKind.Float: return a.F == b.F || a.IsNaN() && b.IsNaN();
-        }
-        return false;
     }
 
     private void PushTarget(bool isLoop)
@@ -384,19 +337,13 @@ public sealed class Flow
 
     // ---- Expressions ----
 
-    private static bool IsConstant(BoundExpr e, bool value)
-    {
-        var c = ConstantOf(e);
-        return c != null && c.Kind == ConstKind.Bool && c.B == value;
-    }
-
     // The condition a statement branches on. Control does not reach the branch of the value a constant condition never has;
     // a condition that is not a constant as a whole (`c || true`) leaves both branches reachable
     private void Branch(BoundExpr cond)
     {
         Cond(cond);
-        if (IsConstant(cond, true)) _whenFalse = FlowState.Dead();
-        else if (IsConstant(cond, false)) _whenTrue = FlowState.Dead();
+        if (Reach.IsConstant(cond, true)) _whenFalse = FlowState.Dead();
+        else if (Reach.IsConstant(cond, false)) _whenTrue = FlowState.Dead();
     }
 
     // A condition: leaves the state for true in _whenTrue, the state for false in _whenFalse, and their join in _s
@@ -404,12 +351,12 @@ public sealed class Flow
     {
         FlowState t;
         FlowState f;
-        if (IsConstant(e, true))
+        if (Reach.IsConstant(e, true))
         {
             t = _s.Copy();
             f = _s.Never();
         }
-        else if (IsConstant(e, false))
+        else if (Reach.IsConstant(e, false))
         {
             t = _s.Never();
             f = _s.Copy();
@@ -444,7 +391,7 @@ public sealed class Flow
             Expr(test.Input);
             t = _s.Copy();
             if (test.Local != null && test.Local.Tracked) t.Assign(test.Local);
-            f = AlwaysMatches(test.Pattern, test.Input.Type) ? _s.Never() : _s.Copy();
+            f = Reach.AlwaysMatches(test.Pattern, test.Input.Type) ? _s.Never() : _s.Copy();
         }
         else
         {
