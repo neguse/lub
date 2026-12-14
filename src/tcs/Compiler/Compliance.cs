@@ -9,13 +9,16 @@ namespace Tcs;
 public sealed class Compliance
 {
     private readonly Diagnostics _diags;
-    private SourceFile? _file;
+    private SyntaxFile? _file;
+    // Walk as a delegate, made once: a walk gives it each child
+    private readonly System.Action<Syntax> _walk;
 
     private static readonly List<string> CallerInfoNames = SplitWords("CallerArgumentExpression CallerMemberName CallerLineNumber CallerFilePath");
 
     public Compliance(Diagnostics diags)
     {
         _diags = diags;
+        _walk = c => Walk(c);
     }
 
     private static List<string> SplitWords(string s)
@@ -25,134 +28,143 @@ public sealed class Compliance
         return result;
     }
 
-    public void CheckUnit(Node unit)
+    public void CheckUnit(SyntaxFile file)
     {
-        _file = unit.File;
-        if (unit.List != null)
+        _file = file;
+        if (file.Root.Members != null)
         {
-            foreach (var n in unit.List) Declaration(n, null, false);
+            foreach (var n in file.Root.Members) Declaration(n, null, false);
         }
-        if (unit.List2 != null)
+        if (file.Root.Statements != null)
         {
-            foreach (var st in unit.List2) Walk(st);
+            foreach (var st in file.Root.Statements) Walk(st);
         }
     }
 
-    private void Report(Refusal r, Node at)
+    private void Report(Refusal r, Syntax at)
     {
-        _diags.Refuse(r, at.File, at.Pos);
+        _diags.Refuse(r, _file!.Source, _file.Pos(at));
     }
 
     // ---- Declarations ----
 
-    private void Declaration(Node n, Node? owner, bool inGeneric)
+    private void Declaration(MemberSyntax n, TypeDeclSyntax? owner, bool inGeneric)
     {
-        switch (n.Kind)
+        if (n is NamespaceSyntax ns)
         {
-            case NodeKind.Namespace:
-                if (n.List != null)
-                {
-                    foreach (var m in n.List) Declaration(m, null, false);
-                }
-                return;
-            case NodeKind.TypeDecl:
-                TypeDecl(n, owner, inGeneric);
-                return;
+            if (ns.Members != null)
+            {
+                foreach (var m in ns.Members) Declaration(m, null, false);
+            }
         }
+        else if (n is TypeDeclSyntax t) TypeDecl(t, owner, inGeneric);
     }
 
-    private void TypeDecl(Node n, Node? owner, bool inGeneric)
+    private void TypeDecl(TypeDeclSyntax n, TypeDeclSyntax? owner, bool inGeneric)
     {
-        if (n.Text == "") return;
+        if (n.Name == "") return;
         if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);
         // Parameters of delegate declarations (out can only be written in method declarations)
-        if (n.Has(Mods.Delegate))
+        if ((n.Mods & Mods.Delegate) != 0)
         {
-            if (n.B != null) Params(n.B, false);
+            if (n.DelegateParams != null) Params(n.DelegateParams.Params, false);
             return;
         }
-        bool generic = inGeneric || n.Count2 > 0;
+        bool generic = inGeneric || n.TypeParams != null && n.TypeParams.Count > 0;
         // An empty primary parameter list of a record struct is a parameterless struct constructor, which tcs does not run (`new R()` is the zero value)
-        if (n.Value == DeclKinds.RecordStruct && n.A != null && (n.A.List == null || n.A.List.Count == 0)) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), n);
-        if (n.List == null) return;
-        foreach (var m in n.List) Member(m, n, generic);
+        if (n.Kind == DeclKinds.RecordStruct && n.Positional != null && (n.Positional.Params == null || n.Positional.Params.Count == 0)) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), n);
+        if (n.Members == null) return;
+        foreach (var m in n.Members) Member(m, n, generic);
     }
 
-    private void Member(Node m, Node owner, bool inGeneric)
+    private void Member(MemberSyntax m, TypeDeclSyntax owner, bool inGeneric)
     {
-        if (m.Kind == NodeKind.TypeDecl)
+        if (m is TypeDeclSyntax nested)
         {
-            TypeDecl(m, owner, inGeneric);
+            TypeDecl(nested, owner, inGeneric);
             return;
         }
-        if (m.Kind == NodeKind.EnumMember) return;
-        bool isClass = owner.Value == DeclKinds.Class || owner.Value == DeclKinds.RecordClass;
-        bool isStruct = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
-        if (m.Has(Mods.New)) Report(Refusal.Syntax("NewMemberHiding", Reason.Semantic), m);
+        if (m is EnumMemberSyntax) return;
+        bool isClass = owner.Kind == DeclKinds.Class || owner.Kind == DeclKinds.RecordClass;
+        bool isStruct = owner.Kind == DeclKinds.Struct || owner.Kind == DeclKinds.RecordStruct;
+        int mods = Modifiers(m);
+        if ((mods & Mods.New) != 0) Report(Refusal.Syntax("NewMemberHiding", Reason.Semantic), m);
         else if ((isClass || isStruct) && !IsToStringOverride(m))
         {
-            string inherit = InheritanceModifierName(m);
+            string inherit = InheritanceModifierName(mods);
             if (inherit != "") Report(Refusal.Syntax(inherit, Reason.Semantic), m);
         }
-        if (isStruct && m.Kind == NodeKind.Ctor && !m.Has(Mods.Static) && m.Count == 0) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), m);
+        if (isStruct && m is CtorSyntax c && (mods & Mods.Static) == 0 && c.Params == null) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), m);
         // Reject interface fields
-        if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
-        Attributes(m.D);
-        switch (m.Kind)
+        if (owner.Kind == DeclKinds.Interface && m is FieldSyntax) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
+        switch (m)
         {
-            case NodeKind.Field:
-                if (m.List != null)
-                {
-                    foreach (var v in m.List) Walk(v.A);
-                }
+            case FieldSyntax field:
+                Attributes(field.Attrs);
+                foreach (var v in field.Vars) Walk(v.Init);
                 return;
-            case NodeKind.Property:
+            case PropertySyntax property:
                 // Reject interface members with an implementation (default implementations)
-                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
-                if (m.B != null) Walk(m.B);
-                if (m.C != null) Walk(m.C);
-                if (m.D != null && m.D.Kind != NodeKind.Attribute) Walk(m.D);
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(property)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
+                Walk(property.Get);
+                Walk(property.Set);
+                Walk(property.Init);
                 return;
-            case NodeKind.Method:
-                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
-                Params(m, true);
-                Body(m);
+            case MethodSyntax method:
+                Attributes(method.Attrs);
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(method)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
+                Params(method.Params, true);
+                Walk(method.Body);
                 return;
-            case NodeKind.Ctor:
-                if (m.D != null && m.D.Kind == NodeKind.Call && m.D.Text == "this") Report(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), m.D);
-                Params(m, false);
-                Body(m);
+            case CtorSyntax ctor:
+                if (ctor.Init != null && ctor.Init.Keyword == "this") Report(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), ctor.Init);
+                Params(ctor.Params, false);
+                Walk(ctor.Body);
                 return;
-            case NodeKind.OperatorDecl:
-                if (owner.Value == DeclKinds.Interface) Report(Refusal.Declaration("InterfaceOperatorDeclaration", Reason.Semantic), m);
-                else if (!IsSupportedOperator(m.Text, m.Count)) Report(Refusal.Declaration("OperatorDeclaration(" + m.Text + ")", Reason.Semantic), m);
-                Params(m, true);
-                Body(m);
+            case OperatorSyntax op:
+                if (owner.Kind == DeclKinds.Interface) Report(Refusal.Declaration("InterfaceOperatorDeclaration", Reason.Semantic), m);
+                else if (!IsSupportedOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) Report(Refusal.Declaration("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), m);
+                Params(op.Params, true);
+                Walk(op.Body);
                 return;
         }
     }
 
-    private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;
+    // The modifiers written on a member of a type
+    private static int Modifiers(MemberSyntax m)
+    {
+        switch (m)
+        {
+            case FieldSyntax field: return field.Mods;
+            case PropertySyntax property: return property.Mods;
+            case MethodSyntax method: return method.Mods;
+            case CtorSyntax ctor: return ctor.Mods;
+            case OperatorSyntax op: return op.Mods;
+        }
+        return 0;
+    }
+
+    private static bool IsAutoAccessor(AccessorSyntax? acc) => acc == null || acc.Body == null;
 
     /// <summary>interface の method か property の宣言 m が本体を持つ (既定の実装)。実装する型はそれを実装しなくてよい。</summary>
-    public static bool IsDefaultImplementation(Node m)
+    public static bool IsDefaultImplementation(Syntax m)
     {
-        if (m.Kind == NodeKind.Method) return m.B != null || m.C != null;
-        if (m.Kind == NodeKind.Property) return !IsAutoAccessor(m.B) || !IsAutoAccessor(m.C) || m.D != null && m.D.Kind != NodeKind.Attribute;
+        if (m is MethodSyntax method) return method.Body != null;
+        if (m is PropertySyntax property) return !IsAutoAccessor(property.Get) || !IsAutoAccessor(property.Set) || property.Init != null;
         return false;
     }
 
     // `public override string ToString()` (sealed is an inheritance keyword, so it is not allowed)
-    private static bool IsToStringOverride(Node m) =>
-        m.Kind == NodeKind.Method && m.Text == "ToString" && m.Count == 0 && m.Has(Mods.Override) && !m.Has(Mods.Sealed);
+    private static bool IsToStringOverride(MemberSyntax m) =>
+        m is MethodSyntax method && method.Name == "ToString" && method.Params == null && (method.Mods & Mods.Override) != 0 && (method.Mods & Mods.Sealed) == 0;
 
-    private static string InheritanceModifierName(Node m)
+    private static string InheritanceModifierName(int mods)
     {
-        if (m.Has(Mods.Override)) return "OverrideMember";
-        if (m.Has(Mods.Virtual)) return "VirtualMember";
-        if (m.Has(Mods.Abstract)) return "AbstractMember";
-        if (m.Has(Mods.Sealed)) return "SealedMember";
-        if (m.Has(Mods.Protected)) return "ProtectedMember";
+        if ((mods & Mods.Override) != 0) return "OverrideMember";
+        if ((mods & Mods.Virtual) != 0) return "VirtualMember";
+        if ((mods & Mods.Abstract) != 0) return "AbstractMember";
+        if ((mods & Mods.Sealed) != 0) return "SealedMember";
+        if ((mods & Mods.Protected) != 0) return "ProtectedMember";
         return "";
     }
 
@@ -163,12 +175,12 @@ public sealed class Compliance
         return arity == 1 && op == "-";
     }
 
-    private void Attributes(Node? holder)
+    private void Attributes(List<AttributeSyntax>? attrs)
     {
-        if (holder == null || holder.Kind != NodeKind.Attribute || holder.List == null) return;
-        foreach (var a in holder.List)
+        if (attrs == null) return;
+        foreach (var a in attrs)
         {
-            string name = SimpleAttributeName(a.Text);
+            string name = SimpleAttributeName(a.Name);
             if (name == "Conditional") Report(Refusal.Syntax("ConditionalAttribute", Reason.Semantic), a);
         }
     }
@@ -186,77 +198,49 @@ public sealed class Compliance
         return last;
     }
 
-    private void Params(Node m, bool outAllowed)
+    private void Params(List<ParamSyntax>? ps, bool outAllowed)
     {
-        if (m.List == null) return;
-        foreach (var p in m.List)
+        if (ps == null) return;
+        foreach (var p in ps)
         {
-            if (p.D != null && p.D.List != null)
+            if (p.Attrs != null)
             {
-                foreach (var a in p.D.List)
+                foreach (var a in p.Attrs)
                 {
-                    string name = SimpleAttributeName(a.Text);
+                    string name = SimpleAttributeName(a.Name);
                     if (CallerInfoNames.Contains(name)) Report(Refusal.Syntax("CallerInfoAttribute(" + name + ")", Reason.Semantic), a);
                 }
             }
-            if (p.Has(Mods.Out) && !outAllowed) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
-            if (p.B != null) Walk(p.B);
+            if ((p.Mods & Mods.Out) != 0 && !outAllowed) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
+            Walk(p.Default);
         }
-    }
-
-    private void Body(Node m)
-    {
-        if (m.A != null && m.A.Kind != NodeKind.TypeName && m.A.Kind != NodeKind.PredefType && m.A.Kind != NodeKind.ArrayType
-            && m.A.Kind != NodeKind.NullableType && m.A.Kind != NodeKind.TupleType) Walk(m.A);
-        if (m.B != null) Walk(m.B);
-        if (m.C != null) Walk(m.C);
     }
 
     // ---- Statements and expressions ----
 
-    private void Walk(Node? n)
+    private void Walk(Syntax? n)
     {
         if (n == null) return;
-        switch (n.Kind)
+        switch (n)
         {
-            case NodeKind.LocalDecl:
-                if (n.List != null)
-                {
-                    foreach (var v in n.List) Walk(v.A);
-                }
+            case LocalDeclSyntax local:
+                foreach (var v in local.Vars) Walk(v.Init);
                 return;
-            case NodeKind.Lambda:
-                if (n.List != null)
+            case LambdaSyntax lambda:
+                if (lambda.Params != null)
                 {
-                    foreach (var p in n.List)
+                    foreach (var p in lambda.Params)
                     {
-                        if (p.Has(Mods.Out)) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
+                        if ((p.Mods & Mods.Out) != 0) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
                     }
                 }
-                Walk(n.A);
-                Walk(n.B);
+                Walk(lambda.Expr);
+                Walk(lambda.Block);
                 return;
-            case NodeKind.TypeDecl:
-                return;
-            case NodeKind.Tuple:
-                if (n.Count > 7) Report(Refusal.Syntax("TupleArity", Reason.Semantic), n);
+            case TupleSyntax tuple:
+                if (tuple.Elems.Count > 7) Report(Refusal.Syntax("TupleArity", Reason.Semantic), tuple);
                 break;
         }
-        Walk(n.A);
-        Walk(n.B);
-        Walk(n.C);
-        Walk(n.D);
-        if (n.List != null)
-        {
-            foreach (var x in n.List) Walk(x);
-        }
-        if (n.List2 != null)
-        {
-            foreach (var x in n.List2) Walk(x);
-        }
-        if (n.List3 != null)
-        {
-            foreach (var x in n.List3) Walk(x);
-        }
+        SyntaxNodes.Each(n, _walk);
     }
 }

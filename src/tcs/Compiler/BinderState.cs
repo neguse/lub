@@ -34,9 +34,9 @@ public record BoundTypeName(TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 public record BoundNamespace(string Name, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // The methods a name finds, before a call or a conversion to a function value chooses one. Syntax is the name (a Name or a Member), Recv what it is named on
 // (null for a simple name; a BoundTypeName for a type), RecvType the type the methods were looked up on, and Extension says they are extension methods
-public record BoundMethods(Node Syntax, BoundExpr? Recv, TypeSym? RecvType, List<Symbol> Cands, bool Extension, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
+public record BoundMethods(ExprSyntax Syntax, BoundExpr? Recv, TypeSym? RecvType, List<Symbol> Cands, bool Extension, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // A lambda that has no function type yet: it is bound when it is converted to one
-public record BoundUnboundLambda(Node Syntax, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
+public record BoundUnboundLambda(LambdaSyntax Syntax, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // A parenthesized name that is not a value: the parentheses keep it from being read as the type, the namespace, the methods or the lambda it names
 public record BoundInert(TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // `s.EnumerateRunes()`: the characters of the string Text, which only a foreach reads
@@ -81,7 +81,7 @@ public sealed class LocalScope
     public Dictionary<string, LocalSym> Vars = new Dictionary<string, LocalSym>();
     // The declarations of this scope and of its closed nested scopes that have not clashed with another one, as their nodes by name.
     // A local's scope is its whole block, so a later declaration in this scope still clashes with those of the nested scopes
-    public Dictionary<string, List<Node>> Unclashed = new Dictionary<string, List<Node>>();
+    public Dictionary<string, List<Syntax>> Unclashed = new Dictionary<string, List<Syntax>>();
     public LocalScope? Parent;
     // Holds the parameters of a lambda. The names inside the lambda may hide those outside this scope
     public bool IsLambda;
@@ -123,7 +123,8 @@ public interface TempSource
 }
 
 // What the binder refused: the first thing of a statement of a body that has no bound node, and the statement (of the body's top level, or the expression of a body that is one)
-public sealed record BodyRefusal(Diagnostic Diagnostic, Node Statement);
+// (File, Start and End: where the statement is written)
+public sealed record BodyRefusal(Diagnostic Diagnostic, SourceFile File, int Start, int End);
 
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
 // Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there.
@@ -211,7 +212,7 @@ public sealed class BinderState : TempSource
     // The out parameters of the member being bound (null: none)
     public List<LocalSym>? Outs;
     // The syntax of the member whose body is being bound (null outside one): what a numeric for looks through for a write to its limit
-    public Node? MemberSyntax;
+    public Syntax? MemberSyntax;
 
     // Binding whose diagnostics are dropped (a trial), or that binds an expression a second time: the checks of the subset are for the binding that stays
     public int Quiet;
@@ -224,8 +225,10 @@ public sealed class BinderState : TempSource
 
     // What was refused in the body (null: nothing)
     public List<BodyRefusal>? Refused;
-    // The statement of the body's top level being bound (the expression of a body that is one): what a refusal is about
-    public Node? Statement;
+    // The statement of the body's top level being bound (the expression of a body that is one): what a refusal is about.
+    // StatementFile is the file of the body it is in, which File is not while a default value written in another file is bound
+    public Syntax? Statement;
+    public SyntaxFile? StatementFile;
     // How many times something was refused while this binder ran: a part of a body has a refusal when binding it makes this larger
     public int Refusals;
     // Refusals when the body being bound began: the body has no tree when binding it made Refusals larger
@@ -233,7 +236,7 @@ public sealed class BinderState : TempSource
     // Whether the statement of the body being bound has a refusal already (what follows the first one in a statement is a consequence of it)
     public bool RefusedHere;
     // The statement or expression being bound: where a refusal is reported
-    public Node? At;
+    public Syntax? At;
     // The temporaries of the body, in the order of their numbers
     public List<LocalSym> Temps = new List<LocalSym>();
     // The locals the expressions of the statement being bound declare (`out var x`, the variable of a pattern): they are declared before the statement (null: none yet)
@@ -242,7 +245,8 @@ public sealed class BinderState : TempSource
     public int ChainPos;
     // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
     public int Anchor;
-    public SourceFile? BodyFile;
+    // The file of the syntax being bound: of the body, or of the declaration whose initial value or default value is being bound
+    public SyntaxFile? File;
     // While a default value of a parameter is bound where a call leaves it out: the position of the call, which every node of the value has
     // (the value is written in the declaration of the parameter, which may be in another file). BoundPos.None otherwise
     public int Fixed = BoundPos.None;
@@ -272,12 +276,12 @@ public sealed class BinderState : TempSource
         Checks = new SubsetChecks(this);
     }
 
-    public void Error(string code, string message, Node at) => C.Error(code, message, at);
+    public void Error(string code, string message, Syntax at) => C.Error(code, message, File!, at);
 
     // ---- Positions ----
 
     // The position of a syntax node of the body being bound, relative to its anchor
-    public int Pos(Node node) => Fixed != BoundPos.None ? Fixed : node.Pos - Anchor;
+    public int Pos(Syntax node) => Fixed != BoundPos.None ? Fixed : File!.Pos(node) - Anchor;
 
     // ---- Operands ----
 
@@ -310,14 +314,14 @@ public sealed class BinderState : TempSource
     }
 
     // An operand as a node of the tree. What is not a value has none: the body is refused, as it is for anything else the bound tree has no node for
-    public BoundExpr Val(Operand a, Node at)
+    public BoundExpr Val(Operand a, Syntax at)
     {
         var e = a.E;
         if (e is BoundNonValue)
         {
             if (e is BoundRunes) Refuse("builtin String.EnumerateRunes", at);
             else if (a.Type.ContainsError()) Fail("name of type " + a.Type.Name);
-            else Refuse((at.Kind == NodeKind.Member ? "member of type " : at.Kind == NodeKind.Lambda ? "lambda of type " : "name of type ") + a.Type.Name, at);
+            else Refuse((at is MemberAccessSyntax ? "member of type " : at is LambdaSyntax ? "lambda of type " : "name of type ") + a.Type.Name, at);
             return new BoundBad(a.Type, e.Pos);
         }
         // A null literal has the type of where it goes: one that goes nowhere has none
@@ -332,17 +336,17 @@ public sealed class BinderState : TempSource
     // ---- Uses of the host ----
 
     // The expression at names a type or a member the host declares (a --ref declaration): the export lists what the program uses of the host, in the order it is written
-    public void UseOfHost(Node at, Symbol? sym, TypeSym? type, int deeper)
+    public void UseOfHost(Syntax at, Symbol? sym, TypeSym? type, int deeper)
     {
         if (Trial) return;
         if (sym != null)
         {
             if (sym.Owner == null || !sym.Owner.IsRef) return;
             // The program is outside the --ref type, and the host binds none of its private members (Declarer.CheckHostNames)
-            if (sym.IsPrivate && !at.File.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
+            if (sym.IsPrivate && !File!.Source.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
         }
         else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
-        C.HostUses.Add(new HostUse(at.File, at.Pos, ExprDepth + deeper, sym, sym == null ? type : null));
+        C.HostUses.Add(new HostUse(File!.Source, File.Pos(at), ExprDepth + deeper, sym, sym == null ? type : null));
     }
 
     // A static field or property the initial value being bound names
@@ -360,13 +364,15 @@ public sealed class BinderState : TempSource
         if (!RefusedHere && At != null)
         {
             if (Refused == null) Refused = new List<BodyRefusal>();
-            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), At.File, At.Pos), Statement ?? At));
+            var statement = Statement ?? At;
+            var statementFile = Statement != null ? StatementFile! : File!;
+            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), statementFile.Source, statementFile.Pos(statement), statementFile.End(statement)));
         }
         RefusedHere = true;
         Refusals++;
     }
 
-    public void Refuse(string what, Node at)
+    public void Refuse(string what, Syntax at)
     {
         var outer = At;
         At = at;
@@ -510,13 +516,40 @@ public sealed class BinderState : TempSource
 
     // ---- Local variable scopes ----
 
-    // The local each declaration declares, by its syntax (the one bound last, for a declaration bound more than once): what the names of the locals are given from (LocalNames)
-    public readonly Dictionary<Node, LocalSym> Declarations = new Dictionary<Node, LocalSym>();
+    // The local each declaration declares, by its file and the first token of its syntax (the one bound last, for a declaration bound more than once):
+    // what the names of the locals are given from (LocalNames)
+    private readonly Dictionary<SyntaxFile, Dictionary<int, LocalSym>> _declarations = new Dictionary<SyntaxFile, Dictionary<int, LocalSym>>();
+
+    public Dictionary<int, LocalSym> DeclarationsIn(SyntaxFile file)
+    {
+        if (!_declarations.TryGetValue(file, out var d))
+        {
+            d = new Dictionary<int, LocalSym>();
+            _declarations[file] = d;
+        }
+        return d;
+    }
+
+    // The declarations of each file that are pattern designations, by their first token
+    private readonly Dictionary<SyntaxFile, HashSet<int>> _patterns = new Dictionary<SyntaxFile, HashSet<int>>();
+
+    public HashSet<int> PatternsIn(SyntaxFile file)
+    {
+        if (!_patterns.TryGetValue(file, out var p))
+        {
+            p = new HashSet<int>();
+            _patterns[file] = p;
+        }
+        return p;
+    }
 
     // Declares the local l that the syntax at declares
-    public void Declare(Node at, LocalSym l)
+    public void Declare(Syntax at, LocalSym l)
     {
-        Declarations[at] = l;
+        // LocalNames names the locals of parameters, declarators, foreach variables and pattern designations (the target of a foreach deconstruction keeps its name)
+        bool pattern = at is DeclPatternSyntax || at is VarPatternSyntax || at is PropertyPatternSyntax;
+        if (pattern || at is ParamSyntax || at is VarDeclaratorSyntax || at is ForeachSyntax) DeclarationsIn(File!)[at.First] = l;
+        if (pattern) PatternsIn(File!).Add(at.First);
         DeclareLocal(l, at);
     }
 
@@ -541,7 +574,7 @@ public sealed class BinderState : TempSource
         }
     }
 
-    public void DeclareLocal(LocalSym l, Node at)
+    public void DeclareLocal(LocalSym l, Syntax at)
     {
         if (Checks.Checking(at)) Checks.DoubleLocal(l, at);
         if (l.Name == "_") return;
@@ -553,7 +586,7 @@ public sealed class BinderState : TempSource
 
     // A declaration clashes with the nearest declaration of the same name in a scope that contains it, whichever comes first (CS0128 / CS0136).
     // The check stops after the scope of a lambda's own parameters, which its body is nested in, and each declaration is reported once
-    private void CheckClash(string name, Node at)
+    private void CheckClash(string name, Syntax at)
     {
         var s = Locals;
         while (s != null)
@@ -575,19 +608,19 @@ public sealed class BinderState : TempSource
         }
         else
         {
-            nested = new List<Node>();
+            nested = new List<Syntax>();
             Locals.Unclashed[name] = nested;
         }
         nested.Add(at);
     }
 
-    private void EnclosingNameError(string name, Node at) => Error("CS0136", "A local or parameter named '" + name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
+    private void EnclosingNameError(string name, Syntax at) => Error("CS0136", "A local or parameter named '" + name + "' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter", at);
 
     // The local named name, seen from the current scope. A lambda that uses a local of an enclosing scope captures it.
     // An out parameter is the caller's variable, which a lambda may outlive, so a lambda cannot use it (CS1628, reported at `at`)
     // A static lambda captures nothing, so it cannot use an outer local or parameter other than a constant (CS8820)
     // nameof reads only the name, so a lookup inside it captures nothing
-    public LocalSym? LookupLocal(string name, Node? at)
+    public LocalSym? LookupLocal(string name, Syntax? at)
     {
         var s = Locals;
         bool crossedLambda = false;

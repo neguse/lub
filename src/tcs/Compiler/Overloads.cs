@@ -2,14 +2,14 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The arguments of one call while its method is chosen. Call is the call (or the creation) whose List has the arguments as written;
+// The arguments of one call while its method is chosen. Args are the arguments as written by the call, the creation or the constructor initializer;
 // Recv is the receiver of an extension method called on it, which is the first argument. Ops has what each argument was bound to:
 // a target-typed argument (a lambda, null, `default`, `new()`, `[...]`) is bound when its parameter is known, and until then is not bound (Operand.IsBound);
 // of an `out` declaration only the type is known (null for `out var` and `out _`)
 public sealed class ArgList
 {
-    public readonly Node Call;
-    public readonly Node? Recv;
+    public readonly List<ArgSyntax>? Args;
+    public readonly ExprSyntax? Recv;
     public readonly List<Operand> Ops = new List<Operand>();
     // The arguments as bound before they were converted to their parameters, for a method that reads them as written (null: not kept)
     public List<Operand>? Raw;
@@ -18,38 +18,41 @@ public sealed class ArgList
     // The temporaries each argument made, as (argument, first, end) triples, in the order the arguments were bound (null: none made any)
     public List<int>? Temps;
 
-    public ArgList(Node call, Node? recv)
+    // call is a CallSyntax, a NewSyntax or a CtorInitSyntax
+    public ArgList(Syntax call, ExprSyntax? recv)
     {
-        Call = call;
+        Args = Written(call);
         Recv = recv;
     }
 
-    public int Count => Call.Count + (Recv != null ? 1 : 0);
-
-    // The expression written for argument i
-    public Node Value(int i)
+    private static List<ArgSyntax>? Written(Syntax call)
     {
-        if (Recv == null) return Call.Item(i).A!;
-        return i == 0 ? Recv : Call.Item(i - 1).A!;
+        if (call is CallSyntax c) return c.Args;
+        if (call is NewSyntax n) return n.Args;
+        if (call is CtorInitSyntax init) return init.Args;
+        return null;
+    }
+
+    public int Count => CallBinder.ArgCount(Args) + (Recv != null ? 1 : 0);
+
+    // What is written for argument i: an expression, or for `out` a DeclPatternSyntax or a DiscardPatternSyntax
+    public Syntax Value(int i)
+    {
+        if (Recv == null) return Args![i].Value;
+        return i == 0 ? Recv : Args![i - 1].Value;
     }
 
     // The argument as written (for the receiver of an extension method, the receiver)
-    public Node At(int i)
+    public Syntax At(int i)
     {
-        if (Recv == null) return Call.Item(i);
-        return i == 0 ? Recv : Call.Item(i - 1);
+        if (Recv == null) return Args![i];
+        return i == 0 ? Recv : Args![i - 1];
     }
 
     public bool Has(int i, int flag)
     {
-        if (Recv == null) return Call.Item(i).Has(flag);
-        return i != 0 && Call.Item(i - 1).Has(flag);
-    }
-
-    public string Name(int i)
-    {
-        if (Recv == null) return Call.Item(i).Text;
-        return i == 0 ? "" : Call.Item(i - 1).Text;
+        if (Recv == null) return (Args![i].Mods & flag) != 0;
+        return i != 0 && (Args![i - 1].Mods & flag) != 0;
     }
 }
 
@@ -67,24 +70,15 @@ public sealed class Overloads
         _c = b.C;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // Whether an argument is an expression whose type is not determined on its own (target-typed)
-    public static bool IsTargetTyped(Node a)
+    public static bool IsTargetTyped(Syntax a)
     {
-        switch (a.Kind)
-        {
-            case NodeKind.Lambda:
-            case NodeKind.NullLit:
-            case NodeKind.CollectionExpr:
-                return true;
-            case NodeKind.DefaultLit:
-                return a.A == null;
-            case NodeKind.New:
-                return a.A == null;
-            case NodeKind.Paren:
-                return IsTargetTyped(a.A!);
-        }
+        if (a is LambdaSyntax || a is NullLiteralSyntax || a is CollectionExprSyntax) return true;
+        if (a is DefaultSyntax d) return d.Type == null;
+        if (a is NewSyntax n) return n.Type == null;
+        if (a is ParenSyntax p) return IsTargetTyped(p.Inner);
         return false;
     }
 
@@ -96,30 +90,24 @@ public sealed class Overloads
         if (isOut != args.Has(i, Mods.Out)) return false;
         if (isOut)
         {
-            if (a.Kind == NodeKind.PatDiscard) return true;
-            if (a.Kind == NodeKind.PatDecl) return op.Type == null || op.Type.Canon == p.Canon || op.Type.IsError || p.ContainsTypeParam();
+            if (a is DiscardPatternSyntax) return true;
             return op.Type == null || op.Type.Canon == p.Canon || op.Type.IsError || p.ContainsTypeParam();
         }
         if (IsTargetTyped(a))
         {
             // IsTargetTyped looks through every pair of parentheses, so the kind is read the same way: this argument is not bound yet, and it has no type to fall back on
             var k = a;
-            while (k.Kind == NodeKind.Paren) k = k.A!;
-            switch (k.Kind)
+            while (k is ParenSyntax paren) k = paren.Inner;
+            if (k is LambdaSyntax lambda)
             {
-                case NodeKind.Lambda:
-                    if (p.Kind == TypeKind.TypeParam) return true;
-                    if (p.Kind != TypeKind.Delegate || p.Args!.Count != k.Count) return false;
-                    return _b.Exprs.LambdaFits(k, p);
-                case NodeKind.NullLit:
-                    return p.IsNullable || p.Kind == TypeKind.TypeParam;
-                case NodeKind.CollectionExpr:
-                    return p.Kind == TypeKind.List || p.Kind == TypeKind.Array || p.Kind == TypeKind.HashSet || p.Kind == TypeKind.TypeParam;
-                case NodeKind.DefaultLit:
-                    return true;
-                case NodeKind.New:
-                    return p.Kind == TypeKind.Class || p.Kind == TypeKind.Struct || p.Kind == TypeKind.List || p.Kind == TypeKind.Dict || p.Kind == TypeKind.HashSet || p.Kind == TypeKind.Queue;
+                if (p.Kind == TypeKind.TypeParam) return true;
+                if (p.Kind != TypeKind.Delegate || p.Args!.Count != ExprBinder.ParamCount(lambda)) return false;
+                return _b.Exprs.LambdaFits(lambda, p);
             }
+            if (k is NullLiteralSyntax) return p.IsNullable || p.Kind == TypeKind.TypeParam;
+            if (k is CollectionExprSyntax) return p.Kind == TypeKind.List || p.Kind == TypeKind.Array || p.Kind == TypeKind.HashSet || p.Kind == TypeKind.TypeParam;
+            if (k is DefaultSyntax) return true;
+            if (k is NewSyntax) return p.Kind == TypeKind.Class || p.Kind == TypeKind.Struct || p.Kind == TypeKind.List || p.Kind == TypeKind.Dict || p.Kind == TypeKind.HashSet || p.Kind == TypeKind.Queue;
         }
         var t = op.Type;
         if (t.Kind == TypeKind.MethodGroup)
@@ -134,7 +122,7 @@ public sealed class Overloads
     }
 
     /// <summary>候補 cands のうち、引数 args の呼び出しが指す method。1 つに決まらなければ診断を出して null。explicitArgs は、書かれた型引数 (`M&lt;int&gt;(x)`)。選んだ method の型引数は args.TypeArgs。</summary>
-    public Symbol? Choose(List<Symbol> cands, ArgList args, TypeSym? recvType, Node at, List<TypeSym>? explicitArgs)
+    public Symbol? Choose(List<Symbol> cands, ArgList args, TypeSym? recvType, Syntax at, List<TypeSym>? explicitArgs)
     {
         int n = args.Count;
         var applicable = new List<Symbol>();
@@ -183,8 +171,8 @@ public sealed class Overloads
             // Passing Dictionary Keys / Values to string.Join: if the element type cannot be stringified, report that diagnostic first
             var joinElem = cands.Count > 0 && cands[0].Builtin.StartsWith("String.Join") && n == 2 ? CollectionElement(args.Ops[1]) : null;
             if (joinElem != null && (joinElem.Kind == TypeKind.Class || joinElem.Kind == TypeKind.Struct || joinElem.Kind == TypeKind.Interface))
-                _c.Refuse(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), args.Value(1));
-            else if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), at);
+                _c.Refuse(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), _b.File!, args.Value(1));
+            else if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), _b.File!, at);
             else if (!anyArity) Error("CS1501", "No overload for method '" + name + "' takes " + n + " arguments", at);
             else Error("CS1503", "Argument type mismatch for '" + name + "'", at);
             return null;
@@ -210,7 +198,7 @@ public sealed class Overloads
         if (AnyBclArg(args))
         {
             string? bclOwner = BclOverloadOwner(chosen, args);
-            if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), at);
+            if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), _b.File!, at);
         }
         args.TypeArgs = inferred[best];
         return chosen;
@@ -319,20 +307,20 @@ public sealed class Overloads
     }
 
     // arg is the argument as written, and s its type when it is bound
-    public int BetterConversion(Node arg, TypeSym? s, TypeSym t1, TypeSym t2)
+    public int BetterConversion(Syntax arg, TypeSym? s, TypeSym t1, TypeSym t2)
     {
         if (s != null && !IsTargetTyped(arg))
         {
             if (s.Canon == t1.Canon) return 1;
             if (s.Canon == t2.Canon) return -1;
         }
-        if (arg.Kind == NodeKind.Lambda && t1.Kind == TypeKind.Delegate && t2.Kind == TypeKind.Delegate)
+        if (arg is LambdaSyntax lambda && t1.Kind == TypeKind.Delegate && t2.Kind == TypeKind.Delegate)
         {
             // A delegate that returns a value is better than one that returns nothing. Inferred lambda return type X: Func<.., X> is better; otherwise the better conversion between the return types
             if (t1.Ret == null || t2.Ret == null || t1.Ret.Canon == t2.Ret.Canon) return 0;
             if (t2.Ret.Kind == TypeKind.Void) return 1;
             if (t1.Ret.Kind == TypeKind.Void) return -1;
-            var x = _b.Exprs.LambdaReturnFor(arg, t1);
+            var x = _b.Exprs.LambdaReturnFor(lambda, t1);
             if (x != null)
             {
                 bool s1 = x.Canon == t1.Ret.Canon;
@@ -429,26 +417,7 @@ public sealed class Overloads
                 }
                 continue;
             }
-            if (a.Kind != NodeKind.Lambda) continue;
-            var pt = m.Params![i].Type.Subst(recvType != null ? recvType.Args : null, null);
-            if (pt.Kind != TypeKind.Delegate || pt.Ret == null) continue;
-            if (!ContainsMethodParam(pt.Ret)) continue;
-            // Whether the parameter types are fixed
-            bool ready = true;
-            var ps = new List<TypeSym>();
-            foreach (var pa in pt.Args!)
-            {
-                var s = SubstPartial(pa, result);
-                if (s == null)
-                {
-                    ready = false;
-                    break;
-                }
-                ps.Add(s);
-            }
-            if (!ready || ps.Count != a.Count) continue;
-            var retType = _b.Exprs.InferLambdaReturn(a, ps);
-            if (retType != null) Unify(pt.Ret, retType, result);
+            if (a is LambdaSyntax lambda) InferFromLambda(lambda, m.Params![i].Type.Subst(recvType != null ? recvType.Args : null, null), result);
         }
         var final = new List<TypeSym>();
         foreach (var r in result)
@@ -457,6 +426,29 @@ public sealed class Overloads
             final.Add(r);
         }
         return final;
+    }
+
+    // Infers from what the lambda given for a parameter of type pt returns, once the types of its parameters are fixed
+    private void InferFromLambda(LambdaSyntax lambda, TypeSym pt, List<TypeSym?> result)
+    {
+        if (pt.Kind != TypeKind.Delegate || pt.Ret == null) return;
+        if (!ContainsMethodParam(pt.Ret)) return;
+        // Whether the parameter types are fixed
+        bool ready = true;
+        var ps = new List<TypeSym>();
+        foreach (var pa in pt.Args!)
+        {
+            var s = SubstPartial(pa, result);
+            if (s == null)
+            {
+                ready = false;
+                break;
+            }
+            ps.Add(s);
+        }
+        if (!ready || ps.Count != ExprBinder.ParamCount(lambda)) return;
+        var retType = _b.Exprs.InferLambdaReturn(lambda, ps);
+        if (retType != null) Unify(pt.Ret, retType, result);
     }
 
     private static TypeSym? SubstPartial(TypeSym t, List<TypeSym?> inferred)
@@ -610,7 +602,7 @@ public sealed class Overloads
     public List<TypeSym>? OperatorOwnerArgs;
 
     /// <summary>型 lt と rt の operand に当てはまる、program が宣言する二項 operator (両方の型の候補のうち、変換がより良いもの)。無ければ null。a、b は operand の構文。</summary>
-    public Symbol? UserOperator(string name, Node a, Operand x, Node b, Operand y, TypeSym lt, TypeSym rt)
+    public Symbol? UserOperator(string name, ExprSyntax a, Operand x, ExprSyntax b, Operand y, TypeSym lt, TypeSym rt)
     {
         var cands = new List<Symbol>();
         AddOperatorCands(lt, name, cands);
