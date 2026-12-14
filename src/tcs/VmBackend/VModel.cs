@@ -41,6 +41,8 @@ public enum VT
     Null,
     // An enum as an entry of the type table (its members; docs/tcs/object-model.md §4.2). A value of an enum type is a Prim int
     Enum,
+    Queue,
+    Set,
 }
 
 /// <summary>Static type in the emitter. Built from the types of IL (ModuleBuilder.Map).
@@ -116,6 +118,20 @@ public sealed class VType
         return t;
     }
 
+    public static VType OfQueue(VType elem)
+    {
+        var t = new VType(VT.Queue);
+        t.Elem = elem;
+        return t;
+    }
+
+    public static VType OfSet(VType elem)
+    {
+        var t = new VType(VT.Set);
+        t.Elem = elem;
+        return t;
+    }
+
     public static VType OfDict(VType key, VType value)
     {
         var t = new VType(VT.Dict);
@@ -174,7 +190,7 @@ public sealed class VType
 
     /// <summary>Whether it is a ref type pointing to a heap object.</summary>
     public bool IsRef =>
-        Tag == VT.Class || Tag == VT.Array || Tag == VT.String || Tag == VT.List || Tag == VT.Dict || Tag == VT.Func
+        Tag == VT.Class || Tag == VT.Array || Tag == VT.String || Tag == VT.List || Tag == VT.Queue || Tag == VT.Set || Tag == VT.Dict || Tag == VT.Func
         || Tag == VT.Cell || Tag == VT.Iface || Tag == VT.Object || Tag == VT.Box || Tag == VT.Random || Tag == VT.HostIface;
 
     /// <summary>A value type with a sequence of leaves (a STRUCT type in the VM).</summary>
@@ -203,6 +219,12 @@ public sealed class VType
                 break;
             case VT.List:
                 d = "List<" + Elem!.Display() + ">";
+                break;
+            case VT.Queue:
+                d = "Queue<" + Elem!.Display() + ">";
+                break;
+            case VT.Set:
+                d = "HashSet<" + Elem!.Display() + ">";
                 break;
             case VT.Dict:
                 d = "Dictionary<" + Key!.Display() + ", " + Value!.Display() + ">";
@@ -286,6 +308,8 @@ public sealed class VType
                 break;
             case VT.Array:
             case VT.List:
+            case VT.Queue:
+            case VT.Set:
                 k = (int)Tag + "(" + Elem!.Ident() + ")";
                 break;
             case VT.Dict:

@@ -51,6 +51,7 @@ TvmVm *tvm_new(const TvmConfig *config) {
   vm->entry = -1;
   vm->string_type = TVM_NO_TYPE;
   vm->gc_stress = config && config->gc_stress;
+  tvm_containers_init(vm);
   /* The heap is the runtime/core the VM embeds, unless a C module brings its
    * own before tvm_load (tvm_use_heap) */
   tvm_use_core_heap(vm);
@@ -482,12 +483,11 @@ static bool layout(TvmVm *vm) {
         if (!info_ok(vm, &info))
           goto bad;
       }
-    if (t->tkind == TVM_T_DICT) {
-      t->dict_entry =
-          (uint32_t)sizeof(TvmDictEntry) + align_up(t->elem_size, 8);
-      /* key is a 1-leaf value (int / float / bool / ref) */
+    if (t->tkind == TVM_T_DICT || t->tkind == TVM_T_SET) {
+      /* key is a 1-leaf value (int / bool / ref; runtime/containers has no
+       * float key) */
       TvmRegInfo key = {t->key_kind, t->key_type};
-      if (!info_ok(vm, &key))
+      if (t->key_kind == TVM_K_F32 || !info_ok(vm, &key))
         goto bad;
     }
   }
@@ -596,12 +596,16 @@ static bool spec_ok(Verify *v, uint32_t r, char spec, uint16_t arg0type,
   case 'o':
     return reg(v, r, TVM_K_REF) && (!out || v->f->regs[r].type != TVM_NO_TYPE);
   case 'L':
+  case 'Q':
   case 'A':
   case 'D':
+  case 'H':
   case 'F': {
     uint8_t tk = spec == 'L'   ? TVM_T_LIST
+                 : spec == 'Q' ? TVM_T_QUEUE
                  : spec == 'A' ? TVM_T_ARRAY
                  : spec == 'D' ? TVM_T_DICT
+                 : spec == 'H' ? TVM_T_SET
                                : TVM_T_FUNC;
     return reg_type(v, r, tk) != NULL;
   }
@@ -609,7 +613,8 @@ static bool spec_ok(Verify *v, uint32_t r, char spec, uint16_t arg0type,
     return out ? dest(v, r, &(TvmRegInfo){TVM_K_REF, arg0type})
                : ref_type(v, r, arg0type);
   case 'k': {
-    if (!type_of_kind(vm, arg0type, TVM_T_DICT))
+    if (!type_of_kind(vm, arg0type, TVM_T_DICT) &&
+        !type_of_kind(vm, arg0type, TVM_T_SET))
       return vfail(v, "key of a non-dictionary");
     const TvmType *t = &vm->types[arg0type];
     TvmRegInfo info = {t->key_kind, t->key_type};
@@ -646,6 +651,27 @@ static const TvmType *reg_type(Verify *v, uint32_t r, uint8_t tkind) {
   uint16_t t = v->f->regs[r].type;
   if (t >= v->vm->ntypes || v->vm->types[t].tkind != tkind) {
     vfail(v, "register r%u is not of the expected type kind %u", r, tkind);
+    return NULL;
+  }
+  return &v->vm->types[t];
+}
+
+/* Whether register r holds a type of the kind (no failure if not) */
+static bool reg_type_quiet(Verify *v, uint32_t r, uint8_t tkind) {
+  return r < v->f->nregs && v->f->regs[r].kind == TVM_K_REF &&
+         v->f->regs[r].type < v->vm->ntypes &&
+         v->vm->types[v->f->regs[r].type].tkind == tkind;
+}
+
+/* The register of an instruction on the elements of a List: a List, or a
+ * Queue, whose elements are the List at its start */
+static const TvmType *items_reg(Verify *v, uint32_t r) {
+  if (!reg(v, r, TVM_K_REF))
+    return NULL;
+  uint16_t t = v->f->regs[r].type;
+  if (t >= v->vm->ntypes || (v->vm->types[t].tkind != TVM_T_LIST &&
+                             v->vm->types[t].tkind != TVM_T_QUEUE)) {
+    vfail(v, "register r%u is not a List or a Queue", r);
     return NULL;
   }
   return &v->vm->types[t];
@@ -995,7 +1021,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       bool load = op < first + 4;
       uint8_t kind = quad(op, load ? first : first + 4);
       uint32_t coll = load ? b : a, idx = load ? c : b, val = load ? a : c;
-      const TvmType *t = reg_type(&v, coll, list ? TVM_T_LIST : TVM_T_ARRAY);
+      const TvmType *t =
+          list ? items_reg(&v, coll) : reg_type(&v, coll, TVM_T_ARRAY);
       if (!t)
         return false;
       if (t->elem_kind != kind)
@@ -1036,7 +1063,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       break;
     }
     case TVM_OP_NEWLIST:
-      if (c >= vm->ntypes || vm->types[c].tkind != TVM_T_LIST)
+      if (c >= vm->ntypes || (vm->types[c].tkind != TVM_T_LIST &&
+                              vm->types[c].tkind != TVM_T_QUEUE))
         return vfail(&v, "NEWLIST of non-list type %u", c);
       if (!dest(&v, a, &(TvmRegInfo){TVM_K_REF, (uint16_t)c}))
         return false;
@@ -1086,13 +1114,16 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       break;
     }
     case TVM_OP_NEWDICT:
-      if (c >= vm->ntypes || vm->types[c].tkind != TVM_T_DICT)
+      if (c >= vm->ntypes ||
+          (vm->types[c].tkind != TVM_T_DICT && vm->types[c].tkind != TVM_T_SET))
         return vfail(&v, "NEWDICT of non-dict type %u", c);
       if (!dest(&v, a, &(TvmRegInfo){TVM_K_REF, (uint16_t)c}))
         return false;
       break;
     case TVM_OP_DICT_LEN:
-      if (!reg(&v, a, TVM_K_I32) || !reg_type(&v, b, TVM_T_DICT))
+      /* The count of a Dictionary or a HashSet (both are a TcsDict) */
+      if (!reg(&v, a, TVM_K_I32) ||
+          (!reg_type_quiet(&v, b, TVM_T_SET) && !reg_type(&v, b, TVM_T_DICT)))
         return false;
       break;
     case TVM_OP_DICT_HAS:
@@ -1150,7 +1181,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       bool load = op < first + 4;
       uint8_t kind = quad(op, load ? first : first + 4);
       uint32_t coll = load ? b : a, idx = load ? c : b, val = load ? a : c;
-      const TvmType *t = reg_type(&v, coll, dict ? TVM_T_DICT : TVM_T_LIST);
+      const TvmType *t =
+          dict ? reg_type(&v, coll, TVM_T_DICT) : items_reg(&v, coll);
       if (!t)
         return false;
       TvmRegInfo info;

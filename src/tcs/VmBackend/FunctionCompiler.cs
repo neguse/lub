@@ -1026,6 +1026,11 @@ public sealed class FunctionCompiler
         VType elem;
         if (collType.Tag == VT.Array) elem = collType.Elem!;
         else if (collType.Tag == VT.List) elem = collType.Elem!;
+        else if (collType.Tag == VT.Queue)
+        {
+            ForeachQueue(fl, collType);
+            return;
+        }
         else
         {
             _m.Fail.Internal($"{_f.Name}: foreach over {collType.Display()} is not in the VM yet");
@@ -1036,7 +1041,7 @@ public sealed class FunctionCompiler
         var i = NewVal(VType.Int);
         EmitImm(Op.LDK, i.Reg, 0);
         var n = NewVal(VType.Int);
-        // A List (and a Queue, which is a List here) counts its changes. The loop reads the count and the length at the start and checks them
+        // A List counts its changes. The loop reads the count and the length at the start and checks them
         // before each step, also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET).
         // The length of an array does not change, so it is read once as well
         var version = NewVal(VType.Int);
@@ -1054,6 +1059,53 @@ public sealed class FunctionCompiler
         var item = LoadPlace(collType.Tag == VT.Array
             ? Place.Make(elem, "elem", 0, null, coll, i, 0, collType)
             : Place.Make(elem, "list", 0, null, coll, i, 0, collType), null);
+        var v = _captured.Contains(fl.Var) ? NewCell(item) : Var.OfReg(CopyToNew(item));
+        _scopes[_scopes.Count - 1][fl.Var] = v;
+        EndStatement();
+        _loops.Add(new LoopLabels(exit, cont));
+        Block(fl.Body);
+        _loops.RemoveAt(_loops.Count - 1);
+        _scopes.RemoveAt(_scopes.Count - 1);
+        Mark(cont);
+        Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
+        Jump(Op.JMP, top);
+        Mark(exit);
+        _scopes.RemoveAt(_scopes.Count - 1);
+    }
+
+    /// <summary>foreach over a Queue, from the first element. The count and the version of the items are read at the start and checked
+    /// before each step (Dequeue and Clear move the version, Enqueue the count), as for a List.</summary>
+    private void ForeachQueue(IlForeachList fl, VType qt)
+    {
+        var q = NewVal(qt);
+        ExprAs(fl.Coll, qt, q);
+        var i = NewVal(VType.Int);
+        EmitImm(Op.LDK, i.Reg, 0);
+        var n = NewVal(VType.Int);
+        Emit(Op.CALLR, q.Reg, n.Reg, _m.Builtin(BuiltinOp.QueueCount));
+        // QueueCheck takes the queue, the version and the count in consecutive registers that live through the loop
+        var a0 = NewVal(qt);
+        var a1 = NewVal(VType.Int);
+        var a2 = NewVal(VType.Int);
+        if (a1.Reg != a0.Reg + 1 || a2.Reg != a0.Reg + 2)
+        {
+            _m.Fail.Internal($"{_f.Name}: queue foreach registers");
+            return;
+        }
+        Emit(Op.MOV, a0.Reg, q.Reg);
+        Emit(Op.CALLR, q.Reg, a1.Reg, _m.Builtin(BuiltinOp.QueueVersion));
+        Emit(Op.MOV, a2.Reg, n.Reg);
+        EndStatement();
+        var top = new Label();
+        var cont = new Label();
+        var exit = new Label();
+        Mark(top);
+        TracePoint(fl.Origin);
+        Emit(Op.CALLR, a0.Reg, 0, _m.Builtin(BuiltinOp.QueueCheck));
+        Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
+        _scopes.Add(new Dictionary<string, Var>());
+        var at = QueueCall(BuiltinOp.QueueAt, q, i);
+        var item = LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, at, 0, qt), null);
         var v = _captured.Contains(fl.Var) ? NewCell(item) : Var.OfReg(CopyToNew(item));
         _scopes[_scopes.Count - 1][fl.Var] = v;
         EndStatement();
@@ -3273,7 +3325,6 @@ public sealed class FunctionCompiler
             case BuiltinOp.RuneCount:
                 return new LibCall(c.Op, P4Lists.Types1(S), P4Lists.Types1(I));
             case BuiltinOp.NoMatch:
-            case BuiltinOp.QueueEmpty:
                 return new LibCall(c.Op, none, none);
             case BuiltinOp.RuneSubstring: return new LibCall(c.Op, P4Lists.Types3(S, I, I), P4Lists.Types1(S));
             case BuiltinOp.Utf8At: return new LibCall(c.Op, P4Lists.Types2(VType.Utf8(), I), P4Lists.Types1(I));
@@ -3310,6 +3361,12 @@ public sealed class FunctionCompiler
                 {
                     var sl = LibPlanArg(c, 0);
                     if (sl.Tag == VT.List) return new LibCall(c.Op, P4Lists.Types1(sl), none);
+                    return null;
+                }
+            case BuiltinOp.QueueContains:
+                {
+                    var ql = LibPlanArg(c, 0);
+                    if (ql.Tag == VT.Queue && !ql.Elem!.IsAggregate) return new LibCall(c.Op, P4Lists.Types2(ql, ql.Elem!), P4Lists.Types1(B));
                     return null;
                 }
         }
@@ -3380,7 +3437,7 @@ public sealed class FunctionCompiler
         if (op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.QueueContains)
         {
             var slt = TypeOf(c.Args[0]);
-            if (slt.Tag == VT.List && slt.Elem!.IsAggregate) return StructFind(c, slt, op == BuiltinOp.ListIndexOf, dest);
+            if ((slt.Tag == VT.List || slt.Tag == VT.Queue) && slt.Elem!.IsAggregate) return StructFind(c, slt, op == BuiltinOp.ListIndexOf, dest);
         }
         if (op == BuiltinOp.ListRemove)
         {
@@ -3416,42 +3473,43 @@ public sealed class FunctionCompiler
             return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.RandomNext || op == BuiltinOp.RandomRange || op == BuiltinOp.RandomNextFloat) return RandomCall(c, dest);
+        // A Queue: the runtime gives the index in the List at its start, where the compiler reads and writes the element
         if (op == BuiltinOp.QueueEnqueue)
         {
             var qt = TypeOf(c.Args[0]);
-            if (qt.Tag == VT.List)
-            {
-                var q = Expr(c.Args[0]);
-                ListAdd(q, qt, ExprAs(c.Args[1], qt.Elem!));
-                return new Val(VType.Void, new List<int>());
-            }
+            var q = Expr(c.Args[0]);
+            var v = ExprAs(c.Args[1], qt.Elem!);
+            var at = QueueCall(BuiltinOp.QueueEnqueue, q, null);
+            StorePlace(Place.Make(qt.Elem!, "list", 0, null, q, at, 0, qt), v);
+            return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.QueueDequeue || op == BuiltinOp.QueuePeek)
         {
             var qt = TypeOf(c.Args[0]);
-            if (qt.Tag == VT.List)
-            {
-                // An empty Queue faults with queue-empty (the Queue is a List here, and its length is read first)
-                var q = Expr(c.Args[0]);
-                var count = Temp(VType.Int);
-                Emit(Op.LIST_LEN, count.Reg, q.Reg);
-                var zero = Temp(VType.Int);
-                EmitImm(Op.LDK, zero.Reg, 0);
-                var filled = new Label();
-                Jump(Op.JT_LT_I32, filled, zero.Reg, count.Reg);
-                Library(new IlCall(BuiltinOp.QueueEmpty, new List<IlExpr>(), IlType.Void, null), null);
-                Mark(filled);
-                var d = dest ?? Temp(qt.Elem!);
-                LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, zero, 0, qt), d);
-                if (op == BuiltinOp.QueueDequeue) Emit(Op.LIST_REMOVE_AT, q.Reg, zero.Reg);
-                return d;
-            }
+            var q = Expr(c.Args[0]);
+            var at = QueueCall(BuiltinOp.QueuePeek, q, null);
+            var d = dest ?? Temp(qt.Elem!);
+            LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, at, 0, qt), d);
+            if (op == BuiltinOp.QueueDequeue) Emit(Op.CALLR, q.Reg, 0, _m.Builtin(BuiltinOp.QueueDequeue));
+            return d;
         }
-        if (op == BuiltinOp.QueueCount || op == BuiltinOp.HashSetCount)
+        if (op == BuiltinOp.QueueCount)
         {
             var q = Expr(c.Args[0]);
             var d = dest ?? Temp(VType.Int);
-            Emit(q.Type.Tag == VT.Dict ? Op.DICT_LEN : Op.LIST_LEN, d.Reg, q.Reg);
+            Emit(Op.CALLR, q.Reg, d.Reg, _m.Builtin(BuiltinOp.QueueCount));
+            return d;
+        }
+        if (op == BuiltinOp.QueueClear)
+        {
+            Emit(Op.CALLR, Expr(c.Args[0]).Reg, 0, _m.Builtin(BuiltinOp.QueueClear));
+            return new Val(VType.Void, new List<int>());
+        }
+        if (op == BuiltinOp.HashSetCount)
+        {
+            var q = Expr(c.Args[0]);
+            var d = dest ?? Temp(VType.Int);
+            Emit(Op.DICT_LEN, d.Reg, q.Reg);
             return d;
         }
         if (op == BuiltinOp.GcCollect)
@@ -3459,7 +3517,7 @@ public sealed class FunctionCompiler
             Emit(Op.GC_COLLECT);
             return new Val(VType.Void, new List<int>());
         }
-        if (op == BuiltinOp.QueueClear || op == BuiltinOp.ListClear)
+        if (op == BuiltinOp.ListClear)
         {
             Emit(Op.LIST_CLEAR, Expr(c.Args[0]).Reg);
             return new Val(VType.Void, new List<int>());
@@ -3476,26 +3534,20 @@ public sealed class FunctionCompiler
             StorePlace(Place.Make(at0.Value!, "dict", 0, null, addDict, addAt, 0, null), addValue);
             return new Val(VType.Void, new List<int>());
         }
-        // A HashSet is a Dictionary here: it is cleared by the function of DictClear
         if (op == BuiltinOp.HashSetClear || op == BuiltinOp.DictClear)
         {
             var hr = Expr(c.Args[0]).Reg;
-            Emit(Op.CALLR, hr, 0, _m.Builtin(BuiltinOp.DictClear));
+            Emit(Op.CALLR, hr, 0, _m.Builtin(op));
             return new Val(VType.Void, new List<int>());
         }
-        // A Queue is a List here
-        if (op == BuiltinOp.QueueContains)
-            return Library(new IlCall(BuiltinOp.ListContains, P4Lists.Exprs2(c.Args[0], c.Args[1]), c.Ty, null), dest);
-        if (op == BuiltinOp.HashSetToList)
-            return Library(new IlCall(BuiltinOp.DictKeys, P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
         if (op == BuiltinOp.HashSetAdd || op == BuiltinOp.HashSetRemove || op == BuiltinOp.HashSetContains)
         {
             var st = TypeOf(c.Args[0]);
-            if (st.Tag == VT.Dict)
+            if (st.Tag == VT.Set)
             {
-                var b = Block(P4Lists.Types2(st, st.Key!));
+                var b = Block(P4Lists.Types2(st, st.Elem!));
                 ExprAs(c.Args[0], st, new Val(st, P4Lists.Reg(b)));
-                ExprAs(c.Args[1], st.Key!, new Val(st.Key!, P4Lists.Reg(b + 1)));
+                ExprAs(c.Args[1], st.Elem!, new Val(st.Elem!, P4Lists.Reg(b + 1)));
                 var d = dest ?? Temp(VType.Bool);
                 Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
                 return d;
@@ -3554,37 +3606,19 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if (op == BuiltinOp.DictKeys || op == BuiltinOp.DictValues)
+        // Keys and Values of a Dictionary, the elements of a HashSet: a new List that the runtime fills in order
+        if (op == BuiltinOp.DictKeys || op == BuiltinOp.DictValues || op == BuiltinOp.HashSetToList)
         {
             var dt = TypeOf(c.Args[0]);
-            if (dt.Tag == VT.Dict)
+            if (dt.Tag == VT.Dict || dt.Tag == VT.Set)
             {
-                // A new List of keys / values in insertion order
-                var keys = op == BuiltinOp.DictKeys;
-                var lt = VType.OfList(keys ? dt.Key! : dt.Value!);
-                var dict = Expr(c.Args[0]);
+                var lt = VType.OfList(dt.Tag == VT.Set ? dt.Elem! : op == BuiltinOp.DictKeys ? dt.Key! : dt.Value!);
+                var b = Block(P4Lists.Types2(lt, dt));
+                ExprAs(c.Args[0], dt, new Val(dt, P4Lists.Reg(b + 1)));
+                Emit(Op.NEWLIST, b, 0, _m.TypeIndex(lt));
+                Emit(Op.CALLR, b, 0, _m.Builtin(op));
                 var d = dest ?? Temp(lt);
-                Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(lt));
-                var i = Temp(VType.Int);
-                var n = Temp(VType.Int);
-                var live = Temp(VType.Bool);
-                EmitImm(Op.LDK, i.Reg, 0);
-                var top = new Label();
-                var next = new Label();
-                var exit = new Label();
-                Mark(top);
-                Emit(Op.DICT_USED, n.Reg, dict.Reg);
-                Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-                Emit(Op.DICT_LIVE, live.Reg, dict.Reg, i.Reg);
-                Jump(Op.JF, next, live.Reg);
-                var item = Temp(lt.Elem!);
-                if (keys) Emit(Op.DICT_LDK, item.Reg, dict.Reg, i.Reg);
-                else LoadPlace(Place.Make(dt.Value!, "dict", 0, null, dict, i, 0, null), item);
-                ListAdd(d, lt, item);
-                Mark(next);
-                Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-                Jump(Op.JMP, top);
-                Mark(exit);
+                Emit(Op.MOV, d.Reg, b);
                 return d;
             }
         }
@@ -3675,6 +3709,22 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>List.Contains / IndexOf for struct elements (per-leaf equality, same as EqualityComparer&lt;T&gt;.Default).</summary>
+    // A runtime function of a Queue that gives an index (q, and arg when there is one)
+    private Val QueueCall(BuiltinOp op, Val q, Val? arg)
+    {
+        var d = Temp(VType.Int);
+        if (arg == null)
+        {
+            Emit(Op.CALLR, q.Reg, d.Reg, _m.Builtin(op));
+            return d;
+        }
+        var b = Block(P4Lists.Types2(q.Type, VType.Int));
+        Emit(Op.MOV, b, q.Reg);
+        Emit(Op.MOV, b + 1, arg.Reg);
+        Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
+        return d;
+    }
+
     private Val StructFind(IlCall c, VType lt, bool index, Val? dest)
     {
         var list = Expr(c.Args[0]);
@@ -3683,14 +3733,16 @@ public sealed class FunctionCompiler
         var n = Temp(VType.Int);
         var d = dest ?? Temp(index ? VType.Int : VType.Bool);
         EmitImm(Op.LDK, i.Reg, 0);
-        Emit(Op.LIST_LEN, n.Reg, list.Reg);
+        if (lt.Tag == VT.Queue) Emit(Op.CALLR, list.Reg, n.Reg, _m.Builtin(BuiltinOp.QueueCount));
+        else Emit(Op.LIST_LEN, n.Reg, list.Reg);
         var top = new Label();
         var found = new Label();
         var notFound = new Label();
         var end = new Label();
         Mark(top);
         Jump(Op.JF_LT_I32, notFound, i.Reg, n.Reg);
-        var elem = LoadPlace(Place.Make(lt.Elem!, "list", 0, null, list, i, 0, lt), null);
+        var at = lt.Tag == VT.Queue ? QueueCall(BuiltinOp.QueueAt, list, i) : i;
+        var elem = LoadPlace(Place.Make(lt.Elem!, "list", 0, null, list, at, 0, lt), null);
         var eq = Scoped(elem, x => Scoped(item, y => ValueEq(x, y, lt.Elem!, null)));
         Jump(Op.JT, found, eq.Reg);
         Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
