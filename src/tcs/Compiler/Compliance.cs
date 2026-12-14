@@ -101,7 +101,6 @@ public sealed class Compliance
         switch (m.Kind)
         {
             case NodeKind.Field:
-                if (m.Has(Mods.Static) && !m.Has(Mods.Const) && inGeneric) Report(Refusal.Syntax("GenericStaticField", Reason.Runtime), m);
                 if (m.List != null)
                 {
                     foreach (var v in m.List) Walk(v.A);
@@ -110,7 +109,6 @@ public sealed class Compliance
             case NodeKind.Property:
                 // Reject interface members with an implementation (default implementations)
                 if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
-                if (m.Has(Mods.Static) && inGeneric && IsAutoAccessor(m.B) && IsAutoAccessor(m.C)) Report(Refusal.Syntax("GenericStaticField", Reason.Runtime), m);
                 if (m.B != null) Walk(m.B);
                 if (m.C != null) Walk(m.C);
                 if (m.D != null && m.D.Kind != NodeKind.Attribute) Walk(m.D);

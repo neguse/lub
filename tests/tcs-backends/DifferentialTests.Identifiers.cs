@@ -251,6 +251,39 @@ public class IdentifiersDifferentialTests
         Assert.Equal("1 2s", Backends.AssertParity(program, "P"));
     }
 
+    // The statics of a generic type: each closed type has its own (`Box<int>.Made` and `Box<string>.Made`), as its name is its own
+    [CFact]
+    public void StaticsOfGenericTypes_AreOnePerClosedType()
+    {
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            public class Box<T>
+            {
+                public static int Made;
+                public static List<T> All = new List<T>();
+                public static string Tag { get; set; } = "t";
+                public T V;
+                public Box(T v) { V = v; Made++; All.Add(v); }
+                public static int Count() => All.Count + Made * 100;
+            }
+            public struct Counter<T> { public static int N = 10; public static T Last; }
+            public static class P
+            {
+                public static void Main()
+                {
+                    new Box<int>(1); new Box<int>(2); new Box<string>("a");
+                    Box<string>.Tag = "s";
+                    Counter<int>.N++; Counter<string>.Last = "z"; Counter<int>.Last = 5;
+                    Console.WriteLine(Box<int>.Made + " " + Box<string>.Made + " " + Box<int>.All.Count + " " + Box<string>.All[0] + " " + Box<int>.Tag + Box<string>.Tag);
+                    Console.WriteLine(Box<int>.Count() + " " + Box<string>.Count());
+                    Console.WriteLine(Counter<int>.N + " " + Counter<string>.N + " " + Counter<string>.Last + Counter<int>.Last);
+                }
+            }
+            """;
+        Assert.Equal("2 1 2 a ts\n202 101\n11 10 z5", Backends.AssertParity(program, "P"));
+    }
+
     // Non-ASCII names of namespaces, types, members, enum members, record parameters, locals and lambdas run as on .NET:
     // the VM keeps names as UTF-8 text, and C writes each byte of them as an escape (Names.C)
     [CFact]

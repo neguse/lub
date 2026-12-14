@@ -515,7 +515,7 @@ PREDICATES = [
      lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError|HasSyntaxError)\b|StartsWith\(\"CS\"\)", strings=True)
      + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")),
     ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"
-     "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", False,
+     "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", True,
      lambda: find(files(COMPILER, ".cs"), r"AbstractClass|GenericStaticField|ArrayInitializerExpression|IsRecordClassMember|CheckGenericTypeTest"
                   r"|StructInterfaceConstraint|IsCollidingOverload|GenericArityOverload|Utf8Bytes in string conversion|\"TCS1003\"", strings=True)),
     ("no-reserved-names", "名前の text が衝突しないので、予約名の制約 (List や Math などの型名、new、ctor、self、__ で始まる名前、"

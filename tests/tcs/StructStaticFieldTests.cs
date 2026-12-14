@@ -22,15 +22,21 @@ public class StructStaticFieldTests
         Assert.Empty(result.Warnings);
     }
 
-    // C# has a separate value per closed type; a static field of a generic struct is a build-blocking error
+    // C# has a separate value per closed type, and so has tcs
     [Fact]
-    public void GenericStructStaticField_IsBuildBlockingError()
+    public void GenericStructStaticField_IsOnePerClosedType()
     {
-        var result = Checker.Check(["""
+        Assert.Equal("23", TestHelper.CompileAndRunVm("""
             public struct S<T> { public T V; public static int X = 1; }
-            """]);
-
-        Assert.Contains(result.Errors, e => e.Contains(
-            "error TCS1001: unsupported syntax: GenericStaticField"));
+            public static class P
+            {
+                public static int Test()
+                {
+                    S<int>.X += 1;
+                    S<string>.X += 2;
+                    return S<int>.X * 10 + S<string>.X;
+                }
+            }
+            """, "P.Test()"));
     }
 }
