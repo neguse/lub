@@ -16,6 +16,10 @@ lub のゲームコードは、C# のサブセットである TinyC# (`tcs`) で
 - 演算子オーバーロード (`+ - * / %` と単項 `-`)、整数ビット演算子
 - `Math` / `Random` / `String` の実用サブセット
 
+`Random` は `TinySystem.Random` で、`TinySystem.Random` と書くか、`using Random = TinySystem.Random;` で別名を付けて使う。
+雛形のように `using System;` があるファイルで `Random` とだけ書くと、`System.Random` とみなされて `TCS1002` になる。
+`using TinySystem;` を足して `Random` とだけ書くと、`lub check` は通るが、`dotnet build` では `System.Random` と区別できず `CS0104` になる。
+
 ## 使えない主な機能
 
 - `async` / `await` / `Task`、`try` / `throw`、リフレクション、`dynamic`
