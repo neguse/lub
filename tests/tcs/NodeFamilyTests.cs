@@ -124,7 +124,7 @@ public class NodeFamilyTests
         var x = new LocalSym("x", Int);
         var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new BoundLocal(x, Int, BoundPos.None), Lit(1), null, false, Int, BoundPos.None), BoundPos.None);
         // Inside a function value too
-        var lambda = new BoundExprStat(new BoundLambda([], new BoundBlock([compound]), Int, BoundPos.None), BoundPos.None);
+        var lambda = new BoundExprStat(new BoundLambda(new LambdaSym(BoundPos.None), [], new BoundBlock([compound]), Int, BoundPos.None), BoundPos.None);
         var tree = new BoundBlock([new BoundLocalDecl(x, Lit(0), Int, BoundPos.None), lambda]);
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Bound, tree));
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));

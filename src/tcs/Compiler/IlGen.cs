@@ -10,12 +10,20 @@ public sealed class IlGen
 {
     // The labeled statements made so far: each gets the next number
     private int _labels;
+    // How many times the IL made so far reads each temporary of the order pass
+    private readonly Dictionary<LocalSym, int> _tempReads = new Dictionary<LocalSym, int>();
     // The label of the IL that stands for each label of the tree
     private readonly Dictionary<BoundLabel, IlLabel> _ilLabels = new Dictionary<BoundLabel, IlLabel>();
     // The file of the body and the anchor its positions are relative to, and the IL position made for each position of the tree
     private readonly SourceFile? _file;
     private readonly int _anchor;
     private readonly Dictionary<int, IlPos> _positions = new Dictionary<int, IlPos>();
+
+    private int ReadsOf(LocalSym temp)
+    {
+        int n;
+        return _tempReads.TryGetValue(temp, out n) ? n : 0;
+    }
 
     public IlGen(SourceFile? file, int anchor)
     {
@@ -64,7 +72,7 @@ public sealed class IlGen
         {
             for (int i = 0; i < at.Count; i++)
             {
-                if (temps[i].Reads == 1 && acc[at[i]] is IlLocal local && local.Init != null && local.Type != null) acc[at[i]] = new IlTemp(local.Name, local.Init, local.Type, local.Origin);
+                if (ReadsOf(temps[i]) == 1 && acc[at[i]] is IlLocal local && local.Init != null && local.Type != null) acc[at[i]] = new IlTemp(local.Name, local.Init, local.Type, local.Origin);
             }
         }
         return new IlBlock(acc);
@@ -165,6 +173,8 @@ public sealed class IlGen
     {
         var parameters = new List<string>();
         foreach (var p in function.Params) parameters.Add(p.IlName);
+        // The IL numbers its closures in the order it makes them, the ones it makes for a method as a function value among them:
+        // the number of a closure is not the number of its function value in the bound tree (LambdaSym.Ordinal)
         int ordinal = NextClosure();
         // The closures written inside this one are numbered in its body
         int outer = _closures;
@@ -205,7 +215,7 @@ public sealed class IlGen
         }
         if (e is BoundLocal local)
         {
-            local.Local.Reads++;
+            if (local.Local.IsTemp) _tempReads[local.Local] = ReadsOf(local.Local) + 1;
             return new IlVar(local.Local.IlName, IlTypes.ValueType(local.Type), null);
         }
         if (e is BoundThis me) return new IlVar(Names.This, IlTypes.Type(me.Type), null);

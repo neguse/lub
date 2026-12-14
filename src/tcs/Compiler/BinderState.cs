@@ -133,6 +133,11 @@ public sealed class BoundBody
     public int Temps;
     public readonly SourceFile? File;
     public readonly int Anchor;
+    // What the binder writes when the bind ends (LocalFacts): the locals of the body itself in the order of their numbers (the parameters first),
+    // every function value written in it, in the order they are written, and whether `this` of a struct is written inside an expression
+    public List<LocalSym> Locals = new List<LocalSym>();
+    public List<LambdaSym> Lambdas = new List<LambdaSym>();
+    public bool ThisWrittenInExpression;
 
     // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;

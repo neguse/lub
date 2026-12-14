@@ -1100,7 +1100,7 @@ public static class BoundRewrite
 public sealed class BoundHash
 {
     // The format of the hash: gen-boundnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1633803737;
+    public const int Format = 1473036176;
     private readonly Hasher _h = new Hasher(Format);
     private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();
     private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();
@@ -1564,6 +1564,7 @@ public sealed class BoundHash
         if (node is BoundLambda lambdaNode)
         {
             _h.Int(33);
+            Function(lambdaNode.Lambda);
             Locals(lambdaNode.Params);
             Type(lambdaNode.Type);
             _h.Int(lambdaNode.Pos);
@@ -2135,6 +2136,7 @@ public sealed class BoundHash
         if (node is BoundLambda lambdaNode)
         {
             _h.Int(33);
+            Function(lambdaNode.Lambda);
             Locals(lambdaNode.Params);
             Type(lambdaNode.Type);
             _h.Int(lambdaNode.Pos);
@@ -2358,6 +2360,9 @@ public sealed class BoundHash
         if (l == null) _h.Int(-1);
         else Local(l);
     }
+
+    // A function value is its number in the function around it (where it is in the tree says which function that is)
+    private void Function(LambdaSym f) => _h.Int(f.Ordinal);
 
     private void Locals(List<LocalSym> ls)
     {

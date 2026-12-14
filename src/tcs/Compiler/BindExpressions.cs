@@ -681,7 +681,7 @@ public sealed class ExprBinder
             if (parameters[i].Type.Canon != del.Args[i].Canon) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
         }
         if (stats == null) return new Operand(_b.Refused1("lambda body", del, origin).E, del, null);
-        return new Operand(new BoundLambda(parameters, new BoundBlock(stats), del, origin), del, null);
+        return new Operand(new BoundLambda(new LambdaSym(origin), parameters, new BoundBlock(stats), del, origin), del, null);
     }
 
     // If del's Ret is ErrorType and infer is set, infer and return the return type.

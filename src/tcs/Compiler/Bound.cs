@@ -45,6 +45,57 @@ public sealed class BoundLabel
 {
 }
 
+// A local variable, a parameter, or a temporary of a body or of a function value in it
+public sealed class LocalSym
+{
+    public string Name;
+    public TypeSym Type;
+    public string IlName;
+    public bool IsParam;
+    public bool IsOut;
+    public bool IsConst;
+    public ConstValue? ConstVal;
+    // A local declared without an initializer (tracked by definite assignment analysis)
+    public bool Tracked;
+    // Used by a function value other than the one that declares it
+    public bool Captured;
+    public int Depth;
+    // A temporary the order pass made for the value of an operand
+    public bool IsTemp;
+    // What the binder writes when the bind of the body ends (LocalFacts). A temporary a lowering pass makes has no number (-1) and none of these facts:
+    // its number in the function that declares it (the parameters first, then the locals in the order they are declared), and the function value that declares it (null: the body itself)
+    public int Ordinal = -1;
+    public LambdaSym? Function;
+    // Written by a function value other than the one that declares it: a call can change it (any call may run that function value)
+    public bool CapturedAndWritten;
+    // Written while an expression is evaluated (an assignment, an out argument, a method that can change a struct, in the position of a value; a target of a deconstruction;
+    // the variable of a pattern, which the test writes): a later operand of an expression can change it after an earlier operand read it
+    public bool WrittenInExpression;
+
+    public LocalSym(string name, TypeSym type)
+    {
+        Name = name;
+        Type = type;
+        IlName = name;
+    }
+}
+
+// A function value written in a body (BoundLambda). With the identity of the body, its number is its identity
+public sealed class LambdaSym
+{
+    public readonly int Pos;
+    // What the binder writes when the bind of the body ends (LocalFacts): its number among the function values written directly in the function around it
+    // (in the order they are written), that function (null: the body itself), and its locals (its parameters first)
+    public int Ordinal = -1;
+    public LambdaSym? Outer;
+    public readonly List<LocalSym> Locals = new List<LocalSym>();
+
+    public LambdaSym(int pos)
+    {
+        Pos = pos;
+    }
+}
+
 // The stages of a tree, in the order the passes make them
 public enum BoundStage
 {
@@ -276,7 +327,7 @@ public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, int Pos) 
 // A function value: its parameters and its body, which is a body of its own nested in the body that makes the value. Making the value runs nothing.
 // The body reads and writes the locals of the bodies around it: it has the variables themselves, not their values, so it sees a later write and its writes are seen.
 // Two evaluations make two values that call the same function over the same variables
-public record BoundLambda(List<LocalSym> Params, BoundBlock Body, TypeSym Type, int Pos) : BoundExpr;
+public record BoundLambda(LambdaSym Lambda, List<LocalSym> Params, BoundBlock Body, TypeSym Type, int Pos) : BoundExpr;
 // A static method the program declares, as a function value: the function that calls it, with the parameters and the result of Type.
 // OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
 public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;

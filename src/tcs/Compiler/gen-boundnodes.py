@@ -300,6 +300,7 @@ SCALAR = {
     'TypeSym': 'Type({})', 'TypeSym?': 'TypeOrNone({})', 'List<TypeSym>?': 'Types({})',
     'Symbol': 'Sym({})', 'Symbol?': 'SymOrNone({})', 'List<Symbol>': 'Syms({})',
     'LocalSym': 'Local({})', 'LocalSym?': 'LocalOrNone({})', 'List<LocalSym>': 'Locals({})',
+    'LambdaSym': 'Function({})',
     'BoundLabel': 'Label({})', 'ConstValue': 'Const({})',
     'string': 'Str({})', 'int': '_h.Int({})', 'bool': '_h.Int({} ? 1 : 0)',
 }
@@ -459,6 +460,9 @@ w('''
         if (l == null) _h.Int(-1);
         else Local(l);
     }
+
+    // A function value is its number in the function around it (where it is in the tree says which function that is)
+    private void Function(LambdaSym f) => _h.Int(f.Ordinal);
 
     private void Locals(List<LocalSym> ls)
     {

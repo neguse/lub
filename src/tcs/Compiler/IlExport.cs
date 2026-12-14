@@ -740,7 +740,7 @@ public sealed class IlExporter
         }
         var core = new LowerPatterns().Body(closed);
         if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
-        var ordered = new Order(_function).Body(core);
+        var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);
         var broken = VerifyStages ? Order.Violation(ordered) : "";
         if (broken != "")
         {
