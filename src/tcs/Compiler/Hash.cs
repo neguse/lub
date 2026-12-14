@@ -82,6 +82,9 @@ public sealed class Hasher
         for (int i = 0; i < b.Length; i++) Byte(b[i]);
     }
 
+    /// <summary>binary32 の bit の並び (Floats.Bits) を Int で入れる。</summary>
+    public void Float(float v) => Int(Floats.Bits(v));
+
     /// <summary>A、B、C、D の順に Int で入れる。</summary>
     public void Hash(Hash128 h)
     {
@@ -173,5 +176,67 @@ public sealed class Hasher
         h ^= h >> 13 & 524287;
         h *= -1028477387; // 0xc2b2ae35
         return h ^ (h >> 16 & 65535);
+    }
+}
+
+/// <summary>float の binary32 の bit の並び。hash は float をこれで入れ、C と VM の出力は float の定数をこれで書く。</summary>
+public static class Floats
+{
+    // binary32 bit pattern (32 bits in an int; negative numbers have the top bit set). Doubling and halving do not round, so the exponent and mantissa can be extracted exactly.
+    // If anything remains beyond the 23 bits, round to nearest even (on .NET, C, and wasm, where float is binary32, the remainder is 0)
+    public static int Bits(float value)
+    {
+        // Only NaN is not equal to itself (TinyC# has no float.IsNaN)
+#pragma warning disable CS1718
+        if (value != value) return 0x7fc00000;
+#pragma warning restore CS1718
+        int sign = 0;
+        if (value < 0f || value == 0f && 1f / value < 0f)
+        {
+            sign = int.MinValue;
+            value = -value;
+        }
+        if (value == 0f) return sign;
+        if (value > float.MaxValue) return sign | 0x7f800000;
+        int exp = 0;
+        float m = value;
+        while (m >= 2f)
+        {
+            m = m / 2f;
+            exp++;
+        }
+        while (m < 1f && exp > -126)
+        {
+            m = m * 2f;
+            exp--;
+        }
+        bool subnormal = m < 1f;
+        if (!subnormal) m = m - 1f;
+        // The 23 mantissa bits (for subnormals, the integer part of m * 2^23)
+        int mantissa = 0;
+        for (int i = 0; i < 23; i++)
+        {
+            m = m * 2f;
+            mantissa = mantissa * 2;
+            if (m >= 1f)
+            {
+                mantissa = mantissa + 1;
+                m = m - 1f;
+            }
+        }
+        // Round by the remainder m (0 <= m < 1): round up if it is greater than 0.5, or exactly 0.5 and odd
+        if (m > 0.5f || m == 0.5f && (mantissa & 1) == 1)
+        {
+            mantissa = mantissa + 1;
+            if (mantissa == 0x800000)
+            {
+                mantissa = 0;
+                if (subnormal) subnormal = false;
+                else exp++;
+                if (exp > 127) return sign | 0x7f800000;
+            }
+        }
+        if (subnormal) return sign | mantissa;
+        return sign | (exp + 127) << 23 | mantissa;
     }
 }

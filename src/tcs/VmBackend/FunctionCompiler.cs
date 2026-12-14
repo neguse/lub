@@ -1937,7 +1937,7 @@ public sealed class FunctionCompiler
     private static int LitBits(IlLit lit, VType type)
     {
         if (VType.Same(type, VType.Float))
-            return TcsC.Constants.FloatBits(lit.Kind == IlLitKind.Float ? lit.F : (float)lit.I);
+            return Floats.Bits(lit.Kind == IlLitKind.Float ? lit.F : (float)lit.I);
         return lit.I;
     }
 
