@@ -426,12 +426,13 @@ public class DiagnosticTests
             error => error.Contains("error CS0266:"));
     }
 
-    // sbyte, short and ushort share one kind in tcs, and the implicit conversions to and from them still follow C#
+    // sbyte, short and ushort share one kind in tcs, and the conversions between them and from and to the other types follow C#
     [Theory]
     [InlineData("ushort", "uint")]
     [InlineData("char", "ushort")]
     [InlineData("byte", "ushort")]
     [InlineData("byte", "short")]
+    [InlineData("sbyte", "short")]
     public void SmallIntegerImplicitConversion_IsAccepted(string from, string to)
     {
         var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
@@ -442,10 +443,24 @@ public class DiagnosticTests
     [InlineData("byte", "sbyte")]
     [InlineData("char", "short")]
     [InlineData("char", "sbyte")]
+    [InlineData("short", "sbyte")]
+    [InlineData("short", "ushort")]
+    [InlineData("sbyte", "ushort")]
+    [InlineData("ushort", "short")]
+    [InlineData("ushort", "sbyte")]
     public void SmallIntegerImplicitConversion_IsCS0266(string from, string to)
     {
         var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
         Assert.Contains("error CS0266: Cannot implicitly convert type '" + from + "' to '" + to + "'", Assert.Single(result.Errors));
+    }
+
+    // sbyte, short and ushort are three types: overloads on them are three methods, and a List or an array of one is not of another
+    [Theory]
+    [InlineData("public static class P { static int F(short x) => 1; static int F(sbyte x) => 2; static int F(ushort x) => 3; public static int G() { short s = 1; sbyte b = 2; ushort u = 3; return F(s) + F(b) + F(u); } }")]
+    [InlineData("using System.Collections.Generic; public static class P { public static int G() { List<sbyte> l = new List<short>(); short[] a = new ushort[2]; return l.Count + a.Length; } }")]
+    public void SmallIntegerTypes_AreToldApart_AsRoslynTellsThem(string source)
+    {
+        Assert.Equal(InterfaceTests.RoslynErrorLines(source), InterfaceTests.TcsErrorLines(source));
     }
 
     [Fact]
