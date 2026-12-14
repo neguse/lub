@@ -162,13 +162,18 @@ public sealed class IlOrderCheck
                     else Checked(call.Args[i], at);
                 }
                 return;
+            // A method of a Random is called on the object, as a method of the program is
             case IlCall builtin:
-                for (int i = 0; i < builtin.Args.Count; i++)
                 {
-                    if (i == 0 && IsVariable(builtin.Args[0])) PlaceOperands(builtin.Args[0], at);
-                    else Checked(builtin.Args[i], at);
+                    var takes = BuiltinTable.Row(builtin.Op).Params;
+                    for (int i = 0; i < builtin.Args.Count; i++)
+                    {
+                        if (i == 0 && IsVariable(builtin.Args[0])) PlaceOperands(builtin.Args[0], at);
+                        else if (i == 0 && takes.Length > 0 && takes[0] == BuiltinParam.Random) Receiver(builtin.Args[0], at);
+                        else Checked(builtin.Args[i], at);
+                    }
+                    return;
                 }
-                return;
         }
         foreach (var x in IlTyped.Children(e)) Checked(x, at);
     }
@@ -291,31 +296,9 @@ public sealed class IlOrderCheck
                 return !(made.Ctor.Name == "new" && IsStruct(made.Ty));
             // The equality of two structs compares their fields
             case IlStaticCall stat: return stat.Callee.Name != "op_Equality";
-            case IlCall call: return !IsQuiet(call.Callee);
+            // A built-in operation is one when its row says so (BuiltinTable)
+            case IlCall call: return BuiltinTable.Row(call.Op).Effect == Effect.Operation;
             case IlLiftedBin lifted: return lifted.Op == IlLiftedOp.DivInt || lifted.Op == IlLiftedOp.RemInt;
-        }
-        return false;
-    }
-
-    // The built-in calls that only make a value from their arguments: the text of a value, a comparison of references, what a type argument gives
-    private static bool IsQuiet(string callee)
-    {
-        switch (callee)
-        {
-            case "__tcs_str":
-            case "__tcs_fstr":
-            case "__tcs_bstr":
-            case "__tcs_cstr":
-            case "__tcs_nstr":
-            case "__tcs_fmod":
-            case "__tcs_refeq":
-            case "String.FormatEnum":
-            case "String.FormatFloat":
-            case "String.FormatInt":
-            case "String.Align":
-            case "Char.ConvertFromUtf32":
-            case "TinySystem.Utf8.Default":
-                return true;
         }
         return false;
     }

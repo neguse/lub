@@ -38,13 +38,6 @@ public static class IlNames
         return method.Ref;
     }
 
-    /// <summary>組み込みの型の method への参照で、IL が決めた名前を持つもの (Random の Next、NextFloat、Range)。</summary>
-    public static IlRef Builtin(Symbol method, string name)
-    {
-        if (method.Ref == null || method.Ref.Name != name) method.Ref = new IlRef(IlRefKind.Method, null, method, "", name);
-        return method.Ref;
-    }
-
     /// <summary>property の get accessor への参照。</summary>
     public static IlRef Getter(Symbol property)
     {

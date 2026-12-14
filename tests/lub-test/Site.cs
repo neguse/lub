@@ -31,7 +31,6 @@ public sealed class Site
     private readonly ConcurrentDictionary<string, Lazy<Task>> _prepared = new();
     private readonly SemaphoreSlim _cmake = new(1, 1);
     private readonly SemaphoreSlim _dotnetBuild = new(1, 1);
-    private int _display = 300;
 
     public Site(string root, string? build, int jobs, string? logs)
     {
@@ -89,9 +88,6 @@ public sealed class Site
         finally { _dotnetBuild.Release(); }
     }
 
-    /// <summary>An X display number for an Xvfb of one run. Never given twice: a server that is still shutting down holds its number, and a new one with the same number fails to start.</summary>
-    public int TakeDisplay() => Interlocked.Increment(ref _display);
-
     /// <summary>Whether Mesa lavapipe (the CPU Vulkan the Linux captures are defined by) is installed.</summary>
     public bool Lavapipe { get; } = Directory.Exists("/usr/share/vulkan/icd.d") && Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json").Length > 0;
 
@@ -103,30 +99,6 @@ public sealed class Site
         : null;
 
     private static string Playwright => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "ms-playwright");
-
-    /// <summary>How to start a program that opens a window where there may be no display: fills env, and returns the program and the arguments to start.
-    /// The program draws with the pair that env or the environment names in LUB_BACKEND, else with the first of Backends.
-    /// On Linux the window goes to the display that is there, else to an X server of its own (xvfb-run), else nowhere (SDL_VIDEO_DRIVER=offscreen).
-    /// Without lavapipe the window always goes nowhere.</summary>
-    public (string Program, string[] Arguments) Headless(string exe, string[] args, IDictionary<string, string?> env)
-    {
-        if (!env.ContainsKey("LUB_BACKEND") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LUB_BACKEND"))) env["LUB_BACKEND"] = Backend;
-        if (!Linux) return (exe, args);
-        if (!Lavapipe)
-        {
-            env.TryAdd("SDL_VIDEO_DRIVER", "offscreen");
-            return (exe, args);
-        }
-        string? Current(string name) => env.TryGetValue(name, out var set) ? set : Environment.GetEnvironmentVariable(name);
-        if (Current("DISPLAY") is { Length: > 0 } || Current("WAYLAND_DISPLAY") is { Length: > 0 }) return (exe, args);
-        if (Which("xvfb-run") == null)
-        {
-            env.TryAdd("SDL_VIDEO_DRIVER", "offscreen");
-            return (exe, args);
-        }
-        // xvfb-run -a races when instances start at the same time (two pick the same display), so each run gets a number of its own
-        return ("xvfb-run", ["-n", TakeDisplay().ToString(), exe, .. args]);
-    }
 
     public static string? Which(string name)
     {

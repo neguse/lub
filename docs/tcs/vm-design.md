@@ -178,6 +178,7 @@ field の参照 (`@Particle.Vel.X`) は bytecode では型の葉の番号で、�
 - struct の要素の葉の命令 (`LDEF_*`、`LIST_LDF_*` など) は要素の中の byte offset を `x` (8 bit) に持つので、要素の中の offset は 255 まで (超えると読み込みエラー)
 - dispatch は GNU C では computed goto、それ以外 (MSVC など) と `TVM_SWITCH_DISPATCH` では switch (意味は同じ)
 - 命令の並びは `tcsvm_ops.h` が正本で、`VmBackend/Op.cs` はそこから作る (`tcsvm/gen-ops.py`)。並びの食い違いは命令の名前の列の hash (`.tcsb` の header) で読み込み時に止める
+- `CALLR` が呼ぶ runtime の関数は、組み込みの操作の表 (`src/tcs/Compiler/gen-builtins.py` が `Compiler/BuiltinTable.cs` と `tcsvm_builtins.h` に書く) の番号で結ぶ。`tvm_intrinsics` はその番号で引く表で、VM が命令で行う操作の行には関数が無い。表の食い違いは、行の名前と引数と戻り値の種類の列の hash (`.tcsb` の header) で読み込み時に止める
 
 ### 7.2 命令の分類
 
@@ -211,8 +212,8 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 |---|---|
 | `IlLit` (literal の値: Null、Bool、Int、Float、String) | 型付きの定数 (`LDK` の bit、string の定数、`LDNULL`) にする。float の位置の Int は float の値にする |
 | `IlIndex.PlusOne` | 添字は 0 始まりのまま読む。範囲は命令が必ず検査する |
-| `IlLen`、`IlCall("List.Add" / "List.RemoveAt" / "List.Clear")` | List の長さと List の命令 (`LIST_LEN`、`LIST_ADD_*`、`LIST_REMOVE_AT`、`LIST_CLEAR`) |
-| `IlCall("Dict.Clear")` | runtime の clear の呼び出し |
+| `IlLen`、`IlCall` の `ListAdd` / `ListRemoveAt` / `ListClear` | List の長さと List の命令 (`LIST_LEN`、`LIST_ADD_*`、`LIST_REMOVE_AT`、`LIST_CLEAR`) |
+| `IlCall` の `DictClear` | runtime の clear の呼び出し |
 | `IlTemp` (1 度だけ読まれる一時の変数) | register を割り当てず、その operation を、読む所が値を欲しい register (呼び出しの引数の塊の slot、代入先の local、演算の operand) に直接書かせる。emitter は operation を走らせずに覚えておき、次のどちらか早い方で命令にする: その変数を読む所、または、ほかの命令か label を 1 つでも出す直前 (その場合は変数自身の register に置く)。どちらでも、変数の文と operation の間に、そこで走るはずのなかった命令は入らない。呼び出しの引数は何もしない式なので、覚えている変数を読む引数を先に、変数の順に書く |
 | `IlLabeled` / `IlLeave` | 終わりの label と、そこへの `JMP`。`IlIf` の枝が jump (`IlLeave`、`IlBreak`、`IlContinue`) だけなら、条件の jump 1 つにする |
 | `IlWhile` の Trailer の最後が `IlIf(c) { IlBreak }` | 逆の条件で先頭へ戻る jump 1 つにする (do-while) |
@@ -273,12 +274,12 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 little endian、pointer の size に依らない (wasm32 と 64 bit で同じ byte 列)。
 
 ```text
-header      magic "TCSB" / 形式の版 / 命令の表の hash
+header      magic "TCSB" / 形式の版 / 命令の表の hash / 組み込みの操作の表の hash
 strings     名前の表 (UTF-8)
 constants   string の literal
 types       型記述子の表 (VM と C が共有する byte 列の形。object-model §4.2)。文字列化する enum の member もここに載る (object-model §4.3)
 selectors   interface の method (名前、関数型)
-intrinsics  使う runtime と host の関数の名前 (無い名前は読み込みエラー)
+intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前 (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
 statics     static の slot ごとの種類
 static fields  static の field (名前、先頭の slot、種類と型)。reload が名前で static を移す
 functions   名前、source file、引数・戻り値・register の数、register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
@@ -419,6 +420,7 @@ TvmStatus  tvm_call(TvmVm *vm, int32_t f, const TvmSlot *args, size_t nargs, Tvm
 TvmStatus  tvm_invoke(TvmVm *vm, void *closure, const TvmSlot *args, size_t nargs, TvmSlot *rets, size_t nrets);
 void       tvm_frame_end(TvmVm *vm);                   // GC の地点
 const char *tvm_error(TvmVm *vm);                      // エラー、fault (C# の trace)、reload の警告
+void       tvm_set_write(TvmVm *vm, TvmWriteFn fn, void *user);   // Console.Write の行き先 (省くと stdout)
 TvmHandle  tvm_hold(TvmVm *vm, void *object);          // frame を跨いで持つ (tvm_handle_get / tvm_release)
 // host の関数の中で使う: 失敗、VM の object の field (名前で offset を引く)、string
 TvmStatus  tvm_host_fault(TvmVm *vm, const char *message);

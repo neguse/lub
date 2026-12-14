@@ -266,6 +266,14 @@ size_t tvm_gc_live(TvmVm *vm);
 /* The message of the last error or fault (including the C# stack trace). */
 const char *tvm_error(TvmVm *vm);
 
+/* Where Console.Write and Console.WriteLine of the program go: fn receives the
+ * text in pieces as it is written (a line ends with '\n'). NULL (the default)
+ * writes to stdout. */
+typedef void (*TvmWriteFn)(void *user, const char *text, size_t len);
+void tvm_set_write(TvmVm *vm, TvmWriteFn fn, void *user);
+/* Writes text where tvm_set_write says */
+void tvm_write(TvmVm *vm, const char *text, size_t len);
+
 /* ---- Inspection (tcsvm_debug.c): --trace records, call stack, value tree,
    state snapshots ---- A module built with tcs vm --trace PREFIX places records
    at the start of statements and after assignments in files under PREFIX. */

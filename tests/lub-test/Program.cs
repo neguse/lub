@@ -37,7 +37,6 @@ while (!File.Exists(Path.Combine(root, "tcs.slnx")))
 // Tools that share code with the tests, for the scripts and for use by hand:
 //   lub-test gen-api                 writes the files generated from the API description (GenApi.cs)
 //   lub-test cs-tests                compiles all of tests/cs into tests/cs/.lub/all.tcsb (what lub runs with --entry <Entry>)
-//   lub-test headless <exe> [args]   runs a program that opens a window where there may be no display (Site.Headless)
 //   lub-test png-diff <a> <b>        compares two captures within the tolerance of the golden tests (PngDiff)
 if (args is ["gen-api"] or ["cs-tests"])
 {
@@ -57,24 +56,6 @@ if (args is ["gen-api"] or ["cs-tests"])
         Console.Error.WriteLine(args[0] + ": " + e.Message);
         return 1;
     }
-}
-if (args is ["headless", var program, .. var rest])
-{
-    var tool = new Site(root, null, 1, null);
-    Directory.Delete(tool.Logs, true);
-    var env = new Dictionary<string, string?>();
-    // A failed SDL assertion would otherwise sit in a message box nobody clicks
-    if (Environment.GetEnvironmentVariable("SDL_ASSERT") == null) env["SDL_ASSERT"] = "abort";
-    var (exe, arguments) = tool.Headless(Path.GetFullPath(program), rest, env);
-    var info = new ProcessStartInfo(exe);
-    foreach (var a in arguments) info.ArgumentList.Add(a);
-    foreach (var (key, value) in env)
-    {
-        if (value != null) info.Environment[key] = value;
-    }
-    using var child = Process.Start(info)!;
-    child.WaitForExit();
-    return child.ExitCode;
 }
 if (args is ["png-diff", var first, var second])
 {

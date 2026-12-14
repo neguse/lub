@@ -5,7 +5,9 @@ namespace LubTest.Tests;
 /// and the rasterizer is the CPU one of the OS (Linux: lavapipe, Windows: WARP).
 /// On Linux both backends render through lavapipe and must give the same bytes, so vulkan is compared with the sdlgpu goldens.
 /// macOS has no machine-independent rasterizer and no goldens of its own: the capture of the real GPU is compared with the sdlgpu golden within a tolerance (PngDiff).
-/// --update-goldens writes the captures as the new goldens (never from macOS, and only from the backend that owns the golden).</summary>
+/// --update-goldens writes the captures as the new goldens (never from macOS, and only from the backend that owns the golden).
+/// The captures are made with --headless. One test is also captured in a window on Windows and macOS, whose CI machines have a desktop:
+/// a window only shows the image the frame was drawn into, so its capture is the same golden.</summary>
 public static class Golden
 {
     private const string Frame = "30";
@@ -16,11 +18,15 @@ public static class Golden
         foreach (var name in list.Visual)
         {
             foreach (var pair in site.Backends)
-                yield return new Test($"golden.{name}.{Site.BackendOf(pair)}", ["golden", Site.BackendOf(pair)], run => One(run, name, pair));
+                yield return new Test($"golden.{name}.{Site.BackendOf(pair)}", ["golden", Site.BackendOf(pair)], run => One(run, name, pair, window: false));
         }
+        if (site.Linux) yield break;
+        var shown = list.Visual[0];
+        foreach (var pair in site.Backends)
+            yield return new Test($"golden.{shown}.{Site.BackendOf(pair)}.window", ["golden", Site.BackendOf(pair)], run => One(run, shown, pair, window: true));
     }
 
-    private static async Task One(Run run, string name, string pair)
+    private static async Task One(Run run, string name, string pair, bool window)
     {
         var site = run.Site;
         if (site.Linux) run.Check(site.Lavapipe, "goldens need Mesa lavapipe (install vulkan-swrast on Arch, mesa-vulkan-drivers on Debian)");
@@ -28,9 +34,9 @@ public static class Golden
         string owner = site.Windows ? backend : "sdlgpu";
         var golden = site.Path_("tests", "golden", $"{name}_{owner}.png");
         var capture = Path.Combine(run.Temp, $"{name}_{backend}.png");
-        await CsRuntime.OnVm(run, name, pair, ["--capture", capture, "--capture-frame", Frame, "--fixed-dt", CsRuntime.FixedDt, "--readback-fixed-latency"]);
+        await CsRuntime.OnVm(run, name, pair, ["--capture", capture, "--capture-frame", Frame, "--fixed-dt", CsRuntime.FixedDt, "--readback-fixed-latency"], window: window);
         run.Check(File.Exists(capture), "no capture was written");
-        if (site.UpdateGoldens && !site.Mac && owner == backend)
+        if (site.UpdateGoldens && !site.Mac && owner == backend && !window)
         {
             File.Copy(capture, golden, overwrite: true);
             run.Log("updated " + golden);

@@ -257,7 +257,7 @@ public class IlTypeCheckTests
         Assert.Contains("IlLocal(\"e\", IlUpcast(IlVar(\"q\")", body);
         Assert.Contains("IlUpcast(IlLit(String", body);
         // Console.WriteLine(7) prints the int: its text is not made from a box
-        Assert.Contains("IlCall(\"__tcs_writeline\", [IlLit(Int, 7", body);
+        Assert.Contains("IlCall(\"WriteLine\", [IlLit(Int, 7", body);
     }
 
     // A place of a class or of an interface takes a value of that type. A pattern variable is bound before the pattern is matched on it,
@@ -622,7 +622,7 @@ public class IlTypeCheckTests
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(AddNum, IlVar(\"f\"), IlLit(Float, 1", body);
         Assert.Contains("IlBin(Mul, IlVar(\"f\"), IlLit(Float, 2", body);
-        Assert.Contains("IlCall(\"__tcs_fmod\", [IlNumericConvert(IlVar(\"n\")", body);
+        Assert.Contains("IlCall(\"FloatRem\", [IlNumericConvert(IlVar(\"n\")", body);
     }
 
     // ---- Or, Concat, Eq, Ne and Coalesce ----
@@ -673,7 +673,7 @@ public class IlTypeCheckTests
         Assert.Empty(program.InternalErrors);
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"x\"))", body);
-        Assert.Contains("IlCall(\"__tcs_str\", [IlVar(\"n\")])", body);
+        Assert.Contains("IlCall(\"IntToString\", [IlVar(\"n\")])", body);
         Assert.Contains("IlBin(Eq, IlUpcast(IlVar(\"a\")), IlUpcast(IlVar(\"b\")))", body);
         Assert.Contains("IlBin(Eq, IlAs(IlVar(\"o\")), IlLit(String, \"k\"))", body);
         Assert.DoesNotContain("IlBin(Or", body);
@@ -742,15 +742,13 @@ public class IlTypeCheckTests
         Assert.DoesNotContain("IlRefCast", body);
     }
 
-    // The built-in calls are the ones a method of a built-in type becomes: a name no method becomes is not one
+    // The built-in operations are the ones a method of a built-in type becomes: an operation no method becomes is not in the table
     [Theory]
-    [InlineData("List.Reverse")]
-    [InlineData("TcsQueue.ToList")]
-    public void ANameNoMethodBecomes_IsNotABuiltin(string callee)
+    [InlineData("ListReverse")]
+    [InlineData("QueueToList")]
+    public void AnOperationNoMethodBecomes_IsNotABuiltin(string name)
     {
-        var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
-        var call = new IlCall(callee, new List<IlExpr> { new IlVar("l", list, null) }, IlType.Void, null);
-        Assert.Equal("callee " + callee + " is not a built-in", IlBuiltins.Rule(call));
+        for (int n = 0; n < BuiltinTable.Count; n++) Assert.NotEqual(name, BuiltinTable.At(n).Name);
     }
 
     // What the checks of the IL do not let through is a bug of the compiler when an emitter meets it, and is reported as one

@@ -167,6 +167,8 @@ int main(int argc, char **argv) {
       opts.fixed_dt = strtof(argv[++i], NULL);
     else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
       opts.capture_frame = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--headless"))
+      opts.headless = true;
     else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
       const char *path = argv[++i];
       opts.capture_path = (LubStr){path, (int32_t)strlen(path)};

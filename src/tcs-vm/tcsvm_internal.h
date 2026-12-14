@@ -14,7 +14,12 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 8u
+#define TVM_VERSION 9u
+
+/* Kind of an entry of a module's table of the functions CALLR calls: a runtime
+   operation by its number (tcsvm_builtins.h), or a host function by name */
+#define TVM_CALL_BUILTIN 0u
+#define TVM_CALL_HOST 1u
 
 /* Limit on the depth of nested entries from the runtime into the interpreter
    (such as a List.Sort comparison calling Sort). VM frames are counted in
@@ -384,8 +389,10 @@ struct TvmVm {
      debt reaches limit, it collects at a frame boundary (tvm_frame_end) or an
      interpreter allocation point */
   size_t gc_debt, gc_limit, gc_live, gc_count;
-  bool gc_stress; /* Collects at every allocation point and frame boundary
-                     (finds root leaks through differences in output) */
+  bool gc_stress;   /* Collects at every allocation point and frame boundary
+                       (finds root leaks through differences in output) */
+  TvmWriteFn write; /* Console output (tvm_set_write; NULL = stdout) */
+  void *write_user;
   /* Reference locations held by the runtime C (the List.Sort work area and the
    * buffer being sorted) */
   void **pins[TVM_MAX_PINS];

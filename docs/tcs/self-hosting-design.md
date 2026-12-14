@@ -31,13 +31,14 @@ tcs の compiler は自前の型検査器を持ち、基準 6 を次の形で保
 tcs/
   Compiler/            compiler (namespace Tcs)
     Text.cs              ソース (Utf8Bytes)、行の表、診断
+    BuiltinTable.cs      組み込みの runtime の操作の表 (BuiltinOp と、行ごとの引数の種類と Effect)。番号は VM の runtime 関数の番号 (gen-builtins.py が tcsvm_builtins.h と一緒に作る。古いとテスト tools.gen-builtins が落ちる)
     Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)
     Syntax.cs            構文木 (種類の enum と、slot を持つ 1 つの Node class)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
     Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
-    Builtins.cs          BCL と TinySystem の member の表
+    Builtins.cs          BCL と TinySystem の member の表。runtime の操作である member は BuiltinTable の行を持つ。数の書式と string.Join の要素の扱い
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
     Compliance.cs        構文だけで決まる準拠検査 (TCS1001)
     Binder.cs            宣言を辿り、body を 1 つずつ bound tree に bind する。binder の部品が共有する状態は BinderState.cs、bind した body の表は Bodies.cs
@@ -61,7 +62,6 @@ tcs/
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、木の hash、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査: 文は operation を高々 1 つ、その値の全体として行い、operand は何もしない (il-spec §4)
-    IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数。組み込みの method と runtime の関数の対応、数の書式
     IlCaptures.cs        closure が外から捕捉する変数の名前
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)

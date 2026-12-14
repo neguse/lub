@@ -84,7 +84,7 @@ public class ClearDifferentialTests
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
         var il = Tcs.TcsToVm.IlText(result.Export!);
-        Assert.Contains("IlCallStat(IlCall(\"List.Clear\", [IlVar(\"list\")]))", il);
-        Assert.Contains("IlCallStat(IlCall(\"Dict.Clear\", [IlVar(\"map\")]))", il);
+        Assert.Contains("IlCallStat(IlCall(\"ListClear\", [IlVar(\"list\")]))", il);
+        Assert.Contains("IlCallStat(IlCall(\"DictClear\", [IlVar(\"map\")]))", il);
     }
 }

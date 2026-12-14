@@ -7,7 +7,8 @@
 // all of the stub).
 //
 //   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--fixed-dt S]
-//   [--capture PNG] [--capture-frame N] [--digest] lub_vm <Entry>.csproj [...]
+//   [--capture PNG] [--capture-frame N] [--digest] [--headless]
+//   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), runs tcs vm
 // --watch in the background, and applies the diff on every save. After applying
@@ -43,12 +44,19 @@
 // or returns anything other than Log, Abort (exits with exit code 1).
 #include "api_internal.h"
 #include "app.h"
+#include "control.h"
 #include "host_api.h"
 #include <SDL3/SDL.h>
 #include <lub/lub_host.h>
 #include <lub/lub_vm.h>
 #include <signal.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#elif !defined(__EMSCRIPTEN__)
+#include <unistd.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #ifdef __EMSCRIPTEN__
@@ -72,6 +80,17 @@ typedef struct Hooks {
   int32_t init, frame, event, quit, reload, build_failed, reload_notes, error,
       export_;
 } Hooks;
+
+// How a reload ends: the diff was applied, the build had errors (the running
+// code is unchanged), the VM was created again from OnInit, or it failed (the
+// diff or the module did not load)
+typedef enum ReloadEnd {
+  RELOAD_NONE,
+  RELOAD_APPLIED,
+  RELOAD_BUILD_FAILED,
+  RELOAD_RESTARTED,
+  RELOAD_FAILED,
+} ReloadEnd;
 
 // Result string (valid until the next identical call)
 typedef struct StrArena {
@@ -100,6 +119,10 @@ typedef struct Player {
   int32_t reloads, restarts;
   char *build_error;
   char *reload_notes;
+  // How the last reload that ended ended (--control waits on it), and why it
+  // failed (RELOAD_FAILED)
+  ReloadEnd reload_end;
+  char *reload_error;
   // Inputs and tcs vm --watch when running from a .csproj
   bool project_mode;
   char csproj[1024];
@@ -153,6 +176,10 @@ typedef struct Player {
 static Player g_player;
 
 static void call_reload(Player *p);
+// --control: whether it is on, and where the VMs write Console output
+static bool control_on(void);
+static void control_write(void *user, const char *text, size_t len);
+static void control_fault(const char *in, const char *text);
 static void call_build_failed(Player *p, const char *errors, size_t len);
 
 static bool is_csproj(const char *path) {
@@ -180,6 +207,8 @@ static int64_t file_mtime(const char *path) {
 
 static void log_fault(Player *p, const char *what) {
   SDL_Log("lub: error in %s: %s", what, tvm_error(p->lub.vm));
+  if (control_on())
+    control_fault(what, tvm_error(p->lub.vm));
 }
 
 static int32_t find_hook(Player *p, const char *cls, const char *method) {
@@ -345,6 +374,8 @@ static bool load_module(Player *p) {
     return false;
   }
   p->lub.vm = tvm_new(NULL);
+  if (p->lub.vm && control_on())
+    tvm_set_write(p->lub.vm, control_write, NULL);
   bool ok = p->lub.vm && vm_lub_register(&p->lub, p->lub.vm);
   static const LubVmExtensionApi api = {LUB_VM_EXTENSION_VERSION, tvm_host,
                                         tvm_host_fault, tvm_string_new,
@@ -366,6 +397,11 @@ static bool load_module(Player *p) {
   return ok;
 }
 
+static void reload_ended(Player *p, ReloadEnd end, const char *error) {
+  p->reload_end = end;
+  status_text(&p->reload_error, error, error ? strlen(error) : 0);
+}
+
 // Starts a new VM from OnInit after OnQuit (of the old VM).
 // The physics world is game state, so it is discarded, and resources declared
 // by key are kept. When the new VM is created, prints one line to the log
@@ -379,8 +415,11 @@ static void restart(Player *p, const char *why) {
   phys2d_state_init(&app->phys);
   phys3d_state_shutdown(&app->phys3);
   phys3d_state_init(&app->phys3);
-  if (!load_module(p))
+  if (!load_module(p)) {
+    reload_ended(p, RELOAD_FAILED, "the module did not load (see the log)");
     return;
+  }
+  reload_ended(p, RELOAD_RESTARTED, NULL);
   SDL_Log("lub: restarted");
   p->restarts++;
   status_text(&p->build_error, NULL, 0);
@@ -390,8 +429,9 @@ static void restart(Player *p, const char *why) {
 }
 
 // Checks for hot reload at frame boundaries (it can be applied only when there
-// is no VM frame)
+// is no VM frame). Ends at most one reload per call (p->reload_end).
 static void poll_reload(Player *p) {
+  p->reload_end = RELOAD_NONE;
   // Diagnostics of a build that did not pass (<Entry>.errors).
   // Read and delete it, put it into BuildError of App.Status, and call
   // OnBuildFailed.
@@ -402,8 +442,10 @@ static void poll_reload(Player *p) {
   if (errors) {
     SDL_RemovePath(p->errors);
     status_text(&p->build_error, errors, errors_size);
+    reload_ended(p, RELOAD_BUILD_FAILED, NULL);
     call_build_failed(p, errors, errors_size);
     SDL_free(errors);
+    return;
   }
   size_t size = 0;
   void *batch =
@@ -424,6 +466,7 @@ static void poll_reload(Player *p) {
     }
     if (st != TVM_OK) {
       SDL_Log("lub: reload failed: %s", tvm_error(p->lub.vm));
+      reload_ended(p, RELOAD_FAILED, tvm_error(p->lub.vm));
       return;
     }
     if (tvm_error(p->lub.vm)[0])
@@ -440,6 +483,7 @@ static void poll_reload(Player *p) {
     p->reloads++;
     status_text(&p->build_error, NULL, 0);
     status_text(&p->reload_notes, NULL, 0);
+    reload_ended(p, RELOAD_APPLIED, NULL);
     call_reload(p);
     return;
   }
@@ -953,6 +997,7 @@ static void apply_vm_batch(Player *p, const char *text, size_t len,
   }
   if (st != TVM_OK) {
     SDL_Log("lub: reload failed: %s", tvm_error(p->lub.vm));
+    reload_ended(p, RELOAD_FAILED, tvm_error(p->lub.vm));
     return;
   }
   if (tvm_error(p->lub.vm)[0])
@@ -965,12 +1010,14 @@ static void apply_vm_batch(Player *p, const char *text, size_t len,
   p->reloads++;
   status_text(&p->build_error, NULL, 0);
   status_text(&p->reload_notes, notes, notes_len);
+  reload_ended(p, RELOAD_APPLIED, NULL);
   call_reload(p);
   if (notes)
     call_reload_notes(p, notes, notes_len);
 }
 
-// Applies the frames written by tcs vm --watch in arrival order
+// Applies the frames written by tcs vm --watch in arrival order, up to the
+// first that ends a reload (p->reload_end)
 static void poll_project(Player *p) {
   uint64_t now = SDL_GetTicks();
   if (now >= p->next_scan) {
@@ -980,7 +1027,9 @@ static void poll_project(Player *p) {
   TcsFrameKind kind;
   char *body = NULL;
   size_t len = 0;
-  while (tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len)) {
+  p->reload_end = RELOAD_NONE;
+  while (p->reload_end == RELOAD_NONE &&
+         tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len)) {
     if (kind == TCS_FRAME_RELOAD_NOTES) {
       // Attach to the following vm_batch
       SDL_free(p->notes);
@@ -999,6 +1048,7 @@ static void poll_project(Player *p) {
       SDL_Log("lub: reload failed: the build has errors, the running code is "
               "unchanged");
       status_text(&p->build_error, body, len);
+      reload_ended(p, RELOAD_BUILD_FAILED, NULL);
       call_build_failed(p, body, len);
     }
     SDL_free(body);
@@ -1207,6 +1257,7 @@ static void app_close(void *player) {
 #endif
   SDL_free(p->build_error);
   SDL_free(p->reload_notes);
+  SDL_free(p->reload_error);
   VmLub *s = &p->lub;
   for (uint32_t i = 0; i < s->nkeys; i++)
     free(s->keys[i]);
@@ -1360,6 +1411,533 @@ static const LubAppHooks g_app_hooks = {
 #endif
 };
 
+// ---- --control (src/control.h, docs/manual/11-export-and-run.md) ----
+// The program that drives lub sends one command per line on stdin and reads
+// one line per answer or event on stdout. Commands run in order, each over as
+// many iterations as it takes. No frame runs and no reload is applied unless a
+// command says so, and the input comes only from the commands, so with
+// --fixed-dt the same commands give the same frames.
+
+#ifndef __EMSCRIPTEN__
+// A line read from stdin
+typedef struct ControlPending {
+  struct ControlPending *next;
+  size_t len;
+  char text[];
+} ControlPending;
+#endif
+
+typedef struct Controller {
+  bool on;
+  Control devices;
+  // The command being run (RUN, WAIT_RELOAD, WAIT_LOG)
+  ControlCmd cmd;
+  bool busy;
+  // RUN, WAIT_LOG: frames still to run
+  int32_t left;
+  // RUN: the last frame is scheduled for capture, and the frames are done
+  bool capture_scheduled, capturing;
+  // WAIT_RELOAD: SDL_GetTicks at which it gives up (0: never)
+  uint64_t deadline;
+  // WAIT_LOG: the first line with the text
+  char *match;
+  // Input for the next frame
+  InputEvent *queue;
+  int32_t nqueue, capqueue;
+  // From the input of a frame to its end: what the game writes meanwhile
+  // belongs to that frame
+  bool stepping;
+  // What the game has written of a line that has no newline yet
+  char *partial;
+  size_t partial_len, partial_cap;
+  ControlLine line;
+#ifndef __EMSCRIPTEN__
+  FILE *out;
+  SDL_Mutex *lock;
+  SDL_Condition *arrived;
+  ControlPending *head, *tail;
+  bool eof;
+#endif
+} Controller;
+
+static Controller g_ctl;
+
+static bool control_on(void) { return g_ctl.on; }
+
+// The frame a line belongs to: the frame running, or outside a frame, the
+// number of frames run so far
+static int64_t control_frame(void) {
+  App *app = lub_api_app(g_player.ctx);
+  return (int64_t)app->frame_index + (g_ctl.stepping ? 1 : 0);
+}
+
+static void control_send(void) {
+  ControlLine *l = &g_ctl.line;
+#ifndef __EMSCRIPTEN__
+  if (!l->failed && l->len) {
+    fwrite(l->p, 1, l->len, g_ctl.out);
+    fputc('\n', g_ctl.out);
+    fflush(g_ctl.out);
+  }
+#endif
+  control_line_reset(l);
+}
+
+static void control_ok(void) {
+  control_line_printf(&g_ctl.line, "{\"ok\":true,\"frame\":%lld}",
+                      (long long)control_frame());
+  control_send();
+}
+
+static void control_log_line(const char *text, size_t len) {
+  if (g_ctl.busy && g_ctl.cmd.kind == CONTROL_WAIT_LOG && !g_ctl.match &&
+      SDL_strstr(text, g_ctl.cmd.text))
+    g_ctl.match = SDL_strndup(text, len);
+  control_line_printf(&g_ctl.line,
+                      "{\"event\":\"log\",\"frame\":%lld,\"text\":",
+                      (long long)control_frame());
+  control_line_string(&g_ctl.line, text, len);
+  control_line_printf(&g_ctl.line, "}");
+  control_send();
+}
+
+// A callback failed (a fault, the equivalent of a C# exception)
+static void control_fault(const char *in, const char *text) {
+  control_line_printf(&g_ctl.line,
+                      "{\"event\":\"error\",\"frame\":%lld,\"in\":",
+                      (long long)control_frame());
+  control_line_string(&g_ctl.line, in, strlen(in));
+  control_line_printf(&g_ctl.line, ",\"text\":");
+  control_line_string(&g_ctl.line, text, strlen(text));
+  control_line_printf(&g_ctl.line, "}");
+  control_send();
+}
+
+// Console output of the VMs: one log event per line
+static void control_write(void *user, const char *text, size_t len) {
+  (void)user;
+  for (size_t i = 0; i < len; i++) {
+    if (text[i] == '\n') {
+      control_log_line(g_ctl.partial ? g_ctl.partial : "", g_ctl.partial_len);
+      g_ctl.partial_len = 0;
+      continue;
+    }
+    if (g_ctl.partial_len + 2 > g_ctl.partial_cap) {
+      size_t cap = g_ctl.partial_cap ? g_ctl.partial_cap * 2 : 256;
+      char *g = (char *)SDL_realloc(g_ctl.partial, cap);
+      if (!g)
+        continue;
+      g_ctl.partial = g;
+      g_ctl.partial_cap = cap;
+    }
+    g_ctl.partial[g_ctl.partial_len++] = text[i];
+    g_ctl.partial[g_ctl.partial_len] = '\0';
+  }
+}
+
+static void control_digest(void *user, uint64_t frame, uint64_t hash) {
+  (void)user;
+  (void)frame;
+  control_line_printf(
+      &g_ctl.line, "{\"event\":\"digest\",\"frame\":%lld,\"hash\":\"%016llx\"}",
+      (long long)control_frame(), (unsigned long long)hash);
+  control_send();
+}
+
+#ifndef __EMSCRIPTEN__
+static void control_arrive(const char *text, size_t len) {
+  if (len > 0 && text[len - 1] == '\r')
+    len--;
+  if (!len)
+    return;
+  ControlPending *line =
+      (ControlPending *)SDL_malloc(sizeof(ControlPending) + len + 1);
+  if (!line)
+    return;
+  line->next = NULL;
+  line->len = len;
+  memcpy(line->text, text, len);
+  line->text[len] = '\0';
+  SDL_LockMutex(g_ctl.lock);
+  if (g_ctl.tail)
+    g_ctl.tail->next = line;
+  else
+    g_ctl.head = line;
+  g_ctl.tail = line;
+  SDL_SignalCondition(g_ctl.arrived);
+  SDL_UnlockMutex(g_ctl.lock);
+}
+
+// Reads stdin into lines for the frame loop. Blank lines are skipped. At the
+// end of stdin the run ends as with quit.
+// It reads the file descriptor, not the FILE: a thread blocked in getc holds
+// the lock of stdin, and exit, which flushes every FILE, would wait for it.
+static int SDLCALL control_reader(void *data) {
+  (void)data;
+  char *buf = NULL;
+  size_t len = 0, cap = 0;
+  for (;;) {
+    if (len + 4096 > cap) {
+      cap = cap ? cap * 2 : 8192;
+      char *g = (char *)SDL_realloc(buf, cap);
+      if (!g)
+        break;
+      buf = g;
+    }
+#ifdef _WIN32
+    int n = _read(0, buf + len, 4096);
+#else
+    int n = (int)read(0, buf + len, 4096);
+#endif
+    if (n <= 0)
+      break;
+    len += (size_t)n;
+    size_t start = 0;
+    for (size_t i = len - (size_t)n; i < len; i++) {
+      if (buf[i] != '\n')
+        continue;
+      control_arrive(buf + start, i - start);
+      start = i + 1;
+    }
+    memmove(buf, buf + start, len - start);
+    len -= start;
+  }
+  if (buf)
+    control_arrive(buf, len);
+  SDL_free(buf);
+  SDL_LockMutex(g_ctl.lock);
+  g_ctl.eof = true;
+  SDL_SignalCondition(g_ctl.arrived);
+  SDL_UnlockMutex(g_ctl.lock);
+  return 0;
+}
+
+// The next line (free it with SDL_free), waiting a little for one. NULL if
+// none came; *eof then says whether none will.
+static ControlPending *control_take(bool *eof) {
+  SDL_LockMutex(g_ctl.lock);
+  if (!g_ctl.head && !g_ctl.eof)
+    SDL_WaitConditionTimeout(g_ctl.arrived, g_ctl.lock, 10);
+  ControlPending *line = g_ctl.head;
+  if (line) {
+    g_ctl.head = line->next;
+    if (!g_ctl.head)
+      g_ctl.tail = NULL;
+  }
+  *eof = !line && g_ctl.eof;
+  SDL_UnlockMutex(g_ctl.lock);
+  return line;
+}
+#endif
+
+// Starts --control before the first VM: stdout is kept for the protocol, and
+// whatever else writes to it (a library, a stray printf) goes to stderr. The
+// input starts empty, with the window focused.
+static bool control_start(Player *p) {
+#ifdef __EMSCRIPTEN__
+  (void)p;
+  SDL_Log("lub: --control is for the native players");
+  return false;
+#else
+  App *app = lub_api_app(p->ctx);
+  fflush(stdout);
+#ifdef _WIN32
+  _setmode(0, _O_BINARY);
+  int fd = _dup(_fileno(stdout));
+  if (fd >= 0)
+    _setmode(fd, _O_BINARY);
+  g_ctl.out = fd >= 0 ? _fdopen(fd, "wb") : NULL;
+  bool moved = g_ctl.out && _dup2(_fileno(stderr), _fileno(stdout)) == 0;
+#else
+  int fd = dup(fileno(stdout));
+  g_ctl.out = fd >= 0 ? fdopen(fd, "wb") : NULL;
+  bool moved = g_ctl.out && dup2(fileno(stderr), fileno(stdout)) >= 0;
+#endif
+  if (!moved) {
+    SDL_Log("lub: --control cannot keep stdout for its lines");
+    return false;
+  }
+  g_ctl.lock = SDL_CreateMutex();
+  g_ctl.arrived = SDL_CreateCondition();
+  SDL_Thread *reader =
+      g_ctl.lock && g_ctl.arrived
+          ? SDL_CreateThread(control_reader, "lub_control", NULL)
+          : NULL;
+  if (!reader) {
+    SDL_Log("lub: --control cannot read stdin: %s", SDL_GetError());
+    return false;
+  }
+  // It blocks on stdin until the end, so nobody waits for it
+  SDL_DetachThread(reader);
+  app->proc->controlled = true;
+  app->digest.sink = control_digest;
+  memset(&app->input, 0, sizeof(app->input));
+  input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
+  return true;
+#endif
+}
+
+static void control_finish(void) {
+  control_cmd_free(&g_ctl.cmd);
+  SDL_free(g_ctl.match);
+  g_ctl.match = NULL;
+  g_ctl.busy = false;
+  g_ctl.capture_scheduled = g_ctl.capturing = false;
+}
+
+// When lub ends (after OnQuit): what the game wrote without a newline at the
+// end is a line too, and a command still running (the window was closed) is
+// answered
+static void control_end(void) {
+  if (!g_ctl.on)
+    return;
+  if (g_ctl.partial_len) {
+    control_log_line(g_ctl.partial, g_ctl.partial_len);
+    g_ctl.partial_len = 0;
+  }
+  if (g_ctl.busy) {
+    control_line_error(&g_ctl.line, control_frame(), "lub ended");
+    control_send();
+    control_finish();
+  }
+}
+
+// One frame of the entry, then the App.Restart it asked for (the VM cannot be
+// created again inside a VM frame). false if the frame did not start (the host
+// waits for the GPU, or the run is ending).
+static bool run_frame(Player *p) {
+  float dt;
+  bool ran = lub_host_frame_begin(p->ctx, &dt);
+  if (ran) {
+    bool ok = on_frame(p, dt);
+    lub_host_frame_end(p->ctx, ok);
+  }
+  App *app = lub_api_app(p->ctx);
+  if (app->restart_requested) {
+    app->restart_requested = false;
+    if (p->lub.vm)
+      restart(p, "App.Restart was called");
+  }
+  return ran;
+}
+
+// One frame with the queued input. The input reaches the game as the OS's
+// does: folded into the state and passed to OnEvent, before the frame. It is
+// given once even if the frame has to start again.
+static bool control_step(Player *p) {
+  App *app = lub_api_app(p->ctx);
+  g_ctl.stepping = true;
+  for (int32_t i = 0; i < g_ctl.nqueue; i++) {
+    LubEventData e;
+    lub_host_input(app, &g_ctl.queue[i], &e);
+    on_event(p, &e);
+  }
+  g_ctl.nqueue = 0;
+  bool ran = run_frame(p);
+  g_ctl.stepping = false;
+  return ran;
+}
+
+static void control_queue(const ControlCmd *cmd) {
+  if (g_ctl.nqueue + cmd->nevents > g_ctl.capqueue) {
+    int32_t cap = g_ctl.capqueue ? g_ctl.capqueue : 16;
+    while (cap < g_ctl.nqueue + cmd->nevents)
+      cap *= 2;
+    InputEvent *g =
+        (InputEvent *)SDL_realloc(g_ctl.queue, (size_t)cap * sizeof(*g));
+    if (!g) {
+      control_line_error(&g_ctl.line, control_frame(), "out of memory");
+      control_send();
+      return;
+    }
+    g_ctl.queue = g;
+    g_ctl.capqueue = cap;
+  }
+  memcpy(g_ctl.queue + g_ctl.nqueue, cmd->events,
+         (size_t)cmd->nevents * sizeof(InputEvent));
+  g_ctl.nqueue += cmd->nevents;
+  control_ok();
+}
+
+static void control_inspect(Player *p, const ControlCmd *cmd) {
+  App *app = lub_api_app(p->ctx);
+  const LubInspectNode *nodes = NULL;
+  int32_t n = 0;
+  LubStr path = {cmd->path, (int32_t)strlen(cmd->path)};
+  if (app->debug_hooks && app->debug_hooks->inspect)
+    app->debug_hooks->inspect(app, path, cmd->offset, cmd->count, &nodes, &n);
+  ControlLine *l = &g_ctl.line;
+  control_line_printf(l, "{\"ok\":true,\"frame\":%lld,\"nodes\":[",
+                      (long long)control_frame());
+  for (int32_t i = 0; i < n; i++) {
+    const LubInspectNode *node = &nodes[i];
+    control_line_printf(l, "%s{\"path\":", i ? "," : "");
+    control_line_string(l, node->path.ptr, (size_t)node->path.len);
+    control_line_printf(l, ",\"name\":");
+    control_line_string(l, node->name.ptr, (size_t)node->name.len);
+    control_line_printf(l, ",\"text\":");
+    control_line_string(l, node->text.ptr, (size_t)node->text.len);
+    control_line_printf(l, ",\"type\":");
+    control_line_string(l, node->type.ptr, (size_t)node->type.len);
+    control_line_printf(l, ",\"id\":");
+    control_line_string(l, node->id.ptr, (size_t)node->id.len);
+    control_line_printf(l, ",\"count\":%d,\"cycle\":%s}", (int)node->count,
+                        node->cycle ? "true" : "false");
+  }
+  control_line_printf(l, "]}");
+  control_send();
+}
+
+static void control_begin(Player *p, const char *text, size_t len) {
+  char error[512];
+  ControlCmd cmd;
+  if (!control_parse(&g_ctl.devices, text, len, &cmd, error, sizeof error)) {
+    control_line_error(&g_ctl.line, control_frame(), "%s", error);
+    control_send();
+    return;
+  }
+  switch (cmd.kind) {
+  case CONTROL_INPUT:
+    control_queue(&cmd);
+    control_cmd_free(&cmd);
+    return;
+  case CONTROL_INSPECT:
+    control_inspect(p, &cmd);
+    control_cmd_free(&cmd);
+    return;
+  case CONTROL_QUIT:
+    control_ok();
+    control_cmd_free(&cmd);
+    lub_api_app(p->ctx)->proc->quit_requested = true;
+    return;
+  case CONTROL_RUN:
+  case CONTROL_WAIT_LOG:
+  case CONTROL_WAIT_RELOAD:
+    g_ctl.cmd = cmd;
+    g_ctl.busy = true;
+    g_ctl.left = cmd.frames;
+    g_ctl.deadline =
+        cmd.timeout > 0 ? SDL_GetTicks() + (uint64_t)(cmd.timeout * 1000.0) : 0;
+    return;
+  }
+}
+
+static const char *const reload_ends[] = {"", "applied", "build_failed",
+                                          "restarted", "failed"};
+
+static void control_wait_reload(Player *p) {
+#ifdef VM_PROJECT
+  if (p->project_mode)
+    poll_project(p);
+  else
+#endif
+    poll_reload(p);
+  if (p->reload_end != RELOAD_NONE) {
+    ControlLine *l = &g_ctl.line;
+    control_line_printf(l, "{\"ok\":true,\"frame\":%lld,\"reload\":\"%s\"",
+                        (long long)control_frame(), reload_ends[p->reload_end]);
+    const char *why = p->reload_end == RELOAD_BUILD_FAILED ? p->build_error
+                      : p->reload_end == RELOAD_FAILED     ? p->reload_error
+                                                           : NULL;
+    if (why) {
+      control_line_printf(l, ",\"errors\":");
+      control_line_string(l, why, strlen(why));
+    }
+    control_line_printf(l, "}");
+    control_send();
+    control_finish();
+    return;
+  }
+  if (g_ctl.deadline && SDL_GetTicks() >= g_ctl.deadline) {
+    control_line_error(&g_ctl.line, control_frame(),
+                       "no reload ended in %g seconds", g_ctl.cmd.timeout);
+    control_send();
+    control_finish();
+    return;
+  }
+  SDL_Delay(10);
+}
+
+// RUN and WAIT_LOG: one frame per call, then the capture of RUN
+static void control_frames(Player *p) {
+  ControlCmd *cmd = &g_ctl.cmd;
+  Process *proc = lub_api_app(p->ctx)->proc;
+  if (!g_ctl.capturing && g_ctl.left > 0) {
+    if (cmd->capture && g_ctl.left == 1 && !g_ctl.capture_scheduled) {
+      capture_schedule_exact(&proc->capture, cmd->capture,
+                             proc->frame_index + 1);
+      g_ctl.capture_scheduled = true;
+    }
+    if (control_step(p))
+      g_ctl.left--;
+    if (cmd->kind == CONTROL_WAIT_LOG && g_ctl.match) {
+      control_line_printf(&g_ctl.line, "{\"ok\":true,\"frame\":%lld,\"text\":",
+                          (long long)control_frame());
+      control_line_string(&g_ctl.line, g_ctl.match, strlen(g_ctl.match));
+      control_line_printf(&g_ctl.line, "}");
+      control_send();
+      control_finish();
+      return;
+    }
+    if (g_ctl.left > 0)
+      return;
+    if (cmd->kind == CONTROL_WAIT_LOG) {
+      control_line_error(&g_ctl.line, control_frame(),
+                         "no line with \"%s\" in %d frames", cmd->text,
+                         (int)cmd->frames);
+      control_send();
+      control_finish();
+      return;
+    }
+    g_ctl.capturing = cmd->capture != NULL;
+  }
+  if (g_ctl.capturing && proc->capture.outcome == CAPTURE_NONE) {
+    // Writes the PNG once the GPU has the pixels
+    process_frame_waits_for_gpu(proc);
+    if (proc->capture.outcome == CAPTURE_NONE)
+      return;
+  }
+  if (g_ctl.capturing && proc->capture.outcome == CAPTURE_FAILED)
+    control_line_error(&g_ctl.line, control_frame(),
+                       "the capture of frame %lld failed (see the log)",
+                       (long long)control_frame());
+  else
+    control_line_printf(&g_ctl.line, "{\"ok\":true,\"frame\":%lld}",
+                        (long long)control_frame());
+  control_send();
+  control_finish();
+}
+
+static SDL_AppResult control_iterate(Player *p) {
+#ifndef __EMSCRIPTEN__
+  if (!g_ctl.busy) {
+    bool eof = false;
+    ControlPending *line = control_take(&eof);
+    if (line)
+      control_begin(p, line->text, line->len);
+    else if (eof)
+      lub_api_app(p->ctx)->proc->quit_requested = true;
+    SDL_free(line);
+  }
+#endif
+  if (g_ctl.busy && !lub_host_quit_requested(p->ctx)) {
+    if (g_ctl.cmd.kind == CONTROL_WAIT_RELOAD)
+      control_wait_reload(p);
+    else
+      control_frames(p);
+  }
+  if (!lub_host_quit_requested(p->ctx))
+    return SDL_APP_CONTINUE;
+  if (g_ctl.busy) {
+    control_line_error(&g_ctl.line, control_frame(),
+                       "the game quit with exit code %d",
+                       (int)lub_host_exit_code(p->ctx));
+    control_send();
+    control_finish();
+  }
+  return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
+}
+
 static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   const char *module = NULL, *entry = NULL;
   int first = 1;
@@ -1383,8 +1961,12 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #endif
     if (!strcmp(argv[i], "--digest"))
       opts->digest = true;
+    else if (!strcmp(argv[i], "--control"))
+      g_ctl.on = true;
     else if (!strcmp(argv[i], "--readback-fixed-latency"))
       opts->readback_fixed_latency = true;
+    else if (!strcmp(argv[i], "--headless"))
+      opts->headless = true;
     else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
       opts->fixed_dt = strtof(argv[++i], NULL);
     else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
@@ -1412,9 +1994,20 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   if (!module) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
             "[--fixed-dt S] "
-            "[--capture PNG] [--capture-frame N] [--digest]");
+            "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
+            "[--control]");
     return false;
   }
+  if (g_ctl.on && opts->capture_path.len > 0) {
+    SDL_Log("lub: under --control, the run command captures (not --capture)");
+    return false;
+  }
+#ifdef VM_PROJECT
+  if (g_ctl.on && p->exporting) {
+    SDL_Log("lub: export runs no frames, so it takes no --control");
+    return false;
+  }
+#endif
   if (is_csproj(module)) {
     p->project_mode = true;
     SDL_strlcpy(p->csproj, module, sizeof(p->csproj));
@@ -1464,6 +2057,8 @@ SDL_AppResult lub_vm_app_init(int argc, char **argv,
     return SDL_APP_FAILURE;
   p->ctx = lub_host_create(&opts);
   if (!p->ctx)
+    return SDL_APP_FAILURE;
+  if (g_ctl.on && !control_start(p))
     return SDL_APP_FAILURE;
   if (!vm_lub_init(&p->lub, p->ctx))
     return SDL_APP_FAILURE;
@@ -1542,25 +2137,15 @@ SDL_AppResult lub_vm_app_iterate(void) {
     return ok ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
   }
 #endif
+  if (g_ctl.on)
+    return control_iterate(p);
 #ifdef VM_PROJECT
   if (p->project_mode)
     poll_project(p);
   else
 #endif
     poll_reload(p);
-  float dt;
-  if (lub_host_frame_begin(p->ctx, &dt)) {
-    bool ok = on_frame(p, dt);
-    lub_host_frame_end(p->ctx, ok);
-  }
-  // App.Restart recreates at the end of the frame (it cannot recreate inside a
-  // VM frame)
-  App *app = lub_api_app(p->ctx);
-  if (app->restart_requested) {
-    app->restart_requested = false;
-    if (p->lub.vm)
-      restart(p, "App.Restart was called");
-  }
+  run_frame(p);
   if (lub_host_quit_requested(p->ctx))
     return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
   return SDL_APP_CONTINUE;
@@ -1579,6 +2164,7 @@ void lub_vm_app_quit(SDL_AppResult result) {
   if (!p->ctx)
     return;
   call_quit(p);
+  control_end();
   free_vm(p);
 #ifdef VM_PROJECT
   tcs_pipeline_stop(&p->tcs);

@@ -441,7 +441,7 @@ public sealed class CallBinder
     private void Apply(Symbol m, ArgList args, TypeSym? recvType, List<TypeSym>? margs)
     {
         int n = args.Count;
-        bool joined = IlBuiltins.IsJoin(m) && n == 2;
+        bool joined = Builtins.IsJoin(m) && n == 2;
         bool keep = m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write" || joined;
         if (keep) args.Raw = new List<Operand>();
         for (int i = 0; i < n; i++)
@@ -755,7 +755,7 @@ public sealed class CallBinder
     {
         if (isExt || m.Kind != SymKind.Method) return No("call", type, origin);
         var callee = call.A!;
-        if (IlBuiltins.OutCallee(m) != "") return OutBuiltinCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
+        if (Builtins.HasOut(m)) return OutBuiltinCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
         if (m.IsStatic) return StaticBuiltinCall(call, m, args, receiver, recvOp, typeReceiver, type, origin);
         if (callee.Kind != NodeKind.Member || receiver == null || typeReceiver) return No("call receiver", type, origin);
         var rt = recvOp.Type;
@@ -833,14 +833,14 @@ public sealed class CallBinder
                     return new Operand(new BoundBuiltinCall(on, m, given, null, type, origin), type, null);
                 }
         }
-        if (IlBuiltins.Callee(m) == "") return No("builtin " + m.Builtin, type, origin);
+        if (m.Row == null) return No("builtin " + m.Builtin, type, origin);
         if (!IsPlain(rt) || BuiltinOwner(rt) == "" || m.BuiltinOwner != BuiltinOwner(rt)) return No("builtin " + m.Builtin + " on " + rt.Name, type, origin);
         if (type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
         if (type.Kind != TypeKind.Void && type.Canon != m.Type.Subst(rt.Args, null).Canon) return No("call of type " + type.Name, type, origin);
         var recv = _b.Val(recvOp, receiver);
         var list = Arguments(args, m, m.Params, rt.Args, null, 0, null, origin);
         if (list == null) return new Operand(new BoundBad(type, origin), type, null);
-        CheckFunctions(list, IlBuiltins.Callee(m), 1);
+        CheckFunctions(list, m.Row, 1);
         // A char argument of a string method is the string of that one character
         if (m.Builtin.StartsWith("String.") && m.Builtin.EndsWith("Char"))
         {
@@ -852,14 +852,20 @@ public sealed class CallBinder
         return new Operand(new BoundBuiltinCall(recv, m, list, null, type, origin), type, null);
     }
 
-    // A method of the runtime that calls a function it is given (a comparison, a predicate) finds a null one where it is given.
-    // first is the position the first of these arguments has in the call of the runtime
-    private static void CheckFunctions(List<BoundExpr> args, string runtime, int first)
+    // A runtime operation that calls a function it is given (a comparison, a predicate) finds a null one where it is given.
+    // first is the position the first of these arguments has in the call of the operation
+    private static void CheckFunctions(List<BoundExpr> args, BuiltinRow runtime, int first)
     {
         for (int i = 0; i < args.Count; i++)
         {
-            if (IsFunction(args[i].Type) && !(args[i] is BoundLambda) && !(args[i] is BoundMethodGroup) && IlBuiltins.TakesFunction(runtime, i + first)) args[i] = new BoundNonNull(args[i], args[i].Type, args[i].Origin);
+            if (IsFunction(args[i].Type) && !(args[i] is BoundLambda) && !(args[i] is BoundMethodGroup) && TakesFunction(runtime, i + first)) args[i] = new BoundNonNull(args[i], args[i].Type, args[i].Origin);
         }
+    }
+
+    // Whether the index-th argument of the operation is a function it calls
+    private static bool TakesFunction(BuiltinRow row, int index)
+    {
+        return index < row.Params.Length && row.Params[index] == BuiltinParam.Fn;
     }
 
     // The TinySystem types whose static methods are the methods of the runtime under the name of the type (`TinySystem.Math.Sqrt`)
@@ -894,12 +900,11 @@ public sealed class CallBinder
             if (printed.Count > 1) return No("builtin " + m.Builtin, type, origin);
             return new Operand(new BoundBuiltinCall(null, m, printed, null, type, origin), type, null);
         }
-        if (IlBuiltins.IsJoin(m) && call.Count == 2) return Join(call, m, args, facade, type, origin);
-        string runtime = facade != null ? facade.Name + "." + m.Name : IlBuiltins.Callee(m);
-        if (runtime == "" && !IlBuiltins.IsJoin(m)) return No("builtin " + m.Builtin, type, origin);
+        if (Builtins.IsJoin(m) && call.Count == 2) return Join(call, m, args, facade, type, origin);
+        if (m.Row == null && !Builtins.IsJoin(m)) return No("builtin " + m.Builtin, type, origin);
         var given = Arguments(args, m, m.Params, null, args.TypeArgs, 0, null, origin);
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
-        CheckFunctions(given, runtime, 0);
+        if (m.Row != null) CheckFunctions(given, m.Row, 0);
         return new Operand(new BoundBuiltinCall(null, m, given, facade, type, origin), type, null);
     }
 

@@ -755,7 +755,7 @@ public static class IlNodes
         if (node is IlCall nIlCall)
         {
             var n = nIlCall;
-            return "IlCall(" + Str(n.Callee) + ", " + Nodes(n.Args) + ")";
+            return "IlCall(" + Str(BuiltinTable.Row(n.Op).Name) + ", " + Nodes(n.Args) + ")";
         }
         if (node is IlStaticField nIlStaticField)
         {

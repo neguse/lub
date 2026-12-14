@@ -1661,71 +1661,75 @@ public sealed class CEmitter
 
     private string RenderCall(IlCall call)
     {
-        // Reference comparison between object / interface values (IL __tcs_refeq). C's == compares references, so it is written the same as IlBin Eq
-        if (call.Callee == "__tcs_refeq")
+        // Reference comparison between object / interface values. C's == compares references, so it is written the same as IlBin Eq
+        if (call.Op == BuiltinOp.RefEq)
             return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         var type = TypeOf(call);
-        string callee = call.Callee;
-        if (callee == "__tcs_idiv")
+        switch (call.Op)
         {
-            var values = new List<TypedValue>();
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderArgumentsCall("tcs_idiv", type, values);
+            case BuiltinOp.IntDiv:
+            case BuiltinOp.IntRem:
+            case BuiltinOp.CheckedAdd:
+            case BuiltinOp.CheckedSub:
+            case BuiltinOp.CheckedMul:
+                {
+                    var values = new List<TypedValue>();
+                    values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
+                    values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
+                    return RenderArgumentsCall(IntFunction(call.Op), type, values);
+                }
+            case BuiltinOp.CheckedNeg: return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.NoMatch: return "tcs_fault(TCS_FAULT_SWITCH_NO_MATCH)";
+            case BuiltinOp.WriteLine:
+            case BuiltinOp.WriteLineEmpty:
+                return RenderPrint(call);
+            case BuiltinOp.Write:
+                {
+                    var values = new List<TypedValue>();
+                    values.Add(new TypedValue(CType.String, RenderToString(UnwrapFstr(call.Args[0]))));
+                    return RenderArgumentsCall("tcs_write_string", CType.Void, values);
+                }
+            case BuiltinOp.IntToString: return RenderToString(call.Args[0]);
+            case BuiltinOp.DictContainsKey: return RenderDictSimple(call, "tcs_dict_contains");
+            case BuiltinOp.DictRemove: return RenderDictSimple(call, "tcs_dict_remove");
+            case BuiltinOp.ListClear: return "tcs_list_clear(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.DictClear: return "tcs_dict_clear(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.DictCount: return "tcs_dict_count(" + RenderExpr(call.Args[0]) + ")";
+            // Stringification of f32 and bool maps to the C to-string (shortest round-trip for f32)
+            case BuiltinOp.FloatToString:
+            case BuiltinOp.BoolToString:
+                return RenderToString(call.Args[0]);
+            case BuiltinOp.ValueToString: return RenderNullableToString(call.Args[0]);
+            case BuiltinOp.ListAdd: return RenderListAdd(call);
         }
-        if (callee == "__tcs_irem")
-        {
-            var values = new List<TypedValue>();
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderArgumentsCall("tcs_irem", type, values);
-        }
-        if (callee == "__tcs_cadd" || callee == "__tcs_csub" || callee == "__tcs_cmul")
-        {
-            var values = new List<TypedValue>();
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[0])));
-            values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
-            return RenderArgumentsCall(
-                "tcs_checked_" + Strings.From(callee, ContractFacts.Len("__tcs_c")), type, values);
-        }
-        if (callee == "__tcs_cneg") return "tcs_checked_neg(" + RenderExpr(call.Args[0]) + ")";
-        if (callee == "__tcs_nomatch") return "tcs_fault(TCS_FAULT_SWITCH_NO_MATCH)";
-        if (callee == "__tcs_writeline") return RenderPrint(call);
-        if (callee == "__tcs_write")
-        {
-            var values = new List<TypedValue>();
-            values.Add(new TypedValue(CType.String, RenderToString(UnwrapFstr(call.Args[0]))));
-            return RenderArgumentsCall("tcs_write_string", CType.Void, values);
-        }
-        if (callee == "__tcs_str") return RenderToString(call.Args[0]);
-        if (callee == "Dict.ContainsKey") return RenderDictSimple(call, "tcs_dict_contains");
-        if (callee == "Dict.Remove") return RenderDictSimple(call, "tcs_dict_remove");
-        if (callee == "List.Clear") return "tcs_list_clear(" + RenderExpr(call.Args[0]) + ")";
-        if (callee == "Dict.Clear") return "tcs_dict_clear(" + RenderExpr(call.Args[0]) + ")";
-        if (callee == "Dict.Count")
-            return "tcs_dict_count(" + RenderExpr(call.Args[0]) + ")";
-        // Stringification of f32 and bool (__tcs_fstr / __tcs_bstr) maps to the C to-string
-        // (shortest round-trip for f32)
-        if (callee == "__tcs_fstr" || callee == "__tcs_bstr") return RenderToString(call.Args[0]);
-        if (callee == "__tcs_nstr") return RenderNullableToString(call.Args[0]);
-        if (callee == "List.Add") return RenderListAdd(call);
-        if (IsIntrinsicCallee(call.Callee)) return RenderIntrinsic(call);
-        Fail.Internal("unsupported intrinsic or callee: " + call.Callee);
-        return "";
+        return RenderIntrinsic(call);
     }
 
-    // digest consumes f32 bits directly, so strip IL's f32 stringification (__tcs_fstr) and
+    // The runtime function of an integer operation that faults (il-spec §5)
+    private static string IntFunction(BuiltinOp op)
+    {
+        switch (op)
+        {
+            case BuiltinOp.IntDiv: return "tcs_idiv";
+            case BuiltinOp.IntRem: return "tcs_irem";
+            case BuiltinOp.CheckedAdd: return "tcs_checked_add";
+            case BuiltinOp.CheckedSub: return "tcs_checked_sub";
+        }
+        return "tcs_checked_mul";
+    }
+
+    // digest consumes f32 bits directly, so strip IL's f32 stringification (FloatToString) and
     // look at the original f32. A normal print could keep the formatted string, but C-side
     // f32 printing is shortest round-trip anyway, so strip it and print directly (same result)
     private static IlExpr UnwrapFstr(IlExpr expr)
     {
-        if (expr is IlCall fstr && fstr.Callee == "__tcs_fstr" && fstr.Args.Count == 1) return fstr.Args[0];
+        if (expr is IlCall fstr && fstr.Op == BuiltinOp.FloatToString) return fstr.Args[0];
         return expr;
     }
 
     private string RenderPrint(IlCall call)
     {
-        if (call.Args.Count == 0) return "tcs_print_newline()";
+        if (call.Op == BuiltinOp.WriteLineEmpty) return "tcs_print_newline()";
         var printed = UnwrapFstr(call.Args[0]);
         var argument = TypeOf(printed);
         string helper;
@@ -2220,64 +2224,61 @@ public sealed class CEmitter
 
     private string RenderHashSetOp(IlCall call)
     {
-        var name = Strings.From(call.Callee, ContractFacts.Len("TcsHashSet."));
+        var op = call.Op;
         if (Fail.Failed) return "";
         var elem = TypeOf(call.Args[0]).Element!;
         var recv = RenderExpr(call.Args[0]);
-        switch (name)
+        switch (op)
         {
-            case "Clear": return $"tcs_hashset_clear({recv})";
-            case "Count": return $"tcs_hashset_count({recv})";
-            case "ToList": return $"tcs_hashset_to_list({recv})";
+            case BuiltinOp.HashSetClear: return $"tcs_hashset_clear({recv})";
+            case BuiltinOp.HashSetCount: return $"tcs_hashset_count({recv})";
+            case BuiltinOp.HashSetToList: return $"tcs_hashset_to_list({recv})";
         }
         var s = Temp("set");
         var v = Temp("set_value");
         var head = $"TcsHashSet *{s} = {recv}; {elem.CName} {v} = {RenderAt(call.Args[1], elem)}; ";
         var key = DictKeyArgs(elem, v);
-        switch (name)
+        switch (op)
         {
-            case "Add":
+            case BuiltinOp.HashSetAdd:
                 return $"({{ {head}tcs_hashset_add({s}, {key}, &{v}, {LayoutRef(elem)}); }})";
-            case "Remove":
+            case BuiltinOp.HashSetRemove:
                 return $"({{ {head}tcs_hashset_remove({s}, {key}); }})";
-            case "Contains":
+            case BuiltinOp.HashSetContains:
                 return $"({{ {head}tcs_hashset_find({s}, {key}) >= 0; }})";
         }
-        Fail.Internal($"unsupported HashSet member: {name}");
+        Fail.Internal($"unsupported HashSet operation: {BuiltinTable.Row(op).Name}");
         return "";
     }
 
     private string RenderQueueOp(IlCall call)
     {
-        var name = Strings.From(call.Callee, ContractFacts.Len("TcsQueue."));
         var type = TypeOf(call);
         if (Fail.Failed) return "";
         var elem = TypeOf(call.Args[0]).Element!;
         var q = Temp("queue");
         var head = $"TcsQueue *{q} = {RenderExpr(call.Args[0])}; ";
-        switch (name)
+        switch (call.Op)
         {
-            case "Enqueue":
+            case BuiltinOp.QueueEnqueue:
                 {
                     var v = Temp("queue_value");
                     return $"({{ {head}{elem.CName} {v} = {RenderAt(call.Args[1], elem)}; " +
                         $"tcs_queue_enqueue({q}, &{v}, sizeof({v}), {LayoutRef(elem)}); }})";
                 }
-            case "Dequeue":
+            case BuiltinOp.QueueDequeue:
                 {
                     var v = Temp("queue_value");
                     return $"({{ {head}{elem.CName} {v} = *({elem.CName} *)tcs_queue_front({q}); " +
                         $"tcs_queue_drop({q}); {v}; }})";
                 }
-            case "Peek":
+            case BuiltinOp.QueuePeek:
                 return $"(*({elem.CName} *)tcs_queue_front({RenderExpr(call.Args[0])}))";
-            case "Clear":
+            case BuiltinOp.QueueClear:
                 return $"tcs_queue_clear({RenderExpr(call.Args[0])})";
-            case "Count":
+            case BuiltinOp.QueueCount:
                 return $"tcs_queue_count({RenderExpr(call.Args[0])})";
-            case "ToList":
-                return $"tcs_queue_to_list({RenderExpr(call.Args[0])})";
-            case "Contains":
+            case BuiltinOp.QueueContains:
                 {
                     var target = Temp("target");
                     var found = Temp("found");
@@ -2290,14 +2291,14 @@ public sealed class CEmitter
                         $"if ({EqualExpr(elem, v, target)}) {{ {found} = true; break; }} }} {found}; }})";
                 }
             default:
-                Fail.Internal($"unsupported Queue member: {name} ({type.Display()})");
+                Fail.Internal($"unsupported Queue operation: {BuiltinTable.Row(call.Op).Name} ({type.Display()})");
                 return "";
         }
     }
 
     private string RenderListOp(IlCall call)
     {
-        var name = Strings.From(call.Callee, ContractFacts.Len("List."));
+        var op = call.Op;
         var args = call.Args;
         var resultType = TypeOf(call);
         if (Fail.Failed) return "";
@@ -2311,29 +2312,29 @@ public sealed class CEmitter
         var f = Temp("fn");
         var sb = new List<string>();
         sb.Add($"{seq.CName} {s} = {RenderExpr(args[0])}; ");
-        switch (name)
+        switch (op)
         {
             // As in C#, evaluate the receiver, index, and value in that order before checking the range
-            case "Insert":
+            case BuiltinOp.ListInsert:
                 {
                     var index = Temp("index");
                     sb.Add($"int32_t {index} = {RenderExpr(args[1])}; ");
                     sb.Add($"{elem.CName} {v} = {RenderAt(args[2], elem)}; ");
                     return $"({{ {JoinParts(sb)}tcs_list_insert({s}, {index}, &{v}, sizeof({v}), {LayoutRef(elem)}); }})";
                 }
-            case "GetRange":
+            case BuiltinOp.ListGetRange:
                 {
                     var index = Temp("index");
                     var count = Temp("count");
                     sb.Add($"int32_t {index} = {RenderExpr(args[1])}; int32_t {count} = {RenderExpr(args[2])}; ");
                     return $"({{ {JoinParts(sb)}tcs_list_get_range({s}, {index}, {count}); }})";
                 }
-            case "Copy":
+            case BuiltinOp.ListCopy:
                 {
                     var copyFn = seq.Kind == CTypeKind.Array ? "tcs_array_to_list" : "tcs_list_copy";
                     return $"({{ {JoinParts(sb)}{copyFn}({s}); }})";
                 }
-            case "FindIndex":
+            case BuiltinOp.ListFindIndex:
                 {
                     var match = ListClosure(sb, args, 1, CType.Bool, new List<CType> { elem }, f, v);
                     var r = Temp("index");
@@ -2343,7 +2344,7 @@ public sealed class CEmitter
                 }
             // Compact the kept elements forward in place with the same steps as .NET RemoveAll (copying element bytes like
             // tcs_list_remove_at). The length is read every time so the result is the same even if the predicate changes the list
-            case "RemoveAll":
+            case BuiltinOp.ListRemoveAll:
                 {
                     var match = ListClosure(sb, args, 1, CType.Bool, new List<CType> { elem }, f, v);
                     var free = Temp("free");
@@ -2358,27 +2359,27 @@ public sealed class CEmitter
                     sb.Add($"{removed} = {len}({s}) - {free}; if ({removed} > 0) tcs_list_truncate({s}, (size_t){free}); }} ");
                     return $"({{ {JoinParts(sb)}{removed}; }})";
                 }
-            case "Contains":
-            case "IndexOf":
-            case "Remove":
+            case BuiltinOp.ListContains:
+            case BuiltinOp.ListIndexOf:
+            case BuiltinOp.ListRemove:
                 {
                     var target = Temp("target");
                     var r = Temp("index");
                     sb.Add($"{elem.CName} {target} = {RenderAt(args[1], elem)}; int32_t {r} = -1; ");
                     sb.Add(ListLoop($"if ({EqualExpr(elem, v, target)}) {{ {r} = {i}; break; }}", false, n, len, s, i, elem, v, at));
-                    if (name == "Contains") return $"({{ {JoinParts(sb)}{r} >= 0; }})";
-                    if (name == "IndexOf") return $"({{ {JoinParts(sb)}{r}; }})";
+                    if (op == BuiltinOp.ListContains) return $"({{ {JoinParts(sb)}{r} >= 0; }})";
+                    if (op == BuiltinOp.ListIndexOf) return $"({{ {JoinParts(sb)}{r}; }})";
                     return $"({{ {JoinParts(sb)}if ({r} >= 0) tcs_list_remove_at({s}, {r}); {r} >= 0; }})";
                 }
-            case "Sort":
+            case BuiltinOp.ListSortBy:
                 {
-                    if (args.Count == 2)
-                    {
-                        var type = CType.Closure(CType.I32, new List<CType> { elem, elem });
-                        sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[1], type)}; ");
-                        var comparator = LiftComparator(elem, type, "comparison");
-                        return $"({{ {JoinParts(sb)}tcs_list_sort({s}, 0, {comparator}, {f}); }})";
-                    }
+                    var type = CType.Closure(CType.I32, new List<CType> { elem, elem });
+                    sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[1], type)}; ");
+                    var comparator = LiftComparator(elem, type, "comparison");
+                    return $"({{ {JoinParts(sb)}tcs_list_sort({s}, 0, {comparator}, {f}); }})";
+                }
+            case BuiltinOp.ListSort:
+                {
                     // Only int, float and string have an order: on another element type the sort faults when it runs, as on the tcs VM
                     if (elem.Kind != CTypeKind.I32 && elem.Kind != CTypeKind.F32 && elem.Kind != CTypeKind.String)
                         return $"({{ {JoinParts(sb)}tcs_nonnull({s}); tcs_fault(TCS_FAULT_SORT_ELEMENT_TYPE); }})";
@@ -2388,7 +2389,7 @@ public sealed class CEmitter
                     return $"({{ {JoinParts(sb)}tcs_list_sort({s}, {start}, {natural}, NULL); }})";
                 }
             default:
-                Fail.Internal($"unsupported List member: {name}");
+                Fail.Internal($"unsupported List operation: {BuiltinTable.Row(op).Name}");
                 return "";
         }
     }
@@ -2520,13 +2521,12 @@ public sealed class CEmitter
             $"{function}({dictTemp}, {DictKeyArgs(dictType.KeyType!, call.Args[1])}); }})";
     }
 
-    // Multi-return intrinsics of the (found, value) form: Dict.TryGet /
-    // Math.TryParseInt / Math.TryParseFloat (out-parameter multi-return is
-    // handled separately on the ref method side)
-    private static CType? TryParseValueType(string callee)
+    // Built-in operations of the (found, value) form: DictTryGet / IntTryParse / FloatTryParse
+    // (out-parameter multi-return is handled separately on the ref method side)
+    private static CType? TryParseValueType(BuiltinOp op)
     {
-        if (callee == "Math.TryParseInt") return CType.I32;
-        if (callee == "Math.TryParseFloat") return CType.F32;
+        if (op == BuiltinOp.IntTryParse) return CType.I32;
+        if (op == BuiltinOp.FloatTryParse) return CType.F32;
         return null;
     }
 
@@ -2538,8 +2538,7 @@ public sealed class CEmitter
         IlVar? foundVar = null;
         IlVar? valueVar = null;
         if (multi.Call is IlCall single
-            && (single.Callee == "Dict.TryGet" || single.Callee == "Math.TryParseInt"
-                || single.Callee == "Math.TryParseFloat")
+            && (single.Op == BuiltinOp.DictTryGet || single.Op == BuiltinOp.IntTryParse || single.Op == BuiltinOp.FloatTryParse)
             && multi.Targets.Count == 2
             && multi.Targets[0] is IlVar first
             && multi.Targets[1] is IlVar second)
@@ -2554,7 +2553,7 @@ public sealed class CEmitter
                 "only (found, value) built-in calls write places");
             return;
         }
-        var parsedType = TryParseValueType(tryGet.Callee);
+        var parsedType = TryParseValueType(tryGet.Op);
         if (parsedType != null)
         {
             EmitTryParse(tryGet, parsedType, foundVar, valueVar);
@@ -2665,123 +2664,94 @@ public sealed class CEmitter
     // ---- Intrinsics ----
 
     // ==== CEmitter.Intrinsics ====
-    // Map IlCalls of the TinySystem runtime surface (String / Math / Dict.Keys / Values) and of IL callee
-    // names (string.* / math.* / tonumber / os.getenv / table.remove)
-    // to the C runtime (CRuntime.Strings / Lib). List.* is in CEmitter.Linq.
+    // Map the built-in operations of IlCall (BuiltinTable) to the C runtime: a call of its function, or a few lines of C
 
-    private static HashSet<string>? _intrinsicPrefixes;
-    private static HashSet<string>? _intrinsicNames;
-
-    private static HashSet<string> IntrinsicPrefixes()
+    // The operations that are calls of a C runtime function, or a few lines of C, by family
+    private string RenderIntrinsic(IlCall call)
     {
-        if (_intrinsicPrefixes == null)
-        {
-            var set = new HashSet<string>();
-            foreach (var w in "String. Math. List. TcsQueue. TcsHashSet. Random. Char.".Split(' ')) set.Add(w);
-            _intrinsicPrefixes = set;
-        }
-        return _intrinsicPrefixes;
-    }
-
-    private static HashSet<string> IntrinsicNames()
-    {
-        if (_intrinsicNames == null)
-        {
-            var set = new HashSet<string>();
-            foreach (var w in "__tcs_fparse __tcs_iparse __tcs_getenv __tcs_fmod __tcs_cstr __tcs_upper __tcs_lower List.RemoveAt __tcs_trunc __tcs_char Dict.Keys Dict.Values Dict.Add __tcs_gc_collect".Split(' ')) set.Add(w);
-            _intrinsicNames = set;
-        }
-        return _intrinsicNames;
-    }
-
-    // The functions of Utf8Bytes and Random are named under "TinySystem." in the IL (a user class can be named Utf8 or Random)
-    private static string NormalizeCallee(string callee)
-    {
-        if (callee.StartsWith("TinySystem.")) return Strings.From(callee, Strings.ByteLength("TinySystem."));
-        return callee;
-    }
-
-    private bool IsIntrinsicCallee(string rawCallee)
-    {
-        // It arrives as a qualified name, so it does not collide with a user class Utf8 or Random
-        if (rawCallee.StartsWith("TinySystem.Utf8.") || rawCallee.StartsWith("TinySystem.Random.")) return true;
-        var callee = NormalizeCallee(rawCallee);
-        if (IntrinsicNames().Contains(callee)) return true;
-        var dot = ContractFacts.IndexOfByte(callee, '.');
-        if (dot <= 0) return false;
-        // A user class with the same name takes precedence (user call path)
-        var head = Strings.Prefix(callee, dot);
-        if (_classes.ContainsKey(head)
-            || _facts.Structs.ContainsKey(head)) return false;
-        return IntrinsicPrefixes().Contains(Strings.Prefix(callee, dot + 1));
-    }
-
-    private string RenderIntrinsic(IlCall rawCall)
-    {
-        var call = new IlCall(NormalizeCallee(rawCall.Callee), rawCall.Args, rawCall.Ty, rawCall.Origin);
         var type = TypeOf(call);
         // If typing recorded an error, do not look at the arguments (the C# version exited with an exception)
         if (Fail.Failed) return "";
         var args = call.Args;
-        if (call.Callee.StartsWith("Random."))
-            return RenderRandomOp(call, type);
-        if (call.Callee.StartsWith("Utf8."))
-            return RenderUtf8Op(call, type);
-        if (call.Callee.StartsWith("Char."))
+        switch (call.Op)
         {
-            var member = Strings.From(call.Callee, Strings.ByteLength("Char."));
-            var fn = "";
-            if (member == "IsDigit") fn = "tcs_char_is_digit";
-            else if (member == "IsLetter") fn = "tcs_char_is_letter";
-            else if (member == "IsLetterOrDigit") fn = "tcs_char_is_letter_or_digit";
-            else if (member == "IsWhiteSpace") fn = "tcs_char_is_space";
-            else if (member == "IsUpper") fn = "tcs_char_is_upper";
-            else if (member == "IsLower") fn = "tcs_char_is_lower";
-            else if (member == "ToUpper") fn = "tcs_char_to_upper";
-            else if (member == "ToLower") fn = "tcs_char_to_lower";
-            else if (member == "ConvertFromUtf32") fn = "tcs_string_from_codepoint";
-            else
-            {
-                Fail.Internal($"unsupported Char member: {member}");
-                return "";
-            }
-            return $"{fn}({RenderExpr(args[0])})";
-        }
-        if (call.Callee.StartsWith("List.") && call.Callee != "List.RemoveAt")
-            return RenderListOp(call);
-        if (call.Callee.StartsWith("TcsQueue."))
-            return RenderQueueOp(call);
-        if (call.Callee.StartsWith("TcsHashSet."))
-            return RenderHashSetOp(call);
-        switch (call.Callee)
-        {
-            case "__tcs_trunc":
+            case BuiltinOp.RandomShared: return "tcs_random_shared()";
+            case BuiltinOp.RandomSeed: return $"tcs_random_seed_shared((uint32_t)({RenderExpr(args[0])}))";
+            case BuiltinOp.RandomNext:
+            case BuiltinOp.RandomRange:
+            case BuiltinOp.RandomNextFloat:
+                return RenderRandomMethod(call);
+            case BuiltinOp.Utf8Default:
+            case BuiltinOp.Utf8New:
+            case BuiltinOp.Utf8At:
+            case BuiltinOp.Utf8Slice:
+            case BuiltinOp.Utf8ToString:
+            case BuiltinOp.RuneCount:
+            case BuiltinOp.RuneSubstring:
+                return RenderUtf8Op(call, type);
+            case BuiltinOp.CharIsDigit: return $"tcs_char_is_digit({RenderExpr(args[0])})";
+            case BuiltinOp.CharIsLetter: return $"tcs_char_is_letter({RenderExpr(args[0])})";
+            case BuiltinOp.CharIsLetterOrDigit: return $"tcs_char_is_letter_or_digit({RenderExpr(args[0])})";
+            case BuiltinOp.CharIsWhiteSpace: return $"tcs_char_is_space({RenderExpr(args[0])})";
+            case BuiltinOp.CharIsUpper: return $"tcs_char_is_upper({RenderExpr(args[0])})";
+            case BuiltinOp.CharIsLower: return $"tcs_char_is_lower({RenderExpr(args[0])})";
+            case BuiltinOp.CharToUpper: return $"tcs_char_to_upper({RenderExpr(args[0])})";
+            case BuiltinOp.CharToLower: return $"tcs_char_to_lower({RenderExpr(args[0])})";
+            case BuiltinOp.CharConvertFromUtf32:
+            case BuiltinOp.RuneToString:
+                return $"tcs_string_from_codepoint({RenderExpr(args[0])})";
+            case BuiltinOp.ListInsert:
+            case BuiltinOp.ListGetRange:
+            case BuiltinOp.ListCopy:
+            case BuiltinOp.ListFindIndex:
+            case BuiltinOp.ListRemoveAll:
+            case BuiltinOp.ListContains:
+            case BuiltinOp.ListIndexOf:
+            case BuiltinOp.ListRemove:
+            case BuiltinOp.ListSort:
+            case BuiltinOp.ListSortBy:
+                return RenderListOp(call);
+            case BuiltinOp.QueueEnqueue:
+            case BuiltinOp.QueueDequeue:
+            case BuiltinOp.QueuePeek:
+            case BuiltinOp.QueueContains:
+            case BuiltinOp.QueueCount:
+            case BuiltinOp.QueueClear:
+                return RenderQueueOp(call);
+            case BuiltinOp.HashSetAdd:
+            case BuiltinOp.HashSetRemove:
+            case BuiltinOp.HashSetContains:
+            case BuiltinOp.HashSetCount:
+            case BuiltinOp.HashSetClear:
+            case BuiltinOp.HashSetToList:
+                return RenderHashSetOp(call);
+            case BuiltinOp.FloatToInt:
                 if (TypeOf(args[0]).Kind == CTypeKind.I32) return RenderExpr(args[0]);
                 return $"tcs_trunc_f32({RenderExpr(args[0])})";
-            case "__tcs_char":
+            case BuiltinOp.IntToChar:
                 return $"tcs_char_cast({RenderExpr(args[0])})";
-            case "__tcs_fparse":
+            case BuiltinOp.FloatParse:
                 return $"tcs_parse_f32_or_fault({RenderExpr(args[0])})";
-            case "__tcs_iparse":
+            case BuiltinOp.IntParse:
                 return $"tcs_parse_i32_or_fault({RenderExpr(args[0])})";
-            case "__tcs_fmod":
+            case BuiltinOp.FloatRem:
                 {
                     var values = new List<TypedValue>();
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[0])));
                     values.Add(new TypedValue(CType.F32, RenderExpr(args[1])));
                     return RenderArgumentsCall("fmodf", type, values);
                 }
-            case "__tcs_gc_collect":
+            case BuiltinOp.GcCollect:
                 return RenderGcCollect();
-            case "__tcs_getenv":
+            case BuiltinOp.GetEnv:
                 return $"tcs_getenv({RenderExpr(args[0])})";
-            case "__tcs_cstr":
+            case BuiltinOp.CharToString:
                 return $"tcs_string_from_byte({RenderExpr(args[0])})";
-            case "__tcs_upper":
+            case BuiltinOp.StringToUpper:
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 1)";
-            case "__tcs_lower":
+            case BuiltinOp.StringToLower:
                 return $"tcs_string_map_case({RenderExpr(args[0])}, 0)";
-            case "List.RemoveAt":
+            case BuiltinOp.ListRemoveAt:
                 {
                     var list = Temp("list");
                     var at = Temp("index");
@@ -2793,11 +2763,11 @@ public sealed class CEmitter
                         $"{elem} {removed} = *({elem} *)tcs_list_at({list}, {at}); " +
                         $"tcs_list_remove_at({list}, {at}); {removed}; }})";
                 }
-            case "Dict.Keys":
+            case BuiltinOp.DictKeys:
                 return $"tcs_dict_keys({RenderExpr(args[0])})";
-            case "Dict.Values":
+            case BuiltinOp.DictValues:
                 return $"tcs_dict_values({RenderExpr(args[0])})";
-            case "Dict.Add":
+            case BuiltinOp.DictAdd:
                 {
                     // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add checks for a null receiver
                     var addDict = TypeOf(args[0]); var slotType = addDict.Element!;
@@ -2808,16 +2778,32 @@ public sealed class CEmitter
                         $"{slotType.CName} {addValue} = {RenderAt(args[2], slotType)}; " +
                         $"*({slotType.CName} *)tcs_dict_add({addTemp}, {DictKeyArgs(addDict.KeyType!, addKey)}) = {addValue}; }})";
                 }
+            case BuiltinOp.FormatEnum:
+            case BuiltinOp.StringAlign:
+            case BuiltinOp.JoinString:
+            case BuiltinOp.JoinInt:
+            case BuiltinOp.JoinFloat:
+            case BuiltinOp.JoinBool:
+            case BuiltinOp.JoinChar:
+            case BuiltinOp.JoinEnum:
+            case BuiltinOp.FormatFloat:
+            case BuiltinOp.FormatInt:
+            case BuiltinOp.StringContains:
+            case BuiltinOp.StringStartsWith:
+            case BuiltinOp.StringEndsWith:
+            case BuiltinOp.StringReplace:
+            case BuiltinOp.StringTrim:
+            case BuiltinOp.StringIsNullOrEmpty:
+            case BuiltinOp.StringCompareOrdinal:
+            case BuiltinOp.StringSplit:
+            case BuiltinOp.StringSplitWhite:
+            case BuiltinOp.JoinArgs:
+                return RenderStringOp(call, type);
         }
-        if (call.Callee.StartsWith("String."))
-            return RenderStringOp(call, type);
-        if (call.Callee.StartsWith("Math."))
-            return RenderMathOp(call, type);
-        Fail.Internal($"unsupported intrinsic: {call.Callee}");
-        return "";
+        return RenderMathOp(call, type);
     }
 
-    // Turn a String.FormatFloat / String.FormatInt spec ("G", "E2", etc., il-spec §13) into a format character and precision (-1 if none)
+    // Turn a FormatFloat / FormatInt spec ("G", "E2", etc., il-spec §13) into a format character and precision (-1 if none)
     // Returns the format character (a 1-byte string), and the precision through out
     private string NumberFormatSpec(IlExpr spec, string letters, out int precision)
     {
@@ -2878,18 +2864,18 @@ public sealed class CEmitter
 
     private string RenderStringOp(IlCall call, CType type)
     {
-        var name = Strings.From(call.Callee, Strings.ByteLength("String."));
+        var op = call.Op;
         var args = call.Args;
-        switch (name)
+        switch (op)
         {
-            case "FormatEnum": return RenderFormatEnum(call);
-            case "Align": return $"tcs_string_align({RenderExpr(args[0])}, {RenderExpr(args[1])})";
-            case "JoinString":
-            case "JoinInt":
-            case "JoinFloat":
-            case "JoinBool":
-            case "JoinChar":
-            case "JoinEnum":
+            case BuiltinOp.FormatEnum: return RenderFormatEnum(call);
+            case BuiltinOp.StringAlign: return $"tcs_string_align({RenderExpr(args[0])}, {RenderExpr(args[1])})";
+            case BuiltinOp.JoinString:
+            case BuiltinOp.JoinInt:
+            case BuiltinOp.JoinFloat:
+            case BuiltinOp.JoinBool:
+            case BuiltinOp.JoinChar:
+            case BuiltinOp.JoinEnum:
                 {
                     var sequence = TypeOf(args[1]);
                     var sep = Temp("sep");
@@ -2897,37 +2883,34 @@ public sealed class CEmitter
                     var sepValue = RenderExpr(args[0]);
                     var seqValue = RenderExpr(args[1]);
                     string joined;
-                    if (name == "JoinString") joined = $"tcs_string_join_strings({sep}, (TcsString **){seq}->data, {seq}->length)";
-                    else if (name == "JoinEnum")
+                    if (op == BuiltinOp.JoinString) joined = $"tcs_string_join_strings({sep}, (TcsString **){seq}->data, {seq}->length)";
+                    else if (op == BuiltinOp.JoinEnum)
                     {
                         var table = EnumTable(((IlLit)args[2]).S);
                         joined = $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, {table.Descriptor}, {table.Names})";
                     }
-                    else joined = $"tcs_string_join_values({sep}, {seq}->data, {seq}->length, TCS_VALUE_{(name == "JoinInt" ? "I32" : name == "JoinFloat" ? "F32" : name == "JoinBool" ? "BOOL" : "CHAR")})";
+                    else joined = $"tcs_string_join_values({sep}, {seq}->data, {seq}->length, TCS_VALUE_{(op == BuiltinOp.JoinInt ? "I32" : op == BuiltinOp.JoinFloat ? "F32" : op == BuiltinOp.JoinBool ? "BOOL" : "CHAR")})";
                     return $"({{ TcsString *{sep} = {sepValue}; " +
                         $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); {joined}; }})";
                 }
-            case "FormatFloat": return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
-            case "FormatInt": return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
-            case "Contains": return RenderArgumentsCall("tcs_string_contains", type, StringArgs(args, 2));
-            case "StartsWith": return RenderArgumentsCall("tcs_string_starts_with", type, StringArgs(args, 2));
-            case "EndsWith": return RenderArgumentsCall("tcs_string_ends_with", type, StringArgs(args, 2));
-            case "Replace": return RenderArgumentsCall("tcs_string_replace", type, StringArgs(args, 3));
-            case "Trim": return $"tcs_string_trim({RenderExpr(args[0])})";
-            case "IsNullOrEmpty": return $"tcs_string_is_null_or_empty({RenderExpr(args[0])})";
-            case "CompareOrdinal":
+            case BuiltinOp.FormatFloat: return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
+            case BuiltinOp.FormatInt: return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
+            case BuiltinOp.StringContains: return RenderArgumentsCall("tcs_string_contains", type, StringArgs(args, 2));
+            case BuiltinOp.StringStartsWith: return RenderArgumentsCall("tcs_string_starts_with", type, StringArgs(args, 2));
+            case BuiltinOp.StringEndsWith: return RenderArgumentsCall("tcs_string_ends_with", type, StringArgs(args, 2));
+            case BuiltinOp.StringReplace: return RenderArgumentsCall("tcs_string_replace", type, StringArgs(args, 3));
+            case BuiltinOp.StringTrim: return $"tcs_string_trim({RenderExpr(args[0])})";
+            case BuiltinOp.StringIsNullOrEmpty: return $"tcs_string_is_null_or_empty({RenderExpr(args[0])})";
+            case BuiltinOp.StringCompareOrdinal:
                 return RenderArgumentsCall("tcs_string_compare_ordinal", type, StringArgs(args, 2));
-            case "Split":
+            case BuiltinOp.StringSplit:
                 {
-                    if (args.Count == 2)
-                    {
-                        var values = StringArgs(args, 2);
-                        values.Add(new TypedValue(CType.I32, "1"));
-                        return RenderArgumentsCall("tcs_string_split", type, values);
-                    }
-                    return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
+                    var values = StringArgs(args, 2);
+                    values.Add(new TypedValue(CType.I32, "1"));
+                    return RenderArgumentsCall("tcs_string_split", type, values);
                 }
-            case "JoinArgs":
+            case BuiltinOp.StringSplitWhite: return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
+            case BuiltinOp.JoinArgs:
                 {
                     var sep = Temp("sep");
                     var items = Temp("join_items");
@@ -2944,25 +2927,25 @@ public sealed class CEmitter
                     return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
                 }
             default:
-                Fail.Internal($"unsupported String member: {name}");
+                Fail.Internal($"unsupported String operation: {BuiltinTable.Row(op).Name}");
                 return "";
         }
     }
 
     private string RenderUtf8Op(IlCall call, CType type)
     {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Utf8."));
+        var op = call.Op;
         var bytes = CType.Utf8Bytes.CName;
         var fieldText = Names.Field("Text");
         var fieldStart = Names.Field("Start");
         var fieldLength = Names.Field("Length");
-        switch (name)
+        switch (op)
         {
-            case "Default":
+            case BuiltinOp.Utf8Default:
                 return $"(({bytes}){{ 0 }})";
-            case "RuneCount":
+            case BuiltinOp.RuneCount:
                 return $"tcs_string_rune_count({RenderExpr(call.Args[0])})";
-            case "RuneSubstring":
+            case BuiltinOp.RuneSubstring:
                 {
                     var values = new List<TypedValue>();
                     values.Add(new TypedValue(CType.String, RenderExpr(call.Args[0])));
@@ -2970,7 +2953,7 @@ public sealed class CEmitter
                     values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[2])));
                     return RenderArgumentsCall("tcs_string_rune_substring", type, values);
                 }
-            case "New":
+            case BuiltinOp.Utf8New:
                 {
                     var text = Temp("utf8_text");
                     return $"({{ TcsString *{text} = {RenderExpr(call.Args[0])}; " +
@@ -2982,15 +2965,15 @@ public sealed class CEmitter
         var u = Temp("utf8");
         var head = $"{bytes} {u} = {RenderExpr(call.Args[0])}; ";
         var view = $"{u}.{fieldText}, {u}.{fieldStart}, {u}.{fieldLength}";
-        switch (name)
+        switch (op)
         {
-            case "At":
+            case BuiltinOp.Utf8At:
                 {
                     var index = Temp("utf8_index");
                     return $"({{ {head}int32_t {index} = {RenderExpr(call.Args[1])}; " +
                         $"tcs_utf8_bytes_at({view}, {index}); }})";
                 }
-            case "Slice":
+            case BuiltinOp.Utf8Slice:
                 {
                     var start = Temp("utf8_start");
                     var count = Temp("utf8_count");
@@ -3010,15 +2993,6 @@ public sealed class CEmitter
         name == "TinySystem.Random"
         || (name == "Random" && !_classes.ContainsKey("Random"));
 
-    private string RenderRandomOp(IlCall call, CType type)
-    {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Random."));
-        if (name == "Shared") return "tcs_random_shared()";
-        if (name != "Seed")
-            return RenderRandomMethod("tcs_random_shared()", name, call.Args);
-        return $"tcs_random_seed_shared((uint32_t)({RenderExpr(call.Args[0])}))";
-    }
-
     private string RenderRandomNew(IlNewObj creation)
     {
         if (Fail.Failed) return "";
@@ -3026,27 +3000,17 @@ public sealed class CEmitter
         return $"tcs_random_new((uint32_t)({RenderExpr(creation.Args[0])}))";
     }
 
-    private string RenderRandomMethod(string receiver, string name,
-        List<IlExpr> args)
+    // A method of a Random: the Random is the first argument
+    private string RenderRandomMethod(IlCall call)
     {
         if (Fail.Failed) return "";
-        switch (name)
-        {
-            case "NextFloat":
-                return "tcs_rand_float(" + receiver + ")";
-            case "Next":
-            case "Range":
-                {
-                    var values = new List<TypedValue>();
-                    values.Add(new TypedValue(CType.Random, receiver));
-                    values.Add(new TypedValue(CType.I32, RenderExpr(args[0])));
-                    values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                    return RenderArgumentsCall(name == "Next" ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values);
-                }
-            default:
-                Fail.Internal($"unsupported Random member: {name}");
-                return "";
-        }
+        var receiver = RenderExpr(call.Args[0]);
+        if (call.Op == BuiltinOp.RandomNextFloat) return "tcs_rand_float(" + receiver + ")";
+        var values = new List<TypedValue>();
+        values.Add(new TypedValue(CType.Random, receiver));
+        values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[1])));
+        values.Add(new TypedValue(CType.I32, RenderExpr(call.Args[2])));
+        return RenderArgumentsCall(call.Op == BuiltinOp.RandomNext ? "tcs_rand_next" : "tcs_rand_range", CType.I32, values);
     }
 
     // Render f32 arguments in order (local function F in the C# version)
@@ -3059,32 +3023,25 @@ public sealed class CEmitter
 
     private string RenderMathOp(IlCall call, CType type)
     {
-        var name = Strings.From(call.Callee, Strings.ByteLength("Math."));
+        var op = call.Op;
         var args = call.Args;
-        switch (name)
+        switch (op)
         {
-            case "Min":
-            case "Max":
-                {
-                    var values = new List<TypedValue>();
-                    for (var i = 0; i < 2; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderArgumentsCall((name == "Min" ? "tcs_math_min" : "tcs_math_max") + (type.Kind == CTypeKind.F32 ? "_f32" : "_i32"), type, values);
-                }
-            case "Clamp":
-                {
-                    var values = new List<TypedValue>();
-                    for (var i = 0; i < 3; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
-                    return RenderArgumentsCall(type.Kind == CTypeKind.F32 ? "tcs_math_clamp_f32_or_fault" : "tcs_math_clamp_i32_or_fault", type, values);
-                }
-            case "Abs":
-                if (type.Kind == CTypeKind.I32) return $"tcs_math_abs_i32_or_fault({RenderExpr(args[0])})";
-                return $"fabsf({RenderExpr(args[0])})";
-            case "Sign":
-                return (TypeOf(args[0]).Kind == CTypeKind.F32 ? "tcs_math_sign_f32_or_fault" : "tcs_math_sign_i32") + $"({RenderExpr(args[0])})";
-            case "CompareTo":
+            case BuiltinOp.MathMinInt: return RenderMathCall("tcs_math_min_i32", type, args, 2);
+            case BuiltinOp.MathMinFloat: return RenderMathCall("tcs_math_min_f32", type, args, 2);
+            case BuiltinOp.MathMaxInt: return RenderMathCall("tcs_math_max_i32", type, args, 2);
+            case BuiltinOp.MathMaxFloat: return RenderMathCall("tcs_math_max_f32", type, args, 2);
+            case BuiltinOp.MathClampInt: return RenderMathCall("tcs_math_clamp_i32_or_fault", type, args, 3);
+            case BuiltinOp.MathClampFloat: return RenderMathCall("tcs_math_clamp_f32_or_fault", type, args, 3);
+            case BuiltinOp.MathAbsInt: return $"tcs_math_abs_i32_or_fault({RenderExpr(args[0])})";
+            case BuiltinOp.MathAbsFloat: return $"fabsf({RenderExpr(args[0])})";
+            case BuiltinOp.MathSignInt: return $"tcs_math_sign_i32({RenderExpr(args[0])})";
+            case BuiltinOp.MathSignFloat: return $"tcs_math_sign_f32_or_fault({RenderExpr(args[0])})";
+            case BuiltinOp.CompareInt:
+            case BuiltinOp.CompareFloat:
                 {
                     // -1 / 0 / 1. A float NaN is smaller than any other value, and two NaNs give 0
-                    var vt = NumericJoin(TypeOf(args[0]), TypeOf(args[1]), name);
+                    var vt = op == BuiltinOp.CompareFloat ? CType.F32 : CType.I32;
                     var a = Temp("cmp_a"); var b = Temp("cmp_b");
                     var unordered = vt.Kind == CTypeKind.F32
                         ? $"{a} == {b} ? INT32_C(0) : {a} != {a} ? ({b} != {b} ? INT32_C(0) : -INT32_C(1)) : INT32_C(1)"
@@ -3093,39 +3050,39 @@ public sealed class CEmitter
                         $"{vt.CName} {b} = {RenderAt(args[1], vt)}; " +
                         $"{a} < {b} ? -INT32_C(1) : {a} > {b} ? INT32_C(1) : {unordered}; }})";
                 }
-            case "Floor": return $"floorf({RenderExpr(args[0])})";
-            case "Ceil":
-            case "Ceiling": return $"ceilf({RenderExpr(args[0])})";
-            case "Sqrt": return $"sqrtf({RenderExpr(args[0])})";
-            case "Sin": return $"tcs_sinf({RenderExpr(args[0])})";
-            case "Cos": return $"tcs_cosf({RenderExpr(args[0])})";
-            case "Tan": return $"tcs_tanf({RenderExpr(args[0])})";
-            case "Exp": return $"tcs_expf({RenderExpr(args[0])})";
-            case "Atan2": return RenderArgumentsCall("tcs_atan2f", type, MathF32Args(args, 2));
-            case "Pow": return RenderArgumentsCall("tcs_math_pow", type, MathF32Args(args, 2));
-            case "Log":
+            case BuiltinOp.MathFloor: return $"floorf({RenderExpr(args[0])})";
+            case BuiltinOp.MathCeiling: return $"ceilf({RenderExpr(args[0])})";
+            case BuiltinOp.MathSqrt: return $"sqrtf({RenderExpr(args[0])})";
+            case BuiltinOp.MathSin: return $"tcs_sinf({RenderExpr(args[0])})";
+            case BuiltinOp.MathCos: return $"tcs_cosf({RenderExpr(args[0])})";
+            case BuiltinOp.MathTan: return $"tcs_tanf({RenderExpr(args[0])})";
+            case BuiltinOp.MathExp: return $"tcs_expf({RenderExpr(args[0])})";
+            case BuiltinOp.MathAtan2: return RenderArgumentsCall("tcs_atan2f", type, MathF32Args(args, 2));
+            case BuiltinOp.MathPow: return RenderArgumentsCall("tcs_math_pow", type, MathF32Args(args, 2));
+            case BuiltinOp.MathLogBase: return RenderArgumentsCall("tcs_math_log", type, MathF32Args(args, 2));
+            case BuiltinOp.MathLog: return $"tcs_logf({RenderExpr(args[0])})";
+            case BuiltinOp.MathRoundDigits:
                 {
-                    if (args.Count == 2) return RenderArgumentsCall("tcs_math_log", type, MathF32Args(args, 2));
-                    return $"tcs_logf({RenderExpr(args[0])})";
+                    var values = MathF32Args(args, 1);
+                    values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
+                    return RenderArgumentsCall("tcs_math_round_digits_or_fault", type, values);
                 }
-            case "Round":
-                {
-                    if (args.Count == 2)
-                    {
-                        var values = MathF32Args(args, 1);
-                        values.Add(new TypedValue(CType.I32, RenderExpr(args[1])));
-                        return RenderArgumentsCall("tcs_math_round_digits_or_fault", type, values);
-                    }
-                    return $"tcs_math_round({RenderExpr(args[0])})";
-                }
-            default:
-                Fail.Internal($"unsupported Math member: {name}");
-                return "";
+            case BuiltinOp.MathRound: return $"tcs_math_round({RenderExpr(args[0])})";
         }
+        Fail.Internal($"unsupported operation: {BuiltinTable.Row(op).Name}");
+        return "";
+    }
+
+    // A call of a math function whose count arguments and result have the type of the call
+    private string RenderMathCall(string function, CType type, List<IlExpr> args, int count)
+    {
+        var values = new List<TypedValue>();
+        for (var i = 0; i < count; i++) values.Add(new TypedValue(type, RenderExpr(args[i])));
+        return RenderArgumentsCall(function, type, values);
     }
 
     // ==== CEmitter.EnumNames ====
-    // Enum stringification `String.FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the entry of the type in the type descriptors
+    // Enum stringification `FormatEnum(v, type, format)` (il-spec §13). The runtime's tcs_enum_format looks the value up in the entry of the type in the type descriptors
 
     private string RenderFormatEnum(IlCall call)
     {
@@ -3874,7 +3831,7 @@ public sealed class CEmitter
     // accessors are free functions taking `self` as a pointer to the storage location (Tcs_S *),
     // explicit / positional ctors are functions that build from the zero value and return by value, and static methods and
     // operators are free functions without self.
-    // Call sites are static dispatch of IlCall("S.M", [receiver, args]):
+    // Call sites are static dispatch of IlStaticCall(S.M, [receiver, args]):
     // if receiver is a place (variable / field / array element), its address is passed (mutations
     // stay in place = a C# variable receiver), and if it is an rvalue (copy / call result),
     // the address of a temporary is passed (mutations are discarded = a C# rvalue receiver).
@@ -4602,8 +4559,6 @@ public sealed class CEmitter
     private string RenderInvoke(IlInvoke invoke)
     {
         var receiver = TypeOf(invoke.Recv);
-        if (receiver.Kind == CTypeKind.Random)
-            return RenderRandomMethod(RenderExpr(invoke.Recv), invoke.Method.Name, invoke.Args);
         var foreign = ForeignInstanceMethod(receiver, invoke.Method.Name);
         if (foreign != null)
             return RenderForeignCall(foreign, invoke.Args, invoke.Recv);
@@ -5034,7 +4989,7 @@ public sealed class CEmitter
         Line();
     }
 
-    // An instance method in IlCall("<class>.<method>", [self, args...]) is an explicit base
+    // An instance method in IlHostCall(<class>.<method>, [self, args...]) is an explicit base
     // call: the first argument is the receiver, and it goes to the host implementation without the dispatcher
     private IlExpr? SplitForeignCall(ExForeignMethod method, List<IlExpr> args, out List<IlExpr> rest)
     {

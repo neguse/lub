@@ -36,14 +36,13 @@ public static class VmProjects
         var env = await Prepare.TcsEnv(run);
         env["GAME_CS"] = Path.Combine(game, "Game.cs");
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
-        env["SDL_VIDEO_DRIVER"] = Environment.GetEnvironmentVariable("SDL_VIDEO_DRIVER") ?? "offscreen";
         var envFile = Path.Combine(dir, "env");
         foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
         {
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Exec(site.Lub, [Path.Combine(game, "Game.csproj")], env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Exec(site.Lub, [Path.Combine(game, "Game.csproj"), "--headless"], env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;

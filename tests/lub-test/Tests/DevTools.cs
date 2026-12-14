@@ -150,13 +150,11 @@ public static class DevTools
             """);
         // Without LUB_TCS, lub starts the tcs of the checkout with dotnet run
         var env = new Dictionary<string, string?> { ["LUB_TCS"] = launcher == "direct" ? tcs["LUB_TCS"] : null };
-        // No window is needed, and the Linux CI has no display
-        if (site.Linux) env["SDL_VIDEO_DRIVER"] = "offscreen";
         // The pair the tests draw with here (WARP on Windows, whose CI has no GPU)
         env["LUB_BACKEND"] = site.Backend;
         // Killed at once, lub gets no capture, so that it does not end by itself
         string[] capture = how == "exit" ? ["--capture", Path.Combine(dir, "out.png"), "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt] : [];
-        var lub = run.Start(site.Lub, [Path.Combine(dir, token + ".csproj"), .. capture], env);
+        var lub = run.Start(site.Lub, [Path.Combine(dir, token + ".csproj"), "--headless", .. capture], env);
         if (how == "kill")
         {
             // The first output tcs writes: once it is there, tcs is running

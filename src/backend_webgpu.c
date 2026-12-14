@@ -171,21 +171,17 @@ typedef struct WgPipeline {
 static uint64_t g_last_gen;
 static uint64_t wg_next_gen(void) { return ++g_last_gen; }
 
-// The device, the canvas surface and its depth target. The backend is one per
-// process, like the canvas it presents to. The surface lives across resizes;
-// the depth target and the current swapchain view get rebuilt when the canvas
-// extents change.
+// The device and the canvas surface. The backend is one per process, like the
+// canvas it presents to. The surface lives across resizes. The main pass draws
+// into the process's main image, which end_frame copies to the surface; an XR
+// frame copies its eyes there instead. The surface is RGBA8Unorm, the main
+// image's format, so that the copy takes it as it is.
 static WGPUDevice g_dev;
 static WGPUInstance g_instance;
 static WGPUSurface g_surface;
-static WGPUTextureFormat g_surface_format; // WGPUTextureFormat_BGRA8Unorm
-static WGPUTexture g_depth_tex;
-static WGPUTextureView g_depth_view;
 // Per-frame: acquired from wgpuSurfaceGetCurrentTexture in begin_frame,
-// released in end_frame. begin_pass reads it to populate the swapchain
-// attachment.
+// released in end_frame.
 static WGPUTexture g_swapchain_tex;
-static WGPUTextureView g_swapchain_view;
 static WGPUQueue g_queue;
 static WGPUCommandEncoder g_enc;
 static WGPURenderPassEncoder g_rpass;
@@ -669,55 +665,15 @@ fail:
   return false;
 }
 
-// ---- bring-up (surface / depth / swapchain) --------------------------------
-
-// Runs from wg_begin_frame before the frame's encoder records anything, so
-// only submitted work has used the old depth texture.
-static bool wg_recreate_depth(Process *proc, uint32_t w, uint32_t h) {
-  if (g_depth_view) {
-    wgpuTextureViewRelease(g_depth_view);
-    gpu_stats_destroy(GPU_STAT_VIEW, 0);
-    g_depth_view = NULL;
-  }
-  if (g_depth_tex) {
-    wgpuTextureDestroy(g_depth_tex);
-    wgpuTextureRelease(g_depth_tex);
-    gpu_stats_destroy(GPU_STAT_TEXTURE, 0);
-    g_depth_tex = NULL;
-  }
-  WGPUTextureDescriptor ds = {
-      .usage = WGPUTextureUsage_RenderAttachment,
-      .dimension = WGPUTextureDimension_2D,
-      .size = {.width = w, .height = h, .depthOrArrayLayers = 1},
-      .format = WGPUTextureFormat_Depth32FloatStencil8,
-      .mipLevelCount = 1,
-      .sampleCount = 1,
-  };
-  g_depth_tex = wgpuDeviceCreateTexture(g_dev, &ds);
-  if (!g_depth_tex) {
-    SDL_Log("[webgpu] depth texture create failed");
-    return false;
-  }
-  gpu_stats_create(GPU_STAT_TEXTURE, 0);
-  g_depth_view = wgpuTextureCreateView(g_depth_tex, NULL);
-  if (!g_depth_view) {
-    SDL_Log("[webgpu] depth view create failed");
-    wgpuTextureRelease(g_depth_tex);
-    gpu_stats_destroy(GPU_STAT_TEXTURE, 0);
-    g_depth_tex = NULL;
-    return false;
-  }
-  gpu_stats_create(GPU_STAT_VIEW, 0);
-  return true;
-}
+// ---- bring-up (surface) -----------------------------------------------------
 
 static void wg_configure_surface(Process *proc, uint32_t w, uint32_t h) {
-  // CopySrc: wg_capture (golden test) reads back the swapchain texture.
+  // Only copies touch it: the main image or the eyes in, and the capture of
+  // an XR frame out.
   WGPUSurfaceConfiguration cfg = {
       .device = g_dev,
-      .format = g_surface_format,
-      .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
-               WGPUTextureUsage_CopyDst,
+      .format = WGPUTextureFormat_RGBA8Unorm,
+      .usage = WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
       .width = w,
       .height = h,
       .alphaMode = WGPUCompositeAlphaMode_Opaque,
@@ -919,13 +875,10 @@ static bool wg_init(Process *proc) {
     return false;
   }
 
-  g_surface_format = WGPUTextureFormat_BGRA8Unorm;
   g_queue = wgpuDeviceGetQueue(g_dev);
   int cw, ch;
   wg_target_size(proc, &cw, &ch);
   wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
-  if (!wg_recreate_depth(proc, (uint32_t)cw, (uint32_t)ch))
-    return false;
 
   for (int i = 0; i < WG_MAX_UB_SLOTS; ++i) {
     WgUniformRing *r = &g_ub[i];
@@ -961,6 +914,14 @@ static bool wg_init(Process *proc) {
   return true;
 }
 
+static void wg_release_surface_texture(void) {
+  if (g_swapchain_tex) {
+    wgpuTextureRelease(g_swapchain_tex);
+    gpu_stats_destroy(GPU_STAT_SURFACE_TEXTURE, 0);
+    g_swapchain_tex = NULL;
+  }
+}
+
 static void wg_shutdown(Process *proc) {
   wg_ts_shutdown();
   wg_destroy_image((BackendImage)g_dummy_tex);
@@ -991,26 +952,7 @@ static void wg_shutdown(Process *proc) {
     wgpuQueueRelease(g_queue);
     g_queue = NULL;
   }
-  if (g_swapchain_view) {
-    wgpuTextureViewRelease(g_swapchain_view);
-    gpu_stats_destroy(GPU_STAT_SURFACE_VIEW, 0);
-    g_swapchain_view = NULL;
-  }
-  if (g_swapchain_tex) {
-    wgpuTextureRelease(g_swapchain_tex);
-    gpu_stats_destroy(GPU_STAT_SURFACE_TEXTURE, 0);
-    g_swapchain_tex = NULL;
-  }
-  if (g_depth_view) {
-    wgpuTextureViewRelease(g_depth_view);
-    gpu_stats_destroy(GPU_STAT_VIEW, 0);
-    g_depth_view = NULL;
-  }
-  if (g_depth_tex) {
-    wgpuTextureRelease(g_depth_tex);
-    gpu_stats_destroy(GPU_STAT_TEXTURE, 0);
-    g_depth_tex = NULL;
-  }
+  wg_release_surface_texture();
   if (g_surface) {
     wgpuSurfaceRelease(g_surface);
     g_surface = NULL;
@@ -1052,32 +994,13 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   wg_target_size(proc, &cw, &ch);
 
   bool xr = lubwebxr_active();
-  WGPUTextureFormat format =
-      xr ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_BGRA8Unorm;
-  bool needs_resize = proc->pending_resize || g_surface_format != format ||
+  bool needs_resize = proc->pending_resize ||
                       (proc->last_w != 0 && cw != proc->last_w) ||
                       (proc->last_h != 0 && ch != proc->last_h);
   if (needs_resize) {
-    g_surface_format = format;
     proc->pending_resize = false;
-    if (g_swapchain_view) {
-      wgpuTextureViewRelease(g_swapchain_view);
-      gpu_stats_destroy(GPU_STAT_SURFACE_VIEW, 0);
-      g_swapchain_view = NULL;
-    }
-    if (g_swapchain_tex) {
-      wgpuTextureRelease(g_swapchain_tex);
-      gpu_stats_destroy(GPU_STAT_SURFACE_TEXTURE, 0);
-      g_swapchain_tex = NULL;
-    }
+    wg_release_surface_texture();
     wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
-    if (!wg_recreate_depth(proc, (uint32_t)cw, (uint32_t)ch)) {
-      if (out_w)
-        *out_w = cw;
-      if (out_h)
-        *out_h = ch;
-      return;
-    }
   }
 
   WGPUSurfaceTexture surf_tex = {0};
@@ -1094,13 +1017,6 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
         surf_tex.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
       wg_configure_surface(proc, (uint32_t)cw, (uint32_t)ch);
-      if (!wg_recreate_depth(proc, (uint32_t)cw, (uint32_t)ch)) {
-        if (out_w)
-          *out_w = cw;
-        if (out_h)
-          *out_h = ch;
-        return;
-      }
       WGPUSurfaceTexture retry = {0};
       wgpuSurfaceGetCurrentTexture(g_surface, &retry);
       ok = (retry.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
@@ -1112,17 +1028,8 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
   if (ok && surf_tex.texture) {
     g_swapchain_tex = surf_tex.texture;
     gpu_stats_create(GPU_STAT_SURFACE_TEXTURE, 0);
-    g_swapchain_view = wgpuTextureCreateView(surf_tex.texture, NULL);
-    if (g_swapchain_view)
-      gpu_stats_create(GPU_STAT_SURFACE_VIEW, 0);
-    uint32_t sw = wgpuTextureGetWidth(surf_tex.texture);
-    uint32_t sh = wgpuTextureGetHeight(surf_tex.texture);
-    if ((int)sw != cw || (int)sh != ch) {
-      if (!wg_recreate_depth(proc, sw, sh))
-        SDL_Log("[webgpu] depth recreate failed for %ux%u", sw, sh);
-      cw = (int)sw;
-      ch = (int)sh;
-    }
+    cw = (int)wgpuTextureGetWidth(surf_tex.texture);
+    ch = (int)wgpuTextureGetHeight(surf_tex.texture);
   } else {
     if (surf_tex.texture)
       wgpuTextureRelease(surf_tex.texture);
@@ -1147,7 +1054,7 @@ static void wg_begin_frame(Process *proc, int *out_w, int *out_h) {
 
 // Puts the drawn eyes side by side on the surface.
 // The capture of an XR frame needs this before end_frame does.
-static void wg_copy_xr_eyes(Process *proc) {
+static void wg_copy_xr_eyes(void) {
   if (g_xr_copied || !g_xr_width || !g_swapchain_tex)
     return;
   g_xr_copied = true;
@@ -1164,26 +1071,34 @@ static void wg_copy_xr_eyes(Process *proc) {
   }
 }
 
+// Puts the main image on the surface
+static void wg_copy_main(Process *proc) {
+  WgImage *main = (WgImage *)proc->main_color;
+  if (g_xr_width || !main || !g_swapchain_tex)
+    return;
+  uint32_t w = wgpuTextureGetWidth(g_swapchain_tex);
+  uint32_t h = wgpuTextureGetHeight(g_swapchain_tex);
+  WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+  WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+  src.texture = main->tex;
+  dst.texture = g_swapchain_tex;
+  uint32_t mw = wgpuTextureGetWidth(main->tex);
+  uint32_t mh = wgpuTextureGetHeight(main->tex);
+  WGPUExtent3D extent = {mw < w ? mw : w, mh < h ? mh : h, 1};
+  wgpuCommandEncoderCopyTextureToTexture(g_enc, &src, &dst, &extent);
+}
+
 static void wg_end_frame(Process *proc) {
   // Submit the command buffer.
   if (g_enc) {
-    wg_copy_xr_eyes(proc);
+    wg_copy_xr_eyes();
+    wg_copy_main(proc);
     wg_ts_resolve();
     wg_submit_enc();
     wg_ts_map();
     lubwebxr_present(g_xr_drawn[0] && g_xr_drawn[1]);
   }
-
-  if (g_swapchain_view) {
-    wgpuTextureViewRelease(g_swapchain_view);
-    gpu_stats_destroy(GPU_STAT_SURFACE_VIEW, 0);
-    g_swapchain_view = NULL;
-  }
-  if (g_swapchain_tex) {
-    wgpuTextureRelease(g_swapchain_tex);
-    gpu_stats_destroy(GPU_STAT_SURFACE_TEXTURE, 0);
-    g_swapchain_tex = NULL;
-  }
+  wg_release_surface_texture();
 }
 
 // ---- make / destroy buffer -------------------------------------------------
@@ -1859,10 +1774,11 @@ static void wg_begin_pass(Process *proc, const PassBeginDesc *d) {
 
   WGPURenderPassColorAttachment colors[SGL_MAX_COLOR_TARGETS] = {0};
 
+  // targets[0] == 0 is an XR eye
   bool is_offscreen = (d->targets[0] != 0 || d->depth_target != 0);
-  int xr_eye = is_offscreen ? -1 : d->xr_eye;
-  if (!g_xr_width)
-    xr_eye = -1;
+  int xr_eye = is_offscreen || !g_xr_width ? -1 : d->xr_eye;
+  if (!is_offscreen && xr_eye < 0)
+    return;
 
   for (int i = 0; i < nct; ++i) {
     colors[i].depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
@@ -1876,7 +1792,7 @@ static void wg_begin_pass(Process *proc, const PassBeginDesc *d) {
       colors[i].view = wi->color_att ? wi->color_att : wi->view;
       wi->used_serial = g_enc_serial;
     } else {
-      colors[i].view = xr_eye >= 0 ? g_xr_color_view[xr_eye] : g_swapchain_view;
+      colors[i].view = g_xr_color_view[xr_eye];
     }
   }
 
@@ -1892,7 +1808,7 @@ static void wg_begin_pass(Process *proc, const PassBeginDesc *d) {
       depth_att.view = di->depth_att ? di->depth_att : di->view;
       di->used_serial = g_enc_serial;
     } else {
-      depth_att.view = xr_eye >= 0 ? g_xr_depth_view[xr_eye] : g_depth_view;
+      depth_att.view = g_xr_depth_view[xr_eye];
     }
     depth_att.depthLoadOp = load_op;
     depth_att.depthStoreOp = WGPUStoreOp_Store;
@@ -1904,7 +1820,7 @@ static void wg_begin_pass(Process *proc, const PassBeginDesc *d) {
     bool has_stencil = (depth_wfmt == WGPUTextureFormat_Depth32FloatStencil8 ||
                         depth_wfmt == WGPUTextureFormat_Depth24PlusStencil8 ||
                         depth_wfmt == WGPUTextureFormat_Stencil8);
-    // Swapchain depth is always Depth32FloatStencil8.
+    // The eyes' depth is Depth32FloatStencil8.
     if (!is_offscreen)
       has_stencil = true;
     if (has_stencil) {
@@ -1937,12 +1853,9 @@ static void wg_begin_pass(Process *proc, const PassBeginDesc *d) {
     if (xr_eye >= 0) {
       w = g_xr_width;
       h = g_xr_height;
-    } else if (is_offscreen && d->target_w > 0 && d->target_h > 0) {
+    } else {
       w = d->target_w;
       h = d->target_h;
-    } else {
-      w = proc->last_w;
-      h = proc->last_h;
     }
     wgpuRenderPassEncoderSetViewport(g_rpass, 0, 0, (float)w, (float)h, 0.f,
                                      1.f);
@@ -2515,36 +2428,22 @@ static void wg_destroy_readback(BackendReadback h) {
 
 // ---- capture / misc --------------------------------------------------------
 
-// Runs before end_frame (capture_before_end_frame) because end_frame releases
-// the surface texture.
-static bool wg_capture(Process *proc, BackendReadback *out) {
+// The eyes side by side, read back from the surface before end_frame
+// releases it.
+static XrCapture wg_request_xr_capture(Process *proc, BackendReadback *out) {
   *out = 0;
-  if (!proc || !g_dev || !g_swapchain_tex)
-    return false;
+  if (!lubwebxr_active())
+    return XR_CAPTURE_NONE;
+  // A frame missing an eye never reaches the headset, so the capture slips
+  // past it.
+  if (!g_swapchain_tex || !g_xr_drawn[0] || !g_xr_drawn[1])
+    return XR_CAPTURE_LATER;
+  wg_copy_xr_eyes();
   int w = (int)wgpuTextureGetWidth(g_swapchain_tex);
   int h = (int)wgpuTextureGetHeight(g_swapchain_tex);
-  if (w <= 0 || h <= 0) {
-    SDL_Log("[webgpu] capture: zero extent");
-    return false;
-  }
-  // A frame missing an eye never reaches the headset, so the capture slips past
-  // it.
-  bool xr = lubwebxr_active();
-  if (xr) {
-    if (!g_xr_drawn[0] || !g_xr_drawn[1])
-      return false;
-    wg_copy_xr_eyes(proc);
-  }
-  // wg_begin_frame picks the surface format from the same condition.
-  return wg_readback_texture(proc, g_swapchain_tex, w, h,
-                             xr ? SGL_PF_RGBA8 : SGL_PF_BGRA8, out);
-}
-
-static SglPixelFormat wg_swapchain_color_format(Process *proc) {
-  if (lubwebxr_active())
-    return SGL_PF_RGBA8_SRGB;
-  return g_surface_format == WGPUTextureFormat_RGBA8Unorm ? SGL_PF_RGBA8
-                                                          : SGL_PF_BGRA8;
+  return wg_readback_texture(proc, g_swapchain_tex, w, h, SGL_PF_RGBA8, out)
+             ? XR_CAPTURE_STARTED
+             : XR_CAPTURE_LATER;
 }
 
 // ---- vtable ----------------------------------------------------------------
@@ -2577,10 +2476,9 @@ const RenderBackend g_backend_webgpu = {
     .request_readback_image = wg_request_readback_image,
     .poll_readback = wg_poll_readback,
     .destroy_readback = wg_destroy_readback,
-    .capture_before_end_frame = true,
-    .swapchain_color_format = wg_swapchain_color_format,
+    .main_format = SGL_PF_RGBA8,
+    .request_xr_capture = wg_request_xr_capture,
     .cannot_block_on_gpu = true,
-    .request_capture = wg_capture,
     .timestamp = wg_timestamp,
 };
 

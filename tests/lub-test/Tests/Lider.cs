@@ -36,7 +36,6 @@ public static class Lider
         var env = await Prepare.TcsEnv(run);
         // The lider player is not next to the lub executable, so it is told where the cs-lib of lub is
         env["LUB_CS_LIB"] = run.Site.Path_("cs-lib");
-        env["SDL_VIDEO_DRIVER"] = Environment.GetEnvironmentVariable("SDL_VIDEO_DRIVER") ?? "offscreen";
         return env;
     }
 
@@ -64,7 +63,7 @@ public static class Lider
         env["LIDER_TEST_FILE"] = target;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_KEYS"] = Path.Combine(dir, "keys.txt");
-        var output = await run.Exec(player, [entry], env, cwd: dir, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Exec(player, [entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(3));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 
@@ -91,7 +90,7 @@ public static class Lider
         env["EDITOR_TEST_DIR"] = dir;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_JAMO_DICT"] = Dictionary(run);
-        var output = await run.Exec(player, [module, "--entry", entry], env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
+        var output = await run.Exec(player, [module, "--entry", entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 

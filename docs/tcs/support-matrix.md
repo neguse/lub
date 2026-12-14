@@ -109,7 +109,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `long` (Int64) | **N/A** | 数値は i32 / f32 だけ (il-spec §3)。`long` の型と `L` suffix の literal は TCS1001 `LongType` |
 | `float` (Single) | **Y** | f32 (§26) |
 | `double` (Double) | **N/A** | 数値は i32 / f32 だけ (il-spec §3)。`double` の型と、suffix の無い実数リテラル (`1.5`、`1e3`、`1d`) は TCS1001 `DoubleType` / `DoubleLiteral`。実数は `f` suffix の float で書く。`using System` の `Math` が返す double の値は float として使える (cast、比較、文字列化) が、double を持つ場所は作れない: `var` などで推論した変数、tuple と配列の要素、型引数が double になる所も `DoubleType` |
-| `bool` (Boolean) | **Y** | 文字列化 (`ToString()`・連結・補間・`Console.WriteLine`・`string.Join` の要素、`bool?` と object に入れた値も) は .NET と同じ `True` / `False` (`__tcs_bstr`) |
+| `bool` (Boolean) | **Y** | 文字列化 (`ToString()`・連結・補間・`Console.WriteLine`・`string.Join` の要素、`bool?` と object に入れた値も) は .NET と同じ `True` / `False` (`BoolToString`) |
 | `decimal` (Decimal) | **-** | |
 | `char` (Char) | **Y** | 整数 code unit (byte)。literal は ASCII のみ (非 ASCII は TCS1001 `NonAsciiCharLiteral`、string literal で書く)。`(char)x` の x が 0〜255 の外なら tcs VM と C は fault する (C の文言は `char.ConvertFromUtf32` を案内する。.NET は UTF-16 の code unit を作る)。cast を通らずに範囲を出た値 (`c++`) は文字列化の地点で fault する。算術 / 比較 / switch / pattern は int と同じ、文字列化 (連結・補間・`ToString`・`WriteLine`) は 1 byte の string。`Char.*` は §13b |
 | `byte` (Byte) | **P** | `Utf8Bytes` の添字 `u[i]` の結果を受ける型で、i32 と同じ表現。tcs VM と C は 0〜255 に丸めないので、丸めが起きる `(byte)x` (範囲内の定数は可) と `byte` への `++` / `--` / 複合代入は TCS1001 `ByteNarrowing` で止める |
@@ -274,7 +274,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `bool` (`true`/`false`) | **Y** | |
 | `null` | **Y** | |
 | 文字列 (`"hello"`) | **Y** | UTF-8 の byte 列 |
-| 補間文字列 (`$"...{x}..."`) | **Y** | 穴がすべて揃えと書式の無い非 null の string の定数なら、C# 10 と同じく定数 (`const`、`case` のラベル、省略引数に書ける)。object の hole は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は `""`)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`String.FormatFloat` / `String.FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め (幅は .NET と同じく UTF-16 の単位で数える。`String.Align`)、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
+| 補間文字列 (`$"...{x}..."`) | **Y** | 穴がすべて揃えと書式の無い非 null の string の定数なら、C# 10 と同じく定数 (`const`、`case` のラベル、省略引数に書ける)。object の hole は中の値で文字列にする (`ValueToString`。値が float なら .NET と同じ文字列、null は `""`)。float (と `float?`) の書式 `G` / `E` / `F` / `N` / `R`、int (と `int?`) の書式 `G` / `E` / `F` / `N` / `D` / `X` / `R` (小文字・精度つきも) は .NET の `ToString(format)` と同じ文字列 (`FormatFloat` / `FormatInt`、il-spec §13。`T?` の null は空文字列)。他の書式 (独自の書式 `0.00` / `#,0`、`C`、`P`、object と型引数の穴の書式、enum の `G` / `F` / `D` 以外) は TCS1001 `UnsupportedFormatSpecifier(書式)` (黙って別の文字列にしない)。bool / string / char / Rune と user の型の穴は書式を使わない (.NET も IFormattable でなければ無視する)。揃え (`{x,5}`、`{x,-5}`) は幅に足りない分を空白で埋め (幅は .NET と同じく UTF-16 の単位で数える。`StringAlign`)、raw 補間でも同じ。揃えの `,` は穴の式を読んだ後ろの `,` で、式の中の `,` (配列の初期化子、generic の型引数) は揃えにならない。raw 補間 (`$$"""..."""`) の `$` の個数より短い brace の連続は文字のまま。raw 補間の 1 行か複数行かは raw 文字列と同じく開きの区切りの後ろで決まり、穴の中の改行では変わらない。穴の式は改行をまたいで書け、穴の中のコメント、文字列、文字の `}` と `:` は穴を閉じない。書式指定子 `F N D X E G R` の精度に数字以外があれば TCS1001 `MalformedFormatSpecifier` |
 | 文字 (`'A'`) | **Y** | 整数 code unit (§1.1) |
 | 2進数 (`0b1010`, C# 7) | **Y** | |
 | 16進数 (`0xFF`) | **Y** | |
@@ -288,7 +288,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 演算子 | 状態 | 備考 |
 |--------|:----:|------|
 | `+` `-` `*` `/` `%` (算術) | **Y** | 整数の `+ - *` は i32 の wrap。整数の `/` `%` は C# と同じ 0 方向の truncation で、除数 0 と `int.MinValue / -1` は fault (il-spec §5)。float の `%` は .NET と同じく被除数の符号を持つ剰余 |
-| `+` (文字列連結) | **Y** | 型で自動判定。operand は float → .NET と同じ文字列 (`__tcs_fstr`)、bool / bool? → `True` / `False` (null は `""`)、object → 中の値 (`__tcs_nstr`。値が float なら float と同じ文字列、null は `""`)、null の string → `""`。`+=` の右辺も同じ変換 |
+| `+` (文字列連結) | **Y** | 型で自動判定。operand は float → .NET と同じ文字列 (`FloatToString`)、bool / bool? → `True` / `False` (null は `""`)、object → 中の値 (`ValueToString`。値が float なら float と同じ文字列、null は `""`)、null の string → `""`。`+=` の右辺も同じ変換 |
 | `==` `!=` | **Y** | record (class) の静的型どうしは値の等価。object / interface / `where T : class` の型引数どうしは C# と同じく参照の比較 (実行時の値が record でも値の等価を呼ばない。C backend は pointer の比較、generic の単相化の後も参照の比較のまま) |
 | `<` `<=` `>` `>=` | **Y** | |
 | `&&` `\|\|` | **Y** | 右 operand は必要なときだけ評価 |
@@ -302,7 +302,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `??` (null 合体) | **Y** | 右辺は左辺が null のときだけ評価 |
 | `?.` (null 条件アクセス, C# 6) | **Y** | String/List/Dict の member も可。連鎖 (`x?.M().N()` / `x?.P.Q` / `x?[i].M()`) は一番内側を receiver に対する呼び出し / member にする。delegate の `f?.Invoke(...)` は null でなければ delegate 値を呼ぶ (戻り値は `T?` に wrap) |
 | object への値の変換 (boxing) | **P** | int / float / bool だけ。char / byte / enum などは IL で int と同じ値になるので TCS1001 `ValueBoxing` (文字列連結、補間、`Console.WriteLine` の引数は文字列にするだけなので書ける) |
-| `(T)x` (キャスト) | **Y** | 数値変換は il-spec §5 / §6 の契約: `(int)f` は 0 方向 truncation (`__tcs_trunc`)、整数 (int / uint / short / byte / char など) → float は f32 へ丸める (暗黙変換の代入・引数・return・比較の昇格と、`(float?)x` も同じ。定数は float literal に畳む)。C は `(float)` / `tcs_trunc_f32`。object / interface / 型引数からの cast は実行時に型を確かめ、合わなければ fault する (class / record、generic な class / record と Dictionary は型引数まで、generic でない interface、string、bool、int、float)。List / Queue / HashSet / `Dictionary<K, bool>` への cast も C は同じく確かめるが、tcs VM は Queue\<T\> を List\<T\>、HashSet\<T\> を `Dictionary<T, bool>` として持って見分けられないので、tcs VM だけを TCS1001 `UnverifiableCast` で止める。配列 (.NET は共変 (`string[]` は `object[]`) と CLR の要素の同一視 (`int[]` は `uint[]`) で cast する)、delegate、型引数 `T`、enum、char、byte、`T?` への cast は TCS1001 `UnverifiableCast` |
+| `(T)x` (キャスト) | **Y** | 数値変換は il-spec §5 / §6 の契約: `(int)f` は 0 方向 truncation (`FloatToInt`)、整数 (int / uint / short / byte / char など) → float は f32 へ丸める (暗黙変換の代入・引数・return・比較の昇格と、`(float?)x` も同じ。定数は float literal に畳む)。C は `(float)` / `tcs_trunc_f32`。object / interface / 型引数からの cast は実行時に型を確かめ、合わなければ fault する (class / record、generic な class / record と Dictionary は型引数まで、generic でない interface、string、bool、int、float)。List / Queue / HashSet / `Dictionary<K, bool>` への cast も C は同じく確かめるが、tcs VM は Queue\<T\> を List\<T\>、HashSet\<T\> を `Dictionary<T, bool>` として持って見分けられないので、tcs VM だけを TCS1001 `UnverifiableCast` で止める。配列 (.NET は共変 (`string[]` は `object[]`) と CLR の要素の同一視 (`int[]` は `uint[]`) で cast する)、delegate、型引数 `T`、enum、char、byte、`T?` への cast は TCS1001 `UnverifiableCast` |
 | `is null` / `is not null` | **Y** | |
 | `is Type` | **Y** | designation なしの binary 形も対応。判定できる型は §5 の型パターンの行。値型の `T?` の入力を `T?` で判定する `n is int?` は、`n is int` と同じく値の有無を見る |
 | `new T(args)` | **Y** | |
@@ -353,7 +353,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | ラムダのデフォルト引数 (C# 12) | **-** | |
 | ラムダの戻り値型 (C# 10) | **-** | |
 | ラムダに `params` (C# 12) | **-** | |
-| `checked(expr)` / `unchecked(expr)` | **P** | checked な i32 の `+ - *` と単項 `-` は overflow で fault する (IL の `__tcs_cadd` 等、C は `tcs_checked_add` 等)。除算と float → int の変換は checked でなくても範囲外を fault にするので同じ。それ以外の checked な演算 (明示の整数変換、`++` / `--`、複合代入、int 以外の型、lifted) は TCS1001 `CheckedOperation` |
+| `checked(expr)` / `unchecked(expr)` | **P** | checked な i32 の `+ - *` と単項 `-` は overflow で fault する (IL の `CheckedAdd` 等、C は `tcs_checked_add` 等)。除算と float → int の変換は checked でなくても範囲外を fault にするので同じ。それ以外の checked な演算 (明示の整数変換、`++` / `--`、複合代入、int 以外の型、lifted) は TCS1001 `CheckedOperation` |
 
 ---
 
@@ -558,14 +558,14 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 
 | 型 | 状態 | 対応内容 | 備考 |
 |----|:----:|---------|------|
-| `Object` | **P** | `ToString()` は中の値で文字列にする (`__tcs_nstr`)。`Equals` / `GetHashCode` / `ReferenceEquals` / `GetType` / `MemberwiseClone` (record と数値と enum の合成 / 継承した member も) は TCS1002 (値の比較は `==`) | 値が float なら .NET と同じ文字列。class / record / struct / List / Dictionary の値は fault (静的型がそれらなら TCS1001 `UnsupportedToString(T)`)。型引数の値も同じ |
+| `Object` | **P** | `ToString()` は中の値で文字列にする (`ValueToString`)。`Equals` / `GetHashCode` / `ReferenceEquals` / `GetType` / `MemberwiseClone` (record と数値と enum の合成 / 継承した member も) は TCS1002 (値の比較は `==`) | 値が float なら .NET と同じ文字列。class / record / struct / List / Dictionary の値は fault (静的型がそれらなら TCS1001 `UnsupportedToString(T)`)。型引数の値も同じ |
 | `String` | **P** | 後述の個別メンバー表参照 | |
 | `Math` | **Y** | 後述の個別メンバー表参照 | |
 | `MathF` | **-** | | float 版 Math。TCS1002 (System.Math の float overload を使う) |
-| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`__tcs_nstr`。値が float なら .NET と同じ文字列、null は空行)。null の string は空文字列として書く (`WriteLine` なら空行) |
+| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`ValueToString`。値が float なら .NET と同じ文字列、null は空行)。null の string は空文字列として書く (`WriteLine` なら空行) |
 | `int` / `float` の `Parse(string)` | **Y** | 受ける文字列と値は TryParse と同じ | 読めない文字列は fault (.NET は FormatException)。int の範囲を超える値も fault (.NET は OverflowException) |
 | `int` / `float` の `TryParse(string, out v)` | **Y** | IL は `Math.TryParseInt` / `Math.TryParseFloat` | 失敗時の out は 0。InvariantCulture で、前後の空白は空白と HT、LF、VT、FF、CR、末尾の NUL は読み飛ばす。int は NumberStyles.Integer (前後の空白、先頭の符号、10 進数字だけ。小数・指数・16 進・空白だけは失敗)。float は NumberStyles.Float \| AllowThousands (int に加えて小数点、指数、小数点より前で数字の後の桁区切り `,`。16 進と `inf` は失敗) と、大文字小文字を問わない `Infinity` / `NaN` (前に符号 1 つ、前後の Unicode の空白も除く)。値は最も近い float (ちょうど中間は偶数、範囲を超えれば ±∞) |
-| `int` / `float` の `ToString(format)` | **Y** | `String.FormatInt` / `String.FormatFloat` | 定数の標準の書式だけ (補間の書式と同じ: float は `G` / `E` / `F` / `N` / `R`、int は加えて `D` / `X`、小文字と 9 桁までの精度も)。空の書式は書式なしと同じ。他の書式と定数でない書式は TCS1002 |
+| `int` / `float` の `ToString(format)` | **Y** | `FormatInt` / `FormatFloat` | 定数の標準の書式だけ (補間の書式と同じ: float は `G` / `E` / `F` / `N` / `R`、int は加えて `D` / `X`、小文字と 9 桁までの精度も)。空の書式は書式なしと同じ。他の書式と定数でない書式は TCS1002 |
 | `int` / `float` の `CompareTo(同じ型)` | **Y** | IL は `Math.CompareTo(a, b)` | -1 / 0 / 1。float の NaN は他のどの値より小さく、NaN 同士は 0 (Single.CompareTo と同じ)。受け手が変数 (local、field、配列の要素) なら、引数を評価した後のその変数の値を比べる (C# と同じ。引数が受け手を書き換えても今の値。property や List の添字の受け手は引数より先に読んだ値)。それ以外の CompareTo (object overload の `i.CompareTo(5L)`、enum、`IComparable<T>` 経由と generic の `T`、差を返す `char`、`string`) は TCS1002 |
 | 数値と bool の他の static method (`float.IsNaN`、`float.IsInfinity`、`int.Max`、`float.Abs`、`bool.Parse` など) | **-** | | TCS1002。NaN は `x != x`、最大と絶対値は `Math.Max` / `Math.Abs` で書く。定数 (`int.MaxValue`、`float.NaN`、`float.PositiveInfinity`、`float.NegativeInfinity` など) は使える |
 | `Convert` | **-** | | |
@@ -634,7 +634,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | `String.Empty` (static) | **-** | |
 | `.ReplaceLineEndings()` | **-** | |
 | `[int]` (char indexer) | **N/A** | TCS1002。`new Utf8Bytes(s)[i]` (§20b) か `EnumerateRunes` |
-| `(int)ch` / `(char)n` (char ↔ int) | **Y** | `(int)ch` は恒等 (char は整数)、`(int)'a'` は定数畳み込み。`(char)n` は範囲を検査する (`__tcs_char`。byte と範囲内の定数からは恒等) |
+| `(int)ch` / `(char)n` (char ↔ int) | **Y** | `(int)ch` は恒等 (char は整数)、`(int)'a'` は定数畳み込み。`(char)n` は範囲を検査する (`IntToChar`。byte と範囲内の定数からは恒等) |
 | `foreach (char c in s)` | **N/A** | TCS1002。`foreach (var r in s.EnumerateRunes())` か `Utf8Bytes` の走査 (§20b) |
 | `.Contains(char)` / `.StartsWith(char)` / `.EndsWith(char)` / `.Replace(char, char)` / `.Split(char)` | **Y** | char 引数を 1 byte の string として同名の string の版と同じに扱う |
 | `.EnumerateRunes()` | **Y** | `foreach` の collection 位置限定。壊れた並びは `Encoding.UTF8` と同じ位置で U+FFFD として読み続ける (3 経路で同じ)。`r.Value` (`System.Text.Rune`) は codepoint 整数そのもの。`r` の文字列化 (`ToString`・連結・補間・`WriteLine`) は `Char.ConvertFromUtf32(r)` |
@@ -1055,7 +1055,7 @@ user の宣言の識別子のうち、下の予約された綴りは build を�
 | 識別子 | 診断 | 備考 |
 |----|-----|------|
 | `self` と同名の宣言 (member / 型 / local / parameter) | `ReservedIdentifier(self)` | IL は instance member の receiver を `self` と呼ぶ (§11) |
-| `__` で始まる識別子 (member / 型 / namespace / local / parameter) `__hp` | `DoubleUnderscoreIdentifier(__hp)` | IL が作る名前 (operator の `__add`、`__copy`、`__tcs_*` の intrinsic) の領域 |
+| `__` で始まる識別子 (member / 型 / namespace / local / parameter) `__hp` | `DoubleUnderscoreIdentifier(__hp)` | IL が作る名前 (operator の `__add`、`__copy`、一時の変数の `__tcs_*`) の領域 |
 | 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する。C の識別子は ASCII なので `tcs c` だけを止める。tcs VM は名前を UTF-8 の text で持つ |
 | constructor の IL の名前と同名の member `@new`, `ctor` | `ReservedClassKey(new)` | IL の constructor は class が `new`、struct が `ctor` (§2.3) |
 | 型名の `_` `My_Type` | `UnderscoreTypeName(My_Type)` | namespace の中の型の IL の名前は namespace 修飾名を `_` で結合した平らな名前 (`A.B.C` → `A_B_C`) なので、`_` を含む名前は別の修飾名と同じ名前になり得る |

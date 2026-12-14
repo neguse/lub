@@ -812,7 +812,7 @@ public sealed class Order
             {
                 var given = PlaceThen(builtin.Recv, true, builtin.Args, acc, out BoundExpr on);
                 // The IL of these is not a call but an expression over the value of the variable: a read that can fault is an operation of its own
-                if (IlBuiltins.IsExpression(builtin.Method) && Acts(on)) on = Pin(on, acc);
+                if (Builtins.IsExpression(builtin.Method) && Acts(on)) on = Pin(on, acc);
                 return builtin with { Recv = on, Args = given };
             }
             // A method of a Random is called on the object: it finds a null one after the arguments, as a method of the program does
@@ -1063,8 +1063,10 @@ public sealed class Order
         if (e is BoundStaticField || e is BoundProperty || e is BoundAssign || e is BoundCompoundAssign) return true;
         // The Key and the Value of a pair read a value that is never null
         if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return Acts(part.Recv);
-        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member and a built-in method fault on a null receiver
-        if (e is BoundElement || e is BoundBuiltinMember || e is BoundBuiltinCall || e is BoundOutCall) return true;
+        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member faults on a null receiver
+        if (e is BoundElement || e is BoundBuiltinMember || e is BoundOutCall) return true;
+        // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
+        if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
         // What the pattern pass and this pass open: they have statements
         if (e is BoundSequence || e is BoundIs || e is BoundSwitchValue) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source

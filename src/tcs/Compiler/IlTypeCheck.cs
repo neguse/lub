@@ -147,7 +147,7 @@ public static class IlTypeCheck
     {
         switch (node)
         {
-            case IlCall call: return IlBuiltins.Rule(call);
+            case IlCall call: return BuiltinRule(call);
             case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
             case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
             case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
@@ -321,6 +321,110 @@ public static class IlTypeCheck
     {
         return IlLiterals.IsNull(e);
     }
+
+    // ---- Built-in operations: the arguments of a call are the ones its row of BuiltinTable takes ----
+
+    /// <summary>組み込みの操作の呼び出しが、その行の引数の種類に合わない所の説明。合えば null。</summary>
+    public static string? BuiltinRule(IlCall call)
+    {
+        var row = BuiltinTable.Row(call.Op);
+        int n = row.Params.Length;
+        if (row.Rest ? call.Args.Count < n - 1 : call.Args.Count != n) return row.Name + " takes (" + Shape(row) + "), given " + call.Args.Count + " arguments";
+        for (int i = 0; i < call.Args.Count; i++)
+        {
+            var kind = row.Params[i < n ? i : n - 1];
+            if (!Takes(kind, call.Args, i))
+            {
+                var given = call.Args[i].Ty;
+                return "argument " + i + " of " + row.Name + " is " + (given == null ? "null" : given.Text) + ", not " + BuiltinTable.ParamName(kind);
+            }
+        }
+        return null;
+    }
+
+    // The kinds of the arguments of a row, as written in the table
+    private static string Shape(BuiltinRow row)
+    {
+        var words = new List<string>();
+        for (int i = 0; i < row.Params.Length; i++)
+        {
+            if (row.Rest && i == row.Params.Length - 1) words.Add("...");
+            words.Add(BuiltinTable.ParamName(row.Params[i]));
+        }
+        return string.Join(" ", words);
+    }
+
+    private static bool Takes(BuiltinParam kind, List<IlExpr> args, int at)
+    {
+        var arg = args[at];
+        switch (kind)
+        {
+            case BuiltinParam.Any: return true;
+            case BuiltinParam.IntLit: return arg is IlLit number && number.Kind == IlLitKind.Int;
+            case BuiltinParam.StringLit: return arg is IlLit text && text.Kind == IlLitKind.String;
+            // A function or a Random a built-in calls is checked for null where it is given
+            case BuiltinParam.Fn: return !CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
+            case BuiltinParam.Random: return !CallNeedsCheck(arg) && arg.Ty != null && Plain(arg.Ty).Kind == IlTypeKind.Random;
+            case BuiltinParam.Elem: return Part(args, 0, arg);
+            case BuiltinParam.Key: return Part(args, 0, arg);
+            case BuiltinParam.Value: return Part(args, 1, arg);
+            case BuiltinParam.IntOrString: return TakesOne(BuiltinParam.Int, arg) || TakesOne(BuiltinParam.String, arg);
+            case BuiltinParam.IntOrNullable: return TakesOne(BuiltinParam.Int, arg) || NullableArgument(arg);
+            case BuiltinParam.FloatOrNullable: return TakesOne(BuiltinParam.Float, arg) || NullableArgument(arg);
+            // An enum of the host (a --ref type) is looked up by name
+            case BuiltinParam.EnumOrNullable: return arg.Ty != null && Plain(arg.Ty).Kind == IlTypeKind.Enum || NullableArgument(arg);
+        }
+        return TakesOne(kind, arg);
+    }
+
+    private static bool TakesOne(BuiltinParam kind, IlExpr arg)
+    {
+        // null goes where a reference goes
+        if (arg.Ty == null) return kind != BuiltinParam.Int && kind != BuiltinParam.Float && kind != BuiltinParam.Bool && kind != BuiltinParam.Char && kind != BuiltinParam.Text;
+        var t = Plain(arg.Ty);
+        switch (kind)
+        {
+            case BuiltinParam.Int: return t.IsInteger;
+            case BuiltinParam.Float: return t.Kind == IlTypeKind.Float;
+            case BuiltinParam.Bool: return t.Kind == IlTypeKind.Bool;
+            case BuiltinParam.Char: return t.Kind == IlTypeKind.Char;
+            case BuiltinParam.String: return t.Kind == IlTypeKind.String;
+            case BuiltinParam.Text: return t.IsInteger || t.Kind == IlTypeKind.Float || t.Kind == IlTypeKind.Bool || t.Kind == IlTypeKind.String;
+            case BuiltinParam.List: return t.Kind == IlTypeKind.List;
+            case BuiltinParam.Seq: return IsSeq(t);
+            case BuiltinParam.Strings: return IsSeq(t) && SeqElement(t).Kind == IlTypeKind.String;
+            case BuiltinParam.Dict: return t.Kind == IlTypeKind.Dict;
+            case BuiltinParam.Set: return t.Kind == IlTypeKind.HashSet;
+            case BuiltinParam.Queue: return t.Kind == IlTypeKind.Queue;
+            case BuiltinParam.Utf8: return t.Kind == IlTypeKind.Utf8Bytes;
+        }
+        return false;
+    }
+
+    // A `T?` of a value type, or null
+    private static bool NullableArgument(IlExpr arg) => arg.Ty == null || Plain(arg.Ty).IsNullableValue;
+
+    // A place of the part-th type argument of the type of the first argument (the element of a List, the key or the value of a Dictionary)
+    private static bool Part(List<IlExpr> args, int part, IlExpr arg)
+    {
+        var owner = args[0].Ty;
+        if (owner == null) return false;
+        owner = Plain(owner);
+        return part < owner.Args.Count && PlaceRule(owner.Args[part], arg) == null;
+    }
+
+    private static bool IsSeq(IlType t) => t.Kind == IlTypeKind.List || t.Kind == IlTypeKind.Array || t.Kind == IlTypeKind.DictKeys || t.Kind == IlTypeKind.DictValues;
+
+    // The element type of a List, an array, or the Keys or the Values of a Dictionary (whose type argument is the Dictionary)
+    private static IlType SeqElement(IlType t)
+    {
+        if (t.Kind == IlTypeKind.DictKeys) return Plain(Plain(t.Args[0]).Args[0]);
+        if (t.Kind == IlTypeKind.DictValues) return Plain(Plain(t.Args[0]).Args[1]);
+        return Plain(t.Args[0]);
+    }
+
+    // `T?` of a reference type is the same type as `T`
+    private static IlType Plain(IlType t) => t.IsAnnotation ? t.Elem : t;
 }
 
 /// <summary>IL を歩いて、型の無い式 (operands が false) か、決まりに合わない演算と場所 (true) を集める。
