@@ -26,18 +26,14 @@ bool pass_state_in_pass(const PassState *p);
 // begin)
 void pass_state_label(PassState *p, const char *label);
 
-// Begin a pass with one color target (offscreen if target_image != 0, swapchain
-// otherwise). Used by the swapchain / XR pass in api_gfx.c. For MRT use
-// pass_state_begin_ex. load == SGL_LOAD_LOAD keeps the previous attachment
-// contents (0 behaves as SGL_LOAD_CLEAR). xr_eye >= 0 draws that XR eye
-// instead of the window swapchain (target_image must be 0).
-void pass_state_begin(PassState *p, uintptr_t target_image, SglPixelFormat fmt,
-                      int target_w, int target_h, float r, float g, float b,
-                      float a, SglLoadAction load, int xr_eye);
+// Begin a pass to the image of XR eye xr_eye (0 / 1) with the eye's depth,
+// both owned by the XR runtime. load == SGL_LOAD_LOAD keeps the previous
+// attachment contents (0 behaves as SGL_LOAD_CLEAR).
+void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
+                         SglLoadAction load);
 
-// General offscreen path. n_targets may be 0 for a depth-only pass;
-// depth_target is optional for color passes. A swapchain pass is still
-// represented by pass_state_begin() with target_image == 0.
+// A pass to images. n_targets may be 0 for a depth-only pass; depth_target is
+// optional for color passes.
 void pass_state_begin_ex(PassState *p, int n_targets, const uintptr_t *targets,
                          const SglPixelFormat *fmts, int target_w, int target_h,
                          const float (*clears)[4], uintptr_t depth_target,

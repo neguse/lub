@@ -121,8 +121,11 @@ static bool ex_init(Process *proc) {
 }
 static void ex_shutdown(Process *proc) { (void)proc; }
 
+// Export has no window: the main image has the size from App.Config
 static void ex_begin_frame(Process *proc, int *out_w, int *out_h) {
-  SDL_GetWindowSizeInPixels(proc->window, out_w, out_h);
+  (void)proc;
+  (void)out_w;
+  (void)out_h;
 }
 static void ex_end_frame(Process *proc) { (void)proc; }
 
@@ -214,17 +217,6 @@ static ReadbackPollStatus ex_poll_readback(BackendReadback req, bool wait,
 }
 static void ex_destroy_readback(BackendReadback req) { (void)req; }
 
-static bool ex_capture(Process *proc, const char *path) {
-  (void)proc;
-  (void)path;
-  return false;
-}
-
-static SglPixelFormat ex_swapchain_color_format(Process *proc) {
-  (void)proc;
-  return SGL_PF_BGRA8;
-}
-
 const RenderBackend g_backend_export = {
     .name = "export",
     .init = ex_init,
@@ -253,7 +245,5 @@ const RenderBackend g_backend_export = {
     .request_readback_image = ex_request_readback_image,
     .poll_readback = ex_poll_readback,
     .destroy_readback = ex_destroy_readback,
-    .capture = ex_capture,
-    .capture_before_end_frame = false,
-    .swapchain_color_format = ex_swapchain_color_format,
+    .main_format = SGL_PF_RGBA8,
 };

@@ -48,8 +48,6 @@ public static class Control
 
         var env = await Prepare.TcsEnv(run);
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
-        env["LUB_BACKEND"] = Environment.GetEnvironmentVariable("LUB_BACKEND") is { Length: > 0 } set ? set : site.Backend;
-        if (site.Linux) env["SDL_VIDEO_DRIVER"] = Environment.GetEnvironmentVariable("SDL_VIDEO_DRIVER") ?? "offscreen";
         var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
         try
         {
@@ -147,8 +145,6 @@ public static class Control
 
         var env = await Prepare.TcsEnv(run);
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
-        env["LUB_BACKEND"] = Environment.GetEnvironmentVariable("LUB_BACKEND") is { Length: > 0 } set ? set : site.Backend;
-        if (site.Linux) env["SDL_VIDEO_DRIVER"] = Environment.GetEnvironmentVariable("SDL_VIDEO_DRIVER") ?? "offscreen";
         env["LIDER_GAME"] = Path.Combine(dir, "flappy", "Flappy.csproj");
         env["LIDER_HOME"] = site.Path_("lider");
         env["LIDER_ACTIVE"] = "1";

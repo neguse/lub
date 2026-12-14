@@ -27,6 +27,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用) |
 | `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
+| `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_BACKEND` | グラフィックスバックエンドと、描く device の組 (`<backend>[:<device>]`。下を参照) |
@@ -43,6 +44,18 @@ device を付けると、その device で描く。
 ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD だけを読ませる。
 見つからない device や、backend に合わない device (`metal:warp` など) を渡すと、lub は起動の時点で error で終わる。
 
+### 窓を出さずに動かす (`--headless`)
+
+`--headless` を付けると、lub は窓を出さず、音の device を開かず、OS の入力 (キーボード・マウス・ゲームパッド) を読まない。
+それでも毎フレームが進み、描かれる。
+display の無い機械 (CI など) でも、`DISPLAY` や `WAYLAND_DISPLAY` が無くても動く。
+
+- どの backend も、メインパスは lub が持つ画像 (メイン画像) に描く。窓があるときは、その画像を毎フレーム窓へ写して見せる。
+- `--headless`、`--capture`、`--control` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
+- `--capture` と `--capture-frame` は、窓の有無によらずメイン画像を読む。
+- `Input.Focused()` は常に true を返す。
+- `LUB_BACKEND` の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
+
 ## program から動かす (`--control`)
 
 `lub <Entry>.csproj --control` で起動すると、lub は標準入力から命令を 1 行に 1 つ受け、標準出力に答えを 1 行に 1 つ返す。
@@ -52,6 +65,7 @@ ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD �
 lub は命令が言うときだけ frame を進め、reload を当てる。
 入力も命令だけから入り、OS の key、mouse、gamepad は届かない (窓を閉じることと大きさを変えることだけは届く)。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
+`--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
 
 ```sh
 $ lub Game.csproj --control --fixed-dt 0.02

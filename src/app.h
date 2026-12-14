@@ -59,14 +59,21 @@ typedef struct LubDebugHooks {
 // The per-process part: SDL, window and screen size, backend choice, gamepads,
 // frame clock. App (the per-VM context) points to this via proc.
 typedef struct Process {
+  // NULL with --headless: nothing is shown, and neither OS input nor an audio
+  // device is opened.
   SDL_Window *window;
-  int last_w, last_h; // last extents seen by process_frame_begin
-  int cfg_w, cfg_h;   // Width / Height from App.Config. 0 = keep the default
-  // > 0: draw the main target at this size (metal backend capture runs).
-  // A window larger than the screen gets shrunk, and on Retina the pixels are
-  // doubled, so drawing at the window's physical pixels makes the capture size
-  // depend on the machine.
+  int cfg_w, cfg_h; // Width / Height from App.Config. 0 = keep the default
+  // > 0: the main image has this size instead of the window's drawable. Set
+  // by lub_host_start without a window, and for --capture and --control: a
+  // window larger than the screen gets shrunk, and on Retina the pixels are
+  // doubled, so the window's pixels would make the capture depend on the
+  // machine.
   int fixed_w, fixed_h;
+  // The main image: the color and depth images every frame's main pass draws
+  // into, made by process_frame_begin at the frame's size (last_w, last_h).
+  // With a window, end_frame copies it to the window. --capture reads it.
+  uintptr_t main_color, main_depth;
+  int last_w, last_h;
   // Set by lub_host_translate_event on SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
   // The backend's begin_frame checks this and rebuilds its swapchain before
   // acquire. The vulkan backend's VkResult path (OUT_OF_DATE / SUBOPTIMAL)
@@ -250,8 +257,11 @@ typedef struct App {
   // The app that opened this app with App.Use (NULL for the app that draws to
   // the window).
   struct App *opened_by;
-  // Main render target of an opened app (only during App.Step. 0 otherwise).
-  // main_w / main_h are the target size of the last Step, returned by Gfx.Size.
+  // The target main_tex draws into, and its depth: the process's main image
+  // for the app that draws to the window (set by each frame begin), the target
+  // App.Step passed for an opened app (only during App.Step, 0 otherwise).
+  // main_w / main_h are its size; for an opened app, the size of the last
+  // Step, returned by Gfx.Size.
   uintptr_t main_color, main_depth;
   SglPixelFormat main_fmt;
   int main_w, main_h;
@@ -267,10 +277,10 @@ typedef struct App {
   float xr_vp[2][16];
 } App;
 
-// Call after SDL_Init. Decides the backend and creates the window.
-// backend is the host's choice (LubHostOpts.backend); len 0 = env LUB_BACKEND.
-// false if the choice is invalid (logged)
-bool process_init(Process *proc, LubStr backend);
+// Call after SDL_Init. Decides the backend and creates the window (none when
+// headless). backend is the host's choice (LubHostOpts.backend); len 0 = env
+// LUB_BACKEND. false if the choice is invalid (logged)
+bool process_init(Process *proc, LubStr backend, bool headless);
 // Shut down the backend and destroy the window (after every app_shutdown,
 // before SDL_Quit)
 void process_shutdown(Process *proc);

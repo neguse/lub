@@ -30,6 +30,19 @@ public static class Backends
             await Refused(run, ["vulkan:lavapipe", "sdlgpu:" + Path.Combine(run.Temp, "missing_icd.json")], "not found", env);
         });
         yield return new Test("backend.device-misfit", Labels, run => Refused(run, ["metal:warp", "openxr:x", "d3d12:lavapipe", "vulkan:warp"], "does not fit"));
+        // An XR headset and a browser page are where these draw, so with --headless they stop at startup
+        yield return new Test("backend.headless-refused", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            foreach (var value in new[] { "openxr", "webgpu" })
+            {
+                var output = await run.Headless(run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestIndexedDraw"], value);
+                run.Check(!output.Ok, $"LUB_BACKEND={value} --headless: lub exited with 0");
+                run.Check(output.Text.Contains($"backend '{value}' cannot draw without a window", StringComparison.Ordinal),
+                    $"LUB_BACKEND={value} --headless: expected an error that says it cannot draw without a window");
+            }
+        });
     }
 
     private static async Task Draws(Run run, string pair, string adapter)

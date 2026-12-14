@@ -99,6 +99,31 @@ static float pad_axis(int axis, int value) {
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
+// Maps a point in window coordinates to main image pixels: main = window * s -
+// o. SDL reports the mouse in window coordinates, which on a high pixel
+// density window are points.
+typedef struct WindowToMain {
+  float sx, sy, ox, oy;
+} WindowToMain;
+
+static WindowToMain window_to_main(Process *proc) {
+  float density = lub_host_pixel_density(proc);
+  WindowToMain m = {density, density, 0.0f, 0.0f};
+  int ww = 0, wh = 0;
+  if (proc->fixed_w > 0 && proc->fixed_h > 0 && proc->window &&
+      SDL_GetWindowSizeInPixels(proc->window, &ww, &wh) && ww > 0 && wh > 0) {
+    // A main image of fixed size is stretched over the whole window
+    m.sx *= (float)proc->fixed_w / (float)ww;
+    m.sy *= (float)proc->fixed_h / (float)wh;
+    return m;
+  }
+  int x = 0, y = 0, w = 0, h = 0;
+  lub_host_main_rect(proc, &x, &y, &w, &h);
+  m.ox = (float)x;
+  m.oy = (float)y;
+  return m;
+}
+
 // SDL takes the first value it reads from an axis as the axis at rest and
 // sends no event for it (a trigger or a stick already away from the center, or
 // one the browser reports only after it moves). Such values are folded in from
@@ -160,12 +185,15 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   if (!android_prepare())
     return NULL;
 #endif
+  bool headless = opts && opts->headless;
 #ifndef __EMSCRIPTEN__
-  // Export does not use a display (the window only has a size).
-  // The SDL_VIDEO_DRIVER environment variable takes precedence.
-  if (export_active())
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+  // Export draws nothing, so it needs no window either
+  headless = headless || export_active();
 #endif
+  // SDL's video subsystem stays up (SDL_GPU loads Vulkan through it) but uses
+  // no display. The SDL_VIDEO_DRIVER environment variable takes precedence.
+  if (headless)
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return NULL;
@@ -175,7 +203,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   LubStr backend = {0};
   if (opts)
     backend = opts->backend;
-  if (!proc || !app || !process_init(proc, backend)) {
+  if (!proc || !app || !process_init(proc, backend, headless)) {
     free(app);
     free(proc);
     SDL_Quit();
@@ -207,8 +235,11 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
       }
     }
   }
-  gamepads_init(app);
-  if (proc->window &&
+  if (proc->window)
+    gamepads_init(app);
+  // Without a window (--headless), what drives the game is where input comes
+  // from, so it is focused
+  if (!proc->window ||
       (SDL_GetWindowFlags(proc->window) & SDL_WINDOW_INPUT_FOCUS))
     input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
   return lub_api_ctx(app);
@@ -216,8 +247,16 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
 
 LubStatus lub_host_start(LubContext *ctx) {
   App *app = lub_api_app(ctx);
-  if (app->proc->cfg_w > 0 && app->proc->cfg_h > 0)
-    SDL_SetWindowSize(app->proc->window, app->proc->cfg_w, app->proc->cfg_h);
+  Process *proc = app->proc;
+  if (proc->window && proc->cfg_w > 0 && proc->cfg_h > 0)
+    SDL_SetWindowSize(proc->window, proc->cfg_w, proc->cfg_h);
+#ifndef __EMSCRIPTEN__
+  // The page decides the size of the canvas on the web
+  if (!proc->window || proc->capture.pending || proc->controlled) {
+    proc->fixed_w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
+    proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
+  }
+#endif
   if (!app_backend_init(app))
     return lub_api_fail(app, "backend init failed");
   return LUB_OK;
@@ -233,11 +272,14 @@ float lub_host_pixel_density(Process *proc) {
 
 void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
   *x = *y = *w = *h = 0;
-  if (!proc->window)
-    return;
   if (proc->fixed_w > 0 && proc->fixed_h > 0) {
     *w = proc->fixed_w;
     *h = proc->fixed_h;
+    return;
+  }
+  if (!proc->window) {
+    *w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
+    *h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
     return;
   }
   SDL_GetWindowSizeInPixels(proc->window, w, h);
@@ -279,9 +321,7 @@ static int32_t event_char(SDL_Scancode scancode, SDL_Keymod mod) {
 static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
   memset(out, 0, sizeof(*out));
   out->mods = event_mods(SDL_GetModState());
-  float density = lub_host_pixel_density(app->proc);
-  int main_x = 0, main_y = 0, main_w = 0, main_h = 0;
-  lub_host_main_rect(app->proc, &main_x, &main_y, &main_w, &main_h);
+  WindowToMain m = window_to_main(app->proc);
   switch (e->type) {
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
@@ -297,15 +337,15 @@ static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
     out->kind = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? INPUT_MOUSE_DOWN
                                                        : INPUT_MOUSE_UP;
     out->code = e->button.button;
-    out->x = e->button.x * density - (float)main_x;
-    out->y = e->button.y * density - (float)main_y;
+    out->x = e->button.x * m.sx - m.ox;
+    out->y = e->button.y * m.sy - m.oy;
     return true;
   case SDL_EVENT_MOUSE_MOTION:
     out->kind = INPUT_MOUSE_MOVE;
-    out->x = e->motion.x * density - (float)main_x;
-    out->y = e->motion.y * density - (float)main_y;
-    out->dx = e->motion.xrel * density;
-    out->dy = e->motion.yrel * density;
+    out->x = e->motion.x * m.sx - m.ox;
+    out->y = e->motion.y * m.sy - m.oy;
+    out->dx = e->motion.xrel * m.sx;
+    out->dy = e->motion.yrel * m.sy;
     return true;
   case SDL_EVENT_MOUSE_WHEEL:
     out->kind = INPUT_MOUSE_WHEEL;
@@ -403,9 +443,11 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
     return false;
 #endif
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(app->proc->window, &w, &h);
-  if (w == 0 || h == 0)
-    return false;
+  if (app->proc->window) {
+    SDL_GetWindowSizeInPixels(app->proc->window, &w, &h);
+    if (w == 0 || h == 0)
+      return false;
+  }
   if (process_frame_waits_for_gpu(app->proc) || app_frame_waits_for_gpu(app))
     return false;
   if (!app->proc->controlled)
@@ -425,6 +467,11 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
   profile_frame_begin(&app->profile, app->frame_index);
   profile_begin_scope(&app->profile, "runtime.begin_frame");
   process_frame_begin(app->proc, &w, &h);
+  app->main_color = app->proc->main_color;
+  app->main_depth = app->proc->main_depth;
+  app->main_fmt = g_backend->main_format;
+  app->main_w = w;
+  app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
   if (xr)
     app->proc->frame_dt = lubxr_frame_dt();

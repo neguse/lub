@@ -42,8 +42,6 @@ const RenderBackend *g_backend = NULL;
 static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
   if (kind == BACKEND_OPENXR)
     return SDL_WINDOW_HIDDEN;
-  if (export_active())
-    return SDL_WINDOW_RESIZABLE;
   SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
   if (kind == BACKEND_METAL)
     flags |= SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -58,7 +56,7 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
 }
 #endif
 
-bool process_init(Process *proc, LubStr backend) {
+bool process_init(Process *proc, LubStr backend, bool headless) {
   memset(proc, 0, sizeof(*proc));
   gpu_stats_init_from_env();
   // The backend is finalized by App.Config (after the window is created), but
@@ -81,46 +79,64 @@ bool process_init(Process *proc, LubStr backend) {
   (void)backend;
 #endif
 
+  proc->phase = APP_PHASE_PRE_BACKEND;
+  capture_state_init(&proc->capture);
+  if (headless)
+    return true;
   // wasm has only the canvas-backed default.
 #ifdef __EMSCRIPTEN__
   proc->window = SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W,
                                   LUB_DEFAULT_WINDOW_H, SDL_WINDOW_RESIZABLE);
 #else
-  if (export_active()) {
-    // The window for export only has a size.
-    // SDL on macOS adds OpenGL to a window without a graphics flag, and the
-    // offscreen video driver fails because it cannot load it, so create it as a
-    // window that uses an external context.
-    SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "lub");
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
-                          LUB_DEFAULT_WINDOW_W);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,
-                          LUB_DEFAULT_WINDOW_H);
-    SDL_SetBooleanProperty(
-        props, SDL_PROP_WINDOW_CREATE_EXTERNAL_GRAPHICS_CONTEXT_BOOLEAN, true);
-    proc->window = SDL_CreateWindowWithProperties(props);
-    SDL_DestroyProperties(props);
-  } else {
-    proc->window =
-        SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
-                         window_flags_for_backend(proc->backend.kind));
-  }
+  proc->window =
+      SDL_CreateWindow("lub", LUB_DEFAULT_WINDOW_W, LUB_DEFAULT_WINDOW_H,
+                       window_flags_for_backend(proc->backend.kind));
 #endif
   if (!proc->window) {
     SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
   }
-  proc->phase = APP_PHASE_PRE_BACKEND;
-  capture_state_init(&proc->capture);
   return true;
 }
 
+// Destroying them while frames in flight still use them is left to the
+// backend's destroy_image, as for any image.
+static void process_release_main(Process *proc) {
+  if (proc->main_color)
+    g_backend->destroy_image(proc->main_color);
+  if (proc->main_depth)
+    g_backend->destroy_image(proc->main_depth);
+  proc->main_color = proc->main_depth = 0;
+  proc->last_w = proc->last_h = 0;
+}
+
+static void process_ensure_main(Process *proc, int w, int h) {
+  if (w <= 0 || h <= 0 ||
+      (proc->main_color && proc->last_w == w && proc->last_h == h))
+    return;
+  process_release_main(proc);
+  ImageDesc color = {
+      .fmt = g_backend->main_format, .w = w, .h = h, .render_target = true};
+  ImageDesc depth = {
+      .fmt = SGL_PF_DEPTH24_STENCIL8, .w = w, .h = h, .render_target = true};
+  proc->main_color = g_backend->make_image(&color);
+  proc->main_depth = g_backend->make_image(&depth);
+  if (!proc->main_color || !proc->main_depth) {
+    SDL_Log("main image %dx%d could not be made", w, h);
+    process_release_main(proc);
+    return;
+  }
+  proc->last_w = w;
+  proc->last_h = h;
+}
+
 void process_shutdown(Process *proc) {
-  if (g_backend)
-    g_backend->shutdown(proc);
-  gpu_stats_shutdown(g_backend ? g_backend->name : NULL);
   capture_state_shutdown(&proc->capture);
+  if (g_backend) {
+    process_release_main(proc);
+    g_backend->shutdown(proc);
+  }
+  gpu_stats_shutdown(g_backend ? g_backend->name : NULL);
   if (proc->window)
     SDL_DestroyWindow(proc->window);
   proc->window = NULL;
@@ -151,11 +167,18 @@ bool app_backend_init(App *app) {
 #ifndef __EMSCRIPTEN__
   // App.Config may have replaced the choice process_init made
   backend_choice_set_vk_drivers(choice);
+  // An XR headset or a browser page is where these draw
+  if (!app->proc->window && !export_active() &&
+      (choice->kind == BACKEND_OPENXR || choice->kind == BACKEND_WEBGPU)) {
+    SDL_Log("backend '%s' cannot draw without a window (--headless)",
+            backend_kind_name(choice->kind));
+    return false;
+  }
   // If App.Config overrides the backend after the window is created, the window
   // may lack SDL_WINDOW_VULKAN. Recreate it only in that case (the reverse — an
   // extra flag — is harmless, so leave it).
   SDL_WindowFlags want = window_flags_for_backend(choice->kind);
-  if ((want & SDL_WINDOW_VULKAN) &&
+  if (app->proc->window && (want & SDL_WINDOW_VULKAN) &&
       !(SDL_GetWindowFlags(app->proc->window) & SDL_WINDOW_VULKAN)) {
     int w = 0, h = 0;
     SDL_GetWindowSize(app->proc->window, &w, &h);
@@ -229,7 +252,7 @@ bool app_backend_init(App *app) {
 bool process_frame_waits_for_gpu(Process *proc) {
   if (!capture_state_in_flight(&proc->capture))
     return false;
-  if (capture_state_finish(&proc->capture) && proc->capture.then_exit)
+  if (capture_state_finish(&proc->capture, false) && proc->capture.then_exit)
     proc->capture_then_exit = true;
   return true;
 }
@@ -237,13 +260,16 @@ bool process_frame_waits_for_gpu(Process *proc) {
 void process_frame_begin(Process *proc, int *out_w, int *out_h) {
   int w = 0, h = 0;
   g_backend->begin_frame(proc, &w, &h);
+  if (proc->fixed_w > 0 && proc->fixed_h > 0) {
+    w = proc->fixed_w;
+    h = proc->fixed_h;
+  }
+  process_ensure_main(proc, w, h);
   proc->in_frame = true;
   if (out_w)
-    *out_w = w;
+    *out_w = proc->last_w;
   if (out_h)
-    *out_h = h;
-  proc->last_w = w;
-  proc->last_h = h;
+    *out_h = proc->last_h;
 }
 
 // Recount fps every second
@@ -277,17 +303,18 @@ static void process_count_fps(Process *proc) {
 }
 
 void process_frame_submit(Process *proc) {
-  bool capture_before_end_frame =
-      g_backend && g_backend->capture_before_end_frame;
   gpu_time_frame_end(proc);
-  if (capture_before_end_frame && capture_state_drain(&proc->capture, proc) &&
-      proc->capture.then_exit)
+  // The readback is recorded into the frame, so it reads what the frame drew
+  if (capture_state_drain(&proc->capture, proc) && proc->capture.then_exit)
     proc->capture_then_exit = true;
   g_backend->end_frame(proc);
   proc->in_frame = false;
   process_count_fps(proc);
-  if (!capture_before_end_frame && capture_state_drain(&proc->capture, proc) &&
-      proc->capture.then_exit)
+  // A backend that cannot block finishes it at a later frame boundary
+  // (process_frame_waits_for_gpu)
+  if (capture_state_in_flight(&proc->capture) &&
+      !g_backend->cannot_block_on_gpu &&
+      capture_state_finish(&proc->capture, true) && proc->capture.then_exit)
     proc->capture_then_exit = true;
 }
 

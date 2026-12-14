@@ -1013,6 +1013,7 @@ namespace Lub
         }
 
         /// <summary>window が入力のフォーカスを持っているか。
+        /// window の無い --headless では常に true。
         /// </summary>
         [LubNoFail]
         public static bool Focused()

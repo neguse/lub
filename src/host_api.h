@@ -23,5 +23,6 @@ float lub_host_pixel_density(Process *proc);
 // Rectangle of the main target (framebuffer pixels).
 // On devices with a notch or home indicator it is the safe area, and the origin
 // for game drawing and input is its top-left corner. Otherwise it is the whole
-// window (x = y = 0).
+// window (x = y = 0). A fixed size (Process.fixed_w) replaces the window, and
+// without a window it is Width / Height from App.Config.
 void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h);

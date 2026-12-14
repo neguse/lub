@@ -7,11 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// A backend's capture may legitimately fail for several frames in a row
-// (e.g. the Windows SDL_GPU swapchain returns NULL while the OS compositor
-// catches up after window creation). Allow the capture to slip forward up to
-// this many frames before giving up so a one-shot --capture --capture-frame N
-// still succeeds.
+// While XR draws, a frame missing an eye never reaches the headset, so the
+// capture slips past it, up to this many frames.
 #define CAPTURE_RETRY_FRAMES 120
 
 void capture_state_init(CaptureState *c) {
@@ -68,59 +65,59 @@ void capture_schedule_exact(CaptureState *c, const char *path,
   c->then_exit = false;
 }
 
-bool capture_state_due(const CaptureState *c, uint64_t frame_index) {
+static bool capture_state_due(const CaptureState *c, uint64_t frame_index) {
   return c && c->pending && c->path && frame_index >= c->target_frame;
+}
+
+static void capture_state_end(CaptureState *c) {
+  free(c->path);
+  c->path = NULL;
+  c->pending = false;
 }
 
 bool capture_state_drain(CaptureState *c, struct Process *proc) {
   if (!capture_state_due(c, proc->frame_index))
     return false;
-
-  bool ok = false;
-  if (g_backend->request_capture) {
-    BackendReadback rb = 0;
-    if (g_backend->request_capture(proc, &rb)) {
-      c->readback = rb;
-      c->target_frame = proc->frame_index;
-      c->pending = false;
-      return false;
-    }
-  } else {
-    ok = g_backend->capture(proc, c->path);
-  }
-  if (ok) {
-    // Log the 1-based frame count to match the --capture-frame argument.
-    SDL_Log("captured frame %llu -> %s",
-            (unsigned long long)(proc->frame_index + 1), c->path);
-    c->outcome = CAPTURE_WRITTEN;
-  } else if (c->retries_left > 0) {
+  BackendReadback rb = 0;
+  XrCapture xr = g_backend->request_xr_capture
+                     ? g_backend->request_xr_capture(proc, &rb)
+                     : XR_CAPTURE_NONE;
+  if (xr == XR_CAPTURE_LATER && c->retries_left > 0) {
     c->retries_left--;
-    // Slip the target forward one frame and try again next iteration.
     c->target_frame = proc->frame_index + 1;
-    return false; // not consumed yet
-  } else {
+    return false;
+  }
+  bool ok = xr == XR_CAPTURE_STARTED ||
+            (xr == XR_CAPTURE_NONE &&
+             g_backend->request_readback_image(proc, proc->main_color,
+                                               proc->last_w, proc->last_h,
+                                               g_backend->main_format, &rb));
+  if (!ok) {
     SDL_Log("capture failed (frame %llu, path=%s)",
             (unsigned long long)proc->frame_index, c->path);
     c->outcome = CAPTURE_FAILED;
+    capture_state_end(c);
+    return true;
   }
-  free(c->path);
-  c->path = NULL;
+  c->readback = rb;
+  c->target_frame = proc->frame_index;
   c->pending = false;
-  return true; // consume the request
+  return false;
 }
 
 bool capture_state_in_flight(const CaptureState *c) {
   return c && c->readback != 0;
 }
 
-bool capture_state_finish(CaptureState *c) {
+bool capture_state_finish(CaptureState *c, bool wait) {
   ReadbackResult res = {0};
-  ReadbackPollStatus st = g_backend->poll_readback(c->readback, false, &res);
+  ReadbackPollStatus st = g_backend->poll_readback(c->readback, wait, &res);
   if (st == READBACK_POLL_PENDING)
     return false;
   bool ok = st == READBACK_POLL_READY &&
             stbi_write_png(c->path, res.w, res.h, 4, res.data, res.stride);
   if (ok)
+    // Log the 1-based frame count to match the --capture-frame argument.
     SDL_Log("captured frame %llu -> %s",
             (unsigned long long)(c->target_frame + 1), c->path);
   else
@@ -130,7 +127,6 @@ bool capture_state_finish(CaptureState *c) {
   free(res.data);
   g_backend->destroy_readback(c->readback);
   c->readback = 0;
-  free(c->path);
-  c->path = NULL;
+  capture_state_end(c);
   return true;
 }

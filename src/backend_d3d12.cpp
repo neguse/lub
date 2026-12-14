@@ -20,8 +20,10 @@
 //     without dxil.dll) so inter-stage varyings match by register position
 //     (SV_Position must be last in VS output) and b/t/s/u registers are unique
 //     across the program. Reflection slots are HLSL register indices as-is.
-//   * Frame model: single direct queue, kFramesInFlight = 2, DXGI flip-discard
-//     swapchain (3 buffers, R8G8B8A8_UNORM) + default D24_UNORM_S8_UINT depth.
+//   * Frame model: single direct queue, kFramesInFlight = 2. The main pass
+//     draws into the process's main image; with a window, end_frame copies it
+//     into a DXGI flip-discard swapchain (3 buffers, R8G8B8A8_UNORM) of the
+//     same size and presents (no window with --headless: no swapchain).
 //     One graphics command list stays open from begin_frame to end_frame;
 //     passes, copies, and compute all record into it so in-order execution
 //     reproduces SDL_GPU "cycle" semantics for mid-frame updates.
@@ -43,20 +45,18 @@
 //     barriers (SYNC_ALL / ACCESS_COMMON). Textures rest in
 //     DIRECT_QUEUE_COMMON for sampling, storage, and copies, transitioning to
 //     RENDER_TARGET / DEPTH_STENCIL_WRITE only inside a pass (swapchain
-//     buffers rest in PRESENT; default depth stays in DEPTH_STENCIL_WRITE).
+//     buffers rest in PRESENT).
 //     Destroys are deferred by fence value and drained in begin_frame.
-//   * Readback, capture & GPU timestamps: readback records copies into the
+//   * Readback & GPU timestamps: readback records copies into the
 //     frame list and polls the end_frame fence (waiting only at frame N+2 in
-//     fixed-latency mode; outside a frame uses a one-shot submit). Capture
-//     copies the backbuffer and flushes before present
-//     (capture_before_end_frame = true). Pass timings (Sys.TakeGpuPasses)
+//     fixed-latency mode; outside a frame uses a one-shot submit). Pass
+//     timings (Sys.TakeGpuPasses)
 //     bracket passes with timestamp EndQuery, resolve before closing the list,
 //     and read back once begin_frame waits on that slot's fence.
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
-#include "stb_image_write.h"
 
 #include <SDL3/SDL.h>
 
@@ -94,10 +94,8 @@ namespace {
 
 constexpr int kFramesInFlight = 2;
 constexpr int kSwapchainBuffers = 3;
+// The main image's format, so that end_frame copies it as it is
 constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-// pass.c reports SGL_PF_DEPTH24_STENCIL8 as the swapchain pass depth format
-// (pipeline cache key), so the default depth buffer has to match it.
-constexpr DXGI_FORMAT kDefaultDepthFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 constexpr UINT kRtvHeapCap = 256;
 constexpr UINT kDsvHeapCap = 64;
 // Shader-visible CBV_SRV_UAV heap per frame slot: starts at kSrvHeapInitial
@@ -293,14 +291,9 @@ struct Dx12State {
   FrameCtx frames[kFramesInFlight];
   int slot = 0;
 
+  // Of the window's swapchain (none without a window)
   ComPtr<ID3D12Resource> backbuffers[kSwapchainBuffers];
-  UINT bb_rtv[kSwapchainBuffers] = {};
-  UINT bb_index = 0;
   int sw_w = 0, sw_h = 0;
-
-  ComPtr<ID3D12Resource> depth;
-  UINT depth_dsv = UINT_MAX;
-  int depth_w = 0, depth_h = 0;
 
   CpuDescHeap rtv_heap;
   CpuDescHeap dsv_heap;
@@ -314,14 +307,9 @@ struct Dx12State {
   int pass_w = 0, pass_h = 0;
   // Attachments of the open pass; end_pass moves them back to their
   // resting layout.
-  bool pass_swapchain = false;
   DxImage *pass_colors[SGL_MAX_COLOR_TARGETS] = {};
   int pass_n_colors = 0;
   DxImage *pass_depth = nullptr;
-
-  // Set when capture already closed+executed this frame's list; end_frame
-  // then only presents and signals.
-  bool submitted_before_present = false;
 
   // Non-null when the debug layer is on; drained into SDL_Log every frame,
   // at shutdown and after failures.
@@ -463,25 +451,6 @@ void dx_from_depth_write(ID3D12Resource *res) {
                      D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON);
 }
 
-// Swapchain buffer: PRESENT (also its copy-source layout for capture) while
-// not being rendered to.
-// With multiple swapchain passes in one frame, the same list transitions in and
-// out several times, so NONE cannot be used for SyncBefore (it is invalid for a
-// subresource with a prior access).
-void dx_swapchain_to_render_target(ID3D12Resource *res) {
-  dx_texture_barrier(
-      g.cl.Get(), res, D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON,
-      D3D12_BARRIER_LAYOUT_PRESENT, D3D12_BARRIER_SYNC_RENDER_TARGET,
-      D3D12_BARRIER_ACCESS_RENDER_TARGET, D3D12_BARRIER_LAYOUT_RENDER_TARGET);
-}
-
-void dx_swapchain_to_present(ID3D12Resource *res) {
-  dx_texture_barrier(g.cl.Get(), res, D3D12_BARRIER_SYNC_RENDER_TARGET,
-                     D3D12_BARRIER_ACCESS_RENDER_TARGET,
-                     D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_SYNC_ALL,
-                     D3D12_BARRIER_ACCESS_COMMON, D3D12_BARRIER_LAYOUT_PRESENT);
-}
-
 // Allocate transient upload memory valid until this frame slot's fence.
 bool dx_upload_alloc(size_t bytes, size_t align, UploadAlloc *out) {
   UploadArena &a = g.frames[g.slot].upload;
@@ -572,26 +541,19 @@ bool sgl_is_depth(SglPixelFormat fmt) {
          fmt == SGL_PF_DEPTH32F;
 }
 
-// --- swapchain / default depth ----------------------------------------------
+// --- swapchain ---------------------------------------------------------------
 
-void dx_release_swapchain_views() {
-  for (int i = 0; i < kSwapchainBuffers; ++i) {
-    if (g.backbuffers[i] && g.bb_rtv[i] != UINT_MAX)
-      g.rtv_heap.free(g.bb_rtv[i]);
+void dx_release_swapchain_buffers() {
+  for (int i = 0; i < kSwapchainBuffers; ++i)
     g.backbuffers[i].Reset();
-    g.bb_rtv[i] = UINT_MAX;
-  }
 }
 
-bool dx_create_swapchain_views() {
+bool dx_get_swapchain_buffers() {
   for (int i = 0; i < kSwapchainBuffers; ++i) {
     if (FAILED(g.swapchain->GetBuffer(i, IID_PPV_ARGS(&g.backbuffers[i])))) {
       SDL_Log("d3d12: GetBuffer(%d) failed", i);
       return false;
     }
-    g.bb_rtv[i] = g.rtv_heap.alloc();
-    g.device->CreateRenderTargetView(g.backbuffers[i].Get(), nullptr,
-                                     g.rtv_heap.cpu(g.bb_rtv[i]));
   }
   DXGI_SWAP_CHAIN_DESC1 d = {};
   g.swapchain->GetDesc1(&d);
@@ -600,55 +562,16 @@ bool dx_create_swapchain_views() {
   return true;
 }
 
-bool dx_ensure_default_depth(int w, int h) {
-  if (g.depth && g.depth_w == w && g.depth_h == h)
-    return true;
-  if (g.depth && g.depth_dsv != UINT_MAX)
-    g.dsv_heap.free(g.depth_dsv);
-  g.depth.Reset();
-  g.depth_dsv = UINT_MAX;
-
-  D3D12_HEAP_PROPERTIES hp = {};
-  hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-  D3D12_RESOURCE_DESC1 rd = {};
-  rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-  rd.Width = (UINT64)w;
-  rd.Height = (UINT)h;
-  rd.DepthOrArraySize = 1;
-  rd.MipLevels = 1;
-  rd.Format = kDefaultDepthFormat;
-  rd.SampleDesc.Count = 1;
-  rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-  D3D12_CLEAR_VALUE cv = {};
-  cv.Format = kDefaultDepthFormat;
-  cv.DepthStencil.Depth = 1.0f;
-  // Never sampled, so it lives in the depth-write layout for good.
-  if (FAILED(g.device10->CreateCommittedResource3(
-          &hp, D3D12_HEAP_FLAG_NONE, &rd,
-          D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE, &cv, nullptr, 0, nullptr,
-          IID_PPV_ARGS(&g.depth)))) {
-    SDL_Log("d3d12: default depth create failed (%dx%d)", w, h);
-    return false;
-  }
-  g.depth_dsv = g.dsv_heap.alloc();
-  g.device->CreateDepthStencilView(g.depth.Get(), nullptr,
-                                   g.dsv_heap.cpu(g.depth_dsv));
-  g.depth_w = w;
-  g.depth_h = h;
-  return true;
-}
-
-bool dx_resize_swapchain() {
+// w, h = 0: the window's client size
+bool dx_resize_swapchain(UINT w, UINT h) {
   dx_wait_idle();
-  dx_release_swapchain_views();
-  if (FAILED(g.swapchain->ResizeBuffers(kSwapchainBuffers, 0, 0,
+  dx_release_swapchain_buffers();
+  if (FAILED(g.swapchain->ResizeBuffers(kSwapchainBuffers, w, h,
                                         kSwapchainFormat, 0))) {
     SDL_Log("d3d12: ResizeBuffers failed");
     return false;
   }
-  if (!dx_create_swapchain_views())
-    return false;
-  return dx_ensure_default_depth(g.sw_w, g.sw_h);
+  return dx_get_swapchain_buffers();
 }
 
 // --- vtable: lifecycle ------------------------------------------------------
@@ -882,6 +805,11 @@ bool dx_init(Process *proc) {
   if (!dx_init_descriptor_heaps())
     return false;
 
+  if (!proc->window) {
+    SDL_Log("d3d12: initialized (no window, %d frames in flight)",
+            kFramesInFlight);
+    return true;
+  }
   HWND hwnd =
       (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(proc->window),
                                    SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
@@ -895,6 +823,8 @@ bool dx_init(Process *proc) {
   scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
   scd.BufferCount = kSwapchainBuffers;
   scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  // A main image of fixed size (Process.fixed_w) is stretched over the window
+  scd.Scaling = DXGI_SCALING_STRETCH;
   ComPtr<IDXGISwapChain1> sc1;
   if (FAILED(g.factory->CreateSwapChainForHwnd(g.queue.Get(), hwnd, &scd,
                                                nullptr, nullptr, &sc1)) ||
@@ -904,9 +834,7 @@ bool dx_init(Process *proc) {
   }
   g.factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
 
-  if (!dx_create_swapchain_views())
-    return false;
-  if (!dx_ensure_default_depth(g.sw_w, g.sw_h))
+  if (!dx_get_swapchain_buffers())
     return false;
 
   SDL_Log("d3d12: initialized (%dx%d, %d frames in flight)", g.sw_w, g.sw_h,
@@ -982,10 +910,14 @@ bool dx_timestamp(Process *proc, uint32_t index) {
 }
 
 void dx_begin_frame(Process *proc, int *out_w, int *out_h) {
-  if (proc->pending_resize) {
-    proc->pending_resize = false;
-    dx_resize_swapchain();
-  }
+  // The swapchain has the main image's size, so that end_frame copies it:
+  // the window's, or the fixed size
+  bool fixed = proc->fixed_w > 0 && proc->fixed_h > 0;
+  if (g.swapchain && (fixed ? g.sw_w != proc->fixed_w || g.sw_h != proc->fixed_h
+                            : proc->pending_resize))
+    dx_resize_swapchain(fixed ? (UINT)proc->fixed_w : 0,
+                        fixed ? (UINT)proc->fixed_h : 0);
+  proc->pending_resize = false;
 
   FrameCtx &f = g.frames[g.slot];
   dx_wait_for_fence(f.fence_value);
@@ -1004,33 +936,53 @@ void dx_begin_frame(Process *proc, int *out_w, int *out_h) {
   dx_reset_bound_state();
   dx_set_descriptor_heaps();
 
-  g.bb_index = g.swapchain->GetCurrentBackBufferIndex();
-  if (out_w)
-    *out_w = g.sw_w;
-  if (out_h)
-    *out_h = g.sw_h;
+  if (g.swapchain) {
+    if (out_w)
+      *out_w = g.sw_w;
+    if (out_h)
+      *out_h = g.sw_h;
+  }
+}
+
+// Records the copy of the main image into the swapchain buffer to present.
+// false when the sizes differ (a resize between begin_frame and here).
+bool dx_copy_to_swapchain(DxImage *main) {
+  if (!g.swapchain || !main || main->w != g.sw_w || main->h != g.sw_h)
+    return false;
+  ID3D12Resource *bb =
+      g.backbuffers[g.swapchain->GetCurrentBackBufferIndex()].Get();
+  dx_texture_barrier(
+      g.cl.Get(), bb, D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS,
+      D3D12_BARRIER_LAYOUT_PRESENT, D3D12_BARRIER_SYNC_COPY,
+      D3D12_BARRIER_ACCESS_COPY_DEST, D3D12_BARRIER_LAYOUT_COPY_DEST);
+  // The main image rests in DIRECT_QUEUE_COMMON, which copies read from;
+  // end_pass's global barrier ordered the passes before this
+  g.cl->CopyResource(bb, main->res.Get());
+  dx_texture_barrier(
+      g.cl.Get(), bb, D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST,
+      D3D12_BARRIER_LAYOUT_COPY_DEST, D3D12_BARRIER_SYNC_NONE,
+      D3D12_BARRIER_ACCESS_NO_ACCESS, D3D12_BARRIER_LAYOUT_PRESENT);
+  return true;
 }
 
 void dx_end_frame(Process *proc) {
-  (void)proc;
-  if (g.recording) {
-    dx_timestamps_resolve();
-    g.cl->Close();
-    g.recording = false;
-    ID3D12CommandList *lists[] = {g.cl.Get()};
-    g.queue->ExecuteCommandLists(1, lists);
-    dx_log_debug_messages("frame");
-  } else if (!g.submitted_before_present) {
+  if (!g.recording)
     return;
-  }
+  bool present = dx_copy_to_swapchain((DxImage *)proc->main_color);
+  dx_timestamps_resolve();
+  g.cl->Close();
+  g.recording = false;
+  ID3D12CommandList *lists[] = {g.cl.Get()};
+  g.queue->ExecuteCommandLists(1, lists);
+  dx_log_debug_messages("frame");
   if (g_skipped_draws || g_skipped_dispatches) {
     SDL_Log("d3d12: skipped %d draws and %d dispatches this frame: "
             "descriptors or uniforms could not be allocated",
             g_skipped_draws, g_skipped_dispatches);
     g_skipped_draws = g_skipped_dispatches = 0;
   }
-  g.submitted_before_present = false;
-  g.swapchain->Present(1, 0);
+  if (present)
+    g.swapchain->Present(1, 0);
 
   uint64_t v = g.fence_next++;
   g.queue->Signal(g.fence.Get(), v);
@@ -1055,7 +1007,6 @@ void dx_begin_pass(Process *proc, const PassBeginDesc *d) {
   // D3D12 has no load op; LOAD just skips the explicit clears (contents are
   // preserved by the resource transitions).
   bool do_clear = (d->load != SGL_LOAD_LOAD);
-  g.pass_swapchain = false;
   g.pass_n_colors = 0;
   g.pass_depth = nullptr;
 
@@ -1067,57 +1018,40 @@ void dx_begin_pass(Process *proc, const PassBeginDesc *d) {
   bool has_dsv = false;
   int w = 0, h = 0;
 
-  if (nct == 1 && d->targets[0] == 0 && !d->depth_target) {
-    // Swapchain pass.
-    dx_swapchain_to_render_target(g.backbuffers[g.bb_index].Get());
-    g.pass_swapchain = true;
-    rtvs[0] = g.rtv_heap.cpu(g.bb_rtv[g.bb_index]);
-    dsv = g.dsv_heap.cpu(g.depth_dsv);
+  // Color targets and/or depth only. targets[0] == 0 (an XR eye) does not
+  // occur: this backend has no XR.
+  for (int i = 0; i < nct; ++i) {
+    DxImage *im = (DxImage *)d->targets[i];
+    if (!im || !im->res || im->rtv == UINT_MAX)
+      return;
+    dx_to_render_target(im->res.Get());
+    g.pass_colors[g.pass_n_colors++] = im;
+    rtvs[i] = g.rtv_heap.cpu(im->rtv);
+    w = im->w;
+    h = im->h;
+  }
+  if (d->depth_target) {
+    DxImage *di = (DxImage *)d->depth_target;
+    if (!di || !di->res || di->dsv == UINT_MAX)
+      return;
+    dx_to_depth_write(di->res.Get());
+    g.pass_depth = di;
+    dsv = g.dsv_heap.cpu(di->dsv);
     has_dsv = true;
-    w = g.sw_w;
-    h = g.sw_h;
-    g.cl->OMSetRenderTargets(1, rtvs, FALSE, &dsv);
-    if (do_clear) {
-      g.cl->ClearRenderTargetView(rtvs[0], d->clear[0], 0, nullptr);
+    if (nct == 0) {
+      w = di->w;
+      h = di->h;
+    }
+  }
+  g.cl->OMSetRenderTargets((UINT)nct, nct > 0 ? rtvs : nullptr, FALSE,
+                           has_dsv ? &dsv : nullptr);
+  if (do_clear) {
+    for (int i = 0; i < nct; ++i)
+      g.cl->ClearRenderTargetView(rtvs[i], d->clear[i], 0, nullptr);
+    if (has_dsv)
       g.cl->ClearDepthStencilView(
-          dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0,
-          nullptr);
-    }
-  } else {
-    // Offscreen pass (color targets and/or depth-only).
-    for (int i = 0; i < nct; ++i) {
-      DxImage *im = (DxImage *)d->targets[i];
-      if (!im || !im->res || im->rtv == UINT_MAX)
-        return;
-      dx_to_render_target(im->res.Get());
-      g.pass_colors[g.pass_n_colors++] = im;
-      rtvs[i] = g.rtv_heap.cpu(im->rtv);
-      w = im->w;
-      h = im->h;
-    }
-    if (d->depth_target) {
-      DxImage *di = (DxImage *)d->depth_target;
-      if (!di || !di->res || di->dsv == UINT_MAX)
-        return;
-      dx_to_depth_write(di->res.Get());
-      g.pass_depth = di;
-      dsv = g.dsv_heap.cpu(di->dsv);
-      has_dsv = true;
-      if (nct == 0) {
-        w = di->w;
-        h = di->h;
-      }
-    }
-    g.cl->OMSetRenderTargets((UINT)nct, nct > 0 ? rtvs : nullptr, FALSE,
-                             has_dsv ? &dsv : nullptr);
-    if (do_clear) {
-      for (int i = 0; i < nct; ++i)
-        g.cl->ClearRenderTargetView(rtvs[i], d->clear[i], 0, nullptr);
-      if (has_dsv)
-        g.cl->ClearDepthStencilView(
-            dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
-            d->clear_depth, 0, 0, nullptr);
-    }
+          dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
+          d->clear_depth, 0, 0, nullptr);
   }
 
   dx_set_viewport_scissor(w, h);
@@ -1815,9 +1749,7 @@ BackendPipeline dx_make_pipeline(const PipelineDesc *d) {
   pd.RasterizerState.DepthClipEnable = TRUE;
 
   if (d->has_depth) {
-    pd.DSVFormat = (d->depth_fmt == SGL_PF_DEPTH24_STENCIL8)
-                       ? kDefaultDepthFormat
-                       : dx_format(d->depth_fmt);
+    pd.DSVFormat = dx_format(d->depth_fmt);
     pd.DepthStencilState.DepthEnable = d->depth_test || d->depth_write;
     pd.DepthStencilState.DepthFunc = d->depth_test
                                          ? D3D12_COMPARISON_FUNC_LESS_EQUAL
@@ -1916,15 +1848,12 @@ void dx_set_graphics_table(int root, D3D12_GPU_DESCRIPTOR_HANDLE h) {
 void dx_end_pass(Process *proc) {
   (void)proc;
   if (g.recording && g.in_pass) {
-    if (g.pass_swapchain)
-      dx_swapchain_to_present(g.backbuffers[g.bb_index].Get());
     for (int i = 0; i < g.pass_n_colors; ++i)
       dx_from_render_target(g.pass_colors[i]->res.Get());
     if (g.pass_depth)
       dx_from_depth_write(g.pass_depth->res.Get());
     dx_global_barrier(g.cl.Get());
   }
-  g.pass_swapchain = false;
   g.pass_n_colors = 0;
   g.pass_depth = nullptr;
   g.in_pass = false;
@@ -2721,93 +2650,6 @@ void dx_destroy_readback(BackendReadback h) {
   delete req;
 }
 
-// Copy the current backbuffer to a readback buffer, submit the frame list
-// (without presenting) and wait, then write the PNG. end_frame sees
-// submitted_before_present and only presents + signals.
-bool dx_capture(Process *proc, const char *path) {
-  (void)proc;
-  if (!g.recording) {
-    SDL_Log("d3d12: capture: no open frame");
-    return false;
-  }
-  int w = g.sw_w, h = g.sw_h;
-  size_t src_pitch = (size_t)w * 4;
-  size_t row_pitch = (src_pitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
-                     ~(size_t)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
-
-  ComPtr<ID3D12Resource> rb;
-  D3D12_HEAP_PROPERTIES hp = {};
-  hp.Type = D3D12_HEAP_TYPE_READBACK;
-  D3D12_RESOURCE_DESC1 rd = {};
-  rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-  rd.Width = row_pitch * h;
-  rd.Height = 1;
-  rd.DepthOrArraySize = 1;
-  rd.MipLevels = 1;
-  rd.SampleDesc.Count = 1;
-  rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-  if (FAILED(g.device10->CreateCommittedResource3(
-          &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_BARRIER_LAYOUT_UNDEFINED,
-          nullptr, nullptr, 0, nullptr, IID_PPV_ARGS(&rb)))) {
-    SDL_Log("d3d12: capture: readback alloc failed");
-    return false;
-  }
-
-  // The buffer rests in PRESENT after the last pass, and that layout
-  // allows copy-source reads; only the ordering is needed.
-  dx_global_barrier(g.cl.Get());
-  D3D12_TEXTURE_COPY_LOCATION src = {};
-  src.pResource = g.backbuffers[g.bb_index].Get();
-  src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-  src.SubresourceIndex = 0;
-  D3D12_TEXTURE_COPY_LOCATION dst = {};
-  dst.pResource = rb.Get();
-  dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-  dst.PlacedFootprint.Footprint.Format = kSwapchainFormat;
-  dst.PlacedFootprint.Footprint.Width = (UINT)w;
-  dst.PlacedFootprint.Footprint.Height = (UINT)h;
-  dst.PlacedFootprint.Footprint.Depth = 1;
-  dst.PlacedFootprint.Footprint.RowPitch = (UINT)row_pitch;
-  g.cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-
-  dx_timestamps_resolve();
-  g.cl->Close();
-  g.recording = false;
-  g.submitted_before_present = true;
-  ID3D12CommandList *lists[] = {g.cl.Get()};
-  g.queue->ExecuteCommandLists(1, lists);
-  dx_wait_idle();
-
-  uint8_t *mapped = nullptr;
-  D3D12_RANGE range = {0, row_pitch * h};
-  if (FAILED(rb->Map(0, &range, (void **)&mapped))) {
-    SDL_Log("d3d12: capture: map failed");
-    return false;
-  }
-  uint8_t *rgba = (uint8_t *)malloc(src_pitch * h);
-  if (!rgba) {
-    rb->Unmap(0, nullptr);
-    return false;
-  }
-  for (int y = 0; y < h; ++y)
-    memcpy(rgba + src_pitch * y, mapped + row_pitch * y, src_pitch);
-  D3D12_RANGE no_write = {0, 0};
-  rb->Unmap(0, &no_write);
-
-  int ok = stbi_write_png(path, w, h, 4, rgba, (int)src_pitch);
-  free(rgba);
-  if (!ok) {
-    SDL_Log("d3d12: capture: stbi_write_png failed");
-    return false;
-  }
-  return true;
-}
-
-SglPixelFormat dx_swapchain_color_format(Process *proc) {
-  (void)proc;
-  return SGL_PF_RGBA8;
-}
-
 } // anonymous namespace
 
 extern "C" const RenderBackend g_backend_d3d12 = {
@@ -2838,11 +2680,9 @@ extern "C" const RenderBackend g_backend_d3d12 = {
     dx_request_readback_image,
     dx_poll_readback,
     dx_destroy_readback,
-    dx_capture,
-    /*capture_before_end_frame=*/true,
-    dx_swapchain_color_format,
+    /*main_format=*/SGL_PF_RGBA8,
+    /*request_xr_capture=*/nullptr,
     /*cannot_block_on_gpu=*/false,
-    /*request_capture=*/nullptr,
     /*binds_whole_buffers=*/false,
     dx_timestamp,
 };
