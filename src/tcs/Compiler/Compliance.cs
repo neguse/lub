@@ -96,7 +96,6 @@ public sealed class Compliance
         else if (n.Text == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), n);
         else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report(Refusal.Syntax("RuntimeGlobalIdentifier(" + n.Text + ")", Reason.Runtime), n);
         if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);
-        if (n.Has(Mods.Abstract) && (n.Value == DeclKinds.Class || n.Value == DeclKinds.RecordClass)) Report(Refusal.Syntax("AbstractClass", Reason.Semantic), n);
         // Parameters of delegate declarations (out can only be written in method declarations)
         if (n.Has(Mods.Delegate))
         {
@@ -138,8 +137,6 @@ public sealed class Compliance
         if (isStruct && m.Kind == NodeKind.Ctor && !m.Has(Mods.Static) && m.Count == 0) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), m);
         // Reject interface fields
         if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
-        // A record class body may contain only methods, operators, static fields and auto properties, and types
-        if (owner.Value == DeclKinds.RecordClass && !IsRecordClassMember(m)) Report(Refusal.Syntax("member: " + RoslynMemberKind(m), Reason.Semantic), m);
         Attributes(m.D);
         switch (m.Kind)
         {
@@ -150,7 +147,7 @@ public sealed class Compliance
                     foreach (var v in m.List)
                     {
                         MemberName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;
@@ -181,34 +178,6 @@ public sealed class Compliance
                 Body(m);
                 return;
         }
-    }
-
-    private static bool IsRecordClassMember(Node m)
-    {
-        switch (m.Kind)
-        {
-            case NodeKind.Method:
-                return true;
-            case NodeKind.OperatorDecl:
-                return IsSupportedOperator(m.Text, m.Count);
-            case NodeKind.Field:
-                return m.Has(Mods.Static) || m.Has(Mods.Const);
-            case NodeKind.Property:
-                return m.Has(Mods.Static) && IsAutoAccessor(m.B) && IsAutoAccessor(m.C);
-        }
-        return false;
-    }
-
-    private static string RoslynMemberKind(Node m)
-    {
-        switch (m.Kind)
-        {
-            case NodeKind.Field: return "FieldDeclaration";
-            case NodeKind.Property: return "PropertyDeclaration";
-            case NodeKind.Ctor: return "ConstructorDeclaration";
-            case NodeKind.OperatorDecl: return "OperatorDeclaration";
-        }
-        return "MemberDeclaration";
     }
 
     private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;
@@ -320,13 +289,6 @@ public sealed class Compliance
         else if (name == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), at);
     }
 
-    private void Initializer(Node init)
-    {
-        // `int[] a = { 1, 2 }` (array initializer without new)
-        if (init.Kind == NodeKind.ArrayInit) Report(Refusal.Syntax("expression: ArrayInitializerExpression", Reason.Semantic), init);
-        Walk(init);
-    }
-
     // ---- Statements and expressions ----
 
     private void Walk(Node? n)
@@ -340,7 +302,7 @@ public sealed class Compliance
                     foreach (var v in n.List)
                     {
                         LocalName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;

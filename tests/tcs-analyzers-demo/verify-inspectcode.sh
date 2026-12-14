@@ -65,8 +65,7 @@ assert_expected_diagnostic_texts() {
       "TryStatement" \
       "ThrowStatement" \
       "ListPattern" \
-      "System.IO.File.ReadAllText" \
-      "Dictionary<K,V> cannot store null values"; do
+      "System.IO.File.ReadAllText"; do
     assert_file_contains "$label" "$file" "$needle"
   done
 }
@@ -83,8 +82,8 @@ assert_expected_counts() {
   tcs1002_count="$(count_rule "$sarif" TCS1002)"
   tcs1003_count="$(count_rule "$sarif" TCS1003)"
 
-  if [ "$tcs1001_count" -ne 5 ] || [ "$tcs1002_count" -ne 1 ] || [ "$tcs1003_count" -ne 1 ]; then
-    echo "Error: InspectCode $label expected TCS1001 x5 / TCS1002 x1 / TCS1003 x1, got TCS1001 x$tcs1001_count / TCS1002 x$tcs1002_count / TCS1003 x$tcs1003_count" >&2
+  if [ "$tcs1001_count" -ne 5 ] || [ "$tcs1002_count" -ne 1 ] || [ "$tcs1003_count" -ne 0 ]; then
+    echo "Error: InspectCode $label expected TCS1001 x5 / TCS1002 x1 / TCS1003 x0, got TCS1001 x$tcs1001_count / TCS1002 x$tcs1002_count / TCS1003 x$tcs1003_count" >&2
     echo "SARIF: $sarif" >&2
     echo "stdout/stderr log: $stdout_log" >&2
     exit 1

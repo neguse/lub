@@ -907,15 +907,12 @@ public sealed class IlGen
         }
         var primTest = PrimTypeTest(expr, patternType);
         if (primTest != null) return primTest;
-        if (IsStructuralType(patternType))
-        {
-            if (inputType != null && TypeSym.Same(inputType, patternType!)) return IlTyping.Bin(IlBinOp.Ne, expr, IlLiterals.Null(), null);
-            return null;
-        }
-        // A class or an interface, of the program or of the host (tcs check and C stop a test of a --ref type with TCS1001, and the tcs VM decides by the type table; object-model §10.6)
+        if (IsStructuralType(patternType) && inputType != null && TypeSym.Same(inputType, patternType!)) return IlTyping.Bin(IlBinOp.Ne, expr, IlLiterals.Null(), null);
+        // A class or an interface, of the program or of the host (tcs check and C stop a test of a --ref type with TCS1001, and the tcs VM decides by the type table; object-model §10.6),
+        // and a collection that carries its type arguments
         if (patternType == null) return null;
         var target = WithoutAnnotation(IlTypes.Type(patternType));
-        if (target.Kind != IlTypeKind.Class && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface) return null;
+        if (target.Kind != IlTypeKind.Class && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && !target.IsTypedCollection) return null;
         return IlTyping.IsType(expr, target, null);
     }
 
@@ -927,7 +924,7 @@ public sealed class IlGen
         if (to == null || input.Ty == null) return input;
         to = WithoutAnnotation(to);
         var from = WithoutAnnotation(input.Ty);
-        if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.HostInterface && to.Kind != IlTypeKind.String) return input;
+        if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.HostInterface && to.Kind != IlTypeKind.String && !to.IsTypedCollection) return input;
         if (from.Kind == to.Kind && from.Text == to.Text) return input;
         return new IlAs(input, to, null);
     }

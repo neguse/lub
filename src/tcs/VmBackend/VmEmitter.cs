@@ -262,12 +262,17 @@ public static class VmEmitter
                 done[name] = true;
                 var ci = m.ClassInfo(name);
                 if (ci == null) continue;
+                ExCtor? positional = null;
+                foreach (var c in ci.Ctors)
+                {
+                    if (c.ParameterFields.Count > 0) positional = c;
+                }
                 foreach (var f in ci.Fields)
                 {
                     if (f.IsStatic || f.Init == null) continue;
                     var field = f;
                     string typeName = name;
-                    m.Request(typeName + ".<init>" + field.Name, def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field));
+                    m.Request(typeName + ".<init>" + field.Name, def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field, positional));
                     added = true;
                 }
             }

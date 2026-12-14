@@ -229,11 +229,6 @@ public sealed class Diagnostics
         }
     }
 
-    public void Warning(string code, string message, SourceFile? file, int pos)
-    {
-        Items.Add(new Diagnostic(code, message, file, pos, false));
-    }
-
     /// <summary>報告する診断: (file の番号、位置、code、message) の順に並べ、まったく同じものは 1 つにする。
     /// 並びは program だけで決まり、どの層がどの順に出したかに依らない。file の無い診断は file のある診断の後に置く。</summary>
     public List<Diagnostic> Sorted()

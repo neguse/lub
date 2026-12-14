@@ -210,14 +210,9 @@ public sealed class SubsetChecks
         Double(n, target, null, null);
     }
 
-    /// <summary>代入。target は代入先の型、indexed は代入先が要素のときの collection の型、written は代入する値の変換前の型、type は式の型。</summary>
-    public void Assign(Node n, TypeSym target, TypeSym? indexed, TypeSym? written, TypeSym type)
+    /// <summary>代入。target は代入先の型、type は式の型。</summary>
+    public void Assign(Node n, TypeSym target, TypeSym type)
     {
-        if (n.Text == "=" && n.A != null && n.A.Kind == NodeKind.Index && n.B != null && indexed != null && NilLiteralOrDefault(n.B, written))
-        {
-            if (indexed.Kind == TypeKind.Dict) CollectionNull(DictMessage, n);
-            else if (indexed.Kind == TypeKind.Array) CollectionNull(indexed.Display() + " cannot store null elements", n);
-        }
         if (_b.CheckedOps && n.Text != "=" && n.Text != "??=" && IlTypes.IsIntegral(target) && n.Text != "&=" && n.Text != "|=" && n.Text != "^=") Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (n.Text != "=" && n.Text != "??=" && Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if ((n.Text == "+=" || n.Text == "-=" || n.Text == "*=" || n.Text == "<<=") && Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
@@ -254,7 +249,6 @@ public sealed class SubsetChecks
     {
         if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), n);
-        CheckGenericTypeTest(src, to, n, "UnverifiableCast");
         CheckRefTypeTest(src, to, n, true);
     }
 
@@ -308,7 +302,6 @@ public sealed class SubsetChecks
     public void As(Node n, TypeSym src, TypeSym to)
     {
         CheckInterfaceTypeTest(src, to, n);
-        CheckGenericTypeTest(src, to, n, "UnverifiableTypeTest");
         CheckRefTypeTest(src, to, n, false);
         Double(n, to, null, null);
     }
@@ -372,14 +365,12 @@ public sealed class SubsetChecks
             case NodeKind.PatType:
             case NodeKind.PatDecl:
                 CheckInterfaceTypeTest(input, p.Type, p.Syntax);
-                CheckGenericTypeTest(input, p.Type, p.Syntax, "UnverifiableTypeTest");
                 CheckRefTypeTest(input, p.Type, p.Syntax, false);
                 return;
             case NodeKind.PatProp:
                 if (p.Typed)
                 {
                     CheckInterfaceTypeTest(input, p.Type, p.Syntax);
-                    CheckGenericTypeTest(input, p.Type, p.Syntax, "UnverifiableTypeTest");
                     CheckRefTypeTest(input, p.Type, p.Syntax, false);
                 }
                 if (p.Members != null)
@@ -455,7 +446,8 @@ public sealed class SubsetChecks
 
     private static bool IsBoolType(TypeSym? t) => t != null && t.Kind == TypeKind.Bool;
 
-    // An interface check on a class is decided by its implementation list. Interfaces not in the list (host, generic) and inputs without a list (not reference types) are left out
+    // An interface check on a class is decided by the list of interfaces its runtime type implements. Inputs without a list (not reference types) and interfaces
+    // the list cannot answer for are left out
     private void CheckInterfaceTypeTest(TypeSym? input, TypeSym? type, Node at)
     {
         if (type == null || type.Kind != TypeKind.Interface) return;
@@ -464,19 +456,34 @@ public sealed class SubsetChecks
         bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
         // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
         if (refInput && !generic && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
-        else if (!refInput || generic || type.Decl == null) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
+        // Runtime: the list holds the closed interfaces of the program. A generic --ref interface is not in it, and .NET matches a variant interface also by
+        // the interfaces its variance converts to (a C : I<string> is an I<object> for `interface I<out T>`), which the list does not hold
+        else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
     }
 
-    // Type tests and casts to non-generic --ref classes (and interfaces for casts). tcs check and tcs c reject them, and the tcs VM decides by the type table.
-    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
+    private static bool IsVariant(TypeDeclSym t)
+    {
+        if (t.Decl.List2 == null) return false;
+        foreach (var tp in t.Decl.List2)
+        {
+            if (tp.Has(Mods.In) || tp.Has(Mods.Out)) return true;
+        }
+        return false;
+    }
+
+    // Type tests and casts to --ref classes (and to non-generic --ref interfaces for casts), where the value is inspected at run time (a reference-type or
+    // type-argument input with no implicit conversion). A generic --ref class has no runtime type in either output. A non-generic one is rejected by tcs check
+    // and tcs c, and the tcs VM decides by the type table
     private void CheckRefTypeTest(TypeSym? input, TypeSym? type, Node at, bool cast)
     {
-        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef || type.Decl.TypeParams.Count > 0) return;
-        if (type.Kind != TypeKind.Class && !(cast && type.Kind == TypeKind.Interface)) return;
+        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef) return;
+        bool generic = type.Decl.TypeParams.Count > 0;
+        if (type.Kind != TypeKind.Class && !(cast && !generic && type.Kind == TypeKind.Interface)) return;
         bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
             || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
-        if (!runtime || Subset.ImplicitReference(input, type)) return;
-        Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
+        if (!runtime || TypeSym.Same(input, type) || Subset.ImplicitReference(input, type)) return;
+        if (generic) Report(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), at);
+        else Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
     }
 
     // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound
@@ -488,115 +495,18 @@ public sealed class SubsetChecks
         return (holder.List2[tp.Index].Value & 1) != 0;
     }
 
-    // Type checks / casts to generic classes are left out.
-    // Only when the value is inspected at run time (a reference-type or type-argument input with no implicit conversion)
-    private void CheckGenericTypeTest(TypeSym? input, TypeSym? type, Node at, string name)
-    {
-        if (type == null || type.Kind != TypeKind.Class || type.Decl == null) return;
-        if (type.Args == null || type.Args.Count == 0) return;
-        if (input == null) return;
-        bool runtime = input.Kind == TypeKind.TypeParam || input.Kind == TypeKind.Object || input.Kind == TypeKind.Interface || input.Kind == TypeKind.Class;
-        if (!runtime || TypeSym.Same(input, type)) return;
-        if (input.Decl != null && type.Decl != null && input.Decl != type.Decl)
-        {
-            TypeDeclSym? cur = input.Decl;
-            while (cur != null)
-            {
-                if (cur == type.Decl) return;
-                cur = cur.BaseClass;
-            }
-        }
-        // Generic --ref types have no runtime type representation
-        if (name == "UnverifiableTypeTest" && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
-        else Report(Refusal.Syntax(name + "(" + type.FullDisplay() + ")", Reason.Runtime), at);
-    }
-
     // ---- Checks: creation ----
 
-    private const string DictMessage = "Dictionary<K,V> cannot store null values";
-
-    /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数、items は bind した initializer。</summary>
-    public void New(Node n, TypeSym created, List<TypeSym>? typeArgs, List<InitItem>? items)
+    /// <summary>`new`。created は作る型、typeArgs は選んだ constructor の型引数。</summary>
+    public void New(Node n, TypeSym created, List<TypeSym>? typeArgs)
     {
-        if (created.Decl != null && created.Args != null)
-        {
-            var constraints = created.Decl.TypeParamConstraints;
-            for (int i = 0; i < created.Args.Count && i < constraints.Count; i++)
-            {
-                if (Subset.IsStructForInterface(created.Args[i], constraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + created.Args[i].FullDisplay() + ")", Reason.Runtime), n);
-            }
-        }
-        // Warns about null Dictionary values (TCS1003)
-        if (created.Kind == TypeKind.Dict && n.B != null && n.B.List != null)
-        {
-            foreach (var item in n.B.List)
-            {
-                Node? value = null;
-                if (item.Kind == NodeKind.ArrayInit && item.List != null && item.List.Count == 2) value = item.List[1];
-                else if (item.Kind == NodeKind.IndexInit) value = item.B;
-                if (value != null && NilLiteralOrDefault(value, created.Arg(1)))
-                {
-                    CollectionNull(DictMessage, n);
-                    break;
-                }
-            }
-        }
         Double(n, created, null, typeArgs);
     }
 
-    /// <summary>配列の `new`。type は配列の型、length は長さが定数のときの値。null の要素と、default が null の要素の配列を長さで作る形を警告する (TCS1003)。</summary>
-    public void NewArray(Node n, TypeSym type, ConstValue? length)
+    /// <summary>配列の `new`。type は配列の型。</summary>
+    public void NewArray(Node n, TypeSym type)
     {
-        if (type.Kind == TypeKind.Array)
-        {
-            if (n.C != null)
-            {
-                if (HasNilElement(n.C, type.Elem)) CollectionNull(type.Display() + " cannot store null elements", n);
-            }
-            else if (!(n.B == null || length != null && length.Kind == ConstKind.Int && length.I == 0) && Subset.CanDefaultToNil(type.Elem))
-                CollectionNull(type.Display() + " created by size would start with null elements, which an array cannot store", n);
-        }
         Double(n, type, null, null);
-    }
-
-    private void CollectionNull(string message, Node at)
-    {
-        Found(new Diagnostic("TCS1003", "unsupported collection null: " + message, at.File, at.Pos, false));
-    }
-
-    private bool HasNilElement(Node init, TypeSym elem)
-    {
-        if (init.List == null) return false;
-        foreach (var e in init.List)
-        {
-            if (NilLiteralOrDefault(e, elem)) return true;
-        }
-        return false;
-    }
-
-    // null, or the default of a type that becomes nil (judged by the type before conversion; default(int) is not null even when converted to int? / object).
-    // type is the type the expression has for a `default` that takes its type from where it is written
-    private bool NilLiteralOrDefault(Node e, TypeSym? type)
-    {
-        e = Unwrap(e);
-        while (e.Kind == NodeKind.Cast && e.B != null)
-        {
-            type = WrittenType(e.A!);
-            e = Unwrap(e.B);
-        }
-        if (e.Kind == NodeKind.NullLit) return true;
-        if (e.Kind != NodeKind.DefaultLit) return false;
-        if (e.A != null) type = WrittenType(e.A);
-        return type != null && Subset.CanDefaultToNil(type);
-    }
-
-    // The type a type syntax names (what it reports was reported where the expression was bound)
-    private TypeSym WrittenType(Node syntax)
-    {
-        int save = _c.Diags.Items.Count;
-        var t = _b.D.ResolveType(syntax, _b.Scope!);
-        _c.Diags.Truncate(save);
-        return t;
     }
 
     // ---- Checks: calls ----
@@ -613,8 +523,6 @@ public sealed class SubsetChecks
     private void Method(Node call, Symbol m, ArgList args, TypeSym? recvType)
     {
         int shift = args.Recv != null ? 1 : 0;
-        if (m.Name == "Add" && m.BuiltinOwner == "Dictionary" && call.Count >= 2 && call.Item(1).A != null && NilLiteralOrDefault(call.Item(1).A!, args.Ops[1 + shift].Type))
-            CollectionNull(DictMessage, call);
         // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
         // the only place where every reference the running code holds is a local of one known function (il-spec §13).
         // Runtime, C output only: the collection of the C output knows only those locals. The VM saves its frames, whose registers are roots
@@ -679,14 +587,6 @@ public sealed class SubsetChecks
         {
             if (recvType != null && recvType.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(recvType.Elem))
                 Found(Diagnostic.Of(Refusal.Api("System.Collections.Generic.List<T>." + m.Name, Reason.Semantic), call.A.File, call.A.Pos));
-        }
-        // Calls that pass a struct to a type argument with an interface constraint are left out
-        if (m.Kind == SymKind.Method && m.Builtin == "" && m.TypeParams != null && args.TypeArgs != null && m.TypeParamConstraints != null)
-        {
-            for (int i = 0; i < args.TypeArgs.Count && i < m.TypeParamConstraints.Count; i++)
-            {
-                if (Subset.IsStructForInterface(args.TypeArgs[i], m.TypeParamConstraints[i])) Report(Refusal.Syntax("StructInterfaceConstraint(" + args.TypeArgs[i].FullDisplay() + ")", Reason.Runtime), call.A != null ? call.A : call);
-            }
         }
         if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), call.A != null ? call.A : call);
     }

@@ -434,6 +434,13 @@ public sealed class PatternBinder
         {
             case TypeKind.Class:
             case TypeKind.Interface:
+            case TypeKind.List:
+            case TypeKind.Dict:
+            case TypeKind.HashSet:
+            case TypeKind.Queue:
+                // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
+                if (!TypeSym.Same(input, t) && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), at);
+                break;
             case TypeKind.String:
             case TypeKind.Int:
             case TypeKind.Float:

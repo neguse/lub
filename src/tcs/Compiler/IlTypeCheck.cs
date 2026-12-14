@@ -171,7 +171,8 @@ public static class IlTypeCheck
             case IlForeachRunes each: return IsKind(each.Str.Ty, IlTypeKind.String) ? null : "IlForeachRunes over " + Show(each.Str.Ty);
             case IlIsType test:
                 if (!IsReference(test.E)) return "IlIsType of " + Show(test.E.Ty);
-                return IsKind(test.Target, IlTypeKind.Class) || IsKind(test.Target, IlTypeKind.Interface) || IsKind(test.Target, IlTypeKind.HostInterface) ? null : "IlIsType as " + Show(test.Target);
+                return IsKind(test.Target, IlTypeKind.Class) || IsKind(test.Target, IlTypeKind.Interface) || IsKind(test.Target, IlTypeKind.HostInterface) || test.Target.IsTypedCollection
+                    ? null : "IlIsType as " + Show(test.Target);
             case IlCast cast: return IsReference(cast.E) ? null : "IlCast of " + Show(cast.E.Ty);
             case IlAs narrowed: return IsReference(narrowed.E) ? null : "IlAs of " + Show(narrowed.E.Ty);
             case IlRefCast cast: return IsReference(cast.Value) ? null : "IlRefCast of " + Show(cast.Value.Ty);

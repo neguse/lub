@@ -170,6 +170,29 @@ internal static partial class Backends
         return c.Stdout;
     }
 
+    /// <summary>For a program only C has (the VM refuses a form it cannot have): requires C (normal + GC stress) to match real .NET, and returns that stdout.</summary>
+    public static string AssertCParity(string source, string entryClass)
+    {
+        var c = RunC([source], entryClass);
+        Assert.Equal(c, RunC([source], entryClass, stress: true));
+        Assert.Equal(RunDotnet(source, entryClass), c);
+        return c;
+    }
+
+    /// <summary>For a program only C has: requires C (normal + GC stress) to stop with a fault that stands for the exception real .NET stops with,
+    /// and the stdout up to that point to match. Returns that stdout.</summary>
+    public static string AssertCFaultParity(string source, string entryClass)
+    {
+        var c = Faulted(() => RunC([source], entryClass));
+        Assert.Equal(c, Faulted(() => RunC([source], entryClass, stress: true)));
+        var dotnet = Faulted(() => RunDotnet(source, entryClass));
+        Assert.Equal(dotnet.Stdout, c.Stdout);
+        var thrown = (Exception)dotnet.Fault!;
+        Assert.True(FaultKinds.OfDotnet(thrown).Contains((string)c.Fault!),
+            $"C faults with `{c.Fault}`, which does not stand for the {thrown.GetType().FullName} of .NET (FaultKinds)");
+        return c.Stdout;
+    }
+
     /// <summary>Requires C (normal + GC stress) and the VM to both stop with a fault of the same kind, and the stdout up to the fault to match.
     /// .NET is excluded only for faults where .NET does not stop (values that tcs defines more narrowly than C#).</summary>
     public static string AssertBackendFaultParity(string source, string entryClass) =>

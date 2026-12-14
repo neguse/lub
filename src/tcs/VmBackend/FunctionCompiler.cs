@@ -121,7 +121,7 @@ public sealed class FunctionCompiler
         foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
         foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(_m.Info(l.Type));
         var body = ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
-        _captured = IlCaptures.CapturedIn(body);
+        _captured = IlCaptures.CapturedIn(WithInitializers(body, initializers));
         _scopes.Add(new Dictionary<string, Var>());
         var parameters = new List<Val>();
         for (int i = 0; i < ctor.Parameters.Count; i++) parameters.Add(NewVal(types[i]));
@@ -151,7 +151,7 @@ public sealed class FunctionCompiler
             foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
             foreach (var p in ctor.Parameters) names.Add(p);
         }
-        Prologue(body, VType.OfClass(_className), names, types, null, false);
+        Prologue(WithInitializers(body, initializers), VType.OfClass(_className), names, types, null, false);
         foreach (var field in initializers) InitField(field);
         if (ctor != null && ctor.BaseArgs.Count > 0)
         {
@@ -160,6 +160,18 @@ public sealed class FunctionCompiler
         }
         Block(body, false);
         Finish();
+    }
+
+    // The code a constructor runs: the field initializers, then the body. A record's initializers read the parameters, so a lambda in one captures them
+    private static IlBlock WithInitializers(IlBlock body, List<ExField> initializers)
+    {
+        var stats = new List<IlStat>();
+        foreach (var field in initializers)
+        {
+            foreach (var st in field.Init!.Stats) stats.Add(st);
+        }
+        foreach (var st in body.Stats) stats.Add(st);
+        return new IlBlock(stats);
     }
 
     /// <summary>A function that collects the initializers of a class's static fields ("C.&lt;static&gt;").</summary>
@@ -194,12 +206,22 @@ public sealed class FunctionCompiler
         Finish();
     }
 
-    /// <summary>Initializer of an instance field added by reload (docs/tcs/object-model.md §6). Takes no arguments and returns the field value
-    /// (a C# field initializer cannot read this).</summary>
-    public void CompileFieldInit(ExField field)
+    /// <summary>Initializer of an instance field added by reload (docs/tcs/object-model.md §6): returns the field value. A C# field initializer cannot read this,
+    /// so it takes no arguments, except in a record, whose initializers read the parameters of the positional constructor (positional): there it takes the object
+    /// and reads each parameter from the field the constructor stored it in.</summary>
+    public void CompileFieldInit(ExField field, ExCtor? positional)
     {
         _returnType = _m.Map(field.Type);
-        Prologue(field.Init!, null, new List<string>(), new List<VType>(), null, false);
+        Prologue(field.Init!, positional != null ? VType.OfClass(_className) : null, new List<string>(), new List<VType>(), null, false);
+        if (positional != null)
+        {
+            for (int i = 0; i < positional.Parameters.Count; i++)
+            {
+                var type = positional.ParameterTypes[i];
+                var stored = new IlField(new IlVar("self", null, null), IlNames.Named(IlRefKind.Field, _className, positional.ParameterFields[i]), type, null);
+                Stat(new IlLocal(positional.Parameters[i], stored, type, null));
+            }
+        }
         Block(field.Init!, false);
         Finish();
     }

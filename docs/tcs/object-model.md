@@ -164,7 +164,7 @@ uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *f, 
 closure の関数の規則は vm-design §12.4。
 
 ADDED と RESET の field は 0 の値から始め、値を移し終えた後に initializer を走らせる。
-initializer は `型.<init>field` の関数で (引数を取らず field の値を返す。C# の field initializer は this を読めない)、型の表にある class の全部の field について emitter が作り、VM が名前で引く。
+initializer は `型.<init>field` の関数で (引数を取らず field の値を返す。C# の field initializer は this を読めない。record の initializer は positional な constructor の parameter を読むので、object を取り、各 parameter を constructor がそれを入れた field から読む)、型の表にある class の全部の field について emitter が作り、VM が名前で引く。
 
 static は「型.field」の名前で対応させ、種類と型の名前が同じなら値を保つ。
 `.tcsb` は static の slot の種類表の後に static の field の表 (名前、先頭の slot、種類と型) を持つ。

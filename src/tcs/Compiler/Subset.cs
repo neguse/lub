@@ -36,13 +36,6 @@ public static class Subset
         return t.Kind == TypeKind.Object || t.Kind == TypeKind.Interface;
     }
 
-    // Types whose default value is nil (reference types, Nullable, type arguments)
-    public static bool CanDefaultToNil(TypeSym? t)
-    {
-        if (t == null || t.IsError) return false;
-        return !t.IsValueType || t.IsNullable || t.Kind == TypeKind.TypeParam;
-    }
-
     // C#'s implicit numeric conversions (the value range widens)
     public static bool IsWideningNumeric(TypeKind from, TypeKind to)
     {
@@ -87,16 +80,6 @@ public static class Subset
         return false;
     }
 
-    // A struct passed for a type argument with an interface constraint
-    public static bool IsStructForInterface(TypeSym arg, List<TypeSym> constraints)
-    {
-        if (!(arg.Kind == TypeKind.Struct && arg.Decl != null) && arg.Kind != TypeKind.Tuple) return false;
-        foreach (var c in constraints)
-        {
-            if (c.Kind == TypeKind.Interface) return true;
-        }
-        return false;
-    }
 
     // Types that contain Utf8Bytes as a value (.NET equality compares the byte[] inside Utf8Bytes by reference)
     public static bool ContainsUtf8Bytes(TypeSym t)

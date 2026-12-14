@@ -279,7 +279,7 @@ public class CliRuntimeTests
             TinyCsDiagnosticIds.UnsupportedSyntax));
         Assert.Equal(1, CountDiagnostics(result.Stderr,
             TinyCsDiagnosticIds.UnsupportedApi));
-        Assert.Equal(1, CountDiagnostics(result.Stderr,
+        Assert.Equal(0, CountDiagnostics(result.Stderr,
             TinyCsDiagnosticIds.UnsupportedCollectionNull, severity: "warning"));
         Assert.Contains("StructMember", result.Stderr);
         Assert.Contains("LocalFunctionStatement", result.Stderr);
@@ -287,7 +287,6 @@ public class CliRuntimeTests
         Assert.Contains("ThrowStatement", result.Stderr);
         Assert.Contains("ListPattern", result.Stderr);
         Assert.Contains("System.IO.File.ReadAllText", result.Stderr);
-        Assert.Contains("Dictionary<K,V>", result.Stderr);
     }
 
     // Names appear in IL as C# identifiers, so tcs does not judge naming conventions
@@ -315,9 +314,9 @@ public class CliRuntimeTests
         Assert.Empty(result.Stderr);
     }
 
-    // check exits 1 even with only warnings (TCS1003). tcs c does not stop on warnings and writes the output
+    // An array of references created by size holds nulls, as in .NET: check has nothing to report, and tcs c writes the output
     [Fact]
-    public void Cli_Check_FailsOnWarnings_CStillWrites()
+    public void Cli_Check_ArrayOfReferencesBySize_PassesAndCWrites()
     {
         using var temp = TempDir.Create();
         var inputPath = temp.Write("app.cs", """
@@ -333,10 +332,8 @@ public class CliRuntimeTests
         var outputPath = temp.PathFor("app.c");
 
         var check = RunCli("check", inputPath);
-        Assert.Equal(1, check.ExitCode);
-        Assert.Contains("TCS1003", check.Stderr);
-        Assert.Equal(0, CountDiagnostics(check.Stderr, "TCS1003"));
-        Assert.Equal(1, CountDiagnostics(check.Stderr, "TCS1003", "warning"));
+        Assert.Equal(0, check.ExitCode);
+        Assert.Empty(check.Stderr);
 
         var c = RunCli("c", inputPath, "-o", outputPath);
         Assert.Equal(0, c.ExitCode);

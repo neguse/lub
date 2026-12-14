@@ -854,7 +854,7 @@ public sealed class OperatorBinder
         {
             // `_ = value`: the value is evaluated and dropped
             var dropped = _b.Exprs.Synthesize(e.B!);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, null, null, dropped.Type);
+            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, dropped.Type);
             var value = _b.Val(dropped, e.B!);
             return new Operand(new BoundAssign(new BoundDiscard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
@@ -866,17 +866,11 @@ public sealed class OperatorBinder
         if (op == "=")
         {
             if (targetNode.Kind == NodeKind.Member && targetNode.Value == 1) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", targetNode);
-            TypeSym? written = null;
             Operand value;
             if (e.B!.Kind == NodeKind.ArrayInit) value = _b.News.ArrayInitializer(e.B, tt);
-            else
-            {
-                var raw = _b.Exprs.Bind(e.B, tt);
-                written = raw.Type;
-                value = _b.Conv.Coerce(raw, tt, e.B);
-            }
+            else value = _b.Conv.Coerce(_b.Exprs.Bind(e.B, tt), tt, e.B);
             var place = _b.Lvalues.Place(target, targetNode);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, place is BoundElement element ? element.Recv.Type : null, written, tt);
+            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, tt);
             var t = place.Type;
             var given = _b.Val(value, e.B);
             if (!SameType(given.Type, t)) return new Operand(No("assignment of " + given.Type.Name + " to " + t.Name, tt, origin), tt, null);
@@ -890,7 +884,7 @@ public sealed class OperatorBinder
             // The value of a ??= b (b also T?) is T?
             var type = tt.Kind == TypeKind.Nullable && fallback.Type.Kind == TypeKind.Nullable ? tt : inner;
             fallback = _b.Conv.Coerce(fallback, type, e.B!);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, null, null, type);
+            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, type);
             return new Operand(CoalesceAssign(e, target, fallback, type, origin), type, null);
         }
         // Compound assignment: a op= b is a = (T)(a op b)
@@ -901,7 +895,7 @@ public sealed class OperatorBinder
         _compounded = b;
         if (!(tt.IsError || rt.IsError)) sym = Compound(e, bop, target, tt, b, rt);
         b = _compounded;
-        if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, null, null, tt);
+        if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, tt);
         return new Operand(CompoundNode(e, target, b, sym, origin), tt, null);
     }
 

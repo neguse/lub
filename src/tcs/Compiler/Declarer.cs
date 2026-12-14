@@ -257,6 +257,7 @@ public sealed class Declarer
         var t = new TypeDeclSym(n.Text, full, ns, n.Value, n);
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
+        if (n.Has(Mods.Abstract) && (n.Has(Mods.Static) || n.Has(Mods.Sealed))) _c.Error("CS0418", "'" + n.Text + "': an abstract type cannot be sealed or static", n);
         t.IsRef = n.File.IsRef;
         t.Order = _c.Types.Count;
         if (n.List2 != null)

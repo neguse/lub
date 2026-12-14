@@ -486,7 +486,7 @@ public sealed class ExprBinder
     {
         var t = IlTypes.UnwrapNullable(type);
         if (t.Kind == TypeKind.Bool || t.Kind == TypeKind.String || t.Kind == TypeKind.Char || IlTypes.IsRune(t)) return true;
-        if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface) return true;
+        if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface || t.Kind == TypeKind.Utf8Bytes) return true;
         if (t.Kind == TypeKind.Enum) return format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d";
         if (IlTypes.IsFloating(t)) return Constants.IsSupportedNumberFormat(format, true);
         if (IlTypes.IsIntegral(t)) return Constants.IsSupportedNumberFormat(format, false);
@@ -504,7 +504,6 @@ public sealed class ExprBinder
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
             _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
-        if (t.Kind == TypeKind.Utf8Bytes) _c.Refuse(Refusal.Syntax("Utf8Bytes in string conversion (call ToString())", Reason.Semantic), e);
     }
 
     private static bool HasToString(TypeSym t)

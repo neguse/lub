@@ -518,13 +518,15 @@ public sealed class Parser
             Advance();
             while (true)
             {
-                // Variance (in / out) can be written only on interface type arguments. It is read and discarded, and used in neither binding nor IL
+                // Variance (in / out) can be written only on interface type arguments. It is kept in the Flags of the type parameter (Mods.In / Mods.Out):
+                // the runtime has no variance, so a type test to a variant interface is left out (SubsetChecks)
                 int vpos = Cur.Pos;
-                if (AcceptKw("in") || AcceptKw("out"))
-                {
-                    if (d.Value != DeclKinds.Interface) _diags.Error("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", _file, vpos);
-                }
+                int variance = 0;
+                if (AcceptKw("in")) variance = Mods.In;
+                else if (AcceptKw("out")) variance = Mods.Out;
+                if (variance != 0 && d.Value != DeclKinds.Interface) _diags.Error("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", _file, vpos);
                 var tp = N(NodeKind.Name);
+                tp.Flags = variance;
                 tp.Text = ExpectIdent();
                 d.Add2(Done(tp));
                 if (!Accept(",")) break;
@@ -900,7 +902,7 @@ public sealed class Parser
             Expect("}");
             if (Accept("="))
             {
-                prop.D = Expression();
+                prop.D = VariableInitializer();
                 Expect(";");
             }
             return Done(prop);
