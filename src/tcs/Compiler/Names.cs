@@ -15,8 +15,19 @@ public static class Names
     // ---- display: types ----
 
     // The names the text of a member gives the built-in types (TypeText): a type the program declares in the global namespace
-    // under one of them is written with `global::`, so that the text of each type is its own
-    private static readonly string[] BuiltinTexts = "List Dictionary HashSet Queue KeyValuePair Action Func Utf8Bytes Rune Random".Split(' ');
+    // under one of them, and the types inside it, are written with `global::`, so that the text of each type is its own
+    private static HashSet<string>? _builtinTexts;
+
+    private static bool IsBuiltinText(string name)
+    {
+        if (_builtinTexts == null)
+        {
+            var b = new HashSet<string>();
+            foreach (var n in "List Dictionary HashSet Queue KeyValuePair Action Func Utf8Bytes Rune Random".Split(' ')) b.Add(n);
+            _builtinTexts = b;
+        }
+        return _builtinTexts.Contains(name);
+    }
 
     /// <summary>
     /// namespace か型の path outer ("" なら global) の中の名前 name の display の path。C# の keyword と同じ綴りの名前は `@` を付ける (`N.@event`)。
@@ -181,7 +192,7 @@ public static class Names
     public static string Temp(string role) => "<" + role + ">";
 
     /// <summary>local の名前が compiler の作ったもの (receiver か Temp) か。</summary>
-    public static bool IsMade(string local) => Strings.ByteLength(local) > 0 && new Utf8Bytes(local)[0] == '<';
+    public static bool IsMade(string local) => local.StartsWith("<");
 
     /// <summary>struct の member ごとの等価 (型の関数) の型の中の text。</summary>
     public const string Equality = "op_Equality";
@@ -228,8 +239,8 @@ public static class Names
         return m.MethodText;
     }
 
-    /// <summary>method の C# の名前 (closed な generic method なら generic な method の名前)。</summary>
-    public static string CsName(Symbol m)
+    /// <summary>method の short: parameter の型を書かない C# の名前 (closed な generic method なら generic な method の名前)。host は overload の無い method をこれで名指す。</summary>
+    public static string Short(Symbol m)
     {
         return m.MethodArgs != null && m.Open != null ? m.Open.Name : m.Name;
     }
@@ -390,10 +401,9 @@ public static class Names
         if (t.Decl != null)
         {
             name = t.Decl.IlName;
-            foreach (var b in BuiltinTexts)
-            {
-                if (name == b || name.StartsWith(b + ".") || name.StartsWith(b + "<")) name = "global::" + name;
-            }
+            var top = t.Decl;
+            while (top.Outer != null) top = top.Outer;
+            if (top.Namespace == "" && IsBuiltinText(top.Open != null ? top.Open.Name : top.Name)) name = "global::" + name;
         }
         if (t.Args != null && t.Args.Count > 0) return name + "<" + TypeTexts(t.Args, own, ofType) + ">";
         return name;

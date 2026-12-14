@@ -1059,7 +1059,7 @@ public sealed class IlExporter
         {
             var m = new ExMethod();
             m.Name = Names.Method(member);
-            m.CsName = Names.CsName(member);
+            m.CsName = Names.Short(member);
             m.IsStatic = member.IsStatic;
             m.ReturnType = IlTypes.Type(member.Type);
             m.IsAbstract = member.IsStatic ? !member.HasBody : true;
@@ -1251,7 +1251,7 @@ public sealed class IlExporter
         var declared = Bodies.Declared(sym);
         var x = new ExMethod();
         x.Name = Names.Method(sym);
-        x.CsName = Names.CsName(sym);
+        x.CsName = Names.Short(sym);
         x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
         x.Parameters = ParameterNames(declared);
         if (declared.Params != null)
