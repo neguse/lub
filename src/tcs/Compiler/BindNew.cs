@@ -712,6 +712,12 @@ public sealed class NewBinder
             // An element written `{ ... }` is one of a multidimensional array, whose type is an error: its elements are bound for what they report
             var x = init.List[i];
             if (x.Kind == NodeKind.ArrayInit && elem.IsError) elements.Add(ArrayInitializer(x, elem));
+            else if (x.Kind == NodeKind.ArrayInit)
+            {
+                // An element of a jagged array is an array expression: `{ ... }` alone is only the initial value of a declaration
+                Error("CS0623", "Array initializers can only be used in a variable or field initializer. Try using a new expression instead.", x);
+                elements.Add(ArrayInitializer(x, TypeSym.ErrorType));
+            }
             else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }

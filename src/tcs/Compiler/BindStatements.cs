@@ -282,8 +282,9 @@ public sealed class StatementBinder
                     if (v.A.Kind == NodeKind.ArrayInit)
                     {
                         Error("CS0820", "Cannot initialize an implicitly-typed variable with an array initializer", v);
+                        init = _b.News.ArrayInitializer(v.A, TypeSym.ErrorType);
                     }
-                    init = _b.Exprs.Synthesize(v.A);
+                    else init = _b.Exprs.Synthesize(v.A);
                     t = init.Type;
                     if (t.Kind == TypeKind.Null || t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup || t.Kind == TypeKind.Void)
                     {

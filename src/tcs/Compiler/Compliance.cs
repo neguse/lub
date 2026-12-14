@@ -149,7 +149,7 @@ public sealed class Compliance
                     foreach (var v in m.List)
                     {
                         MemberName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;
@@ -319,13 +319,6 @@ public sealed class Compliance
         else if (name == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), at);
     }
 
-    private void Initializer(Node init)
-    {
-        // `int[] a = { 1, 2 }` (array initializer without new)
-        if (init.Kind == NodeKind.ArrayInit) Report(Refusal.Syntax("expression: ArrayInitializerExpression", Reason.Semantic), init);
-        Walk(init);
-    }
-
     // ---- Statements and expressions ----
 
     private void Walk(Node? n)
@@ -339,7 +332,7 @@ public sealed class Compliance
                     foreach (var v in n.List)
                     {
                         LocalName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;

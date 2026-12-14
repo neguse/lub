@@ -31,7 +31,6 @@ public class SelfHostDiagnosticsTests
     [InlineData("CS0418", "public abstract sealed class A { }")]
     [InlineData("TCS1003", "public static class P { public static string[] F(int n) => new string[n]; }")]
     [InlineData("TCS1001", "public record R(int X) { public int Y { get; init; } }")]
-    [InlineData("TCS1001", "public static class P { public static int[] F() { int[] a = { 1, 2 }; return a; } }")]
     [InlineData("TCS1001", "public class Has_Underscore { }")]
     [InlineData("TCS1001", "public class C { private int __x; }")]
     [InlineData("TCS1001", "public class C { public C(int a) : this() { } public C() { } }")]
@@ -63,6 +62,7 @@ public class SelfHostDiagnosticsTests
     [InlineData("#define X\npublic static class P {\n#if X && !Y\npublic static int F() => 1;\n#else\n/* not closed\n#endif\n}")]
     [InlineData("public static class P { public static int[][] F() => new int[0][]; }")]
     [InlineData("public abstract class A { }")]
+    [InlineData("public static class P { public static int[] F() { int[] a = { 1, 2 }; return a; } }")]
     public void AcceptsLikeReference(string source)
     {
         var diagnostics = Errors(source);

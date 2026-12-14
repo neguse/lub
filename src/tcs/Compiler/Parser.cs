@@ -900,7 +900,7 @@ public sealed class Parser
             Expect("}");
             if (Accept("="))
             {
-                prop.D = Expression();
+                prop.D = VariableInitializer();
                 Expect(";");
             }
             return Done(prop);
