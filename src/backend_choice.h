@@ -1,5 +1,5 @@
 // The graphics backend and the device it draws with.
-// LUB_BACKEND, LubHostOpts.backend and ConfigOpts.Backend all take it as
+// --backend (LubHostOpts.backend) and ConfigOpts.Backend both take it as
 // "<backend>[:<device>]", and it is parsed once where it enters lub, so that a
 // device that is missing or does not fit the backend stops lub at startup
 // instead of drawing with another device.

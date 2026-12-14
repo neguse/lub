@@ -11,7 +11,7 @@ public static class TestResourceSweptMessage
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOpts { ResourceSweepAfterFrames = sweep });
     }
 
     public static void OnFrame(float dt)

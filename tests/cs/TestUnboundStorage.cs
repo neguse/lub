@@ -20,7 +20,6 @@ public static class TestUnboundStorage
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         for (var i = 0; i < cases.Length; i++)
             rbs.Add(Gfx.Readback("unbound_storage_" + cases[i])!);
     }

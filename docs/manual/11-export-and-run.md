@@ -21,6 +21,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | オプション / 環境変数 | 内容 |
 | --- | --- |
 | `--entry CLASS` | エントリクラス名を明示する |
+| `--backend B[:D]` | グラフィックスバックエンド B で、device D に描く (下の「描く backend と device を選ぶ」) |
 | `--extension LIB` | ネイティブの VM 拡張ライブラリを読み込む |
 | `--capture PNG` | 指定フレームの描画結果を PNG に保存して終了する |
 | `--capture-frame N` | `--capture` で保存するフレーム番号 |
@@ -30,10 +31,12 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
-| `LUB_BACKEND` | グラフィックスバックエンドと、描く device の組 (`<backend>[:<device>]`。下を参照) |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
-`LUB_BACKEND` の backend は `d3d12` / `vulkan` / `metal` / `sdlgpu` / `openxr` のどれか。
+### 描く backend と device を選ぶ (`--backend`)
+
+`--backend <backend>[:<device>]` で、どのグラフィックスバックエンドで、どの device に描くかを選ぶ。
+backend は `d3d12` / `vulkan` / `metal` / `sdlgpu` / `openxr` のどれか。
 device を省くと、その機械の GPU で描く。
 device を付けると、その device で描く。
 
@@ -42,7 +45,35 @@ device を付けると、その device で描く。
 - `vulkan:<path>`、`sdlgpu:<path>`: ICD の manifest (`.json`) を path で選ぶ。その directory に無い ICD (Chrome に入っている SwiftShader など) に使う。
 
 ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD だけを読ませる。
-見つからない device や、backend に合わない device (`metal:warp` など) を渡すと、lub は起動の時点で error で終わる。
+見つからない device や、backend に合わない device (`metal:warp` など) を渡すと、lub は起動の時点で error で終わる (終了コードは 1)。
+
+ゲームも `App.Config` の `ConfigOpts.Backend` に同じ形の組を渡して選べる。どの組で描くかは、次の順で決まる。
+
+1. `--backend` があれば、その組。`App.Config` が違う組を渡していれば、`config: backend '<組>' is overridden by --backend` をログに 1 行出し、その組は使わない。
+2. 無ければ、`App.Config` の組。
+3. どちらも無ければ、その OS の既定 (Windows は `d3d12`、Linux は `vulkan`、macOS と iOS は `metal`) で、機械の GPU に描く。
+
+`--backend` が勝つので、CI や agent は、ゲームがどの組を選んでいても、GPU の無い機械で `lavapipe` や `warp` に描かせられる。
+
+`App.Config` の組が効くのは、起動して最初の `OnInit` だけ。
+VM を作り直したあとの `OnInit` で違う組を渡すと、`config: backend '<組>' applies after restarting lub` をログに出し、動いている backend は変わらない。
+そのため、ゲームの設定画面で backend を選ばせるときは、選んだ組を保存し、lub を起動し直してもらう。
+次の起動の `OnInit` で、保存した組を `App.Config` に渡す。
+
+```csharp
+public static void OnInit()
+{
+    // 設定画面が保存した組。まだ無ければ null で、既定の組になる
+    Io.LoadText("save/mygame/backend.txt", out var backend, out _, out _, out _);
+    App.Config(new ConfigOpts { Backend = backend });
+}
+
+// 設定画面で選ばれたとき。描く組が変わるのは、次に起動したとき
+static void OnBackendChosen(string backend)
+{
+    Io.SaveText("save/mygame/backend.txt", backend);
+}
+```
 
 ### 窓を出さずに動かす (`--headless`)
 
@@ -54,7 +85,7 @@ display の無い機械 (CI など) でも、`DISPLAY` や `WAYLAND_DISPLAY` が
 - `--headless`、`--capture`、`--control` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
 - `--capture` と `--capture-frame` は、窓の有無によらずメイン画像を読む。
 - `Input.Focused()` は常に true を返す。
-- `LUB_BACKEND` の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
+- backend の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
 
 ## program から動かす (`--control`)
 

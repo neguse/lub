@@ -118,7 +118,7 @@ public static unsafe partial class App
             {
                 switch (args[i])
                 {
-                    case "--backend" when i + 1 < args.Length:
+                    case "--backend" when i + 1 < args.Length && args[i + 1].Length > 0:
                         opts.backend = a.Str(args[++i]);
                         break;
                     case "--fixed-dt" when i + 1 < args.Length:

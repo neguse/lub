@@ -20,7 +20,6 @@ public static class TestStoragePreserve
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("storage_preserve");
     }
 

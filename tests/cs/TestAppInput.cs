@@ -30,7 +30,6 @@ public static class TestAppInput
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             ReadbackFixedLatency = true,
         });
         rb = Gfx.Readback("app_input");

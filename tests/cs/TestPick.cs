@@ -24,11 +24,6 @@ public static class TestPick
     static int step;
     static int waited;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
-    }
-
     static void Quad(ShaderRef sh, float x0, float x1, float z)
     {
         var b = new Bindings();

@@ -30,7 +30,6 @@ public static class TestUnboundBindings
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         for (int i = 0; i < names.Length; i++)
             readbacks.Add(Gfx.Readback(names[i])!);
     }

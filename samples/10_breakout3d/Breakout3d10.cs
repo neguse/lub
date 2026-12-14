@@ -69,8 +69,6 @@ public static class Breakout3d10
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend });
         ResetGame();
     }
 

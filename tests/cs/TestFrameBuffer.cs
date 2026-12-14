@@ -28,7 +28,6 @@ public static class TestFrameBuffer
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         for (var i = 0; i < cases.Length; i++)
             rbs.Add(Gfx.Readback("frame_buffer_" + cases[i])!);
         largeRed = Fill(LargeElements, 1, 0);

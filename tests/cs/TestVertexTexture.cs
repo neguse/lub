@@ -30,7 +30,6 @@ public static class TestVertexTexture
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("test");
     }
 

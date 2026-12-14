@@ -13,7 +13,7 @@ public static class TestBitMask
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", Width = 64, Height = 64 });
+        App.Config(new ConfigOpts { Width = 64, Height = 64 });
     }
 
     static RayHit? Ray(string mask)

@@ -6,7 +6,8 @@
 // (src/gen/vm_api_gen.c), and the player is not tied to a game (it registers
 // all of the stub).
 //
-//   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--fixed-dt S]
+//   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--backend B[:D]]
+//   [--fixed-dt S]
 //   [--capture PNG] [--capture-frame N] [--digest] [--headless]
 //   lub_vm <Entry>.csproj [...]
 //
@@ -2011,7 +2012,14 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
       opts->readback_fixed_latency = true;
     else if (!strcmp(argv[i], "--headless"))
       opts->headless = true;
-    else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
+    else if (!strcmp(argv[i], "--backend")) {
+      if (i + 1 >= argc || !argv[i + 1][0]) {
+        SDL_Log("lub: --backend needs <backend>[:<device>]");
+        return false;
+      }
+      const char *backend = argv[++i];
+      opts->backend = (LubStr){backend, (int32_t)strlen(backend)};
+    } else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
       opts->fixed_dt = strtof(argv[++i], NULL);
     else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
       opts->capture_frame = atoi(argv[++i]);
@@ -2037,7 +2045,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #endif
   if (!module) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
-            "[--fixed-dt S] "
+            "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
             "[--control]");
     return false;

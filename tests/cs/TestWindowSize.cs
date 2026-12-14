@@ -10,7 +10,6 @@ public static class TestWindowSize
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan",
             Width = 360,
             Height = 640,
         });

@@ -21,11 +21,6 @@ public static class TestGpuPassTime
     static int untimed;
     static string got = "";
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
-    }
-
     public static void OnFrame(float dt)
     {
         frame++;

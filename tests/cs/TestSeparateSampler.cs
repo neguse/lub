@@ -27,7 +27,6 @@ public static class TestSeparateSampler
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         for (var i = 0; i < 2; i++)
             rbs.Add(Gfx.Readback(names[i])!);
     }

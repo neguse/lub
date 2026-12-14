@@ -7,11 +7,6 @@ using Lub;
 
 public static class TestResourceRevision
 {
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     public static void OnFrame(float dt)
     {
         var data = new List<float> { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };

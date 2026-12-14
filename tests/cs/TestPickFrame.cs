@@ -32,11 +32,6 @@ public static class TestPickFrame
     static int phaseFrame;
     static int waited;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
-    }
-
     static void Rect(ShaderRef sh, float x0, float y0, float x1, float y1)
     {
         var b = new Bindings();

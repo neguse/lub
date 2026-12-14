@@ -14,7 +14,7 @@ public static class TestFont
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", Width = 320, Height = 180 });
+        App.Config(new ConfigOpts { Width = 320, Height = 180 });
     }
 
     static int Cp(string s)

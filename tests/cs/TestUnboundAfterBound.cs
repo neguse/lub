@@ -19,7 +19,6 @@ public static class TestUnboundAfterBound
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("unbound_after_bound");
     }
 

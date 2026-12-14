@@ -162,8 +162,7 @@ public static class CraneGame23
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend, Width = 960, Height = 720 });
+        App.Config(new ConfigOpts { Width = 960, Height = 720 });
         // Initial placement: scattered within the movable range (x <= MAX_X).
         // The coordinates are fixed (deterministic)
         bears = new List<Bear>

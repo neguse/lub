@@ -37,7 +37,7 @@ public static class TestBlend
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", Width = 64, Height = 64 });
+        App.Config(new ConfigOpts { Width = 64, Height = 64 });
         var zero = new float[] { 0, 0, 0, 0 };
         var half = new float[] { 0.5f, 0.5f, 0.5f, 0.5f };
         // rgb = 1 * 0.5, a = 0.5 + 0 * 0.5

@@ -86,7 +86,7 @@ jobs:
         run: bash scripts/build-ios.sh
 
       - name: Tests on the simulator
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label ios
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend metal --label ios
 
       - name: Save ccache
         uses: actions/cache/save@v4

@@ -15,8 +15,7 @@ public static class Box2d16
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend, Width = 640, Height = 360 });
+        App.Config(new ConfigOpts { Width = 640, Height = 360 });
     }
 
     public static void OnEvent(EventData e)

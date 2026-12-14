@@ -9,11 +9,6 @@ public static class TestOutParams
 {
     const string Key = "test_out_params";
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     public static void OnFrame(float dt)
     {
         Ui.ColorEdit3("color", 0.25f, 0.5f, 0.75f, out var r, out var g, out var b);

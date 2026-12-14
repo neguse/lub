@@ -215,7 +215,7 @@ jobs:
         run: lider/scripts/build-player.sh
 
       - name: Tests (${{ matrix.part }})
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" ${{ matrix.select }}
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend sdlgpu:lavapipe --backend vulkan:lavapipe ${{ matrix.select }}
 
       - name: ccache stats
         if: always()
@@ -389,12 +389,12 @@ jobs:
       - name: Tests (checks)
         if: matrix.part == 'checks'
         shell: bash
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label smoke --label cs-steps --label export --label process
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend d3d12:warp --label smoke --label cs-steps --label export --label process
 
       - name: Tests (runtime)
         if: matrix.part == 'runtime'
         shell: bash
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label cs-vm --label golden --label dotnet-digest
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend d3d12:warp --label cs-vm --label golden --label dotnet-digest
 
       # Log which D3D12 runtime (Agility SDK or inbox) and WARP were loaded, and the feature flags the backend sees.
       # WARP uses the runner's inbox version (the goldens were captured with its output; the NuGet version differs in the LSB).
@@ -403,7 +403,7 @@ jobs:
         shell: bash
         run: |
           ls -1 build-release/D3D12
-          LUB_BACKEND=d3d12:warp ./build-release/lub.exe tests/cs/.lub/all.tcsb --entry TestIndexedDraw \
+          ./build-release/lub.exe tests/cs/.lub/all.tcsb --entry TestIndexedDraw --backend d3d12:warp \
             --capture "$RUNNER_TEMP/info.png" --capture-frame 1 --fixed-dt 0.0166666666666667 2>&1 \
             | grep -E '^d3d12:'
 
@@ -492,7 +492,7 @@ jobs:
 
       # The virtual GPU of the CI runner (Apple Paravirtual device) stops the command buffer with a GPU hang error when processes run in parallel, so one test runs at a time
       - name: Tests (smokes, C# runtime tests on metal, golden, shader cache, tcs child processes)
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label smoke --label cs --label golden --label process --jobs 1 --shard ${{ matrix.shard }}
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend metal --label smoke --label cs --label golden --label process --jobs 1 --shard ${{ matrix.shard }}
 
       - name: ccache stats
         if: always()
@@ -944,16 +944,21 @@ jobs:
           # Linux is built on Ubuntu 24.04 so that it runs on glibc 2.39 environments (such as the claude.ai sandbox)
           - target: linux-x64
             os: ubuntu-24.04
+            backend: sdlgpu:lavapipe
           - target: linux-arm64
             os: ubuntu-24.04-arm
+            backend: sdlgpu:lavapipe
           - target: windows-x64
             os: windows-latest
+            backend: d3d12:warp
             arch: x64
           - target: windows-arm64
             os: windows-11-arm
+            backend: d3d12:warp
             arch: arm64
           - target: macos-arm64
             os: macos-latest
+            backend: metal
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Read this run's artifact list to wait for the kit-common artifact
@@ -1164,7 +1169,7 @@ jobs:
       - name: Verify the kit
         run: |
           unset Platform
-          dotnet run --project tests/lub-test -- --build build-kit --logs "${RUNNER_TEMP}/lub-test-tmp" --label kit --kit "$(ls dist/lub-${{ matrix.target }}.*)"
+          dotnet run --project tests/lub-test -- --build build-kit --logs "${RUNNER_TEMP}/lub-test-tmp" --backend ${{ matrix.backend }} --label kit --kit "$(ls dist/lub-${{ matrix.target }}.*)"
 
       - name: Upload the files of failed tests
         if: failure()

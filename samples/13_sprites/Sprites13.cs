@@ -4,7 +4,7 @@
 // With a score frame, one workload tick advances per rendered frame (the score frame is a count of rendered frames, not wall time).
 // Run it with a Release build on a real desktop GPU for comparable scores (lavapipe is for correctness only).
 // Settings (environment variables): LUB_SPRITE_TARGET_FPS (the FPS to keep, default 60), LUB_SPRITE_BURST (sprites spawned per accepted spawn tick, default 1),
-// LUB_SPRITE_MAX (the most live sprites, default 200000), LUB_SPRITE_INSTANCED (default true), LUB_BACKEND.
+// LUB_SPRITE_MAX (the most live sprites, default 200000), LUB_SPRITE_INSTANCED (default true).
 // CPU profile of the frames before the score: LUB_PROFILE=1 LUB_PROFILE_START_FRAME=3300 LUB_PROFILE_FRAME=3600 LUB_PROFILE_LABEL=sprites13.
 
 using System;
@@ -104,8 +104,7 @@ public static class Sprites13
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend, Width = w, Height = h });
+        App.Config(new ConfigOpts { Width = w, Height = h });
 
         spriteRects = new List<Rect>
         {

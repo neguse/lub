@@ -676,7 +676,7 @@ bool dx_init(Process *proc) {
   }
 
   // Prefer the high-performance adapter when the OS knows the difference.
-  // The device warp (LUB_BACKEND=d3d12:warp) is the WARP software rasterizer —
+  // The device warp (--backend d3d12:warp) is the WARP software rasterizer —
   // deterministic CPU rendering for golden image tests (the lavapipe of D3D12).
   ComPtr<IDXGIAdapter1> adapter;
   if (proc->backend.device == BACKEND_DEVICE_WARP) {

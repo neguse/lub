@@ -41,7 +41,6 @@ public static class TestAppState
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             ReadbackFixedLatency = true,
         });
         rbA = Gfx.Readback("app_state_a");

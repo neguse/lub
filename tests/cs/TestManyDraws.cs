@@ -58,7 +58,6 @@ public static class TestManyDraws
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("many_draws");
         for (var k = 0; k < n; k++)
         {

@@ -11,11 +11,6 @@ public static class TestVorbis
     const string oggPath = "tests/cs/data/test_vorbis_decode.ogg";
     const string notOggPath = "tests/cs/data/test_audio_decode.wav";
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     // Assembles a little endian f32 from its bits
     static float F32(Bytes bytes, int index)
     {

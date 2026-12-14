@@ -9,9 +9,6 @@ public static class Clear00b
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend });
-        Console.WriteLine("backend = " + backend);
         Console.WriteLine("clear demo");
     }
 

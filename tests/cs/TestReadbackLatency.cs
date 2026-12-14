@@ -45,7 +45,6 @@ public static class TestReadbackFixedLatency
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             ReadbackFixedLatency = true,
         });
         rb = Gfx.Readback("fixed");
@@ -92,7 +91,6 @@ public static class TestReadbackNoWait
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             ReadbackFixedLatency = false,
         });
         rb = Gfx.Readback("no_wait");

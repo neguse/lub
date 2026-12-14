@@ -13,11 +13,6 @@ public static class TestArenaNestedCall
     const float uv = 777.0f;
     const int stride = 8; // PN: position 3 + pad 1 + normal 3 + pad 1
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     public static void OnFrame(float dt)
     {
         var mesh = new MeshData { Positions = new List<float>(), Normals = new List<float>() };

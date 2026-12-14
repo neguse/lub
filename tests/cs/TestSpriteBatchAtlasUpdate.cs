@@ -17,7 +17,6 @@ public static class TestSpriteBatchAtlasUpdate
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             Width = 320,
             Height = 180,
         });

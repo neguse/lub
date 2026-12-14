@@ -23,9 +23,10 @@ LubStatus lub_app_config(LubContext *ctx, const LubConfigOpts *d) {
   if (restarting && !app->entry_restarting)
     return lub_api_fail(app, "config: must be called inside OnInit");
 
-  // backend is "<backend>[:<device>]", as env LUB_BACKEND takes it, and
-  // replaces the host's or the environment's choice as a whole.
-  // If unspecified, keep the choice process_init made.
+  // backend is "<backend>[:<device>]", as --backend takes it, and replaces
+  // the default as a whole. The host's choice (--backend) wins over it, and a
+  // value that loses is still parsed, so that a game's mistake shows on every
+  // run. If unspecified, keep the choice process_init made.
   // WASM: the backend is always webgpu, so ignore the setting (so that samples
   // shared with native do not break even if they have a native-specific
   // setting).
@@ -35,12 +36,15 @@ LubStatus lub_app_config(LubContext *ctx, const LubConfigOpts *d) {
     char error[1024];
     if (!backend_choice_parse(d->backend, &choice, error, sizeof(error)))
       return lub_api_fail(app, "config: backend: %s", error);
-    if (restarting) {
-      if (!backend_choice_equal(&choice, &app->proc->backend))
+    if (!backend_choice_equal(&choice, &app->proc->backend)) {
+      if (app->proc->backend_from_host)
+        SDL_Log("config: backend '%.*s' is overridden by --backend",
+                (int)d->backend.len, d->backend.ptr);
+      else if (restarting)
         SDL_Log("config: backend '%.*s' applies after restarting lub",
                 (int)d->backend.len, d->backend.ptr);
-    } else {
-      app->proc->backend = choice;
+      else
+        app->proc->backend = choice;
     }
   }
 #endif

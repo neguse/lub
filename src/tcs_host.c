@@ -169,7 +169,10 @@ int main(int argc, char **argv) {
       opts.capture_frame = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--headless"))
       opts.headless = true;
-    else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
+    else if (!strcmp(argv[i], "--backend") && i + 1 < argc && argv[i + 1][0]) {
+      const char *backend = argv[++i];
+      opts.backend = (LubStr){backend, (int32_t)strlen(backend)};
+    } else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
       const char *path = argv[++i];
       opts.capture_path = (LubStr){path, (int32_t)strlen(path)};
     } else {

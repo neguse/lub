@@ -7,7 +7,7 @@ public static class TestPhysicsBox2dPhase3
 {
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", Width = 320, Height = 180 });
+        App.Config(new ConfigOpts { Width = 320, Height = 180 });
     }
 
     static MoverDesc Mover()
