@@ -14,7 +14,7 @@ lub のゲームコードは、C# のサブセットである TinyC# (`tcs`) で
 - `List<T>` / `Dictionary<K, V>`
 - LINQ メソッドチェーン (`using TinySystem.Linq;`)
 - 演算子オーバーロード (`+ - * / %` と単項 `-`)、整数ビット演算子
-- `Math` / `Random` / `String` の実用サブセット
+- `Math` / `Random` / `String` の実用サブセット (`Random` は `TinySystem.Random`。`using System;` だけで書いた `Random` は `System.Random` とみなされ、`TCS1002` になる)
 
 ## 使えない主な機能
 
