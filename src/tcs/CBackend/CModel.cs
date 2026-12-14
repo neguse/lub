@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Tcs;
 using TinySystem.Text;
 
 namespace TcsC;
@@ -95,7 +96,7 @@ public sealed class CType
     // Instance of TinySystem.Random (the runtime TcsRandom, a GC object)
     public static readonly CType Random = new CType(CTypeKind.Random, null, null, null, null);
     // TinySystem.Text.Utf8Bytes. A value of the struct CEmitter adds (string, start position, length)
-    public const string Utf8BytesStruct = "TinySystem_Text_Utf8Bytes";
+    public const string Utf8BytesStruct = "TinySystem.Text.Utf8Bytes";
     public static readonly CType Utf8Bytes = new CType(CTypeKind.StructVal, Utf8BytesStruct, null, null, null);
     // `object`: reference types as is, int / float / bool are boxed (TcsBox). Casts are checked with the runtime type tag (type_id in the GC header)
     public static readonly CType Object = new CType(CTypeKind.Object, null, null, null, null);
@@ -133,8 +134,8 @@ public sealed class CType
                 case CTypeKind.F32: return "float";
                 case CTypeKind.Bool: return "bool";
                 case CTypeKind.String: return "TcsString *";
-                case CTypeKind.Ref: return "Tcs_" + Names.Id(Name!) + " *";
-                case CTypeKind.StructVal: return "Tcs_" + Names.Id(Name!);
+                case CTypeKind.Ref: return Names.CType(Name!) + " *";
+                case CTypeKind.StructVal: return Names.CType(Name!);
                 case CTypeKind.Array: return "TcsArray *";
                 case CTypeKind.List: return "TcsList *";
                 case CTypeKind.Queue: return "TcsQueue *";
@@ -149,7 +150,7 @@ public sealed class CType
                         case CTypeKind.I32: return "TcsOptI32";
                         case CTypeKind.F32: return "TcsOptF32";
                         case CTypeKind.Bool: return "TcsOptBool";
-                        case CTypeKind.StructVal: return "TcsOpt_S_" + Names.Id(Element.Name!);
+                        case CTypeKind.StructVal: return Names.COptional(Element.Name!);
                     }
                     return CFail.Unsupported;
             }
@@ -232,99 +233,6 @@ public sealed class CType
         }
         return "Object";
     }
-}
-
-public static class Names
-{
-    // The name as a C identifier. An identifier is itself. The text of a method (`Add(int,List<Node>)`, IlNames.MethodName) is its name, `__`,
-    // and its parameter types written without `_` next to `_` (Signature): the part after the last `__` is the signature, so two texts never give one identifier.
-    // Any other name is written as the text that stops the emitter (CFail.Unsupported)
-    public static string Id(string name)
-    {
-        if (IsId(name)) return name;
-        var u = new Utf8Bytes(name);
-        int head = 0;
-        while (head < u.Length && u[head] != '(' && u[head] != '<') head++;
-        if (head == u.Length || u[u.Length - 1] != ')') return CFail.Unsupported;
-        string start = u.Slice(0, head).ToString();
-        if (!IsId(start)) return CFail.Unsupported;
-        string? sig = Signature(u, u[head] == '(' ? head + 1 : head, u.Length - 1);
-        return sig == null ? CFail.Unsupported : start + "__" + sig;
-    }
-
-    // The bytes [from, to) of the text of a method as part of a C identifier: letters and digits are themselves, `_` between two of them is itself,
-    // and every other character is `Z` and a letter (`Z` itself is `ZZ`). null when the text has a character that has no letter
-    private static string? Signature(Utf8Bytes u, int from, int to)
-    {
-        var parts = new List<string>();
-        bool lastAlnum = false;
-        for (int i = from; i < to; i++)
-        {
-            int c = u[i];
-            string code = "";
-            if (c == 'Z') code = "ZZ";
-            else if (IsAlnum(c)) code = u.Slice(i, 1).ToString();
-            else if (c == '_') code = lastAlnum && i + 1 < to && IsAlnum(u[i + 1]) ? "_" : "Zu";
-            else if (c == ',') code = "Zc";
-            else if (c == '<') code = "Zl";
-            else if (c == '>') code = "Zg";
-            else if (c == '?') code = "Zq";
-            else if (c == '(') code = "Zp";
-            else if (c == ')') code = "Zr";
-            else if (c == '.') code = "Zd";
-            else if (c == ' ') code = "Zs";
-            else if (c == '!') code = "Zx";
-            else if (c == ':') code = "Zo";
-            else if (c == '[' && i + 1 < to && u[i + 1] == ']')
-            {
-                code = "Za";
-                i++;
-            }
-            else return null;
-            parts.Add(code);
-            lastAlnum = c != '_' && code != "Zu" && IsAlnum(c);
-        }
-        return string.Join("", parts);
-    }
-
-    private static bool IsAlnum(int c)
-    {
-        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9';
-    }
-
-    // Names usable as C identifiers ([A-Za-z_][A-Za-z0-9_]*)
-    public static bool IsId(string name)
-    {
-        var u = new Utf8Bytes(name);
-        bool ok = u.Length > 0;
-        for (int i = 0; i < u.Length && ok; i++)
-        {
-            int c = u[i];
-            bool letter = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_';
-            bool digit = c >= '0' && c <= '9';
-            if (!letter && !(digit && i > 0)) ok = false;
-        }
-        return ok;
-    }
-
-    public static string Class(string name) => "Tcs_" + Id(name);
-    public static string Field(string name) => "f_" + Id(name);
-    public static string StaticField(string cls, string name) => "tcs_s_" + Id(cls) + "_" + Id(name);
-    public static string Method(string cls, string name) => "tcs_m_" + Id(cls) + "_" + Id(name);
-    public static string StaticInit(string cls) => "tcs_sinit_" + Id(cls);
-    public static string InterfaceCheck(string iface) => "tcs_is_" + Id(iface);
-    public static string StaticPlace(string cls, string name) => "tcs_sp_" + Id(cls) + "_" + Id(name);
-    public static string New(string cls) => "tcs_new_" + Id(cls);
-    public static string TypeId(string cls) => "TCS_TYPE_" + Id(cls);
-    public static string TypeIdMax(string cls) => "TCS_TYPE_MAX_" + Id(cls);
-    public static string Dispatch(string cls, string method) => "tcs_dispatch_" + Id(cls) + "_" + Id(method);
-    public static string Init(string cls) => "tcs_init_" + Id(cls);
-    public static string RecordEq(string cls) => "tcs_eq_" + Id(cls);
-    public static string StructCtor(string st) => "tcs_ctor_S_" + Id(st);
-    public static string StructEq(string st) => "tcs_eq_S_" + Id(st);
-    public static string ClassLayout(string cls) => "tcs_layout_C_" + Id(cls);
-    public static string StructLayout(string st) => "tcs_layout_S_" + Id(st);
-    public static string NullableLayout(string st) => "tcs_layout_N_" + Id(st);
 }
 
 public static class Constants

@@ -404,7 +404,7 @@ public sealed class Lookup
             {
                 foreach (var nested in rt.Decl.Nested)
                 {
-                    if (nested.Name == name) return new Found(RefKind.Type, _c.Interner.OfDecl(nested, TypeArgsOf(e)));
+                    if (nested.Name == name && nested.TypeParams.Count == (e.List == null ? 0 : e.List.Count)) return new Found(RefKind.Type, _c.Interner.OfDecl(nested, TypeArgsOf(e)));
                 }
             }
             if (!isStatic && name == "ToString")
@@ -456,7 +456,7 @@ public sealed class Lookup
     public Found InNamespace(Node e, string ns, string name)
     {
         string full = ns + "." + name;
-        if (_c.TypesByFullName.TryGetValue(full, out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, e.List == null ? 0 : e.List.Count), out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
         TypeSym? st;
         if (ns == "TinySystem" && name == "List") st = _c.Interner.StaticRef("TinySystem.List");
         else if (ns == "TinySystem" && name == "Math") st = _c.Interner.StaticRef("TinySystem.Math");

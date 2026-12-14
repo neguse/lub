@@ -364,9 +364,9 @@ public class SubsetDiagnosticTests
         AssertUnsupportedError(result, "CheckedStatement");
     }
 
-    // C# static fields are separate per closed type; static fields of a generic type are unsupported
+    // C# static fields are separate per closed type, and so are those of tcs: a static of `Counter<int>` is `Counter<int>.Made`
     [Fact]
-    public void StaticFieldOfGenericType_IsUnsupported()
+    public void StaticFieldOfGenericType_IsAccepted()
     {
         var result = Checker.Check(["""
             public class Counter<T>
@@ -379,10 +379,7 @@ public class SubsetDiagnosticTests
             }
             """]);
 
-        var errors = result.Errors.Where(e => e.Contains("GenericStaticField")).ToList();
-        Assert.Equal(2, errors.Count);
-        Assert.Contains(errors, e => e.Contains("(3,"));
-        Assert.Contains(errors, e => e.Contains("(4,"));
+        Assert.Empty(result.Errors);
     }
 
     [Fact]

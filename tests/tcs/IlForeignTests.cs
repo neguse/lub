@@ -86,7 +86,7 @@ public class IlForeignTests
             """]);
         Assert.Empty(program.Diagnostics);
         var get = program.ForeignMethods.Single(m => m.Name == "lub.blob.get");
-        Assert.Equal("Lub_Blob", get.Receiver);
-        Assert.True(program.Classes.Single(c => c.Name == "Lub_Blob").IsExternal);
+        Assert.Equal("Lub.Blob", get.Receiver);
+        Assert.True(program.Classes.Single(c => c.Name == "Lub.Blob").IsExternal);
     }
 }

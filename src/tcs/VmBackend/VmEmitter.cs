@@ -111,7 +111,7 @@ public static class VmEmitter
             }
             if (fresh.Count == 0) continue;
             string owner = o.Name;
-            m.Request(owner + ".<reload-static>", def => new FunctionCompiler(m, def, owner).CompileStaticInit(fresh, false));
+            m.Request(Names.ReloadStatic(owner), def => new FunctionCompiler(m, def, owner).CompileStaticInit(fresh, false));
         }
         m.CompilePending();
         if (fail.Failed) return new List<int>();
@@ -158,7 +158,7 @@ public static class VmEmitter
                 }
                 if (inits.Count == 0 || m.IsLazyStatic(o.Name) != lazy) continue;
                 string name = o.Name;
-                m.Request(name + ".<static>", def => new FunctionCompiler(m, def, name).CompileStaticInit(inits, lazy));
+                m.Request(Names.StaticInit(name), def => new FunctionCompiler(m, def, name).CompileStaticInit(inits, lazy));
             }
         }
 
@@ -176,20 +176,17 @@ public static class VmEmitter
                 if (x.Name != "Main()" || !x.IsStatic) continue;
                 var mc = c;
                 var main = x;
-                m.Entry = m.Request(mc.Name + ".Main()", def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
+                m.Entry = m.Request(Names.Display(mc.Name, "Main()"), def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
             }
         }
         foreach (var export in exports)
         {
+            // The class is the text before the last `.` that is not in the parameter list (`N.Game.Add(N.Item)`)
             int dot = -1;
             var u = new TinySystem.Text.Utf8Bytes(export);
-            for (int i = u.Length - 1; i >= 0; i--)
+            for (int i = 0; i < u.Length && u[i] != '('; i++)
             {
-                if (u[i] == '.')
-                {
-                    dot = i;
-                    break;
-                }
+                if (u[i] == '.') dot = i;
             }
             string head = ContractFacts.Sub(export, 0, dot < 0 ? 0 : dot);
             ExClass? cls = null;
@@ -212,7 +209,7 @@ public static class VmEmitter
                 if (!x.IsStatic || !(mname == "*" || x.CsName == mname || x.Name == mname)) continue;
                 var ec = cls;
                 var method = x;
-                m.Request(ec.Name + "." + method.Name, def => new FunctionCompiler(m, def, ec.Name).CompileMethod(method));
+                m.Request(Names.Display(ec.Name, method.Name), def => new FunctionCompiler(m, def, ec.Name).CompileMethod(method));
             }
         }
         // Per-module mixing (X-4): instance methods of classes that implement a --ref module's interface are called from the C module
@@ -225,7 +222,7 @@ public static class VmEmitter
                 if (x.IsStatic || x.Body == null) continue;
                 var hc = c;
                 var method = x;
-                m.Request(hc.Name + "." + method.Name, def => new FunctionCompiler(m, def, hc.Name).CompileMethod(method));
+                m.Request(Names.Display(hc.Name, method.Name), def => new FunctionCompiler(m, def, hc.Name).CompileMethod(method));
             }
         }
         // Reload hooks (hot-reload §8): the instance OnReload and the static OnReload of the entry type
@@ -235,10 +232,10 @@ public static class VmEmitter
             foreach (var x in c.Methods)
             {
                 if (x.Name != "OnReload()") continue;
-                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == c.Name + ".Main()")) continue;
+                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == Names.Display(c.Name, "Main()"))) continue;
                 var rc = c;
                 var method = x;
-                m.Request(rc.Name + "." + method.Name, def => new FunctionCompiler(m, def, rc.Name).CompileMethod(method));
+                m.Request(Names.Display(rc.Name, method.Name), def => new FunctionCompiler(m, def, rc.Name).CompileMethod(method));
             }
         }
         m.CompilePending();
@@ -272,7 +269,7 @@ public static class VmEmitter
                     if (f.IsStatic || f.Init == null) continue;
                     var field = f;
                     string typeName = name;
-                    m.Request(typeName + ".<init>" + field.Name, def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field, positional));
+                    m.Request(Names.FieldInit(typeName, field.Name), def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field, positional));
                     added = true;
                 }
             }

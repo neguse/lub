@@ -20,7 +20,7 @@ static TcsString *tcs_static_string(const char *text) {
   hdr->size = sizeof(TcsString) + length;
   hdr->kind = TCS_KIND_RAW;
   hdr->flags = TCS_GC_STATIC;
-  hdr->type_id = TCS_TYPE_STRING;
+  hdr->type_id = TCS_TYPEID_STRING;
   string = TCS_GC_PAYLOAD(hdr);
   string->length = length;
   memcpy(string->data, text, length + 1);

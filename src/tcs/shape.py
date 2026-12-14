@@ -96,7 +96,7 @@ def compiler(*names):
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "Identity.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
@@ -515,16 +515,16 @@ PREDICATES = [
      lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError|HasSyntaxError)\b|StartsWith\(\"CS\"\)", strings=True)
      + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")),
     ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"
-     "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", False,
+     "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", True,
      lambda: find(files(COMPILER, ".cs"), r"AbstractClass|GenericStaticField|ArrayInitializerExpression|IsRecordClassMember|CheckGenericTypeTest"
                   r"|StructInterfaceConstraint|IsCollidingOverload|GenericArityOverload|Utf8Bytes in string conversion|\"TCS1003\"", strings=True)),
     ("no-reserved-names", "名前の text が衝突しないので、予約名の制約 (List や Math などの型名、new、ctor、self、__ で始まる名前、"
-     "_ を含む型名、ASCII でない識別子) が無い", False,
+     "_ を含む型名、ASCII でない識別子) が無い", True,
      lambda: find(files(COMPILER, ".cs"), r"NonAsciiIdentifier|DoubleUnderscoreIdentifier|Underscore(Namespace|Type)Name|ReservedIdentifier"
                   r"|RuntimeGlobal|ReservedClassKey", strings=True)),
 
     # lowering and IL
-    ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", False,
+    ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", True,
      lambda: find(layer("image"), r"\bnew\s+(Refusal|Diagnostic)\s*\(|\bDiagnostics\.Add\(|\.Error\(")),
     ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", True,
      lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
@@ -568,9 +568,9 @@ PREDICATES = [
                   r"vm_batch|restart_required|\.batch\b|tvm_apply_batch|\bPlan\b|\"batch\"", strings=True)),
     ("reload-continues", "利用者が結果を理解できる reload は止めずに続け、何が起きたかを note に出す。作り直すのは VM が続けようの無いときだけ", False,
      lambda: test_named("Reload_ContinuesWithANote_AndRestartsOnlyWhenItCannotContinue")),
-    ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", False,
+    ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", True,
      lambda: find(files("tools/lub-gen", ".cs"), r"\"[^\"]*\b(Tcs_|tcs_m_|tcs_entry_|tcs_new_)|\"[^\"]*\bf_\"|__string", strings=True)
-     + test_named("CSymbols_DecodeToTheirIdentity")),
+     + test_named("CSymbols_DecodeToTheirIdentity") + test_named("CollidingHostNames_AreRefusedAtTheDeclaration")),
 ]
 
 

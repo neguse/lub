@@ -977,7 +977,7 @@ public sealed class StatementBinder
                     // The value of the variable: a cast that explicitly converts the element to its type (the same conversion as C#'s foreach; checked with the same rules as a cast).
                     // The element is an unnamed local, a temporary of the body
                     item = new LocalSym("", elem);
-                    item.IlName = "__tcs_b" + _b.Temps.Count;
+                    item.IlName = Names.Temp("b" + _b.Temps.Count);
                     _b.Temps.Add(item);
                     // The element comes before what the collection needs
                     _b.SwapTemps(first, afterCollection, _b.Temps.Count);

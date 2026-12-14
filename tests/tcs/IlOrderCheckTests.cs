@@ -64,7 +64,7 @@ public class IlOrderCheckTests
         Assert.Empty(Found(Return(read)));
         Assert.Single(Found(Return(Add(read, A))));
         // A field of the object a method runs on, and of a struct, does nothing
-        Assert.Empty(Found(Return(Add(new IlField(new IlVar("self", Box, null), IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), A))));
+        Assert.Empty(Found(Return(Add(new IlField(new IlVar("<this>", Box, null), IlNames.Named(IlRefKind.Field, "", "F"), IlType.Int, null), A))));
         Assert.Empty(Found(Return(Add(new IlField(new IlVar("s", Pt, null), IlNames.Named(IlRefKind.Field, "", "X"), IlType.Int, null), A))));
     }
 

@@ -1,7 +1,7 @@
 namespace TinyCs.Tests;
 
 // Pins the mapping of user-defined operator overloads (binary + - * / % / unary -)
-// to the IL methods __add/__sub/__mul/__div/__mod/__unm.
+// to the IL methods op_Addition/op_Subtraction/op_Multiply/op_Division/op_Modulus/op_UnaryNegation (their metadata names).
 // Multiple overloads of the same operator are picked by the static types of the operands.
 public class OperatorOverloadTests
 {

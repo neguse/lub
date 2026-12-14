@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// Naming rules (HostNames). Members of user types stay as C# identifiers,
+// Naming rules (Names). Members of user types stay as C# identifiers,
 // and reference-only types (--ref, host) are mapped to snake_case / UPPER_SNAKE and referenced by lowercase paths (the source of IL foreign names and C host function names).
 public class HostNamingTests
 {
@@ -19,7 +19,7 @@ public class HostNamingTests
     [InlineData("Rgba32f", "rgba32f")]
     public void HostMember_MapsToSnakeCase(string csharp, string host)
     {
-        Assert.Equal(host, Tcs.HostNames.HostMember(csharp));
+        Assert.Equal(host, Tcs.Names.HostMember(csharp));
     }
 
     [Theory]
@@ -31,7 +31,7 @@ public class HostNamingTests
     [InlineData("End", "END")]
     public void HostConst_MapsToUpperSnake(string csharp, string host)
     {
-        Assert.Equal(host, Tcs.HostNames.HostConst(csharp));
+        Assert.Equal(host, Tcs.Names.HostConst(csharp));
     }
 
     [Fact]
@@ -228,6 +228,84 @@ public class HostNamingTests
         var result = Checker.Check([source], null, [LubStub]);
         Assert.True(result.Success, string.Join("\n", result.Errors));
         Assert.Empty(result.Warnings);
+    }
+
+    // The host names are not injective, and the host binds --ref declarations by them: of two --ref declarations with one host name,
+    // the later one is refused where it is declared. A type has its path, a member of a data class or a struct its place in the layout,
+    // and a member the program reaches its text in its type (a property with accessors, the names of its accessors)
+    [Theory]
+    [InlineData("namespace A { public static class F { public static int DrawRect(int x) => 0; public static int draw_rect(int x) => 0; } }",
+        "(1,79): error TCS1001: unsupported syntax: HostNameCollision(draw_rect, A.F.DrawRect)")]
+    [InlineData("namespace A { public class H { public int DrawRect(int x) => 0; public int draw_rect(int x) => 0; } }",
+        "(1,65): error TCS1001: unsupported syntax: HostNameCollision(draw_rect, A.H.DrawRect)")]
+    [InlineData("namespace A { public static class F { public static int DrawRect; public static int draw_rect() => 0; } }",
+        "(1,67): error TCS1001: unsupported syntax: HostNameCollision(draw_rect, A.F.DrawRect)")]
+    [InlineData("namespace A { public static class F { public static int X => 0; public static int GetX() => 0; } }",
+        "(1,65): error TCS1001: unsupported syntax: HostNameCollision(get_x, A.F.X)")]
+    [InlineData("namespace A { public class P { public int DrawRect; int draw_rect; } }",
+        "(1,57): error TCS1001: unsupported syntax: HostNameCollision(draw_rect, A.P.DrawRect)")]
+    [InlineData("namespace A { public struct V { public int DrawRect; public int draw_rect { get; set; } } }",
+        "(1,54): error TCS1001: unsupported syntax: HostNameCollision(draw_rect, A.V.DrawRect)")]
+    [InlineData("namespace A { public enum E { DrawRect, DRAW_RECT } }",
+        "(1,41): error TCS1001: unsupported syntax: HostNameCollision(DRAW_RECT, A.E.DrawRect)")]
+    [InlineData("namespace Gfx { public static class F { } }\nnamespace GFX { public static class F { } }",
+        "(2,17): error TCS1001: unsupported syntax: HostNameCollision(gfx.f, Gfx.F)")]
+    [InlineData("namespace A { public static class Gfx { public static class F { } } }\nnamespace A.gfx { public static class F { } }",
+        "(2,19): error TCS1001: unsupported syntax: HostNameCollision(a.gfx.f, A.Gfx.F)")]
+    [InlineData("namespace A { public class Box { } public class Box<T> { } }",
+        "(1,36): error TCS1001: unsupported syntax: HostNameCollision(a.box, A.Box)")]
+    [InlineData("namespace A { public static class B { public static void C_d() { } } public static class B_c { public static void D() { } } }",
+        "(1,96): error TCS1001: unsupported syntax: HostCSymbolCollision(tcs_host_a_b_c_d, A.B.C_d)")]
+    public void CollidingHostNames_AreRefusedAtTheDeclaration(string stub, string error)
+    {
+        var result = Checker.Check(["public static class G { public static void Main() { } }"], null, [stub]);
+
+        Assert.Equal([error], result.Errors);
+    }
+
+    // What the host does not bind by one name is not refused: members of two enums under one container (bound within their enums),
+    // a field in the layout and a method (a struct field and a host function), a private member and a public one (the host binds no private member),
+    // and names the host keeps apart (DrawRect and Draw_Rect are draw_rect and draw__rect). Overloads are refused where they are called (MethodOverload)
+    [Fact]
+    public void HostNamesTheHostKeepsApart_AreAccepted()
+    {
+        const string stub = """
+            namespace A
+            {
+                public enum E1 { None = 1 }
+                public enum E2 { None = 2 }
+                public class P { public int Width; public int width() => 0; }
+                public static class F
+                {
+                    static int count;
+                    public static int Count() => count;
+                    public static int DrawRect(int x) => 0;
+                    public static int Draw_Rect(int x) => 0;
+                    public static int Use(int x) => 0;
+                    public static int Use(float x) => 0;
+                }
+            }
+            """;
+        const string source = """
+            public static class G
+            {
+                public static int Main() => (int)A.E1.None + (int)A.E2.None + new A.P().width() + A.F.Count() + A.F.DrawRect(1) + A.F.Draw_Rect(2);
+            }
+            """;
+        var result = Checker.Check([source], null, [stub]);
+
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+    }
+
+    // The host binds no private member of a --ref type (written private, or with no access modifier in a class), and the program is outside the type
+    [Fact]
+    public void UsingAPrivateRefMember_IsCS0122()
+    {
+        var result = Checker.Check(["public static class G { public static int Main() => A.F.count + A.F.Count(); }"], null,
+            ["namespace A { public static class F { static int count; private static int Count() => count; } }"]);
+
+        Assert.Equal(["(1,53): error CS0122: 'A.F.count' is inaccessible due to its protection level",
+            "(1,65): error CS0122: 'A.F.Count' is inaccessible due to its protection level"], result.Errors);
     }
 
     [Fact]

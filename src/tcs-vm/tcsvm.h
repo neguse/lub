@@ -112,9 +112,9 @@ TvmStatus tvm_apply_batch(TvmVm *vm, const uint8_t *batch, size_t size);
    - i int (including enum), f float, b bool, s string, o other references
      (host data class objects, List, delegate, etc.)
    - S{type}: struct value (type is the IL type name, spelled as in tvm_type;
-     the stub's `Eng.Vec2` is "Eng_Vec2", `Eng.Vec2?` is "Eng_Vec2?", `int?` is
+     the stub's `Eng.Vec2` is "Eng.Vec2", `Eng.Vec2?` is "Eng.Vec2?", `int?` is
      "int?")
-   - &term: out argument, allowed only in params ("&i", "&S{Eng_Vec2}", etc.)
+   - &term: out argument, allowed only in params ("&i", "&S{Eng.Vec2}", etc.)
    Fields of an S{type} struct are limited to int / float / bool / enum and
    structs made only of those. If the format is wrong, tvm_host returns 0.
    args[k] is the k-th term of params; for
@@ -153,8 +153,8 @@ const char *tvm_object_type(const void *object); /* Type name */
 void *tvm_string_new(TvmVm *vm, const char *data, size_t len);
 const char *tvm_string_data(const void *string, size_t *len);
 
-/* Looks up a type by name (a class by its IL name "Eng_Opts", List as
-   "List<Eng_Opts>", arrays as "int[]", and the element types int / float / bool
+/* Looks up a type by name (a class by its C# path "Eng.Opts", List as
+   "List<Eng.Opts>", arrays as "int[]", and the element types int / float / bool
    are spelled the same way). NULL if missing. The type table is recreated on
    load and reload, so a host that caches types or offsets must look them up
    again when tvm_types_version changes (the version never has the same value

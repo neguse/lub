@@ -202,7 +202,7 @@ public static class Bindings
             }
             """);
         string[] gen = ["tcs", "--stub", "cs-lib/lub_stub.cs", "--source", entry];
-        foreach (var (name, option) in new[] { ("default", Array.Empty<string>()), ("display", new[] { "--entry", "MyGame.Game" }), ("il", new[] { "--entry", "MyGame_Game" }) })
+        foreach (var (name, option) in new[] { ("default", Array.Empty<string>()), ("display", new[] { "--entry", "MyGame.Game" }) })
         {
             var c = Path.Combine(dir, "entry_" + name + ".c");
             await Prepare.MustLubGen(run, [.. gen, .. option, "-o", c]);

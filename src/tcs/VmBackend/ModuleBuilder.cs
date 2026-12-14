@@ -694,7 +694,7 @@ public sealed class ModuleBuilder
         type = Map(info.Type);
         int slot = _statics.Count;
         foreach (var l in Leaves(type)) _statics.Add(Info(l.Type));
-        var sf = new StaticField(cls + "." + field, slot, type);
+        var sf = new StaticField(Names.Display(cls, field), slot, type);
         _staticFields.Add(sf);
         _staticSlots[key] = sf;
         return slot;
@@ -761,7 +761,7 @@ public sealed class ModuleBuilder
         if (_initFlags.TryGetValue(owner, out slot)) return slot;
         slot = _statics.Count;
         _statics.Add(new RegInfo(Kind.Bool, NoType));
-        _staticFields.Add(new StaticField(owner + ".<init>", slot, VType.Bool));
+        _staticFields.Add(new StaticField(Names.StaticInitFlag(owner), slot, VType.Bool));
         _initFlags[owner] = slot;
         return slot;
     }

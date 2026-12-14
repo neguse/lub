@@ -402,7 +402,7 @@ public sealed class TypeTable
     // A number for each declaration that goes into a key hash
     private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
     private int _serial = TypeSym.SharedCount;
-    // The types the program declares, by full name (where the library's System.ValueTupleN is)
+    // The types the program declares, by Compilation.TypeKey (where the library's System.ValueTuple of each arity is)
     private readonly Dictionary<string, TypeDeclSym>? _declared;
     // The members of the built-in types (Builtins.Catalog), made on the first lookup
     public Dictionary<string, List<Symbol>>? Catalog;
@@ -493,7 +493,7 @@ public sealed class TypeTable
             case TypeKind.Tuple:
                 {
                     TypeDeclSym? vt = null;
-                    if (_declared != null) _declared.TryGetValue("System.ValueTuple" + t.Args!.Count, out vt);
+                    if (_declared != null) _declared.TryGetValue(Compilation.TupleKey(t.Args!.Count), out vt);
                     if (vt != null) return OfDecl(vt, t.Args).Canon;
                     break;
                 }
@@ -747,8 +747,14 @@ public sealed class Symbol
     public bool HasBody;
     // A positional member of a record: its property, and the constructor that takes them all
     public bool IsPositional;
+    // A member written private, or with no access modifier in a class or a struct (Declarer.MarkPrivate)
+    public bool IsPrivate;
     // A property declaration none of whose accessors has a body: it is its field
     public bool IsBodiless;
+    // A property reached through its accessors: one of an interface, or one the program declares with an accessor that has a body / expression body
+    // (an auto-implemented property, a positional member of a record and a property of a built-in type are their fields)
+    public bool IsCustomProperty => Kind == SymKind.Property
+        && (Owner != null && Owner.IsInterface || IsDeclared && !IsPositional && !(IsBodiless || !HasGetter && !HasSetter && !IsInit));
     // A property written as `T P => e;`
     public bool IsExpressionBodied;
     // A property whose set accessor is written before its get accessor
@@ -771,6 +777,7 @@ public sealed class Symbol
         Operator = from.Operator;
         HasBody = from.HasBody;
         IsPositional = from.IsPositional;
+        IsPrivate = from.IsPrivate;
         IsBodiless = from.IsBodiless;
         IsExpressionBodied = from.IsExpressionBodied;
         SetterFirst = from.SetterFirst;
@@ -829,7 +836,7 @@ public sealed class TypeDeclSym
     // Name with the namespace and outer types joined by .
     public string FullName;
     public string Namespace;
-    // IL type name (A.B.C → A_B_C; the host path for --ref types)
+    // The name of the type in IL and in the export: its C# path (Names.TypePath, Names.ClosedType)
     public string IlName;
     // The references IL nodes hold to this type (IlNames makes each once): the type, the constructor it has without declaring one (of a new object, of a struct), its equality
     public IlRef? Ref;
@@ -876,7 +883,7 @@ public sealed class TypeDeclSym
         Name = name;
         FullName = fullName;
         Namespace = ns;
-        IlName = fullName.Replace(".", "_");
+        IlName = Names.TypePath(fullName);
         DeclKind = declKind;
         Decl = decl;
     }

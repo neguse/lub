@@ -150,24 +150,15 @@ public static class IlTypes
         return null;
     }
 
-    // Names spelled like a C# keyword are displayed with @ (`@event.C`)
-    private static string EscapedName(string fullName)
+    // The name String.FormatEnum and String.JoinEnum use for an enum type: the name of its entry in the module's enum metadata (IlExport).
+    // null for a type that is not an enum of a supported underlying type
+    public static string? EnumTypeRef(TypeSym t)
     {
-        var parts = fullName.Split('.');
-        for (int i = 0; i < parts.Length; i++)
-        {
-            if (Lexer.IsKeyword(parts[i])) parts[i] = "@" + parts[i];
-        }
-        return string.Join(".", parts);
-    }
-
-    // The name of the entry of a declared type in the export, which is the name an IL type of it carries.
-    // A --ref class or struct is under its full name (namespace and outer types joined with _), and a --ref enum under its display name
-    public static string EntryName(TypeDeclSym d)
-    {
-        if (!d.IsRef) return d.IlName;
-        if (d.IsEnum) return Display(d.SelfType());
-        return d.FullName.Replace(".", "_");
+        if (t.Kind != TypeKind.Enum || t.Decl == null) return null;
+        var b = EnumUnderlying(t);
+        if (b == null) return null;
+        if (b.Kind != TypeKind.UInt && b.Kind != TypeKind.Byte && b.Kind != TypeKind.Short && b.Kind != TypeKind.Int) return null;
+        return t.Decl.IlName;
     }
 
     // The type as IL holds it
@@ -190,7 +181,7 @@ public static class IlTypes
 
     private static IlType PlainType(TypeSym t)
     {
-        string text = DisplayPlain(t);
+        string text = Names.TypeDisplayPlain(t);
         switch (t.Kind)
         {
             case TypeKind.Void: return new IlType(IlTypeKind.Void, text);
@@ -221,7 +212,7 @@ public static class IlTypes
             case TypeKind.KeyCollection:
             case TypeKind.ValueCollection:
                 {
-                    var dict = new IlType(IlTypeKind.Dict, "System.Collections.Generic.Dictionary<" + Display(t.Arg(0)) + ", " + Display(t.Arg(1)) + ">");
+                    var dict = new IlType(IlTypeKind.Dict, "System.Collections.Generic.Dictionary<" + Names.TypeDisplay(t.Arg(0)) + ", " + Names.TypeDisplay(t.Arg(1)) + ">");
                     dict.Args.Add(Type(t.Arg(0)));
                     dict.Args.Add(Type(t.Arg(1)));
                     return IlType.Of1(t.Kind == TypeKind.KeyCollection ? IlTypeKind.DictKeys : IlTypeKind.DictValues, text, dict);
@@ -250,93 +241,11 @@ public static class IlTypes
                     if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0) break;
                     var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
                     var r = new IlType(kind, text);
-                    r.Name = EntryName(d);
+                    r.Name = d.IlName;
                     return r;
                 }
         }
         return new IlType(IlTypeKind.Named, text);
-    }
-
-    // Roslyn's ToDisplayString (the type notation for the C backend)
-    public static string Display(TypeSym t)
-    {
-        if (t.Annotated) return DisplayPlain(t) + "?";
-        return DisplayPlain(t);
-    }
-
-    private static string DisplayPlain(TypeSym t)
-    {
-        switch (t.Kind)
-        {
-            case TypeKind.Nullable: return Display(t.Elem) + "?";
-            case TypeKind.Array: return Display(t.Elem) + "[]";
-            case TypeKind.List: return "System.Collections.Generic.List<" + Display(t.Elem) + ">";
-            case TypeKind.Dict: return "System.Collections.Generic.Dictionary<" + Display(t.Arg(0)) + ", " + Display(t.Arg(1)) + ">";
-            case TypeKind.HashSet: return "System.Collections.Generic.HashSet<" + Display(t.Elem) + ">";
-            case TypeKind.Queue: return "System.Collections.Generic.Queue<" + Display(t.Elem) + ">";
-            case TypeKind.KeyValuePair: return "System.Collections.Generic.KeyValuePair<" + Display(t.Arg(0)) + ", " + Display(t.Arg(1)) + ">";
-            case TypeKind.KeyCollection:
-            case TypeKind.ValueCollection:
-                return "System.Collections.Generic.Dictionary<" + Display(t.Arg(0)) + ", " + Display(t.Arg(1)) + ">." + t.Name;
-            case TypeKind.Tuple:
-                {
-                    // If elements have names, write them after the type (`(int x, int y)`)
-                    var parts = new List<string>();
-                    for (int i = 0; i < t.Args!.Count; i++)
-                    {
-                        string name = t.Names != null && i < t.Names.Count ? t.Names[i] : "";
-                        parts.Add(name != "" ? Display(t.Args[i]) + " " + name : Display(t.Args[i]));
-                    }
-                    return "(" + string.Join(", ", parts) + ")";
-                }
-            case TypeKind.Delegate:
-                {
-                    var parts = new List<string>();
-                    foreach (var a in t.Args!) parts.Add(Display(a));
-                    if (t.Ret!.Kind == TypeKind.Void)
-                    {
-                        if (parts.Count == 0) return "System.Action";
-                        return "System.Action<" + string.Join(", ", parts) + ">";
-                    }
-                    parts.Add(Display(t.Ret));
-                    return "System.Func<" + string.Join(", ", parts) + ">";
-                }
-            case TypeKind.Class:
-            case TypeKind.Struct:
-            case TypeKind.Interface:
-            case TypeKind.Enum:
-                // The library's System.ValueTupleN is displayed in tuple syntax (`(T1, T2)`)
-                if (t.Decl != null && t.Decl.File.IsLibrary && t.Decl.FullName.StartsWith("System.ValueTuple"))
-                {
-                    var parts = new List<string>();
-                    if (t.Args != null && t.Args.Count > 0)
-                    {
-                        foreach (var a in t.Args) parts.Add(Display(a));
-                    }
-                    else
-                    {
-                        foreach (var p in t.Decl.TypeParams) parts.Add(p);
-                    }
-                    return "(" + string.Join(", ", parts) + ")";
-                }
-                if (t.Decl != null)
-                {
-                    var name = EscapedName(t.Decl.FullName);
-                    if (t.Args != null && t.Args.Count > 0)
-                    {
-                        var parts = new List<string>();
-                        foreach (var a in t.Args) parts.Add(Display(a));
-                        return name + "<" + string.Join(", ", parts) + ">";
-                    }
-                    if (t.Decl.TypeParams.Count > 0) return name + "<" + string.Join(", ", t.Decl.TypeParams) + ">";
-                    return name;
-                }
-                break;
-            case TypeKind.Utf8Bytes: return "TinySystem.Text.Utf8Bytes";
-            case TypeKind.Rune: return "System.Text.Rune";
-            case TypeKind.Random: return "TinySystem.Random";
-        }
-        return t.Name;
     }
 
     // The members that make up the value (fields and auto-implemented properties, including positional properties).
@@ -402,17 +311,6 @@ public static class IlTypes
             if (c.Kind == SymKind.Method && c.ParamCount == 0 && !c.IsStatic) return true;
         }
         return false;
-    }
-
-
-    // Whether there is an accessor with a body / expression body (false for auto-implemented and built-in properties)
-    public static bool IsCustomProperty(Symbol p)
-    {
-        if (p.Kind != SymKind.Property) return false;
-        if (p.Owner != null && p.Owner.IsInterface) return true;
-        // A property the program declares with an accessor that has a body (a positional member of a record and a property of a built-in type have none)
-        if (!p.IsDeclared || p.IsPositional) return false;
-        return !(p.IsBodiless || !p.HasGetter && !p.HasSetter && !p.IsInit);
     }
 }
 

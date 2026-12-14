@@ -189,7 +189,7 @@ public static class BoundTypes
     {
         if (s == null || s.IsConst || s.Owner == null || s.Owner.IsInterface) return false;
         if (s.Kind == SymKind.Field) return true;
-        return s.Kind == SymKind.Property && !IlTypes.IsCustomProperty(s);
+        return s.Kind == SymKind.Property && !s.IsCustomProperty;
     }
 
     public static bool IsConstant(Symbol? s)
@@ -211,7 +211,7 @@ public static class BoundTypes
     // A property whose accessors are methods of a class or an interface the program declares
     public static bool IsAccessed(Symbol? s)
     {
-        if (s == null || s.Kind != SymKind.Property || s.IsConst || s.Builtin != "" || !IlTypes.IsCustomProperty(s)) return false;
+        if (s == null || s.Kind != SymKind.Property || s.IsConst || s.Builtin != "" || !s.IsCustomProperty) return false;
         return s.Owner != null;
     }
 

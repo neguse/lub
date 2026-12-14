@@ -474,8 +474,8 @@ struct VmLub_AppStatus {
   bool f_running;
   int32_t f_reloads;
   int32_t f_restarts;
-  void *f_build_error;
-  void *f_reload_notes;
+  void *f_build_0error;
+  void *f_reload_0notes;
 };
 struct VmLub_ProjectInputs {
   uint32_t type_id;
@@ -491,11 +491,11 @@ struct VmLub_StepInput {
   VmLubOptBool f_keyboard;
   VmLubOptBool f_mouse;
   VmLubOptBool f_gamepad;
-  VmLubOptF32 f_mouse_x;
-  VmLubOptF32 f_mouse_y;
+  VmLubOptF32 f_mouse_0x;
+  VmLubOptF32 f_mouse_0y;
   VmLubOptBool f_xr;
-  void *f_xr_targets;
-  void *f_xr_view_projections;
+  void *f_xr_0targets;
+  void *f_xr_0view_0projections;
   VmLubOptI32 f_keep;
   VmLubOptI32 f_replay;
 };
@@ -504,10 +504,10 @@ struct VmLub_PassOpts {
   uint64_t host_value;
   VmLub_TextureRef *f_target;
   void *f_targets;
-  VmLub_TextureRef *f_depth_target;
-  void *f_clear_color;
-  void *f_clear_colors;
-  VmLubOptF32 f_clear_depth;
+  VmLub_TextureRef *f_depth_0target;
+  void *f_clear_0color;
+  void *f_clear_0colors;
+  VmLubOptF32 f_clear_0depth;
   VmLubOptI32 f_load;
 };
 struct VmLub_DrawOpts {
@@ -518,7 +518,7 @@ struct VmLub_DrawOpts {
   VmLubOptI32 f_cull;
   VmLubOptI32 f_primitive;
   VmLubOptBool f_depth;
-  VmLubOptBool f_depth_write;
+  VmLubOptBool f_depth_0write;
 };
 struct VmLub_DispatchOpts {
   uint32_t type_id;
@@ -545,25 +545,25 @@ struct VmLub_XrView {
   int32_t f_height;
   void *f_position;
   void *f_orientation;
-  void *f_view_projection;
+  void *f_view_0projection;
 };
 struct VmLub_XrInput {
   uint32_t type_id;
   uint64_t host_value;
   bool f_active;
-  float f_stick_x;
-  float f_stick_y;
+  float f_stick_0x;
+  float f_stick_0y;
   float f_trigger;
   float f_grip;
   bool f_primary;
   bool f_secondary;
   bool f_menu;
-  bool f_stick_click;
-  bool f_pose_valid;
-  void *f_aim_position;
-  void *f_aim_orientation;
-  void *f_grip_position;
-  void *f_grip_orientation;
+  bool f_stick_0click;
+  bool f_pose_0valid;
+  void *f_aim_0position;
+  void *f_aim_0orientation;
+  void *f_grip_0position;
+  void *f_grip_0orientation;
 };
 struct VmLub_ConfigOpts {
   uint32_t type_id;
@@ -571,9 +571,9 @@ struct VmLub_ConfigOpts {
   void *f_backend;
   VmLubOptI32 f_width;
   VmLubOptI32 f_height;
-  VmLubOptI32 f_resource_sweep_after_frames;
-  VmLubOptI32 f_readback_depth;
-  VmLubOptBool f_readback_fixed_latency;
+  VmLubOptI32 f_resource_0sweep_0after_0frames;
+  VmLubOptI32 f_readback_0depth;
+  VmLubOptBool f_readback_0fixed_0latency;
 };
 struct VmLub_MeshData {
   uint32_t type_id;
@@ -581,15 +581,15 @@ struct VmLub_MeshData {
   void *f_positions;
   void *f_normals;
   void *f_indices;
-  int32_t f_vert_count;
-  int32_t f_index_count;
+  int32_t f_vert_0count;
+  int32_t f_index_0count;
   void *f_uvs;
   void *f_tangents;
-  void *f_bounds_min;
-  void *f_bounds_max;
+  void *f_bounds_0min;
+  void *f_bounds_0max;
   VmLubOptF32 f_cell;
   void *f_colors;
-  void *f_metal_rough;
+  void *f_metal_0rough;
   void *f_joints;
   void *f_weights;
   void *f_bones;
@@ -614,23 +614,23 @@ struct VmLub_SdfNodeDesc {
 struct VmLub_GltfMaterial {
   uint32_t type_id;
   uint64_t host_value;
-  void *f_base_color_factor;
-  float f_metallic_factor;
-  float f_roughness_factor;
-  int32_t f_alpha_mode;
-  float f_alpha_cutoff;
-  bool f_double_sided;
-  float f_normal_scale;
-  void *f_base_color_path;
-  void *f_metallic_roughness_path;
-  void *f_normal_path;
+  void *f_base_0color_0factor;
+  float f_metallic_0factor;
+  float f_roughness_0factor;
+  int32_t f_alpha_0mode;
+  float f_alpha_0cutoff;
+  bool f_double_0sided;
+  float f_normal_0scale;
+  void *f_base_0color_0path;
+  void *f_metallic_0roughness_0path;
+  void *f_normal_0path;
   void *f_name;
 };
 struct VmLub_GltfPrimitive {
   uint32_t type_id;
   uint64_t host_value;
   VmLub_MeshData *f_mesh;
-  int32_t f_material_index;
+  int32_t f_material_0index;
   VmLub_GltfMaterial *f_material;
 };
 struct VmLub_GltfMesh {
@@ -661,7 +661,7 @@ struct VmLub_FontMetrics {
   uint64_t host_value;
   float f_ascent;
   float f_descent;
-  float f_line_gap;
+  float f_line_0gap;
 };
 struct VmLub_PlayOpts {
   uint32_t type_id;
@@ -725,11 +725,11 @@ struct VmLub_ShapeView {
   void *f_tag;
   void *f_chain;
   VmLubOptBool f_segment;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
 };
@@ -738,22 +738,22 @@ struct VmLub_MaterialView {
   uint64_t host_value;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  int32_t f_material_id;
+  int32_t f_material_0id;
 };
 struct VmLub_ManifoldPoint {
   uint32_t type_id;
   uint64_t host_value;
   float f_x;
   float f_y;
-  float f_anchor_a_x;
-  float f_anchor_a_y;
-  float f_anchor_b_x;
-  float f_anchor_b_y;
+  float f_anchor_0a_0x;
+  float f_anchor_0a_0y;
+  float f_anchor_0b_0x;
+  float f_anchor_0b_0y;
   float f_separation;
-  float f_normal_impulse;
-  float f_tangent_impulse;
-  float f_total_normal_impulse;
-  float f_normal_velocity;
+  float f_normal_0impulse;
+  float f_tangent_0impulse;
+  float f_total_0normal_0impulse;
+  float f_normal_0velocity;
   int32_t f_id;
   bool f_persisted;
 };
@@ -764,19 +764,19 @@ struct VmLub_PreSolveContact {
   VmLub_ShapeView *f_b;
   float f_nx;
   float f_ny;
-  float f_rolling_impulse;
-  int32_t f_point_count;
+  float f_rolling_0impulse;
+  int32_t f_point_0count;
   void *f_points;
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_separation;
-  VmLubOptF32 f_normal_velocity;
+  VmLubOptF32 f_normal_0velocity;
 };
 struct VmLub_WorldCallbacks {
   uint32_t type_id;
   uint64_t host_value;
   void *f_filter;
-  void *f_pre_solve;
+  void *f_pre_0solve;
   void *f_friction;
   void *f_restitution;
 };
@@ -785,12 +785,12 @@ struct VmLub_WorldOpts {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOpt_Vec2d f_gravity;
-  VmLubOptF32 f_fixed_dt;
+  VmLubOptF32 f_fixed_0dt;
   VmLubOptI32 f_substeps;
-  VmLubOptI32 f_max_steps;
+  VmLubOptI32 f_max_0steps;
   VmLubOptBool f_sleep;
   VmLubOptBool f_continuous;
-  VmLubOptF32 f_hit_event_threshold;
+  VmLubOptF32 f_hit_0event_0threshold;
   VmLub_WorldCallbacks *f_callbacks;
 };
 struct VmLub_BeginOpts {
@@ -803,22 +803,22 @@ struct VmLub_BodyDesc {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOptI32 f_type;
-  VmLubOptBool f_fixed_rotation;
+  VmLubOptBool f_fixed_0rotation;
   VmLubOptBool f_bullet;
   VmLubOptBool f_enabled;
   VmLubOptBool f_awake;
   VmLubOptBool f_sleep;
-  VmLubOptF32 f_sleep_threshold;
-  VmLubOptF32 f_gravity_scale;
-  VmLubOptF32 f_linear_damping;
-  VmLubOptF32 f_angular_damping;
+  VmLubOptF32 f_sleep_0threshold;
+  VmLubOptF32 f_gravity_0scale;
+  VmLubOptF32 f_linear_0damping;
+  VmLubOptF32 f_angular_0damping;
   VmLub_InitialState *f_initial;
 };
 struct VmLub_FilterDesc {
   uint32_t type_id;
   uint64_t host_value;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
 };
 struct VmLub_BoxDesc {
@@ -829,13 +829,13 @@ struct VmLub_BoxDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc *f_filter;
   float f_hx;
   float f_hy;
@@ -851,13 +851,13 @@ struct VmLub_CircleDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc *f_filter;
   float f_r;
   VmLubOptF32 f_cx;
@@ -871,13 +871,13 @@ struct VmLub_CapsuleDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc *f_filter;
   float f_ax;
   float f_ay;
@@ -893,13 +893,13 @@ struct VmLub_SegmentDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc *f_filter;
   float f_ax;
   float f_ay;
@@ -914,13 +914,13 @@ struct VmLub_PolygonDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc *f_filter;
   void *f_points;
   VmLubOptF32 f_radius;
@@ -933,7 +933,7 @@ struct VmLub_ChainMaterial {
   uint64_t host_value;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  VmLubOptI32 f_material_id;
+  VmLubOptI32 f_material_0id;
 };
 struct VmLub_ChainDesc {
   uint32_t type_id;
@@ -945,9 +945,9 @@ struct VmLub_ChainDesc {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
-  VmLubOptBool f_sensor_events;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
+  VmLubOptBool f_sensor_0events;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_JointSpringDesc {
@@ -955,13 +955,13 @@ struct VmLub_JointSpringDesc {
   uint64_t host_value;
   VmLubOptBool f_enabled;
   VmLubOptF32 f_hertz;
-  VmLubOptF32 f_damping_ratio;
-  VmLubOptF32 f_linear_hertz;
-  VmLubOptF32 f_linear_damping_ratio;
-  VmLubOptF32 f_angular_hertz;
-  VmLubOptF32 f_angular_damping_ratio;
-  VmLubOptF32 f_max_force;
-  VmLubOptF32 f_max_torque;
+  VmLubOptF32 f_damping_0ratio;
+  VmLubOptF32 f_linear_0hertz;
+  VmLubOptF32 f_linear_0damping_0ratio;
+  VmLubOptF32 f_angular_0hertz;
+  VmLubOptF32 f_angular_0damping_0ratio;
+  VmLubOptF32 f_max_0force;
+  VmLubOptF32 f_max_0torque;
 };
 struct VmLub_JointLimitDesc {
   uint32_t type_id;
@@ -969,18 +969,18 @@ struct VmLub_JointLimitDesc {
   VmLubOptBool f_enabled;
   VmLubOptF32 f_lower;
   VmLubOptF32 f_upper;
-  VmLubOptF32 f_min_length;
-  VmLubOptF32 f_max_length;
+  VmLubOptF32 f_min_0length;
+  VmLubOptF32 f_max_0length;
 };
 struct VmLub_JointMotorDesc {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptBool f_enabled;
   VmLubOptF32 f_speed;
-  VmLubOptF32 f_max_force;
-  VmLubOptF32 f_max_torque;
-  VmLubOpt_Vec2d f_linear_velocity;
-  VmLubOptF32 f_angular_velocity;
+  VmLubOptF32 f_max_0force;
+  VmLubOptF32 f_max_0torque;
+  VmLubOpt_Vec2d f_linear_0velocity;
+  VmLubOptF32 f_angular_0velocity;
 };
 struct VmLub_JointTargetDesc {
   uint32_t type_id;
@@ -993,27 +993,27 @@ struct VmLub_JointDesc {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOptI32 f_type;
-  VmLub_BodyRef *f_body_a;
-  VmLub_BodyRef *f_body_b;
-  VmLubOpt_Vec2d f_anchor_a;
-  VmLubOpt_Vec2d f_anchor_b;
-  VmLubOpt_Vec2d f_local_anchor_a;
-  VmLubOpt_Vec2d f_local_anchor_b;
-  VmLubOpt_Vec2d f_local_axis_a;
-  VmLubOptF32 f_reference_angle;
-  VmLubOptBool f_collide_connected;
+  VmLub_BodyRef *f_body_0a;
+  VmLub_BodyRef *f_body_0b;
+  VmLubOpt_Vec2d f_anchor_0a;
+  VmLubOpt_Vec2d f_anchor_0b;
+  VmLubOpt_Vec2d f_local_0anchor_0a;
+  VmLubOpt_Vec2d f_local_0anchor_0b;
+  VmLubOpt_Vec2d f_local_0axis_0a;
+  VmLubOptF32 f_reference_0angle;
+  VmLubOptBool f_collide_0connected;
   VmLubOptF32 f_length;
-  VmLubOptF32 f_min_length;
-  VmLubOptF32 f_max_length;
+  VmLubOptF32 f_min_0length;
+  VmLubOptF32 f_max_0length;
   VmLubOptF32 f_lower;
   VmLubOptF32 f_upper;
-  VmLubOptF32 f_target_angle;
-  VmLubOptF32 f_target_translation;
+  VmLubOptF32 f_target_0angle;
+  VmLubOptF32 f_target_0translation;
   VmLubOptF32 f_hertz;
-  VmLubOptF32 f_damping_ratio;
-  VmLubOptF32 f_max_force;
-  VmLubOptF32 f_max_torque;
-  VmLubOptF32 f_motor_speed;
+  VmLubOptF32 f_damping_0ratio;
+  VmLubOptF32 f_max_0force;
+  VmLubOptF32 f_max_0torque;
+  VmLubOptF32 f_motor_0speed;
   VmLub_JointSpringDesc *f_spring;
   VmLub_JointLimitDesc *f_limit;
   VmLub_JointMotorDesc *f_motor;
@@ -1023,7 +1023,7 @@ struct VmLub_CommandOpts {
   uint64_t host_value;
   VmLubOptBool f_wake;
   VmLubOpt_Vec2d f_point;
-  VmLubOptF32 f_time_step;
+  VmLubOptF32 f_time_0step;
 };
 struct VmLub_VelocityDesc {
   uint32_t type_id;
@@ -1044,7 +1044,7 @@ struct VmLub_MassDataDesc {
   uint64_t host_value;
   VmLubOptF32 f_mass;
   VmLubOptF32 f_inertia;
-  VmLubOpt_Vec2d f_local_center;
+  VmLubOpt_Vec2d f_local_0center;
 };
 struct VmLub_MaterialDesc {
   uint32_t type_id;
@@ -1052,15 +1052,15 @@ struct VmLub_MaterialDesc {
   VmLubOptF32 f_density;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
 };
 struct VmLub_ShapeEventsDesc {
   uint32_t type_id;
   uint64_t host_value;
-  VmLubOptBool f_sensor_events;
+  VmLubOptBool f_sensor_0events;
   VmLubOptBool f_contact;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_pre_0solve;
   VmLubOptBool f_hit;
 };
 struct VmLub_RaycastDesc {
@@ -1070,16 +1070,16 @@ struct VmLub_RaycastDesc {
   VmLubOptF32 f_y;
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_AabbDesc {
   uint32_t type_id;
   uint64_t host_value;
-  float f_min_x;
-  float f_min_y;
-  float f_max_x;
-  float f_max_y;
+  float f_min_0x;
+  float f_min_0y;
+  float f_max_0x;
+  float f_max_0y;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_ShapeCastDesc {
@@ -1101,7 +1101,7 @@ struct VmLub_ShapeCastDesc {
   void *f_points;
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_MoverDesc {
@@ -1114,7 +1114,7 @@ struct VmLub_MoverDesc {
   float f_r;
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_ExplosionDesc {
@@ -1124,7 +1124,7 @@ struct VmLub_ExplosionDesc {
   VmLubOptF32 f_y;
   VmLubOptF32 f_radius;
   VmLubOptF32 f_falloff;
-  VmLubOptF32 f_impulse_per_length;
+  VmLubOptF32 f_impulse_0per_0length;
   VmLub_FilterDesc *f_filter;
 };
 struct VmLub_DebugOpts {
@@ -1132,18 +1132,18 @@ struct VmLub_DebugOpts {
   uint64_t host_value;
   VmLubOptBool f_shapes;
   VmLubOptBool f_joints;
-  VmLubOptBool f_joint_extras;
+  VmLubOptBool f_joint_0extras;
   VmLubOptBool f_bounds;
   VmLubOptBool f_mass;
-  VmLubOptBool f_body_names;
+  VmLubOptBool f_body_0names;
   VmLubOptBool f_contacts;
-  VmLubOptBool f_graph_colors;
-  VmLubOptBool f_contact_normals;
-  VmLubOptBool f_contact_forces;
-  VmLubOptBool f_contact_features;
-  VmLubOptBool f_friction_forces;
+  VmLubOptBool f_graph_0colors;
+  VmLubOptBool f_contact_0normals;
+  VmLubOptBool f_contact_0forces;
+  VmLubOptBool f_contact_0features;
+  VmLubOptBool f_friction_0forces;
   VmLubOptBool f_islands;
-  VmLub_AabbDesc *f_drawing_bounds;
+  VmLub_AabbDesc *f_drawing_0bounds;
 };
 struct VmLub_DebugData {
   uint32_t type_id;
@@ -1166,7 +1166,7 @@ struct VmLub_Pose {
   bool f_awake;
   bool f_enabled;
   bool f_sleep;
-  float f_sleep_threshold;
+  float f_sleep_0threshold;
 };
 struct VmLub_Velocity {
   uint32_t type_id;
@@ -1181,21 +1181,21 @@ struct VmLub_MassData {
   float f_mass;
   float f_inertia;
   LubVec2d f_center;
-  LubVec2d f_local_center;
+  LubVec2d f_local_0center;
 };
 struct VmLub_Aabb {
   uint32_t type_id;
   uint64_t host_value;
-  float f_min_x;
-  float f_min_y;
-  float f_max_x;
-  float f_max_y;
+  float f_min_0x;
+  float f_min_0y;
+  float f_max_0x;
+  float f_max_0y;
 };
 struct VmLub_FilterInfo {
   uint32_t type_id;
   uint64_t host_value;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   int32_t f_group;
 };
 struct VmLub_ShapeInfo {
@@ -1206,20 +1206,20 @@ struct VmLub_ShapeInfo {
   void *f_tag;
   void *f_chain;
   VmLubOptBool f_segment;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   float f_density;
   float f_friction;
   float f_restitution;
   bool f_sensor;
-  bool f_sensor_events;
+  bool f_sensor_0events;
   bool f_contact;
-  bool f_pre_solve;
+  bool f_pre_0solve;
   bool f_hit;
   VmLub_FilterInfo *f_filter;
   VmLub_Aabb *f_aabb;
@@ -1228,7 +1228,7 @@ struct VmLub_WorldCallbackInfo {
   uint32_t type_id;
   uint64_t host_value;
   bool f_filter;
-  bool f_pre_solve;
+  bool f_pre_0solve;
   bool f_friction;
   bool f_restitution;
 };
@@ -1241,20 +1241,20 @@ struct VmLub_WorldInfo {
   int32_t f_generation;
   bool f_begun;
   bool f_prune;
-  float f_fixed_dt;
+  float f_fixed_0dt;
   int32_t f_substeps;
-  int32_t f_max_steps;
+  int32_t f_max_0steps;
   float f_accumulator;
-  int32_t f_pending_commands;
+  int32_t f_pending_0commands;
   VmLub_WorldCallbackInfo *f_callbacks;
   VmLubOpt_Vec2d f_gravity;
   VmLubOptBool f_sleep;
   VmLubOptBool f_continuous;
-  VmLubOptBool f_warm_starting;
-  VmLubOptF32 f_restitution_threshold;
-  VmLubOptF32 f_hit_event_threshold;
-  VmLubOptF32 f_maximum_linear_speed;
-  VmLubOptI32 f_awake_body_count;
+  VmLubOptBool f_warm_0starting;
+  VmLubOptF32 f_restitution_0threshold;
+  VmLubOptF32 f_hit_0event_0threshold;
+  VmLubOptF32 f_maximum_0linear_0speed;
+  VmLubOptI32 f_awake_0body_0count;
 };
 struct VmLub_StepInfo {
   uint32_t type_id;
@@ -1263,13 +1263,13 @@ struct VmLub_StepInfo {
   int32_t f_commands;
   float f_alpha;
   bool f_dropped;
-  int32_t f_contact_begins;
-  int32_t f_contact_ends;
-  int32_t f_contact_hits;
-  int32_t f_sensor_begins;
-  int32_t f_sensor_ends;
-  int32_t f_body_moves;
-  int32_t f_body_events;
+  int32_t f_contact_0begins;
+  int32_t f_contact_0ends;
+  int32_t f_contact_0hits;
+  int32_t f_sensor_0begins;
+  int32_t f_sensor_0ends;
+  int32_t f_body_0moves;
+  int32_t f_body_0events;
 };
 struct VmLub_JointView {
   uint32_t type_id;
@@ -1288,15 +1288,15 @@ struct VmLub_JointInfo {
   void *f_a;
   void *f_b;
   bool f_valid;
-  bool f_collide_connected;
+  bool f_collide_0connected;
   LubVec2d f_force;
   float f_torque;
-  float f_linear_separation;
-  float f_angular_separation;
-  VmLubOpt_Vec2d f_local_anchor_a;
-  VmLubOpt_Vec2d f_local_anchor_b;
-  VmLubOpt_Vec2d f_local_axis_a;
-  VmLubOptF32 f_reference_angle;
+  float f_linear_0separation;
+  float f_angular_0separation;
+  VmLubOpt_Vec2d f_local_0anchor_0a;
+  VmLubOpt_Vec2d f_local_0anchor_0b;
+  VmLubOpt_Vec2d f_local_0axis_0a;
+  VmLubOptF32 f_reference_0angle;
 };
 struct VmLub_ContactData {
   uint32_t type_id;
@@ -1305,7 +1305,7 @@ struct VmLub_ContactData {
   VmLub_ShapeView *f_b;
   float f_nx;
   float f_ny;
-  int32_t f_point_count;
+  int32_t f_point_0count;
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_separation;
@@ -1317,10 +1317,10 @@ struct VmLub_ContactEvent {
   VmLub_ShapeView *f_b;
   float f_nx;
   float f_ny;
-  int32_t f_point_count;
+  int32_t f_point_0count;
   float f_x;
   float f_y;
-  VmLubOptF32 f_approach_speed;
+  VmLubOptF32 f_approach_0speed;
 };
 struct VmLub_SensorEvent {
   uint32_t type_id;
@@ -1336,7 +1336,7 @@ struct VmLub_BodyEvent {
   float f_x;
   float f_y;
   float f_angle;
-  bool f_fell_asleep;
+  bool f_fell_0asleep;
 };
 struct VmLub_RayHit {
   uint32_t type_id;
@@ -1346,11 +1346,11 @@ struct VmLub_RayHit {
   void *f_tag;
   void *f_chain;
   VmLubOptBool f_segment;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   float f_x;
@@ -1358,8 +1358,8 @@ struct VmLub_RayHit {
   float f_nx;
   float f_ny;
   float f_fraction;
-  VmLubOptI32 f_node_visits;
-  VmLubOptI32 f_leaf_visits;
+  VmLubOptI32 f_node_0visits;
+  VmLubOptI32 f_leaf_0visits;
 };
 struct VmLub_ShapeRayHit {
   uint32_t type_id;
@@ -1386,11 +1386,11 @@ struct VmLub_MoverPlane {
   void *f_tag;
   void *f_chain;
   VmLubOptBool f_segment;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   bool f_hit;
@@ -1407,40 +1407,40 @@ struct VmLub_Profile {
   float f_pairs;
   float f_collide;
   float f_solve;
-  float f_solver_setup;
+  float f_solver_0setup;
   float f_constraints;
-  float f_prepare_constraints;
-  float f_integrate_velocities;
-  float f_warm_start;
-  float f_solve_impulses;
-  float f_integrate_positions;
-  float f_relax_impulses;
+  float f_prepare_0constraints;
+  float f_integrate_0velocities;
+  float f_warm_0start;
+  float f_solve_0impulses;
+  float f_integrate_0positions;
+  float f_relax_0impulses;
   float f_restitution;
-  float f_store_impulses;
-  float f_split_islands;
+  float f_store_0impulses;
+  float f_split_0islands;
   float f_transforms;
-  float f_sensor_hits;
-  float f_joint_events;
-  float f_hit_events;
+  float f_sensor_0hits;
+  float f_joint_0events;
+  float f_hit_0events;
   float f_refit;
   float f_bullets;
-  float f_sleep_islands;
+  float f_sleep_0islands;
   float f_sensors;
 };
 struct VmLub_Counters {
   uint32_t type_id;
   uint64_t host_value;
-  int32_t f_body_count;
-  int32_t f_shape_count;
-  int32_t f_contact_count;
-  int32_t f_joint_count;
-  int32_t f_island_count;
-  int32_t f_stack_used;
-  int32_t f_static_tree_height;
-  int32_t f_tree_height;
-  int32_t f_byte_count;
-  int32_t f_task_count;
-  void *f_color_counts;
+  int32_t f_body_0count;
+  int32_t f_shape_0count;
+  int32_t f_contact_0count;
+  int32_t f_joint_0count;
+  int32_t f_island_0count;
+  int32_t f_stack_0used;
+  int32_t f_static_0tree_0height;
+  int32_t f_tree_0height;
+  int32_t f_byte_0count;
+  int32_t f_task_0count;
+  void *f_color_0counts;
 };
 struct VmLub_WorldRef3d {
   uint32_t type_id;
@@ -1480,11 +1480,11 @@ struct VmLub_ShapeView3d {
   void *f_body;
   void *f_shape;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
 };
@@ -1504,7 +1504,7 @@ struct VmLub_WorldCallbacks3d {
   uint32_t type_id;
   uint64_t host_value;
   void *f_filter;
-  void *f_pre_solve;
+  void *f_pre_0solve;
   void *f_friction;
   void *f_restitution;
 };
@@ -1513,12 +1513,12 @@ struct VmLub_WorldOpts3d {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOpt_Vec3d f_gravity;
-  VmLubOptF32 f_fixed_dt;
+  VmLubOptF32 f_fixed_0dt;
   VmLubOptI32 f_substeps;
-  VmLubOptI32 f_max_steps;
+  VmLubOptI32 f_max_0steps;
   VmLubOptBool f_sleep;
   VmLubOptBool f_continuous;
-  VmLubOptF32 f_hit_event_threshold;
+  VmLubOptF32 f_hit_0event_0threshold;
   VmLub_WorldCallbacks3d *f_callbacks;
 };
 struct VmLub_BeginOpts3d {
@@ -1531,22 +1531,22 @@ struct VmLub_BodyDesc3d {
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOptI32 f_type;
-  VmLubOptBool f_fixed_rotation;
+  VmLubOptBool f_fixed_0rotation;
   VmLubOptBool f_bullet;
   VmLubOptBool f_enabled;
   VmLubOptBool f_awake;
   VmLubOptBool f_sleep;
-  VmLubOptF32 f_sleep_threshold;
-  VmLubOptF32 f_gravity_scale;
-  VmLubOptF32 f_linear_damping;
-  VmLubOptF32 f_angular_damping;
+  VmLubOptF32 f_sleep_0threshold;
+  VmLubOptF32 f_gravity_0scale;
+  VmLubOptF32 f_linear_0damping;
+  VmLubOptF32 f_angular_0damping;
   VmLub_InitialState3d *f_initial;
 };
 struct VmLub_FilterDesc3d {
   uint32_t type_id;
   uint64_t host_value;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
 };
 struct VmLub_SphereDesc3d {
@@ -1557,13 +1557,13 @@ struct VmLub_SphereDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   float f_r;
   VmLubOpt_Vec3d f_offset;
@@ -1576,13 +1576,13 @@ struct VmLub_BoxDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   float f_hx;
   float f_hy;
@@ -1598,13 +1598,13 @@ struct VmLub_CapsuleDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   LubVec3d f_a;
   LubVec3d f_b;
@@ -1618,18 +1618,18 @@ struct VmLub_CylinderDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   float f_height;
   float f_radius;
   VmLubOptI32 f_sides;
-  VmLubOptF32 f_y_offset;
+  VmLubOptF32 f_y_0offset;
 };
 struct VmLub_ConeDesc3d {
   uint32_t type_id;
@@ -1639,13 +1639,13 @@ struct VmLub_ConeDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   float f_height;
   float f_radius1;
@@ -1660,23 +1660,23 @@ struct VmLub_HullDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   void *f_points;
-  VmLubOptI32 f_max_vertices;
+  VmLubOptI32 f_max_0vertices;
 };
 struct VmLub_SurfaceMaterial3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  VmLubOptI32 f_material_id;
+  VmLubOptI32 f_material_0id;
 };
 struct VmLub_MeshDesc3d {
   uint32_t type_id;
@@ -1686,23 +1686,23 @@ struct VmLub_MeshDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   void *f_positions;
   void *f_indices;
   VmLubOpt_Vec3d f_scale;
-  VmLubOptBool f_weld_vertices;
-  VmLubOptF32 f_weld_tolerance;
-  VmLubOptBool f_use_median_split;
-  VmLubOptBool f_identify_edges;
+  VmLubOptBool f_weld_0vertices;
+  VmLubOptF32 f_weld_0tolerance;
+  VmLubOptBool f_use_0median_0split;
+  VmLubOptBool f_identify_0edges;
   void *f_materials;
-  void *f_material_indices;
+  void *f_material_0indices;
 };
 struct VmLub_HeightFieldDesc3d {
   uint32_t type_id;
@@ -1712,22 +1712,22 @@ struct VmLub_HeightFieldDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   void *f_heights;
-  int32_t f_x_count;
-  int32_t f_z_count;
-  VmLubOptF32 f_cell_width;
+  int32_t f_x_0count;
+  int32_t f_z_0count;
+  VmLubOptF32 f_cell_0width;
   VmLubOpt_Vec3d f_scale;
-  VmLubOptF32 f_min_height;
-  VmLubOptF32 f_max_height;
-  VmLubOptBool f_clockwise_winding;
+  VmLubOptF32 f_min_0height;
+  VmLubOptF32 f_max_0height;
+  VmLubOptBool f_clockwise_0winding;
 };
 struct VmLub_CompoundSphere3d {
   uint32_t type_id;
@@ -1755,7 +1755,7 @@ struct VmLub_CompoundChild3d {
   VmLub_FrameDesc3d *f_pose;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  VmLubOptI32 f_material_id;
+  VmLubOptI32 f_material_0id;
   VmLub_CompoundSphere3d *f_sphere;
   VmLub_CompoundBox3d *f_box;
   VmLub_CompoundCapsule3d *f_capsule;
@@ -1768,13 +1768,13 @@ struct VmLub_CompoundDesc3d {
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptBool f_sensor;
   VmLubOptBool f_contact;
   VmLubOptBool f_hit;
-  VmLubOptBool f_sensor_events;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_sensor_0events;
+  VmLubOptBool f_pre_0solve;
   VmLub_FilterDesc3d *f_filter;
   void *f_children;
 };
@@ -1811,7 +1811,7 @@ struct VmLub_TargetDesc3d {
   VmLubOptF32 f_z;
   VmLubOpt_Quat3d f_quat;
   VmLubOpt_Vec3d f_euler;
-  VmLubOptF32 f_time_step;
+  VmLubOptF32 f_time_0step;
   VmLubOptBool f_wake;
 };
 struct VmLub_FrameDesc3d {
@@ -1828,12 +1828,12 @@ struct VmLub_JointSpringDesc3d {
   uint64_t host_value;
   VmLubOptBool f_enabled;
   VmLubOptF32 f_hertz;
-  VmLubOptF32 f_damping_ratio;
-  VmLubOptF32 f_linear_hertz;
-  VmLubOptF32 f_linear_damping_ratio;
-  VmLubOptF32 f_angular_hertz;
-  VmLubOptF32 f_angular_damping_ratio;
-  VmLubOptF32 f_max_torque;
+  VmLubOptF32 f_damping_0ratio;
+  VmLubOptF32 f_linear_0hertz;
+  VmLubOptF32 f_linear_0damping_0ratio;
+  VmLubOptF32 f_angular_0hertz;
+  VmLubOptF32 f_angular_0damping_0ratio;
+  VmLubOptF32 f_max_0torque;
 };
 struct VmLub_JointLimitDesc3d {
   uint32_t type_id;
@@ -1841,89 +1841,89 @@ struct VmLub_JointLimitDesc3d {
   VmLubOptBool f_enabled;
   VmLubOptF32 f_lower;
   VmLubOptF32 f_upper;
-  VmLubOptF32 f_min_length;
-  VmLubOptF32 f_max_length;
-  VmLubOptF32 f_cone_angle;
-  VmLubOptF32 f_lower_twist_angle;
-  VmLubOptF32 f_upper_twist_angle;
+  VmLubOptF32 f_min_0length;
+  VmLubOptF32 f_max_0length;
+  VmLubOptF32 f_cone_0angle;
+  VmLubOptF32 f_lower_0twist_0angle;
+  VmLubOptF32 f_upper_0twist_0angle;
 };
 struct VmLub_JointMotorDesc3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptBool f_enabled;
   VmLubOptF32 f_speed;
-  VmLubOptF32 f_max_force;
-  VmLubOptF32 f_max_torque;
+  VmLubOptF32 f_max_0force;
+  VmLubOptF32 f_max_0torque;
   VmLubOpt_Vec3d f_velocity;
-  VmLubOpt_Vec3d f_linear_velocity;
-  VmLubOpt_Vec3d f_angular_velocity;
-  VmLubOptF32 f_max_velocity_force;
-  VmLubOptF32 f_max_velocity_torque;
+  VmLubOpt_Vec3d f_linear_0velocity;
+  VmLubOpt_Vec3d f_angular_0velocity;
+  VmLubOptF32 f_max_0velocity_0force;
+  VmLubOptF32 f_max_0velocity_0torque;
 };
 struct VmLub_JointTargetDesc3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptF32 f_translation;
   VmLubOptF32 f_angle;
-  VmLubOptF32 f_steering_angle;
+  VmLubOptF32 f_steering_0angle;
   VmLubOpt_Quat3d f_quat;
   VmLubOpt_Vec3d f_euler;
-  VmLubOpt_Vec3d f_linear_velocity;
-  VmLubOpt_Vec3d f_angular_velocity;
+  VmLubOpt_Vec3d f_linear_0velocity;
+  VmLubOpt_Vec3d f_angular_0velocity;
 };
 struct VmLub_JointDesc3d {
   uint32_t type_id;
   uint64_t host_value;
   VmLubOptI32 f_version;
   VmLubOptI32 f_type;
-  VmLub_BodyRef3d *f_body_a;
-  VmLub_BodyRef3d *f_body_b;
-  VmLubOpt_Vec3d f_anchor_a;
-  VmLubOpt_Vec3d f_anchor_b;
+  VmLub_BodyRef3d *f_body_0a;
+  VmLub_BodyRef3d *f_body_0b;
+  VmLubOpt_Vec3d f_anchor_0a;
+  VmLubOpt_Vec3d f_anchor_0b;
   VmLubOpt_Vec3d f_axis;
-  VmLub_FrameDesc3d *f_frame_a;
-  VmLub_FrameDesc3d *f_frame_b;
-  VmLubOptBool f_collide_connected;
-  VmLubOptF32 f_force_threshold;
-  VmLubOptF32 f_torque_threshold;
-  VmLubOptF32 f_constraint_hertz;
-  VmLubOptF32 f_constraint_damping_ratio;
+  VmLub_FrameDesc3d *f_frame_0a;
+  VmLub_FrameDesc3d *f_frame_0b;
+  VmLubOptBool f_collide_0connected;
+  VmLubOptF32 f_force_0threshold;
+  VmLubOptF32 f_torque_0threshold;
+  VmLubOptF32 f_constraint_0hertz;
+  VmLubOptF32 f_constraint_0damping_0ratio;
   VmLubOptF32 f_length;
-  VmLubOptF32 f_min_length;
-  VmLubOptF32 f_max_length;
+  VmLubOptF32 f_min_0length;
+  VmLubOptF32 f_max_0length;
   VmLubOptF32 f_lower;
   VmLubOptF32 f_upper;
   VmLubOptF32 f_hertz;
-  VmLubOptF32 f_damping_ratio;
-  VmLubOptF32 f_linear_hertz;
-  VmLubOptF32 f_angular_hertz;
-  VmLubOptF32 f_linear_damping_ratio;
-  VmLubOptF32 f_angular_damping_ratio;
-  VmLubOptF32 f_max_force;
-  VmLubOptF32 f_max_torque;
-  VmLubOptF32 f_max_velocity_force;
-  VmLubOptF32 f_max_velocity_torque;
-  VmLubOptF32 f_max_spring_force;
-  VmLubOptF32 f_max_spring_torque;
-  VmLubOptF32 f_motor_speed;
-  VmLubOptF32 f_target_angle;
-  VmLubOptF32 f_target_translation;
-  VmLubOpt_Quat3d f_target_rotation;
-  VmLubOpt_Vec3d f_linear_velocity;
-  VmLubOpt_Vec3d f_angular_velocity;
-  VmLubOpt_Vec3d f_motor_velocity;
-  VmLubOptBool f_enable_spring;
-  VmLubOptBool f_enable_limit;
-  VmLubOptBool f_enable_motor;
-  VmLubOptF32 f_cone_angle;
-  VmLubOptBool f_enable_cone_limit;
-  VmLubOptBool f_enable_twist_limit;
-  VmLubOptF32 f_lower_twist_angle;
-  VmLubOptF32 f_upper_twist_angle;
-  VmLubOptBool f_lock_linear_x;
-  VmLubOptBool f_lock_linear_y;
-  VmLubOptBool f_lock_linear_z;
-  VmLubOptBool f_lock_angular_x_y;
+  VmLubOptF32 f_damping_0ratio;
+  VmLubOptF32 f_linear_0hertz;
+  VmLubOptF32 f_angular_0hertz;
+  VmLubOptF32 f_linear_0damping_0ratio;
+  VmLubOptF32 f_angular_0damping_0ratio;
+  VmLubOptF32 f_max_0force;
+  VmLubOptF32 f_max_0torque;
+  VmLubOptF32 f_max_0velocity_0force;
+  VmLubOptF32 f_max_0velocity_0torque;
+  VmLubOptF32 f_max_0spring_0force;
+  VmLubOptF32 f_max_0spring_0torque;
+  VmLubOptF32 f_motor_0speed;
+  VmLubOptF32 f_target_0angle;
+  VmLubOptF32 f_target_0translation;
+  VmLubOpt_Quat3d f_target_0rotation;
+  VmLubOpt_Vec3d f_linear_0velocity;
+  VmLubOpt_Vec3d f_angular_0velocity;
+  VmLubOpt_Vec3d f_motor_0velocity;
+  VmLubOptBool f_enable_0spring;
+  VmLubOptBool f_enable_0limit;
+  VmLubOptBool f_enable_0motor;
+  VmLubOptF32 f_cone_0angle;
+  VmLubOptBool f_enable_0cone_0limit;
+  VmLubOptBool f_enable_0twist_0limit;
+  VmLubOptF32 f_lower_0twist_0angle;
+  VmLubOptF32 f_upper_0twist_0angle;
+  VmLubOptBool f_lock_0linear_0x;
+  VmLubOptBool f_lock_0linear_0y;
+  VmLubOptBool f_lock_0linear_0z;
+  VmLubOptBool f_lock_0angular_0x_0y;
   VmLub_JointSpringDesc3d *f_spring;
   VmLub_JointLimitDesc3d *f_limit;
   VmLub_JointMotorDesc3d *f_motor;
@@ -1934,15 +1934,15 @@ struct VmLub_MaterialDesc3d {
   VmLubOptF32 f_density;
   VmLubOptF32 f_friction;
   VmLubOptF32 f_restitution;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
 };
 struct VmLub_ShapeEventsDesc3d {
   uint32_t type_id;
   uint64_t host_value;
-  VmLubOptBool f_sensor_events;
+  VmLubOptBool f_sensor_0events;
   VmLubOptBool f_contact;
-  VmLubOptBool f_pre_solve;
+  VmLubOptBool f_pre_0solve;
   VmLubOptBool f_hit;
 };
 struct VmLub_MoverDesc3d {
@@ -1954,7 +1954,7 @@ struct VmLub_MoverDesc3d {
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
   VmLubOptF32 f_dz;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc3d *f_filter;
 };
 struct VmLub_RaycastDesc3d {
@@ -1966,18 +1966,18 @@ struct VmLub_RaycastDesc3d {
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
   VmLubOptF32 f_dz;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc3d *f_filter;
 };
 struct VmLub_AabbDesc3d {
   uint32_t type_id;
   uint64_t host_value;
-  float f_min_x;
-  float f_min_y;
-  float f_min_z;
-  float f_max_x;
-  float f_max_y;
-  float f_max_z;
+  float f_min_0x;
+  float f_min_0y;
+  float f_min_0z;
+  float f_max_0x;
+  float f_max_0y;
+  float f_max_0z;
   VmLub_FilterDesc3d *f_filter;
 };
 struct VmLub_SphereProxy3d {
@@ -2012,7 +2012,7 @@ struct VmLub_ShapeProxyDesc3d {
   VmLubOptF32 f_dx;
   VmLubOptF32 f_dy;
   VmLubOptF32 f_dz;
-  VmLubOptF32 f_max_fraction;
+  VmLubOptF32 f_max_0fraction;
   VmLub_FilterDesc3d *f_filter;
 };
 struct VmLub_Pose3d {
@@ -2034,7 +2034,7 @@ struct VmLub_Pose3d {
   bool f_awake;
   bool f_enabled;
   bool f_sleep;
-  float f_sleep_threshold;
+  float f_sleep_0threshold;
 };
 struct VmLub_Velocity3d {
   uint32_t type_id;
@@ -2061,18 +2061,18 @@ struct VmLub_MassData3d {
   uint64_t host_value;
   float f_mass;
   LubVec3d f_center;
-  LubVec3d f_local_center;
+  LubVec3d f_local_0center;
   VmLub_Inertia3d *f_inertia;
 };
 struct VmLub_Aabb3d {
   uint32_t type_id;
   uint64_t host_value;
-  float f_min_x;
-  float f_min_y;
-  float f_min_z;
-  float f_max_x;
-  float f_max_y;
-  float f_max_z;
+  float f_min_0x;
+  float f_min_0y;
+  float f_min_0z;
+  float f_max_0x;
+  float f_max_0y;
+  float f_max_0z;
 };
 struct VmLub_ShapeInfo3d {
   uint32_t type_id;
@@ -2080,20 +2080,20 @@ struct VmLub_ShapeInfo3d {
   void *f_body;
   void *f_shape;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   float f_density;
   float f_friction;
   float f_restitution;
   bool f_sensor;
-  bool f_sensor_events;
+  bool f_sensor_0events;
   bool f_contact;
-  bool f_pre_solve;
+  bool f_pre_0solve;
   bool f_hit;
   VmLub_FilterInfo *f_filter;
   VmLub_Aabb3d *f_aabb;
@@ -2107,19 +2107,19 @@ struct VmLub_WorldInfo3d {
   int32_t f_generation;
   bool f_begun;
   bool f_prune;
-  float f_fixed_dt;
+  float f_fixed_0dt;
   int32_t f_substeps;
-  int32_t f_max_steps;
+  int32_t f_max_0steps;
   float f_accumulator;
-  int32_t f_pending_commands;
+  int32_t f_pending_0commands;
   VmLubOpt_Vec3d f_gravity;
   VmLubOptBool f_sleep;
   VmLubOptBool f_continuous;
-  VmLubOptBool f_warm_starting;
-  VmLubOptF32 f_restitution_threshold;
-  VmLubOptF32 f_hit_event_threshold;
-  VmLubOptF32 f_maximum_linear_speed;
-  VmLubOptI32 f_awake_body_count;
+  VmLubOptBool f_warm_0starting;
+  VmLubOptF32 f_restitution_0threshold;
+  VmLubOptF32 f_hit_0event_0threshold;
+  VmLubOptF32 f_maximum_0linear_0speed;
+  VmLubOptI32 f_awake_0body_0count;
 };
 struct VmLub_StepInfo3d {
   uint32_t type_id;
@@ -2128,14 +2128,14 @@ struct VmLub_StepInfo3d {
   int32_t f_commands;
   float f_alpha;
   bool f_dropped;
-  int32_t f_contact_begins;
-  int32_t f_contact_ends;
-  int32_t f_contact_hits;
-  int32_t f_sensor_begins;
-  int32_t f_sensor_ends;
-  int32_t f_body_moves;
-  int32_t f_body_events;
-  int32_t f_joint_events;
+  int32_t f_contact_0begins;
+  int32_t f_contact_0ends;
+  int32_t f_contact_0hits;
+  int32_t f_sensor_0begins;
+  int32_t f_sensor_0ends;
+  int32_t f_body_0moves;
+  int32_t f_body_0events;
+  int32_t f_joint_0events;
 };
 struct VmLub_Frame3d {
   uint32_t type_id;
@@ -2165,13 +2165,13 @@ struct VmLub_JointInfo3d {
   void *f_a;
   void *f_b;
   bool f_valid;
-  bool f_collide_connected;
+  bool f_collide_0connected;
   LubVec3d f_force;
   LubVec3d f_torque;
-  float f_linear_separation;
-  float f_angular_separation;
-  VmLub_Frame3d *f_local_frame_a;
-  VmLub_Frame3d *f_local_frame_b;
+  float f_linear_0separation;
+  float f_angular_0separation;
+  VmLub_Frame3d *f_local_0frame_0a;
+  VmLub_Frame3d *f_local_0frame_0b;
 };
 struct VmLub_ContactData3d {
   uint32_t type_id;
@@ -2181,8 +2181,8 @@ struct VmLub_ContactData3d {
   float f_nx;
   float f_ny;
   float f_nz;
-  int32_t f_manifold_count;
-  int32_t f_point_count;
+  int32_t f_manifold_0count;
+  int32_t f_point_0count;
   VmLubOptF32 f_x;
   VmLubOptF32 f_y;
   VmLubOptF32 f_z;
@@ -2196,11 +2196,11 @@ struct VmLub_ContactEvent3d {
   float f_nx;
   float f_ny;
   float f_nz;
-  int32_t f_point_count;
+  int32_t f_point_0count;
   float f_x;
   float f_y;
   float f_z;
-  VmLubOptF32 f_approach_speed;
+  VmLubOptF32 f_approach_0speed;
 };
 struct VmLub_SensorEvent3d {
   uint32_t type_id;
@@ -2220,7 +2220,7 @@ struct VmLub_BodyEvent3d {
   float f_qy;
   float f_qz;
   float f_qw;
-  bool f_fell_asleep;
+  bool f_fell_0asleep;
 };
 struct VmLub_JointEvent3d {
   uint32_t type_id;
@@ -2237,11 +2237,11 @@ struct VmLub_RayHit3d {
   void *f_body;
   void *f_shape;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   float f_x;
@@ -2251,11 +2251,11 @@ struct VmLub_RayHit3d {
   float f_ny;
   float f_nz;
   float f_fraction;
-  int32_t f_hit_material_id;
-  int32_t f_triangle_index;
-  int32_t f_child_index;
-  VmLubOptI32 f_node_visits;
-  VmLubOptI32 f_leaf_visits;
+  int32_t f_hit_0material_0id;
+  int32_t f_triangle_0index;
+  int32_t f_child_0index;
+  VmLubOptI32 f_node_0visits;
+  VmLubOptI32 f_leaf_0visits;
 };
 struct VmLub_ShapeRayHit3d {
   uint32_t type_id;
@@ -2268,8 +2268,8 @@ struct VmLub_ShapeRayHit3d {
   float f_nz;
   float f_fraction;
   int32_t f_iterations;
-  int32_t f_triangle_index;
-  int32_t f_child_index;
+  int32_t f_triangle_0index;
+  int32_t f_child_0index;
 };
 struct VmLub_MoverCast3d {
   uint32_t type_id;
@@ -2285,11 +2285,11 @@ struct VmLub_MoverPlane3d {
   void *f_body;
   void *f_shape;
   void *f_tag;
-  void *f_material_name;
-  VmLubOptI32 f_material_id;
+  void *f_material_0name;
+  VmLubOptI32 f_material_0id;
   VmLubOptI32 f_kind;
-  void *f_category_bits;
-  void *f_mask_bits;
+  void *f_category_0bits;
+  void *f_mask_0bits;
   VmLubOptI32 f_group;
   bool f_valid;
   float f_x;
@@ -2299,7 +2299,7 @@ struct VmLub_MoverPlane3d {
   float f_ny;
   float f_nz;
   float f_offset;
-  int32_t f_plane_count;
+  int32_t f_plane_0count;
 };
 struct VmLub_Profile3d {
   uint32_t type_id;
@@ -2308,49 +2308,49 @@ struct VmLub_Profile3d {
   float f_pairs;
   float f_collide;
   float f_solve;
-  float f_solver_setup;
+  float f_solver_0setup;
   float f_constraints;
-  float f_prepare_constraints;
-  float f_integrate_velocities;
-  float f_warm_start;
-  float f_solve_impulses;
-  float f_integrate_positions;
-  float f_relax_impulses;
+  float f_prepare_0constraints;
+  float f_integrate_0velocities;
+  float f_warm_0start;
+  float f_solve_0impulses;
+  float f_integrate_0positions;
+  float f_relax_0impulses;
   float f_restitution;
-  float f_store_impulses;
-  float f_split_islands;
+  float f_store_0impulses;
+  float f_split_0islands;
   float f_transforms;
-  float f_sensor_hits;
-  float f_joint_events;
-  float f_hit_events;
+  float f_sensor_0hits;
+  float f_joint_0events;
+  float f_hit_0events;
   float f_refit;
   float f_bullets;
-  float f_sleep_islands;
+  float f_sleep_0islands;
   float f_sensors;
 };
 struct VmLub_Counters3d {
   uint32_t type_id;
   uint64_t host_value;
-  int32_t f_body_count;
-  int32_t f_shape_count;
-  int32_t f_contact_count;
-  int32_t f_joint_count;
-  int32_t f_island_count;
-  int32_t f_stack_used;
-  int32_t f_arena_capacity;
-  int32_t f_static_tree_height;
-  int32_t f_tree_height;
-  int32_t f_sat_call_count;
-  int32_t f_sat_cache_hit_count;
-  int32_t f_byte_count;
-  int32_t f_task_count;
-  int32_t f_awake_contact_count;
-  int32_t f_recycled_contact_count;
-  int32_t f_distance_iterations;
-  int32_t f_push_back_iterations;
-  int32_t f_root_iterations;
-  void *f_color_counts;
-  void *f_manifold_counts;
+  int32_t f_body_0count;
+  int32_t f_shape_0count;
+  int32_t f_contact_0count;
+  int32_t f_joint_0count;
+  int32_t f_island_0count;
+  int32_t f_stack_0used;
+  int32_t f_arena_0capacity;
+  int32_t f_static_0tree_0height;
+  int32_t f_tree_0height;
+  int32_t f_sat_0call_0count;
+  int32_t f_sat_0cache_0hit_0count;
+  int32_t f_byte_0count;
+  int32_t f_task_0count;
+  int32_t f_awake_0contact_0count;
+  int32_t f_recycled_0contact_0count;
+  int32_t f_distance_0iterations;
+  int32_t f_push_0back_0iterations;
+  int32_t f_root_0iterations;
+  void *f_color_0counts;
+  void *f_manifold_0counts;
 };
 struct VmLub_PickHit {
   uint32_t type_id;
@@ -2395,7 +2395,7 @@ struct VmLub_GcPause {
   uint32_t type_id;
   uint64_t host_value;
   float f_ms;
-  int32_t f_live_kb;
+  int32_t f_live_0kb;
 };
 struct VmLub_KeptObject {
   uint32_t type_id;
@@ -2435,1756 +2435,1756 @@ static const struct {
   const char *type, *field;
   size_t offset;
 } vm_lub_layout[] = {
-    {"Lub_Blend", "src", offsetof(LubBlend, src)},
-    {"Lub_Blend", "dst", offsetof(LubBlend, dst)},
-    {"Lub_Blend", "op", offsetof(LubBlend, op)},
-    {"Lub_Blend", "src_alpha", offsetof(LubBlend, src_alpha)},
-    {"Lub_Blend", "dst_alpha", offsetof(LubBlend, dst_alpha)},
-    {"Lub_Blend", "op_alpha", offsetof(LubBlend, op_alpha)},
-    {"Lub_Blend?", "HasValue", offsetof(VmLubOpt_Blend, has)},
-    {"Lub_Blend?", "Value", offsetof(VmLubOpt_Blend, v)},
-    {"Lub_Vec2d", "x", offsetof(LubVec2d, x)},
-    {"Lub_Vec2d", "y", offsetof(LubVec2d, y)},
-    {"Lub_Vec2d?", "HasValue", offsetof(VmLubOpt_Vec2d, has)},
-    {"Lub_Vec2d?", "Value", offsetof(VmLubOpt_Vec2d, v)},
-    {"Lub_Vec3d", "x", offsetof(LubVec3d, x)},
-    {"Lub_Vec3d", "y", offsetof(LubVec3d, y)},
-    {"Lub_Vec3d", "z", offsetof(LubVec3d, z)},
-    {"Lub_Vec3d?", "HasValue", offsetof(VmLubOpt_Vec3d, has)},
-    {"Lub_Vec3d?", "Value", offsetof(VmLubOpt_Vec3d, v)},
-    {"Lub_Quat3d", "x", offsetof(LubQuat3d, x)},
-    {"Lub_Quat3d", "y", offsetof(LubQuat3d, y)},
-    {"Lub_Quat3d", "z", offsetof(LubQuat3d, z)},
-    {"Lub_Quat3d", "w", offsetof(LubQuat3d, w)},
-    {"Lub_Quat3d?", "HasValue", offsetof(VmLubOpt_Quat3d, has)},
-    {"Lub_Quat3d?", "Value", offsetof(VmLubOpt_Quat3d, v)},
-    {"Lub_Bindings", "blob", offsetof(VmLub_Bindings, f_blob)},
-    {"Lub_TextureRef", "version", offsetof(VmLub_TextureRef, f_version)},
-    {"Lub_ShaderRef", "version", offsetof(VmLub_ShaderRef, f_version)},
-    {"Lub_BufferRef", "version", offsetof(VmLub_BufferRef, f_version)},
-    {"Lub_Bytes", "length", offsetof(VmLub_Bytes, f_length)},
-    {"Lub_AppStatus", "running", offsetof(VmLub_AppStatus, f_running)},
-    {"Lub_AppStatus", "reloads", offsetof(VmLub_AppStatus, f_reloads)},
-    {"Lub_AppStatus", "restarts", offsetof(VmLub_AppStatus, f_restarts)},
-    {"Lub_AppStatus", "build_error", offsetof(VmLub_AppStatus, f_build_error)},
-    {"Lub_AppStatus", "reload_notes",
-     offsetof(VmLub_AppStatus, f_reload_notes)},
-    {"Lub_ProjectInputs", "entry", offsetof(VmLub_ProjectInputs, f_entry)},
-    {"Lub_ProjectInputs", "dirs", offsetof(VmLub_ProjectInputs, f_dirs)},
-    {"Lub_ProjectInputs", "sources", offsetof(VmLub_ProjectInputs, f_sources)},
-    {"Lub_ProjectInputs", "refs", offsetof(VmLub_ProjectInputs, f_refs)},
-    {"Lub_StepInput", "keyboard", offsetof(VmLub_StepInput, f_keyboard)},
-    {"Lub_StepInput", "mouse", offsetof(VmLub_StepInput, f_mouse)},
-    {"Lub_StepInput", "gamepad", offsetof(VmLub_StepInput, f_gamepad)},
-    {"Lub_StepInput", "mouse_x", offsetof(VmLub_StepInput, f_mouse_x)},
-    {"Lub_StepInput", "mouse_y", offsetof(VmLub_StepInput, f_mouse_y)},
-    {"Lub_StepInput", "xr", offsetof(VmLub_StepInput, f_xr)},
-    {"Lub_StepInput", "xr_targets", offsetof(VmLub_StepInput, f_xr_targets)},
-    {"Lub_StepInput", "xr_view_projections",
-     offsetof(VmLub_StepInput, f_xr_view_projections)},
-    {"Lub_StepInput", "keep", offsetof(VmLub_StepInput, f_keep)},
-    {"Lub_StepInput", "replay", offsetof(VmLub_StepInput, f_replay)},
-    {"Lub_PassOpts", "target", offsetof(VmLub_PassOpts, f_target)},
-    {"Lub_PassOpts", "targets", offsetof(VmLub_PassOpts, f_targets)},
-    {"Lub_PassOpts", "depth_target", offsetof(VmLub_PassOpts, f_depth_target)},
-    {"Lub_PassOpts", "clear_color", offsetof(VmLub_PassOpts, f_clear_color)},
-    {"Lub_PassOpts", "clear_colors", offsetof(VmLub_PassOpts, f_clear_colors)},
-    {"Lub_PassOpts", "clear_depth", offsetof(VmLub_PassOpts, f_clear_depth)},
-    {"Lub_PassOpts", "load", offsetof(VmLub_PassOpts, f_load)},
-    {"Lub_DrawOpts", "shader", offsetof(VmLub_DrawOpts, f_shader)},
-    {"Lub_DrawOpts", "blend", offsetof(VmLub_DrawOpts, f_blend)},
-    {"Lub_DrawOpts", "cull", offsetof(VmLub_DrawOpts, f_cull)},
-    {"Lub_DrawOpts", "primitive", offsetof(VmLub_DrawOpts, f_primitive)},
-    {"Lub_DrawOpts", "depth", offsetof(VmLub_DrawOpts, f_depth)},
-    {"Lub_DrawOpts", "depth_write", offsetof(VmLub_DrawOpts, f_depth_write)},
-    {"Lub_DispatchOpts", "shader", offsetof(VmLub_DispatchOpts, f_shader)},
-    {"Lub_TextureOpts", "filter", offsetof(VmLub_TextureOpts, f_filter)},
-    {"Lub_TextureOpts", "wrap", offsetof(VmLub_TextureOpts, f_wrap)},
-    {"Lub_TextureOpts", "target", offsetof(VmLub_TextureOpts, f_target)},
-    {"Lub_TextureOpts", "storage", offsetof(VmLub_TextureOpts, f_storage)},
-    {"Lub_XrView", "target", offsetof(VmLub_XrView, f_target)},
-    {"Lub_XrView", "width", offsetof(VmLub_XrView, f_width)},
-    {"Lub_XrView", "height", offsetof(VmLub_XrView, f_height)},
-    {"Lub_XrView", "position", offsetof(VmLub_XrView, f_position)},
-    {"Lub_XrView", "orientation", offsetof(VmLub_XrView, f_orientation)},
-    {"Lub_XrView", "view_projection",
-     offsetof(VmLub_XrView, f_view_projection)},
-    {"Lub_XrInput", "active", offsetof(VmLub_XrInput, f_active)},
-    {"Lub_XrInput", "stick_x", offsetof(VmLub_XrInput, f_stick_x)},
-    {"Lub_XrInput", "stick_y", offsetof(VmLub_XrInput, f_stick_y)},
-    {"Lub_XrInput", "trigger", offsetof(VmLub_XrInput, f_trigger)},
-    {"Lub_XrInput", "grip", offsetof(VmLub_XrInput, f_grip)},
-    {"Lub_XrInput", "primary", offsetof(VmLub_XrInput, f_primary)},
-    {"Lub_XrInput", "secondary", offsetof(VmLub_XrInput, f_secondary)},
-    {"Lub_XrInput", "menu", offsetof(VmLub_XrInput, f_menu)},
-    {"Lub_XrInput", "stick_click", offsetof(VmLub_XrInput, f_stick_click)},
-    {"Lub_XrInput", "pose_valid", offsetof(VmLub_XrInput, f_pose_valid)},
-    {"Lub_XrInput", "aim_position", offsetof(VmLub_XrInput, f_aim_position)},
-    {"Lub_XrInput", "aim_orientation",
-     offsetof(VmLub_XrInput, f_aim_orientation)},
-    {"Lub_XrInput", "grip_position", offsetof(VmLub_XrInput, f_grip_position)},
-    {"Lub_XrInput", "grip_orientation",
-     offsetof(VmLub_XrInput, f_grip_orientation)},
-    {"Lub_ConfigOpts", "backend", offsetof(VmLub_ConfigOpts, f_backend)},
-    {"Lub_ConfigOpts", "width", offsetof(VmLub_ConfigOpts, f_width)},
-    {"Lub_ConfigOpts", "height", offsetof(VmLub_ConfigOpts, f_height)},
-    {"Lub_ConfigOpts", "resource_sweep_after_frames",
-     offsetof(VmLub_ConfigOpts, f_resource_sweep_after_frames)},
-    {"Lub_ConfigOpts", "readback_depth",
-     offsetof(VmLub_ConfigOpts, f_readback_depth)},
-    {"Lub_ConfigOpts", "readback_fixed_latency",
-     offsetof(VmLub_ConfigOpts, f_readback_fixed_latency)},
-    {"Lub_MeshData", "positions", offsetof(VmLub_MeshData, f_positions)},
-    {"Lub_MeshData", "normals", offsetof(VmLub_MeshData, f_normals)},
-    {"Lub_MeshData", "indices", offsetof(VmLub_MeshData, f_indices)},
-    {"Lub_MeshData", "vert_count", offsetof(VmLub_MeshData, f_vert_count)},
-    {"Lub_MeshData", "index_count", offsetof(VmLub_MeshData, f_index_count)},
-    {"Lub_MeshData", "uvs", offsetof(VmLub_MeshData, f_uvs)},
-    {"Lub_MeshData", "tangents", offsetof(VmLub_MeshData, f_tangents)},
-    {"Lub_MeshData", "bounds_min", offsetof(VmLub_MeshData, f_bounds_min)},
-    {"Lub_MeshData", "bounds_max", offsetof(VmLub_MeshData, f_bounds_max)},
-    {"Lub_MeshData", "cell", offsetof(VmLub_MeshData, f_cell)},
-    {"Lub_MeshData", "colors", offsetof(VmLub_MeshData, f_colors)},
-    {"Lub_MeshData", "metal_rough", offsetof(VmLub_MeshData, f_metal_rough)},
-    {"Lub_MeshData", "joints", offsetof(VmLub_MeshData, f_joints)},
-    {"Lub_MeshData", "weights", offsetof(VmLub_MeshData, f_weights)},
-    {"Lub_MeshData", "bones", offsetof(VmLub_MeshData, f_bones)},
-    {"Lub_SdfBone", "name", offsetof(VmLub_SdfBone, f_name)},
-    {"Lub_SdfBone", "x", offsetof(VmLub_SdfBone, f_x)},
-    {"Lub_SdfBone", "y", offsetof(VmLub_SdfBone, f_y)},
-    {"Lub_SdfBone", "z", offsetof(VmLub_SdfBone, f_z)},
-    {"Lub_SdfNodeDesc", "op", offsetof(VmLub_SdfNodeDesc, f_op)},
-    {"Lub_SdfNodeDesc", "a", offsetof(VmLub_SdfNodeDesc, f_a)},
-    {"Lub_SdfNodeDesc", "b", offsetof(VmLub_SdfNodeDesc, f_b)},
-    {"Lub_SdfNodeDesc", "params", offsetof(VmLub_SdfNodeDesc, f_params)},
-    {"Lub_SdfNodeDesc", "name", offsetof(VmLub_SdfNodeDesc, f_name)},
-    {"Lub_GltfMaterial", "base_color_factor",
-     offsetof(VmLub_GltfMaterial, f_base_color_factor)},
-    {"Lub_GltfMaterial", "metallic_factor",
-     offsetof(VmLub_GltfMaterial, f_metallic_factor)},
-    {"Lub_GltfMaterial", "roughness_factor",
-     offsetof(VmLub_GltfMaterial, f_roughness_factor)},
-    {"Lub_GltfMaterial", "alpha_mode",
-     offsetof(VmLub_GltfMaterial, f_alpha_mode)},
-    {"Lub_GltfMaterial", "alpha_cutoff",
-     offsetof(VmLub_GltfMaterial, f_alpha_cutoff)},
-    {"Lub_GltfMaterial", "double_sided",
-     offsetof(VmLub_GltfMaterial, f_double_sided)},
-    {"Lub_GltfMaterial", "normal_scale",
-     offsetof(VmLub_GltfMaterial, f_normal_scale)},
-    {"Lub_GltfMaterial", "base_color_path",
-     offsetof(VmLub_GltfMaterial, f_base_color_path)},
-    {"Lub_GltfMaterial", "metallic_roughness_path",
-     offsetof(VmLub_GltfMaterial, f_metallic_roughness_path)},
-    {"Lub_GltfMaterial", "normal_path",
-     offsetof(VmLub_GltfMaterial, f_normal_path)},
-    {"Lub_GltfMaterial", "name", offsetof(VmLub_GltfMaterial, f_name)},
-    {"Lub_GltfPrimitive", "mesh", offsetof(VmLub_GltfPrimitive, f_mesh)},
-    {"Lub_GltfPrimitive", "material_index",
-     offsetof(VmLub_GltfPrimitive, f_material_index)},
-    {"Lub_GltfPrimitive", "material",
+    {"Lub.Blend", "src", offsetof(LubBlend, src)},
+    {"Lub.Blend", "dst", offsetof(LubBlend, dst)},
+    {"Lub.Blend", "op", offsetof(LubBlend, op)},
+    {"Lub.Blend", "src_alpha", offsetof(LubBlend, src_alpha)},
+    {"Lub.Blend", "dst_alpha", offsetof(LubBlend, dst_alpha)},
+    {"Lub.Blend", "op_alpha", offsetof(LubBlend, op_alpha)},
+    {"Lub.Blend?", "HasValue", offsetof(VmLubOpt_Blend, has)},
+    {"Lub.Blend?", "Value", offsetof(VmLubOpt_Blend, v)},
+    {"Lub.Vec2d", "x", offsetof(LubVec2d, x)},
+    {"Lub.Vec2d", "y", offsetof(LubVec2d, y)},
+    {"Lub.Vec2d?", "HasValue", offsetof(VmLubOpt_Vec2d, has)},
+    {"Lub.Vec2d?", "Value", offsetof(VmLubOpt_Vec2d, v)},
+    {"Lub.Vec3d", "x", offsetof(LubVec3d, x)},
+    {"Lub.Vec3d", "y", offsetof(LubVec3d, y)},
+    {"Lub.Vec3d", "z", offsetof(LubVec3d, z)},
+    {"Lub.Vec3d?", "HasValue", offsetof(VmLubOpt_Vec3d, has)},
+    {"Lub.Vec3d?", "Value", offsetof(VmLubOpt_Vec3d, v)},
+    {"Lub.Quat3d", "x", offsetof(LubQuat3d, x)},
+    {"Lub.Quat3d", "y", offsetof(LubQuat3d, y)},
+    {"Lub.Quat3d", "z", offsetof(LubQuat3d, z)},
+    {"Lub.Quat3d", "w", offsetof(LubQuat3d, w)},
+    {"Lub.Quat3d?", "HasValue", offsetof(VmLubOpt_Quat3d, has)},
+    {"Lub.Quat3d?", "Value", offsetof(VmLubOpt_Quat3d, v)},
+    {"Lub.Bindings", "blob", offsetof(VmLub_Bindings, f_blob)},
+    {"Lub.TextureRef", "version", offsetof(VmLub_TextureRef, f_version)},
+    {"Lub.ShaderRef", "version", offsetof(VmLub_ShaderRef, f_version)},
+    {"Lub.BufferRef", "version", offsetof(VmLub_BufferRef, f_version)},
+    {"Lub.Bytes", "length", offsetof(VmLub_Bytes, f_length)},
+    {"Lub.AppStatus", "running", offsetof(VmLub_AppStatus, f_running)},
+    {"Lub.AppStatus", "reloads", offsetof(VmLub_AppStatus, f_reloads)},
+    {"Lub.AppStatus", "restarts", offsetof(VmLub_AppStatus, f_restarts)},
+    {"Lub.AppStatus", "build_error", offsetof(VmLub_AppStatus, f_build_0error)},
+    {"Lub.AppStatus", "reload_notes",
+     offsetof(VmLub_AppStatus, f_reload_0notes)},
+    {"Lub.ProjectInputs", "entry", offsetof(VmLub_ProjectInputs, f_entry)},
+    {"Lub.ProjectInputs", "dirs", offsetof(VmLub_ProjectInputs, f_dirs)},
+    {"Lub.ProjectInputs", "sources", offsetof(VmLub_ProjectInputs, f_sources)},
+    {"Lub.ProjectInputs", "refs", offsetof(VmLub_ProjectInputs, f_refs)},
+    {"Lub.StepInput", "keyboard", offsetof(VmLub_StepInput, f_keyboard)},
+    {"Lub.StepInput", "mouse", offsetof(VmLub_StepInput, f_mouse)},
+    {"Lub.StepInput", "gamepad", offsetof(VmLub_StepInput, f_gamepad)},
+    {"Lub.StepInput", "mouse_x", offsetof(VmLub_StepInput, f_mouse_0x)},
+    {"Lub.StepInput", "mouse_y", offsetof(VmLub_StepInput, f_mouse_0y)},
+    {"Lub.StepInput", "xr", offsetof(VmLub_StepInput, f_xr)},
+    {"Lub.StepInput", "xr_targets", offsetof(VmLub_StepInput, f_xr_0targets)},
+    {"Lub.StepInput", "xr_view_projections",
+     offsetof(VmLub_StepInput, f_xr_0view_0projections)},
+    {"Lub.StepInput", "keep", offsetof(VmLub_StepInput, f_keep)},
+    {"Lub.StepInput", "replay", offsetof(VmLub_StepInput, f_replay)},
+    {"Lub.PassOpts", "target", offsetof(VmLub_PassOpts, f_target)},
+    {"Lub.PassOpts", "targets", offsetof(VmLub_PassOpts, f_targets)},
+    {"Lub.PassOpts", "depth_target", offsetof(VmLub_PassOpts, f_depth_0target)},
+    {"Lub.PassOpts", "clear_color", offsetof(VmLub_PassOpts, f_clear_0color)},
+    {"Lub.PassOpts", "clear_colors", offsetof(VmLub_PassOpts, f_clear_0colors)},
+    {"Lub.PassOpts", "clear_depth", offsetof(VmLub_PassOpts, f_clear_0depth)},
+    {"Lub.PassOpts", "load", offsetof(VmLub_PassOpts, f_load)},
+    {"Lub.DrawOpts", "shader", offsetof(VmLub_DrawOpts, f_shader)},
+    {"Lub.DrawOpts", "blend", offsetof(VmLub_DrawOpts, f_blend)},
+    {"Lub.DrawOpts", "cull", offsetof(VmLub_DrawOpts, f_cull)},
+    {"Lub.DrawOpts", "primitive", offsetof(VmLub_DrawOpts, f_primitive)},
+    {"Lub.DrawOpts", "depth", offsetof(VmLub_DrawOpts, f_depth)},
+    {"Lub.DrawOpts", "depth_write", offsetof(VmLub_DrawOpts, f_depth_0write)},
+    {"Lub.DispatchOpts", "shader", offsetof(VmLub_DispatchOpts, f_shader)},
+    {"Lub.TextureOpts", "filter", offsetof(VmLub_TextureOpts, f_filter)},
+    {"Lub.TextureOpts", "wrap", offsetof(VmLub_TextureOpts, f_wrap)},
+    {"Lub.TextureOpts", "target", offsetof(VmLub_TextureOpts, f_target)},
+    {"Lub.TextureOpts", "storage", offsetof(VmLub_TextureOpts, f_storage)},
+    {"Lub.XrView", "target", offsetof(VmLub_XrView, f_target)},
+    {"Lub.XrView", "width", offsetof(VmLub_XrView, f_width)},
+    {"Lub.XrView", "height", offsetof(VmLub_XrView, f_height)},
+    {"Lub.XrView", "position", offsetof(VmLub_XrView, f_position)},
+    {"Lub.XrView", "orientation", offsetof(VmLub_XrView, f_orientation)},
+    {"Lub.XrView", "view_projection",
+     offsetof(VmLub_XrView, f_view_0projection)},
+    {"Lub.XrInput", "active", offsetof(VmLub_XrInput, f_active)},
+    {"Lub.XrInput", "stick_x", offsetof(VmLub_XrInput, f_stick_0x)},
+    {"Lub.XrInput", "stick_y", offsetof(VmLub_XrInput, f_stick_0y)},
+    {"Lub.XrInput", "trigger", offsetof(VmLub_XrInput, f_trigger)},
+    {"Lub.XrInput", "grip", offsetof(VmLub_XrInput, f_grip)},
+    {"Lub.XrInput", "primary", offsetof(VmLub_XrInput, f_primary)},
+    {"Lub.XrInput", "secondary", offsetof(VmLub_XrInput, f_secondary)},
+    {"Lub.XrInput", "menu", offsetof(VmLub_XrInput, f_menu)},
+    {"Lub.XrInput", "stick_click", offsetof(VmLub_XrInput, f_stick_0click)},
+    {"Lub.XrInput", "pose_valid", offsetof(VmLub_XrInput, f_pose_0valid)},
+    {"Lub.XrInput", "aim_position", offsetof(VmLub_XrInput, f_aim_0position)},
+    {"Lub.XrInput", "aim_orientation",
+     offsetof(VmLub_XrInput, f_aim_0orientation)},
+    {"Lub.XrInput", "grip_position", offsetof(VmLub_XrInput, f_grip_0position)},
+    {"Lub.XrInput", "grip_orientation",
+     offsetof(VmLub_XrInput, f_grip_0orientation)},
+    {"Lub.ConfigOpts", "backend", offsetof(VmLub_ConfigOpts, f_backend)},
+    {"Lub.ConfigOpts", "width", offsetof(VmLub_ConfigOpts, f_width)},
+    {"Lub.ConfigOpts", "height", offsetof(VmLub_ConfigOpts, f_height)},
+    {"Lub.ConfigOpts", "resource_sweep_after_frames",
+     offsetof(VmLub_ConfigOpts, f_resource_0sweep_0after_0frames)},
+    {"Lub.ConfigOpts", "readback_depth",
+     offsetof(VmLub_ConfigOpts, f_readback_0depth)},
+    {"Lub.ConfigOpts", "readback_fixed_latency",
+     offsetof(VmLub_ConfigOpts, f_readback_0fixed_0latency)},
+    {"Lub.MeshData", "positions", offsetof(VmLub_MeshData, f_positions)},
+    {"Lub.MeshData", "normals", offsetof(VmLub_MeshData, f_normals)},
+    {"Lub.MeshData", "indices", offsetof(VmLub_MeshData, f_indices)},
+    {"Lub.MeshData", "vert_count", offsetof(VmLub_MeshData, f_vert_0count)},
+    {"Lub.MeshData", "index_count", offsetof(VmLub_MeshData, f_index_0count)},
+    {"Lub.MeshData", "uvs", offsetof(VmLub_MeshData, f_uvs)},
+    {"Lub.MeshData", "tangents", offsetof(VmLub_MeshData, f_tangents)},
+    {"Lub.MeshData", "bounds_min", offsetof(VmLub_MeshData, f_bounds_0min)},
+    {"Lub.MeshData", "bounds_max", offsetof(VmLub_MeshData, f_bounds_0max)},
+    {"Lub.MeshData", "cell", offsetof(VmLub_MeshData, f_cell)},
+    {"Lub.MeshData", "colors", offsetof(VmLub_MeshData, f_colors)},
+    {"Lub.MeshData", "metal_rough", offsetof(VmLub_MeshData, f_metal_0rough)},
+    {"Lub.MeshData", "joints", offsetof(VmLub_MeshData, f_joints)},
+    {"Lub.MeshData", "weights", offsetof(VmLub_MeshData, f_weights)},
+    {"Lub.MeshData", "bones", offsetof(VmLub_MeshData, f_bones)},
+    {"Lub.SdfBone", "name", offsetof(VmLub_SdfBone, f_name)},
+    {"Lub.SdfBone", "x", offsetof(VmLub_SdfBone, f_x)},
+    {"Lub.SdfBone", "y", offsetof(VmLub_SdfBone, f_y)},
+    {"Lub.SdfBone", "z", offsetof(VmLub_SdfBone, f_z)},
+    {"Lub.SdfNodeDesc", "op", offsetof(VmLub_SdfNodeDesc, f_op)},
+    {"Lub.SdfNodeDesc", "a", offsetof(VmLub_SdfNodeDesc, f_a)},
+    {"Lub.SdfNodeDesc", "b", offsetof(VmLub_SdfNodeDesc, f_b)},
+    {"Lub.SdfNodeDesc", "params", offsetof(VmLub_SdfNodeDesc, f_params)},
+    {"Lub.SdfNodeDesc", "name", offsetof(VmLub_SdfNodeDesc, f_name)},
+    {"Lub.GltfMaterial", "base_color_factor",
+     offsetof(VmLub_GltfMaterial, f_base_0color_0factor)},
+    {"Lub.GltfMaterial", "metallic_factor",
+     offsetof(VmLub_GltfMaterial, f_metallic_0factor)},
+    {"Lub.GltfMaterial", "roughness_factor",
+     offsetof(VmLub_GltfMaterial, f_roughness_0factor)},
+    {"Lub.GltfMaterial", "alpha_mode",
+     offsetof(VmLub_GltfMaterial, f_alpha_0mode)},
+    {"Lub.GltfMaterial", "alpha_cutoff",
+     offsetof(VmLub_GltfMaterial, f_alpha_0cutoff)},
+    {"Lub.GltfMaterial", "double_sided",
+     offsetof(VmLub_GltfMaterial, f_double_0sided)},
+    {"Lub.GltfMaterial", "normal_scale",
+     offsetof(VmLub_GltfMaterial, f_normal_0scale)},
+    {"Lub.GltfMaterial", "base_color_path",
+     offsetof(VmLub_GltfMaterial, f_base_0color_0path)},
+    {"Lub.GltfMaterial", "metallic_roughness_path",
+     offsetof(VmLub_GltfMaterial, f_metallic_0roughness_0path)},
+    {"Lub.GltfMaterial", "normal_path",
+     offsetof(VmLub_GltfMaterial, f_normal_0path)},
+    {"Lub.GltfMaterial", "name", offsetof(VmLub_GltfMaterial, f_name)},
+    {"Lub.GltfPrimitive", "mesh", offsetof(VmLub_GltfPrimitive, f_mesh)},
+    {"Lub.GltfPrimitive", "material_index",
+     offsetof(VmLub_GltfPrimitive, f_material_0index)},
+    {"Lub.GltfPrimitive", "material",
      offsetof(VmLub_GltfPrimitive, f_material)},
-    {"Lub_GltfMesh", "mesh", offsetof(VmLub_GltfMesh, f_mesh)},
-    {"Lub_GltfMesh", "primitives", offsetof(VmLub_GltfMesh, f_primitives)},
-    {"Lub_GltfMesh", "material", offsetof(VmLub_GltfMesh, f_material)},
-    {"Lub_GlyphBitmap", "w", offsetof(VmLub_GlyphBitmap, f_w)},
-    {"Lub_GlyphBitmap", "h", offsetof(VmLub_GlyphBitmap, f_h)},
-    {"Lub_GlyphBitmap", "xoff", offsetof(VmLub_GlyphBitmap, f_xoff)},
-    {"Lub_GlyphBitmap", "yoff", offsetof(VmLub_GlyphBitmap, f_yoff)},
-    {"Lub_GlyphBitmap", "advance", offsetof(VmLub_GlyphBitmap, f_advance)},
-    {"Lub_GlyphBitmap", "bytes", offsetof(VmLub_GlyphBitmap, f_bytes)},
-    {"Lub_GlyphMesh", "mesh", offsetof(VmLub_GlyphMesh, f_mesh)},
-    {"Lub_GlyphMesh", "advance", offsetof(VmLub_GlyphMesh, f_advance)},
-    {"Lub_FontMetrics", "ascent", offsetof(VmLub_FontMetrics, f_ascent)},
-    {"Lub_FontMetrics", "descent", offsetof(VmLub_FontMetrics, f_descent)},
-    {"Lub_FontMetrics", "line_gap", offsetof(VmLub_FontMetrics, f_line_gap)},
-    {"Lub_PlayOpts", "volume", offsetof(VmLub_PlayOpts, f_volume)},
-    {"Lub_PlayOpts", "pitch", offsetof(VmLub_PlayOpts, f_pitch)},
-    {"Lub_PlayOpts", "pan", offsetof(VmLub_PlayOpts, f_pan)},
-    {"Lub_VoiceOpts", "volume", offsetof(VmLub_VoiceOpts, f_volume)},
-    {"Lub_VoiceOpts", "pitch", offsetof(VmLub_VoiceOpts, f_pitch)},
-    {"Lub_VoiceOpts", "pan", offsetof(VmLub_VoiceOpts, f_pan)},
-    {"Lub_VoiceOpts", "loop", offsetof(VmLub_VoiceOpts, f_loop)},
-    {"Lub_AudioInfo", "device", offsetof(VmLub_AudioInfo, f_device)},
-    {"Lub_AudioInfo", "rate", offsetof(VmLub_AudioInfo, f_rate)},
-    {"Lub_AudioInfo", "voices", offsetof(VmLub_AudioInfo, f_voices)},
-    {"Lub_AudioInfo", "snds", offsetof(VmLub_AudioInfo, f_snds)},
-    {"Lub_InitialState", "x", offsetof(VmLub_InitialState, f_x)},
-    {"Lub_InitialState", "y", offsetof(VmLub_InitialState, f_y)},
-    {"Lub_InitialState", "angle", offsetof(VmLub_InitialState, f_angle)},
-    {"Lub_InitialState", "vx", offsetof(VmLub_InitialState, f_vx)},
-    {"Lub_InitialState", "vy", offsetof(VmLub_InitialState, f_vy)},
-    {"Lub_InitialState", "w", offsetof(VmLub_InitialState, f_w)},
-    {"Lub_InitialState", "awake", offsetof(VmLub_InitialState, f_awake)},
-    {"Lub_ShapeView", "body", offsetof(VmLub_ShapeView, f_body)},
-    {"Lub_ShapeView", "shape", offsetof(VmLub_ShapeView, f_shape)},
-    {"Lub_ShapeView", "tag", offsetof(VmLub_ShapeView, f_tag)},
-    {"Lub_ShapeView", "chain", offsetof(VmLub_ShapeView, f_chain)},
-    {"Lub_ShapeView", "segment", offsetof(VmLub_ShapeView, f_segment)},
-    {"Lub_ShapeView", "material_name",
-     offsetof(VmLub_ShapeView, f_material_name)},
-    {"Lub_ShapeView", "material_id", offsetof(VmLub_ShapeView, f_material_id)},
-    {"Lub_ShapeView", "kind", offsetof(VmLub_ShapeView, f_kind)},
-    {"Lub_ShapeView", "category_bits",
-     offsetof(VmLub_ShapeView, f_category_bits)},
-    {"Lub_ShapeView", "mask_bits", offsetof(VmLub_ShapeView, f_mask_bits)},
-    {"Lub_ShapeView", "group", offsetof(VmLub_ShapeView, f_group)},
-    {"Lub_ShapeView", "valid", offsetof(VmLub_ShapeView, f_valid)},
-    {"Lub_MaterialView", "friction", offsetof(VmLub_MaterialView, f_friction)},
-    {"Lub_MaterialView", "restitution",
+    {"Lub.GltfMesh", "mesh", offsetof(VmLub_GltfMesh, f_mesh)},
+    {"Lub.GltfMesh", "primitives", offsetof(VmLub_GltfMesh, f_primitives)},
+    {"Lub.GltfMesh", "material", offsetof(VmLub_GltfMesh, f_material)},
+    {"Lub.GlyphBitmap", "w", offsetof(VmLub_GlyphBitmap, f_w)},
+    {"Lub.GlyphBitmap", "h", offsetof(VmLub_GlyphBitmap, f_h)},
+    {"Lub.GlyphBitmap", "xoff", offsetof(VmLub_GlyphBitmap, f_xoff)},
+    {"Lub.GlyphBitmap", "yoff", offsetof(VmLub_GlyphBitmap, f_yoff)},
+    {"Lub.GlyphBitmap", "advance", offsetof(VmLub_GlyphBitmap, f_advance)},
+    {"Lub.GlyphBitmap", "bytes", offsetof(VmLub_GlyphBitmap, f_bytes)},
+    {"Lub.GlyphMesh", "mesh", offsetof(VmLub_GlyphMesh, f_mesh)},
+    {"Lub.GlyphMesh", "advance", offsetof(VmLub_GlyphMesh, f_advance)},
+    {"Lub.FontMetrics", "ascent", offsetof(VmLub_FontMetrics, f_ascent)},
+    {"Lub.FontMetrics", "descent", offsetof(VmLub_FontMetrics, f_descent)},
+    {"Lub.FontMetrics", "line_gap", offsetof(VmLub_FontMetrics, f_line_0gap)},
+    {"Lub.PlayOpts", "volume", offsetof(VmLub_PlayOpts, f_volume)},
+    {"Lub.PlayOpts", "pitch", offsetof(VmLub_PlayOpts, f_pitch)},
+    {"Lub.PlayOpts", "pan", offsetof(VmLub_PlayOpts, f_pan)},
+    {"Lub.VoiceOpts", "volume", offsetof(VmLub_VoiceOpts, f_volume)},
+    {"Lub.VoiceOpts", "pitch", offsetof(VmLub_VoiceOpts, f_pitch)},
+    {"Lub.VoiceOpts", "pan", offsetof(VmLub_VoiceOpts, f_pan)},
+    {"Lub.VoiceOpts", "loop", offsetof(VmLub_VoiceOpts, f_loop)},
+    {"Lub.AudioInfo", "device", offsetof(VmLub_AudioInfo, f_device)},
+    {"Lub.AudioInfo", "rate", offsetof(VmLub_AudioInfo, f_rate)},
+    {"Lub.AudioInfo", "voices", offsetof(VmLub_AudioInfo, f_voices)},
+    {"Lub.AudioInfo", "snds", offsetof(VmLub_AudioInfo, f_snds)},
+    {"Lub.InitialState", "x", offsetof(VmLub_InitialState, f_x)},
+    {"Lub.InitialState", "y", offsetof(VmLub_InitialState, f_y)},
+    {"Lub.InitialState", "angle", offsetof(VmLub_InitialState, f_angle)},
+    {"Lub.InitialState", "vx", offsetof(VmLub_InitialState, f_vx)},
+    {"Lub.InitialState", "vy", offsetof(VmLub_InitialState, f_vy)},
+    {"Lub.InitialState", "w", offsetof(VmLub_InitialState, f_w)},
+    {"Lub.InitialState", "awake", offsetof(VmLub_InitialState, f_awake)},
+    {"Lub.ShapeView", "body", offsetof(VmLub_ShapeView, f_body)},
+    {"Lub.ShapeView", "shape", offsetof(VmLub_ShapeView, f_shape)},
+    {"Lub.ShapeView", "tag", offsetof(VmLub_ShapeView, f_tag)},
+    {"Lub.ShapeView", "chain", offsetof(VmLub_ShapeView, f_chain)},
+    {"Lub.ShapeView", "segment", offsetof(VmLub_ShapeView, f_segment)},
+    {"Lub.ShapeView", "material_name",
+     offsetof(VmLub_ShapeView, f_material_0name)},
+    {"Lub.ShapeView", "material_id", offsetof(VmLub_ShapeView, f_material_0id)},
+    {"Lub.ShapeView", "kind", offsetof(VmLub_ShapeView, f_kind)},
+    {"Lub.ShapeView", "category_bits",
+     offsetof(VmLub_ShapeView, f_category_0bits)},
+    {"Lub.ShapeView", "mask_bits", offsetof(VmLub_ShapeView, f_mask_0bits)},
+    {"Lub.ShapeView", "group", offsetof(VmLub_ShapeView, f_group)},
+    {"Lub.ShapeView", "valid", offsetof(VmLub_ShapeView, f_valid)},
+    {"Lub.MaterialView", "friction", offsetof(VmLub_MaterialView, f_friction)},
+    {"Lub.MaterialView", "restitution",
      offsetof(VmLub_MaterialView, f_restitution)},
-    {"Lub_MaterialView", "material_id",
-     offsetof(VmLub_MaterialView, f_material_id)},
-    {"Lub_ManifoldPoint", "x", offsetof(VmLub_ManifoldPoint, f_x)},
-    {"Lub_ManifoldPoint", "y", offsetof(VmLub_ManifoldPoint, f_y)},
-    {"Lub_ManifoldPoint", "anchor_a_x",
-     offsetof(VmLub_ManifoldPoint, f_anchor_a_x)},
-    {"Lub_ManifoldPoint", "anchor_a_y",
-     offsetof(VmLub_ManifoldPoint, f_anchor_a_y)},
-    {"Lub_ManifoldPoint", "anchor_b_x",
-     offsetof(VmLub_ManifoldPoint, f_anchor_b_x)},
-    {"Lub_ManifoldPoint", "anchor_b_y",
-     offsetof(VmLub_ManifoldPoint, f_anchor_b_y)},
-    {"Lub_ManifoldPoint", "separation",
+    {"Lub.MaterialView", "material_id",
+     offsetof(VmLub_MaterialView, f_material_0id)},
+    {"Lub.ManifoldPoint", "x", offsetof(VmLub_ManifoldPoint, f_x)},
+    {"Lub.ManifoldPoint", "y", offsetof(VmLub_ManifoldPoint, f_y)},
+    {"Lub.ManifoldPoint", "anchor_a_x",
+     offsetof(VmLub_ManifoldPoint, f_anchor_0a_0x)},
+    {"Lub.ManifoldPoint", "anchor_a_y",
+     offsetof(VmLub_ManifoldPoint, f_anchor_0a_0y)},
+    {"Lub.ManifoldPoint", "anchor_b_x",
+     offsetof(VmLub_ManifoldPoint, f_anchor_0b_0x)},
+    {"Lub.ManifoldPoint", "anchor_b_y",
+     offsetof(VmLub_ManifoldPoint, f_anchor_0b_0y)},
+    {"Lub.ManifoldPoint", "separation",
      offsetof(VmLub_ManifoldPoint, f_separation)},
-    {"Lub_ManifoldPoint", "normal_impulse",
-     offsetof(VmLub_ManifoldPoint, f_normal_impulse)},
-    {"Lub_ManifoldPoint", "tangent_impulse",
-     offsetof(VmLub_ManifoldPoint, f_tangent_impulse)},
-    {"Lub_ManifoldPoint", "total_normal_impulse",
-     offsetof(VmLub_ManifoldPoint, f_total_normal_impulse)},
-    {"Lub_ManifoldPoint", "normal_velocity",
-     offsetof(VmLub_ManifoldPoint, f_normal_velocity)},
-    {"Lub_ManifoldPoint", "id", offsetof(VmLub_ManifoldPoint, f_id)},
-    {"Lub_ManifoldPoint", "persisted",
+    {"Lub.ManifoldPoint", "normal_impulse",
+     offsetof(VmLub_ManifoldPoint, f_normal_0impulse)},
+    {"Lub.ManifoldPoint", "tangent_impulse",
+     offsetof(VmLub_ManifoldPoint, f_tangent_0impulse)},
+    {"Lub.ManifoldPoint", "total_normal_impulse",
+     offsetof(VmLub_ManifoldPoint, f_total_0normal_0impulse)},
+    {"Lub.ManifoldPoint", "normal_velocity",
+     offsetof(VmLub_ManifoldPoint, f_normal_0velocity)},
+    {"Lub.ManifoldPoint", "id", offsetof(VmLub_ManifoldPoint, f_id)},
+    {"Lub.ManifoldPoint", "persisted",
      offsetof(VmLub_ManifoldPoint, f_persisted)},
-    {"Lub_PreSolveContact", "a", offsetof(VmLub_PreSolveContact, f_a)},
-    {"Lub_PreSolveContact", "b", offsetof(VmLub_PreSolveContact, f_b)},
-    {"Lub_PreSolveContact", "nx", offsetof(VmLub_PreSolveContact, f_nx)},
-    {"Lub_PreSolveContact", "ny", offsetof(VmLub_PreSolveContact, f_ny)},
-    {"Lub_PreSolveContact", "rolling_impulse",
-     offsetof(VmLub_PreSolveContact, f_rolling_impulse)},
-    {"Lub_PreSolveContact", "point_count",
-     offsetof(VmLub_PreSolveContact, f_point_count)},
-    {"Lub_PreSolveContact", "points",
+    {"Lub.PreSolveContact", "a", offsetof(VmLub_PreSolveContact, f_a)},
+    {"Lub.PreSolveContact", "b", offsetof(VmLub_PreSolveContact, f_b)},
+    {"Lub.PreSolveContact", "nx", offsetof(VmLub_PreSolveContact, f_nx)},
+    {"Lub.PreSolveContact", "ny", offsetof(VmLub_PreSolveContact, f_ny)},
+    {"Lub.PreSolveContact", "rolling_impulse",
+     offsetof(VmLub_PreSolveContact, f_rolling_0impulse)},
+    {"Lub.PreSolveContact", "point_count",
+     offsetof(VmLub_PreSolveContact, f_point_0count)},
+    {"Lub.PreSolveContact", "points",
      offsetof(VmLub_PreSolveContact, f_points)},
-    {"Lub_PreSolveContact", "x", offsetof(VmLub_PreSolveContact, f_x)},
-    {"Lub_PreSolveContact", "y", offsetof(VmLub_PreSolveContact, f_y)},
-    {"Lub_PreSolveContact", "separation",
+    {"Lub.PreSolveContact", "x", offsetof(VmLub_PreSolveContact, f_x)},
+    {"Lub.PreSolveContact", "y", offsetof(VmLub_PreSolveContact, f_y)},
+    {"Lub.PreSolveContact", "separation",
      offsetof(VmLub_PreSolveContact, f_separation)},
-    {"Lub_PreSolveContact", "normal_velocity",
-     offsetof(VmLub_PreSolveContact, f_normal_velocity)},
-    {"Lub_WorldCallbacks", "filter", offsetof(VmLub_WorldCallbacks, f_filter)},
-    {"Lub_WorldCallbacks", "pre_solve",
-     offsetof(VmLub_WorldCallbacks, f_pre_solve)},
-    {"Lub_WorldCallbacks", "friction",
+    {"Lub.PreSolveContact", "normal_velocity",
+     offsetof(VmLub_PreSolveContact, f_normal_0velocity)},
+    {"Lub.WorldCallbacks", "filter", offsetof(VmLub_WorldCallbacks, f_filter)},
+    {"Lub.WorldCallbacks", "pre_solve",
+     offsetof(VmLub_WorldCallbacks, f_pre_0solve)},
+    {"Lub.WorldCallbacks", "friction",
      offsetof(VmLub_WorldCallbacks, f_friction)},
-    {"Lub_WorldCallbacks", "restitution",
+    {"Lub.WorldCallbacks", "restitution",
      offsetof(VmLub_WorldCallbacks, f_restitution)},
-    {"Lub_WorldOpts", "version", offsetof(VmLub_WorldOpts, f_version)},
-    {"Lub_WorldOpts", "gravity", offsetof(VmLub_WorldOpts, f_gravity)},
-    {"Lub_WorldOpts", "fixed_dt", offsetof(VmLub_WorldOpts, f_fixed_dt)},
-    {"Lub_WorldOpts", "substeps", offsetof(VmLub_WorldOpts, f_substeps)},
-    {"Lub_WorldOpts", "max_steps", offsetof(VmLub_WorldOpts, f_max_steps)},
-    {"Lub_WorldOpts", "sleep", offsetof(VmLub_WorldOpts, f_sleep)},
-    {"Lub_WorldOpts", "continuous", offsetof(VmLub_WorldOpts, f_continuous)},
-    {"Lub_WorldOpts", "hit_event_threshold",
-     offsetof(VmLub_WorldOpts, f_hit_event_threshold)},
-    {"Lub_WorldOpts", "callbacks", offsetof(VmLub_WorldOpts, f_callbacks)},
-    {"Lub_BeginOpts", "prune", offsetof(VmLub_BeginOpts, f_prune)},
-    {"Lub_BodyDesc", "version", offsetof(VmLub_BodyDesc, f_version)},
-    {"Lub_BodyDesc", "type", offsetof(VmLub_BodyDesc, f_type)},
-    {"Lub_BodyDesc", "fixed_rotation",
-     offsetof(VmLub_BodyDesc, f_fixed_rotation)},
-    {"Lub_BodyDesc", "bullet", offsetof(VmLub_BodyDesc, f_bullet)},
-    {"Lub_BodyDesc", "enabled", offsetof(VmLub_BodyDesc, f_enabled)},
-    {"Lub_BodyDesc", "awake", offsetof(VmLub_BodyDesc, f_awake)},
-    {"Lub_BodyDesc", "sleep", offsetof(VmLub_BodyDesc, f_sleep)},
-    {"Lub_BodyDesc", "sleep_threshold",
-     offsetof(VmLub_BodyDesc, f_sleep_threshold)},
-    {"Lub_BodyDesc", "gravity_scale",
-     offsetof(VmLub_BodyDesc, f_gravity_scale)},
-    {"Lub_BodyDesc", "linear_damping",
-     offsetof(VmLub_BodyDesc, f_linear_damping)},
-    {"Lub_BodyDesc", "angular_damping",
-     offsetof(VmLub_BodyDesc, f_angular_damping)},
-    {"Lub_BodyDesc", "initial", offsetof(VmLub_BodyDesc, f_initial)},
-    {"Lub_FilterDesc", "category_bits",
-     offsetof(VmLub_FilterDesc, f_category_bits)},
-    {"Lub_FilterDesc", "mask_bits", offsetof(VmLub_FilterDesc, f_mask_bits)},
-    {"Lub_FilterDesc", "group", offsetof(VmLub_FilterDesc, f_group)},
-    {"Lub_BoxDesc", "version", offsetof(VmLub_BoxDesc, f_version)},
-    {"Lub_BoxDesc", "density", offsetof(VmLub_BoxDesc, f_density)},
-    {"Lub_BoxDesc", "friction", offsetof(VmLub_BoxDesc, f_friction)},
-    {"Lub_BoxDesc", "restitution", offsetof(VmLub_BoxDesc, f_restitution)},
-    {"Lub_BoxDesc", "tag", offsetof(VmLub_BoxDesc, f_tag)},
-    {"Lub_BoxDesc", "material_name", offsetof(VmLub_BoxDesc, f_material_name)},
-    {"Lub_BoxDesc", "material_id", offsetof(VmLub_BoxDesc, f_material_id)},
-    {"Lub_BoxDesc", "sensor", offsetof(VmLub_BoxDesc, f_sensor)},
-    {"Lub_BoxDesc", "contact", offsetof(VmLub_BoxDesc, f_contact)},
-    {"Lub_BoxDesc", "hit", offsetof(VmLub_BoxDesc, f_hit)},
-    {"Lub_BoxDesc", "sensor_events", offsetof(VmLub_BoxDesc, f_sensor_events)},
-    {"Lub_BoxDesc", "pre_solve", offsetof(VmLub_BoxDesc, f_pre_solve)},
-    {"Lub_BoxDesc", "filter", offsetof(VmLub_BoxDesc, f_filter)},
-    {"Lub_BoxDesc", "hx", offsetof(VmLub_BoxDesc, f_hx)},
-    {"Lub_BoxDesc", "hy", offsetof(VmLub_BoxDesc, f_hy)},
-    {"Lub_BoxDesc", "cx", offsetof(VmLub_BoxDesc, f_cx)},
-    {"Lub_BoxDesc", "cy", offsetof(VmLub_BoxDesc, f_cy)},
-    {"Lub_BoxDesc", "angle", offsetof(VmLub_BoxDesc, f_angle)},
-    {"Lub_CircleDesc", "version", offsetof(VmLub_CircleDesc, f_version)},
-    {"Lub_CircleDesc", "density", offsetof(VmLub_CircleDesc, f_density)},
-    {"Lub_CircleDesc", "friction", offsetof(VmLub_CircleDesc, f_friction)},
-    {"Lub_CircleDesc", "restitution",
+    {"Lub.WorldOpts", "version", offsetof(VmLub_WorldOpts, f_version)},
+    {"Lub.WorldOpts", "gravity", offsetof(VmLub_WorldOpts, f_gravity)},
+    {"Lub.WorldOpts", "fixed_dt", offsetof(VmLub_WorldOpts, f_fixed_0dt)},
+    {"Lub.WorldOpts", "substeps", offsetof(VmLub_WorldOpts, f_substeps)},
+    {"Lub.WorldOpts", "max_steps", offsetof(VmLub_WorldOpts, f_max_0steps)},
+    {"Lub.WorldOpts", "sleep", offsetof(VmLub_WorldOpts, f_sleep)},
+    {"Lub.WorldOpts", "continuous", offsetof(VmLub_WorldOpts, f_continuous)},
+    {"Lub.WorldOpts", "hit_event_threshold",
+     offsetof(VmLub_WorldOpts, f_hit_0event_0threshold)},
+    {"Lub.WorldOpts", "callbacks", offsetof(VmLub_WorldOpts, f_callbacks)},
+    {"Lub.BeginOpts", "prune", offsetof(VmLub_BeginOpts, f_prune)},
+    {"Lub.BodyDesc", "version", offsetof(VmLub_BodyDesc, f_version)},
+    {"Lub.BodyDesc", "type", offsetof(VmLub_BodyDesc, f_type)},
+    {"Lub.BodyDesc", "fixed_rotation",
+     offsetof(VmLub_BodyDesc, f_fixed_0rotation)},
+    {"Lub.BodyDesc", "bullet", offsetof(VmLub_BodyDesc, f_bullet)},
+    {"Lub.BodyDesc", "enabled", offsetof(VmLub_BodyDesc, f_enabled)},
+    {"Lub.BodyDesc", "awake", offsetof(VmLub_BodyDesc, f_awake)},
+    {"Lub.BodyDesc", "sleep", offsetof(VmLub_BodyDesc, f_sleep)},
+    {"Lub.BodyDesc", "sleep_threshold",
+     offsetof(VmLub_BodyDesc, f_sleep_0threshold)},
+    {"Lub.BodyDesc", "gravity_scale",
+     offsetof(VmLub_BodyDesc, f_gravity_0scale)},
+    {"Lub.BodyDesc", "linear_damping",
+     offsetof(VmLub_BodyDesc, f_linear_0damping)},
+    {"Lub.BodyDesc", "angular_damping",
+     offsetof(VmLub_BodyDesc, f_angular_0damping)},
+    {"Lub.BodyDesc", "initial", offsetof(VmLub_BodyDesc, f_initial)},
+    {"Lub.FilterDesc", "category_bits",
+     offsetof(VmLub_FilterDesc, f_category_0bits)},
+    {"Lub.FilterDesc", "mask_bits", offsetof(VmLub_FilterDesc, f_mask_0bits)},
+    {"Lub.FilterDesc", "group", offsetof(VmLub_FilterDesc, f_group)},
+    {"Lub.BoxDesc", "version", offsetof(VmLub_BoxDesc, f_version)},
+    {"Lub.BoxDesc", "density", offsetof(VmLub_BoxDesc, f_density)},
+    {"Lub.BoxDesc", "friction", offsetof(VmLub_BoxDesc, f_friction)},
+    {"Lub.BoxDesc", "restitution", offsetof(VmLub_BoxDesc, f_restitution)},
+    {"Lub.BoxDesc", "tag", offsetof(VmLub_BoxDesc, f_tag)},
+    {"Lub.BoxDesc", "material_name", offsetof(VmLub_BoxDesc, f_material_0name)},
+    {"Lub.BoxDesc", "material_id", offsetof(VmLub_BoxDesc, f_material_0id)},
+    {"Lub.BoxDesc", "sensor", offsetof(VmLub_BoxDesc, f_sensor)},
+    {"Lub.BoxDesc", "contact", offsetof(VmLub_BoxDesc, f_contact)},
+    {"Lub.BoxDesc", "hit", offsetof(VmLub_BoxDesc, f_hit)},
+    {"Lub.BoxDesc", "sensor_events", offsetof(VmLub_BoxDesc, f_sensor_0events)},
+    {"Lub.BoxDesc", "pre_solve", offsetof(VmLub_BoxDesc, f_pre_0solve)},
+    {"Lub.BoxDesc", "filter", offsetof(VmLub_BoxDesc, f_filter)},
+    {"Lub.BoxDesc", "hx", offsetof(VmLub_BoxDesc, f_hx)},
+    {"Lub.BoxDesc", "hy", offsetof(VmLub_BoxDesc, f_hy)},
+    {"Lub.BoxDesc", "cx", offsetof(VmLub_BoxDesc, f_cx)},
+    {"Lub.BoxDesc", "cy", offsetof(VmLub_BoxDesc, f_cy)},
+    {"Lub.BoxDesc", "angle", offsetof(VmLub_BoxDesc, f_angle)},
+    {"Lub.CircleDesc", "version", offsetof(VmLub_CircleDesc, f_version)},
+    {"Lub.CircleDesc", "density", offsetof(VmLub_CircleDesc, f_density)},
+    {"Lub.CircleDesc", "friction", offsetof(VmLub_CircleDesc, f_friction)},
+    {"Lub.CircleDesc", "restitution",
      offsetof(VmLub_CircleDesc, f_restitution)},
-    {"Lub_CircleDesc", "tag", offsetof(VmLub_CircleDesc, f_tag)},
-    {"Lub_CircleDesc", "material_name",
-     offsetof(VmLub_CircleDesc, f_material_name)},
-    {"Lub_CircleDesc", "material_id",
-     offsetof(VmLub_CircleDesc, f_material_id)},
-    {"Lub_CircleDesc", "sensor", offsetof(VmLub_CircleDesc, f_sensor)},
-    {"Lub_CircleDesc", "contact", offsetof(VmLub_CircleDesc, f_contact)},
-    {"Lub_CircleDesc", "hit", offsetof(VmLub_CircleDesc, f_hit)},
-    {"Lub_CircleDesc", "sensor_events",
-     offsetof(VmLub_CircleDesc, f_sensor_events)},
-    {"Lub_CircleDesc", "pre_solve", offsetof(VmLub_CircleDesc, f_pre_solve)},
-    {"Lub_CircleDesc", "filter", offsetof(VmLub_CircleDesc, f_filter)},
-    {"Lub_CircleDesc", "r", offsetof(VmLub_CircleDesc, f_r)},
-    {"Lub_CircleDesc", "cx", offsetof(VmLub_CircleDesc, f_cx)},
-    {"Lub_CircleDesc", "cy", offsetof(VmLub_CircleDesc, f_cy)},
-    {"Lub_CapsuleDesc", "version", offsetof(VmLub_CapsuleDesc, f_version)},
-    {"Lub_CapsuleDesc", "density", offsetof(VmLub_CapsuleDesc, f_density)},
-    {"Lub_CapsuleDesc", "friction", offsetof(VmLub_CapsuleDesc, f_friction)},
-    {"Lub_CapsuleDesc", "restitution",
+    {"Lub.CircleDesc", "tag", offsetof(VmLub_CircleDesc, f_tag)},
+    {"Lub.CircleDesc", "material_name",
+     offsetof(VmLub_CircleDesc, f_material_0name)},
+    {"Lub.CircleDesc", "material_id",
+     offsetof(VmLub_CircleDesc, f_material_0id)},
+    {"Lub.CircleDesc", "sensor", offsetof(VmLub_CircleDesc, f_sensor)},
+    {"Lub.CircleDesc", "contact", offsetof(VmLub_CircleDesc, f_contact)},
+    {"Lub.CircleDesc", "hit", offsetof(VmLub_CircleDesc, f_hit)},
+    {"Lub.CircleDesc", "sensor_events",
+     offsetof(VmLub_CircleDesc, f_sensor_0events)},
+    {"Lub.CircleDesc", "pre_solve", offsetof(VmLub_CircleDesc, f_pre_0solve)},
+    {"Lub.CircleDesc", "filter", offsetof(VmLub_CircleDesc, f_filter)},
+    {"Lub.CircleDesc", "r", offsetof(VmLub_CircleDesc, f_r)},
+    {"Lub.CircleDesc", "cx", offsetof(VmLub_CircleDesc, f_cx)},
+    {"Lub.CircleDesc", "cy", offsetof(VmLub_CircleDesc, f_cy)},
+    {"Lub.CapsuleDesc", "version", offsetof(VmLub_CapsuleDesc, f_version)},
+    {"Lub.CapsuleDesc", "density", offsetof(VmLub_CapsuleDesc, f_density)},
+    {"Lub.CapsuleDesc", "friction", offsetof(VmLub_CapsuleDesc, f_friction)},
+    {"Lub.CapsuleDesc", "restitution",
      offsetof(VmLub_CapsuleDesc, f_restitution)},
-    {"Lub_CapsuleDesc", "tag", offsetof(VmLub_CapsuleDesc, f_tag)},
-    {"Lub_CapsuleDesc", "material_name",
-     offsetof(VmLub_CapsuleDesc, f_material_name)},
-    {"Lub_CapsuleDesc", "material_id",
-     offsetof(VmLub_CapsuleDesc, f_material_id)},
-    {"Lub_CapsuleDesc", "sensor", offsetof(VmLub_CapsuleDesc, f_sensor)},
-    {"Lub_CapsuleDesc", "contact", offsetof(VmLub_CapsuleDesc, f_contact)},
-    {"Lub_CapsuleDesc", "hit", offsetof(VmLub_CapsuleDesc, f_hit)},
-    {"Lub_CapsuleDesc", "sensor_events",
-     offsetof(VmLub_CapsuleDesc, f_sensor_events)},
-    {"Lub_CapsuleDesc", "pre_solve", offsetof(VmLub_CapsuleDesc, f_pre_solve)},
-    {"Lub_CapsuleDesc", "filter", offsetof(VmLub_CapsuleDesc, f_filter)},
-    {"Lub_CapsuleDesc", "ax", offsetof(VmLub_CapsuleDesc, f_ax)},
-    {"Lub_CapsuleDesc", "ay", offsetof(VmLub_CapsuleDesc, f_ay)},
-    {"Lub_CapsuleDesc", "bx", offsetof(VmLub_CapsuleDesc, f_bx)},
-    {"Lub_CapsuleDesc", "by", offsetof(VmLub_CapsuleDesc, f_by)},
-    {"Lub_CapsuleDesc", "r", offsetof(VmLub_CapsuleDesc, f_r)},
-    {"Lub_SegmentDesc", "version", offsetof(VmLub_SegmentDesc, f_version)},
-    {"Lub_SegmentDesc", "density", offsetof(VmLub_SegmentDesc, f_density)},
-    {"Lub_SegmentDesc", "friction", offsetof(VmLub_SegmentDesc, f_friction)},
-    {"Lub_SegmentDesc", "restitution",
+    {"Lub.CapsuleDesc", "tag", offsetof(VmLub_CapsuleDesc, f_tag)},
+    {"Lub.CapsuleDesc", "material_name",
+     offsetof(VmLub_CapsuleDesc, f_material_0name)},
+    {"Lub.CapsuleDesc", "material_id",
+     offsetof(VmLub_CapsuleDesc, f_material_0id)},
+    {"Lub.CapsuleDesc", "sensor", offsetof(VmLub_CapsuleDesc, f_sensor)},
+    {"Lub.CapsuleDesc", "contact", offsetof(VmLub_CapsuleDesc, f_contact)},
+    {"Lub.CapsuleDesc", "hit", offsetof(VmLub_CapsuleDesc, f_hit)},
+    {"Lub.CapsuleDesc", "sensor_events",
+     offsetof(VmLub_CapsuleDesc, f_sensor_0events)},
+    {"Lub.CapsuleDesc", "pre_solve", offsetof(VmLub_CapsuleDesc, f_pre_0solve)},
+    {"Lub.CapsuleDesc", "filter", offsetof(VmLub_CapsuleDesc, f_filter)},
+    {"Lub.CapsuleDesc", "ax", offsetof(VmLub_CapsuleDesc, f_ax)},
+    {"Lub.CapsuleDesc", "ay", offsetof(VmLub_CapsuleDesc, f_ay)},
+    {"Lub.CapsuleDesc", "bx", offsetof(VmLub_CapsuleDesc, f_bx)},
+    {"Lub.CapsuleDesc", "by", offsetof(VmLub_CapsuleDesc, f_by)},
+    {"Lub.CapsuleDesc", "r", offsetof(VmLub_CapsuleDesc, f_r)},
+    {"Lub.SegmentDesc", "version", offsetof(VmLub_SegmentDesc, f_version)},
+    {"Lub.SegmentDesc", "density", offsetof(VmLub_SegmentDesc, f_density)},
+    {"Lub.SegmentDesc", "friction", offsetof(VmLub_SegmentDesc, f_friction)},
+    {"Lub.SegmentDesc", "restitution",
      offsetof(VmLub_SegmentDesc, f_restitution)},
-    {"Lub_SegmentDesc", "tag", offsetof(VmLub_SegmentDesc, f_tag)},
-    {"Lub_SegmentDesc", "material_name",
-     offsetof(VmLub_SegmentDesc, f_material_name)},
-    {"Lub_SegmentDesc", "material_id",
-     offsetof(VmLub_SegmentDesc, f_material_id)},
-    {"Lub_SegmentDesc", "sensor", offsetof(VmLub_SegmentDesc, f_sensor)},
-    {"Lub_SegmentDesc", "contact", offsetof(VmLub_SegmentDesc, f_contact)},
-    {"Lub_SegmentDesc", "hit", offsetof(VmLub_SegmentDesc, f_hit)},
-    {"Lub_SegmentDesc", "sensor_events",
-     offsetof(VmLub_SegmentDesc, f_sensor_events)},
-    {"Lub_SegmentDesc", "pre_solve", offsetof(VmLub_SegmentDesc, f_pre_solve)},
-    {"Lub_SegmentDesc", "filter", offsetof(VmLub_SegmentDesc, f_filter)},
-    {"Lub_SegmentDesc", "ax", offsetof(VmLub_SegmentDesc, f_ax)},
-    {"Lub_SegmentDesc", "ay", offsetof(VmLub_SegmentDesc, f_ay)},
-    {"Lub_SegmentDesc", "bx", offsetof(VmLub_SegmentDesc, f_bx)},
-    {"Lub_SegmentDesc", "by", offsetof(VmLub_SegmentDesc, f_by)},
-    {"Lub_PolygonDesc", "version", offsetof(VmLub_PolygonDesc, f_version)},
-    {"Lub_PolygonDesc", "density", offsetof(VmLub_PolygonDesc, f_density)},
-    {"Lub_PolygonDesc", "friction", offsetof(VmLub_PolygonDesc, f_friction)},
-    {"Lub_PolygonDesc", "restitution",
+    {"Lub.SegmentDesc", "tag", offsetof(VmLub_SegmentDesc, f_tag)},
+    {"Lub.SegmentDesc", "material_name",
+     offsetof(VmLub_SegmentDesc, f_material_0name)},
+    {"Lub.SegmentDesc", "material_id",
+     offsetof(VmLub_SegmentDesc, f_material_0id)},
+    {"Lub.SegmentDesc", "sensor", offsetof(VmLub_SegmentDesc, f_sensor)},
+    {"Lub.SegmentDesc", "contact", offsetof(VmLub_SegmentDesc, f_contact)},
+    {"Lub.SegmentDesc", "hit", offsetof(VmLub_SegmentDesc, f_hit)},
+    {"Lub.SegmentDesc", "sensor_events",
+     offsetof(VmLub_SegmentDesc, f_sensor_0events)},
+    {"Lub.SegmentDesc", "pre_solve", offsetof(VmLub_SegmentDesc, f_pre_0solve)},
+    {"Lub.SegmentDesc", "filter", offsetof(VmLub_SegmentDesc, f_filter)},
+    {"Lub.SegmentDesc", "ax", offsetof(VmLub_SegmentDesc, f_ax)},
+    {"Lub.SegmentDesc", "ay", offsetof(VmLub_SegmentDesc, f_ay)},
+    {"Lub.SegmentDesc", "bx", offsetof(VmLub_SegmentDesc, f_bx)},
+    {"Lub.SegmentDesc", "by", offsetof(VmLub_SegmentDesc, f_by)},
+    {"Lub.PolygonDesc", "version", offsetof(VmLub_PolygonDesc, f_version)},
+    {"Lub.PolygonDesc", "density", offsetof(VmLub_PolygonDesc, f_density)},
+    {"Lub.PolygonDesc", "friction", offsetof(VmLub_PolygonDesc, f_friction)},
+    {"Lub.PolygonDesc", "restitution",
      offsetof(VmLub_PolygonDesc, f_restitution)},
-    {"Lub_PolygonDesc", "tag", offsetof(VmLub_PolygonDesc, f_tag)},
-    {"Lub_PolygonDesc", "material_name",
-     offsetof(VmLub_PolygonDesc, f_material_name)},
-    {"Lub_PolygonDesc", "material_id",
-     offsetof(VmLub_PolygonDesc, f_material_id)},
-    {"Lub_PolygonDesc", "sensor", offsetof(VmLub_PolygonDesc, f_sensor)},
-    {"Lub_PolygonDesc", "contact", offsetof(VmLub_PolygonDesc, f_contact)},
-    {"Lub_PolygonDesc", "hit", offsetof(VmLub_PolygonDesc, f_hit)},
-    {"Lub_PolygonDesc", "sensor_events",
-     offsetof(VmLub_PolygonDesc, f_sensor_events)},
-    {"Lub_PolygonDesc", "pre_solve", offsetof(VmLub_PolygonDesc, f_pre_solve)},
-    {"Lub_PolygonDesc", "filter", offsetof(VmLub_PolygonDesc, f_filter)},
-    {"Lub_PolygonDesc", "points", offsetof(VmLub_PolygonDesc, f_points)},
-    {"Lub_PolygonDesc", "radius", offsetof(VmLub_PolygonDesc, f_radius)},
-    {"Lub_PolygonDesc", "cx", offsetof(VmLub_PolygonDesc, f_cx)},
-    {"Lub_PolygonDesc", "cy", offsetof(VmLub_PolygonDesc, f_cy)},
-    {"Lub_PolygonDesc", "angle", offsetof(VmLub_PolygonDesc, f_angle)},
-    {"Lub_ChainMaterial", "friction",
+    {"Lub.PolygonDesc", "tag", offsetof(VmLub_PolygonDesc, f_tag)},
+    {"Lub.PolygonDesc", "material_name",
+     offsetof(VmLub_PolygonDesc, f_material_0name)},
+    {"Lub.PolygonDesc", "material_id",
+     offsetof(VmLub_PolygonDesc, f_material_0id)},
+    {"Lub.PolygonDesc", "sensor", offsetof(VmLub_PolygonDesc, f_sensor)},
+    {"Lub.PolygonDesc", "contact", offsetof(VmLub_PolygonDesc, f_contact)},
+    {"Lub.PolygonDesc", "hit", offsetof(VmLub_PolygonDesc, f_hit)},
+    {"Lub.PolygonDesc", "sensor_events",
+     offsetof(VmLub_PolygonDesc, f_sensor_0events)},
+    {"Lub.PolygonDesc", "pre_solve", offsetof(VmLub_PolygonDesc, f_pre_0solve)},
+    {"Lub.PolygonDesc", "filter", offsetof(VmLub_PolygonDesc, f_filter)},
+    {"Lub.PolygonDesc", "points", offsetof(VmLub_PolygonDesc, f_points)},
+    {"Lub.PolygonDesc", "radius", offsetof(VmLub_PolygonDesc, f_radius)},
+    {"Lub.PolygonDesc", "cx", offsetof(VmLub_PolygonDesc, f_cx)},
+    {"Lub.PolygonDesc", "cy", offsetof(VmLub_PolygonDesc, f_cy)},
+    {"Lub.PolygonDesc", "angle", offsetof(VmLub_PolygonDesc, f_angle)},
+    {"Lub.ChainMaterial", "friction",
      offsetof(VmLub_ChainMaterial, f_friction)},
-    {"Lub_ChainMaterial", "restitution",
+    {"Lub.ChainMaterial", "restitution",
      offsetof(VmLub_ChainMaterial, f_restitution)},
-    {"Lub_ChainMaterial", "material_id",
-     offsetof(VmLub_ChainMaterial, f_material_id)},
-    {"Lub_ChainDesc", "version", offsetof(VmLub_ChainDesc, f_version)},
-    {"Lub_ChainDesc", "points", offsetof(VmLub_ChainDesc, f_points)},
-    {"Lub_ChainDesc", "materials", offsetof(VmLub_ChainDesc, f_materials)},
-    {"Lub_ChainDesc", "loop", offsetof(VmLub_ChainDesc, f_loop)},
-    {"Lub_ChainDesc", "friction", offsetof(VmLub_ChainDesc, f_friction)},
-    {"Lub_ChainDesc", "restitution", offsetof(VmLub_ChainDesc, f_restitution)},
-    {"Lub_ChainDesc", "tag", offsetof(VmLub_ChainDesc, f_tag)},
-    {"Lub_ChainDesc", "material_name",
-     offsetof(VmLub_ChainDesc, f_material_name)},
-    {"Lub_ChainDesc", "material_id", offsetof(VmLub_ChainDesc, f_material_id)},
-    {"Lub_ChainDesc", "sensor_events",
-     offsetof(VmLub_ChainDesc, f_sensor_events)},
-    {"Lub_ChainDesc", "filter", offsetof(VmLub_ChainDesc, f_filter)},
-    {"Lub_JointSpringDesc", "enabled",
+    {"Lub.ChainMaterial", "material_id",
+     offsetof(VmLub_ChainMaterial, f_material_0id)},
+    {"Lub.ChainDesc", "version", offsetof(VmLub_ChainDesc, f_version)},
+    {"Lub.ChainDesc", "points", offsetof(VmLub_ChainDesc, f_points)},
+    {"Lub.ChainDesc", "materials", offsetof(VmLub_ChainDesc, f_materials)},
+    {"Lub.ChainDesc", "loop", offsetof(VmLub_ChainDesc, f_loop)},
+    {"Lub.ChainDesc", "friction", offsetof(VmLub_ChainDesc, f_friction)},
+    {"Lub.ChainDesc", "restitution", offsetof(VmLub_ChainDesc, f_restitution)},
+    {"Lub.ChainDesc", "tag", offsetof(VmLub_ChainDesc, f_tag)},
+    {"Lub.ChainDesc", "material_name",
+     offsetof(VmLub_ChainDesc, f_material_0name)},
+    {"Lub.ChainDesc", "material_id", offsetof(VmLub_ChainDesc, f_material_0id)},
+    {"Lub.ChainDesc", "sensor_events",
+     offsetof(VmLub_ChainDesc, f_sensor_0events)},
+    {"Lub.ChainDesc", "filter", offsetof(VmLub_ChainDesc, f_filter)},
+    {"Lub.JointSpringDesc", "enabled",
      offsetof(VmLub_JointSpringDesc, f_enabled)},
-    {"Lub_JointSpringDesc", "hertz", offsetof(VmLub_JointSpringDesc, f_hertz)},
-    {"Lub_JointSpringDesc", "damping_ratio",
-     offsetof(VmLub_JointSpringDesc, f_damping_ratio)},
-    {"Lub_JointSpringDesc", "linear_hertz",
-     offsetof(VmLub_JointSpringDesc, f_linear_hertz)},
-    {"Lub_JointSpringDesc", "linear_damping_ratio",
-     offsetof(VmLub_JointSpringDesc, f_linear_damping_ratio)},
-    {"Lub_JointSpringDesc", "angular_hertz",
-     offsetof(VmLub_JointSpringDesc, f_angular_hertz)},
-    {"Lub_JointSpringDesc", "angular_damping_ratio",
-     offsetof(VmLub_JointSpringDesc, f_angular_damping_ratio)},
-    {"Lub_JointSpringDesc", "max_force",
-     offsetof(VmLub_JointSpringDesc, f_max_force)},
-    {"Lub_JointSpringDesc", "max_torque",
-     offsetof(VmLub_JointSpringDesc, f_max_torque)},
-    {"Lub_JointLimitDesc", "enabled",
+    {"Lub.JointSpringDesc", "hertz", offsetof(VmLub_JointSpringDesc, f_hertz)},
+    {"Lub.JointSpringDesc", "damping_ratio",
+     offsetof(VmLub_JointSpringDesc, f_damping_0ratio)},
+    {"Lub.JointSpringDesc", "linear_hertz",
+     offsetof(VmLub_JointSpringDesc, f_linear_0hertz)},
+    {"Lub.JointSpringDesc", "linear_damping_ratio",
+     offsetof(VmLub_JointSpringDesc, f_linear_0damping_0ratio)},
+    {"Lub.JointSpringDesc", "angular_hertz",
+     offsetof(VmLub_JointSpringDesc, f_angular_0hertz)},
+    {"Lub.JointSpringDesc", "angular_damping_ratio",
+     offsetof(VmLub_JointSpringDesc, f_angular_0damping_0ratio)},
+    {"Lub.JointSpringDesc", "max_force",
+     offsetof(VmLub_JointSpringDesc, f_max_0force)},
+    {"Lub.JointSpringDesc", "max_torque",
+     offsetof(VmLub_JointSpringDesc, f_max_0torque)},
+    {"Lub.JointLimitDesc", "enabled",
      offsetof(VmLub_JointLimitDesc, f_enabled)},
-    {"Lub_JointLimitDesc", "lower", offsetof(VmLub_JointLimitDesc, f_lower)},
-    {"Lub_JointLimitDesc", "upper", offsetof(VmLub_JointLimitDesc, f_upper)},
-    {"Lub_JointLimitDesc", "min_length",
-     offsetof(VmLub_JointLimitDesc, f_min_length)},
-    {"Lub_JointLimitDesc", "max_length",
-     offsetof(VmLub_JointLimitDesc, f_max_length)},
-    {"Lub_JointMotorDesc", "enabled",
+    {"Lub.JointLimitDesc", "lower", offsetof(VmLub_JointLimitDesc, f_lower)},
+    {"Lub.JointLimitDesc", "upper", offsetof(VmLub_JointLimitDesc, f_upper)},
+    {"Lub.JointLimitDesc", "min_length",
+     offsetof(VmLub_JointLimitDesc, f_min_0length)},
+    {"Lub.JointLimitDesc", "max_length",
+     offsetof(VmLub_JointLimitDesc, f_max_0length)},
+    {"Lub.JointMotorDesc", "enabled",
      offsetof(VmLub_JointMotorDesc, f_enabled)},
-    {"Lub_JointMotorDesc", "speed", offsetof(VmLub_JointMotorDesc, f_speed)},
-    {"Lub_JointMotorDesc", "max_force",
-     offsetof(VmLub_JointMotorDesc, f_max_force)},
-    {"Lub_JointMotorDesc", "max_torque",
-     offsetof(VmLub_JointMotorDesc, f_max_torque)},
-    {"Lub_JointMotorDesc", "linear_velocity",
-     offsetof(VmLub_JointMotorDesc, f_linear_velocity)},
-    {"Lub_JointMotorDesc", "angular_velocity",
-     offsetof(VmLub_JointMotorDesc, f_angular_velocity)},
-    {"Lub_JointTargetDesc", "translation",
+    {"Lub.JointMotorDesc", "speed", offsetof(VmLub_JointMotorDesc, f_speed)},
+    {"Lub.JointMotorDesc", "max_force",
+     offsetof(VmLub_JointMotorDesc, f_max_0force)},
+    {"Lub.JointMotorDesc", "max_torque",
+     offsetof(VmLub_JointMotorDesc, f_max_0torque)},
+    {"Lub.JointMotorDesc", "linear_velocity",
+     offsetof(VmLub_JointMotorDesc, f_linear_0velocity)},
+    {"Lub.JointMotorDesc", "angular_velocity",
+     offsetof(VmLub_JointMotorDesc, f_angular_0velocity)},
+    {"Lub.JointTargetDesc", "translation",
      offsetof(VmLub_JointTargetDesc, f_translation)},
-    {"Lub_JointTargetDesc", "angle", offsetof(VmLub_JointTargetDesc, f_angle)},
-    {"Lub_JointDesc", "version", offsetof(VmLub_JointDesc, f_version)},
-    {"Lub_JointDesc", "type", offsetof(VmLub_JointDesc, f_type)},
-    {"Lub_JointDesc", "body_a", offsetof(VmLub_JointDesc, f_body_a)},
-    {"Lub_JointDesc", "body_b", offsetof(VmLub_JointDesc, f_body_b)},
-    {"Lub_JointDesc", "anchor_a", offsetof(VmLub_JointDesc, f_anchor_a)},
-    {"Lub_JointDesc", "anchor_b", offsetof(VmLub_JointDesc, f_anchor_b)},
-    {"Lub_JointDesc", "local_anchor_a",
-     offsetof(VmLub_JointDesc, f_local_anchor_a)},
-    {"Lub_JointDesc", "local_anchor_b",
-     offsetof(VmLub_JointDesc, f_local_anchor_b)},
-    {"Lub_JointDesc", "local_axis_a",
-     offsetof(VmLub_JointDesc, f_local_axis_a)},
-    {"Lub_JointDesc", "reference_angle",
-     offsetof(VmLub_JointDesc, f_reference_angle)},
-    {"Lub_JointDesc", "collide_connected",
-     offsetof(VmLub_JointDesc, f_collide_connected)},
-    {"Lub_JointDesc", "length", offsetof(VmLub_JointDesc, f_length)},
-    {"Lub_JointDesc", "min_length", offsetof(VmLub_JointDesc, f_min_length)},
-    {"Lub_JointDesc", "max_length", offsetof(VmLub_JointDesc, f_max_length)},
-    {"Lub_JointDesc", "lower", offsetof(VmLub_JointDesc, f_lower)},
-    {"Lub_JointDesc", "upper", offsetof(VmLub_JointDesc, f_upper)},
-    {"Lub_JointDesc", "target_angle",
-     offsetof(VmLub_JointDesc, f_target_angle)},
-    {"Lub_JointDesc", "target_translation",
-     offsetof(VmLub_JointDesc, f_target_translation)},
-    {"Lub_JointDesc", "hertz", offsetof(VmLub_JointDesc, f_hertz)},
-    {"Lub_JointDesc", "damping_ratio",
-     offsetof(VmLub_JointDesc, f_damping_ratio)},
-    {"Lub_JointDesc", "max_force", offsetof(VmLub_JointDesc, f_max_force)},
-    {"Lub_JointDesc", "max_torque", offsetof(VmLub_JointDesc, f_max_torque)},
-    {"Lub_JointDesc", "motor_speed", offsetof(VmLub_JointDesc, f_motor_speed)},
-    {"Lub_JointDesc", "spring", offsetof(VmLub_JointDesc, f_spring)},
-    {"Lub_JointDesc", "limit", offsetof(VmLub_JointDesc, f_limit)},
-    {"Lub_JointDesc", "motor", offsetof(VmLub_JointDesc, f_motor)},
-    {"Lub_CommandOpts", "wake", offsetof(VmLub_CommandOpts, f_wake)},
-    {"Lub_CommandOpts", "point", offsetof(VmLub_CommandOpts, f_point)},
-    {"Lub_CommandOpts", "time_step", offsetof(VmLub_CommandOpts, f_time_step)},
-    {"Lub_VelocityDesc", "vx", offsetof(VmLub_VelocityDesc, f_vx)},
-    {"Lub_VelocityDesc", "vy", offsetof(VmLub_VelocityDesc, f_vy)},
-    {"Lub_VelocityDesc", "w", offsetof(VmLub_VelocityDesc, f_w)},
-    {"Lub_PoseDesc", "x", offsetof(VmLub_PoseDesc, f_x)},
-    {"Lub_PoseDesc", "y", offsetof(VmLub_PoseDesc, f_y)},
-    {"Lub_PoseDesc", "angle", offsetof(VmLub_PoseDesc, f_angle)},
-    {"Lub_MassDataDesc", "mass", offsetof(VmLub_MassDataDesc, f_mass)},
-    {"Lub_MassDataDesc", "inertia", offsetof(VmLub_MassDataDesc, f_inertia)},
-    {"Lub_MassDataDesc", "local_center",
-     offsetof(VmLub_MassDataDesc, f_local_center)},
-    {"Lub_MaterialDesc", "density", offsetof(VmLub_MaterialDesc, f_density)},
-    {"Lub_MaterialDesc", "friction", offsetof(VmLub_MaterialDesc, f_friction)},
-    {"Lub_MaterialDesc", "restitution",
+    {"Lub.JointTargetDesc", "angle", offsetof(VmLub_JointTargetDesc, f_angle)},
+    {"Lub.JointDesc", "version", offsetof(VmLub_JointDesc, f_version)},
+    {"Lub.JointDesc", "type", offsetof(VmLub_JointDesc, f_type)},
+    {"Lub.JointDesc", "body_a", offsetof(VmLub_JointDesc, f_body_0a)},
+    {"Lub.JointDesc", "body_b", offsetof(VmLub_JointDesc, f_body_0b)},
+    {"Lub.JointDesc", "anchor_a", offsetof(VmLub_JointDesc, f_anchor_0a)},
+    {"Lub.JointDesc", "anchor_b", offsetof(VmLub_JointDesc, f_anchor_0b)},
+    {"Lub.JointDesc", "local_anchor_a",
+     offsetof(VmLub_JointDesc, f_local_0anchor_0a)},
+    {"Lub.JointDesc", "local_anchor_b",
+     offsetof(VmLub_JointDesc, f_local_0anchor_0b)},
+    {"Lub.JointDesc", "local_axis_a",
+     offsetof(VmLub_JointDesc, f_local_0axis_0a)},
+    {"Lub.JointDesc", "reference_angle",
+     offsetof(VmLub_JointDesc, f_reference_0angle)},
+    {"Lub.JointDesc", "collide_connected",
+     offsetof(VmLub_JointDesc, f_collide_0connected)},
+    {"Lub.JointDesc", "length", offsetof(VmLub_JointDesc, f_length)},
+    {"Lub.JointDesc", "min_length", offsetof(VmLub_JointDesc, f_min_0length)},
+    {"Lub.JointDesc", "max_length", offsetof(VmLub_JointDesc, f_max_0length)},
+    {"Lub.JointDesc", "lower", offsetof(VmLub_JointDesc, f_lower)},
+    {"Lub.JointDesc", "upper", offsetof(VmLub_JointDesc, f_upper)},
+    {"Lub.JointDesc", "target_angle",
+     offsetof(VmLub_JointDesc, f_target_0angle)},
+    {"Lub.JointDesc", "target_translation",
+     offsetof(VmLub_JointDesc, f_target_0translation)},
+    {"Lub.JointDesc", "hertz", offsetof(VmLub_JointDesc, f_hertz)},
+    {"Lub.JointDesc", "damping_ratio",
+     offsetof(VmLub_JointDesc, f_damping_0ratio)},
+    {"Lub.JointDesc", "max_force", offsetof(VmLub_JointDesc, f_max_0force)},
+    {"Lub.JointDesc", "max_torque", offsetof(VmLub_JointDesc, f_max_0torque)},
+    {"Lub.JointDesc", "motor_speed", offsetof(VmLub_JointDesc, f_motor_0speed)},
+    {"Lub.JointDesc", "spring", offsetof(VmLub_JointDesc, f_spring)},
+    {"Lub.JointDesc", "limit", offsetof(VmLub_JointDesc, f_limit)},
+    {"Lub.JointDesc", "motor", offsetof(VmLub_JointDesc, f_motor)},
+    {"Lub.CommandOpts", "wake", offsetof(VmLub_CommandOpts, f_wake)},
+    {"Lub.CommandOpts", "point", offsetof(VmLub_CommandOpts, f_point)},
+    {"Lub.CommandOpts", "time_step", offsetof(VmLub_CommandOpts, f_time_0step)},
+    {"Lub.VelocityDesc", "vx", offsetof(VmLub_VelocityDesc, f_vx)},
+    {"Lub.VelocityDesc", "vy", offsetof(VmLub_VelocityDesc, f_vy)},
+    {"Lub.VelocityDesc", "w", offsetof(VmLub_VelocityDesc, f_w)},
+    {"Lub.PoseDesc", "x", offsetof(VmLub_PoseDesc, f_x)},
+    {"Lub.PoseDesc", "y", offsetof(VmLub_PoseDesc, f_y)},
+    {"Lub.PoseDesc", "angle", offsetof(VmLub_PoseDesc, f_angle)},
+    {"Lub.MassDataDesc", "mass", offsetof(VmLub_MassDataDesc, f_mass)},
+    {"Lub.MassDataDesc", "inertia", offsetof(VmLub_MassDataDesc, f_inertia)},
+    {"Lub.MassDataDesc", "local_center",
+     offsetof(VmLub_MassDataDesc, f_local_0center)},
+    {"Lub.MaterialDesc", "density", offsetof(VmLub_MaterialDesc, f_density)},
+    {"Lub.MaterialDesc", "friction", offsetof(VmLub_MaterialDesc, f_friction)},
+    {"Lub.MaterialDesc", "restitution",
      offsetof(VmLub_MaterialDesc, f_restitution)},
-    {"Lub_MaterialDesc", "material_name",
-     offsetof(VmLub_MaterialDesc, f_material_name)},
-    {"Lub_MaterialDesc", "material_id",
-     offsetof(VmLub_MaterialDesc, f_material_id)},
-    {"Lub_ShapeEventsDesc", "sensor_events",
-     offsetof(VmLub_ShapeEventsDesc, f_sensor_events)},
-    {"Lub_ShapeEventsDesc", "contact",
+    {"Lub.MaterialDesc", "material_name",
+     offsetof(VmLub_MaterialDesc, f_material_0name)},
+    {"Lub.MaterialDesc", "material_id",
+     offsetof(VmLub_MaterialDesc, f_material_0id)},
+    {"Lub.ShapeEventsDesc", "sensor_events",
+     offsetof(VmLub_ShapeEventsDesc, f_sensor_0events)},
+    {"Lub.ShapeEventsDesc", "contact",
      offsetof(VmLub_ShapeEventsDesc, f_contact)},
-    {"Lub_ShapeEventsDesc", "pre_solve",
-     offsetof(VmLub_ShapeEventsDesc, f_pre_solve)},
-    {"Lub_ShapeEventsDesc", "hit", offsetof(VmLub_ShapeEventsDesc, f_hit)},
-    {"Lub_RaycastDesc", "x", offsetof(VmLub_RaycastDesc, f_x)},
-    {"Lub_RaycastDesc", "y", offsetof(VmLub_RaycastDesc, f_y)},
-    {"Lub_RaycastDesc", "dx", offsetof(VmLub_RaycastDesc, f_dx)},
-    {"Lub_RaycastDesc", "dy", offsetof(VmLub_RaycastDesc, f_dy)},
-    {"Lub_RaycastDesc", "max_fraction",
-     offsetof(VmLub_RaycastDesc, f_max_fraction)},
-    {"Lub_RaycastDesc", "filter", offsetof(VmLub_RaycastDesc, f_filter)},
-    {"Lub_AabbDesc", "min_x", offsetof(VmLub_AabbDesc, f_min_x)},
-    {"Lub_AabbDesc", "min_y", offsetof(VmLub_AabbDesc, f_min_y)},
-    {"Lub_AabbDesc", "max_x", offsetof(VmLub_AabbDesc, f_max_x)},
-    {"Lub_AabbDesc", "max_y", offsetof(VmLub_AabbDesc, f_max_y)},
-    {"Lub_AabbDesc", "filter", offsetof(VmLub_AabbDesc, f_filter)},
-    {"Lub_ShapeCastDesc", "kind", offsetof(VmLub_ShapeCastDesc, f_kind)},
-    {"Lub_ShapeCastDesc", "x", offsetof(VmLub_ShapeCastDesc, f_x)},
-    {"Lub_ShapeCastDesc", "y", offsetof(VmLub_ShapeCastDesc, f_y)},
-    {"Lub_ShapeCastDesc", "angle", offsetof(VmLub_ShapeCastDesc, f_angle)},
-    {"Lub_ShapeCastDesc", "radius", offsetof(VmLub_ShapeCastDesc, f_radius)},
-    {"Lub_ShapeCastDesc", "cx", offsetof(VmLub_ShapeCastDesc, f_cx)},
-    {"Lub_ShapeCastDesc", "cy", offsetof(VmLub_ShapeCastDesc, f_cy)},
-    {"Lub_ShapeCastDesc", "ax", offsetof(VmLub_ShapeCastDesc, f_ax)},
-    {"Lub_ShapeCastDesc", "ay", offsetof(VmLub_ShapeCastDesc, f_ay)},
-    {"Lub_ShapeCastDesc", "bx", offsetof(VmLub_ShapeCastDesc, f_bx)},
-    {"Lub_ShapeCastDesc", "by", offsetof(VmLub_ShapeCastDesc, f_by)},
-    {"Lub_ShapeCastDesc", "hx", offsetof(VmLub_ShapeCastDesc, f_hx)},
-    {"Lub_ShapeCastDesc", "hy", offsetof(VmLub_ShapeCastDesc, f_hy)},
-    {"Lub_ShapeCastDesc", "points", offsetof(VmLub_ShapeCastDesc, f_points)},
-    {"Lub_ShapeCastDesc", "dx", offsetof(VmLub_ShapeCastDesc, f_dx)},
-    {"Lub_ShapeCastDesc", "dy", offsetof(VmLub_ShapeCastDesc, f_dy)},
-    {"Lub_ShapeCastDesc", "max_fraction",
-     offsetof(VmLub_ShapeCastDesc, f_max_fraction)},
-    {"Lub_ShapeCastDesc", "filter", offsetof(VmLub_ShapeCastDesc, f_filter)},
-    {"Lub_MoverDesc", "ax", offsetof(VmLub_MoverDesc, f_ax)},
-    {"Lub_MoverDesc", "ay", offsetof(VmLub_MoverDesc, f_ay)},
-    {"Lub_MoverDesc", "bx", offsetof(VmLub_MoverDesc, f_bx)},
-    {"Lub_MoverDesc", "by", offsetof(VmLub_MoverDesc, f_by)},
-    {"Lub_MoverDesc", "r", offsetof(VmLub_MoverDesc, f_r)},
-    {"Lub_MoverDesc", "dx", offsetof(VmLub_MoverDesc, f_dx)},
-    {"Lub_MoverDesc", "dy", offsetof(VmLub_MoverDesc, f_dy)},
-    {"Lub_MoverDesc", "max_fraction",
-     offsetof(VmLub_MoverDesc, f_max_fraction)},
-    {"Lub_MoverDesc", "filter", offsetof(VmLub_MoverDesc, f_filter)},
-    {"Lub_ExplosionDesc", "x", offsetof(VmLub_ExplosionDesc, f_x)},
-    {"Lub_ExplosionDesc", "y", offsetof(VmLub_ExplosionDesc, f_y)},
-    {"Lub_ExplosionDesc", "radius", offsetof(VmLub_ExplosionDesc, f_radius)},
-    {"Lub_ExplosionDesc", "falloff", offsetof(VmLub_ExplosionDesc, f_falloff)},
-    {"Lub_ExplosionDesc", "impulse_per_length",
-     offsetof(VmLub_ExplosionDesc, f_impulse_per_length)},
-    {"Lub_ExplosionDesc", "filter", offsetof(VmLub_ExplosionDesc, f_filter)},
-    {"Lub_DebugOpts", "shapes", offsetof(VmLub_DebugOpts, f_shapes)},
-    {"Lub_DebugOpts", "joints", offsetof(VmLub_DebugOpts, f_joints)},
-    {"Lub_DebugOpts", "joint_extras",
-     offsetof(VmLub_DebugOpts, f_joint_extras)},
-    {"Lub_DebugOpts", "bounds", offsetof(VmLub_DebugOpts, f_bounds)},
-    {"Lub_DebugOpts", "mass", offsetof(VmLub_DebugOpts, f_mass)},
-    {"Lub_DebugOpts", "body_names", offsetof(VmLub_DebugOpts, f_body_names)},
-    {"Lub_DebugOpts", "contacts", offsetof(VmLub_DebugOpts, f_contacts)},
-    {"Lub_DebugOpts", "graph_colors",
-     offsetof(VmLub_DebugOpts, f_graph_colors)},
-    {"Lub_DebugOpts", "contact_normals",
-     offsetof(VmLub_DebugOpts, f_contact_normals)},
-    {"Lub_DebugOpts", "contact_forces",
-     offsetof(VmLub_DebugOpts, f_contact_forces)},
-    {"Lub_DebugOpts", "contact_features",
-     offsetof(VmLub_DebugOpts, f_contact_features)},
-    {"Lub_DebugOpts", "friction_forces",
-     offsetof(VmLub_DebugOpts, f_friction_forces)},
-    {"Lub_DebugOpts", "islands", offsetof(VmLub_DebugOpts, f_islands)},
-    {"Lub_DebugOpts", "drawing_bounds",
-     offsetof(VmLub_DebugOpts, f_drawing_bounds)},
-    {"Lub_DebugData", "segments", offsetof(VmLub_DebugData, f_segments)},
-    {"Lub_DebugData", "circles", offsetof(VmLub_DebugData, f_circles)},
-    {"Lub_DebugData", "capsules", offsetof(VmLub_DebugData, f_capsules)},
-    {"Lub_DebugData", "polygons", offsetof(VmLub_DebugData, f_polygons)},
-    {"Lub_DebugData", "points", offsetof(VmLub_DebugData, f_points)},
-    {"Lub_Pose", "x", offsetof(VmLub_Pose, f_x)},
-    {"Lub_Pose", "y", offsetof(VmLub_Pose, f_y)},
-    {"Lub_Pose", "angle", offsetof(VmLub_Pose, f_angle)},
-    {"Lub_Pose", "vx", offsetof(VmLub_Pose, f_vx)},
-    {"Lub_Pose", "vy", offsetof(VmLub_Pose, f_vy)},
-    {"Lub_Pose", "w", offsetof(VmLub_Pose, f_w)},
-    {"Lub_Pose", "awake", offsetof(VmLub_Pose, f_awake)},
-    {"Lub_Pose", "enabled", offsetof(VmLub_Pose, f_enabled)},
-    {"Lub_Pose", "sleep", offsetof(VmLub_Pose, f_sleep)},
-    {"Lub_Pose", "sleep_threshold", offsetof(VmLub_Pose, f_sleep_threshold)},
-    {"Lub_Velocity", "x", offsetof(VmLub_Velocity, f_x)},
-    {"Lub_Velocity", "y", offsetof(VmLub_Velocity, f_y)},
-    {"Lub_Velocity", "w", offsetof(VmLub_Velocity, f_w)},
-    {"Lub_MassData", "mass", offsetof(VmLub_MassData, f_mass)},
-    {"Lub_MassData", "inertia", offsetof(VmLub_MassData, f_inertia)},
-    {"Lub_MassData", "center", offsetof(VmLub_MassData, f_center)},
-    {"Lub_MassData", "local_center", offsetof(VmLub_MassData, f_local_center)},
-    {"Lub_Aabb", "min_x", offsetof(VmLub_Aabb, f_min_x)},
-    {"Lub_Aabb", "min_y", offsetof(VmLub_Aabb, f_min_y)},
-    {"Lub_Aabb", "max_x", offsetof(VmLub_Aabb, f_max_x)},
-    {"Lub_Aabb", "max_y", offsetof(VmLub_Aabb, f_max_y)},
-    {"Lub_FilterInfo", "category_bits",
-     offsetof(VmLub_FilterInfo, f_category_bits)},
-    {"Lub_FilterInfo", "mask_bits", offsetof(VmLub_FilterInfo, f_mask_bits)},
-    {"Lub_FilterInfo", "group", offsetof(VmLub_FilterInfo, f_group)},
-    {"Lub_ShapeInfo", "body", offsetof(VmLub_ShapeInfo, f_body)},
-    {"Lub_ShapeInfo", "shape", offsetof(VmLub_ShapeInfo, f_shape)},
-    {"Lub_ShapeInfo", "tag", offsetof(VmLub_ShapeInfo, f_tag)},
-    {"Lub_ShapeInfo", "chain", offsetof(VmLub_ShapeInfo, f_chain)},
-    {"Lub_ShapeInfo", "segment", offsetof(VmLub_ShapeInfo, f_segment)},
-    {"Lub_ShapeInfo", "material_name",
-     offsetof(VmLub_ShapeInfo, f_material_name)},
-    {"Lub_ShapeInfo", "material_id", offsetof(VmLub_ShapeInfo, f_material_id)},
-    {"Lub_ShapeInfo", "kind", offsetof(VmLub_ShapeInfo, f_kind)},
-    {"Lub_ShapeInfo", "category_bits",
-     offsetof(VmLub_ShapeInfo, f_category_bits)},
-    {"Lub_ShapeInfo", "mask_bits", offsetof(VmLub_ShapeInfo, f_mask_bits)},
-    {"Lub_ShapeInfo", "group", offsetof(VmLub_ShapeInfo, f_group)},
-    {"Lub_ShapeInfo", "valid", offsetof(VmLub_ShapeInfo, f_valid)},
-    {"Lub_ShapeInfo", "density", offsetof(VmLub_ShapeInfo, f_density)},
-    {"Lub_ShapeInfo", "friction", offsetof(VmLub_ShapeInfo, f_friction)},
-    {"Lub_ShapeInfo", "restitution", offsetof(VmLub_ShapeInfo, f_restitution)},
-    {"Lub_ShapeInfo", "sensor", offsetof(VmLub_ShapeInfo, f_sensor)},
-    {"Lub_ShapeInfo", "sensor_events",
-     offsetof(VmLub_ShapeInfo, f_sensor_events)},
-    {"Lub_ShapeInfo", "contact", offsetof(VmLub_ShapeInfo, f_contact)},
-    {"Lub_ShapeInfo", "pre_solve", offsetof(VmLub_ShapeInfo, f_pre_solve)},
-    {"Lub_ShapeInfo", "hit", offsetof(VmLub_ShapeInfo, f_hit)},
-    {"Lub_ShapeInfo", "filter", offsetof(VmLub_ShapeInfo, f_filter)},
-    {"Lub_ShapeInfo", "aabb", offsetof(VmLub_ShapeInfo, f_aabb)},
-    {"Lub_WorldCallbackInfo", "filter",
+    {"Lub.ShapeEventsDesc", "pre_solve",
+     offsetof(VmLub_ShapeEventsDesc, f_pre_0solve)},
+    {"Lub.ShapeEventsDesc", "hit", offsetof(VmLub_ShapeEventsDesc, f_hit)},
+    {"Lub.RaycastDesc", "x", offsetof(VmLub_RaycastDesc, f_x)},
+    {"Lub.RaycastDesc", "y", offsetof(VmLub_RaycastDesc, f_y)},
+    {"Lub.RaycastDesc", "dx", offsetof(VmLub_RaycastDesc, f_dx)},
+    {"Lub.RaycastDesc", "dy", offsetof(VmLub_RaycastDesc, f_dy)},
+    {"Lub.RaycastDesc", "max_fraction",
+     offsetof(VmLub_RaycastDesc, f_max_0fraction)},
+    {"Lub.RaycastDesc", "filter", offsetof(VmLub_RaycastDesc, f_filter)},
+    {"Lub.AabbDesc", "min_x", offsetof(VmLub_AabbDesc, f_min_0x)},
+    {"Lub.AabbDesc", "min_y", offsetof(VmLub_AabbDesc, f_min_0y)},
+    {"Lub.AabbDesc", "max_x", offsetof(VmLub_AabbDesc, f_max_0x)},
+    {"Lub.AabbDesc", "max_y", offsetof(VmLub_AabbDesc, f_max_0y)},
+    {"Lub.AabbDesc", "filter", offsetof(VmLub_AabbDesc, f_filter)},
+    {"Lub.ShapeCastDesc", "kind", offsetof(VmLub_ShapeCastDesc, f_kind)},
+    {"Lub.ShapeCastDesc", "x", offsetof(VmLub_ShapeCastDesc, f_x)},
+    {"Lub.ShapeCastDesc", "y", offsetof(VmLub_ShapeCastDesc, f_y)},
+    {"Lub.ShapeCastDesc", "angle", offsetof(VmLub_ShapeCastDesc, f_angle)},
+    {"Lub.ShapeCastDesc", "radius", offsetof(VmLub_ShapeCastDesc, f_radius)},
+    {"Lub.ShapeCastDesc", "cx", offsetof(VmLub_ShapeCastDesc, f_cx)},
+    {"Lub.ShapeCastDesc", "cy", offsetof(VmLub_ShapeCastDesc, f_cy)},
+    {"Lub.ShapeCastDesc", "ax", offsetof(VmLub_ShapeCastDesc, f_ax)},
+    {"Lub.ShapeCastDesc", "ay", offsetof(VmLub_ShapeCastDesc, f_ay)},
+    {"Lub.ShapeCastDesc", "bx", offsetof(VmLub_ShapeCastDesc, f_bx)},
+    {"Lub.ShapeCastDesc", "by", offsetof(VmLub_ShapeCastDesc, f_by)},
+    {"Lub.ShapeCastDesc", "hx", offsetof(VmLub_ShapeCastDesc, f_hx)},
+    {"Lub.ShapeCastDesc", "hy", offsetof(VmLub_ShapeCastDesc, f_hy)},
+    {"Lub.ShapeCastDesc", "points", offsetof(VmLub_ShapeCastDesc, f_points)},
+    {"Lub.ShapeCastDesc", "dx", offsetof(VmLub_ShapeCastDesc, f_dx)},
+    {"Lub.ShapeCastDesc", "dy", offsetof(VmLub_ShapeCastDesc, f_dy)},
+    {"Lub.ShapeCastDesc", "max_fraction",
+     offsetof(VmLub_ShapeCastDesc, f_max_0fraction)},
+    {"Lub.ShapeCastDesc", "filter", offsetof(VmLub_ShapeCastDesc, f_filter)},
+    {"Lub.MoverDesc", "ax", offsetof(VmLub_MoverDesc, f_ax)},
+    {"Lub.MoverDesc", "ay", offsetof(VmLub_MoverDesc, f_ay)},
+    {"Lub.MoverDesc", "bx", offsetof(VmLub_MoverDesc, f_bx)},
+    {"Lub.MoverDesc", "by", offsetof(VmLub_MoverDesc, f_by)},
+    {"Lub.MoverDesc", "r", offsetof(VmLub_MoverDesc, f_r)},
+    {"Lub.MoverDesc", "dx", offsetof(VmLub_MoverDesc, f_dx)},
+    {"Lub.MoverDesc", "dy", offsetof(VmLub_MoverDesc, f_dy)},
+    {"Lub.MoverDesc", "max_fraction",
+     offsetof(VmLub_MoverDesc, f_max_0fraction)},
+    {"Lub.MoverDesc", "filter", offsetof(VmLub_MoverDesc, f_filter)},
+    {"Lub.ExplosionDesc", "x", offsetof(VmLub_ExplosionDesc, f_x)},
+    {"Lub.ExplosionDesc", "y", offsetof(VmLub_ExplosionDesc, f_y)},
+    {"Lub.ExplosionDesc", "radius", offsetof(VmLub_ExplosionDesc, f_radius)},
+    {"Lub.ExplosionDesc", "falloff", offsetof(VmLub_ExplosionDesc, f_falloff)},
+    {"Lub.ExplosionDesc", "impulse_per_length",
+     offsetof(VmLub_ExplosionDesc, f_impulse_0per_0length)},
+    {"Lub.ExplosionDesc", "filter", offsetof(VmLub_ExplosionDesc, f_filter)},
+    {"Lub.DebugOpts", "shapes", offsetof(VmLub_DebugOpts, f_shapes)},
+    {"Lub.DebugOpts", "joints", offsetof(VmLub_DebugOpts, f_joints)},
+    {"Lub.DebugOpts", "joint_extras",
+     offsetof(VmLub_DebugOpts, f_joint_0extras)},
+    {"Lub.DebugOpts", "bounds", offsetof(VmLub_DebugOpts, f_bounds)},
+    {"Lub.DebugOpts", "mass", offsetof(VmLub_DebugOpts, f_mass)},
+    {"Lub.DebugOpts", "body_names", offsetof(VmLub_DebugOpts, f_body_0names)},
+    {"Lub.DebugOpts", "contacts", offsetof(VmLub_DebugOpts, f_contacts)},
+    {"Lub.DebugOpts", "graph_colors",
+     offsetof(VmLub_DebugOpts, f_graph_0colors)},
+    {"Lub.DebugOpts", "contact_normals",
+     offsetof(VmLub_DebugOpts, f_contact_0normals)},
+    {"Lub.DebugOpts", "contact_forces",
+     offsetof(VmLub_DebugOpts, f_contact_0forces)},
+    {"Lub.DebugOpts", "contact_features",
+     offsetof(VmLub_DebugOpts, f_contact_0features)},
+    {"Lub.DebugOpts", "friction_forces",
+     offsetof(VmLub_DebugOpts, f_friction_0forces)},
+    {"Lub.DebugOpts", "islands", offsetof(VmLub_DebugOpts, f_islands)},
+    {"Lub.DebugOpts", "drawing_bounds",
+     offsetof(VmLub_DebugOpts, f_drawing_0bounds)},
+    {"Lub.DebugData", "segments", offsetof(VmLub_DebugData, f_segments)},
+    {"Lub.DebugData", "circles", offsetof(VmLub_DebugData, f_circles)},
+    {"Lub.DebugData", "capsules", offsetof(VmLub_DebugData, f_capsules)},
+    {"Lub.DebugData", "polygons", offsetof(VmLub_DebugData, f_polygons)},
+    {"Lub.DebugData", "points", offsetof(VmLub_DebugData, f_points)},
+    {"Lub.Pose", "x", offsetof(VmLub_Pose, f_x)},
+    {"Lub.Pose", "y", offsetof(VmLub_Pose, f_y)},
+    {"Lub.Pose", "angle", offsetof(VmLub_Pose, f_angle)},
+    {"Lub.Pose", "vx", offsetof(VmLub_Pose, f_vx)},
+    {"Lub.Pose", "vy", offsetof(VmLub_Pose, f_vy)},
+    {"Lub.Pose", "w", offsetof(VmLub_Pose, f_w)},
+    {"Lub.Pose", "awake", offsetof(VmLub_Pose, f_awake)},
+    {"Lub.Pose", "enabled", offsetof(VmLub_Pose, f_enabled)},
+    {"Lub.Pose", "sleep", offsetof(VmLub_Pose, f_sleep)},
+    {"Lub.Pose", "sleep_threshold", offsetof(VmLub_Pose, f_sleep_0threshold)},
+    {"Lub.Velocity", "x", offsetof(VmLub_Velocity, f_x)},
+    {"Lub.Velocity", "y", offsetof(VmLub_Velocity, f_y)},
+    {"Lub.Velocity", "w", offsetof(VmLub_Velocity, f_w)},
+    {"Lub.MassData", "mass", offsetof(VmLub_MassData, f_mass)},
+    {"Lub.MassData", "inertia", offsetof(VmLub_MassData, f_inertia)},
+    {"Lub.MassData", "center", offsetof(VmLub_MassData, f_center)},
+    {"Lub.MassData", "local_center", offsetof(VmLub_MassData, f_local_0center)},
+    {"Lub.Aabb", "min_x", offsetof(VmLub_Aabb, f_min_0x)},
+    {"Lub.Aabb", "min_y", offsetof(VmLub_Aabb, f_min_0y)},
+    {"Lub.Aabb", "max_x", offsetof(VmLub_Aabb, f_max_0x)},
+    {"Lub.Aabb", "max_y", offsetof(VmLub_Aabb, f_max_0y)},
+    {"Lub.FilterInfo", "category_bits",
+     offsetof(VmLub_FilterInfo, f_category_0bits)},
+    {"Lub.FilterInfo", "mask_bits", offsetof(VmLub_FilterInfo, f_mask_0bits)},
+    {"Lub.FilterInfo", "group", offsetof(VmLub_FilterInfo, f_group)},
+    {"Lub.ShapeInfo", "body", offsetof(VmLub_ShapeInfo, f_body)},
+    {"Lub.ShapeInfo", "shape", offsetof(VmLub_ShapeInfo, f_shape)},
+    {"Lub.ShapeInfo", "tag", offsetof(VmLub_ShapeInfo, f_tag)},
+    {"Lub.ShapeInfo", "chain", offsetof(VmLub_ShapeInfo, f_chain)},
+    {"Lub.ShapeInfo", "segment", offsetof(VmLub_ShapeInfo, f_segment)},
+    {"Lub.ShapeInfo", "material_name",
+     offsetof(VmLub_ShapeInfo, f_material_0name)},
+    {"Lub.ShapeInfo", "material_id", offsetof(VmLub_ShapeInfo, f_material_0id)},
+    {"Lub.ShapeInfo", "kind", offsetof(VmLub_ShapeInfo, f_kind)},
+    {"Lub.ShapeInfo", "category_bits",
+     offsetof(VmLub_ShapeInfo, f_category_0bits)},
+    {"Lub.ShapeInfo", "mask_bits", offsetof(VmLub_ShapeInfo, f_mask_0bits)},
+    {"Lub.ShapeInfo", "group", offsetof(VmLub_ShapeInfo, f_group)},
+    {"Lub.ShapeInfo", "valid", offsetof(VmLub_ShapeInfo, f_valid)},
+    {"Lub.ShapeInfo", "density", offsetof(VmLub_ShapeInfo, f_density)},
+    {"Lub.ShapeInfo", "friction", offsetof(VmLub_ShapeInfo, f_friction)},
+    {"Lub.ShapeInfo", "restitution", offsetof(VmLub_ShapeInfo, f_restitution)},
+    {"Lub.ShapeInfo", "sensor", offsetof(VmLub_ShapeInfo, f_sensor)},
+    {"Lub.ShapeInfo", "sensor_events",
+     offsetof(VmLub_ShapeInfo, f_sensor_0events)},
+    {"Lub.ShapeInfo", "contact", offsetof(VmLub_ShapeInfo, f_contact)},
+    {"Lub.ShapeInfo", "pre_solve", offsetof(VmLub_ShapeInfo, f_pre_0solve)},
+    {"Lub.ShapeInfo", "hit", offsetof(VmLub_ShapeInfo, f_hit)},
+    {"Lub.ShapeInfo", "filter", offsetof(VmLub_ShapeInfo, f_filter)},
+    {"Lub.ShapeInfo", "aabb", offsetof(VmLub_ShapeInfo, f_aabb)},
+    {"Lub.WorldCallbackInfo", "filter",
      offsetof(VmLub_WorldCallbackInfo, f_filter)},
-    {"Lub_WorldCallbackInfo", "pre_solve",
-     offsetof(VmLub_WorldCallbackInfo, f_pre_solve)},
-    {"Lub_WorldCallbackInfo", "friction",
+    {"Lub.WorldCallbackInfo", "pre_solve",
+     offsetof(VmLub_WorldCallbackInfo, f_pre_0solve)},
+    {"Lub.WorldCallbackInfo", "friction",
      offsetof(VmLub_WorldCallbackInfo, f_friction)},
-    {"Lub_WorldCallbackInfo", "restitution",
+    {"Lub.WorldCallbackInfo", "restitution",
      offsetof(VmLub_WorldCallbackInfo, f_restitution)},
-    {"Lub_WorldInfo", "key", offsetof(VmLub_WorldInfo, f_key)},
-    {"Lub_WorldInfo", "valid", offsetof(VmLub_WorldInfo, f_valid)},
-    {"Lub_WorldInfo", "version", offsetof(VmLub_WorldInfo, f_version)},
-    {"Lub_WorldInfo", "generation", offsetof(VmLub_WorldInfo, f_generation)},
-    {"Lub_WorldInfo", "begun", offsetof(VmLub_WorldInfo, f_begun)},
-    {"Lub_WorldInfo", "prune", offsetof(VmLub_WorldInfo, f_prune)},
-    {"Lub_WorldInfo", "fixed_dt", offsetof(VmLub_WorldInfo, f_fixed_dt)},
-    {"Lub_WorldInfo", "substeps", offsetof(VmLub_WorldInfo, f_substeps)},
-    {"Lub_WorldInfo", "max_steps", offsetof(VmLub_WorldInfo, f_max_steps)},
-    {"Lub_WorldInfo", "accumulator", offsetof(VmLub_WorldInfo, f_accumulator)},
-    {"Lub_WorldInfo", "pending_commands",
-     offsetof(VmLub_WorldInfo, f_pending_commands)},
-    {"Lub_WorldInfo", "callbacks", offsetof(VmLub_WorldInfo, f_callbacks)},
-    {"Lub_WorldInfo", "gravity", offsetof(VmLub_WorldInfo, f_gravity)},
-    {"Lub_WorldInfo", "sleep", offsetof(VmLub_WorldInfo, f_sleep)},
-    {"Lub_WorldInfo", "continuous", offsetof(VmLub_WorldInfo, f_continuous)},
-    {"Lub_WorldInfo", "warm_starting",
-     offsetof(VmLub_WorldInfo, f_warm_starting)},
-    {"Lub_WorldInfo", "restitution_threshold",
-     offsetof(VmLub_WorldInfo, f_restitution_threshold)},
-    {"Lub_WorldInfo", "hit_event_threshold",
-     offsetof(VmLub_WorldInfo, f_hit_event_threshold)},
-    {"Lub_WorldInfo", "maximum_linear_speed",
-     offsetof(VmLub_WorldInfo, f_maximum_linear_speed)},
-    {"Lub_WorldInfo", "awake_body_count",
-     offsetof(VmLub_WorldInfo, f_awake_body_count)},
-    {"Lub_StepInfo", "steps", offsetof(VmLub_StepInfo, f_steps)},
-    {"Lub_StepInfo", "commands", offsetof(VmLub_StepInfo, f_commands)},
-    {"Lub_StepInfo", "alpha", offsetof(VmLub_StepInfo, f_alpha)},
-    {"Lub_StepInfo", "dropped", offsetof(VmLub_StepInfo, f_dropped)},
-    {"Lub_StepInfo", "contact_begins",
-     offsetof(VmLub_StepInfo, f_contact_begins)},
-    {"Lub_StepInfo", "contact_ends", offsetof(VmLub_StepInfo, f_contact_ends)},
-    {"Lub_StepInfo", "contact_hits", offsetof(VmLub_StepInfo, f_contact_hits)},
-    {"Lub_StepInfo", "sensor_begins",
-     offsetof(VmLub_StepInfo, f_sensor_begins)},
-    {"Lub_StepInfo", "sensor_ends", offsetof(VmLub_StepInfo, f_sensor_ends)},
-    {"Lub_StepInfo", "body_moves", offsetof(VmLub_StepInfo, f_body_moves)},
-    {"Lub_StepInfo", "body_events", offsetof(VmLub_StepInfo, f_body_events)},
-    {"Lub_JointView", "joint", offsetof(VmLub_JointView, f_joint)},
-    {"Lub_JointView", "type", offsetof(VmLub_JointView, f_type)},
-    {"Lub_JointView", "a", offsetof(VmLub_JointView, f_a)},
-    {"Lub_JointView", "b", offsetof(VmLub_JointView, f_b)},
-    {"Lub_JointView", "valid", offsetof(VmLub_JointView, f_valid)},
-    {"Lub_JointInfo", "joint", offsetof(VmLub_JointInfo, f_joint)},
-    {"Lub_JointInfo", "type", offsetof(VmLub_JointInfo, f_type)},
-    {"Lub_JointInfo", "a", offsetof(VmLub_JointInfo, f_a)},
-    {"Lub_JointInfo", "b", offsetof(VmLub_JointInfo, f_b)},
-    {"Lub_JointInfo", "valid", offsetof(VmLub_JointInfo, f_valid)},
-    {"Lub_JointInfo", "collide_connected",
-     offsetof(VmLub_JointInfo, f_collide_connected)},
-    {"Lub_JointInfo", "force", offsetof(VmLub_JointInfo, f_force)},
-    {"Lub_JointInfo", "torque", offsetof(VmLub_JointInfo, f_torque)},
-    {"Lub_JointInfo", "linear_separation",
-     offsetof(VmLub_JointInfo, f_linear_separation)},
-    {"Lub_JointInfo", "angular_separation",
-     offsetof(VmLub_JointInfo, f_angular_separation)},
-    {"Lub_JointInfo", "local_anchor_a",
-     offsetof(VmLub_JointInfo, f_local_anchor_a)},
-    {"Lub_JointInfo", "local_anchor_b",
-     offsetof(VmLub_JointInfo, f_local_anchor_b)},
-    {"Lub_JointInfo", "local_axis_a",
-     offsetof(VmLub_JointInfo, f_local_axis_a)},
-    {"Lub_JointInfo", "reference_angle",
-     offsetof(VmLub_JointInfo, f_reference_angle)},
-    {"Lub_ContactData", "a", offsetof(VmLub_ContactData, f_a)},
-    {"Lub_ContactData", "b", offsetof(VmLub_ContactData, f_b)},
-    {"Lub_ContactData", "nx", offsetof(VmLub_ContactData, f_nx)},
-    {"Lub_ContactData", "ny", offsetof(VmLub_ContactData, f_ny)},
-    {"Lub_ContactData", "point_count",
-     offsetof(VmLub_ContactData, f_point_count)},
-    {"Lub_ContactData", "x", offsetof(VmLub_ContactData, f_x)},
-    {"Lub_ContactData", "y", offsetof(VmLub_ContactData, f_y)},
-    {"Lub_ContactData", "separation",
+    {"Lub.WorldInfo", "key", offsetof(VmLub_WorldInfo, f_key)},
+    {"Lub.WorldInfo", "valid", offsetof(VmLub_WorldInfo, f_valid)},
+    {"Lub.WorldInfo", "version", offsetof(VmLub_WorldInfo, f_version)},
+    {"Lub.WorldInfo", "generation", offsetof(VmLub_WorldInfo, f_generation)},
+    {"Lub.WorldInfo", "begun", offsetof(VmLub_WorldInfo, f_begun)},
+    {"Lub.WorldInfo", "prune", offsetof(VmLub_WorldInfo, f_prune)},
+    {"Lub.WorldInfo", "fixed_dt", offsetof(VmLub_WorldInfo, f_fixed_0dt)},
+    {"Lub.WorldInfo", "substeps", offsetof(VmLub_WorldInfo, f_substeps)},
+    {"Lub.WorldInfo", "max_steps", offsetof(VmLub_WorldInfo, f_max_0steps)},
+    {"Lub.WorldInfo", "accumulator", offsetof(VmLub_WorldInfo, f_accumulator)},
+    {"Lub.WorldInfo", "pending_commands",
+     offsetof(VmLub_WorldInfo, f_pending_0commands)},
+    {"Lub.WorldInfo", "callbacks", offsetof(VmLub_WorldInfo, f_callbacks)},
+    {"Lub.WorldInfo", "gravity", offsetof(VmLub_WorldInfo, f_gravity)},
+    {"Lub.WorldInfo", "sleep", offsetof(VmLub_WorldInfo, f_sleep)},
+    {"Lub.WorldInfo", "continuous", offsetof(VmLub_WorldInfo, f_continuous)},
+    {"Lub.WorldInfo", "warm_starting",
+     offsetof(VmLub_WorldInfo, f_warm_0starting)},
+    {"Lub.WorldInfo", "restitution_threshold",
+     offsetof(VmLub_WorldInfo, f_restitution_0threshold)},
+    {"Lub.WorldInfo", "hit_event_threshold",
+     offsetof(VmLub_WorldInfo, f_hit_0event_0threshold)},
+    {"Lub.WorldInfo", "maximum_linear_speed",
+     offsetof(VmLub_WorldInfo, f_maximum_0linear_0speed)},
+    {"Lub.WorldInfo", "awake_body_count",
+     offsetof(VmLub_WorldInfo, f_awake_0body_0count)},
+    {"Lub.StepInfo", "steps", offsetof(VmLub_StepInfo, f_steps)},
+    {"Lub.StepInfo", "commands", offsetof(VmLub_StepInfo, f_commands)},
+    {"Lub.StepInfo", "alpha", offsetof(VmLub_StepInfo, f_alpha)},
+    {"Lub.StepInfo", "dropped", offsetof(VmLub_StepInfo, f_dropped)},
+    {"Lub.StepInfo", "contact_begins",
+     offsetof(VmLub_StepInfo, f_contact_0begins)},
+    {"Lub.StepInfo", "contact_ends", offsetof(VmLub_StepInfo, f_contact_0ends)},
+    {"Lub.StepInfo", "contact_hits", offsetof(VmLub_StepInfo, f_contact_0hits)},
+    {"Lub.StepInfo", "sensor_begins",
+     offsetof(VmLub_StepInfo, f_sensor_0begins)},
+    {"Lub.StepInfo", "sensor_ends", offsetof(VmLub_StepInfo, f_sensor_0ends)},
+    {"Lub.StepInfo", "body_moves", offsetof(VmLub_StepInfo, f_body_0moves)},
+    {"Lub.StepInfo", "body_events", offsetof(VmLub_StepInfo, f_body_0events)},
+    {"Lub.JointView", "joint", offsetof(VmLub_JointView, f_joint)},
+    {"Lub.JointView", "type", offsetof(VmLub_JointView, f_type)},
+    {"Lub.JointView", "a", offsetof(VmLub_JointView, f_a)},
+    {"Lub.JointView", "b", offsetof(VmLub_JointView, f_b)},
+    {"Lub.JointView", "valid", offsetof(VmLub_JointView, f_valid)},
+    {"Lub.JointInfo", "joint", offsetof(VmLub_JointInfo, f_joint)},
+    {"Lub.JointInfo", "type", offsetof(VmLub_JointInfo, f_type)},
+    {"Lub.JointInfo", "a", offsetof(VmLub_JointInfo, f_a)},
+    {"Lub.JointInfo", "b", offsetof(VmLub_JointInfo, f_b)},
+    {"Lub.JointInfo", "valid", offsetof(VmLub_JointInfo, f_valid)},
+    {"Lub.JointInfo", "collide_connected",
+     offsetof(VmLub_JointInfo, f_collide_0connected)},
+    {"Lub.JointInfo", "force", offsetof(VmLub_JointInfo, f_force)},
+    {"Lub.JointInfo", "torque", offsetof(VmLub_JointInfo, f_torque)},
+    {"Lub.JointInfo", "linear_separation",
+     offsetof(VmLub_JointInfo, f_linear_0separation)},
+    {"Lub.JointInfo", "angular_separation",
+     offsetof(VmLub_JointInfo, f_angular_0separation)},
+    {"Lub.JointInfo", "local_anchor_a",
+     offsetof(VmLub_JointInfo, f_local_0anchor_0a)},
+    {"Lub.JointInfo", "local_anchor_b",
+     offsetof(VmLub_JointInfo, f_local_0anchor_0b)},
+    {"Lub.JointInfo", "local_axis_a",
+     offsetof(VmLub_JointInfo, f_local_0axis_0a)},
+    {"Lub.JointInfo", "reference_angle",
+     offsetof(VmLub_JointInfo, f_reference_0angle)},
+    {"Lub.ContactData", "a", offsetof(VmLub_ContactData, f_a)},
+    {"Lub.ContactData", "b", offsetof(VmLub_ContactData, f_b)},
+    {"Lub.ContactData", "nx", offsetof(VmLub_ContactData, f_nx)},
+    {"Lub.ContactData", "ny", offsetof(VmLub_ContactData, f_ny)},
+    {"Lub.ContactData", "point_count",
+     offsetof(VmLub_ContactData, f_point_0count)},
+    {"Lub.ContactData", "x", offsetof(VmLub_ContactData, f_x)},
+    {"Lub.ContactData", "y", offsetof(VmLub_ContactData, f_y)},
+    {"Lub.ContactData", "separation",
      offsetof(VmLub_ContactData, f_separation)},
-    {"Lub_ContactEvent", "a", offsetof(VmLub_ContactEvent, f_a)},
-    {"Lub_ContactEvent", "b", offsetof(VmLub_ContactEvent, f_b)},
-    {"Lub_ContactEvent", "nx", offsetof(VmLub_ContactEvent, f_nx)},
-    {"Lub_ContactEvent", "ny", offsetof(VmLub_ContactEvent, f_ny)},
-    {"Lub_ContactEvent", "point_count",
-     offsetof(VmLub_ContactEvent, f_point_count)},
-    {"Lub_ContactEvent", "x", offsetof(VmLub_ContactEvent, f_x)},
-    {"Lub_ContactEvent", "y", offsetof(VmLub_ContactEvent, f_y)},
-    {"Lub_ContactEvent", "approach_speed",
-     offsetof(VmLub_ContactEvent, f_approach_speed)},
-    {"Lub_SensorEvent", "sensor", offsetof(VmLub_SensorEvent, f_sensor)},
-    {"Lub_SensorEvent", "visitor", offsetof(VmLub_SensorEvent, f_visitor)},
-    {"Lub_BodyEvent", "body", offsetof(VmLub_BodyEvent, f_body)},
-    {"Lub_BodyEvent", "valid", offsetof(VmLub_BodyEvent, f_valid)},
-    {"Lub_BodyEvent", "x", offsetof(VmLub_BodyEvent, f_x)},
-    {"Lub_BodyEvent", "y", offsetof(VmLub_BodyEvent, f_y)},
-    {"Lub_BodyEvent", "angle", offsetof(VmLub_BodyEvent, f_angle)},
-    {"Lub_BodyEvent", "fell_asleep", offsetof(VmLub_BodyEvent, f_fell_asleep)},
-    {"Lub_RayHit", "body", offsetof(VmLub_RayHit, f_body)},
-    {"Lub_RayHit", "shape", offsetof(VmLub_RayHit, f_shape)},
-    {"Lub_RayHit", "tag", offsetof(VmLub_RayHit, f_tag)},
-    {"Lub_RayHit", "chain", offsetof(VmLub_RayHit, f_chain)},
-    {"Lub_RayHit", "segment", offsetof(VmLub_RayHit, f_segment)},
-    {"Lub_RayHit", "material_name", offsetof(VmLub_RayHit, f_material_name)},
-    {"Lub_RayHit", "material_id", offsetof(VmLub_RayHit, f_material_id)},
-    {"Lub_RayHit", "kind", offsetof(VmLub_RayHit, f_kind)},
-    {"Lub_RayHit", "category_bits", offsetof(VmLub_RayHit, f_category_bits)},
-    {"Lub_RayHit", "mask_bits", offsetof(VmLub_RayHit, f_mask_bits)},
-    {"Lub_RayHit", "group", offsetof(VmLub_RayHit, f_group)},
-    {"Lub_RayHit", "valid", offsetof(VmLub_RayHit, f_valid)},
-    {"Lub_RayHit", "x", offsetof(VmLub_RayHit, f_x)},
-    {"Lub_RayHit", "y", offsetof(VmLub_RayHit, f_y)},
-    {"Lub_RayHit", "nx", offsetof(VmLub_RayHit, f_nx)},
-    {"Lub_RayHit", "ny", offsetof(VmLub_RayHit, f_ny)},
-    {"Lub_RayHit", "fraction", offsetof(VmLub_RayHit, f_fraction)},
-    {"Lub_RayHit", "node_visits", offsetof(VmLub_RayHit, f_node_visits)},
-    {"Lub_RayHit", "leaf_visits", offsetof(VmLub_RayHit, f_leaf_visits)},
-    {"Lub_ShapeRayHit", "x", offsetof(VmLub_ShapeRayHit, f_x)},
-    {"Lub_ShapeRayHit", "y", offsetof(VmLub_ShapeRayHit, f_y)},
-    {"Lub_ShapeRayHit", "nx", offsetof(VmLub_ShapeRayHit, f_nx)},
-    {"Lub_ShapeRayHit", "ny", offsetof(VmLub_ShapeRayHit, f_ny)},
-    {"Lub_ShapeRayHit", "fraction", offsetof(VmLub_ShapeRayHit, f_fraction)},
-    {"Lub_ShapeRayHit", "iterations",
+    {"Lub.ContactEvent", "a", offsetof(VmLub_ContactEvent, f_a)},
+    {"Lub.ContactEvent", "b", offsetof(VmLub_ContactEvent, f_b)},
+    {"Lub.ContactEvent", "nx", offsetof(VmLub_ContactEvent, f_nx)},
+    {"Lub.ContactEvent", "ny", offsetof(VmLub_ContactEvent, f_ny)},
+    {"Lub.ContactEvent", "point_count",
+     offsetof(VmLub_ContactEvent, f_point_0count)},
+    {"Lub.ContactEvent", "x", offsetof(VmLub_ContactEvent, f_x)},
+    {"Lub.ContactEvent", "y", offsetof(VmLub_ContactEvent, f_y)},
+    {"Lub.ContactEvent", "approach_speed",
+     offsetof(VmLub_ContactEvent, f_approach_0speed)},
+    {"Lub.SensorEvent", "sensor", offsetof(VmLub_SensorEvent, f_sensor)},
+    {"Lub.SensorEvent", "visitor", offsetof(VmLub_SensorEvent, f_visitor)},
+    {"Lub.BodyEvent", "body", offsetof(VmLub_BodyEvent, f_body)},
+    {"Lub.BodyEvent", "valid", offsetof(VmLub_BodyEvent, f_valid)},
+    {"Lub.BodyEvent", "x", offsetof(VmLub_BodyEvent, f_x)},
+    {"Lub.BodyEvent", "y", offsetof(VmLub_BodyEvent, f_y)},
+    {"Lub.BodyEvent", "angle", offsetof(VmLub_BodyEvent, f_angle)},
+    {"Lub.BodyEvent", "fell_asleep", offsetof(VmLub_BodyEvent, f_fell_0asleep)},
+    {"Lub.RayHit", "body", offsetof(VmLub_RayHit, f_body)},
+    {"Lub.RayHit", "shape", offsetof(VmLub_RayHit, f_shape)},
+    {"Lub.RayHit", "tag", offsetof(VmLub_RayHit, f_tag)},
+    {"Lub.RayHit", "chain", offsetof(VmLub_RayHit, f_chain)},
+    {"Lub.RayHit", "segment", offsetof(VmLub_RayHit, f_segment)},
+    {"Lub.RayHit", "material_name", offsetof(VmLub_RayHit, f_material_0name)},
+    {"Lub.RayHit", "material_id", offsetof(VmLub_RayHit, f_material_0id)},
+    {"Lub.RayHit", "kind", offsetof(VmLub_RayHit, f_kind)},
+    {"Lub.RayHit", "category_bits", offsetof(VmLub_RayHit, f_category_0bits)},
+    {"Lub.RayHit", "mask_bits", offsetof(VmLub_RayHit, f_mask_0bits)},
+    {"Lub.RayHit", "group", offsetof(VmLub_RayHit, f_group)},
+    {"Lub.RayHit", "valid", offsetof(VmLub_RayHit, f_valid)},
+    {"Lub.RayHit", "x", offsetof(VmLub_RayHit, f_x)},
+    {"Lub.RayHit", "y", offsetof(VmLub_RayHit, f_y)},
+    {"Lub.RayHit", "nx", offsetof(VmLub_RayHit, f_nx)},
+    {"Lub.RayHit", "ny", offsetof(VmLub_RayHit, f_ny)},
+    {"Lub.RayHit", "fraction", offsetof(VmLub_RayHit, f_fraction)},
+    {"Lub.RayHit", "node_visits", offsetof(VmLub_RayHit, f_node_0visits)},
+    {"Lub.RayHit", "leaf_visits", offsetof(VmLub_RayHit, f_leaf_0visits)},
+    {"Lub.ShapeRayHit", "x", offsetof(VmLub_ShapeRayHit, f_x)},
+    {"Lub.ShapeRayHit", "y", offsetof(VmLub_ShapeRayHit, f_y)},
+    {"Lub.ShapeRayHit", "nx", offsetof(VmLub_ShapeRayHit, f_nx)},
+    {"Lub.ShapeRayHit", "ny", offsetof(VmLub_ShapeRayHit, f_ny)},
+    {"Lub.ShapeRayHit", "fraction", offsetof(VmLub_ShapeRayHit, f_fraction)},
+    {"Lub.ShapeRayHit", "iterations",
      offsetof(VmLub_ShapeRayHit, f_iterations)},
-    {"Lub_MoverCast", "fraction", offsetof(VmLub_MoverCast, f_fraction)},
-    {"Lub_MoverCast", "dx", offsetof(VmLub_MoverCast, f_dx)},
-    {"Lub_MoverCast", "dy", offsetof(VmLub_MoverCast, f_dy)},
-    {"Lub_MoverPlane", "body", offsetof(VmLub_MoverPlane, f_body)},
-    {"Lub_MoverPlane", "shape", offsetof(VmLub_MoverPlane, f_shape)},
-    {"Lub_MoverPlane", "tag", offsetof(VmLub_MoverPlane, f_tag)},
-    {"Lub_MoverPlane", "chain", offsetof(VmLub_MoverPlane, f_chain)},
-    {"Lub_MoverPlane", "segment", offsetof(VmLub_MoverPlane, f_segment)},
-    {"Lub_MoverPlane", "material_name",
-     offsetof(VmLub_MoverPlane, f_material_name)},
-    {"Lub_MoverPlane", "material_id",
-     offsetof(VmLub_MoverPlane, f_material_id)},
-    {"Lub_MoverPlane", "kind", offsetof(VmLub_MoverPlane, f_kind)},
-    {"Lub_MoverPlane", "category_bits",
-     offsetof(VmLub_MoverPlane, f_category_bits)},
-    {"Lub_MoverPlane", "mask_bits", offsetof(VmLub_MoverPlane, f_mask_bits)},
-    {"Lub_MoverPlane", "group", offsetof(VmLub_MoverPlane, f_group)},
-    {"Lub_MoverPlane", "valid", offsetof(VmLub_MoverPlane, f_valid)},
-    {"Lub_MoverPlane", "hit", offsetof(VmLub_MoverPlane, f_hit)},
-    {"Lub_MoverPlane", "x", offsetof(VmLub_MoverPlane, f_x)},
-    {"Lub_MoverPlane", "y", offsetof(VmLub_MoverPlane, f_y)},
-    {"Lub_MoverPlane", "nx", offsetof(VmLub_MoverPlane, f_nx)},
-    {"Lub_MoverPlane", "ny", offsetof(VmLub_MoverPlane, f_ny)},
-    {"Lub_MoverPlane", "offset", offsetof(VmLub_MoverPlane, f_offset)},
-    {"Lub_Profile", "step", offsetof(VmLub_Profile, f_step)},
-    {"Lub_Profile", "pairs", offsetof(VmLub_Profile, f_pairs)},
-    {"Lub_Profile", "collide", offsetof(VmLub_Profile, f_collide)},
-    {"Lub_Profile", "solve", offsetof(VmLub_Profile, f_solve)},
-    {"Lub_Profile", "solver_setup", offsetof(VmLub_Profile, f_solver_setup)},
-    {"Lub_Profile", "constraints", offsetof(VmLub_Profile, f_constraints)},
-    {"Lub_Profile", "prepare_constraints",
-     offsetof(VmLub_Profile, f_prepare_constraints)},
-    {"Lub_Profile", "integrate_velocities",
-     offsetof(VmLub_Profile, f_integrate_velocities)},
-    {"Lub_Profile", "warm_start", offsetof(VmLub_Profile, f_warm_start)},
-    {"Lub_Profile", "solve_impulses",
-     offsetof(VmLub_Profile, f_solve_impulses)},
-    {"Lub_Profile", "integrate_positions",
-     offsetof(VmLub_Profile, f_integrate_positions)},
-    {"Lub_Profile", "relax_impulses",
-     offsetof(VmLub_Profile, f_relax_impulses)},
-    {"Lub_Profile", "restitution", offsetof(VmLub_Profile, f_restitution)},
-    {"Lub_Profile", "store_impulses",
-     offsetof(VmLub_Profile, f_store_impulses)},
-    {"Lub_Profile", "split_islands", offsetof(VmLub_Profile, f_split_islands)},
-    {"Lub_Profile", "transforms", offsetof(VmLub_Profile, f_transforms)},
-    {"Lub_Profile", "sensor_hits", offsetof(VmLub_Profile, f_sensor_hits)},
-    {"Lub_Profile", "joint_events", offsetof(VmLub_Profile, f_joint_events)},
-    {"Lub_Profile", "hit_events", offsetof(VmLub_Profile, f_hit_events)},
-    {"Lub_Profile", "refit", offsetof(VmLub_Profile, f_refit)},
-    {"Lub_Profile", "bullets", offsetof(VmLub_Profile, f_bullets)},
-    {"Lub_Profile", "sleep_islands", offsetof(VmLub_Profile, f_sleep_islands)},
-    {"Lub_Profile", "sensors", offsetof(VmLub_Profile, f_sensors)},
-    {"Lub_Counters", "body_count", offsetof(VmLub_Counters, f_body_count)},
-    {"Lub_Counters", "shape_count", offsetof(VmLub_Counters, f_shape_count)},
-    {"Lub_Counters", "contact_count",
-     offsetof(VmLub_Counters, f_contact_count)},
-    {"Lub_Counters", "joint_count", offsetof(VmLub_Counters, f_joint_count)},
-    {"Lub_Counters", "island_count", offsetof(VmLub_Counters, f_island_count)},
-    {"Lub_Counters", "stack_used", offsetof(VmLub_Counters, f_stack_used)},
-    {"Lub_Counters", "static_tree_height",
-     offsetof(VmLub_Counters, f_static_tree_height)},
-    {"Lub_Counters", "tree_height", offsetof(VmLub_Counters, f_tree_height)},
-    {"Lub_Counters", "byte_count", offsetof(VmLub_Counters, f_byte_count)},
-    {"Lub_Counters", "task_count", offsetof(VmLub_Counters, f_task_count)},
-    {"Lub_Counters", "color_counts", offsetof(VmLub_Counters, f_color_counts)},
-    {"Lub_InitialState3d", "x", offsetof(VmLub_InitialState3d, f_x)},
-    {"Lub_InitialState3d", "y", offsetof(VmLub_InitialState3d, f_y)},
-    {"Lub_InitialState3d", "z", offsetof(VmLub_InitialState3d, f_z)},
-    {"Lub_InitialState3d", "quat", offsetof(VmLub_InitialState3d, f_quat)},
-    {"Lub_InitialState3d", "euler", offsetof(VmLub_InitialState3d, f_euler)},
-    {"Lub_InitialState3d", "vx", offsetof(VmLub_InitialState3d, f_vx)},
-    {"Lub_InitialState3d", "vy", offsetof(VmLub_InitialState3d, f_vy)},
-    {"Lub_InitialState3d", "vz", offsetof(VmLub_InitialState3d, f_vz)},
-    {"Lub_InitialState3d", "wx", offsetof(VmLub_InitialState3d, f_wx)},
-    {"Lub_InitialState3d", "wy", offsetof(VmLub_InitialState3d, f_wy)},
-    {"Lub_InitialState3d", "wz", offsetof(VmLub_InitialState3d, f_wz)},
-    {"Lub_InitialState3d", "awake", offsetof(VmLub_InitialState3d, f_awake)},
-    {"Lub_ShapeView3d", "body", offsetof(VmLub_ShapeView3d, f_body)},
-    {"Lub_ShapeView3d", "shape", offsetof(VmLub_ShapeView3d, f_shape)},
-    {"Lub_ShapeView3d", "tag", offsetof(VmLub_ShapeView3d, f_tag)},
-    {"Lub_ShapeView3d", "material_name",
-     offsetof(VmLub_ShapeView3d, f_material_name)},
-    {"Lub_ShapeView3d", "material_id",
-     offsetof(VmLub_ShapeView3d, f_material_id)},
-    {"Lub_ShapeView3d", "kind", offsetof(VmLub_ShapeView3d, f_kind)},
-    {"Lub_ShapeView3d", "category_bits",
-     offsetof(VmLub_ShapeView3d, f_category_bits)},
-    {"Lub_ShapeView3d", "mask_bits", offsetof(VmLub_ShapeView3d, f_mask_bits)},
-    {"Lub_ShapeView3d", "group", offsetof(VmLub_ShapeView3d, f_group)},
-    {"Lub_ShapeView3d", "valid", offsetof(VmLub_ShapeView3d, f_valid)},
-    {"Lub_PreSolveContact3d", "a", offsetof(VmLub_PreSolveContact3d, f_a)},
-    {"Lub_PreSolveContact3d", "b", offsetof(VmLub_PreSolveContact3d, f_b)},
-    {"Lub_PreSolveContact3d", "x", offsetof(VmLub_PreSolveContact3d, f_x)},
-    {"Lub_PreSolveContact3d", "y", offsetof(VmLub_PreSolveContact3d, f_y)},
-    {"Lub_PreSolveContact3d", "z", offsetof(VmLub_PreSolveContact3d, f_z)},
-    {"Lub_PreSolveContact3d", "nx", offsetof(VmLub_PreSolveContact3d, f_nx)},
-    {"Lub_PreSolveContact3d", "ny", offsetof(VmLub_PreSolveContact3d, f_ny)},
-    {"Lub_PreSolveContact3d", "nz", offsetof(VmLub_PreSolveContact3d, f_nz)},
-    {"Lub_WorldCallbacks3d", "filter",
+    {"Lub.MoverCast", "fraction", offsetof(VmLub_MoverCast, f_fraction)},
+    {"Lub.MoverCast", "dx", offsetof(VmLub_MoverCast, f_dx)},
+    {"Lub.MoverCast", "dy", offsetof(VmLub_MoverCast, f_dy)},
+    {"Lub.MoverPlane", "body", offsetof(VmLub_MoverPlane, f_body)},
+    {"Lub.MoverPlane", "shape", offsetof(VmLub_MoverPlane, f_shape)},
+    {"Lub.MoverPlane", "tag", offsetof(VmLub_MoverPlane, f_tag)},
+    {"Lub.MoverPlane", "chain", offsetof(VmLub_MoverPlane, f_chain)},
+    {"Lub.MoverPlane", "segment", offsetof(VmLub_MoverPlane, f_segment)},
+    {"Lub.MoverPlane", "material_name",
+     offsetof(VmLub_MoverPlane, f_material_0name)},
+    {"Lub.MoverPlane", "material_id",
+     offsetof(VmLub_MoverPlane, f_material_0id)},
+    {"Lub.MoverPlane", "kind", offsetof(VmLub_MoverPlane, f_kind)},
+    {"Lub.MoverPlane", "category_bits",
+     offsetof(VmLub_MoverPlane, f_category_0bits)},
+    {"Lub.MoverPlane", "mask_bits", offsetof(VmLub_MoverPlane, f_mask_0bits)},
+    {"Lub.MoverPlane", "group", offsetof(VmLub_MoverPlane, f_group)},
+    {"Lub.MoverPlane", "valid", offsetof(VmLub_MoverPlane, f_valid)},
+    {"Lub.MoverPlane", "hit", offsetof(VmLub_MoverPlane, f_hit)},
+    {"Lub.MoverPlane", "x", offsetof(VmLub_MoverPlane, f_x)},
+    {"Lub.MoverPlane", "y", offsetof(VmLub_MoverPlane, f_y)},
+    {"Lub.MoverPlane", "nx", offsetof(VmLub_MoverPlane, f_nx)},
+    {"Lub.MoverPlane", "ny", offsetof(VmLub_MoverPlane, f_ny)},
+    {"Lub.MoverPlane", "offset", offsetof(VmLub_MoverPlane, f_offset)},
+    {"Lub.Profile", "step", offsetof(VmLub_Profile, f_step)},
+    {"Lub.Profile", "pairs", offsetof(VmLub_Profile, f_pairs)},
+    {"Lub.Profile", "collide", offsetof(VmLub_Profile, f_collide)},
+    {"Lub.Profile", "solve", offsetof(VmLub_Profile, f_solve)},
+    {"Lub.Profile", "solver_setup", offsetof(VmLub_Profile, f_solver_0setup)},
+    {"Lub.Profile", "constraints", offsetof(VmLub_Profile, f_constraints)},
+    {"Lub.Profile", "prepare_constraints",
+     offsetof(VmLub_Profile, f_prepare_0constraints)},
+    {"Lub.Profile", "integrate_velocities",
+     offsetof(VmLub_Profile, f_integrate_0velocities)},
+    {"Lub.Profile", "warm_start", offsetof(VmLub_Profile, f_warm_0start)},
+    {"Lub.Profile", "solve_impulses",
+     offsetof(VmLub_Profile, f_solve_0impulses)},
+    {"Lub.Profile", "integrate_positions",
+     offsetof(VmLub_Profile, f_integrate_0positions)},
+    {"Lub.Profile", "relax_impulses",
+     offsetof(VmLub_Profile, f_relax_0impulses)},
+    {"Lub.Profile", "restitution", offsetof(VmLub_Profile, f_restitution)},
+    {"Lub.Profile", "store_impulses",
+     offsetof(VmLub_Profile, f_store_0impulses)},
+    {"Lub.Profile", "split_islands", offsetof(VmLub_Profile, f_split_0islands)},
+    {"Lub.Profile", "transforms", offsetof(VmLub_Profile, f_transforms)},
+    {"Lub.Profile", "sensor_hits", offsetof(VmLub_Profile, f_sensor_0hits)},
+    {"Lub.Profile", "joint_events", offsetof(VmLub_Profile, f_joint_0events)},
+    {"Lub.Profile", "hit_events", offsetof(VmLub_Profile, f_hit_0events)},
+    {"Lub.Profile", "refit", offsetof(VmLub_Profile, f_refit)},
+    {"Lub.Profile", "bullets", offsetof(VmLub_Profile, f_bullets)},
+    {"Lub.Profile", "sleep_islands", offsetof(VmLub_Profile, f_sleep_0islands)},
+    {"Lub.Profile", "sensors", offsetof(VmLub_Profile, f_sensors)},
+    {"Lub.Counters", "body_count", offsetof(VmLub_Counters, f_body_0count)},
+    {"Lub.Counters", "shape_count", offsetof(VmLub_Counters, f_shape_0count)},
+    {"Lub.Counters", "contact_count",
+     offsetof(VmLub_Counters, f_contact_0count)},
+    {"Lub.Counters", "joint_count", offsetof(VmLub_Counters, f_joint_0count)},
+    {"Lub.Counters", "island_count", offsetof(VmLub_Counters, f_island_0count)},
+    {"Lub.Counters", "stack_used", offsetof(VmLub_Counters, f_stack_0used)},
+    {"Lub.Counters", "static_tree_height",
+     offsetof(VmLub_Counters, f_static_0tree_0height)},
+    {"Lub.Counters", "tree_height", offsetof(VmLub_Counters, f_tree_0height)},
+    {"Lub.Counters", "byte_count", offsetof(VmLub_Counters, f_byte_0count)},
+    {"Lub.Counters", "task_count", offsetof(VmLub_Counters, f_task_0count)},
+    {"Lub.Counters", "color_counts", offsetof(VmLub_Counters, f_color_0counts)},
+    {"Lub.InitialState3d", "x", offsetof(VmLub_InitialState3d, f_x)},
+    {"Lub.InitialState3d", "y", offsetof(VmLub_InitialState3d, f_y)},
+    {"Lub.InitialState3d", "z", offsetof(VmLub_InitialState3d, f_z)},
+    {"Lub.InitialState3d", "quat", offsetof(VmLub_InitialState3d, f_quat)},
+    {"Lub.InitialState3d", "euler", offsetof(VmLub_InitialState3d, f_euler)},
+    {"Lub.InitialState3d", "vx", offsetof(VmLub_InitialState3d, f_vx)},
+    {"Lub.InitialState3d", "vy", offsetof(VmLub_InitialState3d, f_vy)},
+    {"Lub.InitialState3d", "vz", offsetof(VmLub_InitialState3d, f_vz)},
+    {"Lub.InitialState3d", "wx", offsetof(VmLub_InitialState3d, f_wx)},
+    {"Lub.InitialState3d", "wy", offsetof(VmLub_InitialState3d, f_wy)},
+    {"Lub.InitialState3d", "wz", offsetof(VmLub_InitialState3d, f_wz)},
+    {"Lub.InitialState3d", "awake", offsetof(VmLub_InitialState3d, f_awake)},
+    {"Lub.ShapeView3d", "body", offsetof(VmLub_ShapeView3d, f_body)},
+    {"Lub.ShapeView3d", "shape", offsetof(VmLub_ShapeView3d, f_shape)},
+    {"Lub.ShapeView3d", "tag", offsetof(VmLub_ShapeView3d, f_tag)},
+    {"Lub.ShapeView3d", "material_name",
+     offsetof(VmLub_ShapeView3d, f_material_0name)},
+    {"Lub.ShapeView3d", "material_id",
+     offsetof(VmLub_ShapeView3d, f_material_0id)},
+    {"Lub.ShapeView3d", "kind", offsetof(VmLub_ShapeView3d, f_kind)},
+    {"Lub.ShapeView3d", "category_bits",
+     offsetof(VmLub_ShapeView3d, f_category_0bits)},
+    {"Lub.ShapeView3d", "mask_bits", offsetof(VmLub_ShapeView3d, f_mask_0bits)},
+    {"Lub.ShapeView3d", "group", offsetof(VmLub_ShapeView3d, f_group)},
+    {"Lub.ShapeView3d", "valid", offsetof(VmLub_ShapeView3d, f_valid)},
+    {"Lub.PreSolveContact3d", "a", offsetof(VmLub_PreSolveContact3d, f_a)},
+    {"Lub.PreSolveContact3d", "b", offsetof(VmLub_PreSolveContact3d, f_b)},
+    {"Lub.PreSolveContact3d", "x", offsetof(VmLub_PreSolveContact3d, f_x)},
+    {"Lub.PreSolveContact3d", "y", offsetof(VmLub_PreSolveContact3d, f_y)},
+    {"Lub.PreSolveContact3d", "z", offsetof(VmLub_PreSolveContact3d, f_z)},
+    {"Lub.PreSolveContact3d", "nx", offsetof(VmLub_PreSolveContact3d, f_nx)},
+    {"Lub.PreSolveContact3d", "ny", offsetof(VmLub_PreSolveContact3d, f_ny)},
+    {"Lub.PreSolveContact3d", "nz", offsetof(VmLub_PreSolveContact3d, f_nz)},
+    {"Lub.WorldCallbacks3d", "filter",
      offsetof(VmLub_WorldCallbacks3d, f_filter)},
-    {"Lub_WorldCallbacks3d", "pre_solve",
-     offsetof(VmLub_WorldCallbacks3d, f_pre_solve)},
-    {"Lub_WorldCallbacks3d", "friction",
+    {"Lub.WorldCallbacks3d", "pre_solve",
+     offsetof(VmLub_WorldCallbacks3d, f_pre_0solve)},
+    {"Lub.WorldCallbacks3d", "friction",
      offsetof(VmLub_WorldCallbacks3d, f_friction)},
-    {"Lub_WorldCallbacks3d", "restitution",
+    {"Lub.WorldCallbacks3d", "restitution",
      offsetof(VmLub_WorldCallbacks3d, f_restitution)},
-    {"Lub_WorldOpts3d", "version", offsetof(VmLub_WorldOpts3d, f_version)},
-    {"Lub_WorldOpts3d", "gravity", offsetof(VmLub_WorldOpts3d, f_gravity)},
-    {"Lub_WorldOpts3d", "fixed_dt", offsetof(VmLub_WorldOpts3d, f_fixed_dt)},
-    {"Lub_WorldOpts3d", "substeps", offsetof(VmLub_WorldOpts3d, f_substeps)},
-    {"Lub_WorldOpts3d", "max_steps", offsetof(VmLub_WorldOpts3d, f_max_steps)},
-    {"Lub_WorldOpts3d", "sleep", offsetof(VmLub_WorldOpts3d, f_sleep)},
-    {"Lub_WorldOpts3d", "continuous",
+    {"Lub.WorldOpts3d", "version", offsetof(VmLub_WorldOpts3d, f_version)},
+    {"Lub.WorldOpts3d", "gravity", offsetof(VmLub_WorldOpts3d, f_gravity)},
+    {"Lub.WorldOpts3d", "fixed_dt", offsetof(VmLub_WorldOpts3d, f_fixed_0dt)},
+    {"Lub.WorldOpts3d", "substeps", offsetof(VmLub_WorldOpts3d, f_substeps)},
+    {"Lub.WorldOpts3d", "max_steps", offsetof(VmLub_WorldOpts3d, f_max_0steps)},
+    {"Lub.WorldOpts3d", "sleep", offsetof(VmLub_WorldOpts3d, f_sleep)},
+    {"Lub.WorldOpts3d", "continuous",
      offsetof(VmLub_WorldOpts3d, f_continuous)},
-    {"Lub_WorldOpts3d", "hit_event_threshold",
-     offsetof(VmLub_WorldOpts3d, f_hit_event_threshold)},
-    {"Lub_WorldOpts3d", "callbacks", offsetof(VmLub_WorldOpts3d, f_callbacks)},
-    {"Lub_BeginOpts3d", "prune", offsetof(VmLub_BeginOpts3d, f_prune)},
-    {"Lub_BodyDesc3d", "version", offsetof(VmLub_BodyDesc3d, f_version)},
-    {"Lub_BodyDesc3d", "type", offsetof(VmLub_BodyDesc3d, f_type)},
-    {"Lub_BodyDesc3d", "fixed_rotation",
-     offsetof(VmLub_BodyDesc3d, f_fixed_rotation)},
-    {"Lub_BodyDesc3d", "bullet", offsetof(VmLub_BodyDesc3d, f_bullet)},
-    {"Lub_BodyDesc3d", "enabled", offsetof(VmLub_BodyDesc3d, f_enabled)},
-    {"Lub_BodyDesc3d", "awake", offsetof(VmLub_BodyDesc3d, f_awake)},
-    {"Lub_BodyDesc3d", "sleep", offsetof(VmLub_BodyDesc3d, f_sleep)},
-    {"Lub_BodyDesc3d", "sleep_threshold",
-     offsetof(VmLub_BodyDesc3d, f_sleep_threshold)},
-    {"Lub_BodyDesc3d", "gravity_scale",
-     offsetof(VmLub_BodyDesc3d, f_gravity_scale)},
-    {"Lub_BodyDesc3d", "linear_damping",
-     offsetof(VmLub_BodyDesc3d, f_linear_damping)},
-    {"Lub_BodyDesc3d", "angular_damping",
-     offsetof(VmLub_BodyDesc3d, f_angular_damping)},
-    {"Lub_BodyDesc3d", "initial", offsetof(VmLub_BodyDesc3d, f_initial)},
-    {"Lub_FilterDesc3d", "category_bits",
-     offsetof(VmLub_FilterDesc3d, f_category_bits)},
-    {"Lub_FilterDesc3d", "mask_bits",
-     offsetof(VmLub_FilterDesc3d, f_mask_bits)},
-    {"Lub_FilterDesc3d", "group", offsetof(VmLub_FilterDesc3d, f_group)},
-    {"Lub_SphereDesc3d", "version", offsetof(VmLub_SphereDesc3d, f_version)},
-    {"Lub_SphereDesc3d", "density", offsetof(VmLub_SphereDesc3d, f_density)},
-    {"Lub_SphereDesc3d", "friction", offsetof(VmLub_SphereDesc3d, f_friction)},
-    {"Lub_SphereDesc3d", "restitution",
+    {"Lub.WorldOpts3d", "hit_event_threshold",
+     offsetof(VmLub_WorldOpts3d, f_hit_0event_0threshold)},
+    {"Lub.WorldOpts3d", "callbacks", offsetof(VmLub_WorldOpts3d, f_callbacks)},
+    {"Lub.BeginOpts3d", "prune", offsetof(VmLub_BeginOpts3d, f_prune)},
+    {"Lub.BodyDesc3d", "version", offsetof(VmLub_BodyDesc3d, f_version)},
+    {"Lub.BodyDesc3d", "type", offsetof(VmLub_BodyDesc3d, f_type)},
+    {"Lub.BodyDesc3d", "fixed_rotation",
+     offsetof(VmLub_BodyDesc3d, f_fixed_0rotation)},
+    {"Lub.BodyDesc3d", "bullet", offsetof(VmLub_BodyDesc3d, f_bullet)},
+    {"Lub.BodyDesc3d", "enabled", offsetof(VmLub_BodyDesc3d, f_enabled)},
+    {"Lub.BodyDesc3d", "awake", offsetof(VmLub_BodyDesc3d, f_awake)},
+    {"Lub.BodyDesc3d", "sleep", offsetof(VmLub_BodyDesc3d, f_sleep)},
+    {"Lub.BodyDesc3d", "sleep_threshold",
+     offsetof(VmLub_BodyDesc3d, f_sleep_0threshold)},
+    {"Lub.BodyDesc3d", "gravity_scale",
+     offsetof(VmLub_BodyDesc3d, f_gravity_0scale)},
+    {"Lub.BodyDesc3d", "linear_damping",
+     offsetof(VmLub_BodyDesc3d, f_linear_0damping)},
+    {"Lub.BodyDesc3d", "angular_damping",
+     offsetof(VmLub_BodyDesc3d, f_angular_0damping)},
+    {"Lub.BodyDesc3d", "initial", offsetof(VmLub_BodyDesc3d, f_initial)},
+    {"Lub.FilterDesc3d", "category_bits",
+     offsetof(VmLub_FilterDesc3d, f_category_0bits)},
+    {"Lub.FilterDesc3d", "mask_bits",
+     offsetof(VmLub_FilterDesc3d, f_mask_0bits)},
+    {"Lub.FilterDesc3d", "group", offsetof(VmLub_FilterDesc3d, f_group)},
+    {"Lub.SphereDesc3d", "version", offsetof(VmLub_SphereDesc3d, f_version)},
+    {"Lub.SphereDesc3d", "density", offsetof(VmLub_SphereDesc3d, f_density)},
+    {"Lub.SphereDesc3d", "friction", offsetof(VmLub_SphereDesc3d, f_friction)},
+    {"Lub.SphereDesc3d", "restitution",
      offsetof(VmLub_SphereDesc3d, f_restitution)},
-    {"Lub_SphereDesc3d", "tag", offsetof(VmLub_SphereDesc3d, f_tag)},
-    {"Lub_SphereDesc3d", "material_name",
-     offsetof(VmLub_SphereDesc3d, f_material_name)},
-    {"Lub_SphereDesc3d", "material_id",
-     offsetof(VmLub_SphereDesc3d, f_material_id)},
-    {"Lub_SphereDesc3d", "sensor", offsetof(VmLub_SphereDesc3d, f_sensor)},
-    {"Lub_SphereDesc3d", "contact", offsetof(VmLub_SphereDesc3d, f_contact)},
-    {"Lub_SphereDesc3d", "hit", offsetof(VmLub_SphereDesc3d, f_hit)},
-    {"Lub_SphereDesc3d", "sensor_events",
-     offsetof(VmLub_SphereDesc3d, f_sensor_events)},
-    {"Lub_SphereDesc3d", "pre_solve",
-     offsetof(VmLub_SphereDesc3d, f_pre_solve)},
-    {"Lub_SphereDesc3d", "filter", offsetof(VmLub_SphereDesc3d, f_filter)},
-    {"Lub_SphereDesc3d", "r", offsetof(VmLub_SphereDesc3d, f_r)},
-    {"Lub_SphereDesc3d", "offset", offsetof(VmLub_SphereDesc3d, f_offset)},
-    {"Lub_BoxDesc3d", "version", offsetof(VmLub_BoxDesc3d, f_version)},
-    {"Lub_BoxDesc3d", "density", offsetof(VmLub_BoxDesc3d, f_density)},
-    {"Lub_BoxDesc3d", "friction", offsetof(VmLub_BoxDesc3d, f_friction)},
-    {"Lub_BoxDesc3d", "restitution", offsetof(VmLub_BoxDesc3d, f_restitution)},
-    {"Lub_BoxDesc3d", "tag", offsetof(VmLub_BoxDesc3d, f_tag)},
-    {"Lub_BoxDesc3d", "material_name",
-     offsetof(VmLub_BoxDesc3d, f_material_name)},
-    {"Lub_BoxDesc3d", "material_id", offsetof(VmLub_BoxDesc3d, f_material_id)},
-    {"Lub_BoxDesc3d", "sensor", offsetof(VmLub_BoxDesc3d, f_sensor)},
-    {"Lub_BoxDesc3d", "contact", offsetof(VmLub_BoxDesc3d, f_contact)},
-    {"Lub_BoxDesc3d", "hit", offsetof(VmLub_BoxDesc3d, f_hit)},
-    {"Lub_BoxDesc3d", "sensor_events",
-     offsetof(VmLub_BoxDesc3d, f_sensor_events)},
-    {"Lub_BoxDesc3d", "pre_solve", offsetof(VmLub_BoxDesc3d, f_pre_solve)},
-    {"Lub_BoxDesc3d", "filter", offsetof(VmLub_BoxDesc3d, f_filter)},
-    {"Lub_BoxDesc3d", "hx", offsetof(VmLub_BoxDesc3d, f_hx)},
-    {"Lub_BoxDesc3d", "hy", offsetof(VmLub_BoxDesc3d, f_hy)},
-    {"Lub_BoxDesc3d", "hz", offsetof(VmLub_BoxDesc3d, f_hz)},
-    {"Lub_BoxDesc3d", "offset", offsetof(VmLub_BoxDesc3d, f_offset)},
-    {"Lub_BoxDesc3d", "quat", offsetof(VmLub_BoxDesc3d, f_quat)},
-    {"Lub_CapsuleDesc3d", "version", offsetof(VmLub_CapsuleDesc3d, f_version)},
-    {"Lub_CapsuleDesc3d", "density", offsetof(VmLub_CapsuleDesc3d, f_density)},
-    {"Lub_CapsuleDesc3d", "friction",
+    {"Lub.SphereDesc3d", "tag", offsetof(VmLub_SphereDesc3d, f_tag)},
+    {"Lub.SphereDesc3d", "material_name",
+     offsetof(VmLub_SphereDesc3d, f_material_0name)},
+    {"Lub.SphereDesc3d", "material_id",
+     offsetof(VmLub_SphereDesc3d, f_material_0id)},
+    {"Lub.SphereDesc3d", "sensor", offsetof(VmLub_SphereDesc3d, f_sensor)},
+    {"Lub.SphereDesc3d", "contact", offsetof(VmLub_SphereDesc3d, f_contact)},
+    {"Lub.SphereDesc3d", "hit", offsetof(VmLub_SphereDesc3d, f_hit)},
+    {"Lub.SphereDesc3d", "sensor_events",
+     offsetof(VmLub_SphereDesc3d, f_sensor_0events)},
+    {"Lub.SphereDesc3d", "pre_solve",
+     offsetof(VmLub_SphereDesc3d, f_pre_0solve)},
+    {"Lub.SphereDesc3d", "filter", offsetof(VmLub_SphereDesc3d, f_filter)},
+    {"Lub.SphereDesc3d", "r", offsetof(VmLub_SphereDesc3d, f_r)},
+    {"Lub.SphereDesc3d", "offset", offsetof(VmLub_SphereDesc3d, f_offset)},
+    {"Lub.BoxDesc3d", "version", offsetof(VmLub_BoxDesc3d, f_version)},
+    {"Lub.BoxDesc3d", "density", offsetof(VmLub_BoxDesc3d, f_density)},
+    {"Lub.BoxDesc3d", "friction", offsetof(VmLub_BoxDesc3d, f_friction)},
+    {"Lub.BoxDesc3d", "restitution", offsetof(VmLub_BoxDesc3d, f_restitution)},
+    {"Lub.BoxDesc3d", "tag", offsetof(VmLub_BoxDesc3d, f_tag)},
+    {"Lub.BoxDesc3d", "material_name",
+     offsetof(VmLub_BoxDesc3d, f_material_0name)},
+    {"Lub.BoxDesc3d", "material_id", offsetof(VmLub_BoxDesc3d, f_material_0id)},
+    {"Lub.BoxDesc3d", "sensor", offsetof(VmLub_BoxDesc3d, f_sensor)},
+    {"Lub.BoxDesc3d", "contact", offsetof(VmLub_BoxDesc3d, f_contact)},
+    {"Lub.BoxDesc3d", "hit", offsetof(VmLub_BoxDesc3d, f_hit)},
+    {"Lub.BoxDesc3d", "sensor_events",
+     offsetof(VmLub_BoxDesc3d, f_sensor_0events)},
+    {"Lub.BoxDesc3d", "pre_solve", offsetof(VmLub_BoxDesc3d, f_pre_0solve)},
+    {"Lub.BoxDesc3d", "filter", offsetof(VmLub_BoxDesc3d, f_filter)},
+    {"Lub.BoxDesc3d", "hx", offsetof(VmLub_BoxDesc3d, f_hx)},
+    {"Lub.BoxDesc3d", "hy", offsetof(VmLub_BoxDesc3d, f_hy)},
+    {"Lub.BoxDesc3d", "hz", offsetof(VmLub_BoxDesc3d, f_hz)},
+    {"Lub.BoxDesc3d", "offset", offsetof(VmLub_BoxDesc3d, f_offset)},
+    {"Lub.BoxDesc3d", "quat", offsetof(VmLub_BoxDesc3d, f_quat)},
+    {"Lub.CapsuleDesc3d", "version", offsetof(VmLub_CapsuleDesc3d, f_version)},
+    {"Lub.CapsuleDesc3d", "density", offsetof(VmLub_CapsuleDesc3d, f_density)},
+    {"Lub.CapsuleDesc3d", "friction",
      offsetof(VmLub_CapsuleDesc3d, f_friction)},
-    {"Lub_CapsuleDesc3d", "restitution",
+    {"Lub.CapsuleDesc3d", "restitution",
      offsetof(VmLub_CapsuleDesc3d, f_restitution)},
-    {"Lub_CapsuleDesc3d", "tag", offsetof(VmLub_CapsuleDesc3d, f_tag)},
-    {"Lub_CapsuleDesc3d", "material_name",
-     offsetof(VmLub_CapsuleDesc3d, f_material_name)},
-    {"Lub_CapsuleDesc3d", "material_id",
-     offsetof(VmLub_CapsuleDesc3d, f_material_id)},
-    {"Lub_CapsuleDesc3d", "sensor", offsetof(VmLub_CapsuleDesc3d, f_sensor)},
-    {"Lub_CapsuleDesc3d", "contact", offsetof(VmLub_CapsuleDesc3d, f_contact)},
-    {"Lub_CapsuleDesc3d", "hit", offsetof(VmLub_CapsuleDesc3d, f_hit)},
-    {"Lub_CapsuleDesc3d", "sensor_events",
-     offsetof(VmLub_CapsuleDesc3d, f_sensor_events)},
-    {"Lub_CapsuleDesc3d", "pre_solve",
-     offsetof(VmLub_CapsuleDesc3d, f_pre_solve)},
-    {"Lub_CapsuleDesc3d", "filter", offsetof(VmLub_CapsuleDesc3d, f_filter)},
-    {"Lub_CapsuleDesc3d", "a", offsetof(VmLub_CapsuleDesc3d, f_a)},
-    {"Lub_CapsuleDesc3d", "b", offsetof(VmLub_CapsuleDesc3d, f_b)},
-    {"Lub_CapsuleDesc3d", "r", offsetof(VmLub_CapsuleDesc3d, f_r)},
-    {"Lub_CylinderDesc3d", "version",
+    {"Lub.CapsuleDesc3d", "tag", offsetof(VmLub_CapsuleDesc3d, f_tag)},
+    {"Lub.CapsuleDesc3d", "material_name",
+     offsetof(VmLub_CapsuleDesc3d, f_material_0name)},
+    {"Lub.CapsuleDesc3d", "material_id",
+     offsetof(VmLub_CapsuleDesc3d, f_material_0id)},
+    {"Lub.CapsuleDesc3d", "sensor", offsetof(VmLub_CapsuleDesc3d, f_sensor)},
+    {"Lub.CapsuleDesc3d", "contact", offsetof(VmLub_CapsuleDesc3d, f_contact)},
+    {"Lub.CapsuleDesc3d", "hit", offsetof(VmLub_CapsuleDesc3d, f_hit)},
+    {"Lub.CapsuleDesc3d", "sensor_events",
+     offsetof(VmLub_CapsuleDesc3d, f_sensor_0events)},
+    {"Lub.CapsuleDesc3d", "pre_solve",
+     offsetof(VmLub_CapsuleDesc3d, f_pre_0solve)},
+    {"Lub.CapsuleDesc3d", "filter", offsetof(VmLub_CapsuleDesc3d, f_filter)},
+    {"Lub.CapsuleDesc3d", "a", offsetof(VmLub_CapsuleDesc3d, f_a)},
+    {"Lub.CapsuleDesc3d", "b", offsetof(VmLub_CapsuleDesc3d, f_b)},
+    {"Lub.CapsuleDesc3d", "r", offsetof(VmLub_CapsuleDesc3d, f_r)},
+    {"Lub.CylinderDesc3d", "version",
      offsetof(VmLub_CylinderDesc3d, f_version)},
-    {"Lub_CylinderDesc3d", "density",
+    {"Lub.CylinderDesc3d", "density",
      offsetof(VmLub_CylinderDesc3d, f_density)},
-    {"Lub_CylinderDesc3d", "friction",
+    {"Lub.CylinderDesc3d", "friction",
      offsetof(VmLub_CylinderDesc3d, f_friction)},
-    {"Lub_CylinderDesc3d", "restitution",
+    {"Lub.CylinderDesc3d", "restitution",
      offsetof(VmLub_CylinderDesc3d, f_restitution)},
-    {"Lub_CylinderDesc3d", "tag", offsetof(VmLub_CylinderDesc3d, f_tag)},
-    {"Lub_CylinderDesc3d", "material_name",
-     offsetof(VmLub_CylinderDesc3d, f_material_name)},
-    {"Lub_CylinderDesc3d", "material_id",
-     offsetof(VmLub_CylinderDesc3d, f_material_id)},
-    {"Lub_CylinderDesc3d", "sensor", offsetof(VmLub_CylinderDesc3d, f_sensor)},
-    {"Lub_CylinderDesc3d", "contact",
+    {"Lub.CylinderDesc3d", "tag", offsetof(VmLub_CylinderDesc3d, f_tag)},
+    {"Lub.CylinderDesc3d", "material_name",
+     offsetof(VmLub_CylinderDesc3d, f_material_0name)},
+    {"Lub.CylinderDesc3d", "material_id",
+     offsetof(VmLub_CylinderDesc3d, f_material_0id)},
+    {"Lub.CylinderDesc3d", "sensor", offsetof(VmLub_CylinderDesc3d, f_sensor)},
+    {"Lub.CylinderDesc3d", "contact",
      offsetof(VmLub_CylinderDesc3d, f_contact)},
-    {"Lub_CylinderDesc3d", "hit", offsetof(VmLub_CylinderDesc3d, f_hit)},
-    {"Lub_CylinderDesc3d", "sensor_events",
-     offsetof(VmLub_CylinderDesc3d, f_sensor_events)},
-    {"Lub_CylinderDesc3d", "pre_solve",
-     offsetof(VmLub_CylinderDesc3d, f_pre_solve)},
-    {"Lub_CylinderDesc3d", "filter", offsetof(VmLub_CylinderDesc3d, f_filter)},
-    {"Lub_CylinderDesc3d", "height", offsetof(VmLub_CylinderDesc3d, f_height)},
-    {"Lub_CylinderDesc3d", "radius", offsetof(VmLub_CylinderDesc3d, f_radius)},
-    {"Lub_CylinderDesc3d", "sides", offsetof(VmLub_CylinderDesc3d, f_sides)},
-    {"Lub_CylinderDesc3d", "y_offset",
-     offsetof(VmLub_CylinderDesc3d, f_y_offset)},
-    {"Lub_ConeDesc3d", "version", offsetof(VmLub_ConeDesc3d, f_version)},
-    {"Lub_ConeDesc3d", "density", offsetof(VmLub_ConeDesc3d, f_density)},
-    {"Lub_ConeDesc3d", "friction", offsetof(VmLub_ConeDesc3d, f_friction)},
-    {"Lub_ConeDesc3d", "restitution",
+    {"Lub.CylinderDesc3d", "hit", offsetof(VmLub_CylinderDesc3d, f_hit)},
+    {"Lub.CylinderDesc3d", "sensor_events",
+     offsetof(VmLub_CylinderDesc3d, f_sensor_0events)},
+    {"Lub.CylinderDesc3d", "pre_solve",
+     offsetof(VmLub_CylinderDesc3d, f_pre_0solve)},
+    {"Lub.CylinderDesc3d", "filter", offsetof(VmLub_CylinderDesc3d, f_filter)},
+    {"Lub.CylinderDesc3d", "height", offsetof(VmLub_CylinderDesc3d, f_height)},
+    {"Lub.CylinderDesc3d", "radius", offsetof(VmLub_CylinderDesc3d, f_radius)},
+    {"Lub.CylinderDesc3d", "sides", offsetof(VmLub_CylinderDesc3d, f_sides)},
+    {"Lub.CylinderDesc3d", "y_offset",
+     offsetof(VmLub_CylinderDesc3d, f_y_0offset)},
+    {"Lub.ConeDesc3d", "version", offsetof(VmLub_ConeDesc3d, f_version)},
+    {"Lub.ConeDesc3d", "density", offsetof(VmLub_ConeDesc3d, f_density)},
+    {"Lub.ConeDesc3d", "friction", offsetof(VmLub_ConeDesc3d, f_friction)},
+    {"Lub.ConeDesc3d", "restitution",
      offsetof(VmLub_ConeDesc3d, f_restitution)},
-    {"Lub_ConeDesc3d", "tag", offsetof(VmLub_ConeDesc3d, f_tag)},
-    {"Lub_ConeDesc3d", "material_name",
-     offsetof(VmLub_ConeDesc3d, f_material_name)},
-    {"Lub_ConeDesc3d", "material_id",
-     offsetof(VmLub_ConeDesc3d, f_material_id)},
-    {"Lub_ConeDesc3d", "sensor", offsetof(VmLub_ConeDesc3d, f_sensor)},
-    {"Lub_ConeDesc3d", "contact", offsetof(VmLub_ConeDesc3d, f_contact)},
-    {"Lub_ConeDesc3d", "hit", offsetof(VmLub_ConeDesc3d, f_hit)},
-    {"Lub_ConeDesc3d", "sensor_events",
-     offsetof(VmLub_ConeDesc3d, f_sensor_events)},
-    {"Lub_ConeDesc3d", "pre_solve", offsetof(VmLub_ConeDesc3d, f_pre_solve)},
-    {"Lub_ConeDesc3d", "filter", offsetof(VmLub_ConeDesc3d, f_filter)},
-    {"Lub_ConeDesc3d", "height", offsetof(VmLub_ConeDesc3d, f_height)},
-    {"Lub_ConeDesc3d", "radius1", offsetof(VmLub_ConeDesc3d, f_radius1)},
-    {"Lub_ConeDesc3d", "radius2", offsetof(VmLub_ConeDesc3d, f_radius2)},
-    {"Lub_ConeDesc3d", "slices", offsetof(VmLub_ConeDesc3d, f_slices)},
-    {"Lub_HullDesc3d", "version", offsetof(VmLub_HullDesc3d, f_version)},
-    {"Lub_HullDesc3d", "density", offsetof(VmLub_HullDesc3d, f_density)},
-    {"Lub_HullDesc3d", "friction", offsetof(VmLub_HullDesc3d, f_friction)},
-    {"Lub_HullDesc3d", "restitution",
+    {"Lub.ConeDesc3d", "tag", offsetof(VmLub_ConeDesc3d, f_tag)},
+    {"Lub.ConeDesc3d", "material_name",
+     offsetof(VmLub_ConeDesc3d, f_material_0name)},
+    {"Lub.ConeDesc3d", "material_id",
+     offsetof(VmLub_ConeDesc3d, f_material_0id)},
+    {"Lub.ConeDesc3d", "sensor", offsetof(VmLub_ConeDesc3d, f_sensor)},
+    {"Lub.ConeDesc3d", "contact", offsetof(VmLub_ConeDesc3d, f_contact)},
+    {"Lub.ConeDesc3d", "hit", offsetof(VmLub_ConeDesc3d, f_hit)},
+    {"Lub.ConeDesc3d", "sensor_events",
+     offsetof(VmLub_ConeDesc3d, f_sensor_0events)},
+    {"Lub.ConeDesc3d", "pre_solve", offsetof(VmLub_ConeDesc3d, f_pre_0solve)},
+    {"Lub.ConeDesc3d", "filter", offsetof(VmLub_ConeDesc3d, f_filter)},
+    {"Lub.ConeDesc3d", "height", offsetof(VmLub_ConeDesc3d, f_height)},
+    {"Lub.ConeDesc3d", "radius1", offsetof(VmLub_ConeDesc3d, f_radius1)},
+    {"Lub.ConeDesc3d", "radius2", offsetof(VmLub_ConeDesc3d, f_radius2)},
+    {"Lub.ConeDesc3d", "slices", offsetof(VmLub_ConeDesc3d, f_slices)},
+    {"Lub.HullDesc3d", "version", offsetof(VmLub_HullDesc3d, f_version)},
+    {"Lub.HullDesc3d", "density", offsetof(VmLub_HullDesc3d, f_density)},
+    {"Lub.HullDesc3d", "friction", offsetof(VmLub_HullDesc3d, f_friction)},
+    {"Lub.HullDesc3d", "restitution",
      offsetof(VmLub_HullDesc3d, f_restitution)},
-    {"Lub_HullDesc3d", "tag", offsetof(VmLub_HullDesc3d, f_tag)},
-    {"Lub_HullDesc3d", "material_name",
-     offsetof(VmLub_HullDesc3d, f_material_name)},
-    {"Lub_HullDesc3d", "material_id",
-     offsetof(VmLub_HullDesc3d, f_material_id)},
-    {"Lub_HullDesc3d", "sensor", offsetof(VmLub_HullDesc3d, f_sensor)},
-    {"Lub_HullDesc3d", "contact", offsetof(VmLub_HullDesc3d, f_contact)},
-    {"Lub_HullDesc3d", "hit", offsetof(VmLub_HullDesc3d, f_hit)},
-    {"Lub_HullDesc3d", "sensor_events",
-     offsetof(VmLub_HullDesc3d, f_sensor_events)},
-    {"Lub_HullDesc3d", "pre_solve", offsetof(VmLub_HullDesc3d, f_pre_solve)},
-    {"Lub_HullDesc3d", "filter", offsetof(VmLub_HullDesc3d, f_filter)},
-    {"Lub_HullDesc3d", "points", offsetof(VmLub_HullDesc3d, f_points)},
-    {"Lub_HullDesc3d", "max_vertices",
-     offsetof(VmLub_HullDesc3d, f_max_vertices)},
-    {"Lub_SurfaceMaterial3d", "friction",
+    {"Lub.HullDesc3d", "tag", offsetof(VmLub_HullDesc3d, f_tag)},
+    {"Lub.HullDesc3d", "material_name",
+     offsetof(VmLub_HullDesc3d, f_material_0name)},
+    {"Lub.HullDesc3d", "material_id",
+     offsetof(VmLub_HullDesc3d, f_material_0id)},
+    {"Lub.HullDesc3d", "sensor", offsetof(VmLub_HullDesc3d, f_sensor)},
+    {"Lub.HullDesc3d", "contact", offsetof(VmLub_HullDesc3d, f_contact)},
+    {"Lub.HullDesc3d", "hit", offsetof(VmLub_HullDesc3d, f_hit)},
+    {"Lub.HullDesc3d", "sensor_events",
+     offsetof(VmLub_HullDesc3d, f_sensor_0events)},
+    {"Lub.HullDesc3d", "pre_solve", offsetof(VmLub_HullDesc3d, f_pre_0solve)},
+    {"Lub.HullDesc3d", "filter", offsetof(VmLub_HullDesc3d, f_filter)},
+    {"Lub.HullDesc3d", "points", offsetof(VmLub_HullDesc3d, f_points)},
+    {"Lub.HullDesc3d", "max_vertices",
+     offsetof(VmLub_HullDesc3d, f_max_0vertices)},
+    {"Lub.SurfaceMaterial3d", "friction",
      offsetof(VmLub_SurfaceMaterial3d, f_friction)},
-    {"Lub_SurfaceMaterial3d", "restitution",
+    {"Lub.SurfaceMaterial3d", "restitution",
      offsetof(VmLub_SurfaceMaterial3d, f_restitution)},
-    {"Lub_SurfaceMaterial3d", "material_id",
-     offsetof(VmLub_SurfaceMaterial3d, f_material_id)},
-    {"Lub_MeshDesc3d", "version", offsetof(VmLub_MeshDesc3d, f_version)},
-    {"Lub_MeshDesc3d", "density", offsetof(VmLub_MeshDesc3d, f_density)},
-    {"Lub_MeshDesc3d", "friction", offsetof(VmLub_MeshDesc3d, f_friction)},
-    {"Lub_MeshDesc3d", "restitution",
+    {"Lub.SurfaceMaterial3d", "material_id",
+     offsetof(VmLub_SurfaceMaterial3d, f_material_0id)},
+    {"Lub.MeshDesc3d", "version", offsetof(VmLub_MeshDesc3d, f_version)},
+    {"Lub.MeshDesc3d", "density", offsetof(VmLub_MeshDesc3d, f_density)},
+    {"Lub.MeshDesc3d", "friction", offsetof(VmLub_MeshDesc3d, f_friction)},
+    {"Lub.MeshDesc3d", "restitution",
      offsetof(VmLub_MeshDesc3d, f_restitution)},
-    {"Lub_MeshDesc3d", "tag", offsetof(VmLub_MeshDesc3d, f_tag)},
-    {"Lub_MeshDesc3d", "material_name",
-     offsetof(VmLub_MeshDesc3d, f_material_name)},
-    {"Lub_MeshDesc3d", "material_id",
-     offsetof(VmLub_MeshDesc3d, f_material_id)},
-    {"Lub_MeshDesc3d", "sensor", offsetof(VmLub_MeshDesc3d, f_sensor)},
-    {"Lub_MeshDesc3d", "contact", offsetof(VmLub_MeshDesc3d, f_contact)},
-    {"Lub_MeshDesc3d", "hit", offsetof(VmLub_MeshDesc3d, f_hit)},
-    {"Lub_MeshDesc3d", "sensor_events",
-     offsetof(VmLub_MeshDesc3d, f_sensor_events)},
-    {"Lub_MeshDesc3d", "pre_solve", offsetof(VmLub_MeshDesc3d, f_pre_solve)},
-    {"Lub_MeshDesc3d", "filter", offsetof(VmLub_MeshDesc3d, f_filter)},
-    {"Lub_MeshDesc3d", "positions", offsetof(VmLub_MeshDesc3d, f_positions)},
-    {"Lub_MeshDesc3d", "indices", offsetof(VmLub_MeshDesc3d, f_indices)},
-    {"Lub_MeshDesc3d", "scale", offsetof(VmLub_MeshDesc3d, f_scale)},
-    {"Lub_MeshDesc3d", "weld_vertices",
-     offsetof(VmLub_MeshDesc3d, f_weld_vertices)},
-    {"Lub_MeshDesc3d", "weld_tolerance",
-     offsetof(VmLub_MeshDesc3d, f_weld_tolerance)},
-    {"Lub_MeshDesc3d", "use_median_split",
-     offsetof(VmLub_MeshDesc3d, f_use_median_split)},
-    {"Lub_MeshDesc3d", "identify_edges",
-     offsetof(VmLub_MeshDesc3d, f_identify_edges)},
-    {"Lub_MeshDesc3d", "materials", offsetof(VmLub_MeshDesc3d, f_materials)},
-    {"Lub_MeshDesc3d", "material_indices",
-     offsetof(VmLub_MeshDesc3d, f_material_indices)},
-    {"Lub_HeightFieldDesc3d", "version",
+    {"Lub.MeshDesc3d", "tag", offsetof(VmLub_MeshDesc3d, f_tag)},
+    {"Lub.MeshDesc3d", "material_name",
+     offsetof(VmLub_MeshDesc3d, f_material_0name)},
+    {"Lub.MeshDesc3d", "material_id",
+     offsetof(VmLub_MeshDesc3d, f_material_0id)},
+    {"Lub.MeshDesc3d", "sensor", offsetof(VmLub_MeshDesc3d, f_sensor)},
+    {"Lub.MeshDesc3d", "contact", offsetof(VmLub_MeshDesc3d, f_contact)},
+    {"Lub.MeshDesc3d", "hit", offsetof(VmLub_MeshDesc3d, f_hit)},
+    {"Lub.MeshDesc3d", "sensor_events",
+     offsetof(VmLub_MeshDesc3d, f_sensor_0events)},
+    {"Lub.MeshDesc3d", "pre_solve", offsetof(VmLub_MeshDesc3d, f_pre_0solve)},
+    {"Lub.MeshDesc3d", "filter", offsetof(VmLub_MeshDesc3d, f_filter)},
+    {"Lub.MeshDesc3d", "positions", offsetof(VmLub_MeshDesc3d, f_positions)},
+    {"Lub.MeshDesc3d", "indices", offsetof(VmLub_MeshDesc3d, f_indices)},
+    {"Lub.MeshDesc3d", "scale", offsetof(VmLub_MeshDesc3d, f_scale)},
+    {"Lub.MeshDesc3d", "weld_vertices",
+     offsetof(VmLub_MeshDesc3d, f_weld_0vertices)},
+    {"Lub.MeshDesc3d", "weld_tolerance",
+     offsetof(VmLub_MeshDesc3d, f_weld_0tolerance)},
+    {"Lub.MeshDesc3d", "use_median_split",
+     offsetof(VmLub_MeshDesc3d, f_use_0median_0split)},
+    {"Lub.MeshDesc3d", "identify_edges",
+     offsetof(VmLub_MeshDesc3d, f_identify_0edges)},
+    {"Lub.MeshDesc3d", "materials", offsetof(VmLub_MeshDesc3d, f_materials)},
+    {"Lub.MeshDesc3d", "material_indices",
+     offsetof(VmLub_MeshDesc3d, f_material_0indices)},
+    {"Lub.HeightFieldDesc3d", "version",
      offsetof(VmLub_HeightFieldDesc3d, f_version)},
-    {"Lub_HeightFieldDesc3d", "density",
+    {"Lub.HeightFieldDesc3d", "density",
      offsetof(VmLub_HeightFieldDesc3d, f_density)},
-    {"Lub_HeightFieldDesc3d", "friction",
+    {"Lub.HeightFieldDesc3d", "friction",
      offsetof(VmLub_HeightFieldDesc3d, f_friction)},
-    {"Lub_HeightFieldDesc3d", "restitution",
+    {"Lub.HeightFieldDesc3d", "restitution",
      offsetof(VmLub_HeightFieldDesc3d, f_restitution)},
-    {"Lub_HeightFieldDesc3d", "tag", offsetof(VmLub_HeightFieldDesc3d, f_tag)},
-    {"Lub_HeightFieldDesc3d", "material_name",
-     offsetof(VmLub_HeightFieldDesc3d, f_material_name)},
-    {"Lub_HeightFieldDesc3d", "material_id",
-     offsetof(VmLub_HeightFieldDesc3d, f_material_id)},
-    {"Lub_HeightFieldDesc3d", "sensor",
+    {"Lub.HeightFieldDesc3d", "tag", offsetof(VmLub_HeightFieldDesc3d, f_tag)},
+    {"Lub.HeightFieldDesc3d", "material_name",
+     offsetof(VmLub_HeightFieldDesc3d, f_material_0name)},
+    {"Lub.HeightFieldDesc3d", "material_id",
+     offsetof(VmLub_HeightFieldDesc3d, f_material_0id)},
+    {"Lub.HeightFieldDesc3d", "sensor",
      offsetof(VmLub_HeightFieldDesc3d, f_sensor)},
-    {"Lub_HeightFieldDesc3d", "contact",
+    {"Lub.HeightFieldDesc3d", "contact",
      offsetof(VmLub_HeightFieldDesc3d, f_contact)},
-    {"Lub_HeightFieldDesc3d", "hit", offsetof(VmLub_HeightFieldDesc3d, f_hit)},
-    {"Lub_HeightFieldDesc3d", "sensor_events",
-     offsetof(VmLub_HeightFieldDesc3d, f_sensor_events)},
-    {"Lub_HeightFieldDesc3d", "pre_solve",
-     offsetof(VmLub_HeightFieldDesc3d, f_pre_solve)},
-    {"Lub_HeightFieldDesc3d", "filter",
+    {"Lub.HeightFieldDesc3d", "hit", offsetof(VmLub_HeightFieldDesc3d, f_hit)},
+    {"Lub.HeightFieldDesc3d", "sensor_events",
+     offsetof(VmLub_HeightFieldDesc3d, f_sensor_0events)},
+    {"Lub.HeightFieldDesc3d", "pre_solve",
+     offsetof(VmLub_HeightFieldDesc3d, f_pre_0solve)},
+    {"Lub.HeightFieldDesc3d", "filter",
      offsetof(VmLub_HeightFieldDesc3d, f_filter)},
-    {"Lub_HeightFieldDesc3d", "heights",
+    {"Lub.HeightFieldDesc3d", "heights",
      offsetof(VmLub_HeightFieldDesc3d, f_heights)},
-    {"Lub_HeightFieldDesc3d", "x_count",
-     offsetof(VmLub_HeightFieldDesc3d, f_x_count)},
-    {"Lub_HeightFieldDesc3d", "z_count",
-     offsetof(VmLub_HeightFieldDesc3d, f_z_count)},
-    {"Lub_HeightFieldDesc3d", "cell_width",
-     offsetof(VmLub_HeightFieldDesc3d, f_cell_width)},
-    {"Lub_HeightFieldDesc3d", "scale",
+    {"Lub.HeightFieldDesc3d", "x_count",
+     offsetof(VmLub_HeightFieldDesc3d, f_x_0count)},
+    {"Lub.HeightFieldDesc3d", "z_count",
+     offsetof(VmLub_HeightFieldDesc3d, f_z_0count)},
+    {"Lub.HeightFieldDesc3d", "cell_width",
+     offsetof(VmLub_HeightFieldDesc3d, f_cell_0width)},
+    {"Lub.HeightFieldDesc3d", "scale",
      offsetof(VmLub_HeightFieldDesc3d, f_scale)},
-    {"Lub_HeightFieldDesc3d", "min_height",
-     offsetof(VmLub_HeightFieldDesc3d, f_min_height)},
-    {"Lub_HeightFieldDesc3d", "max_height",
-     offsetof(VmLub_HeightFieldDesc3d, f_max_height)},
-    {"Lub_HeightFieldDesc3d", "clockwise_winding",
-     offsetof(VmLub_HeightFieldDesc3d, f_clockwise_winding)},
-    {"Lub_CompoundSphere3d", "r", offsetof(VmLub_CompoundSphere3d, f_r)},
-    {"Lub_CompoundSphere3d", "center",
+    {"Lub.HeightFieldDesc3d", "min_height",
+     offsetof(VmLub_HeightFieldDesc3d, f_min_0height)},
+    {"Lub.HeightFieldDesc3d", "max_height",
+     offsetof(VmLub_HeightFieldDesc3d, f_max_0height)},
+    {"Lub.HeightFieldDesc3d", "clockwise_winding",
+     offsetof(VmLub_HeightFieldDesc3d, f_clockwise_0winding)},
+    {"Lub.CompoundSphere3d", "r", offsetof(VmLub_CompoundSphere3d, f_r)},
+    {"Lub.CompoundSphere3d", "center",
      offsetof(VmLub_CompoundSphere3d, f_center)},
-    {"Lub_CompoundBox3d", "hx", offsetof(VmLub_CompoundBox3d, f_hx)},
-    {"Lub_CompoundBox3d", "hy", offsetof(VmLub_CompoundBox3d, f_hy)},
-    {"Lub_CompoundBox3d", "hz", offsetof(VmLub_CompoundBox3d, f_hz)},
-    {"Lub_CompoundCapsule3d", "a", offsetof(VmLub_CompoundCapsule3d, f_a)},
-    {"Lub_CompoundCapsule3d", "b", offsetof(VmLub_CompoundCapsule3d, f_b)},
-    {"Lub_CompoundCapsule3d", "r", offsetof(VmLub_CompoundCapsule3d, f_r)},
-    {"Lub_CompoundChild3d", "pose", offsetof(VmLub_CompoundChild3d, f_pose)},
-    {"Lub_CompoundChild3d", "friction",
+    {"Lub.CompoundBox3d", "hx", offsetof(VmLub_CompoundBox3d, f_hx)},
+    {"Lub.CompoundBox3d", "hy", offsetof(VmLub_CompoundBox3d, f_hy)},
+    {"Lub.CompoundBox3d", "hz", offsetof(VmLub_CompoundBox3d, f_hz)},
+    {"Lub.CompoundCapsule3d", "a", offsetof(VmLub_CompoundCapsule3d, f_a)},
+    {"Lub.CompoundCapsule3d", "b", offsetof(VmLub_CompoundCapsule3d, f_b)},
+    {"Lub.CompoundCapsule3d", "r", offsetof(VmLub_CompoundCapsule3d, f_r)},
+    {"Lub.CompoundChild3d", "pose", offsetof(VmLub_CompoundChild3d, f_pose)},
+    {"Lub.CompoundChild3d", "friction",
      offsetof(VmLub_CompoundChild3d, f_friction)},
-    {"Lub_CompoundChild3d", "restitution",
+    {"Lub.CompoundChild3d", "restitution",
      offsetof(VmLub_CompoundChild3d, f_restitution)},
-    {"Lub_CompoundChild3d", "material_id",
-     offsetof(VmLub_CompoundChild3d, f_material_id)},
-    {"Lub_CompoundChild3d", "sphere",
+    {"Lub.CompoundChild3d", "material_id",
+     offsetof(VmLub_CompoundChild3d, f_material_0id)},
+    {"Lub.CompoundChild3d", "sphere",
      offsetof(VmLub_CompoundChild3d, f_sphere)},
-    {"Lub_CompoundChild3d", "box", offsetof(VmLub_CompoundChild3d, f_box)},
-    {"Lub_CompoundChild3d", "capsule",
+    {"Lub.CompoundChild3d", "box", offsetof(VmLub_CompoundChild3d, f_box)},
+    {"Lub.CompoundChild3d", "capsule",
      offsetof(VmLub_CompoundChild3d, f_capsule)},
-    {"Lub_CompoundDesc3d", "version",
+    {"Lub.CompoundDesc3d", "version",
      offsetof(VmLub_CompoundDesc3d, f_version)},
-    {"Lub_CompoundDesc3d", "density",
+    {"Lub.CompoundDesc3d", "density",
      offsetof(VmLub_CompoundDesc3d, f_density)},
-    {"Lub_CompoundDesc3d", "friction",
+    {"Lub.CompoundDesc3d", "friction",
      offsetof(VmLub_CompoundDesc3d, f_friction)},
-    {"Lub_CompoundDesc3d", "restitution",
+    {"Lub.CompoundDesc3d", "restitution",
      offsetof(VmLub_CompoundDesc3d, f_restitution)},
-    {"Lub_CompoundDesc3d", "tag", offsetof(VmLub_CompoundDesc3d, f_tag)},
-    {"Lub_CompoundDesc3d", "material_name",
-     offsetof(VmLub_CompoundDesc3d, f_material_name)},
-    {"Lub_CompoundDesc3d", "material_id",
-     offsetof(VmLub_CompoundDesc3d, f_material_id)},
-    {"Lub_CompoundDesc3d", "sensor", offsetof(VmLub_CompoundDesc3d, f_sensor)},
-    {"Lub_CompoundDesc3d", "contact",
+    {"Lub.CompoundDesc3d", "tag", offsetof(VmLub_CompoundDesc3d, f_tag)},
+    {"Lub.CompoundDesc3d", "material_name",
+     offsetof(VmLub_CompoundDesc3d, f_material_0name)},
+    {"Lub.CompoundDesc3d", "material_id",
+     offsetof(VmLub_CompoundDesc3d, f_material_0id)},
+    {"Lub.CompoundDesc3d", "sensor", offsetof(VmLub_CompoundDesc3d, f_sensor)},
+    {"Lub.CompoundDesc3d", "contact",
      offsetof(VmLub_CompoundDesc3d, f_contact)},
-    {"Lub_CompoundDesc3d", "hit", offsetof(VmLub_CompoundDesc3d, f_hit)},
-    {"Lub_CompoundDesc3d", "sensor_events",
-     offsetof(VmLub_CompoundDesc3d, f_sensor_events)},
-    {"Lub_CompoundDesc3d", "pre_solve",
-     offsetof(VmLub_CompoundDesc3d, f_pre_solve)},
-    {"Lub_CompoundDesc3d", "filter", offsetof(VmLub_CompoundDesc3d, f_filter)},
-    {"Lub_CompoundDesc3d", "children",
+    {"Lub.CompoundDesc3d", "hit", offsetof(VmLub_CompoundDesc3d, f_hit)},
+    {"Lub.CompoundDesc3d", "sensor_events",
+     offsetof(VmLub_CompoundDesc3d, f_sensor_0events)},
+    {"Lub.CompoundDesc3d", "pre_solve",
+     offsetof(VmLub_CompoundDesc3d, f_pre_0solve)},
+    {"Lub.CompoundDesc3d", "filter", offsetof(VmLub_CompoundDesc3d, f_filter)},
+    {"Lub.CompoundDesc3d", "children",
      offsetof(VmLub_CompoundDesc3d, f_children)},
-    {"Lub_CommandOpts3d", "wake", offsetof(VmLub_CommandOpts3d, f_wake)},
-    {"Lub_CommandOpts3d", "point", offsetof(VmLub_CommandOpts3d, f_point)},
-    {"Lub_VelocityDesc3d", "vx", offsetof(VmLub_VelocityDesc3d, f_vx)},
-    {"Lub_VelocityDesc3d", "vy", offsetof(VmLub_VelocityDesc3d, f_vy)},
-    {"Lub_VelocityDesc3d", "vz", offsetof(VmLub_VelocityDesc3d, f_vz)},
-    {"Lub_VelocityDesc3d", "wx", offsetof(VmLub_VelocityDesc3d, f_wx)},
-    {"Lub_VelocityDesc3d", "wy", offsetof(VmLub_VelocityDesc3d, f_wy)},
-    {"Lub_VelocityDesc3d", "wz", offsetof(VmLub_VelocityDesc3d, f_wz)},
-    {"Lub_PoseDesc3d", "x", offsetof(VmLub_PoseDesc3d, f_x)},
-    {"Lub_PoseDesc3d", "y", offsetof(VmLub_PoseDesc3d, f_y)},
-    {"Lub_PoseDesc3d", "z", offsetof(VmLub_PoseDesc3d, f_z)},
-    {"Lub_PoseDesc3d", "quat", offsetof(VmLub_PoseDesc3d, f_quat)},
-    {"Lub_PoseDesc3d", "euler", offsetof(VmLub_PoseDesc3d, f_euler)},
-    {"Lub_TargetDesc3d", "x", offsetof(VmLub_TargetDesc3d, f_x)},
-    {"Lub_TargetDesc3d", "y", offsetof(VmLub_TargetDesc3d, f_y)},
-    {"Lub_TargetDesc3d", "z", offsetof(VmLub_TargetDesc3d, f_z)},
-    {"Lub_TargetDesc3d", "quat", offsetof(VmLub_TargetDesc3d, f_quat)},
-    {"Lub_TargetDesc3d", "euler", offsetof(VmLub_TargetDesc3d, f_euler)},
-    {"Lub_TargetDesc3d", "time_step",
-     offsetof(VmLub_TargetDesc3d, f_time_step)},
-    {"Lub_TargetDesc3d", "wake", offsetof(VmLub_TargetDesc3d, f_wake)},
-    {"Lub_FrameDesc3d", "x", offsetof(VmLub_FrameDesc3d, f_x)},
-    {"Lub_FrameDesc3d", "y", offsetof(VmLub_FrameDesc3d, f_y)},
-    {"Lub_FrameDesc3d", "z", offsetof(VmLub_FrameDesc3d, f_z)},
-    {"Lub_FrameDesc3d", "quat", offsetof(VmLub_FrameDesc3d, f_quat)},
-    {"Lub_FrameDesc3d", "euler", offsetof(VmLub_FrameDesc3d, f_euler)},
-    {"Lub_JointSpringDesc3d", "enabled",
+    {"Lub.CommandOpts3d", "wake", offsetof(VmLub_CommandOpts3d, f_wake)},
+    {"Lub.CommandOpts3d", "point", offsetof(VmLub_CommandOpts3d, f_point)},
+    {"Lub.VelocityDesc3d", "vx", offsetof(VmLub_VelocityDesc3d, f_vx)},
+    {"Lub.VelocityDesc3d", "vy", offsetof(VmLub_VelocityDesc3d, f_vy)},
+    {"Lub.VelocityDesc3d", "vz", offsetof(VmLub_VelocityDesc3d, f_vz)},
+    {"Lub.VelocityDesc3d", "wx", offsetof(VmLub_VelocityDesc3d, f_wx)},
+    {"Lub.VelocityDesc3d", "wy", offsetof(VmLub_VelocityDesc3d, f_wy)},
+    {"Lub.VelocityDesc3d", "wz", offsetof(VmLub_VelocityDesc3d, f_wz)},
+    {"Lub.PoseDesc3d", "x", offsetof(VmLub_PoseDesc3d, f_x)},
+    {"Lub.PoseDesc3d", "y", offsetof(VmLub_PoseDesc3d, f_y)},
+    {"Lub.PoseDesc3d", "z", offsetof(VmLub_PoseDesc3d, f_z)},
+    {"Lub.PoseDesc3d", "quat", offsetof(VmLub_PoseDesc3d, f_quat)},
+    {"Lub.PoseDesc3d", "euler", offsetof(VmLub_PoseDesc3d, f_euler)},
+    {"Lub.TargetDesc3d", "x", offsetof(VmLub_TargetDesc3d, f_x)},
+    {"Lub.TargetDesc3d", "y", offsetof(VmLub_TargetDesc3d, f_y)},
+    {"Lub.TargetDesc3d", "z", offsetof(VmLub_TargetDesc3d, f_z)},
+    {"Lub.TargetDesc3d", "quat", offsetof(VmLub_TargetDesc3d, f_quat)},
+    {"Lub.TargetDesc3d", "euler", offsetof(VmLub_TargetDesc3d, f_euler)},
+    {"Lub.TargetDesc3d", "time_step",
+     offsetof(VmLub_TargetDesc3d, f_time_0step)},
+    {"Lub.TargetDesc3d", "wake", offsetof(VmLub_TargetDesc3d, f_wake)},
+    {"Lub.FrameDesc3d", "x", offsetof(VmLub_FrameDesc3d, f_x)},
+    {"Lub.FrameDesc3d", "y", offsetof(VmLub_FrameDesc3d, f_y)},
+    {"Lub.FrameDesc3d", "z", offsetof(VmLub_FrameDesc3d, f_z)},
+    {"Lub.FrameDesc3d", "quat", offsetof(VmLub_FrameDesc3d, f_quat)},
+    {"Lub.FrameDesc3d", "euler", offsetof(VmLub_FrameDesc3d, f_euler)},
+    {"Lub.JointSpringDesc3d", "enabled",
      offsetof(VmLub_JointSpringDesc3d, f_enabled)},
-    {"Lub_JointSpringDesc3d", "hertz",
+    {"Lub.JointSpringDesc3d", "hertz",
      offsetof(VmLub_JointSpringDesc3d, f_hertz)},
-    {"Lub_JointSpringDesc3d", "damping_ratio",
-     offsetof(VmLub_JointSpringDesc3d, f_damping_ratio)},
-    {"Lub_JointSpringDesc3d", "linear_hertz",
-     offsetof(VmLub_JointSpringDesc3d, f_linear_hertz)},
-    {"Lub_JointSpringDesc3d", "linear_damping_ratio",
-     offsetof(VmLub_JointSpringDesc3d, f_linear_damping_ratio)},
-    {"Lub_JointSpringDesc3d", "angular_hertz",
-     offsetof(VmLub_JointSpringDesc3d, f_angular_hertz)},
-    {"Lub_JointSpringDesc3d", "angular_damping_ratio",
-     offsetof(VmLub_JointSpringDesc3d, f_angular_damping_ratio)},
-    {"Lub_JointSpringDesc3d", "max_torque",
-     offsetof(VmLub_JointSpringDesc3d, f_max_torque)},
-    {"Lub_JointLimitDesc3d", "enabled",
+    {"Lub.JointSpringDesc3d", "damping_ratio",
+     offsetof(VmLub_JointSpringDesc3d, f_damping_0ratio)},
+    {"Lub.JointSpringDesc3d", "linear_hertz",
+     offsetof(VmLub_JointSpringDesc3d, f_linear_0hertz)},
+    {"Lub.JointSpringDesc3d", "linear_damping_ratio",
+     offsetof(VmLub_JointSpringDesc3d, f_linear_0damping_0ratio)},
+    {"Lub.JointSpringDesc3d", "angular_hertz",
+     offsetof(VmLub_JointSpringDesc3d, f_angular_0hertz)},
+    {"Lub.JointSpringDesc3d", "angular_damping_ratio",
+     offsetof(VmLub_JointSpringDesc3d, f_angular_0damping_0ratio)},
+    {"Lub.JointSpringDesc3d", "max_torque",
+     offsetof(VmLub_JointSpringDesc3d, f_max_0torque)},
+    {"Lub.JointLimitDesc3d", "enabled",
      offsetof(VmLub_JointLimitDesc3d, f_enabled)},
-    {"Lub_JointLimitDesc3d", "lower",
+    {"Lub.JointLimitDesc3d", "lower",
      offsetof(VmLub_JointLimitDesc3d, f_lower)},
-    {"Lub_JointLimitDesc3d", "upper",
+    {"Lub.JointLimitDesc3d", "upper",
      offsetof(VmLub_JointLimitDesc3d, f_upper)},
-    {"Lub_JointLimitDesc3d", "min_length",
-     offsetof(VmLub_JointLimitDesc3d, f_min_length)},
-    {"Lub_JointLimitDesc3d", "max_length",
-     offsetof(VmLub_JointLimitDesc3d, f_max_length)},
-    {"Lub_JointLimitDesc3d", "cone_angle",
-     offsetof(VmLub_JointLimitDesc3d, f_cone_angle)},
-    {"Lub_JointLimitDesc3d", "lower_twist_angle",
-     offsetof(VmLub_JointLimitDesc3d, f_lower_twist_angle)},
-    {"Lub_JointLimitDesc3d", "upper_twist_angle",
-     offsetof(VmLub_JointLimitDesc3d, f_upper_twist_angle)},
-    {"Lub_JointMotorDesc3d", "enabled",
+    {"Lub.JointLimitDesc3d", "min_length",
+     offsetof(VmLub_JointLimitDesc3d, f_min_0length)},
+    {"Lub.JointLimitDesc3d", "max_length",
+     offsetof(VmLub_JointLimitDesc3d, f_max_0length)},
+    {"Lub.JointLimitDesc3d", "cone_angle",
+     offsetof(VmLub_JointLimitDesc3d, f_cone_0angle)},
+    {"Lub.JointLimitDesc3d", "lower_twist_angle",
+     offsetof(VmLub_JointLimitDesc3d, f_lower_0twist_0angle)},
+    {"Lub.JointLimitDesc3d", "upper_twist_angle",
+     offsetof(VmLub_JointLimitDesc3d, f_upper_0twist_0angle)},
+    {"Lub.JointMotorDesc3d", "enabled",
      offsetof(VmLub_JointMotorDesc3d, f_enabled)},
-    {"Lub_JointMotorDesc3d", "speed",
+    {"Lub.JointMotorDesc3d", "speed",
      offsetof(VmLub_JointMotorDesc3d, f_speed)},
-    {"Lub_JointMotorDesc3d", "max_force",
-     offsetof(VmLub_JointMotorDesc3d, f_max_force)},
-    {"Lub_JointMotorDesc3d", "max_torque",
-     offsetof(VmLub_JointMotorDesc3d, f_max_torque)},
-    {"Lub_JointMotorDesc3d", "velocity",
+    {"Lub.JointMotorDesc3d", "max_force",
+     offsetof(VmLub_JointMotorDesc3d, f_max_0force)},
+    {"Lub.JointMotorDesc3d", "max_torque",
+     offsetof(VmLub_JointMotorDesc3d, f_max_0torque)},
+    {"Lub.JointMotorDesc3d", "velocity",
      offsetof(VmLub_JointMotorDesc3d, f_velocity)},
-    {"Lub_JointMotorDesc3d", "linear_velocity",
-     offsetof(VmLub_JointMotorDesc3d, f_linear_velocity)},
-    {"Lub_JointMotorDesc3d", "angular_velocity",
-     offsetof(VmLub_JointMotorDesc3d, f_angular_velocity)},
-    {"Lub_JointMotorDesc3d", "max_velocity_force",
-     offsetof(VmLub_JointMotorDesc3d, f_max_velocity_force)},
-    {"Lub_JointMotorDesc3d", "max_velocity_torque",
-     offsetof(VmLub_JointMotorDesc3d, f_max_velocity_torque)},
-    {"Lub_JointTargetDesc3d", "translation",
+    {"Lub.JointMotorDesc3d", "linear_velocity",
+     offsetof(VmLub_JointMotorDesc3d, f_linear_0velocity)},
+    {"Lub.JointMotorDesc3d", "angular_velocity",
+     offsetof(VmLub_JointMotorDesc3d, f_angular_0velocity)},
+    {"Lub.JointMotorDesc3d", "max_velocity_force",
+     offsetof(VmLub_JointMotorDesc3d, f_max_0velocity_0force)},
+    {"Lub.JointMotorDesc3d", "max_velocity_torque",
+     offsetof(VmLub_JointMotorDesc3d, f_max_0velocity_0torque)},
+    {"Lub.JointTargetDesc3d", "translation",
      offsetof(VmLub_JointTargetDesc3d, f_translation)},
-    {"Lub_JointTargetDesc3d", "angle",
+    {"Lub.JointTargetDesc3d", "angle",
      offsetof(VmLub_JointTargetDesc3d, f_angle)},
-    {"Lub_JointTargetDesc3d", "steering_angle",
-     offsetof(VmLub_JointTargetDesc3d, f_steering_angle)},
-    {"Lub_JointTargetDesc3d", "quat",
+    {"Lub.JointTargetDesc3d", "steering_angle",
+     offsetof(VmLub_JointTargetDesc3d, f_steering_0angle)},
+    {"Lub.JointTargetDesc3d", "quat",
      offsetof(VmLub_JointTargetDesc3d, f_quat)},
-    {"Lub_JointTargetDesc3d", "euler",
+    {"Lub.JointTargetDesc3d", "euler",
      offsetof(VmLub_JointTargetDesc3d, f_euler)},
-    {"Lub_JointTargetDesc3d", "linear_velocity",
-     offsetof(VmLub_JointTargetDesc3d, f_linear_velocity)},
-    {"Lub_JointTargetDesc3d", "angular_velocity",
-     offsetof(VmLub_JointTargetDesc3d, f_angular_velocity)},
-    {"Lub_JointDesc3d", "version", offsetof(VmLub_JointDesc3d, f_version)},
-    {"Lub_JointDesc3d", "type", offsetof(VmLub_JointDesc3d, f_type)},
-    {"Lub_JointDesc3d", "body_a", offsetof(VmLub_JointDesc3d, f_body_a)},
-    {"Lub_JointDesc3d", "body_b", offsetof(VmLub_JointDesc3d, f_body_b)},
-    {"Lub_JointDesc3d", "anchor_a", offsetof(VmLub_JointDesc3d, f_anchor_a)},
-    {"Lub_JointDesc3d", "anchor_b", offsetof(VmLub_JointDesc3d, f_anchor_b)},
-    {"Lub_JointDesc3d", "axis", offsetof(VmLub_JointDesc3d, f_axis)},
-    {"Lub_JointDesc3d", "frame_a", offsetof(VmLub_JointDesc3d, f_frame_a)},
-    {"Lub_JointDesc3d", "frame_b", offsetof(VmLub_JointDesc3d, f_frame_b)},
-    {"Lub_JointDesc3d", "collide_connected",
-     offsetof(VmLub_JointDesc3d, f_collide_connected)},
-    {"Lub_JointDesc3d", "force_threshold",
-     offsetof(VmLub_JointDesc3d, f_force_threshold)},
-    {"Lub_JointDesc3d", "torque_threshold",
-     offsetof(VmLub_JointDesc3d, f_torque_threshold)},
-    {"Lub_JointDesc3d", "constraint_hertz",
-     offsetof(VmLub_JointDesc3d, f_constraint_hertz)},
-    {"Lub_JointDesc3d", "constraint_damping_ratio",
-     offsetof(VmLub_JointDesc3d, f_constraint_damping_ratio)},
-    {"Lub_JointDesc3d", "length", offsetof(VmLub_JointDesc3d, f_length)},
-    {"Lub_JointDesc3d", "min_length",
-     offsetof(VmLub_JointDesc3d, f_min_length)},
-    {"Lub_JointDesc3d", "max_length",
-     offsetof(VmLub_JointDesc3d, f_max_length)},
-    {"Lub_JointDesc3d", "lower", offsetof(VmLub_JointDesc3d, f_lower)},
-    {"Lub_JointDesc3d", "upper", offsetof(VmLub_JointDesc3d, f_upper)},
-    {"Lub_JointDesc3d", "hertz", offsetof(VmLub_JointDesc3d, f_hertz)},
-    {"Lub_JointDesc3d", "damping_ratio",
-     offsetof(VmLub_JointDesc3d, f_damping_ratio)},
-    {"Lub_JointDesc3d", "linear_hertz",
-     offsetof(VmLub_JointDesc3d, f_linear_hertz)},
-    {"Lub_JointDesc3d", "angular_hertz",
-     offsetof(VmLub_JointDesc3d, f_angular_hertz)},
-    {"Lub_JointDesc3d", "linear_damping_ratio",
-     offsetof(VmLub_JointDesc3d, f_linear_damping_ratio)},
-    {"Lub_JointDesc3d", "angular_damping_ratio",
-     offsetof(VmLub_JointDesc3d, f_angular_damping_ratio)},
-    {"Lub_JointDesc3d", "max_force", offsetof(VmLub_JointDesc3d, f_max_force)},
-    {"Lub_JointDesc3d", "max_torque",
-     offsetof(VmLub_JointDesc3d, f_max_torque)},
-    {"Lub_JointDesc3d", "max_velocity_force",
-     offsetof(VmLub_JointDesc3d, f_max_velocity_force)},
-    {"Lub_JointDesc3d", "max_velocity_torque",
-     offsetof(VmLub_JointDesc3d, f_max_velocity_torque)},
-    {"Lub_JointDesc3d", "max_spring_force",
-     offsetof(VmLub_JointDesc3d, f_max_spring_force)},
-    {"Lub_JointDesc3d", "max_spring_torque",
-     offsetof(VmLub_JointDesc3d, f_max_spring_torque)},
-    {"Lub_JointDesc3d", "motor_speed",
-     offsetof(VmLub_JointDesc3d, f_motor_speed)},
-    {"Lub_JointDesc3d", "target_angle",
-     offsetof(VmLub_JointDesc3d, f_target_angle)},
-    {"Lub_JointDesc3d", "target_translation",
-     offsetof(VmLub_JointDesc3d, f_target_translation)},
-    {"Lub_JointDesc3d", "target_rotation",
-     offsetof(VmLub_JointDesc3d, f_target_rotation)},
-    {"Lub_JointDesc3d", "linear_velocity",
-     offsetof(VmLub_JointDesc3d, f_linear_velocity)},
-    {"Lub_JointDesc3d", "angular_velocity",
-     offsetof(VmLub_JointDesc3d, f_angular_velocity)},
-    {"Lub_JointDesc3d", "motor_velocity",
-     offsetof(VmLub_JointDesc3d, f_motor_velocity)},
-    {"Lub_JointDesc3d", "enable_spring",
-     offsetof(VmLub_JointDesc3d, f_enable_spring)},
-    {"Lub_JointDesc3d", "enable_limit",
-     offsetof(VmLub_JointDesc3d, f_enable_limit)},
-    {"Lub_JointDesc3d", "enable_motor",
-     offsetof(VmLub_JointDesc3d, f_enable_motor)},
-    {"Lub_JointDesc3d", "cone_angle",
-     offsetof(VmLub_JointDesc3d, f_cone_angle)},
-    {"Lub_JointDesc3d", "enable_cone_limit",
-     offsetof(VmLub_JointDesc3d, f_enable_cone_limit)},
-    {"Lub_JointDesc3d", "enable_twist_limit",
-     offsetof(VmLub_JointDesc3d, f_enable_twist_limit)},
-    {"Lub_JointDesc3d", "lower_twist_angle",
-     offsetof(VmLub_JointDesc3d, f_lower_twist_angle)},
-    {"Lub_JointDesc3d", "upper_twist_angle",
-     offsetof(VmLub_JointDesc3d, f_upper_twist_angle)},
-    {"Lub_JointDesc3d", "lock_linear_x",
-     offsetof(VmLub_JointDesc3d, f_lock_linear_x)},
-    {"Lub_JointDesc3d", "lock_linear_y",
-     offsetof(VmLub_JointDesc3d, f_lock_linear_y)},
-    {"Lub_JointDesc3d", "lock_linear_z",
-     offsetof(VmLub_JointDesc3d, f_lock_linear_z)},
-    {"Lub_JointDesc3d", "lock_angular_x_y",
-     offsetof(VmLub_JointDesc3d, f_lock_angular_x_y)},
-    {"Lub_JointDesc3d", "spring", offsetof(VmLub_JointDesc3d, f_spring)},
-    {"Lub_JointDesc3d", "limit", offsetof(VmLub_JointDesc3d, f_limit)},
-    {"Lub_JointDesc3d", "motor", offsetof(VmLub_JointDesc3d, f_motor)},
-    {"Lub_MaterialDesc3d", "density",
+    {"Lub.JointTargetDesc3d", "linear_velocity",
+     offsetof(VmLub_JointTargetDesc3d, f_linear_0velocity)},
+    {"Lub.JointTargetDesc3d", "angular_velocity",
+     offsetof(VmLub_JointTargetDesc3d, f_angular_0velocity)},
+    {"Lub.JointDesc3d", "version", offsetof(VmLub_JointDesc3d, f_version)},
+    {"Lub.JointDesc3d", "type", offsetof(VmLub_JointDesc3d, f_type)},
+    {"Lub.JointDesc3d", "body_a", offsetof(VmLub_JointDesc3d, f_body_0a)},
+    {"Lub.JointDesc3d", "body_b", offsetof(VmLub_JointDesc3d, f_body_0b)},
+    {"Lub.JointDesc3d", "anchor_a", offsetof(VmLub_JointDesc3d, f_anchor_0a)},
+    {"Lub.JointDesc3d", "anchor_b", offsetof(VmLub_JointDesc3d, f_anchor_0b)},
+    {"Lub.JointDesc3d", "axis", offsetof(VmLub_JointDesc3d, f_axis)},
+    {"Lub.JointDesc3d", "frame_a", offsetof(VmLub_JointDesc3d, f_frame_0a)},
+    {"Lub.JointDesc3d", "frame_b", offsetof(VmLub_JointDesc3d, f_frame_0b)},
+    {"Lub.JointDesc3d", "collide_connected",
+     offsetof(VmLub_JointDesc3d, f_collide_0connected)},
+    {"Lub.JointDesc3d", "force_threshold",
+     offsetof(VmLub_JointDesc3d, f_force_0threshold)},
+    {"Lub.JointDesc3d", "torque_threshold",
+     offsetof(VmLub_JointDesc3d, f_torque_0threshold)},
+    {"Lub.JointDesc3d", "constraint_hertz",
+     offsetof(VmLub_JointDesc3d, f_constraint_0hertz)},
+    {"Lub.JointDesc3d", "constraint_damping_ratio",
+     offsetof(VmLub_JointDesc3d, f_constraint_0damping_0ratio)},
+    {"Lub.JointDesc3d", "length", offsetof(VmLub_JointDesc3d, f_length)},
+    {"Lub.JointDesc3d", "min_length",
+     offsetof(VmLub_JointDesc3d, f_min_0length)},
+    {"Lub.JointDesc3d", "max_length",
+     offsetof(VmLub_JointDesc3d, f_max_0length)},
+    {"Lub.JointDesc3d", "lower", offsetof(VmLub_JointDesc3d, f_lower)},
+    {"Lub.JointDesc3d", "upper", offsetof(VmLub_JointDesc3d, f_upper)},
+    {"Lub.JointDesc3d", "hertz", offsetof(VmLub_JointDesc3d, f_hertz)},
+    {"Lub.JointDesc3d", "damping_ratio",
+     offsetof(VmLub_JointDesc3d, f_damping_0ratio)},
+    {"Lub.JointDesc3d", "linear_hertz",
+     offsetof(VmLub_JointDesc3d, f_linear_0hertz)},
+    {"Lub.JointDesc3d", "angular_hertz",
+     offsetof(VmLub_JointDesc3d, f_angular_0hertz)},
+    {"Lub.JointDesc3d", "linear_damping_ratio",
+     offsetof(VmLub_JointDesc3d, f_linear_0damping_0ratio)},
+    {"Lub.JointDesc3d", "angular_damping_ratio",
+     offsetof(VmLub_JointDesc3d, f_angular_0damping_0ratio)},
+    {"Lub.JointDesc3d", "max_force", offsetof(VmLub_JointDesc3d, f_max_0force)},
+    {"Lub.JointDesc3d", "max_torque",
+     offsetof(VmLub_JointDesc3d, f_max_0torque)},
+    {"Lub.JointDesc3d", "max_velocity_force",
+     offsetof(VmLub_JointDesc3d, f_max_0velocity_0force)},
+    {"Lub.JointDesc3d", "max_velocity_torque",
+     offsetof(VmLub_JointDesc3d, f_max_0velocity_0torque)},
+    {"Lub.JointDesc3d", "max_spring_force",
+     offsetof(VmLub_JointDesc3d, f_max_0spring_0force)},
+    {"Lub.JointDesc3d", "max_spring_torque",
+     offsetof(VmLub_JointDesc3d, f_max_0spring_0torque)},
+    {"Lub.JointDesc3d", "motor_speed",
+     offsetof(VmLub_JointDesc3d, f_motor_0speed)},
+    {"Lub.JointDesc3d", "target_angle",
+     offsetof(VmLub_JointDesc3d, f_target_0angle)},
+    {"Lub.JointDesc3d", "target_translation",
+     offsetof(VmLub_JointDesc3d, f_target_0translation)},
+    {"Lub.JointDesc3d", "target_rotation",
+     offsetof(VmLub_JointDesc3d, f_target_0rotation)},
+    {"Lub.JointDesc3d", "linear_velocity",
+     offsetof(VmLub_JointDesc3d, f_linear_0velocity)},
+    {"Lub.JointDesc3d", "angular_velocity",
+     offsetof(VmLub_JointDesc3d, f_angular_0velocity)},
+    {"Lub.JointDesc3d", "motor_velocity",
+     offsetof(VmLub_JointDesc3d, f_motor_0velocity)},
+    {"Lub.JointDesc3d", "enable_spring",
+     offsetof(VmLub_JointDesc3d, f_enable_0spring)},
+    {"Lub.JointDesc3d", "enable_limit",
+     offsetof(VmLub_JointDesc3d, f_enable_0limit)},
+    {"Lub.JointDesc3d", "enable_motor",
+     offsetof(VmLub_JointDesc3d, f_enable_0motor)},
+    {"Lub.JointDesc3d", "cone_angle",
+     offsetof(VmLub_JointDesc3d, f_cone_0angle)},
+    {"Lub.JointDesc3d", "enable_cone_limit",
+     offsetof(VmLub_JointDesc3d, f_enable_0cone_0limit)},
+    {"Lub.JointDesc3d", "enable_twist_limit",
+     offsetof(VmLub_JointDesc3d, f_enable_0twist_0limit)},
+    {"Lub.JointDesc3d", "lower_twist_angle",
+     offsetof(VmLub_JointDesc3d, f_lower_0twist_0angle)},
+    {"Lub.JointDesc3d", "upper_twist_angle",
+     offsetof(VmLub_JointDesc3d, f_upper_0twist_0angle)},
+    {"Lub.JointDesc3d", "lock_linear_x",
+     offsetof(VmLub_JointDesc3d, f_lock_0linear_0x)},
+    {"Lub.JointDesc3d", "lock_linear_y",
+     offsetof(VmLub_JointDesc3d, f_lock_0linear_0y)},
+    {"Lub.JointDesc3d", "lock_linear_z",
+     offsetof(VmLub_JointDesc3d, f_lock_0linear_0z)},
+    {"Lub.JointDesc3d", "lock_angular_x_y",
+     offsetof(VmLub_JointDesc3d, f_lock_0angular_0x_0y)},
+    {"Lub.JointDesc3d", "spring", offsetof(VmLub_JointDesc3d, f_spring)},
+    {"Lub.JointDesc3d", "limit", offsetof(VmLub_JointDesc3d, f_limit)},
+    {"Lub.JointDesc3d", "motor", offsetof(VmLub_JointDesc3d, f_motor)},
+    {"Lub.MaterialDesc3d", "density",
      offsetof(VmLub_MaterialDesc3d, f_density)},
-    {"Lub_MaterialDesc3d", "friction",
+    {"Lub.MaterialDesc3d", "friction",
      offsetof(VmLub_MaterialDesc3d, f_friction)},
-    {"Lub_MaterialDesc3d", "restitution",
+    {"Lub.MaterialDesc3d", "restitution",
      offsetof(VmLub_MaterialDesc3d, f_restitution)},
-    {"Lub_MaterialDesc3d", "material_name",
-     offsetof(VmLub_MaterialDesc3d, f_material_name)},
-    {"Lub_MaterialDesc3d", "material_id",
-     offsetof(VmLub_MaterialDesc3d, f_material_id)},
-    {"Lub_ShapeEventsDesc3d", "sensor_events",
-     offsetof(VmLub_ShapeEventsDesc3d, f_sensor_events)},
-    {"Lub_ShapeEventsDesc3d", "contact",
+    {"Lub.MaterialDesc3d", "material_name",
+     offsetof(VmLub_MaterialDesc3d, f_material_0name)},
+    {"Lub.MaterialDesc3d", "material_id",
+     offsetof(VmLub_MaterialDesc3d, f_material_0id)},
+    {"Lub.ShapeEventsDesc3d", "sensor_events",
+     offsetof(VmLub_ShapeEventsDesc3d, f_sensor_0events)},
+    {"Lub.ShapeEventsDesc3d", "contact",
      offsetof(VmLub_ShapeEventsDesc3d, f_contact)},
-    {"Lub_ShapeEventsDesc3d", "pre_solve",
-     offsetof(VmLub_ShapeEventsDesc3d, f_pre_solve)},
-    {"Lub_ShapeEventsDesc3d", "hit", offsetof(VmLub_ShapeEventsDesc3d, f_hit)},
-    {"Lub_MoverDesc3d", "a", offsetof(VmLub_MoverDesc3d, f_a)},
-    {"Lub_MoverDesc3d", "b", offsetof(VmLub_MoverDesc3d, f_b)},
-    {"Lub_MoverDesc3d", "r", offsetof(VmLub_MoverDesc3d, f_r)},
-    {"Lub_MoverDesc3d", "dx", offsetof(VmLub_MoverDesc3d, f_dx)},
-    {"Lub_MoverDesc3d", "dy", offsetof(VmLub_MoverDesc3d, f_dy)},
-    {"Lub_MoverDesc3d", "dz", offsetof(VmLub_MoverDesc3d, f_dz)},
-    {"Lub_MoverDesc3d", "max_fraction",
-     offsetof(VmLub_MoverDesc3d, f_max_fraction)},
-    {"Lub_MoverDesc3d", "filter", offsetof(VmLub_MoverDesc3d, f_filter)},
-    {"Lub_RaycastDesc3d", "x", offsetof(VmLub_RaycastDesc3d, f_x)},
-    {"Lub_RaycastDesc3d", "y", offsetof(VmLub_RaycastDesc3d, f_y)},
-    {"Lub_RaycastDesc3d", "z", offsetof(VmLub_RaycastDesc3d, f_z)},
-    {"Lub_RaycastDesc3d", "dx", offsetof(VmLub_RaycastDesc3d, f_dx)},
-    {"Lub_RaycastDesc3d", "dy", offsetof(VmLub_RaycastDesc3d, f_dy)},
-    {"Lub_RaycastDesc3d", "dz", offsetof(VmLub_RaycastDesc3d, f_dz)},
-    {"Lub_RaycastDesc3d", "max_fraction",
-     offsetof(VmLub_RaycastDesc3d, f_max_fraction)},
-    {"Lub_RaycastDesc3d", "filter", offsetof(VmLub_RaycastDesc3d, f_filter)},
-    {"Lub_AabbDesc3d", "min_x", offsetof(VmLub_AabbDesc3d, f_min_x)},
-    {"Lub_AabbDesc3d", "min_y", offsetof(VmLub_AabbDesc3d, f_min_y)},
-    {"Lub_AabbDesc3d", "min_z", offsetof(VmLub_AabbDesc3d, f_min_z)},
-    {"Lub_AabbDesc3d", "max_x", offsetof(VmLub_AabbDesc3d, f_max_x)},
-    {"Lub_AabbDesc3d", "max_y", offsetof(VmLub_AabbDesc3d, f_max_y)},
-    {"Lub_AabbDesc3d", "max_z", offsetof(VmLub_AabbDesc3d, f_max_z)},
-    {"Lub_AabbDesc3d", "filter", offsetof(VmLub_AabbDesc3d, f_filter)},
-    {"Lub_SphereProxy3d", "r", offsetof(VmLub_SphereProxy3d, f_r)},
-    {"Lub_SphereProxy3d", "center", offsetof(VmLub_SphereProxy3d, f_center)},
-    {"Lub_BoxProxy3d", "hx", offsetof(VmLub_BoxProxy3d, f_hx)},
-    {"Lub_BoxProxy3d", "hy", offsetof(VmLub_BoxProxy3d, f_hy)},
-    {"Lub_BoxProxy3d", "hz", offsetof(VmLub_BoxProxy3d, f_hz)},
-    {"Lub_BoxProxy3d", "radius", offsetof(VmLub_BoxProxy3d, f_radius)},
-    {"Lub_BoxProxy3d", "center", offsetof(VmLub_BoxProxy3d, f_center)},
-    {"Lub_BoxProxy3d", "quat", offsetof(VmLub_BoxProxy3d, f_quat)},
-    {"Lub_CapsuleProxy3d", "a", offsetof(VmLub_CapsuleProxy3d, f_a)},
-    {"Lub_CapsuleProxy3d", "b", offsetof(VmLub_CapsuleProxy3d, f_b)},
-    {"Lub_CapsuleProxy3d", "r", offsetof(VmLub_CapsuleProxy3d, f_r)},
-    {"Lub_ShapeProxyDesc3d", "sphere",
+    {"Lub.ShapeEventsDesc3d", "pre_solve",
+     offsetof(VmLub_ShapeEventsDesc3d, f_pre_0solve)},
+    {"Lub.ShapeEventsDesc3d", "hit", offsetof(VmLub_ShapeEventsDesc3d, f_hit)},
+    {"Lub.MoverDesc3d", "a", offsetof(VmLub_MoverDesc3d, f_a)},
+    {"Lub.MoverDesc3d", "b", offsetof(VmLub_MoverDesc3d, f_b)},
+    {"Lub.MoverDesc3d", "r", offsetof(VmLub_MoverDesc3d, f_r)},
+    {"Lub.MoverDesc3d", "dx", offsetof(VmLub_MoverDesc3d, f_dx)},
+    {"Lub.MoverDesc3d", "dy", offsetof(VmLub_MoverDesc3d, f_dy)},
+    {"Lub.MoverDesc3d", "dz", offsetof(VmLub_MoverDesc3d, f_dz)},
+    {"Lub.MoverDesc3d", "max_fraction",
+     offsetof(VmLub_MoverDesc3d, f_max_0fraction)},
+    {"Lub.MoverDesc3d", "filter", offsetof(VmLub_MoverDesc3d, f_filter)},
+    {"Lub.RaycastDesc3d", "x", offsetof(VmLub_RaycastDesc3d, f_x)},
+    {"Lub.RaycastDesc3d", "y", offsetof(VmLub_RaycastDesc3d, f_y)},
+    {"Lub.RaycastDesc3d", "z", offsetof(VmLub_RaycastDesc3d, f_z)},
+    {"Lub.RaycastDesc3d", "dx", offsetof(VmLub_RaycastDesc3d, f_dx)},
+    {"Lub.RaycastDesc3d", "dy", offsetof(VmLub_RaycastDesc3d, f_dy)},
+    {"Lub.RaycastDesc3d", "dz", offsetof(VmLub_RaycastDesc3d, f_dz)},
+    {"Lub.RaycastDesc3d", "max_fraction",
+     offsetof(VmLub_RaycastDesc3d, f_max_0fraction)},
+    {"Lub.RaycastDesc3d", "filter", offsetof(VmLub_RaycastDesc3d, f_filter)},
+    {"Lub.AabbDesc3d", "min_x", offsetof(VmLub_AabbDesc3d, f_min_0x)},
+    {"Lub.AabbDesc3d", "min_y", offsetof(VmLub_AabbDesc3d, f_min_0y)},
+    {"Lub.AabbDesc3d", "min_z", offsetof(VmLub_AabbDesc3d, f_min_0z)},
+    {"Lub.AabbDesc3d", "max_x", offsetof(VmLub_AabbDesc3d, f_max_0x)},
+    {"Lub.AabbDesc3d", "max_y", offsetof(VmLub_AabbDesc3d, f_max_0y)},
+    {"Lub.AabbDesc3d", "max_z", offsetof(VmLub_AabbDesc3d, f_max_0z)},
+    {"Lub.AabbDesc3d", "filter", offsetof(VmLub_AabbDesc3d, f_filter)},
+    {"Lub.SphereProxy3d", "r", offsetof(VmLub_SphereProxy3d, f_r)},
+    {"Lub.SphereProxy3d", "center", offsetof(VmLub_SphereProxy3d, f_center)},
+    {"Lub.BoxProxy3d", "hx", offsetof(VmLub_BoxProxy3d, f_hx)},
+    {"Lub.BoxProxy3d", "hy", offsetof(VmLub_BoxProxy3d, f_hy)},
+    {"Lub.BoxProxy3d", "hz", offsetof(VmLub_BoxProxy3d, f_hz)},
+    {"Lub.BoxProxy3d", "radius", offsetof(VmLub_BoxProxy3d, f_radius)},
+    {"Lub.BoxProxy3d", "center", offsetof(VmLub_BoxProxy3d, f_center)},
+    {"Lub.BoxProxy3d", "quat", offsetof(VmLub_BoxProxy3d, f_quat)},
+    {"Lub.CapsuleProxy3d", "a", offsetof(VmLub_CapsuleProxy3d, f_a)},
+    {"Lub.CapsuleProxy3d", "b", offsetof(VmLub_CapsuleProxy3d, f_b)},
+    {"Lub.CapsuleProxy3d", "r", offsetof(VmLub_CapsuleProxy3d, f_r)},
+    {"Lub.ShapeProxyDesc3d", "sphere",
      offsetof(VmLub_ShapeProxyDesc3d, f_sphere)},
-    {"Lub_ShapeProxyDesc3d", "box", offsetof(VmLub_ShapeProxyDesc3d, f_box)},
-    {"Lub_ShapeProxyDesc3d", "capsule",
+    {"Lub.ShapeProxyDesc3d", "box", offsetof(VmLub_ShapeProxyDesc3d, f_box)},
+    {"Lub.ShapeProxyDesc3d", "capsule",
      offsetof(VmLub_ShapeProxyDesc3d, f_capsule)},
-    {"Lub_ShapeProxyDesc3d", "dx", offsetof(VmLub_ShapeProxyDesc3d, f_dx)},
-    {"Lub_ShapeProxyDesc3d", "dy", offsetof(VmLub_ShapeProxyDesc3d, f_dy)},
-    {"Lub_ShapeProxyDesc3d", "dz", offsetof(VmLub_ShapeProxyDesc3d, f_dz)},
-    {"Lub_ShapeProxyDesc3d", "max_fraction",
-     offsetof(VmLub_ShapeProxyDesc3d, f_max_fraction)},
-    {"Lub_ShapeProxyDesc3d", "filter",
+    {"Lub.ShapeProxyDesc3d", "dx", offsetof(VmLub_ShapeProxyDesc3d, f_dx)},
+    {"Lub.ShapeProxyDesc3d", "dy", offsetof(VmLub_ShapeProxyDesc3d, f_dy)},
+    {"Lub.ShapeProxyDesc3d", "dz", offsetof(VmLub_ShapeProxyDesc3d, f_dz)},
+    {"Lub.ShapeProxyDesc3d", "max_fraction",
+     offsetof(VmLub_ShapeProxyDesc3d, f_max_0fraction)},
+    {"Lub.ShapeProxyDesc3d", "filter",
      offsetof(VmLub_ShapeProxyDesc3d, f_filter)},
-    {"Lub_Pose3d", "x", offsetof(VmLub_Pose3d, f_x)},
-    {"Lub_Pose3d", "y", offsetof(VmLub_Pose3d, f_y)},
-    {"Lub_Pose3d", "z", offsetof(VmLub_Pose3d, f_z)},
-    {"Lub_Pose3d", "qx", offsetof(VmLub_Pose3d, f_qx)},
-    {"Lub_Pose3d", "qy", offsetof(VmLub_Pose3d, f_qy)},
-    {"Lub_Pose3d", "qz", offsetof(VmLub_Pose3d, f_qz)},
-    {"Lub_Pose3d", "qw", offsetof(VmLub_Pose3d, f_qw)},
-    {"Lub_Pose3d", "vx", offsetof(VmLub_Pose3d, f_vx)},
-    {"Lub_Pose3d", "vy", offsetof(VmLub_Pose3d, f_vy)},
-    {"Lub_Pose3d", "vz", offsetof(VmLub_Pose3d, f_vz)},
-    {"Lub_Pose3d", "wx", offsetof(VmLub_Pose3d, f_wx)},
-    {"Lub_Pose3d", "wy", offsetof(VmLub_Pose3d, f_wy)},
-    {"Lub_Pose3d", "wz", offsetof(VmLub_Pose3d, f_wz)},
-    {"Lub_Pose3d", "awake", offsetof(VmLub_Pose3d, f_awake)},
-    {"Lub_Pose3d", "enabled", offsetof(VmLub_Pose3d, f_enabled)},
-    {"Lub_Pose3d", "sleep", offsetof(VmLub_Pose3d, f_sleep)},
-    {"Lub_Pose3d", "sleep_threshold",
-     offsetof(VmLub_Pose3d, f_sleep_threshold)},
-    {"Lub_Velocity3d", "x", offsetof(VmLub_Velocity3d, f_x)},
-    {"Lub_Velocity3d", "y", offsetof(VmLub_Velocity3d, f_y)},
-    {"Lub_Velocity3d", "z", offsetof(VmLub_Velocity3d, f_z)},
-    {"Lub_Velocity3d", "wx", offsetof(VmLub_Velocity3d, f_wx)},
-    {"Lub_Velocity3d", "wy", offsetof(VmLub_Velocity3d, f_wy)},
-    {"Lub_Velocity3d", "wz", offsetof(VmLub_Velocity3d, f_wz)},
-    {"Lub_Inertia3d", "xx", offsetof(VmLub_Inertia3d, f_xx)},
-    {"Lub_Inertia3d", "yy", offsetof(VmLub_Inertia3d, f_yy)},
-    {"Lub_Inertia3d", "zz", offsetof(VmLub_Inertia3d, f_zz)},
-    {"Lub_Inertia3d", "xy", offsetof(VmLub_Inertia3d, f_xy)},
-    {"Lub_Inertia3d", "xz", offsetof(VmLub_Inertia3d, f_xz)},
-    {"Lub_Inertia3d", "yz", offsetof(VmLub_Inertia3d, f_yz)},
-    {"Lub_MassData3d", "mass", offsetof(VmLub_MassData3d, f_mass)},
-    {"Lub_MassData3d", "center", offsetof(VmLub_MassData3d, f_center)},
-    {"Lub_MassData3d", "local_center",
-     offsetof(VmLub_MassData3d, f_local_center)},
-    {"Lub_MassData3d", "inertia", offsetof(VmLub_MassData3d, f_inertia)},
-    {"Lub_Aabb3d", "min_x", offsetof(VmLub_Aabb3d, f_min_x)},
-    {"Lub_Aabb3d", "min_y", offsetof(VmLub_Aabb3d, f_min_y)},
-    {"Lub_Aabb3d", "min_z", offsetof(VmLub_Aabb3d, f_min_z)},
-    {"Lub_Aabb3d", "max_x", offsetof(VmLub_Aabb3d, f_max_x)},
-    {"Lub_Aabb3d", "max_y", offsetof(VmLub_Aabb3d, f_max_y)},
-    {"Lub_Aabb3d", "max_z", offsetof(VmLub_Aabb3d, f_max_z)},
-    {"Lub_ShapeInfo3d", "body", offsetof(VmLub_ShapeInfo3d, f_body)},
-    {"Lub_ShapeInfo3d", "shape", offsetof(VmLub_ShapeInfo3d, f_shape)},
-    {"Lub_ShapeInfo3d", "tag", offsetof(VmLub_ShapeInfo3d, f_tag)},
-    {"Lub_ShapeInfo3d", "material_name",
-     offsetof(VmLub_ShapeInfo3d, f_material_name)},
-    {"Lub_ShapeInfo3d", "material_id",
-     offsetof(VmLub_ShapeInfo3d, f_material_id)},
-    {"Lub_ShapeInfo3d", "kind", offsetof(VmLub_ShapeInfo3d, f_kind)},
-    {"Lub_ShapeInfo3d", "category_bits",
-     offsetof(VmLub_ShapeInfo3d, f_category_bits)},
-    {"Lub_ShapeInfo3d", "mask_bits", offsetof(VmLub_ShapeInfo3d, f_mask_bits)},
-    {"Lub_ShapeInfo3d", "group", offsetof(VmLub_ShapeInfo3d, f_group)},
-    {"Lub_ShapeInfo3d", "valid", offsetof(VmLub_ShapeInfo3d, f_valid)},
-    {"Lub_ShapeInfo3d", "density", offsetof(VmLub_ShapeInfo3d, f_density)},
-    {"Lub_ShapeInfo3d", "friction", offsetof(VmLub_ShapeInfo3d, f_friction)},
-    {"Lub_ShapeInfo3d", "restitution",
+    {"Lub.Pose3d", "x", offsetof(VmLub_Pose3d, f_x)},
+    {"Lub.Pose3d", "y", offsetof(VmLub_Pose3d, f_y)},
+    {"Lub.Pose3d", "z", offsetof(VmLub_Pose3d, f_z)},
+    {"Lub.Pose3d", "qx", offsetof(VmLub_Pose3d, f_qx)},
+    {"Lub.Pose3d", "qy", offsetof(VmLub_Pose3d, f_qy)},
+    {"Lub.Pose3d", "qz", offsetof(VmLub_Pose3d, f_qz)},
+    {"Lub.Pose3d", "qw", offsetof(VmLub_Pose3d, f_qw)},
+    {"Lub.Pose3d", "vx", offsetof(VmLub_Pose3d, f_vx)},
+    {"Lub.Pose3d", "vy", offsetof(VmLub_Pose3d, f_vy)},
+    {"Lub.Pose3d", "vz", offsetof(VmLub_Pose3d, f_vz)},
+    {"Lub.Pose3d", "wx", offsetof(VmLub_Pose3d, f_wx)},
+    {"Lub.Pose3d", "wy", offsetof(VmLub_Pose3d, f_wy)},
+    {"Lub.Pose3d", "wz", offsetof(VmLub_Pose3d, f_wz)},
+    {"Lub.Pose3d", "awake", offsetof(VmLub_Pose3d, f_awake)},
+    {"Lub.Pose3d", "enabled", offsetof(VmLub_Pose3d, f_enabled)},
+    {"Lub.Pose3d", "sleep", offsetof(VmLub_Pose3d, f_sleep)},
+    {"Lub.Pose3d", "sleep_threshold",
+     offsetof(VmLub_Pose3d, f_sleep_0threshold)},
+    {"Lub.Velocity3d", "x", offsetof(VmLub_Velocity3d, f_x)},
+    {"Lub.Velocity3d", "y", offsetof(VmLub_Velocity3d, f_y)},
+    {"Lub.Velocity3d", "z", offsetof(VmLub_Velocity3d, f_z)},
+    {"Lub.Velocity3d", "wx", offsetof(VmLub_Velocity3d, f_wx)},
+    {"Lub.Velocity3d", "wy", offsetof(VmLub_Velocity3d, f_wy)},
+    {"Lub.Velocity3d", "wz", offsetof(VmLub_Velocity3d, f_wz)},
+    {"Lub.Inertia3d", "xx", offsetof(VmLub_Inertia3d, f_xx)},
+    {"Lub.Inertia3d", "yy", offsetof(VmLub_Inertia3d, f_yy)},
+    {"Lub.Inertia3d", "zz", offsetof(VmLub_Inertia3d, f_zz)},
+    {"Lub.Inertia3d", "xy", offsetof(VmLub_Inertia3d, f_xy)},
+    {"Lub.Inertia3d", "xz", offsetof(VmLub_Inertia3d, f_xz)},
+    {"Lub.Inertia3d", "yz", offsetof(VmLub_Inertia3d, f_yz)},
+    {"Lub.MassData3d", "mass", offsetof(VmLub_MassData3d, f_mass)},
+    {"Lub.MassData3d", "center", offsetof(VmLub_MassData3d, f_center)},
+    {"Lub.MassData3d", "local_center",
+     offsetof(VmLub_MassData3d, f_local_0center)},
+    {"Lub.MassData3d", "inertia", offsetof(VmLub_MassData3d, f_inertia)},
+    {"Lub.Aabb3d", "min_x", offsetof(VmLub_Aabb3d, f_min_0x)},
+    {"Lub.Aabb3d", "min_y", offsetof(VmLub_Aabb3d, f_min_0y)},
+    {"Lub.Aabb3d", "min_z", offsetof(VmLub_Aabb3d, f_min_0z)},
+    {"Lub.Aabb3d", "max_x", offsetof(VmLub_Aabb3d, f_max_0x)},
+    {"Lub.Aabb3d", "max_y", offsetof(VmLub_Aabb3d, f_max_0y)},
+    {"Lub.Aabb3d", "max_z", offsetof(VmLub_Aabb3d, f_max_0z)},
+    {"Lub.ShapeInfo3d", "body", offsetof(VmLub_ShapeInfo3d, f_body)},
+    {"Lub.ShapeInfo3d", "shape", offsetof(VmLub_ShapeInfo3d, f_shape)},
+    {"Lub.ShapeInfo3d", "tag", offsetof(VmLub_ShapeInfo3d, f_tag)},
+    {"Lub.ShapeInfo3d", "material_name",
+     offsetof(VmLub_ShapeInfo3d, f_material_0name)},
+    {"Lub.ShapeInfo3d", "material_id",
+     offsetof(VmLub_ShapeInfo3d, f_material_0id)},
+    {"Lub.ShapeInfo3d", "kind", offsetof(VmLub_ShapeInfo3d, f_kind)},
+    {"Lub.ShapeInfo3d", "category_bits",
+     offsetof(VmLub_ShapeInfo3d, f_category_0bits)},
+    {"Lub.ShapeInfo3d", "mask_bits", offsetof(VmLub_ShapeInfo3d, f_mask_0bits)},
+    {"Lub.ShapeInfo3d", "group", offsetof(VmLub_ShapeInfo3d, f_group)},
+    {"Lub.ShapeInfo3d", "valid", offsetof(VmLub_ShapeInfo3d, f_valid)},
+    {"Lub.ShapeInfo3d", "density", offsetof(VmLub_ShapeInfo3d, f_density)},
+    {"Lub.ShapeInfo3d", "friction", offsetof(VmLub_ShapeInfo3d, f_friction)},
+    {"Lub.ShapeInfo3d", "restitution",
      offsetof(VmLub_ShapeInfo3d, f_restitution)},
-    {"Lub_ShapeInfo3d", "sensor", offsetof(VmLub_ShapeInfo3d, f_sensor)},
-    {"Lub_ShapeInfo3d", "sensor_events",
-     offsetof(VmLub_ShapeInfo3d, f_sensor_events)},
-    {"Lub_ShapeInfo3d", "contact", offsetof(VmLub_ShapeInfo3d, f_contact)},
-    {"Lub_ShapeInfo3d", "pre_solve", offsetof(VmLub_ShapeInfo3d, f_pre_solve)},
-    {"Lub_ShapeInfo3d", "hit", offsetof(VmLub_ShapeInfo3d, f_hit)},
-    {"Lub_ShapeInfo3d", "filter", offsetof(VmLub_ShapeInfo3d, f_filter)},
-    {"Lub_ShapeInfo3d", "aabb", offsetof(VmLub_ShapeInfo3d, f_aabb)},
-    {"Lub_WorldInfo3d", "key", offsetof(VmLub_WorldInfo3d, f_key)},
-    {"Lub_WorldInfo3d", "valid", offsetof(VmLub_WorldInfo3d, f_valid)},
-    {"Lub_WorldInfo3d", "version", offsetof(VmLub_WorldInfo3d, f_version)},
-    {"Lub_WorldInfo3d", "generation",
+    {"Lub.ShapeInfo3d", "sensor", offsetof(VmLub_ShapeInfo3d, f_sensor)},
+    {"Lub.ShapeInfo3d", "sensor_events",
+     offsetof(VmLub_ShapeInfo3d, f_sensor_0events)},
+    {"Lub.ShapeInfo3d", "contact", offsetof(VmLub_ShapeInfo3d, f_contact)},
+    {"Lub.ShapeInfo3d", "pre_solve", offsetof(VmLub_ShapeInfo3d, f_pre_0solve)},
+    {"Lub.ShapeInfo3d", "hit", offsetof(VmLub_ShapeInfo3d, f_hit)},
+    {"Lub.ShapeInfo3d", "filter", offsetof(VmLub_ShapeInfo3d, f_filter)},
+    {"Lub.ShapeInfo3d", "aabb", offsetof(VmLub_ShapeInfo3d, f_aabb)},
+    {"Lub.WorldInfo3d", "key", offsetof(VmLub_WorldInfo3d, f_key)},
+    {"Lub.WorldInfo3d", "valid", offsetof(VmLub_WorldInfo3d, f_valid)},
+    {"Lub.WorldInfo3d", "version", offsetof(VmLub_WorldInfo3d, f_version)},
+    {"Lub.WorldInfo3d", "generation",
      offsetof(VmLub_WorldInfo3d, f_generation)},
-    {"Lub_WorldInfo3d", "begun", offsetof(VmLub_WorldInfo3d, f_begun)},
-    {"Lub_WorldInfo3d", "prune", offsetof(VmLub_WorldInfo3d, f_prune)},
-    {"Lub_WorldInfo3d", "fixed_dt", offsetof(VmLub_WorldInfo3d, f_fixed_dt)},
-    {"Lub_WorldInfo3d", "substeps", offsetof(VmLub_WorldInfo3d, f_substeps)},
-    {"Lub_WorldInfo3d", "max_steps", offsetof(VmLub_WorldInfo3d, f_max_steps)},
-    {"Lub_WorldInfo3d", "accumulator",
+    {"Lub.WorldInfo3d", "begun", offsetof(VmLub_WorldInfo3d, f_begun)},
+    {"Lub.WorldInfo3d", "prune", offsetof(VmLub_WorldInfo3d, f_prune)},
+    {"Lub.WorldInfo3d", "fixed_dt", offsetof(VmLub_WorldInfo3d, f_fixed_0dt)},
+    {"Lub.WorldInfo3d", "substeps", offsetof(VmLub_WorldInfo3d, f_substeps)},
+    {"Lub.WorldInfo3d", "max_steps", offsetof(VmLub_WorldInfo3d, f_max_0steps)},
+    {"Lub.WorldInfo3d", "accumulator",
      offsetof(VmLub_WorldInfo3d, f_accumulator)},
-    {"Lub_WorldInfo3d", "pending_commands",
-     offsetof(VmLub_WorldInfo3d, f_pending_commands)},
-    {"Lub_WorldInfo3d", "gravity", offsetof(VmLub_WorldInfo3d, f_gravity)},
-    {"Lub_WorldInfo3d", "sleep", offsetof(VmLub_WorldInfo3d, f_sleep)},
-    {"Lub_WorldInfo3d", "continuous",
+    {"Lub.WorldInfo3d", "pending_commands",
+     offsetof(VmLub_WorldInfo3d, f_pending_0commands)},
+    {"Lub.WorldInfo3d", "gravity", offsetof(VmLub_WorldInfo3d, f_gravity)},
+    {"Lub.WorldInfo3d", "sleep", offsetof(VmLub_WorldInfo3d, f_sleep)},
+    {"Lub.WorldInfo3d", "continuous",
      offsetof(VmLub_WorldInfo3d, f_continuous)},
-    {"Lub_WorldInfo3d", "warm_starting",
-     offsetof(VmLub_WorldInfo3d, f_warm_starting)},
-    {"Lub_WorldInfo3d", "restitution_threshold",
-     offsetof(VmLub_WorldInfo3d, f_restitution_threshold)},
-    {"Lub_WorldInfo3d", "hit_event_threshold",
-     offsetof(VmLub_WorldInfo3d, f_hit_event_threshold)},
-    {"Lub_WorldInfo3d", "maximum_linear_speed",
-     offsetof(VmLub_WorldInfo3d, f_maximum_linear_speed)},
-    {"Lub_WorldInfo3d", "awake_body_count",
-     offsetof(VmLub_WorldInfo3d, f_awake_body_count)},
-    {"Lub_StepInfo3d", "steps", offsetof(VmLub_StepInfo3d, f_steps)},
-    {"Lub_StepInfo3d", "commands", offsetof(VmLub_StepInfo3d, f_commands)},
-    {"Lub_StepInfo3d", "alpha", offsetof(VmLub_StepInfo3d, f_alpha)},
-    {"Lub_StepInfo3d", "dropped", offsetof(VmLub_StepInfo3d, f_dropped)},
-    {"Lub_StepInfo3d", "contact_begins",
-     offsetof(VmLub_StepInfo3d, f_contact_begins)},
-    {"Lub_StepInfo3d", "contact_ends",
-     offsetof(VmLub_StepInfo3d, f_contact_ends)},
-    {"Lub_StepInfo3d", "contact_hits",
-     offsetof(VmLub_StepInfo3d, f_contact_hits)},
-    {"Lub_StepInfo3d", "sensor_begins",
-     offsetof(VmLub_StepInfo3d, f_sensor_begins)},
-    {"Lub_StepInfo3d", "sensor_ends",
-     offsetof(VmLub_StepInfo3d, f_sensor_ends)},
-    {"Lub_StepInfo3d", "body_moves", offsetof(VmLub_StepInfo3d, f_body_moves)},
-    {"Lub_StepInfo3d", "body_events",
-     offsetof(VmLub_StepInfo3d, f_body_events)},
-    {"Lub_StepInfo3d", "joint_events",
-     offsetof(VmLub_StepInfo3d, f_joint_events)},
-    {"Lub_Frame3d", "x", offsetof(VmLub_Frame3d, f_x)},
-    {"Lub_Frame3d", "y", offsetof(VmLub_Frame3d, f_y)},
-    {"Lub_Frame3d", "z", offsetof(VmLub_Frame3d, f_z)},
-    {"Lub_Frame3d", "qx", offsetof(VmLub_Frame3d, f_qx)},
-    {"Lub_Frame3d", "qy", offsetof(VmLub_Frame3d, f_qy)},
-    {"Lub_Frame3d", "qz", offsetof(VmLub_Frame3d, f_qz)},
-    {"Lub_Frame3d", "qw", offsetof(VmLub_Frame3d, f_qw)},
-    {"Lub_JointView3d", "joint", offsetof(VmLub_JointView3d, f_joint)},
-    {"Lub_JointView3d", "type", offsetof(VmLub_JointView3d, f_type)},
-    {"Lub_JointView3d", "a", offsetof(VmLub_JointView3d, f_a)},
-    {"Lub_JointView3d", "b", offsetof(VmLub_JointView3d, f_b)},
-    {"Lub_JointView3d", "valid", offsetof(VmLub_JointView3d, f_valid)},
-    {"Lub_JointInfo3d", "joint", offsetof(VmLub_JointInfo3d, f_joint)},
-    {"Lub_JointInfo3d", "type", offsetof(VmLub_JointInfo3d, f_type)},
-    {"Lub_JointInfo3d", "a", offsetof(VmLub_JointInfo3d, f_a)},
-    {"Lub_JointInfo3d", "b", offsetof(VmLub_JointInfo3d, f_b)},
-    {"Lub_JointInfo3d", "valid", offsetof(VmLub_JointInfo3d, f_valid)},
-    {"Lub_JointInfo3d", "collide_connected",
-     offsetof(VmLub_JointInfo3d, f_collide_connected)},
-    {"Lub_JointInfo3d", "force", offsetof(VmLub_JointInfo3d, f_force)},
-    {"Lub_JointInfo3d", "torque", offsetof(VmLub_JointInfo3d, f_torque)},
-    {"Lub_JointInfo3d", "linear_separation",
-     offsetof(VmLub_JointInfo3d, f_linear_separation)},
-    {"Lub_JointInfo3d", "angular_separation",
-     offsetof(VmLub_JointInfo3d, f_angular_separation)},
-    {"Lub_JointInfo3d", "local_frame_a",
-     offsetof(VmLub_JointInfo3d, f_local_frame_a)},
-    {"Lub_JointInfo3d", "local_frame_b",
-     offsetof(VmLub_JointInfo3d, f_local_frame_b)},
-    {"Lub_ContactData3d", "a", offsetof(VmLub_ContactData3d, f_a)},
-    {"Lub_ContactData3d", "b", offsetof(VmLub_ContactData3d, f_b)},
-    {"Lub_ContactData3d", "nx", offsetof(VmLub_ContactData3d, f_nx)},
-    {"Lub_ContactData3d", "ny", offsetof(VmLub_ContactData3d, f_ny)},
-    {"Lub_ContactData3d", "nz", offsetof(VmLub_ContactData3d, f_nz)},
-    {"Lub_ContactData3d", "manifold_count",
-     offsetof(VmLub_ContactData3d, f_manifold_count)},
-    {"Lub_ContactData3d", "point_count",
-     offsetof(VmLub_ContactData3d, f_point_count)},
-    {"Lub_ContactData3d", "x", offsetof(VmLub_ContactData3d, f_x)},
-    {"Lub_ContactData3d", "y", offsetof(VmLub_ContactData3d, f_y)},
-    {"Lub_ContactData3d", "z", offsetof(VmLub_ContactData3d, f_z)},
-    {"Lub_ContactData3d", "separation",
+    {"Lub.WorldInfo3d", "warm_starting",
+     offsetof(VmLub_WorldInfo3d, f_warm_0starting)},
+    {"Lub.WorldInfo3d", "restitution_threshold",
+     offsetof(VmLub_WorldInfo3d, f_restitution_0threshold)},
+    {"Lub.WorldInfo3d", "hit_event_threshold",
+     offsetof(VmLub_WorldInfo3d, f_hit_0event_0threshold)},
+    {"Lub.WorldInfo3d", "maximum_linear_speed",
+     offsetof(VmLub_WorldInfo3d, f_maximum_0linear_0speed)},
+    {"Lub.WorldInfo3d", "awake_body_count",
+     offsetof(VmLub_WorldInfo3d, f_awake_0body_0count)},
+    {"Lub.StepInfo3d", "steps", offsetof(VmLub_StepInfo3d, f_steps)},
+    {"Lub.StepInfo3d", "commands", offsetof(VmLub_StepInfo3d, f_commands)},
+    {"Lub.StepInfo3d", "alpha", offsetof(VmLub_StepInfo3d, f_alpha)},
+    {"Lub.StepInfo3d", "dropped", offsetof(VmLub_StepInfo3d, f_dropped)},
+    {"Lub.StepInfo3d", "contact_begins",
+     offsetof(VmLub_StepInfo3d, f_contact_0begins)},
+    {"Lub.StepInfo3d", "contact_ends",
+     offsetof(VmLub_StepInfo3d, f_contact_0ends)},
+    {"Lub.StepInfo3d", "contact_hits",
+     offsetof(VmLub_StepInfo3d, f_contact_0hits)},
+    {"Lub.StepInfo3d", "sensor_begins",
+     offsetof(VmLub_StepInfo3d, f_sensor_0begins)},
+    {"Lub.StepInfo3d", "sensor_ends",
+     offsetof(VmLub_StepInfo3d, f_sensor_0ends)},
+    {"Lub.StepInfo3d", "body_moves", offsetof(VmLub_StepInfo3d, f_body_0moves)},
+    {"Lub.StepInfo3d", "body_events",
+     offsetof(VmLub_StepInfo3d, f_body_0events)},
+    {"Lub.StepInfo3d", "joint_events",
+     offsetof(VmLub_StepInfo3d, f_joint_0events)},
+    {"Lub.Frame3d", "x", offsetof(VmLub_Frame3d, f_x)},
+    {"Lub.Frame3d", "y", offsetof(VmLub_Frame3d, f_y)},
+    {"Lub.Frame3d", "z", offsetof(VmLub_Frame3d, f_z)},
+    {"Lub.Frame3d", "qx", offsetof(VmLub_Frame3d, f_qx)},
+    {"Lub.Frame3d", "qy", offsetof(VmLub_Frame3d, f_qy)},
+    {"Lub.Frame3d", "qz", offsetof(VmLub_Frame3d, f_qz)},
+    {"Lub.Frame3d", "qw", offsetof(VmLub_Frame3d, f_qw)},
+    {"Lub.JointView3d", "joint", offsetof(VmLub_JointView3d, f_joint)},
+    {"Lub.JointView3d", "type", offsetof(VmLub_JointView3d, f_type)},
+    {"Lub.JointView3d", "a", offsetof(VmLub_JointView3d, f_a)},
+    {"Lub.JointView3d", "b", offsetof(VmLub_JointView3d, f_b)},
+    {"Lub.JointView3d", "valid", offsetof(VmLub_JointView3d, f_valid)},
+    {"Lub.JointInfo3d", "joint", offsetof(VmLub_JointInfo3d, f_joint)},
+    {"Lub.JointInfo3d", "type", offsetof(VmLub_JointInfo3d, f_type)},
+    {"Lub.JointInfo3d", "a", offsetof(VmLub_JointInfo3d, f_a)},
+    {"Lub.JointInfo3d", "b", offsetof(VmLub_JointInfo3d, f_b)},
+    {"Lub.JointInfo3d", "valid", offsetof(VmLub_JointInfo3d, f_valid)},
+    {"Lub.JointInfo3d", "collide_connected",
+     offsetof(VmLub_JointInfo3d, f_collide_0connected)},
+    {"Lub.JointInfo3d", "force", offsetof(VmLub_JointInfo3d, f_force)},
+    {"Lub.JointInfo3d", "torque", offsetof(VmLub_JointInfo3d, f_torque)},
+    {"Lub.JointInfo3d", "linear_separation",
+     offsetof(VmLub_JointInfo3d, f_linear_0separation)},
+    {"Lub.JointInfo3d", "angular_separation",
+     offsetof(VmLub_JointInfo3d, f_angular_0separation)},
+    {"Lub.JointInfo3d", "local_frame_a",
+     offsetof(VmLub_JointInfo3d, f_local_0frame_0a)},
+    {"Lub.JointInfo3d", "local_frame_b",
+     offsetof(VmLub_JointInfo3d, f_local_0frame_0b)},
+    {"Lub.ContactData3d", "a", offsetof(VmLub_ContactData3d, f_a)},
+    {"Lub.ContactData3d", "b", offsetof(VmLub_ContactData3d, f_b)},
+    {"Lub.ContactData3d", "nx", offsetof(VmLub_ContactData3d, f_nx)},
+    {"Lub.ContactData3d", "ny", offsetof(VmLub_ContactData3d, f_ny)},
+    {"Lub.ContactData3d", "nz", offsetof(VmLub_ContactData3d, f_nz)},
+    {"Lub.ContactData3d", "manifold_count",
+     offsetof(VmLub_ContactData3d, f_manifold_0count)},
+    {"Lub.ContactData3d", "point_count",
+     offsetof(VmLub_ContactData3d, f_point_0count)},
+    {"Lub.ContactData3d", "x", offsetof(VmLub_ContactData3d, f_x)},
+    {"Lub.ContactData3d", "y", offsetof(VmLub_ContactData3d, f_y)},
+    {"Lub.ContactData3d", "z", offsetof(VmLub_ContactData3d, f_z)},
+    {"Lub.ContactData3d", "separation",
      offsetof(VmLub_ContactData3d, f_separation)},
-    {"Lub_ContactEvent3d", "a", offsetof(VmLub_ContactEvent3d, f_a)},
-    {"Lub_ContactEvent3d", "b", offsetof(VmLub_ContactEvent3d, f_b)},
-    {"Lub_ContactEvent3d", "nx", offsetof(VmLub_ContactEvent3d, f_nx)},
-    {"Lub_ContactEvent3d", "ny", offsetof(VmLub_ContactEvent3d, f_ny)},
-    {"Lub_ContactEvent3d", "nz", offsetof(VmLub_ContactEvent3d, f_nz)},
-    {"Lub_ContactEvent3d", "point_count",
-     offsetof(VmLub_ContactEvent3d, f_point_count)},
-    {"Lub_ContactEvent3d", "x", offsetof(VmLub_ContactEvent3d, f_x)},
-    {"Lub_ContactEvent3d", "y", offsetof(VmLub_ContactEvent3d, f_y)},
-    {"Lub_ContactEvent3d", "z", offsetof(VmLub_ContactEvent3d, f_z)},
-    {"Lub_ContactEvent3d", "approach_speed",
-     offsetof(VmLub_ContactEvent3d, f_approach_speed)},
-    {"Lub_SensorEvent3d", "sensor", offsetof(VmLub_SensorEvent3d, f_sensor)},
-    {"Lub_SensorEvent3d", "visitor", offsetof(VmLub_SensorEvent3d, f_visitor)},
-    {"Lub_BodyEvent3d", "body", offsetof(VmLub_BodyEvent3d, f_body)},
-    {"Lub_BodyEvent3d", "valid", offsetof(VmLub_BodyEvent3d, f_valid)},
-    {"Lub_BodyEvent3d", "x", offsetof(VmLub_BodyEvent3d, f_x)},
-    {"Lub_BodyEvent3d", "y", offsetof(VmLub_BodyEvent3d, f_y)},
-    {"Lub_BodyEvent3d", "z", offsetof(VmLub_BodyEvent3d, f_z)},
-    {"Lub_BodyEvent3d", "qx", offsetof(VmLub_BodyEvent3d, f_qx)},
-    {"Lub_BodyEvent3d", "qy", offsetof(VmLub_BodyEvent3d, f_qy)},
-    {"Lub_BodyEvent3d", "qz", offsetof(VmLub_BodyEvent3d, f_qz)},
-    {"Lub_BodyEvent3d", "qw", offsetof(VmLub_BodyEvent3d, f_qw)},
-    {"Lub_BodyEvent3d", "fell_asleep",
-     offsetof(VmLub_BodyEvent3d, f_fell_asleep)},
-    {"Lub_JointEvent3d", "joint", offsetof(VmLub_JointEvent3d, f_joint)},
-    {"Lub_JointEvent3d", "type", offsetof(VmLub_JointEvent3d, f_type)},
-    {"Lub_JointEvent3d", "a", offsetof(VmLub_JointEvent3d, f_a)},
-    {"Lub_JointEvent3d", "b", offsetof(VmLub_JointEvent3d, f_b)},
-    {"Lub_JointEvent3d", "valid", offsetof(VmLub_JointEvent3d, f_valid)},
-    {"Lub_RayHit3d", "body", offsetof(VmLub_RayHit3d, f_body)},
-    {"Lub_RayHit3d", "shape", offsetof(VmLub_RayHit3d, f_shape)},
-    {"Lub_RayHit3d", "tag", offsetof(VmLub_RayHit3d, f_tag)},
-    {"Lub_RayHit3d", "material_name",
-     offsetof(VmLub_RayHit3d, f_material_name)},
-    {"Lub_RayHit3d", "material_id", offsetof(VmLub_RayHit3d, f_material_id)},
-    {"Lub_RayHit3d", "kind", offsetof(VmLub_RayHit3d, f_kind)},
-    {"Lub_RayHit3d", "category_bits",
-     offsetof(VmLub_RayHit3d, f_category_bits)},
-    {"Lub_RayHit3d", "mask_bits", offsetof(VmLub_RayHit3d, f_mask_bits)},
-    {"Lub_RayHit3d", "group", offsetof(VmLub_RayHit3d, f_group)},
-    {"Lub_RayHit3d", "valid", offsetof(VmLub_RayHit3d, f_valid)},
-    {"Lub_RayHit3d", "x", offsetof(VmLub_RayHit3d, f_x)},
-    {"Lub_RayHit3d", "y", offsetof(VmLub_RayHit3d, f_y)},
-    {"Lub_RayHit3d", "z", offsetof(VmLub_RayHit3d, f_z)},
-    {"Lub_RayHit3d", "nx", offsetof(VmLub_RayHit3d, f_nx)},
-    {"Lub_RayHit3d", "ny", offsetof(VmLub_RayHit3d, f_ny)},
-    {"Lub_RayHit3d", "nz", offsetof(VmLub_RayHit3d, f_nz)},
-    {"Lub_RayHit3d", "fraction", offsetof(VmLub_RayHit3d, f_fraction)},
-    {"Lub_RayHit3d", "hit_material_id",
-     offsetof(VmLub_RayHit3d, f_hit_material_id)},
-    {"Lub_RayHit3d", "triangle_index",
-     offsetof(VmLub_RayHit3d, f_triangle_index)},
-    {"Lub_RayHit3d", "child_index", offsetof(VmLub_RayHit3d, f_child_index)},
-    {"Lub_RayHit3d", "node_visits", offsetof(VmLub_RayHit3d, f_node_visits)},
-    {"Lub_RayHit3d", "leaf_visits", offsetof(VmLub_RayHit3d, f_leaf_visits)},
-    {"Lub_ShapeRayHit3d", "x", offsetof(VmLub_ShapeRayHit3d, f_x)},
-    {"Lub_ShapeRayHit3d", "y", offsetof(VmLub_ShapeRayHit3d, f_y)},
-    {"Lub_ShapeRayHit3d", "z", offsetof(VmLub_ShapeRayHit3d, f_z)},
-    {"Lub_ShapeRayHit3d", "nx", offsetof(VmLub_ShapeRayHit3d, f_nx)},
-    {"Lub_ShapeRayHit3d", "ny", offsetof(VmLub_ShapeRayHit3d, f_ny)},
-    {"Lub_ShapeRayHit3d", "nz", offsetof(VmLub_ShapeRayHit3d, f_nz)},
-    {"Lub_ShapeRayHit3d", "fraction",
+    {"Lub.ContactEvent3d", "a", offsetof(VmLub_ContactEvent3d, f_a)},
+    {"Lub.ContactEvent3d", "b", offsetof(VmLub_ContactEvent3d, f_b)},
+    {"Lub.ContactEvent3d", "nx", offsetof(VmLub_ContactEvent3d, f_nx)},
+    {"Lub.ContactEvent3d", "ny", offsetof(VmLub_ContactEvent3d, f_ny)},
+    {"Lub.ContactEvent3d", "nz", offsetof(VmLub_ContactEvent3d, f_nz)},
+    {"Lub.ContactEvent3d", "point_count",
+     offsetof(VmLub_ContactEvent3d, f_point_0count)},
+    {"Lub.ContactEvent3d", "x", offsetof(VmLub_ContactEvent3d, f_x)},
+    {"Lub.ContactEvent3d", "y", offsetof(VmLub_ContactEvent3d, f_y)},
+    {"Lub.ContactEvent3d", "z", offsetof(VmLub_ContactEvent3d, f_z)},
+    {"Lub.ContactEvent3d", "approach_speed",
+     offsetof(VmLub_ContactEvent3d, f_approach_0speed)},
+    {"Lub.SensorEvent3d", "sensor", offsetof(VmLub_SensorEvent3d, f_sensor)},
+    {"Lub.SensorEvent3d", "visitor", offsetof(VmLub_SensorEvent3d, f_visitor)},
+    {"Lub.BodyEvent3d", "body", offsetof(VmLub_BodyEvent3d, f_body)},
+    {"Lub.BodyEvent3d", "valid", offsetof(VmLub_BodyEvent3d, f_valid)},
+    {"Lub.BodyEvent3d", "x", offsetof(VmLub_BodyEvent3d, f_x)},
+    {"Lub.BodyEvent3d", "y", offsetof(VmLub_BodyEvent3d, f_y)},
+    {"Lub.BodyEvent3d", "z", offsetof(VmLub_BodyEvent3d, f_z)},
+    {"Lub.BodyEvent3d", "qx", offsetof(VmLub_BodyEvent3d, f_qx)},
+    {"Lub.BodyEvent3d", "qy", offsetof(VmLub_BodyEvent3d, f_qy)},
+    {"Lub.BodyEvent3d", "qz", offsetof(VmLub_BodyEvent3d, f_qz)},
+    {"Lub.BodyEvent3d", "qw", offsetof(VmLub_BodyEvent3d, f_qw)},
+    {"Lub.BodyEvent3d", "fell_asleep",
+     offsetof(VmLub_BodyEvent3d, f_fell_0asleep)},
+    {"Lub.JointEvent3d", "joint", offsetof(VmLub_JointEvent3d, f_joint)},
+    {"Lub.JointEvent3d", "type", offsetof(VmLub_JointEvent3d, f_type)},
+    {"Lub.JointEvent3d", "a", offsetof(VmLub_JointEvent3d, f_a)},
+    {"Lub.JointEvent3d", "b", offsetof(VmLub_JointEvent3d, f_b)},
+    {"Lub.JointEvent3d", "valid", offsetof(VmLub_JointEvent3d, f_valid)},
+    {"Lub.RayHit3d", "body", offsetof(VmLub_RayHit3d, f_body)},
+    {"Lub.RayHit3d", "shape", offsetof(VmLub_RayHit3d, f_shape)},
+    {"Lub.RayHit3d", "tag", offsetof(VmLub_RayHit3d, f_tag)},
+    {"Lub.RayHit3d", "material_name",
+     offsetof(VmLub_RayHit3d, f_material_0name)},
+    {"Lub.RayHit3d", "material_id", offsetof(VmLub_RayHit3d, f_material_0id)},
+    {"Lub.RayHit3d", "kind", offsetof(VmLub_RayHit3d, f_kind)},
+    {"Lub.RayHit3d", "category_bits",
+     offsetof(VmLub_RayHit3d, f_category_0bits)},
+    {"Lub.RayHit3d", "mask_bits", offsetof(VmLub_RayHit3d, f_mask_0bits)},
+    {"Lub.RayHit3d", "group", offsetof(VmLub_RayHit3d, f_group)},
+    {"Lub.RayHit3d", "valid", offsetof(VmLub_RayHit3d, f_valid)},
+    {"Lub.RayHit3d", "x", offsetof(VmLub_RayHit3d, f_x)},
+    {"Lub.RayHit3d", "y", offsetof(VmLub_RayHit3d, f_y)},
+    {"Lub.RayHit3d", "z", offsetof(VmLub_RayHit3d, f_z)},
+    {"Lub.RayHit3d", "nx", offsetof(VmLub_RayHit3d, f_nx)},
+    {"Lub.RayHit3d", "ny", offsetof(VmLub_RayHit3d, f_ny)},
+    {"Lub.RayHit3d", "nz", offsetof(VmLub_RayHit3d, f_nz)},
+    {"Lub.RayHit3d", "fraction", offsetof(VmLub_RayHit3d, f_fraction)},
+    {"Lub.RayHit3d", "hit_material_id",
+     offsetof(VmLub_RayHit3d, f_hit_0material_0id)},
+    {"Lub.RayHit3d", "triangle_index",
+     offsetof(VmLub_RayHit3d, f_triangle_0index)},
+    {"Lub.RayHit3d", "child_index", offsetof(VmLub_RayHit3d, f_child_0index)},
+    {"Lub.RayHit3d", "node_visits", offsetof(VmLub_RayHit3d, f_node_0visits)},
+    {"Lub.RayHit3d", "leaf_visits", offsetof(VmLub_RayHit3d, f_leaf_0visits)},
+    {"Lub.ShapeRayHit3d", "x", offsetof(VmLub_ShapeRayHit3d, f_x)},
+    {"Lub.ShapeRayHit3d", "y", offsetof(VmLub_ShapeRayHit3d, f_y)},
+    {"Lub.ShapeRayHit3d", "z", offsetof(VmLub_ShapeRayHit3d, f_z)},
+    {"Lub.ShapeRayHit3d", "nx", offsetof(VmLub_ShapeRayHit3d, f_nx)},
+    {"Lub.ShapeRayHit3d", "ny", offsetof(VmLub_ShapeRayHit3d, f_ny)},
+    {"Lub.ShapeRayHit3d", "nz", offsetof(VmLub_ShapeRayHit3d, f_nz)},
+    {"Lub.ShapeRayHit3d", "fraction",
      offsetof(VmLub_ShapeRayHit3d, f_fraction)},
-    {"Lub_ShapeRayHit3d", "iterations",
+    {"Lub.ShapeRayHit3d", "iterations",
      offsetof(VmLub_ShapeRayHit3d, f_iterations)},
-    {"Lub_ShapeRayHit3d", "triangle_index",
-     offsetof(VmLub_ShapeRayHit3d, f_triangle_index)},
-    {"Lub_ShapeRayHit3d", "child_index",
-     offsetof(VmLub_ShapeRayHit3d, f_child_index)},
-    {"Lub_MoverCast3d", "fraction", offsetof(VmLub_MoverCast3d, f_fraction)},
-    {"Lub_MoverCast3d", "dx", offsetof(VmLub_MoverCast3d, f_dx)},
-    {"Lub_MoverCast3d", "dy", offsetof(VmLub_MoverCast3d, f_dy)},
-    {"Lub_MoverCast3d", "dz", offsetof(VmLub_MoverCast3d, f_dz)},
-    {"Lub_MoverPlane3d", "body", offsetof(VmLub_MoverPlane3d, f_body)},
-    {"Lub_MoverPlane3d", "shape", offsetof(VmLub_MoverPlane3d, f_shape)},
-    {"Lub_MoverPlane3d", "tag", offsetof(VmLub_MoverPlane3d, f_tag)},
-    {"Lub_MoverPlane3d", "material_name",
-     offsetof(VmLub_MoverPlane3d, f_material_name)},
-    {"Lub_MoverPlane3d", "material_id",
-     offsetof(VmLub_MoverPlane3d, f_material_id)},
-    {"Lub_MoverPlane3d", "kind", offsetof(VmLub_MoverPlane3d, f_kind)},
-    {"Lub_MoverPlane3d", "category_bits",
-     offsetof(VmLub_MoverPlane3d, f_category_bits)},
-    {"Lub_MoverPlane3d", "mask_bits",
-     offsetof(VmLub_MoverPlane3d, f_mask_bits)},
-    {"Lub_MoverPlane3d", "group", offsetof(VmLub_MoverPlane3d, f_group)},
-    {"Lub_MoverPlane3d", "valid", offsetof(VmLub_MoverPlane3d, f_valid)},
-    {"Lub_MoverPlane3d", "x", offsetof(VmLub_MoverPlane3d, f_x)},
-    {"Lub_MoverPlane3d", "y", offsetof(VmLub_MoverPlane3d, f_y)},
-    {"Lub_MoverPlane3d", "z", offsetof(VmLub_MoverPlane3d, f_z)},
-    {"Lub_MoverPlane3d", "nx", offsetof(VmLub_MoverPlane3d, f_nx)},
-    {"Lub_MoverPlane3d", "ny", offsetof(VmLub_MoverPlane3d, f_ny)},
-    {"Lub_MoverPlane3d", "nz", offsetof(VmLub_MoverPlane3d, f_nz)},
-    {"Lub_MoverPlane3d", "offset", offsetof(VmLub_MoverPlane3d, f_offset)},
-    {"Lub_MoverPlane3d", "plane_count",
-     offsetof(VmLub_MoverPlane3d, f_plane_count)},
-    {"Lub_Profile3d", "step", offsetof(VmLub_Profile3d, f_step)},
-    {"Lub_Profile3d", "pairs", offsetof(VmLub_Profile3d, f_pairs)},
-    {"Lub_Profile3d", "collide", offsetof(VmLub_Profile3d, f_collide)},
-    {"Lub_Profile3d", "solve", offsetof(VmLub_Profile3d, f_solve)},
-    {"Lub_Profile3d", "solver_setup",
-     offsetof(VmLub_Profile3d, f_solver_setup)},
-    {"Lub_Profile3d", "constraints", offsetof(VmLub_Profile3d, f_constraints)},
-    {"Lub_Profile3d", "prepare_constraints",
-     offsetof(VmLub_Profile3d, f_prepare_constraints)},
-    {"Lub_Profile3d", "integrate_velocities",
-     offsetof(VmLub_Profile3d, f_integrate_velocities)},
-    {"Lub_Profile3d", "warm_start", offsetof(VmLub_Profile3d, f_warm_start)},
-    {"Lub_Profile3d", "solve_impulses",
-     offsetof(VmLub_Profile3d, f_solve_impulses)},
-    {"Lub_Profile3d", "integrate_positions",
-     offsetof(VmLub_Profile3d, f_integrate_positions)},
-    {"Lub_Profile3d", "relax_impulses",
-     offsetof(VmLub_Profile3d, f_relax_impulses)},
-    {"Lub_Profile3d", "restitution", offsetof(VmLub_Profile3d, f_restitution)},
-    {"Lub_Profile3d", "store_impulses",
-     offsetof(VmLub_Profile3d, f_store_impulses)},
-    {"Lub_Profile3d", "split_islands",
-     offsetof(VmLub_Profile3d, f_split_islands)},
-    {"Lub_Profile3d", "transforms", offsetof(VmLub_Profile3d, f_transforms)},
-    {"Lub_Profile3d", "sensor_hits", offsetof(VmLub_Profile3d, f_sensor_hits)},
-    {"Lub_Profile3d", "joint_events",
-     offsetof(VmLub_Profile3d, f_joint_events)},
-    {"Lub_Profile3d", "hit_events", offsetof(VmLub_Profile3d, f_hit_events)},
-    {"Lub_Profile3d", "refit", offsetof(VmLub_Profile3d, f_refit)},
-    {"Lub_Profile3d", "bullets", offsetof(VmLub_Profile3d, f_bullets)},
-    {"Lub_Profile3d", "sleep_islands",
-     offsetof(VmLub_Profile3d, f_sleep_islands)},
-    {"Lub_Profile3d", "sensors", offsetof(VmLub_Profile3d, f_sensors)},
-    {"Lub_Counters3d", "body_count", offsetof(VmLub_Counters3d, f_body_count)},
-    {"Lub_Counters3d", "shape_count",
-     offsetof(VmLub_Counters3d, f_shape_count)},
-    {"Lub_Counters3d", "contact_count",
-     offsetof(VmLub_Counters3d, f_contact_count)},
-    {"Lub_Counters3d", "joint_count",
-     offsetof(VmLub_Counters3d, f_joint_count)},
-    {"Lub_Counters3d", "island_count",
-     offsetof(VmLub_Counters3d, f_island_count)},
-    {"Lub_Counters3d", "stack_used", offsetof(VmLub_Counters3d, f_stack_used)},
-    {"Lub_Counters3d", "arena_capacity",
-     offsetof(VmLub_Counters3d, f_arena_capacity)},
-    {"Lub_Counters3d", "static_tree_height",
-     offsetof(VmLub_Counters3d, f_static_tree_height)},
-    {"Lub_Counters3d", "tree_height",
-     offsetof(VmLub_Counters3d, f_tree_height)},
-    {"Lub_Counters3d", "sat_call_count",
-     offsetof(VmLub_Counters3d, f_sat_call_count)},
-    {"Lub_Counters3d", "sat_cache_hit_count",
-     offsetof(VmLub_Counters3d, f_sat_cache_hit_count)},
-    {"Lub_Counters3d", "byte_count", offsetof(VmLub_Counters3d, f_byte_count)},
-    {"Lub_Counters3d", "task_count", offsetof(VmLub_Counters3d, f_task_count)},
-    {"Lub_Counters3d", "awake_contact_count",
-     offsetof(VmLub_Counters3d, f_awake_contact_count)},
-    {"Lub_Counters3d", "recycled_contact_count",
-     offsetof(VmLub_Counters3d, f_recycled_contact_count)},
-    {"Lub_Counters3d", "distance_iterations",
-     offsetof(VmLub_Counters3d, f_distance_iterations)},
-    {"Lub_Counters3d", "push_back_iterations",
-     offsetof(VmLub_Counters3d, f_push_back_iterations)},
-    {"Lub_Counters3d", "root_iterations",
-     offsetof(VmLub_Counters3d, f_root_iterations)},
-    {"Lub_Counters3d", "color_counts",
-     offsetof(VmLub_Counters3d, f_color_counts)},
-    {"Lub_Counters3d", "manifold_counts",
-     offsetof(VmLub_Counters3d, f_manifold_counts)},
-    {"Lub_PickHit", "draw", offsetof(VmLub_PickHit, f_draw)},
-    {"Lub_PickHit", "site", offsetof(VmLub_PickHit, f_site)},
-    {"Lub_PickHit", "self", offsetof(VmLub_PickHit, f_self)},
-    {"Lub_TraceValue", "site", offsetof(VmLub_TraceValue, f_site)},
-    {"Lub_TraceValue", "text", offsetof(VmLub_TraceValue, f_text)},
-    {"Lub_InspectNode", "path", offsetof(VmLub_InspectNode, f_path)},
-    {"Lub_InspectNode", "name", offsetof(VmLub_InspectNode, f_name)},
-    {"Lub_InspectNode", "text", offsetof(VmLub_InspectNode, f_text)},
-    {"Lub_InspectNode", "type", offsetof(VmLub_InspectNode, f_type)},
-    {"Lub_InspectNode", "id", offsetof(VmLub_InspectNode, f_id)},
-    {"Lub_InspectNode", "count", offsetof(VmLub_InspectNode, f_count)},
-    {"Lub_InspectNode", "cycle", offsetof(VmLub_InspectNode, f_cycle)},
-    {"Lub_InspectInstance", "type", offsetof(VmLub_InspectInstance, f_type)},
-    {"Lub_InspectInstance", "path", offsetof(VmLub_InspectInstance, f_path)},
-    {"Lub_InspectInstance", "id", offsetof(VmLub_InspectInstance, f_id)},
-    {"Lub_ProfileLine", "site", offsetof(VmLub_ProfileLine, f_site)},
-    {"Lub_ProfileLine", "ms", offsetof(VmLub_ProfileLine, f_ms)},
-    {"Lub_ProfileLine", "bytes", offsetof(VmLub_ProfileLine, f_bytes)},
-    {"Lub_ProfileLine", "allocs", offsetof(VmLub_ProfileLine, f_allocs)},
-    {"Lub_GcPause", "ms", offsetof(VmLub_GcPause, f_ms)},
-    {"Lub_GcPause", "live_kb", offsetof(VmLub_GcPause, f_live_kb)},
-    {"Lub_KeptObject", "site", offsetof(VmLub_KeptObject, f_site)},
-    {"Lub_KeptObject", "holder", offsetof(VmLub_KeptObject, f_holder)},
-    {"Lub_KeptObject", "count", offsetof(VmLub_KeptObject, f_count)},
-    {"Lub_KeptObject", "bytes", offsetof(VmLub_KeptObject, f_bytes)},
-    {"Lub_GpuPass", "site", offsetof(VmLub_GpuPass, f_site)},
-    {"Lub_GpuPass", "target", offsetof(VmLub_GpuPass, f_target)},
-    {"Lub_GpuPass", "ms", offsetof(VmLub_GpuPass, f_ms)},
-    {"Lub_GpuPass", "draws", offsetof(VmLub_GpuPass, f_draws)},
-    {"Lub_EventData", "kind", offsetof(VmLub_EventData, f_kind)},
-    {"Lub_EventData", "key", offsetof(VmLub_EventData, f_key)},
-    {"Lub_EventData", "mods", offsetof(VmLub_EventData, f_mods)},
-    {"Lub_EventData", "typed", offsetof(VmLub_EventData, f_typed)},
-    {"Lub_EventData", "plain", offsetof(VmLub_EventData, f_plain)},
-    {"Lub_EventData", "button", offsetof(VmLub_EventData, f_button)},
-    {"Lub_EventData", "x", offsetof(VmLub_EventData, f_x)},
-    {"Lub_EventData", "y", offsetof(VmLub_EventData, f_y)},
-    {"Lub_EventData", "dx", offsetof(VmLub_EventData, f_dx)},
-    {"Lub_EventData", "dy", offsetof(VmLub_EventData, f_dy)},
+    {"Lub.ShapeRayHit3d", "triangle_index",
+     offsetof(VmLub_ShapeRayHit3d, f_triangle_0index)},
+    {"Lub.ShapeRayHit3d", "child_index",
+     offsetof(VmLub_ShapeRayHit3d, f_child_0index)},
+    {"Lub.MoverCast3d", "fraction", offsetof(VmLub_MoverCast3d, f_fraction)},
+    {"Lub.MoverCast3d", "dx", offsetof(VmLub_MoverCast3d, f_dx)},
+    {"Lub.MoverCast3d", "dy", offsetof(VmLub_MoverCast3d, f_dy)},
+    {"Lub.MoverCast3d", "dz", offsetof(VmLub_MoverCast3d, f_dz)},
+    {"Lub.MoverPlane3d", "body", offsetof(VmLub_MoverPlane3d, f_body)},
+    {"Lub.MoverPlane3d", "shape", offsetof(VmLub_MoverPlane3d, f_shape)},
+    {"Lub.MoverPlane3d", "tag", offsetof(VmLub_MoverPlane3d, f_tag)},
+    {"Lub.MoverPlane3d", "material_name",
+     offsetof(VmLub_MoverPlane3d, f_material_0name)},
+    {"Lub.MoverPlane3d", "material_id",
+     offsetof(VmLub_MoverPlane3d, f_material_0id)},
+    {"Lub.MoverPlane3d", "kind", offsetof(VmLub_MoverPlane3d, f_kind)},
+    {"Lub.MoverPlane3d", "category_bits",
+     offsetof(VmLub_MoverPlane3d, f_category_0bits)},
+    {"Lub.MoverPlane3d", "mask_bits",
+     offsetof(VmLub_MoverPlane3d, f_mask_0bits)},
+    {"Lub.MoverPlane3d", "group", offsetof(VmLub_MoverPlane3d, f_group)},
+    {"Lub.MoverPlane3d", "valid", offsetof(VmLub_MoverPlane3d, f_valid)},
+    {"Lub.MoverPlane3d", "x", offsetof(VmLub_MoverPlane3d, f_x)},
+    {"Lub.MoverPlane3d", "y", offsetof(VmLub_MoverPlane3d, f_y)},
+    {"Lub.MoverPlane3d", "z", offsetof(VmLub_MoverPlane3d, f_z)},
+    {"Lub.MoverPlane3d", "nx", offsetof(VmLub_MoverPlane3d, f_nx)},
+    {"Lub.MoverPlane3d", "ny", offsetof(VmLub_MoverPlane3d, f_ny)},
+    {"Lub.MoverPlane3d", "nz", offsetof(VmLub_MoverPlane3d, f_nz)},
+    {"Lub.MoverPlane3d", "offset", offsetof(VmLub_MoverPlane3d, f_offset)},
+    {"Lub.MoverPlane3d", "plane_count",
+     offsetof(VmLub_MoverPlane3d, f_plane_0count)},
+    {"Lub.Profile3d", "step", offsetof(VmLub_Profile3d, f_step)},
+    {"Lub.Profile3d", "pairs", offsetof(VmLub_Profile3d, f_pairs)},
+    {"Lub.Profile3d", "collide", offsetof(VmLub_Profile3d, f_collide)},
+    {"Lub.Profile3d", "solve", offsetof(VmLub_Profile3d, f_solve)},
+    {"Lub.Profile3d", "solver_setup",
+     offsetof(VmLub_Profile3d, f_solver_0setup)},
+    {"Lub.Profile3d", "constraints", offsetof(VmLub_Profile3d, f_constraints)},
+    {"Lub.Profile3d", "prepare_constraints",
+     offsetof(VmLub_Profile3d, f_prepare_0constraints)},
+    {"Lub.Profile3d", "integrate_velocities",
+     offsetof(VmLub_Profile3d, f_integrate_0velocities)},
+    {"Lub.Profile3d", "warm_start", offsetof(VmLub_Profile3d, f_warm_0start)},
+    {"Lub.Profile3d", "solve_impulses",
+     offsetof(VmLub_Profile3d, f_solve_0impulses)},
+    {"Lub.Profile3d", "integrate_positions",
+     offsetof(VmLub_Profile3d, f_integrate_0positions)},
+    {"Lub.Profile3d", "relax_impulses",
+     offsetof(VmLub_Profile3d, f_relax_0impulses)},
+    {"Lub.Profile3d", "restitution", offsetof(VmLub_Profile3d, f_restitution)},
+    {"Lub.Profile3d", "store_impulses",
+     offsetof(VmLub_Profile3d, f_store_0impulses)},
+    {"Lub.Profile3d", "split_islands",
+     offsetof(VmLub_Profile3d, f_split_0islands)},
+    {"Lub.Profile3d", "transforms", offsetof(VmLub_Profile3d, f_transforms)},
+    {"Lub.Profile3d", "sensor_hits", offsetof(VmLub_Profile3d, f_sensor_0hits)},
+    {"Lub.Profile3d", "joint_events",
+     offsetof(VmLub_Profile3d, f_joint_0events)},
+    {"Lub.Profile3d", "hit_events", offsetof(VmLub_Profile3d, f_hit_0events)},
+    {"Lub.Profile3d", "refit", offsetof(VmLub_Profile3d, f_refit)},
+    {"Lub.Profile3d", "bullets", offsetof(VmLub_Profile3d, f_bullets)},
+    {"Lub.Profile3d", "sleep_islands",
+     offsetof(VmLub_Profile3d, f_sleep_0islands)},
+    {"Lub.Profile3d", "sensors", offsetof(VmLub_Profile3d, f_sensors)},
+    {"Lub.Counters3d", "body_count", offsetof(VmLub_Counters3d, f_body_0count)},
+    {"Lub.Counters3d", "shape_count",
+     offsetof(VmLub_Counters3d, f_shape_0count)},
+    {"Lub.Counters3d", "contact_count",
+     offsetof(VmLub_Counters3d, f_contact_0count)},
+    {"Lub.Counters3d", "joint_count",
+     offsetof(VmLub_Counters3d, f_joint_0count)},
+    {"Lub.Counters3d", "island_count",
+     offsetof(VmLub_Counters3d, f_island_0count)},
+    {"Lub.Counters3d", "stack_used", offsetof(VmLub_Counters3d, f_stack_0used)},
+    {"Lub.Counters3d", "arena_capacity",
+     offsetof(VmLub_Counters3d, f_arena_0capacity)},
+    {"Lub.Counters3d", "static_tree_height",
+     offsetof(VmLub_Counters3d, f_static_0tree_0height)},
+    {"Lub.Counters3d", "tree_height",
+     offsetof(VmLub_Counters3d, f_tree_0height)},
+    {"Lub.Counters3d", "sat_call_count",
+     offsetof(VmLub_Counters3d, f_sat_0call_0count)},
+    {"Lub.Counters3d", "sat_cache_hit_count",
+     offsetof(VmLub_Counters3d, f_sat_0cache_0hit_0count)},
+    {"Lub.Counters3d", "byte_count", offsetof(VmLub_Counters3d, f_byte_0count)},
+    {"Lub.Counters3d", "task_count", offsetof(VmLub_Counters3d, f_task_0count)},
+    {"Lub.Counters3d", "awake_contact_count",
+     offsetof(VmLub_Counters3d, f_awake_0contact_0count)},
+    {"Lub.Counters3d", "recycled_contact_count",
+     offsetof(VmLub_Counters3d, f_recycled_0contact_0count)},
+    {"Lub.Counters3d", "distance_iterations",
+     offsetof(VmLub_Counters3d, f_distance_0iterations)},
+    {"Lub.Counters3d", "push_back_iterations",
+     offsetof(VmLub_Counters3d, f_push_0back_0iterations)},
+    {"Lub.Counters3d", "root_iterations",
+     offsetof(VmLub_Counters3d, f_root_0iterations)},
+    {"Lub.Counters3d", "color_counts",
+     offsetof(VmLub_Counters3d, f_color_0counts)},
+    {"Lub.Counters3d", "manifold_counts",
+     offsetof(VmLub_Counters3d, f_manifold_0counts)},
+    {"Lub.PickHit", "draw", offsetof(VmLub_PickHit, f_draw)},
+    {"Lub.PickHit", "site", offsetof(VmLub_PickHit, f_site)},
+    {"Lub.PickHit", "self", offsetof(VmLub_PickHit, f_self)},
+    {"Lub.TraceValue", "site", offsetof(VmLub_TraceValue, f_site)},
+    {"Lub.TraceValue", "text", offsetof(VmLub_TraceValue, f_text)},
+    {"Lub.InspectNode", "path", offsetof(VmLub_InspectNode, f_path)},
+    {"Lub.InspectNode", "name", offsetof(VmLub_InspectNode, f_name)},
+    {"Lub.InspectNode", "text", offsetof(VmLub_InspectNode, f_text)},
+    {"Lub.InspectNode", "type", offsetof(VmLub_InspectNode, f_type)},
+    {"Lub.InspectNode", "id", offsetof(VmLub_InspectNode, f_id)},
+    {"Lub.InspectNode", "count", offsetof(VmLub_InspectNode, f_count)},
+    {"Lub.InspectNode", "cycle", offsetof(VmLub_InspectNode, f_cycle)},
+    {"Lub.InspectInstance", "type", offsetof(VmLub_InspectInstance, f_type)},
+    {"Lub.InspectInstance", "path", offsetof(VmLub_InspectInstance, f_path)},
+    {"Lub.InspectInstance", "id", offsetof(VmLub_InspectInstance, f_id)},
+    {"Lub.ProfileLine", "site", offsetof(VmLub_ProfileLine, f_site)},
+    {"Lub.ProfileLine", "ms", offsetof(VmLub_ProfileLine, f_ms)},
+    {"Lub.ProfileLine", "bytes", offsetof(VmLub_ProfileLine, f_bytes)},
+    {"Lub.ProfileLine", "allocs", offsetof(VmLub_ProfileLine, f_allocs)},
+    {"Lub.GcPause", "ms", offsetof(VmLub_GcPause, f_ms)},
+    {"Lub.GcPause", "live_kb", offsetof(VmLub_GcPause, f_live_0kb)},
+    {"Lub.KeptObject", "site", offsetof(VmLub_KeptObject, f_site)},
+    {"Lub.KeptObject", "holder", offsetof(VmLub_KeptObject, f_holder)},
+    {"Lub.KeptObject", "count", offsetof(VmLub_KeptObject, f_count)},
+    {"Lub.KeptObject", "bytes", offsetof(VmLub_KeptObject, f_bytes)},
+    {"Lub.GpuPass", "site", offsetof(VmLub_GpuPass, f_site)},
+    {"Lub.GpuPass", "target", offsetof(VmLub_GpuPass, f_target)},
+    {"Lub.GpuPass", "ms", offsetof(VmLub_GpuPass, f_ms)},
+    {"Lub.GpuPass", "draws", offsetof(VmLub_GpuPass, f_draws)},
+    {"Lub.EventData", "kind", offsetof(VmLub_EventData, f_kind)},
+    {"Lub.EventData", "key", offsetof(VmLub_EventData, f_key)},
+    {"Lub.EventData", "mods", offsetof(VmLub_EventData, f_mods)},
+    {"Lub.EventData", "typed", offsetof(VmLub_EventData, f_typed)},
+    {"Lub.EventData", "plain", offsetof(VmLub_EventData, f_plain)},
+    {"Lub.EventData", "button", offsetof(VmLub_EventData, f_button)},
+    {"Lub.EventData", "x", offsetof(VmLub_EventData, f_x)},
+    {"Lub.EventData", "y", offsetof(VmLub_EventData, f_y)},
+    {"Lub.EventData", "dx", offsetof(VmLub_EventData, f_dx)},
+    {"Lub.EventData", "dy", offsetof(VmLub_EventData, f_dy)},
     {"int?", "HasValue", offsetof(VmLubOptI32, has)},
     {"int?", "Value", offsetof(VmLubOptI32, v)},
     {"float?", "HasValue", offsetof(VmLubOptF32, has)},
@@ -4209,124 +4209,124 @@ static int vm_lub_verify(TvmVm *vm, char *error, size_t size) {
   return 1;
 }
 static const char *const vm_lub_type_names[119] = {
-    "Lub_TextureRef",
-    "Lub_ShaderRef",
-    "Lub_BufferRef",
-    "Lub_FrameRange",
-    "Lub_AppRef",
-    "Lub_Bytes",
-    "Lub_WorldRef",
-    "Lub_BodyRef",
-    "Lub_ShapeRef",
-    "Lub_ChainRef",
-    "Lub_JointRef",
-    "Lub_WorldRef3d",
-    "Lub_BodyRef3d",
-    "Lub_ShapeRef3d",
-    "Lub_JointRef3d",
-    "Lub_XrView",
+    "Lub.TextureRef",
+    "Lub.ShaderRef",
+    "Lub.BufferRef",
+    "Lub.FrameRange",
+    "Lub.AppRef",
+    "Lub.Bytes",
+    "Lub.WorldRef",
+    "Lub.BodyRef",
+    "Lub.ShapeRef",
+    "Lub.ChainRef",
+    "Lub.JointRef",
+    "Lub.WorldRef3d",
+    "Lub.BodyRef3d",
+    "Lub.ShapeRef3d",
+    "Lub.JointRef3d",
+    "Lub.XrView",
     "float[]",
-    "Lub_XrInput",
-    "Lub_ProjectInputs",
-    "Lub_AppStatus",
-    "Lub_PickHit",
-    "Lub_GltfMesh",
-    "Lub_MeshData",
+    "Lub.XrInput",
+    "Lub.ProjectInputs",
+    "Lub.AppStatus",
+    "Lub.PickHit",
+    "Lub.GltfMesh",
+    "Lub.MeshData",
     "List<float>",
     "List<int>",
-    "Lub_SdfBone",
-    "Lub_GltfPrimitive",
-    "Lub_GltfMaterial",
-    "Lub_FontMetrics",
-    "Lub_GlyphBitmap",
-    "Lub_GlyphMesh",
-    "Lub_AudioInfo",
-    "Lub_TraceValue",
-    "Lub_InspectNode",
-    "Lub_InspectInstance",
-    "Lub_ProfileLine",
-    "Lub_GcPause",
-    "Lub_KeptObject",
-    "Lub_GpuPass",
-    "Lub_ShapeView",
-    "Lub_PreSolveContact",
-    "Lub_ManifoldPoint",
-    "Lub_MaterialView",
-    "Lub_WorldInfo",
-    "Lub_WorldCallbackInfo",
-    "Lub_JointInfo",
-    "Lub_StepInfo",
-    "Lub_Pose",
-    "Lub_Velocity",
-    "Lub_MassData",
-    "Lub_JointView",
-    "Lub_ContactData",
-    "Lub_ShapeRayHit",
-    "Lub_Aabb",
-    "Lub_ShapeInfo",
-    "Lub_FilterInfo",
-    "Lub_ContactEvent",
-    "Lub_BodyEvent",
-    "Lub_SensorEvent",
-    "Lub_RayHit",
-    "Lub_MoverCast",
-    "Lub_MoverPlane",
-    "Lub_DebugData",
-    "Lub_Profile",
-    "Lub_Counters",
-    "Lub_ShapeView3d",
-    "Lub_PreSolveContact3d",
-    "Lub_WorldInfo3d",
-    "Lub_JointInfo3d",
-    "Lub_Frame3d",
-    "Lub_JointView3d",
-    "Lub_MoverCast3d",
-    "Lub_MoverPlane3d",
-    "Lub_StepInfo3d",
-    "Lub_Pose3d",
-    "Lub_Velocity3d",
-    "Lub_MassData3d",
-    "Lub_Inertia3d",
-    "Lub_ContactEvent3d",
-    "Lub_BodyEvent3d",
-    "Lub_SensorEvent3d",
-    "Lub_JointEvent3d",
-    "Lub_RayHit3d",
-    "Lub_ContactData3d",
-    "Lub_ShapeRayHit3d",
-    "Lub_Aabb3d",
-    "Lub_ShapeInfo3d",
-    "Lub_Profile3d",
-    "Lub_Counters3d",
-    "Lub_EventData",
-    "List<Lub_SdfBone>",
-    "List<Lub_GltfPrimitive>",
-    "List<Lub_TraceValue>",
-    "List<Lub_InspectNode>",
-    "List<Lub_InspectInstance>",
-    "List<Lub_ProfileLine>",
-    "List<Lub_GcPause>",
-    "List<Lub_KeptObject>",
-    "List<Lub_GpuPass>",
-    "List<Lub_ManifoldPoint>",
-    "List<Lub_ShapeView>",
-    "List<Lub_JointView>",
-    "List<Lub_ContactData>",
-    "List<Lub_ContactEvent>",
-    "List<Lub_BodyEvent>",
-    "List<Lub_SensorEvent>",
-    "List<Lub_RayHit>",
-    "List<Lub_MoverPlane>",
-    "List<Lub_JointView3d>",
-    "List<Lub_MoverPlane3d>",
-    "List<Lub_ContactEvent3d>",
-    "List<Lub_BodyEvent3d>",
-    "List<Lub_SensorEvent3d>",
-    "List<Lub_JointEvent3d>",
-    "List<Lub_RayHit3d>",
-    "List<Lub_ShapeView3d>",
-    "List<Lub_ContactData3d>",
-    "Lub_Readback",
+    "Lub.SdfBone",
+    "Lub.GltfPrimitive",
+    "Lub.GltfMaterial",
+    "Lub.FontMetrics",
+    "Lub.GlyphBitmap",
+    "Lub.GlyphMesh",
+    "Lub.AudioInfo",
+    "Lub.TraceValue",
+    "Lub.InspectNode",
+    "Lub.InspectInstance",
+    "Lub.ProfileLine",
+    "Lub.GcPause",
+    "Lub.KeptObject",
+    "Lub.GpuPass",
+    "Lub.ShapeView",
+    "Lub.PreSolveContact",
+    "Lub.ManifoldPoint",
+    "Lub.MaterialView",
+    "Lub.WorldInfo",
+    "Lub.WorldCallbackInfo",
+    "Lub.JointInfo",
+    "Lub.StepInfo",
+    "Lub.Pose",
+    "Lub.Velocity",
+    "Lub.MassData",
+    "Lub.JointView",
+    "Lub.ContactData",
+    "Lub.ShapeRayHit",
+    "Lub.Aabb",
+    "Lub.ShapeInfo",
+    "Lub.FilterInfo",
+    "Lub.ContactEvent",
+    "Lub.BodyEvent",
+    "Lub.SensorEvent",
+    "Lub.RayHit",
+    "Lub.MoverCast",
+    "Lub.MoverPlane",
+    "Lub.DebugData",
+    "Lub.Profile",
+    "Lub.Counters",
+    "Lub.ShapeView3d",
+    "Lub.PreSolveContact3d",
+    "Lub.WorldInfo3d",
+    "Lub.JointInfo3d",
+    "Lub.Frame3d",
+    "Lub.JointView3d",
+    "Lub.MoverCast3d",
+    "Lub.MoverPlane3d",
+    "Lub.StepInfo3d",
+    "Lub.Pose3d",
+    "Lub.Velocity3d",
+    "Lub.MassData3d",
+    "Lub.Inertia3d",
+    "Lub.ContactEvent3d",
+    "Lub.BodyEvent3d",
+    "Lub.SensorEvent3d",
+    "Lub.JointEvent3d",
+    "Lub.RayHit3d",
+    "Lub.ContactData3d",
+    "Lub.ShapeRayHit3d",
+    "Lub.Aabb3d",
+    "Lub.ShapeInfo3d",
+    "Lub.Profile3d",
+    "Lub.Counters3d",
+    "Lub.EventData",
+    "List<Lub.SdfBone>",
+    "List<Lub.GltfPrimitive>",
+    "List<Lub.TraceValue>",
+    "List<Lub.InspectNode>",
+    "List<Lub.InspectInstance>",
+    "List<Lub.ProfileLine>",
+    "List<Lub.GcPause>",
+    "List<Lub.KeptObject>",
+    "List<Lub.GpuPass>",
+    "List<Lub.ManifoldPoint>",
+    "List<Lub.ShapeView>",
+    "List<Lub.JointView>",
+    "List<Lub.ContactData>",
+    "List<Lub.ContactEvent>",
+    "List<Lub.BodyEvent>",
+    "List<Lub.SensorEvent>",
+    "List<Lub.RayHit>",
+    "List<Lub.MoverPlane>",
+    "List<Lub.JointView3d>",
+    "List<Lub.MoverPlane3d>",
+    "List<Lub.ContactEvent3d>",
+    "List<Lub.BodyEvent3d>",
+    "List<Lub.SensorEvent3d>",
+    "List<Lub.JointEvent3d>",
+    "List<Lub.RayHit3d>",
+    "List<Lub.ShapeView3d>",
+    "List<Lub.ContactData3d>",
+    "Lub.Readback",
     "List<string>",
 };
 static uint64_t vm_lub_view_store(VmLub *s, LubView value) {
@@ -4902,18 +4902,18 @@ static LubConfigOpts vm_lub_to_ConfigOpts(VmLub *s, VmLub_ConfigOpts *source) {
     result.has_height = true;
     result.height = source->f_height.v;
   }
-  if (source->f_resource_sweep_after_frames.has) {
+  if (source->f_resource_0sweep_0after_0frames.has) {
     result.has_resource_sweep_after_frames = true;
     result.resource_sweep_after_frames =
-        source->f_resource_sweep_after_frames.v;
+        source->f_resource_0sweep_0after_0frames.v;
   }
-  if (source->f_readback_depth.has) {
+  if (source->f_readback_0depth.has) {
     result.has_readback_depth = true;
-    result.readback_depth = source->f_readback_depth.v;
+    result.readback_depth = source->f_readback_0depth.v;
   }
-  if (source->f_readback_fixed_latency.has) {
+  if (source->f_readback_0fixed_0latency.has) {
     result.has_readback_fixed_latency = true;
-    result.readback_fixed_latency = source->f_readback_fixed_latency.v;
+    result.readback_fixed_latency = source->f_readback_0fixed_0latency.v;
   }
   return result;
 }
@@ -4934,36 +4934,36 @@ static LubStepInput vm_lub_to_StepInput(VmLub *s, VmLub_StepInput *source) {
     result.has_gamepad = true;
     result.gamepad = source->f_gamepad.v;
   }
-  if (source->f_mouse_x.has) {
+  if (source->f_mouse_0x.has) {
     result.has_mouse_x = true;
-    result.mouse_x = source->f_mouse_x.v;
+    result.mouse_x = source->f_mouse_0x.v;
   }
-  if (source->f_mouse_y.has) {
+  if (source->f_mouse_0y.has) {
     result.has_mouse_y = true;
-    result.mouse_y = source->f_mouse_y.v;
+    result.mouse_y = source->f_mouse_0y.v;
   }
   if (source->f_xr.has) {
     result.has_xr = true;
     result.xr = source->f_xr.v;
   }
-  if (source->f_xr_targets) {
-    result.xr_targets_count = tvm_list_count(source->f_xr_targets);
+  if (source->f_xr_0targets) {
+    result.xr_targets_count = tvm_list_count(source->f_xr_0targets);
     LubHandle *items =
         vm_lub_alloc(s, (size_t)result.xr_targets_count * sizeof(*items));
     for (int i = 0; i < result.xr_targets_count; i++) {
       VmLub_TextureRef *item =
-          ((VmLub_TextureRef **)tvm_list_data(source->f_xr_targets))[i];
+          ((VmLub_TextureRef **)tvm_list_data(source->f_xr_0targets))[i];
       items[i] = item ? (int32_t)item->host_value : 0;
     }
     result.xr_targets = items;
   }
-  if (source->f_xr_view_projections) {
+  if (source->f_xr_0view_0projections) {
     result.xr_view_projections_count =
-        tvm_list_count(source->f_xr_view_projections);
+        tvm_list_count(source->f_xr_0view_0projections);
     float (*items)[16] = vm_lub_alloc(
         s, (size_t)result.xr_view_projections_count * sizeof(*items));
     for (int i = 0; i < result.xr_view_projections_count; i++) {
-      void *item = ((void **)tvm_list_data(source->f_xr_view_projections))[i];
+      void *item = ((void **)tvm_list_data(source->f_xr_0view_0projections))[i];
       if (tvm_array_len(item) != 16)
         vm_lub_fail(
             s, "StepInput.XrViewProjections: each array must have 16 elements");
@@ -5018,22 +5018,22 @@ static LubPassOpts vm_lub_to_PassOpts(VmLub *s, VmLub_PassOpts *source) {
     result.targets = items;
   }
   result.depth_target =
-      (source->f_depth_target ? (int32_t)source->f_depth_target->host_value
-                              : 0);
-  if (source->f_clear_color) {
+      (source->f_depth_0target ? (int32_t)source->f_depth_0target->host_value
+                               : 0);
+  if (source->f_clear_0color) {
     result.has_clear_color = true;
-    if (tvm_array_len(source->f_clear_color) != 4)
+    if (tvm_array_len(source->f_clear_0color) != 4)
       vm_lub_fail(s, "PassOpts.ClearColor: the array must have 4 elements");
     else
-      memcpy(result.clear_color, tvm_array_data(source->f_clear_color),
+      memcpy(result.clear_color, tvm_array_data(source->f_clear_0color),
              sizeof(result.clear_color));
   }
-  if (source->f_clear_colors) {
-    result.clear_colors_count = tvm_list_count(source->f_clear_colors);
+  if (source->f_clear_0colors) {
+    result.clear_colors_count = tvm_list_count(source->f_clear_0colors);
     float (*items)[4] =
         vm_lub_alloc(s, (size_t)result.clear_colors_count * sizeof(*items));
     for (int i = 0; i < result.clear_colors_count; i++) {
-      void *item = ((void **)tvm_list_data(source->f_clear_colors))[i];
+      void *item = ((void **)tvm_list_data(source->f_clear_0colors))[i];
       if (tvm_array_len(item) != 4)
         vm_lub_fail(s, "PassOpts.ClearColors: each array must have 4 elements");
       else
@@ -5041,9 +5041,9 @@ static LubPassOpts vm_lub_to_PassOpts(VmLub *s, VmLub_PassOpts *source) {
     }
     result.clear_colors = items;
   }
-  if (source->f_clear_depth.has) {
+  if (source->f_clear_0depth.has) {
     result.has_clear_depth = true;
-    result.clear_depth = source->f_clear_depth.v;
+    result.clear_depth = source->f_clear_0depth.v;
   }
   if (source->f_load.has) {
     result.has_load = true;
@@ -5098,9 +5098,9 @@ static LubDrawOpts vm_lub_to_DrawOpts(VmLub *s, VmLub_DrawOpts *source) {
     result.has_depth = true;
     result.depth = source->f_depth.v;
   }
-  if (source->f_depth_write.has) {
+  if (source->f_depth_0write.has) {
     result.has_depth_write = true;
-    result.depth_write = source->f_depth_write.v;
+    result.depth_write = source->f_depth_0write.v;
   }
   return result;
 }
@@ -5131,8 +5131,8 @@ static LubMeshData vm_lub_to_MeshData(VmLub *s, VmLub_MeshData *source) {
     result.indices_count = tvm_list_count(source->f_indices);
     result.indices = tvm_list_data(source->f_indices);
   }
-  result.vert_count = source->f_vert_count;
-  result.index_count = source->f_index_count;
+  result.vert_count = source->f_vert_0count;
+  result.index_count = source->f_index_0count;
   if (source->f_uvs) {
     result.uvs_count = tvm_list_count(source->f_uvs);
     result.uvs = tvm_list_data(source->f_uvs);
@@ -5141,13 +5141,13 @@ static LubMeshData vm_lub_to_MeshData(VmLub *s, VmLub_MeshData *source) {
     result.tangents_count = tvm_list_count(source->f_tangents);
     result.tangents = tvm_list_data(source->f_tangents);
   }
-  if (source->f_bounds_min) {
-    result.bounds_min_count = tvm_list_count(source->f_bounds_min);
-    result.bounds_min = tvm_list_data(source->f_bounds_min);
+  if (source->f_bounds_0min) {
+    result.bounds_min_count = tvm_list_count(source->f_bounds_0min);
+    result.bounds_min = tvm_list_data(source->f_bounds_0min);
   }
-  if (source->f_bounds_max) {
-    result.bounds_max_count = tvm_list_count(source->f_bounds_max);
-    result.bounds_max = tvm_list_data(source->f_bounds_max);
+  if (source->f_bounds_0max) {
+    result.bounds_max_count = tvm_list_count(source->f_bounds_0max);
+    result.bounds_max = tvm_list_data(source->f_bounds_0max);
   }
   if (source->f_cell.has) {
     result.has_cell = true;
@@ -5157,9 +5157,9 @@ static LubMeshData vm_lub_to_MeshData(VmLub *s, VmLub_MeshData *source) {
     result.colors_count = tvm_list_count(source->f_colors);
     result.colors = tvm_list_data(source->f_colors);
   }
-  if (source->f_metal_rough) {
-    result.metal_rough_count = tvm_list_count(source->f_metal_rough);
-    result.metal_rough = tvm_list_data(source->f_metal_rough);
+  if (source->f_metal_0rough) {
+    result.metal_rough_count = tvm_list_count(source->f_metal_0rough);
+    result.metal_rough = tvm_list_data(source->f_metal_0rough);
   }
   if (source->f_joints) {
     result.joints_count = tvm_list_count(source->f_joints);
@@ -5262,17 +5262,17 @@ static LubWorldOpts vm_lub_to_WorldOpts(VmLub *s, VmLub_WorldOpts *source) {
     result.has_gravity = true;
     result.gravity = source->f_gravity.v;
   }
-  if (source->f_fixed_dt.has) {
+  if (source->f_fixed_0dt.has) {
     result.has_fixed_dt = true;
-    result.fixed_dt = source->f_fixed_dt.v;
+    result.fixed_dt = source->f_fixed_0dt.v;
   }
   if (source->f_substeps.has) {
     result.has_substeps = true;
     result.substeps = source->f_substeps.v;
   }
-  if (source->f_max_steps.has) {
+  if (source->f_max_0steps.has) {
     result.has_max_steps = true;
-    result.max_steps = source->f_max_steps.v;
+    result.max_steps = source->f_max_0steps.v;
   }
   if (source->f_sleep.has) {
     result.has_sleep = true;
@@ -5282,9 +5282,9 @@ static LubWorldOpts vm_lub_to_WorldOpts(VmLub *s, VmLub_WorldOpts *source) {
     result.has_continuous = true;
     result.continuous = source->f_continuous.v;
   }
-  if (source->f_hit_event_threshold.has) {
+  if (source->f_hit_0event_0threshold.has) {
     result.has_hit_event_threshold = true;
-    result.hit_event_threshold = source->f_hit_event_threshold.v;
+    result.hit_event_threshold = source->f_hit_0event_0threshold.v;
   }
   if (source->f_callbacks) {
     result.has_callbacks = true;
@@ -5371,12 +5371,12 @@ vm_lub_to_WorldCallbacks(VmLub *s, VmLub_WorldCallbacks *source) {
     ((VmLubHeld *)result.user)->h[0] = tvm_hold(s->vm, source->f_filter);
     result.filter = vm_lub_WorldCallbacks_filter;
   }
-  if (source->f_pre_solve) {
+  if (source->f_pre_0solve) {
     if (!result.user) {
       result.user = vm_lub_held_new(s);
       result.user_release = vm_lub_held_release;
     }
-    ((VmLubHeld *)result.user)->h[1] = tvm_hold(s->vm, source->f_pre_solve);
+    ((VmLubHeld *)result.user)->h[1] = tvm_hold(s->vm, source->f_pre_0solve);
     result.pre_solve = vm_lub_WorldCallbacks_pre_solve;
   }
   if (source->f_friction) {
@@ -5421,9 +5421,9 @@ static LubBodyDesc vm_lub_to_BodyDesc(VmLub *s, VmLub_BodyDesc *source) {
     result.has_type = true;
     result.type = source->f_type.v;
   }
-  if (source->f_fixed_rotation.has) {
+  if (source->f_fixed_0rotation.has) {
     result.has_fixed_rotation = true;
-    result.fixed_rotation = source->f_fixed_rotation.v;
+    result.fixed_rotation = source->f_fixed_0rotation.v;
   }
   if (source->f_bullet.has) {
     result.has_bullet = true;
@@ -5441,21 +5441,21 @@ static LubBodyDesc vm_lub_to_BodyDesc(VmLub *s, VmLub_BodyDesc *source) {
     result.has_sleep = true;
     result.sleep = source->f_sleep.v;
   }
-  if (source->f_sleep_threshold.has) {
+  if (source->f_sleep_0threshold.has) {
     result.has_sleep_threshold = true;
-    result.sleep_threshold = source->f_sleep_threshold.v;
+    result.sleep_threshold = source->f_sleep_0threshold.v;
   }
-  if (source->f_gravity_scale.has) {
+  if (source->f_gravity_0scale.has) {
     result.has_gravity_scale = true;
-    result.gravity_scale = source->f_gravity_scale.v;
+    result.gravity_scale = source->f_gravity_0scale.v;
   }
-  if (source->f_linear_damping.has) {
+  if (source->f_linear_0damping.has) {
     result.has_linear_damping = true;
-    result.linear_damping = source->f_linear_damping.v;
+    result.linear_damping = source->f_linear_0damping.v;
   }
-  if (source->f_angular_damping.has) {
+  if (source->f_angular_0damping.has) {
     result.has_angular_damping = true;
-    result.angular_damping = source->f_angular_damping.v;
+    result.angular_damping = source->f_angular_0damping.v;
   }
   if (source->f_initial) {
     result.has_initial = true;
@@ -5521,10 +5521,10 @@ static LubBoxDesc vm_lub_to_BoxDesc(VmLub *s, VmLub_BoxDesc *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -5538,13 +5538,13 @@ static LubBoxDesc vm_lub_to_BoxDesc(VmLub *s, VmLub_BoxDesc *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5572,8 +5572,9 @@ static LubFilterDesc vm_lub_to_FilterDesc(VmLub *s, VmLub_FilterDesc *source) {
   if (!source)
     return result;
   result.has_category_bits =
-      vm_lub_bits(s, source->f_category_bits, &result.category_bits);
-  result.has_mask_bits = vm_lub_bits(s, source->f_mask_bits, &result.mask_bits);
+      vm_lub_bits(s, source->f_category_0bits, &result.category_bits);
+  result.has_mask_bits =
+      vm_lub_bits(s, source->f_mask_0bits, &result.mask_bits);
   if (source->f_group.has) {
     result.has_group = true;
     result.group = source->f_group.v;
@@ -5602,10 +5603,10 @@ static LubCircleDesc vm_lub_to_CircleDesc(VmLub *s, VmLub_CircleDesc *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -5619,13 +5620,13 @@ static LubCircleDesc vm_lub_to_CircleDesc(VmLub *s, VmLub_CircleDesc *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5665,10 +5666,10 @@ static LubCapsuleDesc vm_lub_to_CapsuleDesc(VmLub *s,
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -5682,13 +5683,13 @@ static LubCapsuleDesc vm_lub_to_CapsuleDesc(VmLub *s,
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5724,10 +5725,10 @@ static LubSegmentDesc vm_lub_to_SegmentDesc(VmLub *s,
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -5741,13 +5742,13 @@ static LubSegmentDesc vm_lub_to_SegmentDesc(VmLub *s,
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5782,10 +5783,10 @@ static LubPolygonDesc vm_lub_to_PolygonDesc(VmLub *s,
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -5799,13 +5800,13 @@ static LubPolygonDesc vm_lub_to_PolygonDesc(VmLub *s,
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5860,14 +5861,14 @@ static LubChainDesc vm_lub_to_ChainDesc(VmLub *s, VmLub_ChainDesc *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -5889,9 +5890,9 @@ static LubChainMaterial vm_lub_to_ChainMaterial(VmLub *s,
     result.has_restitution = true;
     result.restitution = source->f_restitution.v;
   }
-  if (source->f_material_id.has) {
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   return result;
 }
@@ -5909,48 +5910,48 @@ static LubJointDesc vm_lub_to_JointDesc(VmLub *s, VmLub_JointDesc *source) {
     result.type = source->f_type.v;
   }
   result.body_a =
-      (source->f_body_a ? (int32_t)source->f_body_a->host_value : 0);
+      (source->f_body_0a ? (int32_t)source->f_body_0a->host_value : 0);
   result.body_b =
-      (source->f_body_b ? (int32_t)source->f_body_b->host_value : 0);
-  if (source->f_anchor_a.has) {
+      (source->f_body_0b ? (int32_t)source->f_body_0b->host_value : 0);
+  if (source->f_anchor_0a.has) {
     result.has_anchor_a = true;
-    result.anchor_a = source->f_anchor_a.v;
+    result.anchor_a = source->f_anchor_0a.v;
   }
-  if (source->f_anchor_b.has) {
+  if (source->f_anchor_0b.has) {
     result.has_anchor_b = true;
-    result.anchor_b = source->f_anchor_b.v;
+    result.anchor_b = source->f_anchor_0b.v;
   }
-  if (source->f_local_anchor_a.has) {
+  if (source->f_local_0anchor_0a.has) {
     result.has_local_anchor_a = true;
-    result.local_anchor_a = source->f_local_anchor_a.v;
+    result.local_anchor_a = source->f_local_0anchor_0a.v;
   }
-  if (source->f_local_anchor_b.has) {
+  if (source->f_local_0anchor_0b.has) {
     result.has_local_anchor_b = true;
-    result.local_anchor_b = source->f_local_anchor_b.v;
+    result.local_anchor_b = source->f_local_0anchor_0b.v;
   }
-  if (source->f_local_axis_a.has) {
+  if (source->f_local_0axis_0a.has) {
     result.has_local_axis_a = true;
-    result.local_axis_a = source->f_local_axis_a.v;
+    result.local_axis_a = source->f_local_0axis_0a.v;
   }
-  if (source->f_reference_angle.has) {
+  if (source->f_reference_0angle.has) {
     result.has_reference_angle = true;
-    result.reference_angle = source->f_reference_angle.v;
+    result.reference_angle = source->f_reference_0angle.v;
   }
-  if (source->f_collide_connected.has) {
+  if (source->f_collide_0connected.has) {
     result.has_collide_connected = true;
-    result.collide_connected = source->f_collide_connected.v;
+    result.collide_connected = source->f_collide_0connected.v;
   }
   if (source->f_length.has) {
     result.has_length = true;
     result.length = source->f_length.v;
   }
-  if (source->f_min_length.has) {
+  if (source->f_min_0length.has) {
     result.has_min_length = true;
-    result.min_length = source->f_min_length.v;
+    result.min_length = source->f_min_0length.v;
   }
-  if (source->f_max_length.has) {
+  if (source->f_max_0length.has) {
     result.has_max_length = true;
-    result.max_length = source->f_max_length.v;
+    result.max_length = source->f_max_0length.v;
   }
   if (source->f_lower.has) {
     result.has_lower = true;
@@ -5960,33 +5961,33 @@ static LubJointDesc vm_lub_to_JointDesc(VmLub *s, VmLub_JointDesc *source) {
     result.has_upper = true;
     result.upper = source->f_upper.v;
   }
-  if (source->f_target_angle.has) {
+  if (source->f_target_0angle.has) {
     result.has_target_angle = true;
-    result.target_angle = source->f_target_angle.v;
+    result.target_angle = source->f_target_0angle.v;
   }
-  if (source->f_target_translation.has) {
+  if (source->f_target_0translation.has) {
     result.has_target_translation = true;
-    result.target_translation = source->f_target_translation.v;
+    result.target_translation = source->f_target_0translation.v;
   }
   if (source->f_hertz.has) {
     result.has_hertz = true;
     result.hertz = source->f_hertz.v;
   }
-  if (source->f_damping_ratio.has) {
+  if (source->f_damping_0ratio.has) {
     result.has_damping_ratio = true;
-    result.damping_ratio = source->f_damping_ratio.v;
+    result.damping_ratio = source->f_damping_0ratio.v;
   }
-  if (source->f_max_force.has) {
+  if (source->f_max_0force.has) {
     result.has_max_force = true;
-    result.max_force = source->f_max_force.v;
+    result.max_force = source->f_max_0force.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
-  if (source->f_motor_speed.has) {
+  if (source->f_motor_0speed.has) {
     result.has_motor_speed = true;
-    result.motor_speed = source->f_motor_speed.v;
+    result.motor_speed = source->f_motor_0speed.v;
   }
   if (source->f_spring) {
     result.has_spring = true;
@@ -6016,33 +6017,33 @@ vm_lub_to_JointSpringDesc(VmLub *s, VmLub_JointSpringDesc *source) {
     result.has_hertz = true;
     result.hertz = source->f_hertz.v;
   }
-  if (source->f_damping_ratio.has) {
+  if (source->f_damping_0ratio.has) {
     result.has_damping_ratio = true;
-    result.damping_ratio = source->f_damping_ratio.v;
+    result.damping_ratio = source->f_damping_0ratio.v;
   }
-  if (source->f_linear_hertz.has) {
+  if (source->f_linear_0hertz.has) {
     result.has_linear_hertz = true;
-    result.linear_hertz = source->f_linear_hertz.v;
+    result.linear_hertz = source->f_linear_0hertz.v;
   }
-  if (source->f_linear_damping_ratio.has) {
+  if (source->f_linear_0damping_0ratio.has) {
     result.has_linear_damping_ratio = true;
-    result.linear_damping_ratio = source->f_linear_damping_ratio.v;
+    result.linear_damping_ratio = source->f_linear_0damping_0ratio.v;
   }
-  if (source->f_angular_hertz.has) {
+  if (source->f_angular_0hertz.has) {
     result.has_angular_hertz = true;
-    result.angular_hertz = source->f_angular_hertz.v;
+    result.angular_hertz = source->f_angular_0hertz.v;
   }
-  if (source->f_angular_damping_ratio.has) {
+  if (source->f_angular_0damping_0ratio.has) {
     result.has_angular_damping_ratio = true;
-    result.angular_damping_ratio = source->f_angular_damping_ratio.v;
+    result.angular_damping_ratio = source->f_angular_0damping_0ratio.v;
   }
-  if (source->f_max_force.has) {
+  if (source->f_max_0force.has) {
     result.has_max_force = true;
-    result.max_force = source->f_max_force.v;
+    result.max_force = source->f_max_0force.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
   return result;
 }
@@ -6064,13 +6065,13 @@ vm_lub_to_JointLimitDesc(VmLub *s, VmLub_JointLimitDesc *source) {
     result.has_upper = true;
     result.upper = source->f_upper.v;
   }
-  if (source->f_min_length.has) {
+  if (source->f_min_0length.has) {
     result.has_min_length = true;
-    result.min_length = source->f_min_length.v;
+    result.min_length = source->f_min_0length.v;
   }
-  if (source->f_max_length.has) {
+  if (source->f_max_0length.has) {
     result.has_max_length = true;
-    result.max_length = source->f_max_length.v;
+    result.max_length = source->f_max_0length.v;
   }
   return result;
 }
@@ -6088,21 +6089,21 @@ vm_lub_to_JointMotorDesc(VmLub *s, VmLub_JointMotorDesc *source) {
     result.has_speed = true;
     result.speed = source->f_speed.v;
   }
-  if (source->f_max_force.has) {
+  if (source->f_max_0force.has) {
     result.has_max_force = true;
-    result.max_force = source->f_max_force.v;
+    result.max_force = source->f_max_0force.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
-  if (source->f_linear_velocity.has) {
+  if (source->f_linear_0velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = source->f_linear_velocity.v;
+    result.linear_velocity = source->f_linear_0velocity.v;
   }
-  if (source->f_angular_velocity.has) {
+  if (source->f_angular_0velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = source->f_angular_velocity.v;
+    result.angular_velocity = source->f_angular_0velocity.v;
   }
   return result;
 }
@@ -6144,9 +6145,9 @@ static LubRaycastDesc vm_lub_to_RaycastDesc(VmLub *s,
     result.has_dy = true;
     result.dy = source->f_dy.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6172,10 +6173,10 @@ static LubMaterialDesc vm_lub_to_MaterialDesc(VmLub *s,
     result.has_restitution = true;
     result.restitution = source->f_restitution.v;
   }
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   return result;
 }
@@ -6185,17 +6186,17 @@ vm_lub_to_ShapeEventsDesc(VmLub *s, VmLub_ShapeEventsDesc *source) {
   LubShapeEventsDesc result = {0};
   if (!source)
     return result;
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
   if (source->f_contact.has) {
     result.has_contact = true;
     result.contact = source->f_contact.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_hit.has) {
     result.has_hit = true;
@@ -6208,10 +6209,10 @@ static LubAabbDesc vm_lub_to_AabbDesc(VmLub *s, VmLub_AabbDesc *source) {
   LubAabbDesc result = {0};
   if (!source)
     return result;
-  result.min_x = source->f_min_x;
-  result.min_y = source->f_min_y;
-  result.max_x = source->f_max_x;
-  result.max_y = source->f_max_y;
+  result.min_x = source->f_min_0x;
+  result.min_y = source->f_min_0y;
+  result.max_x = source->f_max_0x;
+  result.max_y = source->f_max_0y;
   if (source->f_filter) {
     result.has_filter = true;
     result.filter = vm_lub_to_FilterDesc(s, source->f_filter);
@@ -6288,9 +6289,9 @@ static LubShapeCastDesc vm_lub_to_ShapeCastDesc(VmLub *s,
     result.has_dy = true;
     result.dy = source->f_dy.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6316,9 +6317,9 @@ static LubMoverDesc vm_lub_to_MoverDesc(VmLub *s, VmLub_MoverDesc *source) {
     result.has_dy = true;
     result.dy = source->f_dy.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6348,9 +6349,9 @@ static LubExplosionDesc vm_lub_to_ExplosionDesc(VmLub *s,
     result.has_falloff = true;
     result.falloff = source->f_falloff.v;
   }
-  if (source->f_impulse_per_length.has) {
+  if (source->f_impulse_0per_0length.has) {
     result.has_impulse_per_length = true;
-    result.impulse_per_length = source->f_impulse_per_length.v;
+    result.impulse_per_length = source->f_impulse_0per_0length.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6371,9 +6372,9 @@ static LubDebugOpts vm_lub_to_DebugOpts(VmLub *s, VmLub_DebugOpts *source) {
     result.has_joints = true;
     result.joints = source->f_joints.v;
   }
-  if (source->f_joint_extras.has) {
+  if (source->f_joint_0extras.has) {
     result.has_joint_extras = true;
-    result.joint_extras = source->f_joint_extras.v;
+    result.joint_extras = source->f_joint_0extras.v;
   }
   if (source->f_bounds.has) {
     result.has_bounds = true;
@@ -6383,41 +6384,41 @@ static LubDebugOpts vm_lub_to_DebugOpts(VmLub *s, VmLub_DebugOpts *source) {
     result.has_mass = true;
     result.mass = source->f_mass.v;
   }
-  if (source->f_body_names.has) {
+  if (source->f_body_0names.has) {
     result.has_body_names = true;
-    result.body_names = source->f_body_names.v;
+    result.body_names = source->f_body_0names.v;
   }
   if (source->f_contacts.has) {
     result.has_contacts = true;
     result.contacts = source->f_contacts.v;
   }
-  if (source->f_graph_colors.has) {
+  if (source->f_graph_0colors.has) {
     result.has_graph_colors = true;
-    result.graph_colors = source->f_graph_colors.v;
+    result.graph_colors = source->f_graph_0colors.v;
   }
-  if (source->f_contact_normals.has) {
+  if (source->f_contact_0normals.has) {
     result.has_contact_normals = true;
-    result.contact_normals = source->f_contact_normals.v;
+    result.contact_normals = source->f_contact_0normals.v;
   }
-  if (source->f_contact_forces.has) {
+  if (source->f_contact_0forces.has) {
     result.has_contact_forces = true;
-    result.contact_forces = source->f_contact_forces.v;
+    result.contact_forces = source->f_contact_0forces.v;
   }
-  if (source->f_contact_features.has) {
+  if (source->f_contact_0features.has) {
     result.has_contact_features = true;
-    result.contact_features = source->f_contact_features.v;
+    result.contact_features = source->f_contact_0features.v;
   }
-  if (source->f_friction_forces.has) {
+  if (source->f_friction_0forces.has) {
     result.has_friction_forces = true;
-    result.friction_forces = source->f_friction_forces.v;
+    result.friction_forces = source->f_friction_0forces.v;
   }
   if (source->f_islands.has) {
     result.has_islands = true;
     result.islands = source->f_islands.v;
   }
-  if (source->f_drawing_bounds) {
+  if (source->f_drawing_0bounds) {
     result.has_drawing_bounds = true;
-    result.drawing_bounds = vm_lub_to_AabbDesc(s, source->f_drawing_bounds);
+    result.drawing_bounds = vm_lub_to_AabbDesc(s, source->f_drawing_0bounds);
   }
   return result;
 }
@@ -6435,9 +6436,9 @@ static LubCommandOpts vm_lub_to_CommandOpts(VmLub *s,
     result.has_point = true;
     result.point = source->f_point.v;
   }
-  if (source->f_time_step.has) {
+  if (source->f_time_0step.has) {
     result.has_time_step = true;
-    result.time_step = source->f_time_step.v;
+    result.time_step = source->f_time_0step.v;
   }
   return result;
 }
@@ -6494,9 +6495,9 @@ static LubMassDataDesc vm_lub_to_MassDataDesc(VmLub *s,
     result.has_inertia = true;
     result.inertia = source->f_inertia.v;
   }
-  if (source->f_local_center.has) {
+  if (source->f_local_0center.has) {
     result.has_local_center = true;
-    result.local_center = source->f_local_center.v;
+    result.local_center = source->f_local_0center.v;
   }
   return result;
 }
@@ -6514,17 +6515,17 @@ static LubWorldOpts3d vm_lub_to_WorldOpts3d(VmLub *s,
     result.has_gravity = true;
     result.gravity = source->f_gravity.v;
   }
-  if (source->f_fixed_dt.has) {
+  if (source->f_fixed_0dt.has) {
     result.has_fixed_dt = true;
-    result.fixed_dt = source->f_fixed_dt.v;
+    result.fixed_dt = source->f_fixed_0dt.v;
   }
   if (source->f_substeps.has) {
     result.has_substeps = true;
     result.substeps = source->f_substeps.v;
   }
-  if (source->f_max_steps.has) {
+  if (source->f_max_0steps.has) {
     result.has_max_steps = true;
-    result.max_steps = source->f_max_steps.v;
+    result.max_steps = source->f_max_0steps.v;
   }
   if (source->f_sleep.has) {
     result.has_sleep = true;
@@ -6534,9 +6535,9 @@ static LubWorldOpts3d vm_lub_to_WorldOpts3d(VmLub *s,
     result.has_continuous = true;
     result.continuous = source->f_continuous.v;
   }
-  if (source->f_hit_event_threshold.has) {
+  if (source->f_hit_0event_0threshold.has) {
     result.has_hit_event_threshold = true;
-    result.hit_event_threshold = source->f_hit_event_threshold.v;
+    result.hit_event_threshold = source->f_hit_0event_0threshold.v;
   }
   if (source->f_callbacks) {
     result.has_callbacks = true;
@@ -6623,12 +6624,12 @@ vm_lub_to_WorldCallbacks3d(VmLub *s, VmLub_WorldCallbacks3d *source) {
     ((VmLubHeld *)result.user)->h[0] = tvm_hold(s->vm, source->f_filter);
     result.filter = vm_lub_WorldCallbacks3d_filter;
   }
-  if (source->f_pre_solve) {
+  if (source->f_pre_0solve) {
     if (!result.user) {
       result.user = vm_lub_held_new(s);
       result.user_release = vm_lub_held_release;
     }
-    ((VmLubHeld *)result.user)->h[1] = tvm_hold(s->vm, source->f_pre_solve);
+    ((VmLubHeld *)result.user)->h[1] = tvm_hold(s->vm, source->f_pre_0solve);
     result.pre_solve = vm_lub_WorldCallbacks3d_pre_solve;
   }
   if (source->f_friction) {
@@ -6674,9 +6675,9 @@ static LubBodyDesc3d vm_lub_to_BodyDesc3d(VmLub *s, VmLub_BodyDesc3d *source) {
     result.has_type = true;
     result.type = source->f_type.v;
   }
-  if (source->f_fixed_rotation.has) {
+  if (source->f_fixed_0rotation.has) {
     result.has_fixed_rotation = true;
-    result.fixed_rotation = source->f_fixed_rotation.v;
+    result.fixed_rotation = source->f_fixed_0rotation.v;
   }
   if (source->f_bullet.has) {
     result.has_bullet = true;
@@ -6694,21 +6695,21 @@ static LubBodyDesc3d vm_lub_to_BodyDesc3d(VmLub *s, VmLub_BodyDesc3d *source) {
     result.has_sleep = true;
     result.sleep = source->f_sleep.v;
   }
-  if (source->f_sleep_threshold.has) {
+  if (source->f_sleep_0threshold.has) {
     result.has_sleep_threshold = true;
-    result.sleep_threshold = source->f_sleep_threshold.v;
+    result.sleep_threshold = source->f_sleep_0threshold.v;
   }
-  if (source->f_gravity_scale.has) {
+  if (source->f_gravity_0scale.has) {
     result.has_gravity_scale = true;
-    result.gravity_scale = source->f_gravity_scale.v;
+    result.gravity_scale = source->f_gravity_0scale.v;
   }
-  if (source->f_linear_damping.has) {
+  if (source->f_linear_0damping.has) {
     result.has_linear_damping = true;
-    result.linear_damping = source->f_linear_damping.v;
+    result.linear_damping = source->f_linear_0damping.v;
   }
-  if (source->f_angular_damping.has) {
+  if (source->f_angular_0damping.has) {
     result.has_angular_damping = true;
-    result.angular_damping = source->f_angular_damping.v;
+    result.angular_damping = source->f_angular_0damping.v;
   }
   if (source->f_initial) {
     result.has_initial = true;
@@ -6795,10 +6796,10 @@ static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -6812,13 +6813,13 @@ static LubSphereDesc3d vm_lub_to_SphereDesc3d(VmLub *s,
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6838,8 +6839,9 @@ static LubFilterDesc3d vm_lub_to_FilterDesc3d(VmLub *s,
   if (!source)
     return result;
   result.has_category_bits =
-      vm_lub_bits(s, source->f_category_bits, &result.category_bits);
-  result.has_mask_bits = vm_lub_bits(s, source->f_mask_bits, &result.mask_bits);
+      vm_lub_bits(s, source->f_category_0bits, &result.category_bits);
+  result.has_mask_bits =
+      vm_lub_bits(s, source->f_mask_0bits, &result.mask_bits);
   if (source->f_group.has) {
     result.has_group = true;
     result.group = source->f_group.v;
@@ -6868,10 +6870,10 @@ static LubBoxDesc3d vm_lub_to_BoxDesc3d(VmLub *s, VmLub_BoxDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -6885,13 +6887,13 @@ static LubBoxDesc3d vm_lub_to_BoxDesc3d(VmLub *s, VmLub_BoxDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6933,10 +6935,10 @@ static LubCapsuleDesc3d vm_lub_to_CapsuleDesc3d(VmLub *s,
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -6950,13 +6952,13 @@ static LubCapsuleDesc3d vm_lub_to_CapsuleDesc3d(VmLub *s,
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -6990,10 +6992,10 @@ vm_lub_to_CylinderDesc3d(VmLub *s, VmLub_CylinderDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7007,13 +7009,13 @@ vm_lub_to_CylinderDesc3d(VmLub *s, VmLub_CylinderDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7025,9 +7027,9 @@ vm_lub_to_CylinderDesc3d(VmLub *s, VmLub_CylinderDesc3d *source) {
     result.has_sides = true;
     result.sides = source->f_sides.v;
   }
-  if (source->f_y_offset.has) {
+  if (source->f_y_0offset.has) {
     result.has_y_offset = true;
-    result.y_offset = source->f_y_offset.v;
+    result.y_offset = source->f_y_0offset.v;
   }
   return result;
 }
@@ -7053,10 +7055,10 @@ static LubConeDesc3d vm_lub_to_ConeDesc3d(VmLub *s, VmLub_ConeDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7070,13 +7072,13 @@ static LubConeDesc3d vm_lub_to_ConeDesc3d(VmLub *s, VmLub_ConeDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7116,10 +7118,10 @@ static LubHullDesc3d vm_lub_to_HullDesc3d(VmLub *s, VmLub_HullDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7133,13 +7135,13 @@ static LubHullDesc3d vm_lub_to_HullDesc3d(VmLub *s, VmLub_HullDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7149,9 +7151,9 @@ static LubHullDesc3d vm_lub_to_HullDesc3d(VmLub *s, VmLub_HullDesc3d *source) {
     result.points_count = tvm_list_count(source->f_points);
     result.points = tvm_list_data(source->f_points);
   }
-  if (source->f_max_vertices.has) {
+  if (source->f_max_0vertices.has) {
     result.has_max_vertices = true;
-    result.max_vertices = source->f_max_vertices.v;
+    result.max_vertices = source->f_max_0vertices.v;
   }
   return result;
 }
@@ -7177,10 +7179,10 @@ static LubMeshDesc3d vm_lub_to_MeshDesc3d(VmLub *s, VmLub_MeshDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7194,13 +7196,13 @@ static LubMeshDesc3d vm_lub_to_MeshDesc3d(VmLub *s, VmLub_MeshDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7218,29 +7220,29 @@ static LubMeshDesc3d vm_lub_to_MeshDesc3d(VmLub *s, VmLub_MeshDesc3d *source) {
     result.has_scale = true;
     result.scale = source->f_scale.v;
   }
-  if (source->f_weld_vertices.has) {
+  if (source->f_weld_0vertices.has) {
     result.has_weld_vertices = true;
-    result.weld_vertices = source->f_weld_vertices.v;
+    result.weld_vertices = source->f_weld_0vertices.v;
   }
-  if (source->f_weld_tolerance.has) {
+  if (source->f_weld_0tolerance.has) {
     result.has_weld_tolerance = true;
-    result.weld_tolerance = source->f_weld_tolerance.v;
+    result.weld_tolerance = source->f_weld_0tolerance.v;
   }
-  if (source->f_use_median_split.has) {
+  if (source->f_use_0median_0split.has) {
     result.has_use_median_split = true;
-    result.use_median_split = source->f_use_median_split.v;
+    result.use_median_split = source->f_use_0median_0split.v;
   }
-  if (source->f_identify_edges.has) {
+  if (source->f_identify_0edges.has) {
     result.has_identify_edges = true;
-    result.identify_edges = source->f_identify_edges.v;
+    result.identify_edges = source->f_identify_0edges.v;
   }
   if (source->f_materials) {
     result.materials = vm_lub_to_SurfaceMaterial3d_list(
         s, source->f_materials, &result.materials_count);
   }
-  if (source->f_material_indices) {
-    result.material_indices_count = tvm_list_count(source->f_material_indices);
-    result.material_indices = tvm_list_data(source->f_material_indices);
+  if (source->f_material_0indices) {
+    result.material_indices_count = tvm_list_count(source->f_material_0indices);
+    result.material_indices = tvm_list_data(source->f_material_0indices);
   }
   return result;
 }
@@ -7258,9 +7260,9 @@ vm_lub_to_SurfaceMaterial3d(VmLub *s, VmLub_SurfaceMaterial3d *source) {
     result.has_restitution = true;
     result.restitution = source->f_restitution.v;
   }
-  if (source->f_material_id.has) {
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   return result;
 }
@@ -7287,10 +7289,10 @@ vm_lub_to_HeightFieldDesc3d(VmLub *s, VmLub_HeightFieldDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7304,13 +7306,13 @@ vm_lub_to_HeightFieldDesc3d(VmLub *s, VmLub_HeightFieldDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7320,27 +7322,27 @@ vm_lub_to_HeightFieldDesc3d(VmLub *s, VmLub_HeightFieldDesc3d *source) {
     result.heights_count = tvm_list_count(source->f_heights);
     result.heights = tvm_list_data(source->f_heights);
   }
-  result.x_count = source->f_x_count;
-  result.z_count = source->f_z_count;
-  if (source->f_cell_width.has) {
+  result.x_count = source->f_x_0count;
+  result.z_count = source->f_z_0count;
+  if (source->f_cell_0width.has) {
     result.has_cell_width = true;
-    result.cell_width = source->f_cell_width.v;
+    result.cell_width = source->f_cell_0width.v;
   }
   if (source->f_scale.has) {
     result.has_scale = true;
     result.scale = source->f_scale.v;
   }
-  if (source->f_min_height.has) {
+  if (source->f_min_0height.has) {
     result.has_min_height = true;
-    result.min_height = source->f_min_height.v;
+    result.min_height = source->f_min_0height.v;
   }
-  if (source->f_max_height.has) {
+  if (source->f_max_0height.has) {
     result.has_max_height = true;
-    result.max_height = source->f_max_height.v;
+    result.max_height = source->f_max_0height.v;
   }
-  if (source->f_clockwise_winding.has) {
+  if (source->f_clockwise_0winding.has) {
     result.has_clockwise_winding = true;
-    result.clockwise_winding = source->f_clockwise_winding.v;
+    result.clockwise_winding = source->f_clockwise_0winding.v;
   }
   return result;
 }
@@ -7367,10 +7369,10 @@ vm_lub_to_CompoundDesc3d(VmLub *s, VmLub_CompoundDesc3d *source) {
     result.restitution = source->f_restitution.v;
   }
   result.tag = vm_lub_str(source->f_tag);
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sensor.has) {
     result.has_sensor = true;
@@ -7384,13 +7386,13 @@ vm_lub_to_CompoundDesc3d(VmLub *s, VmLub_CompoundDesc3d *source) {
     result.has_hit = true;
     result.hit = source->f_hit.v;
   }
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -7420,9 +7422,9 @@ vm_lub_to_CompoundChild3d(VmLub *s, VmLub_CompoundChild3d *source) {
     result.has_restitution = true;
     result.restitution = source->f_restitution.v;
   }
-  if (source->f_material_id.has) {
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   if (source->f_sphere) {
     result.has_sphere = true;
@@ -7516,60 +7518,60 @@ static LubJointDesc3d vm_lub_to_JointDesc3d(VmLub *s,
     result.type = source->f_type.v;
   }
   result.body_a =
-      (source->f_body_a ? (int32_t)source->f_body_a->host_value : 0);
+      (source->f_body_0a ? (int32_t)source->f_body_0a->host_value : 0);
   result.body_b =
-      (source->f_body_b ? (int32_t)source->f_body_b->host_value : 0);
-  if (source->f_anchor_a.has) {
+      (source->f_body_0b ? (int32_t)source->f_body_0b->host_value : 0);
+  if (source->f_anchor_0a.has) {
     result.has_anchor_a = true;
-    result.anchor_a = source->f_anchor_a.v;
+    result.anchor_a = source->f_anchor_0a.v;
   }
-  if (source->f_anchor_b.has) {
+  if (source->f_anchor_0b.has) {
     result.has_anchor_b = true;
-    result.anchor_b = source->f_anchor_b.v;
+    result.anchor_b = source->f_anchor_0b.v;
   }
   if (source->f_axis.has) {
     result.has_axis = true;
     result.axis = source->f_axis.v;
   }
-  if (source->f_frame_a) {
+  if (source->f_frame_0a) {
     result.has_frame_a = true;
-    result.frame_a = vm_lub_to_FrameDesc3d(s, source->f_frame_a);
+    result.frame_a = vm_lub_to_FrameDesc3d(s, source->f_frame_0a);
   }
-  if (source->f_frame_b) {
+  if (source->f_frame_0b) {
     result.has_frame_b = true;
-    result.frame_b = vm_lub_to_FrameDesc3d(s, source->f_frame_b);
+    result.frame_b = vm_lub_to_FrameDesc3d(s, source->f_frame_0b);
   }
-  if (source->f_collide_connected.has) {
+  if (source->f_collide_0connected.has) {
     result.has_collide_connected = true;
-    result.collide_connected = source->f_collide_connected.v;
+    result.collide_connected = source->f_collide_0connected.v;
   }
-  if (source->f_force_threshold.has) {
+  if (source->f_force_0threshold.has) {
     result.has_force_threshold = true;
-    result.force_threshold = source->f_force_threshold.v;
+    result.force_threshold = source->f_force_0threshold.v;
   }
-  if (source->f_torque_threshold.has) {
+  if (source->f_torque_0threshold.has) {
     result.has_torque_threshold = true;
-    result.torque_threshold = source->f_torque_threshold.v;
+    result.torque_threshold = source->f_torque_0threshold.v;
   }
-  if (source->f_constraint_hertz.has) {
+  if (source->f_constraint_0hertz.has) {
     result.has_constraint_hertz = true;
-    result.constraint_hertz = source->f_constraint_hertz.v;
+    result.constraint_hertz = source->f_constraint_0hertz.v;
   }
-  if (source->f_constraint_damping_ratio.has) {
+  if (source->f_constraint_0damping_0ratio.has) {
     result.has_constraint_damping_ratio = true;
-    result.constraint_damping_ratio = source->f_constraint_damping_ratio.v;
+    result.constraint_damping_ratio = source->f_constraint_0damping_0ratio.v;
   }
   if (source->f_length.has) {
     result.has_length = true;
     result.length = source->f_length.v;
   }
-  if (source->f_min_length.has) {
+  if (source->f_min_0length.has) {
     result.has_min_length = true;
-    result.min_length = source->f_min_length.v;
+    result.min_length = source->f_min_0length.v;
   }
-  if (source->f_max_length.has) {
+  if (source->f_max_0length.has) {
     result.has_max_length = true;
-    result.max_length = source->f_max_length.v;
+    result.max_length = source->f_max_0length.v;
   }
   if (source->f_lower.has) {
     result.has_lower = true;
@@ -7583,125 +7585,125 @@ static LubJointDesc3d vm_lub_to_JointDesc3d(VmLub *s,
     result.has_hertz = true;
     result.hertz = source->f_hertz.v;
   }
-  if (source->f_damping_ratio.has) {
+  if (source->f_damping_0ratio.has) {
     result.has_damping_ratio = true;
-    result.damping_ratio = source->f_damping_ratio.v;
+    result.damping_ratio = source->f_damping_0ratio.v;
   }
-  if (source->f_linear_hertz.has) {
+  if (source->f_linear_0hertz.has) {
     result.has_linear_hertz = true;
-    result.linear_hertz = source->f_linear_hertz.v;
+    result.linear_hertz = source->f_linear_0hertz.v;
   }
-  if (source->f_angular_hertz.has) {
+  if (source->f_angular_0hertz.has) {
     result.has_angular_hertz = true;
-    result.angular_hertz = source->f_angular_hertz.v;
+    result.angular_hertz = source->f_angular_0hertz.v;
   }
-  if (source->f_linear_damping_ratio.has) {
+  if (source->f_linear_0damping_0ratio.has) {
     result.has_linear_damping_ratio = true;
-    result.linear_damping_ratio = source->f_linear_damping_ratio.v;
+    result.linear_damping_ratio = source->f_linear_0damping_0ratio.v;
   }
-  if (source->f_angular_damping_ratio.has) {
+  if (source->f_angular_0damping_0ratio.has) {
     result.has_angular_damping_ratio = true;
-    result.angular_damping_ratio = source->f_angular_damping_ratio.v;
+    result.angular_damping_ratio = source->f_angular_0damping_0ratio.v;
   }
-  if (source->f_max_force.has) {
+  if (source->f_max_0force.has) {
     result.has_max_force = true;
-    result.max_force = source->f_max_force.v;
+    result.max_force = source->f_max_0force.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
-  if (source->f_max_velocity_force.has) {
+  if (source->f_max_0velocity_0force.has) {
     result.has_max_velocity_force = true;
-    result.max_velocity_force = source->f_max_velocity_force.v;
+    result.max_velocity_force = source->f_max_0velocity_0force.v;
   }
-  if (source->f_max_velocity_torque.has) {
+  if (source->f_max_0velocity_0torque.has) {
     result.has_max_velocity_torque = true;
-    result.max_velocity_torque = source->f_max_velocity_torque.v;
+    result.max_velocity_torque = source->f_max_0velocity_0torque.v;
   }
-  if (source->f_max_spring_force.has) {
+  if (source->f_max_0spring_0force.has) {
     result.has_max_spring_force = true;
-    result.max_spring_force = source->f_max_spring_force.v;
+    result.max_spring_force = source->f_max_0spring_0force.v;
   }
-  if (source->f_max_spring_torque.has) {
+  if (source->f_max_0spring_0torque.has) {
     result.has_max_spring_torque = true;
-    result.max_spring_torque = source->f_max_spring_torque.v;
+    result.max_spring_torque = source->f_max_0spring_0torque.v;
   }
-  if (source->f_motor_speed.has) {
+  if (source->f_motor_0speed.has) {
     result.has_motor_speed = true;
-    result.motor_speed = source->f_motor_speed.v;
+    result.motor_speed = source->f_motor_0speed.v;
   }
-  if (source->f_target_angle.has) {
+  if (source->f_target_0angle.has) {
     result.has_target_angle = true;
-    result.target_angle = source->f_target_angle.v;
+    result.target_angle = source->f_target_0angle.v;
   }
-  if (source->f_target_translation.has) {
+  if (source->f_target_0translation.has) {
     result.has_target_translation = true;
-    result.target_translation = source->f_target_translation.v;
+    result.target_translation = source->f_target_0translation.v;
   }
-  if (source->f_target_rotation.has) {
+  if (source->f_target_0rotation.has) {
     result.has_target_rotation = true;
-    result.target_rotation = source->f_target_rotation.v;
+    result.target_rotation = source->f_target_0rotation.v;
   }
-  if (source->f_linear_velocity.has) {
+  if (source->f_linear_0velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = source->f_linear_velocity.v;
+    result.linear_velocity = source->f_linear_0velocity.v;
   }
-  if (source->f_angular_velocity.has) {
+  if (source->f_angular_0velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = source->f_angular_velocity.v;
+    result.angular_velocity = source->f_angular_0velocity.v;
   }
-  if (source->f_motor_velocity.has) {
+  if (source->f_motor_0velocity.has) {
     result.has_motor_velocity = true;
-    result.motor_velocity = source->f_motor_velocity.v;
+    result.motor_velocity = source->f_motor_0velocity.v;
   }
-  if (source->f_enable_spring.has) {
+  if (source->f_enable_0spring.has) {
     result.has_enable_spring = true;
-    result.enable_spring = source->f_enable_spring.v;
+    result.enable_spring = source->f_enable_0spring.v;
   }
-  if (source->f_enable_limit.has) {
+  if (source->f_enable_0limit.has) {
     result.has_enable_limit = true;
-    result.enable_limit = source->f_enable_limit.v;
+    result.enable_limit = source->f_enable_0limit.v;
   }
-  if (source->f_enable_motor.has) {
+  if (source->f_enable_0motor.has) {
     result.has_enable_motor = true;
-    result.enable_motor = source->f_enable_motor.v;
+    result.enable_motor = source->f_enable_0motor.v;
   }
-  if (source->f_cone_angle.has) {
+  if (source->f_cone_0angle.has) {
     result.has_cone_angle = true;
-    result.cone_angle = source->f_cone_angle.v;
+    result.cone_angle = source->f_cone_0angle.v;
   }
-  if (source->f_enable_cone_limit.has) {
+  if (source->f_enable_0cone_0limit.has) {
     result.has_enable_cone_limit = true;
-    result.enable_cone_limit = source->f_enable_cone_limit.v;
+    result.enable_cone_limit = source->f_enable_0cone_0limit.v;
   }
-  if (source->f_enable_twist_limit.has) {
+  if (source->f_enable_0twist_0limit.has) {
     result.has_enable_twist_limit = true;
-    result.enable_twist_limit = source->f_enable_twist_limit.v;
+    result.enable_twist_limit = source->f_enable_0twist_0limit.v;
   }
-  if (source->f_lower_twist_angle.has) {
+  if (source->f_lower_0twist_0angle.has) {
     result.has_lower_twist_angle = true;
-    result.lower_twist_angle = source->f_lower_twist_angle.v;
+    result.lower_twist_angle = source->f_lower_0twist_0angle.v;
   }
-  if (source->f_upper_twist_angle.has) {
+  if (source->f_upper_0twist_0angle.has) {
     result.has_upper_twist_angle = true;
-    result.upper_twist_angle = source->f_upper_twist_angle.v;
+    result.upper_twist_angle = source->f_upper_0twist_0angle.v;
   }
-  if (source->f_lock_linear_x.has) {
+  if (source->f_lock_0linear_0x.has) {
     result.has_lock_linear_x = true;
-    result.lock_linear_x = source->f_lock_linear_x.v;
+    result.lock_linear_x = source->f_lock_0linear_0x.v;
   }
-  if (source->f_lock_linear_y.has) {
+  if (source->f_lock_0linear_0y.has) {
     result.has_lock_linear_y = true;
-    result.lock_linear_y = source->f_lock_linear_y.v;
+    result.lock_linear_y = source->f_lock_0linear_0y.v;
   }
-  if (source->f_lock_linear_z.has) {
+  if (source->f_lock_0linear_0z.has) {
     result.has_lock_linear_z = true;
-    result.lock_linear_z = source->f_lock_linear_z.v;
+    result.lock_linear_z = source->f_lock_0linear_0z.v;
   }
-  if (source->f_lock_angular_x_y.has) {
+  if (source->f_lock_0angular_0x_0y.has) {
     result.has_lock_angular_x_y = true;
-    result.lock_angular_x_y = source->f_lock_angular_x_y.v;
+    result.lock_angular_x_y = source->f_lock_0angular_0x_0y.v;
   }
   if (source->f_spring) {
     result.has_spring = true;
@@ -7731,29 +7733,29 @@ vm_lub_to_JointSpringDesc3d(VmLub *s, VmLub_JointSpringDesc3d *source) {
     result.has_hertz = true;
     result.hertz = source->f_hertz.v;
   }
-  if (source->f_damping_ratio.has) {
+  if (source->f_damping_0ratio.has) {
     result.has_damping_ratio = true;
-    result.damping_ratio = source->f_damping_ratio.v;
+    result.damping_ratio = source->f_damping_0ratio.v;
   }
-  if (source->f_linear_hertz.has) {
+  if (source->f_linear_0hertz.has) {
     result.has_linear_hertz = true;
-    result.linear_hertz = source->f_linear_hertz.v;
+    result.linear_hertz = source->f_linear_0hertz.v;
   }
-  if (source->f_linear_damping_ratio.has) {
+  if (source->f_linear_0damping_0ratio.has) {
     result.has_linear_damping_ratio = true;
-    result.linear_damping_ratio = source->f_linear_damping_ratio.v;
+    result.linear_damping_ratio = source->f_linear_0damping_0ratio.v;
   }
-  if (source->f_angular_hertz.has) {
+  if (source->f_angular_0hertz.has) {
     result.has_angular_hertz = true;
-    result.angular_hertz = source->f_angular_hertz.v;
+    result.angular_hertz = source->f_angular_0hertz.v;
   }
-  if (source->f_angular_damping_ratio.has) {
+  if (source->f_angular_0damping_0ratio.has) {
     result.has_angular_damping_ratio = true;
-    result.angular_damping_ratio = source->f_angular_damping_ratio.v;
+    result.angular_damping_ratio = source->f_angular_0damping_0ratio.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
   return result;
 }
@@ -7775,25 +7777,25 @@ vm_lub_to_JointLimitDesc3d(VmLub *s, VmLub_JointLimitDesc3d *source) {
     result.has_upper = true;
     result.upper = source->f_upper.v;
   }
-  if (source->f_min_length.has) {
+  if (source->f_min_0length.has) {
     result.has_min_length = true;
-    result.min_length = source->f_min_length.v;
+    result.min_length = source->f_min_0length.v;
   }
-  if (source->f_max_length.has) {
+  if (source->f_max_0length.has) {
     result.has_max_length = true;
-    result.max_length = source->f_max_length.v;
+    result.max_length = source->f_max_0length.v;
   }
-  if (source->f_cone_angle.has) {
+  if (source->f_cone_0angle.has) {
     result.has_cone_angle = true;
-    result.cone_angle = source->f_cone_angle.v;
+    result.cone_angle = source->f_cone_0angle.v;
   }
-  if (source->f_lower_twist_angle.has) {
+  if (source->f_lower_0twist_0angle.has) {
     result.has_lower_twist_angle = true;
-    result.lower_twist_angle = source->f_lower_twist_angle.v;
+    result.lower_twist_angle = source->f_lower_0twist_0angle.v;
   }
-  if (source->f_upper_twist_angle.has) {
+  if (source->f_upper_0twist_0angle.has) {
     result.has_upper_twist_angle = true;
-    result.upper_twist_angle = source->f_upper_twist_angle.v;
+    result.upper_twist_angle = source->f_upper_0twist_0angle.v;
   }
   return result;
 }
@@ -7811,33 +7813,33 @@ vm_lub_to_JointMotorDesc3d(VmLub *s, VmLub_JointMotorDesc3d *source) {
     result.has_speed = true;
     result.speed = source->f_speed.v;
   }
-  if (source->f_max_force.has) {
+  if (source->f_max_0force.has) {
     result.has_max_force = true;
-    result.max_force = source->f_max_force.v;
+    result.max_force = source->f_max_0force.v;
   }
-  if (source->f_max_torque.has) {
+  if (source->f_max_0torque.has) {
     result.has_max_torque = true;
-    result.max_torque = source->f_max_torque.v;
+    result.max_torque = source->f_max_0torque.v;
   }
   if (source->f_velocity.has) {
     result.has_velocity = true;
     result.velocity = source->f_velocity.v;
   }
-  if (source->f_linear_velocity.has) {
+  if (source->f_linear_0velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = source->f_linear_velocity.v;
+    result.linear_velocity = source->f_linear_0velocity.v;
   }
-  if (source->f_angular_velocity.has) {
+  if (source->f_angular_0velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = source->f_angular_velocity.v;
+    result.angular_velocity = source->f_angular_0velocity.v;
   }
-  if (source->f_max_velocity_force.has) {
+  if (source->f_max_0velocity_0force.has) {
     result.has_max_velocity_force = true;
-    result.max_velocity_force = source->f_max_velocity_force.v;
+    result.max_velocity_force = source->f_max_0velocity_0force.v;
   }
-  if (source->f_max_velocity_torque.has) {
+  if (source->f_max_0velocity_0torque.has) {
     result.has_max_velocity_torque = true;
-    result.max_velocity_torque = source->f_max_velocity_torque.v;
+    result.max_velocity_torque = source->f_max_0velocity_0torque.v;
   }
   return result;
 }
@@ -7855,9 +7857,9 @@ vm_lub_to_JointTargetDesc3d(VmLub *s, VmLub_JointTargetDesc3d *source) {
     result.has_angle = true;
     result.angle = source->f_angle.v;
   }
-  if (source->f_steering_angle.has) {
+  if (source->f_steering_0angle.has) {
     result.has_steering_angle = true;
-    result.steering_angle = source->f_steering_angle.v;
+    result.steering_angle = source->f_steering_0angle.v;
   }
   if (source->f_quat.has) {
     result.has_quat = true;
@@ -7867,13 +7869,13 @@ vm_lub_to_JointTargetDesc3d(VmLub *s, VmLub_JointTargetDesc3d *source) {
     result.has_euler = true;
     result.euler = source->f_euler.v;
   }
-  if (source->f_linear_velocity.has) {
+  if (source->f_linear_0velocity.has) {
     result.has_linear_velocity = true;
-    result.linear_velocity = source->f_linear_velocity.v;
+    result.linear_velocity = source->f_linear_0velocity.v;
   }
-  if (source->f_angular_velocity.has) {
+  if (source->f_angular_0velocity.has) {
     result.has_angular_velocity = true;
-    result.angular_velocity = source->f_angular_velocity.v;
+    result.angular_velocity = source->f_angular_0velocity.v;
   }
   return result;
 }
@@ -7898,9 +7900,9 @@ static LubMoverDesc3d vm_lub_to_MoverDesc3d(VmLub *s,
     result.has_dz = true;
     result.dz = source->f_dz.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -8009,9 +8011,9 @@ static LubTargetDesc3d vm_lub_to_TargetDesc3d(VmLub *s,
     result.has_euler = true;
     result.euler = source->f_euler.v;
   }
-  if (source->f_time_step.has) {
+  if (source->f_time_0step.has) {
     result.has_time_step = true;
-    result.time_step = source->f_time_step.v;
+    result.time_step = source->f_time_0step.v;
   }
   if (source->f_wake.has) {
     result.has_wake = true;
@@ -8049,9 +8051,9 @@ static LubRaycastDesc3d vm_lub_to_RaycastDesc3d(VmLub *s,
     result.has_dz = true;
     result.dz = source->f_dz.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -8064,12 +8066,12 @@ static LubAabbDesc3d vm_lub_to_AabbDesc3d(VmLub *s, VmLub_AabbDesc3d *source) {
   LubAabbDesc3d result = {0};
   if (!source)
     return result;
-  result.min_x = source->f_min_x;
-  result.min_y = source->f_min_y;
-  result.min_z = source->f_min_z;
-  result.max_x = source->f_max_x;
-  result.max_y = source->f_max_y;
-  result.max_z = source->f_max_z;
+  result.min_x = source->f_min_0x;
+  result.min_y = source->f_min_0y;
+  result.min_z = source->f_min_0z;
+  result.max_x = source->f_max_0x;
+  result.max_y = source->f_max_0y;
+  result.max_z = source->f_max_0z;
   if (source->f_filter) {
     result.has_filter = true;
     result.filter = vm_lub_to_FilterDesc3d(s, source->f_filter);
@@ -8106,9 +8108,9 @@ vm_lub_to_ShapeProxyDesc3d(VmLub *s, VmLub_ShapeProxyDesc3d *source) {
     result.has_dz = true;
     result.dz = source->f_dz.v;
   }
-  if (source->f_max_fraction.has) {
+  if (source->f_max_0fraction.has) {
     result.has_max_fraction = true;
-    result.max_fraction = source->f_max_fraction.v;
+    result.max_fraction = source->f_max_0fraction.v;
   }
   if (source->f_filter) {
     result.has_filter = true;
@@ -8180,10 +8182,10 @@ vm_lub_to_MaterialDesc3d(VmLub *s, VmLub_MaterialDesc3d *source) {
     result.has_restitution = true;
     result.restitution = source->f_restitution.v;
   }
-  result.material_name = vm_lub_str(source->f_material_name);
-  if (source->f_material_id.has) {
+  result.material_name = vm_lub_str(source->f_material_0name);
+  if (source->f_material_0id.has) {
     result.has_material_id = true;
-    result.material_id = source->f_material_id.v;
+    result.material_id = source->f_material_0id.v;
   }
   return result;
 }
@@ -8193,17 +8195,17 @@ vm_lub_to_ShapeEventsDesc3d(VmLub *s, VmLub_ShapeEventsDesc3d *source) {
   LubShapeEventsDesc3d result = {0};
   if (!source)
     return result;
-  if (source->f_sensor_events.has) {
+  if (source->f_sensor_0events.has) {
     result.has_sensor_events = true;
-    result.sensor_events = source->f_sensor_events.v;
+    result.sensor_events = source->f_sensor_0events.v;
   }
   if (source->f_contact.has) {
     result.has_contact = true;
     result.contact = source->f_contact.v;
   }
-  if (source->f_pre_solve.has) {
+  if (source->f_pre_0solve.has) {
     result.has_pre_solve = true;
-    result.pre_solve = source->f_pre_solve.v;
+    result.pre_solve = source->f_pre_0solve.v;
   }
   if (source->f_hit.has) {
     result.has_hit = true;
@@ -8224,40 +8226,40 @@ static VmLub_XrView *vm_lub_from_XrView(VmLub *s, const LubXrView *source) {
   if (result->f_orientation)
     memcpy(tvm_array_data(result->f_orientation), source->orientation,
            sizeof(source->orientation));
-  result->f_view_projection = vm_lub_array(s, &s->types[16], 16);
-  if (result->f_view_projection)
-    memcpy(tvm_array_data(result->f_view_projection), source->view_projection,
+  result->f_view_0projection = vm_lub_array(s, &s->types[16], 16);
+  if (result->f_view_0projection)
+    memcpy(tvm_array_data(result->f_view_0projection), source->view_projection,
            sizeof(source->view_projection));
   return result;
 }
 static VmLub_XrInput *vm_lub_from_XrInput(VmLub *s, const LubXrInput *source) {
   VmLub_XrInput *result = vm_lub_new(s, &s->types[17], sizeof(*result));
   result->f_active = source->active;
-  result->f_stick_x = source->stick_x;
-  result->f_stick_y = source->stick_y;
+  result->f_stick_0x = source->stick_x;
+  result->f_stick_0y = source->stick_y;
   result->f_trigger = source->trigger;
   result->f_grip = source->grip;
   result->f_primary = source->primary;
   result->f_secondary = source->secondary;
   result->f_menu = source->menu;
-  result->f_stick_click = source->stick_click;
-  result->f_pose_valid = source->pose_valid;
-  result->f_aim_position = vm_lub_array(s, &s->types[16], 3);
-  if (result->f_aim_position)
-    memcpy(tvm_array_data(result->f_aim_position), source->aim_position,
+  result->f_stick_0click = source->stick_click;
+  result->f_pose_0valid = source->pose_valid;
+  result->f_aim_0position = vm_lub_array(s, &s->types[16], 3);
+  if (result->f_aim_0position)
+    memcpy(tvm_array_data(result->f_aim_0position), source->aim_position,
            sizeof(source->aim_position));
-  result->f_aim_orientation = vm_lub_array(s, &s->types[16], 4);
-  if (result->f_aim_orientation)
-    memcpy(tvm_array_data(result->f_aim_orientation), source->aim_orientation,
+  result->f_aim_0orientation = vm_lub_array(s, &s->types[16], 4);
+  if (result->f_aim_0orientation)
+    memcpy(tvm_array_data(result->f_aim_0orientation), source->aim_orientation,
            sizeof(source->aim_orientation));
-  result->f_grip_position = vm_lub_array(s, &s->types[16], 3);
-  if (result->f_grip_position)
-    memcpy(tvm_array_data(result->f_grip_position), source->grip_position,
+  result->f_grip_0position = vm_lub_array(s, &s->types[16], 3);
+  if (result->f_grip_0position)
+    memcpy(tvm_array_data(result->f_grip_0position), source->grip_position,
            sizeof(source->grip_position));
-  result->f_grip_orientation = vm_lub_array(s, &s->types[16], 4);
-  if (result->f_grip_orientation)
-    memcpy(tvm_array_data(result->f_grip_orientation), source->grip_orientation,
-           sizeof(source->grip_orientation));
+  result->f_grip_0orientation = vm_lub_array(s, &s->types[16], 4);
+  if (result->f_grip_0orientation)
+    memcpy(tvm_array_data(result->f_grip_0orientation),
+           source->grip_orientation, sizeof(source->grip_orientation));
   return result;
 }
 static VmLub_ProjectInputs *
@@ -8275,8 +8277,8 @@ static VmLub_AppStatus *vm_lub_from_AppStatus(VmLub *s,
   result->f_running = source->running;
   result->f_reloads = source->reloads;
   result->f_restarts = source->restarts;
-  result->f_build_error = vm_lub_string(s, source->build_error);
-  result->f_reload_notes = vm_lub_string(s, source->reload_notes);
+  result->f_build_0error = vm_lub_string(s, source->build_error);
+  result->f_reload_0notes = vm_lub_string(s, source->reload_notes);
   return result;
 }
 static VmLub_PickHit *vm_lub_from_PickHit(VmLub *s, const LubPickHit *source) {
@@ -8309,8 +8311,8 @@ static VmLub_MeshData *vm_lub_from_MeshData(VmLub *s,
   result->f_indices =
       vm_lub_list(s, &s->types[24], NULL, source->indices,
                   source->indices_count, sizeof(*source->indices));
-  result->f_vert_count = source->vert_count;
-  result->f_index_count = source->index_count;
+  result->f_vert_0count = source->vert_count;
+  result->f_index_0count = source->index_count;
   result->f_uvs =
       (source->uvs ? vm_lub_list(s, &s->types[23], NULL, source->uvs,
                                  source->uvs_count, sizeof(*source->uvs))
@@ -8320,12 +8322,12 @@ static VmLub_MeshData *vm_lub_from_MeshData(VmLub *s,
            ? vm_lub_list(s, &s->types[23], NULL, source->tangents,
                          source->tangents_count, sizeof(*source->tangents))
            : NULL);
-  result->f_bounds_min =
+  result->f_bounds_0min =
       (source->bounds_min
            ? vm_lub_list(s, &s->types[23], NULL, source->bounds_min,
                          source->bounds_min_count, sizeof(*source->bounds_min))
            : NULL);
-  result->f_bounds_max =
+  result->f_bounds_0max =
       (source->bounds_max
            ? vm_lub_list(s, &s->types[23], NULL, source->bounds_max,
                          source->bounds_max_count, sizeof(*source->bounds_max))
@@ -8336,7 +8338,7 @@ static VmLub_MeshData *vm_lub_from_MeshData(VmLub *s,
            ? vm_lub_list(s, &s->types[23], NULL, source->colors,
                          source->colors_count, sizeof(*source->colors))
            : NULL);
-  result->f_metal_rough =
+  result->f_metal_0rough =
       (source->metal_rough
            ? vm_lub_list(s, &s->types[23], NULL, source->metal_rough,
                          source->metal_rough_count,
@@ -8370,7 +8372,7 @@ static VmLub_GltfPrimitive *
 vm_lub_from_GltfPrimitive(VmLub *s, const LubGltfPrimitive *source) {
   VmLub_GltfPrimitive *result = vm_lub_new(s, &s->types[26], sizeof(*result));
   result->f_mesh = vm_lub_from_MeshData(s, &source->mesh);
-  result->f_material_index = source->material_index;
+  result->f_material_0index = source->material_index;
   result->f_material = source->has_material
                            ? vm_lub_from_GltfMaterial(s, &source->material)
                            : NULL;
@@ -8379,19 +8381,19 @@ vm_lub_from_GltfPrimitive(VmLub *s, const LubGltfPrimitive *source) {
 static VmLub_GltfMaterial *
 vm_lub_from_GltfMaterial(VmLub *s, const LubGltfMaterial *source) {
   VmLub_GltfMaterial *result = vm_lub_new(s, &s->types[27], sizeof(*result));
-  result->f_base_color_factor = vm_lub_list(
+  result->f_base_0color_0factor = vm_lub_list(
       s, &s->types[23], NULL, source->base_color_factor,
       source->base_color_factor_count, sizeof(*source->base_color_factor));
-  result->f_metallic_factor = source->metallic_factor;
-  result->f_roughness_factor = source->roughness_factor;
-  result->f_alpha_mode = source->alpha_mode;
-  result->f_alpha_cutoff = source->alpha_cutoff;
-  result->f_double_sided = source->double_sided;
-  result->f_normal_scale = source->normal_scale;
-  result->f_base_color_path = vm_lub_string(s, source->base_color_path);
-  result->f_metallic_roughness_path =
+  result->f_metallic_0factor = source->metallic_factor;
+  result->f_roughness_0factor = source->roughness_factor;
+  result->f_alpha_0mode = source->alpha_mode;
+  result->f_alpha_0cutoff = source->alpha_cutoff;
+  result->f_double_0sided = source->double_sided;
+  result->f_normal_0scale = source->normal_scale;
+  result->f_base_0color_0path = vm_lub_string(s, source->base_color_path);
+  result->f_metallic_0roughness_0path =
       vm_lub_string(s, source->metallic_roughness_path);
-  result->f_normal_path = vm_lub_string(s, source->normal_path);
+  result->f_normal_0path = vm_lub_string(s, source->normal_path);
   result->f_name = vm_lub_string(s, source->name);
   return result;
 }
@@ -8400,7 +8402,7 @@ vm_lub_from_FontMetrics(VmLub *s, const LubFontMetrics *source) {
   VmLub_FontMetrics *result = vm_lub_new(s, &s->types[28], sizeof(*result));
   result->f_ascent = source->ascent;
   result->f_descent = source->descent;
-  result->f_line_gap = source->line_gap;
+  result->f_line_0gap = source->line_gap;
   return result;
 }
 static VmLub_GlyphBitmap *
@@ -8469,7 +8471,7 @@ vm_lub_from_ProfileLine(VmLub *s, const LubProfileLine *source) {
 static VmLub_GcPause *vm_lub_from_GcPause(VmLub *s, const LubGcPause *source) {
   VmLub_GcPause *result = vm_lub_new(s, &s->types[36], sizeof(*result));
   result->f_ms = source->ms;
-  result->f_live_kb = source->live_kb;
+  result->f_live_0kb = source->live_kb;
   return result;
 }
 static VmLub_KeptObject *vm_lub_from_KeptObject(VmLub *s,
@@ -8497,14 +8499,14 @@ static VmLub_ShapeView *vm_lub_from_ShapeView(VmLub *s,
   result->f_tag = vm_lub_string(s, source->tag);
   result->f_chain = vm_lub_string(s, source->chain);
   result->f_segment = (VmLubOptBool){source->has_segment, source->segment};
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -8517,15 +8519,15 @@ vm_lub_from_PreSolveContact(VmLub *s, const LubPreSolveContact *source) {
   result->f_b = vm_lub_from_ShapeView(s, &source->b);
   result->f_nx = source->nx;
   result->f_ny = source->ny;
-  result->f_rolling_impulse = source->rolling_impulse;
-  result->f_point_count = source->point_count;
+  result->f_rolling_0impulse = source->rolling_impulse;
+  result->f_point_0count = source->point_count;
   result->f_points = vm_lub_from_ManifoldPoint_list(s, NULL, source->points,
                                                     source->points_count);
   result->f_x = (VmLubOptF32){source->has_x, source->x};
   result->f_y = (VmLubOptF32){source->has_y, source->y};
   result->f_separation =
       (VmLubOptF32){source->has_separation, source->separation};
-  result->f_normal_velocity =
+  result->f_normal_0velocity =
       (VmLubOptF32){source->has_normal_velocity, source->normal_velocity};
   return result;
 }
@@ -8534,15 +8536,15 @@ vm_lub_from_ManifoldPoint(VmLub *s, const LubManifoldPoint *source) {
   VmLub_ManifoldPoint *result = vm_lub_new(s, &s->types[41], sizeof(*result));
   result->f_x = source->x;
   result->f_y = source->y;
-  result->f_anchor_a_x = source->anchor_a_x;
-  result->f_anchor_a_y = source->anchor_a_y;
-  result->f_anchor_b_x = source->anchor_b_x;
-  result->f_anchor_b_y = source->anchor_b_y;
+  result->f_anchor_0a_0x = source->anchor_a_x;
+  result->f_anchor_0a_0y = source->anchor_a_y;
+  result->f_anchor_0b_0x = source->anchor_b_x;
+  result->f_anchor_0b_0y = source->anchor_b_y;
   result->f_separation = source->separation;
-  result->f_normal_impulse = source->normal_impulse;
-  result->f_tangent_impulse = source->tangent_impulse;
-  result->f_total_normal_impulse = source->total_normal_impulse;
-  result->f_normal_velocity = source->normal_velocity;
+  result->f_normal_0impulse = source->normal_impulse;
+  result->f_tangent_0impulse = source->tangent_impulse;
+  result->f_total_0normal_0impulse = source->total_normal_impulse;
+  result->f_normal_0velocity = source->normal_velocity;
   result->f_id = source->id;
   result->f_persisted = source->persisted;
   return result;
@@ -8553,7 +8555,7 @@ vm_lub_from_MaterialView(VmLub *s, const LubMaterialView *source) {
   result->f_friction = (VmLubOptF32){source->has_friction, source->friction};
   result->f_restitution =
       (VmLubOptF32){source->has_restitution, source->restitution};
-  result->f_material_id = source->material_id;
+  result->f_material_0id = source->material_id;
   return result;
 }
 static VmLub_WorldInfo *vm_lub_from_WorldInfo(VmLub *s,
@@ -8565,25 +8567,25 @@ static VmLub_WorldInfo *vm_lub_from_WorldInfo(VmLub *s,
   result->f_generation = source->generation;
   result->f_begun = source->begun;
   result->f_prune = source->prune;
-  result->f_fixed_dt = source->fixed_dt;
+  result->f_fixed_0dt = source->fixed_dt;
   result->f_substeps = source->substeps;
-  result->f_max_steps = source->max_steps;
+  result->f_max_0steps = source->max_steps;
   result->f_accumulator = source->accumulator;
-  result->f_pending_commands = source->pending_commands;
+  result->f_pending_0commands = source->pending_commands;
   result->f_callbacks = vm_lub_from_WorldCallbackInfo(s, &source->callbacks);
   result->f_gravity = (VmLubOpt_Vec2d){source->has_gravity, source->gravity};
   result->f_sleep = (VmLubOptBool){source->has_sleep, source->sleep};
   result->f_continuous =
       (VmLubOptBool){source->has_continuous, source->continuous};
-  result->f_warm_starting =
+  result->f_warm_0starting =
       (VmLubOptBool){source->has_warm_starting, source->warm_starting};
-  result->f_restitution_threshold = (VmLubOptF32){
+  result->f_restitution_0threshold = (VmLubOptF32){
       source->has_restitution_threshold, source->restitution_threshold};
-  result->f_hit_event_threshold = (VmLubOptF32){source->has_hit_event_threshold,
-                                                source->hit_event_threshold};
-  result->f_maximum_linear_speed = (VmLubOptF32){
+  result->f_hit_0event_0threshold = (VmLubOptF32){
+      source->has_hit_event_threshold, source->hit_event_threshold};
+  result->f_maximum_0linear_0speed = (VmLubOptF32){
       source->has_maximum_linear_speed, source->maximum_linear_speed};
-  result->f_awake_body_count =
+  result->f_awake_0body_0count =
       (VmLubOptI32){source->has_awake_body_count, source->awake_body_count};
   return result;
 }
@@ -8592,7 +8594,7 @@ vm_lub_from_WorldCallbackInfo(VmLub *s, const LubWorldCallbackInfo *source) {
   VmLub_WorldCallbackInfo *result =
       vm_lub_new(s, &s->types[44], sizeof(*result));
   result->f_filter = source->filter;
-  result->f_pre_solve = source->pre_solve;
+  result->f_pre_0solve = source->pre_solve;
   result->f_friction = source->friction;
   result->f_restitution = source->restitution;
   return result;
@@ -8605,18 +8607,18 @@ static VmLub_JointInfo *vm_lub_from_JointInfo(VmLub *s,
   result->f_a = vm_lub_string(s, source->a);
   result->f_b = vm_lub_string(s, source->b);
   result->f_valid = source->valid;
-  result->f_collide_connected = source->collide_connected;
+  result->f_collide_0connected = source->collide_connected;
   result->f_force = source->force;
   result->f_torque = source->torque;
-  result->f_linear_separation = source->linear_separation;
-  result->f_angular_separation = source->angular_separation;
-  result->f_local_anchor_a =
+  result->f_linear_0separation = source->linear_separation;
+  result->f_angular_0separation = source->angular_separation;
+  result->f_local_0anchor_0a =
       (VmLubOpt_Vec2d){source->has_local_anchor_a, source->local_anchor_a};
-  result->f_local_anchor_b =
+  result->f_local_0anchor_0b =
       (VmLubOpt_Vec2d){source->has_local_anchor_b, source->local_anchor_b};
-  result->f_local_axis_a =
+  result->f_local_0axis_0a =
       (VmLubOpt_Vec2d){source->has_local_axis_a, source->local_axis_a};
-  result->f_reference_angle =
+  result->f_reference_0angle =
       (VmLubOptF32){source->has_reference_angle, source->reference_angle};
   return result;
 }
@@ -8627,13 +8629,13 @@ static VmLub_StepInfo *vm_lub_from_StepInfo(VmLub *s,
   result->f_commands = source->commands;
   result->f_alpha = source->alpha;
   result->f_dropped = source->dropped;
-  result->f_contact_begins = source->contact_begins;
-  result->f_contact_ends = source->contact_ends;
-  result->f_contact_hits = source->contact_hits;
-  result->f_sensor_begins = source->sensor_begins;
-  result->f_sensor_ends = source->sensor_ends;
-  result->f_body_moves = source->body_moves;
-  result->f_body_events = source->body_events;
+  result->f_contact_0begins = source->contact_begins;
+  result->f_contact_0ends = source->contact_ends;
+  result->f_contact_0hits = source->contact_hits;
+  result->f_sensor_0begins = source->sensor_begins;
+  result->f_sensor_0ends = source->sensor_ends;
+  result->f_body_0moves = source->body_moves;
+  result->f_body_0events = source->body_events;
   return result;
 }
 static VmLub_Pose *vm_lub_from_Pose(VmLub *s, const LubPose *source) {
@@ -8647,7 +8649,7 @@ static VmLub_Pose *vm_lub_from_Pose(VmLub *s, const LubPose *source) {
   result->f_awake = source->awake;
   result->f_enabled = source->enabled;
   result->f_sleep = source->sleep;
-  result->f_sleep_threshold = source->sleep_threshold;
+  result->f_sleep_0threshold = source->sleep_threshold;
   return result;
 }
 static VmLub_Velocity *vm_lub_from_Velocity(VmLub *s,
@@ -8664,7 +8666,7 @@ static VmLub_MassData *vm_lub_from_MassData(VmLub *s,
   result->f_mass = source->mass;
   result->f_inertia = source->inertia;
   result->f_center = source->center;
-  result->f_local_center = source->local_center;
+  result->f_local_0center = source->local_center;
   return result;
 }
 static VmLub_JointView *vm_lub_from_JointView(VmLub *s,
@@ -8684,7 +8686,7 @@ vm_lub_from_ContactData(VmLub *s, const LubContactData *source) {
   result->f_b = vm_lub_from_ShapeView(s, &source->b);
   result->f_nx = source->nx;
   result->f_ny = source->ny;
-  result->f_point_count = source->point_count;
+  result->f_point_0count = source->point_count;
   result->f_x = (VmLubOptF32){source->has_x, source->x};
   result->f_y = (VmLubOptF32){source->has_y, source->y};
   result->f_separation =
@@ -8704,10 +8706,10 @@ vm_lub_from_ShapeRayHit(VmLub *s, const LubShapeRayHit *source) {
 }
 static VmLub_Aabb *vm_lub_from_Aabb(VmLub *s, const LubAabb *source) {
   VmLub_Aabb *result = vm_lub_new(s, &s->types[53], sizeof(*result));
-  result->f_min_x = source->min_x;
-  result->f_min_y = source->min_y;
-  result->f_max_x = source->max_x;
-  result->f_max_y = source->max_y;
+  result->f_min_0x = source->min_x;
+  result->f_min_0y = source->min_y;
+  result->f_max_0x = source->max_x;
+  result->f_max_0y = source->max_y;
   return result;
 }
 static VmLub_ShapeInfo *vm_lub_from_ShapeInfo(VmLub *s,
@@ -8718,14 +8720,14 @@ static VmLub_ShapeInfo *vm_lub_from_ShapeInfo(VmLub *s,
   result->f_tag = vm_lub_string(s, source->tag);
   result->f_chain = vm_lub_string(s, source->chain);
   result->f_segment = (VmLubOptBool){source->has_segment, source->segment};
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -8733,9 +8735,9 @@ static VmLub_ShapeInfo *vm_lub_from_ShapeInfo(VmLub *s,
   result->f_friction = source->friction;
   result->f_restitution = source->restitution;
   result->f_sensor = source->sensor;
-  result->f_sensor_events = source->sensor_events;
+  result->f_sensor_0events = source->sensor_events;
   result->f_contact = source->contact;
-  result->f_pre_solve = source->pre_solve;
+  result->f_pre_0solve = source->pre_solve;
   result->f_hit = source->hit;
   result->f_filter = vm_lub_from_FilterInfo(s, &source->filter);
   result->f_aabb = vm_lub_from_Aabb(s, &source->aabb);
@@ -8744,8 +8746,8 @@ static VmLub_ShapeInfo *vm_lub_from_ShapeInfo(VmLub *s,
 static VmLub_FilterInfo *vm_lub_from_FilterInfo(VmLub *s,
                                                 const LubFilterInfo *source) {
   VmLub_FilterInfo *result = vm_lub_new(s, &s->types[55], sizeof(*result));
-  result->f_category_bits = vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits = vm_lub_bits_string(s, source->mask_bits);
+  result->f_category_0bits = vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits = vm_lub_bits_string(s, source->mask_bits);
   result->f_group = source->group;
   return result;
 }
@@ -8756,10 +8758,10 @@ vm_lub_from_ContactEvent(VmLub *s, const LubContactEvent *source) {
   result->f_b = vm_lub_from_ShapeView(s, &source->b);
   result->f_nx = source->nx;
   result->f_ny = source->ny;
-  result->f_point_count = source->point_count;
+  result->f_point_0count = source->point_count;
   result->f_x = source->x;
   result->f_y = source->y;
-  result->f_approach_speed =
+  result->f_approach_0speed =
       (VmLubOptF32){source->has_approach_speed, source->approach_speed};
   return result;
 }
@@ -8771,7 +8773,7 @@ static VmLub_BodyEvent *vm_lub_from_BodyEvent(VmLub *s,
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_angle = source->angle;
-  result->f_fell_asleep = source->fell_asleep;
+  result->f_fell_0asleep = source->fell_asleep;
   return result;
 }
 static VmLub_SensorEvent *
@@ -8788,14 +8790,14 @@ static VmLub_RayHit *vm_lub_from_RayHit(VmLub *s, const LubRayHit *source) {
   result->f_tag = vm_lub_string(s, source->tag);
   result->f_chain = vm_lub_string(s, source->chain);
   result->f_segment = (VmLubOptBool){source->has_segment, source->segment};
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -8804,9 +8806,9 @@ static VmLub_RayHit *vm_lub_from_RayHit(VmLub *s, const LubRayHit *source) {
   result->f_nx = source->nx;
   result->f_ny = source->ny;
   result->f_fraction = source->fraction;
-  result->f_node_visits =
+  result->f_node_0visits =
       (VmLubOptI32){source->has_node_visits, source->node_visits};
-  result->f_leaf_visits =
+  result->f_leaf_0visits =
       (VmLubOptI32){source->has_leaf_visits, source->leaf_visits};
   return result;
 }
@@ -8826,14 +8828,14 @@ static VmLub_MoverPlane *vm_lub_from_MoverPlane(VmLub *s,
   result->f_tag = vm_lub_string(s, source->tag);
   result->f_chain = vm_lub_string(s, source->chain);
   result->f_segment = (VmLubOptBool){source->has_segment, source->segment};
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -8870,41 +8872,41 @@ static VmLub_Profile *vm_lub_from_Profile(VmLub *s, const LubProfile *source) {
   result->f_pairs = source->pairs;
   result->f_collide = source->collide;
   result->f_solve = source->solve;
-  result->f_solver_setup = source->solver_setup;
+  result->f_solver_0setup = source->solver_setup;
   result->f_constraints = source->constraints;
-  result->f_prepare_constraints = source->prepare_constraints;
-  result->f_integrate_velocities = source->integrate_velocities;
-  result->f_warm_start = source->warm_start;
-  result->f_solve_impulses = source->solve_impulses;
-  result->f_integrate_positions = source->integrate_positions;
-  result->f_relax_impulses = source->relax_impulses;
+  result->f_prepare_0constraints = source->prepare_constraints;
+  result->f_integrate_0velocities = source->integrate_velocities;
+  result->f_warm_0start = source->warm_start;
+  result->f_solve_0impulses = source->solve_impulses;
+  result->f_integrate_0positions = source->integrate_positions;
+  result->f_relax_0impulses = source->relax_impulses;
   result->f_restitution = source->restitution;
-  result->f_store_impulses = source->store_impulses;
-  result->f_split_islands = source->split_islands;
+  result->f_store_0impulses = source->store_impulses;
+  result->f_split_0islands = source->split_islands;
   result->f_transforms = source->transforms;
-  result->f_sensor_hits = source->sensor_hits;
-  result->f_joint_events = source->joint_events;
-  result->f_hit_events = source->hit_events;
+  result->f_sensor_0hits = source->sensor_hits;
+  result->f_joint_0events = source->joint_events;
+  result->f_hit_0events = source->hit_events;
   result->f_refit = source->refit;
   result->f_bullets = source->bullets;
-  result->f_sleep_islands = source->sleep_islands;
+  result->f_sleep_0islands = source->sleep_islands;
   result->f_sensors = source->sensors;
   return result;
 }
 static VmLub_Counters *vm_lub_from_Counters(VmLub *s,
                                             const LubCounters *source) {
   VmLub_Counters *result = vm_lub_new(s, &s->types[64], sizeof(*result));
-  result->f_body_count = source->body_count;
-  result->f_shape_count = source->shape_count;
-  result->f_contact_count = source->contact_count;
-  result->f_joint_count = source->joint_count;
-  result->f_island_count = source->island_count;
-  result->f_stack_used = source->stack_used;
-  result->f_static_tree_height = source->static_tree_height;
-  result->f_tree_height = source->tree_height;
-  result->f_byte_count = source->byte_count;
-  result->f_task_count = source->task_count;
-  result->f_color_counts =
+  result->f_body_0count = source->body_count;
+  result->f_shape_0count = source->shape_count;
+  result->f_contact_0count = source->contact_count;
+  result->f_joint_0count = source->joint_count;
+  result->f_island_0count = source->island_count;
+  result->f_stack_0used = source->stack_used;
+  result->f_static_0tree_0height = source->static_tree_height;
+  result->f_tree_0height = source->tree_height;
+  result->f_byte_0count = source->byte_count;
+  result->f_task_0count = source->task_count;
+  result->f_color_0counts =
       vm_lub_list(s, &s->types[24], NULL, source->color_counts,
                   source->color_counts_count, sizeof(*source->color_counts));
   return result;
@@ -8915,14 +8917,14 @@ vm_lub_from_ShapeView3d(VmLub *s, const LubShapeView3d *source) {
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -8951,24 +8953,24 @@ vm_lub_from_WorldInfo3d(VmLub *s, const LubWorldInfo3d *source) {
   result->f_generation = source->generation;
   result->f_begun = source->begun;
   result->f_prune = source->prune;
-  result->f_fixed_dt = source->fixed_dt;
+  result->f_fixed_0dt = source->fixed_dt;
   result->f_substeps = source->substeps;
-  result->f_max_steps = source->max_steps;
+  result->f_max_0steps = source->max_steps;
   result->f_accumulator = source->accumulator;
-  result->f_pending_commands = source->pending_commands;
+  result->f_pending_0commands = source->pending_commands;
   result->f_gravity = (VmLubOpt_Vec3d){source->has_gravity, source->gravity};
   result->f_sleep = (VmLubOptBool){source->has_sleep, source->sleep};
   result->f_continuous =
       (VmLubOptBool){source->has_continuous, source->continuous};
-  result->f_warm_starting =
+  result->f_warm_0starting =
       (VmLubOptBool){source->has_warm_starting, source->warm_starting};
-  result->f_restitution_threshold = (VmLubOptF32){
+  result->f_restitution_0threshold = (VmLubOptF32){
       source->has_restitution_threshold, source->restitution_threshold};
-  result->f_hit_event_threshold = (VmLubOptF32){source->has_hit_event_threshold,
-                                                source->hit_event_threshold};
-  result->f_maximum_linear_speed = (VmLubOptF32){
+  result->f_hit_0event_0threshold = (VmLubOptF32){
+      source->has_hit_event_threshold, source->hit_event_threshold};
+  result->f_maximum_0linear_0speed = (VmLubOptF32){
       source->has_maximum_linear_speed, source->maximum_linear_speed};
-  result->f_awake_body_count =
+  result->f_awake_0body_0count =
       (VmLubOptI32){source->has_awake_body_count, source->awake_body_count};
   return result;
 }
@@ -8980,13 +8982,13 @@ vm_lub_from_JointInfo3d(VmLub *s, const LubJointInfo3d *source) {
   result->f_a = vm_lub_string(s, source->a);
   result->f_b = vm_lub_string(s, source->b);
   result->f_valid = source->valid;
-  result->f_collide_connected = source->collide_connected;
+  result->f_collide_0connected = source->collide_connected;
   result->f_force = source->force;
   result->f_torque = source->torque;
-  result->f_linear_separation = source->linear_separation;
-  result->f_angular_separation = source->angular_separation;
-  result->f_local_frame_a = vm_lub_from_Frame3d(s, &source->local_frame_a);
-  result->f_local_frame_b = vm_lub_from_Frame3d(s, &source->local_frame_b);
+  result->f_linear_0separation = source->linear_separation;
+  result->f_angular_0separation = source->angular_separation;
+  result->f_local_0frame_0a = vm_lub_from_Frame3d(s, &source->local_frame_a);
+  result->f_local_0frame_0b = vm_lub_from_Frame3d(s, &source->local_frame_b);
   return result;
 }
 static VmLub_Frame3d *vm_lub_from_Frame3d(VmLub *s, const LubFrame3d *source) {
@@ -9025,14 +9027,14 @@ vm_lub_from_MoverPlane3d(VmLub *s, const LubMoverPlane3d *source) {
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -9043,7 +9045,7 @@ vm_lub_from_MoverPlane3d(VmLub *s, const LubMoverPlane3d *source) {
   result->f_ny = source->ny;
   result->f_nz = source->nz;
   result->f_offset = source->offset;
-  result->f_plane_count = source->plane_count;
+  result->f_plane_0count = source->plane_count;
   return result;
 }
 static VmLub_StepInfo3d *vm_lub_from_StepInfo3d(VmLub *s,
@@ -9053,14 +9055,14 @@ static VmLub_StepInfo3d *vm_lub_from_StepInfo3d(VmLub *s,
   result->f_commands = source->commands;
   result->f_alpha = source->alpha;
   result->f_dropped = source->dropped;
-  result->f_contact_begins = source->contact_begins;
-  result->f_contact_ends = source->contact_ends;
-  result->f_contact_hits = source->contact_hits;
-  result->f_sensor_begins = source->sensor_begins;
-  result->f_sensor_ends = source->sensor_ends;
-  result->f_body_moves = source->body_moves;
-  result->f_body_events = source->body_events;
-  result->f_joint_events = source->joint_events;
+  result->f_contact_0begins = source->contact_begins;
+  result->f_contact_0ends = source->contact_ends;
+  result->f_contact_0hits = source->contact_hits;
+  result->f_sensor_0begins = source->sensor_begins;
+  result->f_sensor_0ends = source->sensor_ends;
+  result->f_body_0moves = source->body_moves;
+  result->f_body_0events = source->body_events;
+  result->f_joint_0events = source->joint_events;
   return result;
 }
 static VmLub_Pose3d *vm_lub_from_Pose3d(VmLub *s, const LubPose3d *source) {
@@ -9081,7 +9083,7 @@ static VmLub_Pose3d *vm_lub_from_Pose3d(VmLub *s, const LubPose3d *source) {
   result->f_awake = source->awake;
   result->f_enabled = source->enabled;
   result->f_sleep = source->sleep;
-  result->f_sleep_threshold = source->sleep_threshold;
+  result->f_sleep_0threshold = source->sleep_threshold;
   return result;
 }
 static VmLub_Velocity3d *vm_lub_from_Velocity3d(VmLub *s,
@@ -9100,7 +9102,7 @@ static VmLub_MassData3d *vm_lub_from_MassData3d(VmLub *s,
   VmLub_MassData3d *result = vm_lub_new(s, &s->types[76], sizeof(*result));
   result->f_mass = source->mass;
   result->f_center = source->center;
-  result->f_local_center = source->local_center;
+  result->f_local_0center = source->local_center;
   result->f_inertia = vm_lub_from_Inertia3d(s, &source->inertia);
   return result;
 }
@@ -9123,11 +9125,11 @@ vm_lub_from_ContactEvent3d(VmLub *s, const LubContactEvent3d *source) {
   result->f_nx = source->nx;
   result->f_ny = source->ny;
   result->f_nz = source->nz;
-  result->f_point_count = source->point_count;
+  result->f_point_0count = source->point_count;
   result->f_x = source->x;
   result->f_y = source->y;
   result->f_z = source->z;
-  result->f_approach_speed =
+  result->f_approach_0speed =
       (VmLubOptF32){source->has_approach_speed, source->approach_speed};
   return result;
 }
@@ -9143,7 +9145,7 @@ vm_lub_from_BodyEvent3d(VmLub *s, const LubBodyEvent3d *source) {
   result->f_qy = source->qy;
   result->f_qz = source->qz;
   result->f_qw = source->qw;
-  result->f_fell_asleep = source->fell_asleep;
+  result->f_fell_0asleep = source->fell_asleep;
   return result;
 }
 static VmLub_SensorEvent3d *
@@ -9169,14 +9171,14 @@ static VmLub_RayHit3d *vm_lub_from_RayHit3d(VmLub *s,
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -9187,12 +9189,12 @@ static VmLub_RayHit3d *vm_lub_from_RayHit3d(VmLub *s,
   result->f_ny = source->ny;
   result->f_nz = source->nz;
   result->f_fraction = source->fraction;
-  result->f_hit_material_id = source->hit_material_id;
-  result->f_triangle_index = source->triangle_index;
-  result->f_child_index = source->child_index;
-  result->f_node_visits =
+  result->f_hit_0material_0id = source->hit_material_id;
+  result->f_triangle_0index = source->triangle_index;
+  result->f_child_0index = source->child_index;
+  result->f_node_0visits =
       (VmLubOptI32){source->has_node_visits, source->node_visits};
-  result->f_leaf_visits =
+  result->f_leaf_0visits =
       (VmLubOptI32){source->has_leaf_visits, source->leaf_visits};
   return result;
 }
@@ -9204,8 +9206,8 @@ vm_lub_from_ContactData3d(VmLub *s, const LubContactData3d *source) {
   result->f_nx = source->nx;
   result->f_ny = source->ny;
   result->f_nz = source->nz;
-  result->f_manifold_count = source->manifold_count;
-  result->f_point_count = source->point_count;
+  result->f_manifold_0count = source->manifold_count;
+  result->f_point_0count = source->point_count;
   result->f_x = (VmLubOptF32){source->has_x, source->x};
   result->f_y = (VmLubOptF32){source->has_y, source->y};
   result->f_z = (VmLubOptF32){source->has_z, source->z};
@@ -9224,18 +9226,18 @@ vm_lub_from_ShapeRayHit3d(VmLub *s, const LubShapeRayHit3d *source) {
   result->f_nz = source->nz;
   result->f_fraction = source->fraction;
   result->f_iterations = source->iterations;
-  result->f_triangle_index = source->triangle_index;
-  result->f_child_index = source->child_index;
+  result->f_triangle_0index = source->triangle_index;
+  result->f_child_0index = source->child_index;
   return result;
 }
 static VmLub_Aabb3d *vm_lub_from_Aabb3d(VmLub *s, const LubAabb3d *source) {
   VmLub_Aabb3d *result = vm_lub_new(s, &s->types[85], sizeof(*result));
-  result->f_min_x = source->min_x;
-  result->f_min_y = source->min_y;
-  result->f_min_z = source->min_z;
-  result->f_max_x = source->max_x;
-  result->f_max_y = source->max_y;
-  result->f_max_z = source->max_z;
+  result->f_min_0x = source->min_x;
+  result->f_min_0y = source->min_y;
+  result->f_min_0z = source->min_z;
+  result->f_max_0x = source->max_x;
+  result->f_max_0y = source->max_y;
+  result->f_max_0z = source->max_z;
   return result;
 }
 static VmLub_ShapeInfo3d *
@@ -9244,14 +9246,14 @@ vm_lub_from_ShapeInfo3d(VmLub *s, const LubShapeInfo3d *source) {
   result->f_body = vm_lub_string(s, source->body);
   result->f_shape = vm_lub_string(s, source->shape);
   result->f_tag = vm_lub_string(s, source->tag);
-  result->f_material_name = vm_lub_string(s, source->material_name);
-  result->f_material_id =
+  result->f_material_0name = vm_lub_string(s, source->material_name);
+  result->f_material_0id =
       (VmLubOptI32){source->has_material_id, source->material_id};
   result->f_kind = (VmLubOptI32){source->has_kind, source->kind};
-  result->f_category_bits = !source->has_category_bits
-                                ? NULL
-                                : vm_lub_bits_string(s, source->category_bits);
-  result->f_mask_bits =
+  result->f_category_0bits = !source->has_category_bits
+                                 ? NULL
+                                 : vm_lub_bits_string(s, source->category_bits);
+  result->f_mask_0bits =
       !source->has_mask_bits ? NULL : vm_lub_bits_string(s, source->mask_bits);
   result->f_group = (VmLubOptI32){source->has_group, source->group};
   result->f_valid = source->valid;
@@ -9259,9 +9261,9 @@ vm_lub_from_ShapeInfo3d(VmLub *s, const LubShapeInfo3d *source) {
   result->f_friction = source->friction;
   result->f_restitution = source->restitution;
   result->f_sensor = source->sensor;
-  result->f_sensor_events = source->sensor_events;
+  result->f_sensor_0events = source->sensor_events;
   result->f_contact = source->contact;
-  result->f_pre_solve = source->pre_solve;
+  result->f_pre_0solve = source->pre_solve;
   result->f_hit = source->hit;
   result->f_filter = vm_lub_from_FilterInfo(s, &source->filter);
   result->f_aabb = vm_lub_from_Aabb3d(s, &source->aabb);
@@ -9274,52 +9276,52 @@ static VmLub_Profile3d *vm_lub_from_Profile3d(VmLub *s,
   result->f_pairs = source->pairs;
   result->f_collide = source->collide;
   result->f_solve = source->solve;
-  result->f_solver_setup = source->solver_setup;
+  result->f_solver_0setup = source->solver_setup;
   result->f_constraints = source->constraints;
-  result->f_prepare_constraints = source->prepare_constraints;
-  result->f_integrate_velocities = source->integrate_velocities;
-  result->f_warm_start = source->warm_start;
-  result->f_solve_impulses = source->solve_impulses;
-  result->f_integrate_positions = source->integrate_positions;
-  result->f_relax_impulses = source->relax_impulses;
+  result->f_prepare_0constraints = source->prepare_constraints;
+  result->f_integrate_0velocities = source->integrate_velocities;
+  result->f_warm_0start = source->warm_start;
+  result->f_solve_0impulses = source->solve_impulses;
+  result->f_integrate_0positions = source->integrate_positions;
+  result->f_relax_0impulses = source->relax_impulses;
   result->f_restitution = source->restitution;
-  result->f_store_impulses = source->store_impulses;
-  result->f_split_islands = source->split_islands;
+  result->f_store_0impulses = source->store_impulses;
+  result->f_split_0islands = source->split_islands;
   result->f_transforms = source->transforms;
-  result->f_sensor_hits = source->sensor_hits;
-  result->f_joint_events = source->joint_events;
-  result->f_hit_events = source->hit_events;
+  result->f_sensor_0hits = source->sensor_hits;
+  result->f_joint_0events = source->joint_events;
+  result->f_hit_0events = source->hit_events;
   result->f_refit = source->refit;
   result->f_bullets = source->bullets;
-  result->f_sleep_islands = source->sleep_islands;
+  result->f_sleep_0islands = source->sleep_islands;
   result->f_sensors = source->sensors;
   return result;
 }
 static VmLub_Counters3d *vm_lub_from_Counters3d(VmLub *s,
                                                 const LubCounters3d *source) {
   VmLub_Counters3d *result = vm_lub_new(s, &s->types[88], sizeof(*result));
-  result->f_body_count = source->body_count;
-  result->f_shape_count = source->shape_count;
-  result->f_contact_count = source->contact_count;
-  result->f_joint_count = source->joint_count;
-  result->f_island_count = source->island_count;
-  result->f_stack_used = source->stack_used;
-  result->f_arena_capacity = source->arena_capacity;
-  result->f_static_tree_height = source->static_tree_height;
-  result->f_tree_height = source->tree_height;
-  result->f_sat_call_count = source->sat_call_count;
-  result->f_sat_cache_hit_count = source->sat_cache_hit_count;
-  result->f_byte_count = source->byte_count;
-  result->f_task_count = source->task_count;
-  result->f_awake_contact_count = source->awake_contact_count;
-  result->f_recycled_contact_count = source->recycled_contact_count;
-  result->f_distance_iterations = source->distance_iterations;
-  result->f_push_back_iterations = source->push_back_iterations;
-  result->f_root_iterations = source->root_iterations;
-  result->f_color_counts =
+  result->f_body_0count = source->body_count;
+  result->f_shape_0count = source->shape_count;
+  result->f_contact_0count = source->contact_count;
+  result->f_joint_0count = source->joint_count;
+  result->f_island_0count = source->island_count;
+  result->f_stack_0used = source->stack_used;
+  result->f_arena_0capacity = source->arena_capacity;
+  result->f_static_0tree_0height = source->static_tree_height;
+  result->f_tree_0height = source->tree_height;
+  result->f_sat_0call_0count = source->sat_call_count;
+  result->f_sat_0cache_0hit_0count = source->sat_cache_hit_count;
+  result->f_byte_0count = source->byte_count;
+  result->f_task_0count = source->task_count;
+  result->f_awake_0contact_0count = source->awake_contact_count;
+  result->f_recycled_0contact_0count = source->recycled_contact_count;
+  result->f_distance_0iterations = source->distance_iterations;
+  result->f_push_0back_0iterations = source->push_back_iterations;
+  result->f_root_0iterations = source->root_iterations;
+  result->f_color_0counts =
       vm_lub_list(s, &s->types[24], NULL, source->color_counts,
                   source->color_counts_count, sizeof(*source->color_counts));
-  result->f_manifold_counts = vm_lub_list(
+  result->f_manifold_0counts = vm_lub_list(
       s, &s->types[24], NULL, source->manifold_counts,
       source->manifold_counts_count, sizeof(*source->manifold_counts));
   return result;
@@ -16039,7 +16041,7 @@ static const struct {
     {"lub.phys2d.chain_segments", "o", "o", vm_host_lub_phys2d_chain_segments},
     {"lub.phys2d.joint", "oso", "o", vm_host_lub_phys2d_joint},
     {"lub.phys2d.joint_info", "o", "o", vm_host_lub_phys2d_joint_info},
-    {"lub.phys2d.joint_force", "o", "S{Lub_Vec2d}",
+    {"lub.phys2d.joint_force", "o", "S{Lub.Vec2d}",
      vm_host_lub_phys2d_joint_force},
     {"lub.phys2d.joint_torque", "o", "f", vm_host_lub_phys2d_joint_torque},
     {"lub.phys2d.joint_angle", "o", "S{float?}",
@@ -16067,20 +16069,20 @@ static const struct {
     {"lub.phys2d.pose_by_key", "os", "o", vm_host_lub_phys2d_pose_by_key},
     {"lub.phys2d.velocity", "o", "o", vm_host_lub_phys2d_velocity},
     {"lub.phys2d.mass", "o", "o", vm_host_lub_phys2d_mass},
-    {"lub.phys2d.center", "o", "S{Lub_Vec2d}", vm_host_lub_phys2d_center},
-    {"lub.phys2d.world_point", "oS{Lub_Vec2d}", "S{Lub_Vec2d}",
+    {"lub.phys2d.center", "o", "S{Lub.Vec2d}", vm_host_lub_phys2d_center},
+    {"lub.phys2d.world_point", "oS{Lub.Vec2d}", "S{Lub.Vec2d}",
      vm_host_lub_phys2d_world_point},
-    {"lub.phys2d.local_point", "oS{Lub_Vec2d}", "S{Lub_Vec2d}",
+    {"lub.phys2d.local_point", "oS{Lub.Vec2d}", "S{Lub.Vec2d}",
      vm_host_lub_phys2d_local_point},
-    {"lub.phys2d.velocity_at", "oS{Lub_Vec2d}", "S{Lub_Vec2d}",
+    {"lub.phys2d.velocity_at", "oS{Lub.Vec2d}", "S{Lub.Vec2d}",
      vm_host_lub_phys2d_velocity_at},
     {"lub.phys2d.body_shapes", "o", "o", vm_host_lub_phys2d_body_shapes},
     {"lub.phys2d.body_joints", "o", "o", vm_host_lub_phys2d_body_joints},
     {"lub.phys2d.body_contacts", "o", "o", vm_host_lub_phys2d_body_contacts},
-    {"lub.phys2d.shape_test_point", "oS{Lub_Vec2d}", "b",
+    {"lub.phys2d.shape_test_point", "oS{Lub.Vec2d}", "b",
      vm_host_lub_phys2d_shape_test_point},
     {"lub.phys2d.shape_raycast", "oo", "o", vm_host_lub_phys2d_shape_raycast},
-    {"lub.phys2d.shape_closest_point", "oS{Lub_Vec2d}", "S{Lub_Vec2d}",
+    {"lub.phys2d.shape_closest_point", "oS{Lub.Vec2d}", "S{Lub.Vec2d}",
      vm_host_lub_phys2d_shape_closest_point},
     {"lub.phys2d.shape_aabb", "o", "o", vm_host_lub_phys2d_shape_aabb},
     {"lub.phys2d.shape_info", "o", "o", vm_host_lub_phys2d_shape_info},
@@ -16105,13 +16107,13 @@ static const struct {
     {"lub.phys2d.debug", "oo", "o", vm_host_lub_phys2d_debug},
     {"lub.phys2d.profile", "o", "o", vm_host_lub_phys2d_profile},
     {"lub.phys2d.counters", "o", "o", vm_host_lub_phys2d_counters},
-    {"lub.phys2d.add_force", "oS{Lub_Vec2d}o", "",
+    {"lub.phys2d.add_force", "oS{Lub.Vec2d}o", "",
      vm_host_lub_phys2d_add_force},
-    {"lub.phys2d.add_force_center", "oS{Lub_Vec2d}o", "",
+    {"lub.phys2d.add_force_center", "oS{Lub.Vec2d}o", "",
      vm_host_lub_phys2d_add_force_center},
-    {"lub.phys2d.add_impulse", "oS{Lub_Vec2d}o", "",
+    {"lub.phys2d.add_impulse", "oS{Lub.Vec2d}o", "",
      vm_host_lub_phys2d_add_impulse},
-    {"lub.phys2d.add_impulse_center", "oS{Lub_Vec2d}o", "",
+    {"lub.phys2d.add_impulse_center", "oS{Lub.Vec2d}o", "",
      vm_host_lub_phys2d_add_impulse_center},
     {"lub.phys2d.add_torque", "ofo", "", vm_host_lub_phys2d_add_torque},
     {"lub.phys2d.add_angular_impulse", "ofo", "",
@@ -16139,9 +16141,9 @@ static const struct {
     {"lub.phys3d.compound", "oso", "o", vm_host_lub_phys3d_compound},
     {"lub.phys3d.joint", "oso", "o", vm_host_lub_phys3d_joint},
     {"lub.phys3d.joint_info", "o", "o", vm_host_lub_phys3d_joint_info},
-    {"lub.phys3d.joint_force", "o", "S{Lub_Vec3d}",
+    {"lub.phys3d.joint_force", "o", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_joint_force},
-    {"lub.phys3d.joint_torque", "o", "S{Lub_Vec3d}",
+    {"lub.phys3d.joint_torque", "o", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_joint_torque},
     {"lub.phys3d.joint_angle", "o", "S{float?}",
      vm_host_lub_phys3d_joint_angle},
@@ -16155,7 +16157,7 @@ static const struct {
      vm_host_lub_phys3d_joint_motor_force},
     {"lub.phys3d.joint_motor_torque", "o", "S{float?}",
      vm_host_lub_phys3d_joint_motor_torque},
-    {"lub.phys3d.joint_motor_torque_vector", "o", "S{Lub_Vec3d?}",
+    {"lub.phys3d.joint_motor_torque_vector", "o", "S{Lub.Vec3d?}",
      vm_host_lub_phys3d_joint_motor_torque_vector},
     {"lub.phys3d.joint_set_motor", "oo", "",
      vm_host_lub_phys3d_joint_set_motor},
@@ -16173,24 +16175,24 @@ static const struct {
     {"lub.phys3d.pose_by_key", "os", "o", vm_host_lub_phys3d_pose_by_key},
     {"lub.phys3d.velocity", "o", "o", vm_host_lub_phys3d_velocity},
     {"lub.phys3d.mass", "o", "o", vm_host_lub_phys3d_mass},
-    {"lub.phys3d.center", "o", "S{Lub_Vec3d}", vm_host_lub_phys3d_center},
-    {"lub.phys3d.world_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+    {"lub.phys3d.center", "o", "S{Lub.Vec3d}", vm_host_lub_phys3d_center},
+    {"lub.phys3d.world_point", "oS{Lub.Vec3d}", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_world_point},
-    {"lub.phys3d.local_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+    {"lub.phys3d.local_point", "oS{Lub.Vec3d}", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_local_point},
-    {"lub.phys3d.velocity_at", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+    {"lub.phys3d.velocity_at", "oS{Lub.Vec3d}", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_velocity_at},
-    {"lub.phys3d.add_force", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_force", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_force},
-    {"lub.phys3d.add_force_center", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_force_center", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_force_center},
-    {"lub.phys3d.add_impulse", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_impulse", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_impulse},
-    {"lub.phys3d.add_impulse_center", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_impulse_center", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_impulse_center},
-    {"lub.phys3d.add_torque", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_torque", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_torque},
-    {"lub.phys3d.add_angular_impulse", "oS{Lub_Vec3d}o", "",
+    {"lub.phys3d.add_angular_impulse", "oS{Lub.Vec3d}o", "",
      vm_host_lub_phys3d_add_angular_impulse},
     {"lub.phys3d.set_velocity", "oo", "", vm_host_lub_phys3d_set_velocity},
     {"lub.phys3d.teleport", "oo", "", vm_host_lub_phys3d_teleport},
@@ -16209,7 +16211,7 @@ static const struct {
     {"lub.phys3d.body_shapes", "o", "o", vm_host_lub_phys3d_body_shapes},
     {"lub.phys3d.body_contacts", "o", "o", vm_host_lub_phys3d_body_contacts},
     {"lub.phys3d.shape_raycast", "oo", "o", vm_host_lub_phys3d_shape_raycast},
-    {"lub.phys3d.shape_closest_point", "oS{Lub_Vec3d}", "S{Lub_Vec3d}",
+    {"lub.phys3d.shape_closest_point", "oS{Lub.Vec3d}", "S{Lub.Vec3d}",
      vm_host_lub_phys3d_shape_closest_point},
     {"lub.phys3d.shape_aabb", "o", "o", vm_host_lub_phys3d_shape_aabb},
     {"lub.phys3d.shape_info", "o", "o", vm_host_lub_phys3d_shape_info},

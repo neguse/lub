@@ -442,7 +442,7 @@ static TcsRandom *tcs_random_shared(void) {
 }
 
 static TcsRandom *tcs_random_new(uint32_t seed) {
-  TcsRandom *r = tcs_new_object(&tcs_layout_random);
+  TcsRandom *r = tcs_gc_new_object(&tcs_layout_random);
   tcs_random_seed(r->s, seed);
   return r;
 }

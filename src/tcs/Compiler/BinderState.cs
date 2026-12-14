@@ -125,7 +125,7 @@ public interface TempSource
 public sealed record BodyRefusal(Diagnostic Diagnostic, Node Statement);
 
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
-// Temps is how many temporaries (`__tcs_bN`) the binder made in it: a pass that makes more goes on from there
+// Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there
 public sealed class BoundBody
 {
     public BoundBlock? Block;
@@ -315,6 +315,8 @@ public sealed class BinderState : TempSource
         if (sym != null)
         {
             if (sym.Owner == null || !sym.Owner.IsRef) return;
+            // The program is outside the --ref type, and the host binds none of its private members (Declarer.CheckHostNames)
+            if (sym.IsPrivate && !at.File.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
         }
         else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
         C.HostUses.Add(new HostUse(at.File, at.Pos, ExprDepth + deeper, sym, sym == null ? type : null));
@@ -395,7 +397,7 @@ public sealed class BinderState : TempSource
     /// <summary>この body の新しい temporary に value を置く。宣言は acc に足す。</summary>
     public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
-        var local = new LocalSym("__tcs_b" + Temps.Count, value.Type);
+        var local = new LocalSym(Names.Temp("b" + Temps.Count), value.Type);
         Temps.Add(local);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
         return new BoundLocal(local, value.Type, value.Origin);
@@ -404,7 +406,7 @@ public sealed class BinderState : TempSource
     // A temporary that is not declared by a statement of its own (the element of a foreach that converts)
     public LocalSym TempLocal(TypeSym type)
     {
-        var local = new LocalSym("__tcs_b" + Temps.Count, type);
+        var local = new LocalSym(Names.Temp("b" + Temps.Count), type);
         Temps.Add(local);
         return local;
     }
@@ -427,7 +429,7 @@ public sealed class BinderState : TempSource
         {
             var l = moved[i];
             // The element of a foreach that converts has no name of its own
-            l.IlName = "__tcs_b" + (first + i);
+            l.IlName = Names.Temp("b" + (first + i));
             if (l.Name != "") l.Name = l.IlName;
             Temps[first + i] = l;
         }
@@ -469,7 +471,7 @@ public sealed class BinderState : TempSource
         {
             var l = moved[i];
             // The element of a foreach that converts has no name of its own
-            l.IlName = "__tcs_b" + (first + i);
+            l.IlName = Names.Temp("b" + (first + i));
             if (l.Name != "") l.Name = l.IlName;
             Temps[first + i] = l;
         }
@@ -521,15 +523,7 @@ public sealed class BinderState : TempSource
         if (Checks.Checking(at)) Checks.DoubleLocal(l, at);
         if (l.Name == "_") return;
         CheckClash(l.Name, at);
-        // Avoid names IL refers to by their bare name (LocalNames.IsReserved) and global type names (IL refers to types by name).
-        // A renamed name must not collide with other identifiers in the file
-        string ln = l.Name;
-        if (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln))
-        {
-            ln = ln + "_";
-            while (LocalNames.IsReserved(ln) || C.TypeIlNames.Contains(ln) || at.File.Identifiers.Contains(ln)) ln = ln + "_";
-        }
-        l.IlName = ln;
+        l.IlName = l.Name;
         l.Depth = Depth;
         Locals!.Vars[l.Name] = l;
     }

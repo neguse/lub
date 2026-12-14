@@ -250,7 +250,8 @@ static void migrate_object(Reload *rl, void *p) {
     TvmObject *o = (TvmObject *)xalloc(tvm_alloc(vm, nt->size));
     tvm_class_init(nv, o, nt);
     tcs_migrate_value(&rl->map, ot, (const char *)p, nt, (char *)o);
-    if ((ot->flags & TCS_TYPE_HOST_VALUE) && (nt->flags & TCS_TYPE_HOST_VALUE))
+    if ((ot->flags & TCS_TYPEFLAG_HOST_VALUE) &&
+        (nt->flags & TCS_TYPEFLAG_HOST_VALUE))
       TVM_HOST_VALUE(o) = TVM_HOST_VALUE(p);
     forward(p, o);
     root(vm, o);
@@ -645,7 +646,7 @@ static void run_hooks(Reload *rl) {
   Objs objs = snapshot(vm);
   for (size_t i = 0; i < objs.n; i++) {
     const TvmType *t = TVM_TYPE(objs.p[i]);
-    if (t->tkind == TVM_T_CLASS && (t->flags & TCS_TYPE_HAS_ON_RELOAD))
+    if (t->tkind == TVM_T_CLASS && (t->flags & TCS_TYPEFLAG_HAS_ON_RELOAD))
       root(vm, objs.p[i]);
   }
   free(objs.p);

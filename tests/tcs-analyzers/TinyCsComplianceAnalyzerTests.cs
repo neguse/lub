@@ -28,7 +28,7 @@ public partial class TinyCsComplianceAnalyzerTests
     }
 
     [Fact]
-    public async Task ReservedMember_ReportsReservedMemberOnly()
+    public async Task MemberNamedSelf_IsAccepted()
     {
         var diagnostics = await AnalyzeAsync("""
             public class Repro
@@ -40,10 +40,7 @@ public partial class TinyCsComplianceAnalyzerTests
             }
             """);
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(TinyCsDiagnosticIds.UnsupportedSyntax, diagnostic.Id);
-        Assert.Contains("ReservedIdentifier(self)", diagnostic.GetMessage());
-        Assert.Equal(3, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+        Assert.Empty(diagnostics);
     }
 
     [Fact]
@@ -116,19 +113,16 @@ public partial class TinyCsComplianceAnalyzerTests
     }
 
     [Fact]
-    public async Task TypeNamedLikeRuntimeGlobal_ReportsUnsupportedSyntax()
+    public async Task TypeNamedLikeRuntimeType_IsAccepted()
     {
-        // Even inside a namespace it is emitted with a simple name and overwrites the runtime
-        // table (#21). The transpiler reports a build-stopping error
+        // A type is named by its path and built-in operations by their row, so a type of the runtime's name is the program's own
         var math = await AnalyzeAsync("""
             public class Math
             {
                 public static int Twice(int x) => x * 2;
             }
             """);
-        var diagnostic = Assert.Single(math);
-        Assert.Equal(TinyCsDiagnosticIds.UnsupportedSyntax, diagnostic.Id);
-        Assert.Contains("RuntimeGlobalIdentifier(Math)", diagnostic.GetMessage());
+        Assert.Empty(math);
 
         var dict = await AnalyzeAsync("""
             namespace Game
@@ -136,8 +130,7 @@ public partial class TinyCsComplianceAnalyzerTests
                 public class Dict { }
             }
             """);
-        Assert.Contains("RuntimeGlobalIdentifier(Dict)",
-            Assert.Single(dict).GetMessage());
+        Assert.Empty(dict);
 
         var clean = await AnalyzeAsync("""
             namespace Game

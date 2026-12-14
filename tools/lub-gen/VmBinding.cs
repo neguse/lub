@@ -41,7 +41,8 @@ internal sealed class VmBindingGen
 
     private void Line(string text) => output.Line(text);
 
-    private static string Il(string name) => ApiModelLoader.RootNamespace + "_" + name;
+    // The name the VM gives a type of the API (`Lub.EventData`): the name of its export entry
+    private static string Il(string name) => Names.Path(ApiModelLoader.RootNamespace, name);
 
     private static string Struct(string name) => "VmLub_" + name;
 
@@ -384,14 +385,14 @@ internal sealed class VmBindingGen
             Line("  uint64_t host_value;");
             foreach (var fp in Fields(t))
             {
-                Line("  " + VmType(fp.Field.Type) + " f_" + fp.Field.HostName + ";");
-                checks.Add("{\"" + Il(t.Name) + "\", \"" + fp.Field.HostName + "\", offsetof(" + Struct(t.Name) + ", f_" + fp.Field.HostName + ")}");
+                Line("  " + VmType(fp.Field.Type) + " " + Names.CField(fp.Field.HostName) + ";");
+                checks.Add("{\"" + Il(t.Name) + "\", \"" + fp.Field.HostName + "\", offsetof(" + Struct(t.Name) + ", " + Names.CField(fp.Field.HostName) + ")}");
             }
             // Private fields of the stub (Bindings blob)
             if (t.Kind == "native")
             {
-                Line("  void *f_blob;");
-                checks.Add("{\"" + Il(t.Name) + "\", \"blob\", offsetof(" + Struct(t.Name) + ", f_blob)}");
+                Line("  void *" + Names.CField("blob") + ";");
+                checks.Add("{\"" + Il(t.Name) + "\", \"blob\", offsetof(" + Struct(t.Name) + ", " + Names.CField("blob") + ")}");
             }
             Line("};");
         }
@@ -504,7 +505,7 @@ internal sealed class VmBindingGen
         {
             var field = fp.Field;
             var path = fp.Path;
-            var src = "source->f_" + field.HostName;
+            var src = "source->" + Names.CField(field.HostName);
             var dst = "result." + path;
             var has = HasPath("result.", path, field);
             if ((field.Type.IsScalar || field.Type.Kind == LubTypeKind.Struct) && field.Optional)
@@ -588,7 +589,7 @@ internal sealed class VmBindingGen
         {
             var field = fp.Field;
             var path = fp.Path;
-            var dst = "result->f_" + field.HostName;
+            var dst = "result->" + Names.CField(field.HostName);
             var src = "source->" + path;
             var has = HasPath("source->", path, field);
             if (field.Type.Kind == LubTypeKind.Array)
@@ -647,7 +648,7 @@ internal sealed class VmBindingGen
             Line("  if (handle) {");
             Line("    LubStr key; int32_t version = 0;");
             Line("    lub_gfx_resource_info(s->ctx, handle, &key, &version);");
-            Line("    result->f_version = version;");
+            Line("    result->" + Names.CField(Names.HostMember("Version")) + " = version;");
             Line("  }");
         }
         Line("  return result;\n}");
@@ -658,7 +659,7 @@ internal sealed class VmBindingGen
         Line("static " + Struct(type.Name) + " *vm_lub_view_" + type.Name + "(VmLub *s, LubView value) {");
         Line("  if (!value.ptr) return NULL;");
         Line("  " + Struct(type.Name) + " *result = vm_lub_new(s, " + TypeVar(Il(type.Name)) + ", sizeof(*result));");
-        Line("  result->host_value = vm_lub_view_store(s, value); result->f_length = value.len;");
+        Line("  result->host_value = vm_lub_view_store(s, value); result->" + Names.CField(Names.HostMember("Length")) + " = value.len;");
         Line("  return result;\n}");
     }
 
@@ -1036,13 +1037,13 @@ internal sealed class VmBindingGen
         Line("static LubBindings *vm_lub_bindings_alloc(VmLub *s, VmLub_Bindings *owner, int32_t scale) {");
         Line("  void *block = tvm_blob_new(s->vm, lub_bindings_size(scale));");
         Line("  if (!block) { vm_lub_fail(s, \"allocation-overflow\"); return NULL; }");
-        Line("  owner->f_blob = block;");
+        Line("  owner->" + Names.CField("blob") + " = block;");
         Line("  lub_bindings_init((LubBindings *)block, scale);");
         Line("  return (LubBindings *)block;\n}");
         Line("static LubBindings *vm_lub_bindings_block(VmLub *s, VmLub_Bindings *owner) {");
-        Line("  return owner->f_blob ? (LubBindings *)owner->f_blob : vm_lub_bindings_alloc(s, owner, 1);\n}");
+        Line("  return owner->" + Names.CField("blob") + " ? (LubBindings *)owner->" + Names.CField("blob") + " : vm_lub_bindings_alloc(s, owner, 1);\n}");
         Line("static LubBindings *vm_lub_bindings_grow(VmLub *s, VmLub_Bindings *owner) {");
-        Line("  LubBindings *old = (LubBindings *)owner->f_blob;");
+        Line("  LubBindings *old = (LubBindings *)owner->" + Names.CField("blob") + ";");
         Line("  LubBindings *grown = vm_lub_bindings_alloc(s, owner, lub_bindings_scale(old) * 2);");
         Line("  if (!grown) return old;");
         Line("  lub_bindings_grow_into(grown, old);");

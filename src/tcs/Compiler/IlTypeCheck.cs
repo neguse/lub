@@ -138,7 +138,7 @@ public static class IlTypeCheck
     private static bool CannotBeNull(IlExpr e)
     {
         if (e is IlNonNull || e is IlNewObj || e is IlClosure || e is IlMethodGroup) return true;
-        if (e is IlVar v) return v.Name == "self";
+        if (e is IlVar v) return v.Name == Names.This;
         return false;
     }
 

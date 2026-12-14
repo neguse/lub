@@ -55,8 +55,8 @@ public class InstantiateTests
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Decl(box, Args(TypeSym.IntType)));
         Assert.Same(closed.Closed, instances.Close(c.Interner.OfDecl(box, Args(TypeSym.IntType))));
-        Assert.Equal("Box_of_int", closed.Name);
-        Assert.Equal("Box_of_int", closed.IlName);
+        Assert.Equal("Box<int>", closed.Name);
+        Assert.Equal("Box<int>", closed.IlName);
         Assert.Empty(closed.TypeParams);
         Assert.Same(box, closed.Open);
         Assert.NotSame(closed, instances.Decl(box, Args(TypeSym.StringType)));
@@ -67,7 +67,7 @@ public class InstantiateTests
         Assert.Same(lists, instances.Decl(box, Args(c.Interner.ListOf(TypeSym.StringType.WithAnnotation()))));
         // A type argument that is a generic type is its closed instance
         var nested = instances.Decl(box, Args(c.Interner.OfDecl(box, Args(TypeSym.IntType))))!;
-        Assert.Equal("Box_of_Box_of_int", nested.Name);
+        Assert.Equal("Box<Box<int>>", nested.Name);
         Assert.Same(closed.Closed, nested.OpenArgs![0]);
         Assert.Equal("", instances.Error);
     }
@@ -81,7 +81,7 @@ public class InstantiateTests
         Assert.Equal(TypeKind.Tuple, named.Kind);
         var closed = instances.Close(named);
         Assert.Equal(TypeKind.Struct, closed.Kind);
-        Assert.Equal("ValueTuple_of_int_string", closed.Decl!.Name);
+        Assert.Equal("ValueTuple<int,string>", closed.Decl!.Name);
         var unnamed = c.Interner.Tuple(Args(TypeSym.IntType, TypeSym.StringType), null);
         Assert.Same(closed, instances.Close(unnamed));
         Assert.Equal("int", closed.Decl.Lookup("Item1")![0].Type.Name);
@@ -113,7 +113,7 @@ public class InstantiateTests
         // A member whose type is the generic type itself has the closed type
         Assert.Same(closed, closed.Lookup("Next")![0].Type.Decl);
         // Two overloads that have the same parameter types once closed are told apart by the types as declared
-        Assert.Equal(["Put(int:!0)", "Put(int)"], closed.Members.Where(m => m.Name.StartsWith("Put")).Select(m => IlNames.MethodName(m)).ToArray());
+        Assert.Equal(["Put(int:!0)", "Put(int)"], closed.Members.Where(m => m.Name.StartsWith("Put")).Select(m => Names.Method(m)).ToArray());
     }
 
     [Fact]
@@ -126,13 +126,13 @@ public class InstantiateTests
         var closed = instances.Method(id, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Method(id, Args(TypeSym.IntType)));
         Assert.Equal("Id<int>", closed.Name);
-        Assert.Equal("Id<int>(int)", IlNames.MethodName(closed));
+        Assert.Equal("Id<int>(int)", Names.Method(closed));
         Assert.Null(closed.TypeParams);
         Assert.Same(id, closed.Open);
         Assert.Same(TypeSym.IntType, closed.Type);
         Assert.Same(TypeSym.IntType, closed.Params![0].Type);
         Assert.Contains(closed, p.Members);
-        Assert.Equal("Id<global::Box<string>>", instances.Method(id, Args(c.Interner.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
+        Assert.Equal("Id<Box<string>>", instances.Method(id, Args(c.Interner.OfDecl(TypeOf(c, "Box"), Args(TypeSym.StringType))))!.Name);
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public class InstantiateTests
         Assert.Same(TypeOf(c, "Shower").Lookup("Visit")![0], implemented.Open);
         // A call on the class names the same instance
         Assert.Same(implemented, instances.Method(TypeOf(c, "Shower").Lookup("Visit")![0], Args(TypeSym.IntType)));
-        Assert.Equal("Visit<int>(int)", IlNames.MethodName(implemented));
+        Assert.Equal("Visit<int>(int)", Names.Method(implemented));
     }
 
     // ---- What stops instantiation ----
@@ -169,22 +169,30 @@ public class InstantiateTests
             """));
     }
 
+    // A closed type is named by the generic and its type arguments in C# notation, which no declaration can spell
     [Fact]
-    public void AClosedNameThatIsTaken_IsAnError()
+    public void AClosedName_IsNotTheNameOfADeclaredType()
     {
-        Assert.Contains("C specialization name conflicts with Box_of_int", ExportError("""
+        var export = IlExport.Export(["""
             public class Box<T> { public T Value = default!; }
             public class Box_of_int { }
-            public static class P { public static Box<int>? B; public static void Main() { } }
-            """));
+            public static class P { public static Box<int>? B; public static Box_of_int? C; public static void Main() { } }
+            """]);
+        Assert.Empty(export.Diagnostics);
+        Assert.Contains(export.Classes, c => c.Name == "Box<int>");
+        Assert.Contains(export.Classes, c => c.Name == "Box_of_int");
     }
 
     [Fact]
-    public void AGenericTypeInANamespace_IsAnError()
+    public void AGenericTypeInANamespace_IsClosedInItsNamespace()
     {
-        Assert.Contains("C specialization requires top-level or nested generic types", ExportError("""
+        var export = IlExport.Export(["""
             namespace N { public class Box<T> { public T Value = default!; } public static class P { public static Box<int>? B; public static void Main() { } } }
-            """));
+            namespace M { public class Box<T> { public T Value = default!; } public static class Q { public static Box<int>? B; } }
+            """]);
+        Assert.Empty(export.Diagnostics);
+        Assert.Contains(export.Classes, c => c.Name == "N.Box<int>");
+        Assert.Contains(export.Classes, c => c.Name == "M.Box<int>");
     }
 
     // What a body cannot do for one type argument is refused for that instance, where the body is
@@ -265,7 +273,7 @@ public class InstantiateTests
         Assert.Equal(BoundBinaryOp.StringConcat, Assert.IsType<BoundBinary>(Text(TypeSym.StringType)).Op);
         // A type that declares ToString() gives its text: the object is held once, and a null one has the empty text
         var declared = Assert.IsType<BoundSequence>(Text(TypeOf(c, "Thing").SelfType()));
-        Assert.Equal("__tcs_b0", Assert.IsType<BoundLocalDecl>(declared.Before[0]).Local.IlName);
+        Assert.Equal("<b0>", Assert.IsType<BoundLocalDecl>(declared.Before[0]).Local.IlName);
     }
 
     [Fact]

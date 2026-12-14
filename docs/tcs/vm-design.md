@@ -436,7 +436,7 @@ const char *tvm_string_data(const void *string, size_t *len);
 - host の関数の名前は IL の host の名前 (`--ref` の stub の `Eng.Gfx.Begin` は `eng.gfx.begin`、static の値 `Gfx.MainTex` は引数の無い `eng.gfx.main_tex`)。enum の定数は module に literal で入る
 - params は C# の引数の順の項、rets は戻り値の項で書く (`i` int と enum、`f` float、`b` bool、`s` string、`o` ほかの参照、`S{型}` struct の値、params の `&` は out)。struct と out は C の layout の塊と pointer で渡る (§8.5)。module が使う host の関数が無いか、struct の型が module に無いか塊にできないか、呼び出しの形が合わなければ読み込みエラーにする。
 - `--ref` の stub の struct (`record struct` / `readonly record struct` を含む) は module の型の表に入り、VM の中ではほかの struct と同じ値型になる。object initializer の `new Vec2 { X = 1 }` は、0 の値に field を入れる。
-- stub の data class (record) の object は型記述子の layout を持ち、host は field の offset を名前で引いて読み書きする (docs/tcs/object-model.md §5)。型の名前は IL の名前 (`Eng_Opts`)、field は IL の名前 (`title`)
+- stub の data class (record) の object は型記述子の layout を持ち、host は field の offset を名前で引いて読み書きする (docs/tcs/object-model.md §5)。型の名前は C# の path (`Eng.Opts`)、field は IL の名前 (`title`)
 - 回収は interpreter の地点とフレーム境界だけなので、host の関数の中と、host が object を作って `tvm_call` に渡すまでの間は回収されない
 - `tvm_find` は関数表の番号を返し、reload は番号を保たないので、host は reload の後に引き直す
 - 検査: `tcsvm/tests/host/` (`tcsvm/run-tests.sh`)。host_test.c が stub の面を登録して Game を呼ぶ。struct の値と戻り値、scalar と struct の out、入れ子の struct、`T?`、host から VM に戻る入れ子、登録が module と合わないときの読み込みの拒否 (Reject.cs) を見る。

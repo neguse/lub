@@ -93,26 +93,23 @@ public class ComplianceParityTests
         Assert.Contains("NamedArgument", result.Stderr);
     }
 
+    // A member named `self` is accepted by check and build alike: IL names the receiver `<this>`
     [Fact]
-    public void Check_ReservedMemberIsErrorExit1()
+    public void Check_MemberNamedSelfExit0()
     {
-        var result = RunCli(ReservedMemberSource, check: true);
+        var result = RunCli(SelfMemberSource, check: true);
 
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("error TCS1001: unsupported syntax: ReservedIdentifier(self)",
-            result.Stderr);
-        Assert.DoesNotContain("self_", result.Stderr);
+        Assert.Equal(0, result.ExitCode);
+        Assert.DoesNotContain("TCS1001", result.Stderr);
     }
 
     [Fact]
-    public void BuildC_ReservedMemberIsErrorWithoutOutput()
+    public void BuildC_MemberNamedSelfWritesOutput()
     {
-        var result = RunCli(ReservedMemberSource, check: false);
+        var result = RunCli(SelfMemberSource, check: false);
 
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("error TCS1001: unsupported syntax: ReservedIdentifier(self)",
-            result.Stderr);
-        Assert.Null(result.Output);
+        Assert.Equal(0, result.ExitCode);
+        Assert.NotNull(result.Output);
     }
 
     // For check, runs tcs check; otherwise tcs c writes to output.c (Output is null if nothing is written)
@@ -206,7 +203,7 @@ public class ComplianceParityTests
         }
         """;
 
-    private const string ReservedMemberSource = """
+    private const string SelfMemberSource = """
         public class Repro
         {
             public int self_;

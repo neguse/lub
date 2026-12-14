@@ -52,7 +52,7 @@ public sealed class ExCtor
     public IlBlock? Body;
     public List<IlExpr> BaseArgs = new List<IlExpr>();
     public List<IlExpr?> ParameterDefaults = new List<IlExpr?>();
-    public string Name = "new";
+    public string Name = Names.New;
 }
 
 // class / record class / interface / external class (from --ref)
@@ -318,7 +318,7 @@ public sealed class IlExporter
             {
                 var info = new ExEnum();
                 info.Name = t.IlName;
-                info.DisplayName = IlTypes.Display(t.SelfType());
+                info.DisplayName = Names.TypeDisplay(t.SelfType());
                 foreach (var m in t.Members)
                 {
                     if (m.Kind != SymKind.EnumMember) continue;
@@ -406,7 +406,6 @@ public sealed class IlExporter
     private readonly Dictionary<string, int> _methodKeys = new Dictionary<string, int>();
     // The second and later uses of the same host method are not written out again (owner number and host name (IlName) → the first symbol seen)
     private readonly Dictionary<string, Symbol> _methodSeen = new Dictionary<string, Symbol>();
-    private readonly List<string> _methodSignatures = new List<string>();
     private readonly Dictionary<string, int> _valueKeys = new Dictionary<string, int>();
     private readonly Dictionary<string, int> _enumKeys = new Dictionary<string, int>();
     private readonly HashSet<int> _visited = new HashSet<int>();
@@ -432,10 +431,7 @@ public sealed class IlExporter
                 if (u.File == _c.Files[i]) uses.Add(u);
             }
             SortByPosition(uses);
-            foreach (var u in uses)
-            {
-                if (!UseForeign(u, result, enums)) return;
-            }
+            foreach (var u in uses) UseForeign(u, result, enums);
         }
         int k = 0;
         while (k < _pending.Count)
@@ -446,14 +442,14 @@ public sealed class IlExporter
             {
                 // A host struct has only the field layout (exchanged with the host as a C struct value; docs/tcs/object-model.md §5)
                 var st = new ExStruct();
-                st.Name = IlTypes.EntryName(t);
+                st.Name = t.IlName;
                 foreach (var f in CollectFields(t, false))
                 {
                     if (!f.IsStatic) st.Fields.Add(f);
                 }
                 st.LayoutHash = LayoutHash(st.Fields);
                 st.IsRecord = t.DeclKind == DeclKinds.RecordStruct;
-                st.DisplayName = IlTypes.Display(t.SelfType());
+                st.DisplayName = Names.TypeDisplay(t.SelfType());
                 result.Structs.Add(st);
                 foreach (var m in t.Members)
                 {
@@ -464,14 +460,14 @@ public sealed class IlExporter
             if (t.DeclKind != DeclKinds.Class) continue;
             // A host data class has only the field layout (the host owns the bodies; --ref bodies are not bound, so they are not turned into IL)
             var cls = new ExClass();
-            cls.Name = IlTypes.EntryName(t);
-            cls.BaseName = t.BaseClass != null ? IlTypes.EntryName(t.BaseClass) : null;
+            cls.Name = t.IlName;
+            cls.BaseName = t.BaseClass != null ? t.BaseClass.IlName : null;
             cls.Fields = CollectFields(t, true);
             cls.LayoutHash = LayoutHash(cls.Fields);
             cls.IsExternal = true;
             cls.HostValue = true;
             AddInterfaces(cls, t);
-            cls.DisplayName = IlTypes.Display(t.SelfType());
+            cls.DisplayName = Names.TypeDisplay(t.SelfType());
             result.Classes.Add(cls);
             if (t.BaseClass != null) ForeignType(t.BaseClass.SelfType(), result, enums);
             foreach (var m in t.Members)
@@ -498,50 +494,45 @@ public sealed class IlExporter
         }
     }
 
-    // false: failure (a host overload with the same name); adds a diagnostic and aborts
-    private bool UseForeign(HostUse use, ExportResult result, List<ExEnum> enums)
+    // Two host methods of one host name do not reach here: Declarer refuses two declarations with one host name, a call of an overload is MethodOverload,
+    // and a use of a private member is CS0122
+    private void UseForeign(HostUse use, ExportResult result, List<ExEnum> enums)
     {
         // The type syntax of declarations (field and parameter types) also uses host types, and so does a name that is a host type
         if (use.Type != null)
         {
             ForeignType(use.Type, result, enums);
-            return true;
+            return;
         }
         var sym = use.Sym;
-        if (sym == null || sym.Owner == null || !sym.Owner.IsRef) return true;
+        if (sym == null || sym.Owner == null || !sym.Owner.IsRef) return;
         if (sym.Kind == SymKind.Field || sym.Kind == SymKind.EnumMember)
         {
             ForeignType(sym.Type, result, enums);
             if (sym.IsStatic && !sym.Owner.IsEnum && sym.Kind == SymKind.Field)
             {
-                var key = RefTypePath(sym.Owner) + "." + sym.IlName;
+                var key = Names.HostPath(sym.Owner) + "." + sym.IlName;
                 AddValue(result, new ExForeignValue(key, IlTypes.Type(sym.Type)));
             }
             else ForeignType(sym.Owner.SelfType(), result, enums);
-            return true;
+            return;
         }
-        if (sym.Kind != SymKind.Method && sym.Kind != SymKind.Ctor) return true;
+        if (sym.Kind != SymKind.Method && sym.Kind != SymKind.Ctor) return;
         ForeignType(sym.Owner.SelfType(), result, enums);
         bool interfaceMethod = !sym.IsStatic && sym.Owner.DeclKind == DeclKinds.Interface;
-        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != DeclKinds.Class && !interfaceMethod) return true;
+        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != DeclKinds.Class && !interfaceMethod) return;
         // Second and later uses of a method already written out (its type is written out too)
         string seenKey = sym.Owner.Order + ":" + sym.IlName;
         Symbol? seen;
-        if (_methodSeen.TryGetValue(seenKey, out seen) && seen == sym) return true;
+        if (_methodSeen.TryGetValue(seenKey, out seen) && seen == sym) return;
         ForeignType(sym.Type, result, enums);
         if (sym.Params != null)
         {
             foreach (var p in sym.Params) ForeignType(p.Type, result, enums);
         }
-        var methodKey = RefTypePath(sym.Owner) + "." + sym.IlName;
-        var signature = sym.Owner.FullName + "." + Declarer.Signature(sym);
+        var methodKey = Names.HostPath(sym.Owner) + "." + sym.IlName;
         int at;
         if (!_methodKeys.TryGetValue(methodKey, out at)) at = -1;
-        if (at >= 0 && _methodSignatures[at] != signature)
-        {
-            result.Diagnostics.Add("C foreign overloads require distinct names: " + methodKey);
-            return false;
-        }
         var fm = new ExForeignMethod();
         fm.Name = methodKey;
         fm.ReturnType = IlTypes.Type(sym.Type);
@@ -560,17 +551,15 @@ public sealed class IlExporter
                 fm.Parameters.Add(new ExForeignParameter(p.Name, IlTypes.Type(p.Type), p.IsOut, dflt));
             }
         }
-        fm.Receiver = sym.IsStatic ? null : interfaceMethod ? IlTypes.Display(sym.Owner.SelfType()) : IlTypes.EntryName(sym.Owner);
+        fm.Receiver = sym.IsStatic ? null : interfaceMethod ? Names.TypeDisplay(sym.Owner.SelfType()) : sym.Owner.IlName;
         fm.MethodName = sym.Name;
         if (at >= 0) result.ForeignMethods[at] = fm;
         else
         {
             _methodKeys[methodKey] = result.ForeignMethods.Count;
-            _methodSignatures.Add(signature);
             result.ForeignMethods.Add(fm);
         }
         if (!_methodSeen.ContainsKey(seenKey)) _methodSeen[seenKey] = sym;
-        return true;
     }
 
     private void AddValue(ExportResult result, ExForeignValue v)
@@ -601,14 +590,14 @@ public sealed class IlExporter
         if (d.IsEnum)
         {
             if (!_enumsDone.Add(d.Order)) return;
-            var display = IlTypes.EntryName(d);
+            var display = d.IlName;
             var info = new ExEnum();
             info.Name = display;
             foreach (var m in d.Members)
             {
                 if (m.Kind != SymKind.EnumMember) continue;
                 int value = m.ConstVal != null ? m.ConstVal.I : 0;
-                info.MemberNames.Add(HostNames.HostConst(m.Name));
+                info.MemberNames.Add(Names.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }
             info.DescribeNames(d);
@@ -626,26 +615,6 @@ public sealed class IlExporter
     }
 
 
-    // The path of a host type (namespace and nested types joined with . using the host naming rules). An enum goes under its containing type or namespace (a global enum uses its own name)
-    public static string RefTypePath(TypeDeclSym t)
-    {
-        var parts = new List<string>();
-        TypeDeclSym? cur = t;
-        bool skipSelf = t.IsEnum && (t.Outer != null || t.Namespace != "");
-        if (skipSelf) cur = t.Outer;
-        while (cur != null)
-        {
-            parts.Insert(0, HostNames.HostPathSegment(cur.Name));
-            cur = cur.Outer;
-        }
-        if (t.Namespace != "")
-        {
-            var ns = t.Namespace.Split('.');
-            for (int i = ns.Length - 1; i >= 0; i--) parts.Insert(0, HostNames.HostPathSegment(ns[i]));
-        }
-        return string.Join(".", parts);
-    }
-
     // ---- Type collection (in declaration order within the file; nested types after the outer type) ----
 
     // Host functions of non-generic classes and interfaces read with --ref (public static methods of classes, and interface methods that take the receiver as the first argument)
@@ -661,7 +630,7 @@ public sealed class IlExporter
                 {
                     if (m.Kind != SymKind.Method || m.Operator != "") continue;
                     if (iface ? m.IsStatic : !m.IsStatic || (m.Modifiers & Mods.Public) == 0) continue;
-                    result.HostFunctions.Add(new ExHostFunction(RefTypePath(t) + "." + m.IlName, IlTypes.Display(t.SelfType()), m.Name));
+                    result.HostFunctions.Add(new ExHostFunction(Names.HostPath(t) + "." + m.IlName, Names.TypeDisplay(t.SelfType()), m.Name));
                 }
             }
         }
@@ -978,7 +947,7 @@ public sealed class IlExporter
             if (b.IsRef) info.HostValue = true;
         }
         AddInterfaces(info, t);
-        info.DisplayName = IlTypes.Display(t.SelfType());
+        info.DisplayName = Names.TypeDisplay(t.SelfType());
         return info;
     }
 
@@ -1007,7 +976,7 @@ public sealed class IlExporter
         info.Methods = CollectMethods(t);
         info.Ctors = BuildCtors(t);
         info.IsRecord = t.DeclKind == DeclKinds.RecordStruct;
-        info.DisplayName = IlTypes.Display(t.SelfType());
+        info.DisplayName = Names.TypeDisplay(t.SelfType());
         return info;
     }
 
@@ -1018,7 +987,7 @@ public sealed class IlExporter
         info.Name = t.IlName;
         info.IsInterface = true;
         info.LayoutHash = "0";
-        info.DisplayName = IlTypes.Display(t.SelfType());
+        info.DisplayName = Names.TypeDisplay(t.SelfType());
         var owners = new List<TypeDeclSym>();
         owners.Add(t);
         foreach (var i in IlTypes.AllInterfaces(t))
@@ -1078,8 +1047,8 @@ public sealed class IlExporter
         if (member.Kind == SymKind.Method && !(inherited && member.IsStatic) && member.Operator == "")
         {
             var m = new ExMethod();
-            m.Name = IlNames.MethodName(member);
-            m.CsName = IlNames.CsName(member);
+            m.Name = Names.Method(member);
+            m.CsName = Names.Short(member);
             m.IsStatic = member.IsStatic;
             m.ReturnType = IlTypes.Type(member.Type);
             m.IsAbstract = member.IsStatic ? !member.HasBody : true;
@@ -1140,7 +1109,7 @@ public sealed class IlExporter
                 {
                     if (p.Kind != SymKind.Property) continue;
                     var impl = ImplementingMember(t, p.Name);
-                    if (impl == null || IlTypes.IsCustomProperty(impl)) continue;
+                    if (impl == null || impl.IsCustomProperty) continue;
                     var type = IlTypes.Type(impl.Type);
                     if (p.HasGetter && !done.Contains("get_" + p.Name))
                     {
@@ -1150,7 +1119,7 @@ public sealed class IlExporter
                         g.CsName = g.Name;
                         g.ReturnType = type;
                         var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
+                        body.Add(new IlReturn(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), null));
                         g.Body = new IlBlock(body);
                         methods.Add(g);
                     }
@@ -1163,7 +1132,7 @@ public sealed class IlExporter
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), new IlVar("value", type, null), null));
+                        body.Add(new IlAssign(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), IlNames.Field(impl), type, null), new IlVar("value", type, null), null));
                         s.Body = new IlBlock(body);
                         methods.Add(s);
                     }
@@ -1213,12 +1182,12 @@ public sealed class IlExporter
             x.Body = Lowered(_c.Bodies.Getter(declared));
             methods.Add(x);
         }
-        // A user operator is a static method with an IL name (`__add`; overloads are `__mul__V__float` …)
+        // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
         foreach (var declared in Declared(open))
         {
             if (declared.Kind != SymKind.Method || declared.Operator == "") continue;
             var op = In(t, declared)!;
-            var meta = IlNames.OperatorName(op);
+            var meta = Names.Operator(op);
             if (meta == null) continue;
             var x = new ExMethod();
             x.Name = meta;
@@ -1270,8 +1239,8 @@ public sealed class IlExporter
     {
         var declared = Bodies.Declared(sym);
         var x = new ExMethod();
-        x.Name = IlNames.MethodName(sym);
-        x.CsName = IlNames.CsName(sym);
+        x.Name = Names.Method(sym);
+        x.CsName = Names.Short(sym);
         x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
         x.Parameters = ParameterNames(declared);
         if (declared.Params != null)
@@ -1336,12 +1305,12 @@ public sealed class IlExporter
                 string name = open.RecordParams[i].Name;
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
                 ctor.ParameterFields.Add(RecordFieldName(t, name));
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                body.Add(new IlAssign(new IlField(new IlVar(Names.This, IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);
             foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_c.Bodies.Default(p)));
-            ctor.Name = t.IsStruct ? "ctor" : "new";
+            ctor.Name = t.IsStruct ? Names.StructCtor : Names.New;
             r.Add(ctor);
             return r;
         }
@@ -1360,7 +1329,7 @@ public sealed class IlExporter
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
             ctor.Body = Lowered(_c.Bodies.Body(declared));
             ctor.ParameterDefaults = ParameterDefaults(declared);
-            ctor.Name = IlNames.CtorName(made);
+            ctor.Name = Names.Ctor(made);
             r.Add(ctor);
         }
         return r;

@@ -31,6 +31,9 @@ namespace Eng
         public static List<Opts> Many(int n) => null;
         public static int[] Squares(int n) => null;
         public static Circle Ring(float r) => null;
+        // Names that differ only where the host name keeps them apart (draw_rect and draw__rect)
+        public static int DrawRect(int x) => 0;
+        public static int Draw_Rect(int x) => 0;
     }
     // Structs passed to and from the host in C layout (docs/tcs/object-model.md §5). Nested structs, bool and enum fields, record struct
     public enum Layer { Back, Front = 5 }

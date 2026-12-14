@@ -55,8 +55,8 @@ internal sealed class TcsBindingGen
 
     private void Line(string text) => output.Line(text);
 
-    // tcs2c C symbols (Tcs_ / tcs_new_ / TCS_TYPE_) are looked up by the namespace-qualified type name
-    private static string Il(string name) => ApiModelLoader.RootNamespace + "_" + name;
+    // The name of the export entry of a type of the API (`Lub.EventData`), which the naming module makes the C names of the type from
+    private static string Il(string name) => Names.Path(ApiModelLoader.RootNamespace, name);
 
     private static string Scalar(TypeRef type)
     {
@@ -69,7 +69,7 @@ internal sealed class TcsBindingGen
 
     private static string Opt(TypeRef type)
     {
-        if (type.Kind == LubTypeKind.Struct) return "TcsOpt_S_" + Il(type.Name);
+        if (type.Kind == LubTypeKind.Struct) return Names.COptional(Il(type.Name));
         if (type.Kind == LubTypeKind.Double) return "TcsOptF32";
         if (type.Kind == LubTypeKind.Bool) return "TcsOptBool";
         return "TcsOptI32";
@@ -87,14 +87,14 @@ internal sealed class TcsBindingGen
             case LubTypeKind.Enum:
                 return type.Nullable ? Opt(type) : Scalar(type);
             case LubTypeKind.Struct:
-                return type.Nullable ? Opt(type) : "Tcs_" + Il(type.Name);
+                return type.Nullable ? Opt(type) : Names.CType(Il(type.Name));
             case LubTypeKind.String:
                 return "TcsString *";
             case LubTypeKind.Handle:
             case LubTypeKind.View:
             case LubTypeKind.Record:
             case LubTypeKind.Native:
-                return "Tcs_" + Il(type.Name) + " *";
+                return Names.CType(Il(type.Name)) + " *";
             case LubTypeKind.List:
                 return "TcsList *";
             case LubTypeKind.Array:
@@ -232,12 +232,12 @@ internal sealed class TcsBindingGen
             if (type.Kind == "handle") Handle(type);
             if (type.Kind == "view") View(type);
         }
-        foreach (var name in structInputs) Line("static Lub" + name + " tcs_lub_to_" + name + "(Tcs_" + Il(name) + " source);");
-        foreach (var name in structOutputs) Line("static Tcs_" + Il(name) + " tcs_lub_from_" + name + "(const Lub" + name + " *source);");
+        foreach (var name in structInputs) Line("static Lub" + name + " tcs_lub_to_" + name + "(" + Names.CType(Il(name)) + " source);");
+        foreach (var name in structOutputs) Line("static " + Names.CType(Il(name)) + " tcs_lub_from_" + name + "(const Lub" + name + " *source);");
         foreach (var name in structInputs) StructInput(model.FindType(name)!);
         foreach (var name in structOutputs) StructOutput(model.FindType(name)!);
-        foreach (var name in inputs) Line("static Lub" + name + " tcs_lub_to_" + name + "(Tcs_" + Il(name) + " *source);");
-        foreach (var name in outputs) Line("static Tcs_" + Il(name) + " *tcs_lub_from_" + name + "(const Lub" + name + " *source);");
+        foreach (var name in inputs) Line("static Lub" + name + " tcs_lub_to_" + name + "(" + Names.CType(Il(name)) + " *source);");
+        foreach (var name in outputs) Line("static " + Names.CType(Il(name)) + " *tcs_lub_from_" + name + "(const Lub" + name + " *source);");
         foreach (var name in inputLists) Line("static Lub" + name + " *tcs_lub_to_" + name + "_list(TcsList *source, int32_t *count);");
         foreach (var name in outputLists) Line("static TcsList *tcs_lub_from_" + name + "_list(TcsList *list, const Lub" + name + " *source, int32_t count);");
         foreach (var name in inputs) InputRecord(model.FindType(name)!);
@@ -325,7 +325,7 @@ internal sealed class TcsBindingGen
 
     // Entry point called by src/tcs_host.c.
     // Connects OnInit / OnFrame / OnQuit / OnEvent of the entry class to tcs_entry_<Class>_<method> from tcs2c --lib; missing hooks do nothing.
-    // The entry class is --entry (IL name MyGame_Game or C# MyGame.Game), or if missing, the only class with a static OnFrame.
+    // The entry class is --entry (its C# name MyGame.Game), or if missing, the only class with a static OnFrame.
     // Both cases require a static OnFrame.
     // Outputs nothing for inputs where it is not found (such as checking cs-lib alone).
     private ExClass? FindEntry()
@@ -389,7 +389,7 @@ internal sealed class TcsBindingGen
         Hook(entry, "OnQuit", "on_quit", "", "");
         Line(onEvent == null
             ? "static void tcs_game_on_event(const LubEventData *e) { (void)e; }"
-            : "static void tcs_game_on_event(const LubEventData *e) { tcs_entry_" + entry.Name + "_OnEvent(tcs_lub_from_EventData(e)); }");
+            : "static void tcs_game_on_event(const LubEventData *e) { " + Names.CEntry(entry.Name, "OnEvent") + "(tcs_lub_from_EventData(e)); }");
         ErrorHook(entry);
     }
 
@@ -409,10 +409,9 @@ internal sealed class TcsBindingGen
             GenError.Report(entry.Name + ".OnError must be static Lub.ErrorAction (string) to be an entry");
             return;
         }
-        // The C function of OnError(string) (TcsC.Names.Method)
         Line("static int32_t tcs_game_on_error(const char *message) {");
         Line("  tcs_gc_call_depth++;");
-        Line("  int32_t action = (int32_t)tcs_m_" + entry.Name + "_OnError__string(tcs_string_new((const unsigned char *)message, strlen(message)));");
+        Line("  int32_t action = (int32_t)" + Names.CMethod(entry.Name, found.Name) + "(tcs_string_new((const unsigned char *)message, strlen(message)));");
         Line("  tcs_gc_call_depth--;");
         Line("  tcs_lib_gc();");
         Line("  return action;\n}");
@@ -434,13 +433,13 @@ internal sealed class TcsBindingGen
             GenError.Report(entry.Name + "." + method + " must be static void " + (expected == 1 ? "(float)" : "()") + " to be an entry");
             return;
         }
-        Line(signature + " { tcs_entry_" + entry.Name + "_" + method + "(" + argument + "); }");
+        Line(signature + " { " + Names.CEntry(entry.Name, method) + "(" + argument + "); }");
     }
 
     private void Handle(ApiType type)
     {
-        Line("static Tcs_" + Il(type.Name) + " *tcs_lub_handle_" + type.Name + "(LubHandle handle) {");
-        Line("  Tcs_" + Il(type.Name) + " *result = tcs_new_" + Il(type.Name) + "();");
+        Line("static " + Names.CType(Il(type.Name)) + " *tcs_lub_handle_" + type.Name + "(LubHandle handle) {");
+        Line("  " + Names.CType(Il(type.Name)) + " *result = " + Names.CNew(Il(type.Name)) + "();");
         Line("  result->host_value = (uint32_t)handle;");
         bool hasVersion = false;
         foreach (var f in type.Fields)
@@ -452,7 +451,7 @@ internal sealed class TcsBindingGen
             Line("  if (handle) {");
             Line("    LubStr key; int32_t version = 0;");
             Line("    lub_gfx_resource_info(tcs_lub_context, handle, &key, &version);");
-            Line("    result->f_version = version;");
+            Line("    result->" + Names.CField(Names.HostMember("Version")) + " = version;");
             Line("  }");
         }
         Line("  return result;\n}");
@@ -460,10 +459,10 @@ internal sealed class TcsBindingGen
 
     private void View(ApiType type)
     {
-        Line("static Tcs_" + Il(type.Name) + " *tcs_lub_view_" + type.Name + "(LubView value) {");
+        Line("static " + Names.CType(Il(type.Name)) + " *tcs_lub_view_" + type.Name + "(LubView value) {");
         Line("  if (!value.ptr) return NULL;");
-        Line("  Tcs_" + Il(type.Name) + " *result = tcs_new_" + Il(type.Name) + "();");
-        Line("  result->host_value = tcs_lub_view_store(value); result->f_length = value.len;");
+        Line("  " + Names.CType(Il(type.Name)) + " *result = " + Names.CNew(Il(type.Name)) + "();");
+        Line("  result->host_value = tcs_lub_view_store(value); result->" + Names.CField(Names.HostMember("Length")) + " = value.len;");
         Line("  return result;\n}");
     }
 
@@ -522,29 +521,29 @@ internal sealed class TcsBindingGen
     // Struct record: copies between the tcs2c value struct (fields are f_<name>) and the C API struct field by field
     private void StructInput(ApiType type)
     {
-        Line("static Lub" + type.Name + " tcs_lub_to_" + type.Name + "(Tcs_" + Il(type.Name) + " source) {");
+        Line("static Lub" + type.Name + " tcs_lub_to_" + type.Name + "(" + Names.CType(Il(type.Name)) + " source) {");
         Line("  Lub" + type.Name + " result;");
-        foreach (var f in type.Fields) Line("  result." + f.HostName + " = " + To(f.Type, "source.f_" + f.HostName) + ";");
+        foreach (var f in type.Fields) Line("  result." + f.HostName + " = " + To(f.Type, "source." + Names.CField(f.HostName)) + ";");
         Line("  return result;\n}");
     }
 
     private void StructOutput(ApiType type)
     {
-        Line("static Tcs_" + Il(type.Name) + " tcs_lub_from_" + type.Name + "(const Lub" + type.Name + " *source) {");
-        Line("  Tcs_" + Il(type.Name) + " result;");
-        foreach (var f in type.Fields) Line("  result.f_" + f.HostName + " = " + From(f.Type, "source->" + f.HostName) + ";");
+        Line("static " + Names.CType(Il(type.Name)) + " tcs_lub_from_" + type.Name + "(const Lub" + type.Name + " *source) {");
+        Line("  " + Names.CType(Il(type.Name)) + " result;");
+        foreach (var f in type.Fields) Line("  result." + Names.CField(f.HostName) + " = " + From(f.Type, "source->" + f.HostName) + ";");
         Line("  return result;\n}");
     }
 
     private void InputRecord(ApiType type)
     {
-        Line("static Lub" + type.Name + " tcs_lub_to_" + type.Name + "(Tcs_" + Il(type.Name) + " *source) {");
+        Line("static Lub" + type.Name + " tcs_lub_to_" + type.Name + "(" + Names.CType(Il(type.Name)) + " *source) {");
         Line("  Lub" + type.Name + " result = {0}; if (!source) return result;");
         foreach (var fp in Fields(type))
         {
             var field = fp.Field;
             var path = fp.Path;
-            var src = "source->f_" + field.HostName;
+            var src = "source->" + Names.CField(field.HostName);
             var dst = "result." + path;
             var has = HasPath("result.", path, field);
             if (field.Type.IsScalar && field.Optional)
@@ -588,7 +587,7 @@ internal sealed class TcsBindingGen
                 else if (elem.Kind == LubTypeKind.Handle)
                 {
                     Line("    LubHandle *items = tcs_alloc((size_t)" + dst + "_count * sizeof(*items));");
-                    Line("    for (int i = 0; i < " + dst + "_count; i++) { Tcs_" + Il(elem.Name) + " *item = ((Tcs_" + Il(elem.Name) + " **)" + src + "->data)[i]; items[i] = item ? (int32_t)item->host_value : 0; }");
+                    Line("    for (int i = 0; i < " + dst + "_count; i++) { " + Names.CType(Il(elem.Name)) + " *item = ((" + Names.CType(Il(elem.Name)) + " **)" + src + "->data)[i]; items[i] = item ? (int32_t)item->host_value : 0; }");
                     Line("    " + dst + " = items;");
                 }
                 else if (elem.Kind == LubTypeKind.Array && field.ArrayLen >= 0)
@@ -620,13 +619,13 @@ internal sealed class TcsBindingGen
 
     private void OutputRecord(ApiType type)
     {
-        Line("static Tcs_" + Il(type.Name) + " *tcs_lub_from_" + type.Name + "(const Lub" + type.Name + " *source) {");
-        Line("  Tcs_" + Il(type.Name) + " *result = tcs_new_" + Il(type.Name) + "();");
+        Line("static " + Names.CType(Il(type.Name)) + " *tcs_lub_from_" + type.Name + "(const Lub" + type.Name + " *source) {");
+        Line("  " + Names.CType(Il(type.Name)) + " *result = " + Names.CNew(Il(type.Name)) + "();");
         foreach (var fp in Fields(type))
         {
             var field = fp.Field;
             var path = fp.Path;
-            var dst = "result->f_" + field.HostName;
+            var dst = "result->" + Names.CField(field.HostName);
             var src = "source->" + path;
             var has = HasPath("source->", path, field);
             if (field.Type.Kind == LubTypeKind.Array)
@@ -653,7 +652,7 @@ internal sealed class TcsBindingGen
     {
         Line("static Lub" + name + " *tcs_lub_to_" + name + "_list(TcsList *source, int32_t *count) {");
         Line("  *count = tcs_list_length(source); Lub" + name + " *items = tcs_alloc((size_t)*count * sizeof(*items));");
-        Line("  for (int i = 0; i < *count; i++) items[i] = tcs_lub_to_" + name + "(((Tcs_" + Il(name) + " **)source->data)[i]);");
+        Line("  for (int i = 0; i < *count; i++) items[i] = tcs_lub_to_" + name + "(((" + Names.CType(Il(name)) + " **)source->data)[i]);");
         Line("  return items;\n}");
     }
 
@@ -661,7 +660,7 @@ internal sealed class TcsBindingGen
     {
         Line("static TcsList *tcs_lub_from_" + name + "_list(TcsList *list, const Lub" + name + " *source, int32_t count) {");
         Line("  if (!list) list = tcs_list_new(sizeof(void *), &tcs_layout_ptr);");
-        Line("  for (int i = 0; i < count; i++) { Tcs_" + Il(name) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add(list, &item, sizeof(item), &tcs_layout_ptr); }");
+        Line("  for (int i = 0; i < count; i++) { " + Names.CType(Il(name)) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add(list, &item, sizeof(item), &tcs_layout_ptr); }");
         Line("  return list;\n}");
     }
 
@@ -673,8 +672,8 @@ internal sealed class TcsBindingGen
         if (type.Kind == "view" && method.Name == "Get" && method.Params.Count == 1
             && method.Params[0].Type.Kind == LubTypeKind.Int && method.Return.Kind == LubTypeKind.Int)
         {
-            Line("int32_t " + name + "(Tcs_" + Il(type.Name) + " *self, int32_t p_index) {");
-            Line("  LubView view = tcs_lub_view_load(((Tcs_" + Il(type.Name) + " *)tcs_nonnull(self))->host_value);");
+            Line("int32_t " + name + "(" + Names.CType(Il(type.Name)) + " *self, int32_t p_index) {");
+            Line("  LubView view = tcs_lub_view_load(((" + Names.CType(Il(type.Name)) + " *)tcs_nonnull(self))->host_value);");
             Line("  if (p_index < 0 || p_index >= view.len) tcs_fault(TCS_FAULT_BOUNDS);");
             Line("  return view.ptr[p_index];\n}");
         }
@@ -878,15 +877,17 @@ internal sealed class TcsBindingGen
     // The contents block is placed in a GC byte array (it is reachable through the Bindings field, so the GC reclaims it once released).
     private void NativeBindings()
     {
-        Line("static LubBindings *tcs_lub_bindings_alloc(Tcs_Lub_Bindings *owner, int32_t scale) {");
+        string bindings = Names.CType(Il("Bindings"));
+        string blob = Names.CField(Names.HostMember("blob"));
+        Line("static LubBindings *tcs_lub_bindings_alloc(" + bindings + " *owner, int32_t scale) {");
         Line("  TcsArray *block = tcs_array_new((int32_t)lub_bindings_size(scale), 1, NULL);");
-        Line("  owner->f_blob = block; tcs_wb(owner);");
+        Line("  owner->" + blob + " = block; tcs_wb(owner);");
         Line("  lub_bindings_init((LubBindings *)block->data, scale);");
         Line("  return (LubBindings *)block->data;\n}");
-        Line("static LubBindings *tcs_lub_bindings_block(Tcs_Lub_Bindings *owner) {");
-        Line("  return owner->f_blob ? (LubBindings *)owner->f_blob->data : tcs_lub_bindings_alloc(owner, 1);\n}");
-        Line("static LubBindings *tcs_lub_bindings_grow(Tcs_Lub_Bindings *owner) {");
-        Line("  LubBindings *old = (LubBindings *)owner->f_blob->data;");
+        Line("static LubBindings *tcs_lub_bindings_block(" + bindings + " *owner) {");
+        Line("  return owner->" + blob + " ? (LubBindings *)owner->" + blob + "->data : tcs_lub_bindings_alloc(owner, 1);\n}");
+        Line("static LubBindings *tcs_lub_bindings_grow(" + bindings + " *owner) {");
+        Line("  LubBindings *old = (LubBindings *)owner->" + blob + "->data;");
         Line("  LubBindings *grown = tcs_lub_bindings_alloc(owner, lub_bindings_scale(old) * 2);");
         Line("  lub_bindings_grow_into(grown, old);");
         Line("  return grown;\n}");

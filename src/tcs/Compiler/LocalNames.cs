@@ -4,89 +4,27 @@ namespace Tcs;
 
 // IL names (IlName) of local bindings (local variables / parameters / foreach variables / pattern designations / lambda parameters).
 // The binder gives them when everything is bound: locals maps the syntax of each declaration to the local it declares.
-// A name that matches a type name or a global that IL callees reference by bare name
-// is mapped `x` → `x_`, and if the result is an identifier in the same member or a type name, another `_` is added. The same name in the same member maps to the same name
+// A local keeps its C# name: IL names types by their paths and the receiver and the locals the compiler makes by names no identifier has (Names).
+// Pattern designations of one name in one member are forward-declared together, so each after the first gets `_2`, `_3`, ... that no identifier of the member has
 public static class LocalNames
 {
-    private static readonly string[] EmittedGlobalsList = ("_ENV _G assert error getmetatable ipairs load next pairs pcall print rawequal rawget rawlen "
-        + "rawset require select setmetatable tonumber tostring type xpcall coroutine debug io math os package string table utf8").Split(' ');
-
-    // Runtime globals (same as Compliance.RuntimeGlobals)
-    private static readonly string[] RuntimeGlobalsList = "TinySystem List Dict Math String TcsQueue TcsHashSet".Split(' ');
-
-    // Globals of the runtime's math and UTF-8 modules (generated code looks them up by bare name)
-    public const string MathModuleGlobal = "tcs_math";
-    public const string Utf8ModuleGlobal = "tcs_utf8";
-
-    private static HashSet<string>? _globals;
-    private static HashSet<string>? _reserved;
-
-    // Names avoided when renaming pattern variables (Binder) (self, and globals that IL callees reference by bare name)
-    public static bool IsReserved(string name)
-    {
-        if (_reserved == null)
-        {
-            var r = new HashSet<string>();
-            string all = "self print tostring tonumber type setmetatable getmetatable rawget rawset rawequal rawlen string table math error select pairs ipairs next require pcall assert utf8 os io coroutine load dofile collectgarbage _ENV _G List Dict String Math Random Char TcsQueue TcsHashSet TinySystem tcs_math tcs_utf8 tcs_rt";
-            foreach (var w in all.Split(' ')) r.Add(w);
-            _reserved = r;
-        }
-        return _reserved.Contains(name);
-    }
-
-    private static bool IsGlobal(string name)
-    {
-        if (_globals == null)
-        {
-            var g = new HashSet<string>();
-            foreach (var x in EmittedGlobalsList) g.Add(x);
-            foreach (var x in RuntimeGlobalsList) g.Add(x);
-            g.Add(MathModuleGlobal);
-            g.Add(Utf8ModuleGlobal);
-            _globals = g;
-        }
-        return _globals.Contains(name);
-    }
-
-    // Type names that local renaming avoids (simple names, global names, the first segment of --ref type paths)
-    public static HashSet<string> ReservedTypeNames(Compilation c)
-    {
-        var names = new HashSet<string>();
-        foreach (var t in c.Types)
-        {
-            names.Add(t.Name);
-            if (t.IsRef)
-            {
-                var path = t.IlName;
-                if (path != "") names.Add(path.Split('.')[0]);
-            }
-            else names.Add(t.IlName);
-        }
-        return names;
-    }
-
-    public static bool IsCandidate(string name, HashSet<string> typeNames)
-    {
-        return typeNames.Contains(name) || IsGlobal(name);
-    }
-
     // Assigns local names for all members of the unit (including nested types) and for top-level statements
-    public static void AssignUnit(Node unit, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
+    public static void AssignUnit(Node unit, Dictionary<Node, LocalSym> locals)
     {
         if (unit.List != null)
         {
-            foreach (var m in unit.List) AssignMember(m, typeNames, locals);
+            foreach (var m in unit.List) AssignMember(m, locals);
         }
         if (unit.List2 != null && unit.List2.Count > 0)
         {
             // The scope of top-level statements is the whole compilation unit
             var decls = new List<Node>();
             foreach (var st in unit.List2) CollectDecls(st, decls, locals);
-            Assign(unit, decls, typeNames, locals);
+            Assign(unit, decls, locals);
         }
     }
 
-    private static void AssignMember(Node m, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
+    private static void AssignMember(Node m, Dictionary<Node, LocalSym> locals)
     {
         switch (m.Kind)
         {
@@ -98,7 +36,7 @@ public static class LocalNames
                 }
                 if (m.List != null)
                 {
-                    foreach (var x in m.List) AssignMember(x, typeNames, locals);
+                    foreach (var x in m.List) AssignMember(x, locals);
                 }
                 return;
             case NodeKind.Using:
@@ -107,7 +45,7 @@ public static class LocalNames
         }
         var decls = new List<Node>();
         CollectDecls(m, decls, locals);
-        if (decls.Count > 0) Assign(m, decls, typeNames, locals);
+        if (decls.Count > 0) Assign(m, decls, locals);
     }
 
     // The declarations of a member that declare a local, in the order they are written in the tree
@@ -143,34 +81,10 @@ public static class LocalNames
         }
     }
 
-    private static void Assign(Node scope, List<Node> decls, HashSet<string> typeNames, Dictionary<Node, LocalSym> locals)
+    private static void Assign(Node scope, List<Node> decls, Dictionary<Node, LocalSym> locals)
     {
         HashSet<string>? taken = null;
-        var chosenFrom = new List<string>();
-        var chosenTo = new List<string>();
-        foreach (var d in decls)
-        {
-            var l = locals[d];
-            l.IlName = l.Name;
-            if (!IsCandidate(l.Name, typeNames)) continue;
-            if (taken == null)
-            {
-                taken = new HashSet<string>();
-                CollectIdentifiers(scope, taken);
-            }
-            int k = chosenFrom.IndexOf(l.Name);
-            if (k >= 0)
-            {
-                l.IlName = chosenTo[k];
-                continue;
-            }
-            var name = l.Name + "_";
-            while (taken.Contains(name) || typeNames.Contains(name)) name = name + "_";
-            chosenFrom.Add(l.Name);
-            chosenTo.Add(name);
-            taken.Add(name);
-            l.IlName = name;
-        }
+        foreach (var d in decls) locals[d].IlName = locals[d].Name;
         // Pattern designations are forward-declared before the switch or if, so designations with the same name in the same member
         // (`case A x: ... case B x:`) get different names (the C backend looks up locals by name; T283)
         var patternNames = new List<string>();
@@ -190,7 +104,7 @@ public static class LocalNames
             }
             int n = 2;
             var name = l.IlName + "_" + n;
-            while (taken.Contains(name) || typeNames.Contains(name) || patternNames.Contains(name))
+            while (taken.Contains(name) || patternNames.Contains(name))
             {
                 n++;
                 name = l.IlName + "_" + n;

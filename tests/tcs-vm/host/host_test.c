@@ -23,11 +23,11 @@ static TvmStatus begin(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)r;
   (void)user;
   void *opts = a[0].p;
-  if (!opts || strcmp(tvm_object_type(opts), "Eng_Opts") != 0)
+  if (!opts || strcmp(tvm_object_type(opts), "Eng.Opts") != 0)
     return tvm_host_fault(vm, "begin: Opts expected");
-  int32_t w = tvm_field_offset(vm, "Eng_Opts", "w"),
-          scale = tvm_field_offset(vm, "Eng_Opts", "scale"),
-          title = tvm_field_offset(vm, "Eng_Opts", "title");
+  int32_t w = tvm_field_offset(vm, "Eng.Opts", "w"),
+          scale = tvm_field_offset(vm, "Eng.Opts", "scale"),
+          title = tvm_field_offset(vm, "Eng.Opts", "title");
   size_t n;
   const char *t = tvm_string_data(*(void **)((char *)opts + title), &n);
   printf("begin w=%d scale=%g title=%.*s\n", *(int32_t *)((char *)opts + w),
@@ -37,8 +37,8 @@ static TvmStatus begin(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
 
 static TvmStatus make(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)user;
-  void *t = tvm_object_new_of(vm, tvm_type(vm, "Eng_Tex"));
-  int32_t version = tvm_type_field_offset(tvm_type(vm, "Eng_Tex"), "version");
+  void *t = tvm_object_new_of(vm, tvm_type(vm, "Eng.Tex"));
+  int32_t version = tvm_type_field_offset(tvm_type(vm, "Eng.Tex"), "version");
   if (!t || version < 16) /* after host_value (8 bytes) */
     return tvm_host_fault(vm, "make: Tex layout");
   TVM_HOST_VALUE(t) = (uint64_t)a[0].i;
@@ -79,12 +79,12 @@ static TvmStatus sum(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
 
 static TvmStatus many(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)user;
-  const TvmTypeInfo *opts = tvm_type(vm, "Eng_Opts");
+  const TvmTypeInfo *opts = tvm_type(vm, "Eng.Opts");
   int32_t w = tvm_type_field_offset(opts, "w"),
           title = tvm_type_field_offset(opts, "title");
-  void *l = tvm_list_new_of(vm, tvm_type(vm, "List<Eng_Opts>"), 0);
+  void *l = tvm_list_new_of(vm, tvm_type(vm, "List<Eng.Opts>"), 0);
   if (!l || !tvm_list_resize(vm, l, a[0].i))
-    return tvm_host_fault(vm, "many: no List<Eng_Opts>");
+    return tvm_host_fault(vm, "many: no List<Eng.Opts>");
   for (int32_t i = 0; i < a[0].i; i++) {
     void *o = tvm_object_new_of(vm, opts);
     *(int32_t *)((char *)o + w) = i * 10;
@@ -108,7 +108,7 @@ static TvmStatus squares(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
 
 static TvmStatus ring(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)user;
-  const TvmTypeInfo *t = tvm_type(vm, "Eng_Circle");
+  const TvmTypeInfo *t = tvm_type(vm, "Eng.Circle");
   int32_t kind = tvm_type_field_offset(t, "kind"),
           radius = tvm_type_field_offset(t, "r");
   void *c = tvm_object_new_of(vm, t);
@@ -123,7 +123,7 @@ static TvmStatus ring(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
 static TvmStatus area(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)user;
   float radius =
-      *(float *)((char *)a[0].p + tvm_field_offset(vm, "Eng_Circle", "r"));
+      *(float *)((char *)a[0].p + tvm_field_offset(vm, "Eng.Circle", "r"));
   r[0].f = 3.0f * radius * radius;
   return TVM_OK;
 }
@@ -131,6 +131,13 @@ static TvmStatus area(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
 static TvmStatus add(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)vm;
   r[0].i = a[0].i + a[1].i + *(int *)user;
+  return TVM_OK;
+}
+
+/* DrawRect and Draw_Rect: one function, told apart by the number it adds */
+static TvmStatus draw(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
+  (void)vm;
+  r[0].i = a[0].i * 10 + *(int *)user;
   return TVM_OK;
 }
 
@@ -371,7 +378,7 @@ static void rejects(const uint8_t *bytes, size_t size) {
   /* tvm_host rejects malformed registrations */
   TvmVm *vm = tvm_new(NULL);
   static const char *const bad[][2] = {
-      {"S{Eng_Vec2", "f"}, /* not closed */
+      {"S{Eng.Vec2", "f"}, /* not closed */
       {"S{}", "f"},        /* no name */
       {"&&i", ""},         /* doubled & */
       {"i", "&f"},         /* & on the return value */
@@ -386,40 +393,40 @@ static void rejects(const uint8_t *bytes, size_t size) {
   tvm_free(vm);
   /* Registrations for the other cases (Named cannot be a block, so weight is
    * received as a sequence of leaf kinds) */
-  static const RejectHost dot = {"eng.phys.dot", "S{Eng_Vec2}S{Eng_Vec2}", "f"};
+  static const RejectHost dot = {"eng.phys.dot", "S{Eng.Vec2}S{Eng.Vec2}", "f"};
   static const RejectHost weight_leaves = {"eng.phys.weight", "sf", "f"};
-  static const RejectHost pick = {"eng.phys.pick", "i&S{Eng_Hit}", "b"};
+  static const RejectHost pick = {"eng.phys.pick", "i&S{Eng.Hit}", "b"};
   /* struct name not in the module */
   reject("unknown struct", bytes, size,
-         (RejectHost[]){{"eng.phys.dot", "S{Eng_Vec3}S{Eng_Vec2}", "f"},
+         (RejectHost[]){{"eng.phys.dot", "S{Eng.Vec3}S{Eng.Vec2}", "f"},
                         weight_leaves,
                         pick},
-         3, "eng.phys.dot: no struct type Eng_Vec3 in the module");
+         3, "eng.phys.dot: no struct type Eng.Vec3 in the module");
   /* name of a type that is not a struct */
   reject("not a struct", bytes, size,
-         (RejectHost[]){{"eng.phys.dot", "S{string}S{Eng_Vec2}", "f"},
+         (RejectHost[]){{"eng.phys.dot", "S{string}S{Eng.Vec2}", "f"},
                         weight_leaves,
                         pick},
          3, "eng.phys.dot: string is not a struct");
   /* a struct with reference fields cannot be a block */
   reject("reference field", bytes, size,
-         (RejectHost[]){dot, {"eng.phys.weight", "S{Eng_Named}", "f"}, pick}, 3,
-         "eng.phys.weight: struct Eng_Named has a reference field");
+         (RejectHost[]){dot, {"eng.phys.weight", "S{Eng.Named}", "f"}, pick}, 3,
+         "eng.phys.weight: struct Eng.Named has a reference field");
   /* the leaves of the call and of the struct do not match (Hit is int and
    * float, Vec2 is two floats) */
   reject("shape", bytes, size,
-         (RejectHost[]){{"eng.phys.dot", "S{Eng_Hit}S{Eng_Vec2}", "f"},
+         (RejectHost[]){{"eng.phys.dot", "S{Eng.Hit}S{Eng.Vec2}", "f"},
                         weight_leaves,
                         pick},
          3,
          "argument 0 of eng.phys.dot: the call does not pass the leaves of "
-         "struct Eng_Hit");
+         "struct Eng.Hit");
   reject("out shape", bytes, size,
          (RejectHost[]){
-             dot, weight_leaves, {"eng.phys.pick", "i&S{Eng_Vec2}", "b"}},
+             dot, weight_leaves, {"eng.phys.pick", "i&S{Eng.Vec2}", "b"}},
          3,
          "argument 1 of eng.phys.pick: the call does not pass the leaves of "
-         "struct Eng_Vec2");
+         "struct Eng.Vec2");
   /* a matching registration loads */
   reject("matching", bytes, size, (RejectHost[]){dot, weight_leaves, pick}, 3,
          "");
@@ -430,7 +437,7 @@ int main(int argc, char **argv) {
     return 2;
   TvmConfig config = {0, 0, argc > 3 && strcmp(argv[3], "--gc-stress") == 0};
   TvmVm *vm = tvm_new(&config);
-  static int bias = 0;
+  static int bias = 0, one = 1, two = 2;
   if (!tvm_host(vm, "eng.gfx.begin", "o", "", begin, NULL) ||
       !tvm_host(vm, "eng.gfx.add", "ii", "i", add, &bias) ||
       !tvm_host(vm, "eng.gfx.len", "ff", "f", len, NULL) ||
@@ -445,17 +452,19 @@ int main(int argc, char **argv) {
       !tvm_host(vm, "eng.gfx.many", "i", "o", many, NULL) ||
       !tvm_host(vm, "eng.gfx.squares", "i", "o", squares, NULL) ||
       !tvm_host(vm, "eng.gfx.ring", "f", "o", ring, NULL) ||
+      !tvm_host(vm, "eng.gfx.draw_rect", "i", "i", draw, &one) ||
+      !tvm_host(vm, "eng.gfx.draw__rect", "i", "i", draw, &two) ||
       !tvm_host(vm, "eng.circle.area", "o", "f", area, NULL) ||
-      !tvm_host(vm, "eng.phys.dot", "S{Eng_Vec2}S{Eng_Vec2}", "f", dot, NULL) ||
-      !tvm_host(vm, "eng.phys.center", "S{Eng_Box2}", "S{Eng_Vec2}", center,
+      !tvm_host(vm, "eng.phys.dot", "S{Eng.Vec2}S{Eng.Vec2}", "f", dot, NULL) ||
+      !tvm_host(vm, "eng.phys.center", "S{Eng.Box2}", "S{Eng.Vec2}", center,
                 NULL) ||
-      !tvm_host(vm, "eng.phys.size", "S{Eng_Box2}&S{Eng_Vec2}&b", "", size_,
+      !tvm_host(vm, "eng.phys.size", "S{Eng.Box2}&S{Eng.Vec2}&b", "", size_,
                 NULL) ||
-      !tvm_host(vm, "eng.phys.pick", "i&S{Eng_Hit}", "b", pick, NULL) ||
-      !tvm_host(vm, "eng.phys.cast", "S{Eng_Vec2}f", "S{Eng_Hit?}", cast,
+      !tvm_host(vm, "eng.phys.pick", "i&S{Eng.Hit}", "b", pick, NULL) ||
+      !tvm_host(vm, "eng.phys.cast", "S{Eng.Vec2}f", "S{Eng.Hit?}", cast,
                 NULL) ||
-      !tvm_host(vm, "eng.phys.score", "S{Eng_Hit?}i", "i", score, NULL) ||
-      !tvm_host(vm, "eng.phys.apply", "oS{Eng_Vec2}", "S{Eng_Vec2}", apply,
+      !tvm_host(vm, "eng.phys.score", "S{Eng.Hit?}i", "i", score, NULL) ||
+      !tvm_host(vm, "eng.phys.apply", "oS{Eng.Vec2}", "S{Eng.Vec2}", apply,
                 NULL))
     return 1;
   size_t size;
@@ -467,9 +476,9 @@ int main(int argc, char **argv) {
        check(vm, tvm_call(vm, tvm_find(vm, "Game.Structs"), NULL, 0, NULL, 0));
   for (int k = 0; ok && k < 3; k++) {
     /* the host creates an event object and passes it */
-    void *ev = tvm_object_new(vm, "Eng_Ev");
-    int32_t kind = tvm_field_offset(vm, "Eng_Ev", "kind"),
-            x = tvm_field_offset(vm, "Eng_Ev", "x");
+    void *ev = tvm_object_new(vm, "Eng.Ev");
+    int32_t kind = tvm_field_offset(vm, "Eng.Ev", "kind"),
+            x = tvm_field_offset(vm, "Eng.Ev", "x");
     if (!ev || kind < 0 || x < 0)
       return 1;
     *(int32_t *)((char *)ev + kind) = k;

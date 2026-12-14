@@ -4,12 +4,11 @@ using Xunit;
 
 namespace TinyCs.Analyzers.Tests;
 
-// Identifiers that collide with the names of generated code. The transpiler reports a build-stopping
-// error; the analyzer reports a warning, like other build-stopping diagnostics
+// No spelling of an identifier is reserved: the names the compiler makes have their own forms (Compiler/Names.cs)
 public partial class TinyCsComplianceAnalyzerTests
 {
     [Fact]
-    public async Task ReservedIdentifiers_ReportUnsupportedSyntax()
+    public async Task SpellingsOnceReserved_AreAccepted()
     {
         var diagnostics = await AnalyzeAsync("""
             namespace A.B_C { public class X { } }
@@ -23,59 +22,24 @@ public partial class TinyCsComplianceAnalyzerTests
                 public static int F(int __a) { var __b = __a; return __b; }
                 public int max_hp;
                 public int _init;
+                public int self;
             }
+            public class Math { }
             """);
 
-        var names = diagnostics
-            .Where(d => d.Id == TinyCsDiagnosticIds.UnsupportedSyntax)
-            .Select(d =>
-            {
-                Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
-                var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;
-                return $"{line}:{d.GetMessage()}";
-            })
-            .OrderBy(s => int.Parse(s.Split(':')[0]))
-            .ThenBy(s => s, StringComparer.Ordinal)
-            .ToArray();
-
-        Assert.Equal(
-        [
-            "1:TinyC# does not support syntax 'UnderscoreNamespaceName(B_C)'",
-            "2:TinyC# does not support syntax 'UnderscoreTypeName(My_Type)'",
-            "5:TinyC# does not support syntax 'DoubleUnderscoreIdentifier(__hp)'",
-            "6:TinyC# does not support syntax 'NonAsciiIdentifier(速度)'",
-            "7:TinyC# does not support syntax 'ReservedClassKey(new)'",
-            "8:TinyC# does not support syntax 'ReservedClassKey(ctor)'",
-            "9:TinyC# does not support syntax 'DoubleUnderscoreIdentifier(__a)'",
-            "9:TinyC# does not support syntax 'DoubleUnderscoreIdentifier(__b)'",
-        ], names);
+        Assert.Empty(diagnostics);
     }
 
+    // `_` in namespace and type names is accepted: the C name of an entity escapes it (Names.C)
     [Fact]
-    public async Task FileScopedNamespaceWithUnderscore_Reports()
+    public async Task FileScopedNamespaceWithUnderscore_IsAccepted()
     {
         var diagnostics = await AnalyzeAsync("""
             namespace Game_Core;
-            public class X { }
+            public class X_Y { }
             """);
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Contains("UnderscoreNamespaceName(Game_Core)", diagnostic.GetMessage());
-    }
-
-    // Delegate type names follow the same rule (DelegateDeclaration itself is TCS1001 too, but the identifier
-    // rule hits first)
-    [Fact]
-    public async Task DelegateWithUnderscore_Reports()
-    {
-        var diagnostics = await AnalyzeAsync("""
-            public delegate void My_Del(int v);
-            """);
-
-        // Delegate declarations are also outside TinyC# (same as the tcs compiler)
-        Assert.Equal(2, diagnostics.Count);
-        Assert.Contains(diagnostics, d => d.GetMessage().Contains("UnderscoreTypeName(My_Del)"));
-        Assert.Contains(diagnostics, d => d.GetMessage().Contains("DelegateDeclaration"));
+        Assert.Empty(diagnostics);
     }
 
     // Implementations of host interfaces (`--ref` stubs; passed to the analyzer as TinyCsRef in AdditionalFiles).

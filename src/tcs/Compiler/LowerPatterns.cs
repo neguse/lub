@@ -396,7 +396,7 @@ public sealed class LowerPatterns : BoundRewriter
 
     private LocalSym NewLocal(TypeSym type)
     {
-        var local = new LocalSym("__tcs_p" + _temps, type);
+        var local = new LocalSym(Names.Temp("p" + _temps), type);
         _temps++;
         return local;
     }

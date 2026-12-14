@@ -42,10 +42,10 @@ typedef struct TcsGcHeader {
 } TcsGcHeader;
 /* Reserved type_id: classes are 1..N (DFS range), structural types are
  * 0x80000000+n */
-#define TCS_TYPE_STRING UINT32_C(0xfffffff1)
-#define TCS_TYPE_BOX_I32 UINT32_C(0xfffffff2)
-#define TCS_TYPE_BOX_F32 UINT32_C(0xfffffff3)
-#define TCS_TYPE_BOX_BOOL UINT32_C(0xfffffff4)
+#define TCS_TYPEID_STRING UINT32_C(0xfffffff1)
+#define TCS_TYPEID_BOX_I32 UINT32_C(0xfffffff2)
+#define TCS_TYPEID_BOX_F32 UINT32_C(0xfffffff3)
+#define TCS_TYPEID_BOX_BOOL UINT32_C(0xfffffff4)
 #define TCS_GC_PAYLOAD(hdr)                                                    \
   ((void *)((unsigned char *)(hdr) + sizeof(TcsGcHeader)))
 #define TCS_GC_HEADER(ptr)                                                     \
@@ -210,19 +210,19 @@ static TcsBox *tcs_box_new(uint32_t type_id) {
 }
 
 static void *tcs_box_i32(int32_t value) {
-  TcsBox *box = tcs_box_new(TCS_TYPE_BOX_I32);
+  TcsBox *box = tcs_box_new(TCS_TYPEID_BOX_I32);
   box->value.i = value;
   return box;
 }
 
 static void *tcs_box_f32(float value) {
-  TcsBox *box = tcs_box_new(TCS_TYPE_BOX_F32);
+  TcsBox *box = tcs_box_new(TCS_TYPEID_BOX_F32);
   box->value.f = value;
   return box;
 }
 
 static void *tcs_box_bool(bool value) {
-  TcsBox *box = tcs_box_new(TCS_TYPE_BOX_BOOL);
+  TcsBox *box = tcs_box_new(TCS_TYPEID_BOX_BOOL);
   box->value.b = value;
   return box;
 }
@@ -271,7 +271,7 @@ static TcsString *tcs_string_new(const unsigned char *data, size_t length) {
   if (length > SIZE_MAX - sizeof(*string))
     tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
   string = tcs_alloc(sizeof(*string) + length);
-  TCS_GC_HEADER(string)->type_id = TCS_TYPE_STRING;
+  TCS_GC_HEADER(string)->type_id = TCS_TYPEID_STRING;
   string->length = length;
   if (length != 0 && data != NULL)
     memcpy(string->data, data, length);
@@ -367,13 +367,13 @@ static TcsString *tcs_string_object(void *object) {
   if (object == NULL)
     return tcs_string_new((const unsigned char *)"", 0);
   switch (TCS_GC_HEADER(object)->type_id) {
-  case TCS_TYPE_STRING:
+  case TCS_TYPEID_STRING:
     return object;
-  case TCS_TYPE_BOX_I32:
+  case TCS_TYPEID_BOX_I32:
     return tcs_string_i32(((TcsBox *)object)->value.i);
-  case TCS_TYPE_BOX_F32:
+  case TCS_TYPEID_BOX_F32:
     return tcs_string_f32(((TcsBox *)object)->value.f);
-  case TCS_TYPE_BOX_BOOL:
+  case TCS_TYPEID_BOX_BOOL:
     return tcs_string_bool(((TcsBox *)object)->value.b);
   default:
     tcs_fault(TCS_FAULT_TO_STRING);

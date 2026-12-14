@@ -65,13 +65,21 @@ public sealed class Compilation
     public readonly TypeTable Interner;
     // The identities of the entities (the session's)
     public readonly Identity Ids;
+    // The types the program declares, by full name and type parameter count (TypeKey: `Box` and `Box<T>` are two types)
     public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
+
+    /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
+    public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
+
+    /// <summary>
+    /// library の System.ValueTuple (TinySystem/ValueTuple.cs) の、要素の数 count の型の TypesByFullName の key。program は tuple を tuple の構文で書くので、
+    /// この key は名前では引けない (名前で書いた System.ValueTuple は ValueTupleName として断る)。
+    /// </summary>
+    public static string TupleKey(int count) => "(" + count + ")";
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
     // Extension methods of static classes (by name)
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
-    // Global type names (names that refer to types in IL; local variable names must not shadow them)
-    public HashSet<string> TypeIlNames = new HashSet<string>();
     // The bodies of the program after binding
     public Bodies Bodies = new Bodies();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
@@ -161,8 +169,10 @@ public sealed class Declarer
         foreach (var t in _c.Types) DeclareHeader(t);
         CheckInterfaceCycles();
         foreach (var t in _c.Types) DeclareMembers(t);
+        foreach (var t in _c.Types) MarkPrivate(t);
         foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) AssignIlNames(t);
+        CheckHostNames();
         CheckStructCycles();
     }
 
@@ -262,8 +272,6 @@ public sealed class Declarer
         string full;
         if (outer != null) full = outer.FullName + "." + n.Text;
         else full = ns == "" ? n.Text : ns + "." + n.Text;
-        // System.ValueTuple (TinySystem/ValueTuple.cs) is a separate type per type argument count, and the IL type names are separate too (System_ValueTuple2 etc.)
-        if (n.File.IsLibrary && full == "System.ValueTuple" && n.List2 != null) full = full + n.List2.Count;
         var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Text, n.List2 != null ? n.List2.Count : 0), n.Text, full, ns, n.Value, n);
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
@@ -274,18 +282,15 @@ public sealed class Declarer
         {
             foreach (var tp in n.List2) t.TypeParams.Add(tp.Text);
         }
-        if (_c.TypesByFullName.ContainsKey(full))
+        string key = n.File.IsLibrary && full == "System.ValueTuple" ? Compilation.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
+        if (_c.TypesByFullName.ContainsKey(key))
         {
             if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
-            // Types with the same name but a different number of type arguments are separate types in C#, but the self-host looks up by name, so they are not handled
-            // SelfHost: the compiler keys its table of types by name without arity
-            else if (_c.TypesByFullName[full].TypeParams.Count != t.TypeParams.Count) _c.Refuse(Refusal.Declaration("GenericArityOverload(" + t.Name + ")", Reason.SelfHost), n);
             else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Text + "'", n);
             return;
         }
         if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
-        _c.TypesByFullName[full] = t;
-        _c.TypeIlNames.Add(t.IlName);
+        _c.TypesByFullName[key] = t;
         _c.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
         var scope = new TypeScope(n.File, ns, usings);
@@ -511,8 +516,8 @@ public sealed class Declarer
             if (qual != null)
             {
                 TypeDeclSym? decl;
-                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(qual + "." + n.Text, out decl);
-                else decl = FindTypeInNamespaceOrType(qual, n.Text, scope);
+                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Text, arity), out decl);
+                else decl = FindTypeInNamespaceOrType(qual, n.Text, arity, scope);
                 if (decl != null) return Instantiate(decl, args, n);
                 if (IsLibraryNamespace(qual))
                 {
@@ -531,7 +536,7 @@ public sealed class Declarer
             {
                 foreach (var nested in outerType.Decl.Nested)
                 {
-                    if (nested.Name == n.Text) return Instantiate(nested, args, n);
+                    if (nested.Name == n.Text && nested.TypeParams.Count == arity) return Instantiate(nested, args, n);
                 }
             }
             _c.Error("CS0246", "The type or namespace name '" + n.Text + "' could not be found", n);
@@ -539,7 +544,7 @@ public sealed class Declarer
         }
         if (n.Value == 1)
         {
-            if (_c.TypesByFullName.TryGetValue(n.Text, out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, n);
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Text, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, n);
             var rootBuiltin = BuiltinType(n.Text, args, n, null);
             if (rootBuiltin != null) return rootBuiltin;
             _c.Error("CS0400", "The type or namespace name '" + n.Text + "' could not be found in the global namespace", n);
@@ -593,7 +598,7 @@ public sealed class Declarer
         return null;
     }
 
-    private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, TypeScope scope)
+    private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, int arity, TypeScope scope)
     {
         // If the head of the qualification is a using alias, replace it with the alias target (namespace or type)
         if (scope.Aliases != null)
@@ -605,12 +610,12 @@ public sealed class Declarer
                 qual = string.Join(".", parts);
             }
         }
-        if (_c.TypesByFullName.TryGetValue(qual + "." + name, out var t)) return t;
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + name, arity), out var t)) return t;
         // Relative to the current namespace
         string ns = scope.Namespace;
         while (ns != "")
         {
-            if (_c.TypesByFullName.TryGetValue(ns + "." + qual + "." + name, out var t2)) return t2;
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(ns + "." + qual + "." + name, arity), out var t2)) return t2;
             ns = ParentNamespace(ns);
         }
         return null;
@@ -674,13 +679,7 @@ public sealed class Declarer
     // Look up by name and type argument count (`Queue` and `Queue<T>` are different types with the same name)
     private TypeDeclSym? TypeByFullName(string full, int arity)
     {
-        if (!_c.TypesByFullName.TryGetValue(full, out var t)) return null;
-        if (t.TypeParams.Count == arity) return t;
-        foreach (var other in _c.Types)
-        {
-            if (other.FullName == full && other.TypeParams.Count == arity) return other;
-        }
-        return t;
+        return _c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, arity), out var t) ? t : null;
     }
 
     public TypeSym? LookupTypeByName(string name, int arity, TypeScope scope)
@@ -1449,122 +1448,107 @@ public sealed class Declarer
         if (t.IsRef) AssignHostNames(t);
     }
 
-    // Names of --ref types (host) are mapped by the host rules:
-    // types join the namespace and nested types in all lowercase with . (Lub.Gfx → lub.gfx). Enums are placed flat under their containing type or namespace.
-    // members are snake_case (BeginPass → begin_pass), and enum members are UPPER_SNAKE (Rgba8 → RGBA8)
+    // The members of --ref types (host) have their host names (Names.HostMember, Names.HostConst)
     private static void AssignHostNames(TypeDeclSym t)
     {
-        t.IlName = HostPath(t);
         foreach (var m in t.Members)
         {
-            if (m.Kind == SymKind.EnumMember) m.IlName = HostNames.HostConst(m.Name);
-            else m.IlName = HostNames.HostMember(m.Name);
+            if (m.Kind == SymKind.EnumMember) m.IlName = Names.HostConst(m.Name);
+            else m.IlName = Names.HostMember(m.Name);
         }
     }
 
-    private static string HostPath(TypeDeclSym t)
+    // ---- host names ----
+
+    // The host binds a --ref declaration by its host name: a type by its path (Names.HostPath), a field of a data class or a struct by its name in the layout,
+    // and a member the program reaches (one that is not private) by its name in its type; the C output binds such a host function or value by its C symbol (Names.CHost).
+    // None of these is injective (Gfx and GFX are gfx, DrawRect and draw_rect are draw_rect, a.b_c.d and a.b.c_d are tcs_host_a_b_c_d),
+    // so a declaration whose host name another --ref declaration already has is refused where it is declared.
+    // An enum has the path of what contains it and binds its members within itself. Overloads (one C# name) are refused where they are called (MethodOverload)
+    private void CheckHostNames()
     {
-        var parts = new List<string>();
-        TypeDeclSym? cur = t.IsEnum ? t.Outer : t;
-        if (t.IsEnum && cur == null)
+        var paths = new Dictionary<string, TypeDeclSym>();
+        var symbols = new Dictionary<string, Symbol>();
+        foreach (var t in _c.Types)
         {
-            // An enum directly under a namespace is placed under the namespace
-            if (t.Namespace == "") return "";
-        }
-        while (cur != null)
-        {
-            parts.Insert(0, HostNames.HostPathSegment(cur.Name));
-            cur = cur.Outer;
-        }
-        if (t.Namespace != "")
-        {
-            var ns = t.Namespace.Split('.');
-            for (int i = ns.Length - 1; i >= 0; i--) parts.Insert(0, HostNames.HostPathSegment(ns[i]));
-        }
-        return string.Join(".", parts);
-    }
-
-    public static string Signature(Symbol m)
-    {
-        var parts = new List<string>();
-        if (m.Params != null)
-        {
-            foreach (var p in m.Params) parts.Add(SigName(p.Type));
-        }
-        if (parts.Count == 0) return "0";
-        return string.Join("__", parts);
-    }
-
-    private static string SigName(TypeSym t)
-    {
-        switch (t.Kind)
-        {
-            case TypeKind.Array: return SigName(t.Elem) + "Array";
-            case TypeKind.Nullable: return SigName(t.Elem) + "N";
-            case TypeKind.Delegate:
-                {
-                    var parts = new List<string>();
-                    parts.Add(t.Ret!.Kind == TypeKind.Void ? "Action" : "Func");
-                    foreach (var a in t.Args!) parts.Add(SigName(a));
-                    if (t.Ret.Kind != TypeKind.Void) parts.Add(SigName(t.Ret));
-                    return string.Join("_", parts);
-                }
-        }
-        string name = t.Decl != null ? t.Decl.IlName : t.Name;
-        if (t.Args != null && t.Args.Count > 0)
-        {
-            var parts = new List<string>();
-            parts.Add(name);
-            foreach (var a in t.Args) parts.Add(SigName(a));
-            return string.Join("_", parts);
-        }
-        return name;
-    }
-}
-
-public static class HostNames
-{
-    // ---- host (--ref) names (lub-gen maps them with the same function) ----
-
-    public static string HostMember(string name) => ToSnake(name);
-
-    public static string HostConst(string name) => ToSnake(name).ToUpper();
-
-    public static string HostPathSegment(string name) => name.ToLower();
-
-    // A name with no lowercase letters (CLEAR / DEPTH24_STENCIL8) is treated as already all-uppercase snake_case and lowercased.
-    // Otherwise, keep a leading _, insert _ before each uppercase letter from the second character on, and lowercase
-    private static string ToSnake(string name)
-    {
-        var b = new Utf8Bytes(name);
-        bool anyLower = false;
-        for (int i = 0; i < b.Length; i++)
-        {
-            if (b[i] >= 'a' && b[i] <= 'z') anyLower = true;
-        }
-        if (!anyLower) return name.ToLower();
-        var parts = new List<string>();
-        int k = 0;
-        while (k < b.Length && b[k] == '_')
-        {
-            parts.Add("_");
-            k++;
-        }
-        bool first = true;
-        int run = k;
-        for (; k < b.Length; k++)
-        {
-            int c = b[k];
-            if (c >= 'A' && c <= 'Z')
+            if (!t.IsRef) continue;
+            string path = Names.HostPath(t);
+            if (!t.IsEnum)
             {
-                if (k > run) parts.Add(b.Slice(run, k - run).ToString());
-                if (!first) parts.Add("_");
-                parts.Add(b.Slice(k, 1).ToString().ToLower());
-                run = k + 1;
+                TypeDeclSym? same;
+                if (paths.TryGetValue(path, out same)) _c.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Decl);
+                else paths[path] = t;
             }
-            first = false;
+            var layout = new Dictionary<string, Symbol>();
+            var reached = new Dictionary<string, Symbol>();
+            foreach (var m in t.Members)
+            {
+                if (!m.IsDeclared) continue;
+                if (!m.IsStatic && !m.IsConst && (m.Kind == SymKind.Field || m.Kind == SymKind.Property && !m.IsCustomProperty))
+                {
+                    Claim(layout, Names.Member(m), m);
+                    continue;
+                }
+                if (m.IsPrivate) continue;
+                foreach (var text in ReachedTexts(m))
+                {
+                    if (!Claim(reached, text, m) || t.IsEnum) continue;
+                    // Of one path, the same C symbol is the same text, refused by Claim
+                    var symbol = Names.CHost(path + "." + text);
+                    Symbol? other;
+                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _c.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.Decl!);
+                    else symbols[symbol] = m;
+                }
+            }
         }
-        if (k > run) parts.Add(b.Slice(run, k - run).ToString());
-        return string.Join("", parts);
+    }
+
+    // false: another member of the type has the text (refused unless the two are overloads)
+    private bool Claim(Dictionary<string, Symbol> texts, string text, Symbol m)
+    {
+        Symbol? other;
+        if (!texts.TryGetValue(text, out other))
+        {
+            texts[text] = m;
+            return true;
+        }
+        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _c.Refuse(HostNameCollision(text, MemberDisplay(other)), m.Decl!);
+        return false;
+    }
+
+    // The texts the host binds a member the program reaches by: its host name, or for a property reached through its accessors, theirs
+    private static List<string> ReachedTexts(Symbol m)
+    {
+        var texts = new List<string>();
+        if (m.IsCustomProperty)
+        {
+            if (m.HasGetter) texts.Add(Names.Getter(m));
+            if (m.HasSetter || m.IsInit) texts.Add(Names.Setter(m));
+        }
+        else if (m.Kind == SymKind.Method && m.Operator == "") texts.Add(Names.Method(m));
+        else if (m.Kind == SymKind.Field || m.Kind == SymKind.Property || m.Kind == SymKind.EnumMember) texts.Add(Names.Member(m));
+        return texts;
+    }
+
+    // Runtime: the host binds --ref declarations by their host names
+    private static Refusal HostNameCollision(string name, string other) => Refusal.Syntax("HostNameCollision(" + name + ", " + other + ")", Reason.Runtime);
+
+    // Runtime: the C output binds a host function or value by its C symbol (the tcs VM binds it by its host name)
+    private static Refusal HostCSymbolCollision(string symbol, string other) => Refusal.Syntax("HostCSymbolCollision(" + symbol + ", " + other + ")", Reason.Runtime, Outputs.C);
+
+    private static string MemberDisplay(Symbol m) => m.Owner!.SelfType().FullDisplay() + "." + m.Name;
+
+    // ---- access ----
+
+    // A member written private, or written with no access modifier in a class or a struct, is private.
+    // The members of an interface and of an enum, and the positional members of a record, are public
+    private static void MarkPrivate(TypeDeclSym t)
+    {
+        if (t.IsInterface || t.IsEnum) return;
+        foreach (var m in t.Members)
+        {
+            if (!m.IsDeclared || m.IsPositional) continue;
+            m.IsPrivate = (m.Modifiers & Mods.Private) != 0 || (m.Modifiers & (Mods.Public | Mods.Internal | Mods.Protected)) == 0;
+        }
     }
 }

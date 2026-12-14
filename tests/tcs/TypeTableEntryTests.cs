@@ -75,7 +75,7 @@ public class TypeTableEntryTests
     [Fact]
     public void ADataClassOfTheHost_HasTheHostValueFlag()
     {
-        Assert.Equal(TypeTable.FlagHostValue, ClassFlags("Eng_Tex"));
+        Assert.Equal(TypeTable.FlagHostValue, ClassFlags("Eng.Tex"));
     }
 
     [Fact]

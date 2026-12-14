@@ -42,11 +42,11 @@ enum {
 };
 
 /* flags */
-#define TCS_TYPE_RECORD 1u
-#define TCS_TYPE_HAS_ON_RELOAD 2u
+#define TCS_TYPEFLAG_RECORD 1u
+#define TCS_TYPEFLAG_HAS_ON_RELOAD 2u
 /* External data class shared with the host: after the class prefix, a uint64_t
  * host_value aligned to 8 bytes (docs/tcs/object-model.md §3) */
-#define TCS_TYPE_HOST_VALUE 4u
+#define TCS_TYPEFLAG_HOST_VALUE 4u
 
 #define TCS_NO_TYPE 0xFFFF
 
