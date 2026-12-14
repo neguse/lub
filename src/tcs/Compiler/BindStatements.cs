@@ -20,7 +20,7 @@ public sealed class BoundPart
 // First and End are the temporaries binding it made
 sealed class DeconstructTarget
 {
-    public Node Syntax;
+    public Syntax Syntax;
     public bool Discard;
     public LocalSym? Local;
     public Operand Place;
@@ -29,7 +29,7 @@ sealed class DeconstructTarget
     public int First;
     public int End;
 
-    public DeconstructTarget(Node syntax)
+    public DeconstructTarget(Syntax syntax)
     {
         Syntax = syntax;
     }
@@ -51,17 +51,17 @@ public sealed class StatementBinder
         _d = b.D;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     /// <summary>`{ ... }` の block を、それ自身の scope で bind する。</summary>
-    public BoundBlock Block(Node b)
+    public BoundBlock Block(BlockSyntax b)
     {
         var stats = new List<BoundStat>();
         _b.PushScope();
-        if (b.List != null)
+        if (b.Stmts != null)
         {
-            DeclareRefusedFunctions(b.List);
-            foreach (var st in b.List) Statement(st, stats);
+            DeclareRefusedFunctions(b.Stmts);
+            foreach (var st in b.Stmts) Statement(st, stats);
         }
         _b.PopScope();
         return new BoundBlock(stats);
@@ -69,18 +69,18 @@ public sealed class StatementBinder
 
     /// <summary>block の文 statements のうち、parser が断った local function の名前を、block 全体で見える ErrorType の local として宣言する。
     /// その名前を使う所は、断った宣言が理由で bind できないので、何も報告しない。</summary>
-    public void DeclareRefusedFunctions(List<Node> statements)
+    public void DeclareRefusedFunctions(List<StmtSyntax> statements)
     {
         foreach (var s in statements)
         {
-            if (s.Kind == NodeKind.Unsupported && s.A != null && s.A.Kind == NodeKind.Method) _b.DeclareLocal(new LocalSym(s.A.Text, TypeSym.ErrorType), s);
+            if (s is UnsupportedSyntax refused && refused.Function != null) _b.DeclareLocal(new LocalSym(refused.Function.Name, TypeSym.ErrorType), s);
         }
     }
 
     // An embedded statement (the body of an if or of a loop) has its own scope
-    private BoundBlock Embedded(Node s)
+    private BoundBlock Embedded(StmtSyntax s)
     {
-        if (s.Kind == NodeKind.Block) return Block(s);
+        if (s is BlockSyntax block) return Block(block);
         var stats = new List<BoundStat>();
         _b.PushScope();
         Statement(s, stats);
@@ -89,18 +89,18 @@ public sealed class StatementBinder
     }
 
     /// <summary>文 s を bind し、その node を acc に足す。式の中で宣言した local は、文の前に宣言する。</summary>
-    public void Statement(Node s, List<BoundStat> acc)
+    public void Statement(StmtSyntax s, List<BoundStat> acc)
     {
         var at = _b.At;
         _b.At = s;
         // A block is its statements: each one declares its own locals before itself
-        if (s.Kind == NodeKind.Block)
+        if (s is BlockSyntax block)
         {
             _b.PushScope();
-            if (s.List != null)
+            if (block.Stmts != null)
             {
-                DeclareRefusedFunctions(s.List);
-                foreach (var st in s.List) Statement(st, acc);
+                DeclareRefusedFunctions(block.Stmts);
+                foreach (var st in block.Stmts) Statement(st, acc);
             }
             _b.PopScope();
             _b.At = at;
@@ -118,58 +118,54 @@ public sealed class StatementBinder
         _b.At = at;
     }
 
-    private void StatementAt(Node s, List<BoundStat> acc)
+    private void StatementAt(StmtSyntax s, List<BoundStat> acc)
     {
         var origin = _b.Pos(s);
-        switch (s.Kind)
+        switch (s)
         {
-            case NodeKind.Empty:
+            case EmptySyntax:
                 return;
             // The parser refused the statement
-            case NodeKind.Unsupported:
-                _b.Fail("statement " + s.Kind);
-                if (s.A != null && s.A.Kind == NodeKind.Method) _b.Decls.UnsupportedLocalFunction(s.A);
+            case UnsupportedSyntax refused:
+                _b.Fail("statement Unsupported");
+                if (refused.Function != null) _b.Decls.UnsupportedLocalFunction(refused.Function);
                 return;
-            case NodeKind.LocalDecl:
-                LocalDecl(s, origin, acc, true);
+            case LocalDeclSyntax local:
+                LocalDecl(local, origin, acc, true);
                 return;
-            case NodeKind.DeconstructDecl:
-                DeconstructDecl(s);
-                _b.Refuse("statement " + s.Kind);
+            case DeconstructSyntax deconstruct:
+                Deconstruct(deconstruct, deconstruct.Value!, origin, acc);
                 return;
-            case NodeKind.DeconstructAssign:
-                Deconstruct(s, s.A!, origin, acc);
+            case ExprStmtSyntax statement:
+                _b.Exprs.ExprStatement(statement.Expr, origin, acc);
                 return;
-            case NodeKind.ExprStmt:
-                _b.Exprs.ExprStatement(s.A!, origin, acc);
-                return;
-            case NodeKind.If:
+            case IfSyntax branch:
                 {
-                    var cond = _b.Exprs.BindCondition(s.A!);
-                    var then = Embedded(s.B!);
+                    var cond = _b.Exprs.BindCondition(branch.Cond);
+                    var then = Embedded(branch.Then);
                     BoundBlock? otherwise = null;
-                    if (s.C != null) otherwise = Embedded(s.C);
-                    acc.Add(new BoundIf(_b.Val(cond, s.A!), then, otherwise, origin));
+                    if (branch.Else != null) otherwise = Embedded(branch.Else);
+                    acc.Add(new BoundIf(_b.Val(cond, branch.Cond), then, otherwise, origin));
                     return;
                 }
-            case NodeKind.While:
+            case WhileSyntax loop:
                 {
                     var saveBreak = _b.BreakTarget;
                     var saveContinue = _b.ContinueTarget;
                     _b.BreakTarget = JumpTarget.Here;
                     _b.ContinueTarget = JumpTarget.Here;
                     _b.PushScope();
-                    var cond = _b.Exprs.BindCondition(s.A!);
+                    var cond = _b.Exprs.BindCondition(loop.Cond);
                     _b.Depth++;
-                    var body = Embedded(s.B!);
+                    var body = Embedded(loop.Body);
                     _b.Depth--;
                     _b.PopScope();
                     _b.BreakTarget = saveBreak;
                     _b.ContinueTarget = saveContinue;
-                    acc.Add(new BoundWhile(_b.Val(cond, s.A!), body, null, origin));
+                    acc.Add(new BoundWhile(_b.Val(cond, loop.Cond), body, null, origin));
                     return;
                 }
-            case NodeKind.DoWhile:
+            case DoSyntax doLoop:
                 {
                     var saveBreak = _b.BreakTarget;
                     var saveContinue = _b.ContinueTarget;
@@ -178,13 +174,13 @@ public sealed class StatementBinder
                     // The body is nested in the scope of the condition's variables, as in while
                     _b.PushScope();
                     _b.Depth++;
-                    var body = Embedded(s.B!);
+                    var body = Embedded(doLoop.Body);
                     _b.Depth--;
-                    var cond = _b.Exprs.BindCondition(s.A!);
+                    var cond = _b.Exprs.BindCondition(doLoop.Cond);
                     _b.PopScope();
                     _b.BreakTarget = saveBreak;
                     _b.ContinueTarget = saveContinue;
-                    var test = _b.Val(cond, s.A!);
+                    var test = _b.Val(cond, doLoop.Cond);
                     if (test.Type.Kind != TypeKind.Bool)
                     {
                         _b.Refuse("do while on " + test.Type.Name);
@@ -193,38 +189,38 @@ public sealed class StatementBinder
                     acc.Add(new BoundDoWhile(body, test, origin));
                     return;
                 }
-            case NodeKind.For:
-                For(s, origin, acc);
+            case ForSyntax forLoop:
+                For(forLoop, origin, acc);
                 return;
-            case NodeKind.Foreach:
-                Foreach(s, origin, acc);
+            case ForeachSyntax each:
+                Foreach(each, origin, acc);
                 return;
-            case NodeKind.Break:
+            case BreakSyntax:
                 CheckJumpTarget(_b.BreakTarget, s);
                 acc.Add(new BoundBreak(origin));
                 return;
-            case NodeKind.Continue:
+            case ContinueSyntax:
                 CheckJumpTarget(_b.ContinueTarget, s);
                 acc.Add(new BoundContinue(origin));
                 return;
-            case NodeKind.Return:
-                Return(s, origin, acc);
+            case ReturnSyntax ret:
+                Return(ret, origin, acc);
                 return;
-            case NodeKind.Switch:
-                Switch(s, origin, acc);
+            case SwitchSyntax choice:
+                Switch(choice, origin, acc);
                 return;
         }
         Error("CS1002", "Unexpected statement", s);
-        _b.Refuse("statement " + s.Kind);
+        _b.Refuse("statement " + SyntaxNodes.Name(s));
     }
 
-    private void CheckJumpTarget(JumpTarget target, Node s)
+    private void CheckJumpTarget(JumpTarget target, Syntax s)
     {
         if (target == JumpTarget.None) Error("CS0139", "No enclosing loop out of which to break or continue", s);
         else if (target == JumpTarget.OutsideLambda) Error("CS1632", "Control cannot leave the body of an anonymous method or lambda expression", s);
     }
 
-    private void Return(Node s, int origin, List<BoundStat> acc)
+    private void Return(ReturnSyntax s, int origin, List<BoundStat> acc)
     {
         Operand value = new Operand();
         var lambda = _b.Lambda;
@@ -232,59 +228,62 @@ public sealed class StatementBinder
         {
             if (lambda.Infer)
             {
-                if (s.A != null) value = _b.Exprs.Synthesize(s.A);
-                lambda.Returns.Add(s.A != null ? value.Type : null);
+                if (s.Value != null) value = _b.Exprs.Synthesize(s.Value);
+                lambda.Returns.Add(s.Value != null ? value.Type : null);
             }
-            else if (s.A == null)
+            else if (s.Value == null)
             {
             }
             else if (lambda.Ret == null || lambda.Ret.Kind == TypeKind.Void)
             {
-                _b.Exprs.CheckStatementExpression(s.A);
-                value = _b.Exprs.Synthesize(s.A);
+                _b.Exprs.CheckStatementExpression(s.Value);
+                value = _b.Exprs.Synthesize(s.Value);
             }
-            else value = _b.Exprs.Check(s.A, lambda.Ret);
+            else value = _b.Exprs.Check(s.Value, lambda.Ret);
         }
-        else if (s.A == null)
+        else if (s.Value == null)
         {
             if (_b.ReturnType.Kind != TypeKind.Void) Error("CS0126", "An object of a type convertible to '" + _b.ReturnType.Display() + "' is required", s);
         }
         else if (_b.ReturnType.Kind == TypeKind.Void)
         {
             Error("CS0127", "Since the method returns void, a return keyword must not be followed by an object expression", s);
-            value = _b.Exprs.Synthesize(s.A);
+            value = _b.Exprs.Synthesize(s.Value);
         }
-        else value = _b.Exprs.Check(s.A, _b.ReturnType);
-        acc.Add(new BoundReturn(s.A != null ? _b.Val(value, s.A) : null, origin));
+        else value = _b.Exprs.Check(s.Value, _b.ReturnType);
+        acc.Add(new BoundReturn(s.Value != null ? _b.Val(value, s.Value) : null, origin));
     }
 
+    // A type written as the bare name `var`
+    private static bool IsVarName(TypeSyntax? t) => t is TypeNameSyntax name && name.Name == "var" && name.Args == null && name.Qualifier == null;
+
     // display: the type the declaration shows is the type as written (a `var` of a reference type has the annotation of its context); a for shows the type of the local
-    private void LocalDecl(Node s, int origin, List<BoundStat> acc, bool display)
+    private void LocalDecl(LocalDeclSyntax s, int origin, List<BoundStat> acc, bool display)
     {
-        bool isVar = s.A!.Kind == NodeKind.TypeName && s.A.Text == "var" && s.A.List == null && s.A.A == null && _d.LookupTypeByName("var", 0, _b.Scope!) == null;
-        TypeSym? declared = isVar ? null : _d.ResolveType(s.A, _b.Scope!);
-        if (s.Has(Mods.Const) && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.A);
-        else if (s.Has(Mods.Const) && declared != null && !declared.CanBeConst)
-            Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
-        foreach (var v in s.List!)
+        bool isVar = IsVarName(s.Type) && _d.LookupTypeByName("var", 0, _b.Scope!) == null;
+        TypeSym? declared = isVar ? null : _d.ResolveType(s.Type, _b.Scope!);
+        if (s.Const && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.Type);
+        else if (s.Const && declared != null && !declared.CanBeConst)
+            Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.Type);
+        foreach (var v in s.Vars)
         {
             TypeSym t;
             Operand init = new Operand();
             if (declared == null)
             {
-                if (v.A == null)
+                if (v.Init == null)
                 {
                     Error("CS0818", "Implicitly-typed variables must be initialized", v);
                     t = TypeSym.ErrorType;
                 }
                 else
                 {
-                    if (v.A.Kind == NodeKind.ArrayInit)
+                    if (v.Init is ArrayInitSyntax elements)
                     {
                         Error("CS0820", "Cannot initialize an implicitly-typed variable with an array initializer", v);
-                        init = _b.News.ArrayInitializer(v.A, TypeSym.ErrorType);
+                        init = _b.News.ArrayInitializer(elements, TypeSym.ErrorType);
                     }
-                    else init = _b.Exprs.Synthesize(v.A);
+                    else init = _b.Exprs.Synthesize(v.Init);
                     t = init.Type;
                     if (t.Kind == TypeKind.Null || t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup || t.Kind == TypeKind.Void)
                     {
@@ -301,17 +300,17 @@ public sealed class StatementBinder
             else
             {
                 t = declared;
-                if (v.A != null) init = _b.News.InitialValue(v.A, t);
+                if (v.Init != null) init = _b.News.InitialValue(v.Init, t);
             }
-            var l = new LocalSym(v.Text, t);
-            if (s.Has(Mods.Const))
+            var l = new LocalSym(v.Name, t);
+            if (s.Const)
             {
                 l.IsConst = true;
-                if (v.A == null) Error("CS0145", "A const field requires a value to be provided", v);
+                if (v.Init == null) Error("CS0145", "A const field requires a value to be provided", v);
                 else if (init.Const != null) l.ConstVal = init.Const;
-                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Text + "' must be constant", v);
+                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Name + "' must be constant", v);
             }
-            if (v.A == null && !l.IsConst) BinderState.Track(l);
+            if (v.Init == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
             _b.Declare(v, l);
             if (!IsPlain(l.Type))
@@ -319,17 +318,16 @@ public sealed class StatementBinder
                 _b.Refuse("local of type " + l.Type.Name);
                 continue;
             }
-            acc.Add(new BoundLocalDecl(l, v.A != null ? _b.Val(init, v.A) : null, display ? LocalDisplayType(s, l.Type) : l.Type, origin));
+            acc.Add(new BoundLocalDecl(l, v.Init != null ? _b.Val(init, v.Init) : null, display ? LocalDisplayType(s, l.Type) : l.Type, origin));
         }
     }
 
     // A reference-type local declared with var gets a nullable annotation in a #nullable enable context (as Roslyn displays it)
-    private static TypeSym LocalDisplayType(Node decl, TypeSym t)
+    private TypeSym LocalDisplayType(LocalDeclSyntax decl, TypeSym t)
     {
-        bool isVar = decl.A != null && decl.A.Kind == NodeKind.TypeName && decl.A.Text == "var" && decl.A.A == null && decl.A.List == null;
-        if (!isVar) return t;
+        if (!IsVarName(decl.Type)) return t;
         // A var in a disabled context has no annotation (the annotation of the initializer's type is dropped too)
-        if (!decl.File.NullableEnabled) return t.WithoutAnnotation();
+        if (!_b.File!.NullableEnabled) return t.WithoutAnnotation();
         if (t.Annotated) return t;
         if (t.IsValueType && !(t.Kind == TypeKind.TypeParam && !t.IsStructParam) || t.IsError || t.Kind == TypeKind.Null) return t;
         return t.WithAnnotation();
@@ -338,52 +336,25 @@ public sealed class StatementBinder
     // ---- Deconstruction ----
     // `(a, b[i], var c) = value`: C# evaluates the operands of the places on the left, then the right side, then writes the places from left to right
 
-    // var (a, b) = expr: split into the record's positional parameters
-    private void DeconstructDecl(Node s)
-    {
-        var value = _b.Exprs.Synthesize(s.A!);
-        var t = value.Type;
-        if (t.Kind == TypeKind.Tuple)
-        {
-            if (t.Args!.Count != s.Count) Error("CS8132", "Cannot deconstruct a tuple of '" + t.Args.Count + "' elements into '" + s.Count + "' variables", s);
-            for (int i = 0; i < s.Count; i++)
-            {
-                var nm = s.Item(i);
-                _b.Declare(nm, new LocalSym(nm.Text, i < t.Args.Count ? t.Args[i] : TypeSym.ErrorType));
-            }
-            return;
-        }
-        List<ParamSym>? ps = t.Decl != null ? t.Decl.RecordParams : null;
-        if (ps == null)
-        {
-            if (!t.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + t.Display(), Reason.Semantic), s);
-            ps = new List<ParamSym>();
-        }
-        if (ps.Count != s.Count && !t.IsError)
-            Error("CS8130", "Cannot deconstruct a record of " + ps.Count + " elements into " + s.Count + " variables", s);
-        for (int i = 0; i < s.Count; i++)
-        {
-            var nm = s.Item(i);
-            _b.Declare(nm, new LocalSym(nm.Text, i < ps.Count ? ps[i].Type.Subst(t.Args, null) : TypeSym.ErrorType));
-        }
-    }
+    // The number of targets of a list of deconstruction targets
+    private static int TargetCount(Syntax list) => list is DeconstructSyntax d && d.Targets != null ? d.Targets.Count : 0;
 
     // Type of a deconstruction target (the declared type for a declaration, null for anything else)
-    private TypeSym? TargetType(Node t)
+    private TypeSym? TargetType(Syntax t)
     {
-        if (t.Kind == NodeKind.PatDecl)
+        if (t is DeclPatternSyntax decl)
         {
-            bool isVar = t.A!.Kind == NodeKind.TypeName && t.A.Text == "var" && t.A.List == null && t.A.A == null;
-            if (isVar) return null;
-            return _d.ResolveType(t.A, _b.Scope!);
+            if (IsVarName(decl.Type)) return null;
+            return _d.ResolveType(decl.Type, _b.Scope!);
         }
         return null;
     }
 
     // (a, var b, (c, d)) = value
-    private void Deconstruct(Node targets, Node right, int origin, List<BoundStat> acc)
+    private void Deconstruct(DeconstructSyntax targets, ExprSyntax right, int origin, List<BoundStat> acc)
     {
         int first = _b.Temps.Count;
+        int count = TargetCount(targets);
         // Value: if it is a tuple expression, convert each element to the deconstruction target's type
         List<Operand>? elements = null;
         List<int>? elementTemps = null;
@@ -391,17 +362,18 @@ public sealed class StatementBinder
         TypeSym vt;
         // A tuple written on the right (also in parentheses) gives each target its own element
         var written = right;
-        while (written.Kind == NodeKind.Paren && written.A != null) written = written.A;
-        if (written.Kind == NodeKind.Tuple)
+        while (written is ParenSyntax paren) written = paren.Inner;
+        TupleSyntax? tuple = written is TupleSyntax writtenTuple ? writtenTuple : null;
+        if (tuple != null)
         {
             TypeSym? expected = null;
-            if (right.Kind == NodeKind.Tuple && right.Count == targets.Count)
+            if (right is TupleSyntax rightTuple && rightTuple.Elems.Count == count)
             {
                 var all = new List<TypeSym>();
                 bool allKnown = true;
-                for (int i = 0; i < targets.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var tt = TargetType(targets.Item(i));
+                    var tt = TargetType(targets.Targets![i]);
                     if (tt == null) allKnown = false;
                     all.Add(tt ?? TypeSym.ErrorType);
                 }
@@ -409,8 +381,8 @@ public sealed class StatementBinder
             }
             elements = new List<Operand>();
             elementTemps = new List<int>();
-            vt = _b.Exprs.TupleElements(written, expected, elements, elementTemps);
-            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, vt, null);
+            vt = _b.Exprs.TupleElements(tuple, expected, elements, elementTemps);
+            if (expected == null && _b.Checks.Checking(tuple)) _b.Checks.Bound(tuple, vt, null);
         }
         else
         {
@@ -425,19 +397,19 @@ public sealed class StatementBinder
             elems = new List<TypeSym>();
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
-        else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), targets);
-        if (elems != null && elems.Count != targets.Count) Error("CS8132", "Cannot deconstruct into " + targets.Count + " variables", targets);
+        else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
+        if (elems != null && elems.Count != count) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
         if (_b.Checks.Checking(targets)) _b.Checks.DoubleType(targets, vt);
         var bound = new DeconstructTarget(targets);
         bound.Items = new List<DeconstructTarget>();
-        for (int i = 0; i < targets.Count; i++) bound.Items.Add(Target(targets.Item(i), elems != null && i < elems.Count ? elems[i] : TypeSym.ErrorType));
+        for (int i = 0; i < count; i++) bound.Items.Add(Target(targets.Targets![i], elems != null && i < elems.Count ? elems[i] : TypeSym.ErrorType));
         // The places, the statements that evaluate the right side into temporaries, and the value each place takes
         var places = new List<Place>();
         var values = new List<BoundExpr>();
         var before = new List<BoundStat>();
         var order = new List<int>();
         bool ok;
-        if (elements != null) ok = IntoTuple(bound, written, elements, elementTemps!, places, values, before, acc, order, origin);
+        if (elements != null) ok = IntoTuple(bound, tuple!, elements, elementTemps!, places, values, before, acc, order, origin);
         else
         {
             order.Add(order.Count);
@@ -470,55 +442,57 @@ public sealed class StatementBinder
         order.Add(end);
     }
 
-    private DeconstructTarget Target(Node tgt, TypeSym et)
+    private DeconstructTarget Target(Syntax tgt, TypeSym et)
     {
         var bound = new DeconstructTarget(tgt);
         bound.First = _b.Temps.Count;
         bound.End = bound.First;
-        switch (tgt.Kind)
+        switch (tgt)
         {
-            case NodeKind.PatDiscard:
+            case DiscardPatternSyntax:
                 bound.Discard = true;
                 bound.Type = et;
                 if (_b.Checks.Checking(tgt)) _b.Checks.DoubleType(tgt, et);
                 return bound;
-            case NodeKind.PatDecl:
+            case DeclPatternSyntax decl:
                 {
-                    bool isVar = tgt.A!.Kind == NodeKind.TypeName && tgt.A.Text == "var" && tgt.A.List == null && tgt.A.A == null;
-                    var lt = isVar ? et : _d.ResolveType(tgt.A, _b.Scope!);
+                    bool isVar = IsVarName(decl.Type);
+                    var lt = isVar ? et : _d.ResolveType(decl.Type, _b.Scope!);
                     if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
-                    var l = new LocalSym(tgt.Text, lt);
+                    var l = new LocalSym(decl.Name, lt);
                     _b.Declare(tgt, l);
                     bound.Local = l;
                     bound.Type = lt;
                     return bound;
                 }
-            case NodeKind.DeconstructAssign:
+            case DeconstructSyntax nested:
                 {
                     // Nested: deconstruct the value's element further
+                    int count = TargetCount(nested);
                     bound.Items = new List<DeconstructTarget>();
-                    if (et.Kind != TypeKind.Tuple || et.Args!.Count != tgt.Count)
+                    if (et.Kind != TypeKind.Tuple || et.Args!.Count != count)
                     {
-                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), tgt);
+                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
                         return bound;
                     }
                     bound.Type = et;
                     if (_b.Checks.Checking(tgt)) _b.Checks.DoubleType(tgt, et);
-                    for (int i = 0; i < tgt.Count; i++) bound.Items.Add(Target(tgt.Item(i), et.Args[i]));
+                    for (int i = 0; i < count; i++) bound.Items.Add(Target(nested.Targets![i], et.Args[i]));
                     return bound;
                 }
         }
-        bound.Place = _b.Lvalues.Target(tgt);
+        // Any other target is an expression
+        bound.Place = _b.Lvalues.Target((ExprSyntax)tgt);
         bound.End = _b.Temps.Count;
         if (!_b.Conv.IsImplicitlyConvertible(et, bound.Place.Type)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + bound.Place.Type.Display() + "'", tgt);
         return bound;
     }
 
     // A tuple written on the right gives each target its own element
-    private bool IntoTuple(DeconstructTarget list, Node right, List<Operand> elements, List<int> elementTemps, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
+    private bool IntoTuple(DeconstructTarget list, TupleSyntax right, List<Operand> elements, List<int> elementTemps, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
     {
         int n = list.Items!.Count;
-        if (elements.Count != n || list.Syntax.Count != n)
+        if (elements.Count != n || TargetCount(list.Syntax) != n)
         {
             _b.Refuse("deconstruction of a tuple of another size");
             return false;
@@ -526,8 +500,8 @@ public sealed class StatementBinder
         for (int i = 0; i < n; i++)
         {
             var t = list.Items[i];
-            var rhs = right.Item(i);
-            while (rhs.Kind == NodeKind.Paren && rhs.A != null) rhs = rhs.A;
+            var rhs = right.Elems[i];
+            while (rhs is ParenSyntax paren) rhs = paren.Inner;
             if (t.Items != null)
             {
                 NoteSlice(order, elementTemps[2 * i], elementTemps[2 * i + 1]);
@@ -550,7 +524,7 @@ public sealed class StatementBinder
             // A tuple written as an element gives each target of the nested list its own element
             if (value is BoundTuple inner)
             {
-                if (inner.Items.Count != t.Items.Count || t.Syntax.Count != t.Items.Count)
+                if (inner.Items.Count != t.Items.Count || TargetCount(t.Syntax) != t.Items.Count)
                 {
                     _b.Refuse("deconstruction of a tuple of another size");
                     return false;
@@ -592,7 +566,7 @@ public sealed class StatementBinder
     // The members of a value held in a temporary go to the targets of a list
     private bool FromValue(DeconstructTarget list, BoundExpr holder, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
     {
-        int n = list.Syntax.Count;
+        int n = TargetCount(list.Syntax);
         var members = MembersOf(holder.Type, n);
         if (members == null || members.Count != n || list.Items!.Count != n)
         {
@@ -641,7 +615,7 @@ public sealed class StatementBinder
             return _b.Lvalues.Local(t.Local, t.Local.Type, origin);
         }
         NoteSlice(order, t.First, t.End);
-        return _b.Lvalues.Place(t.Place, t.Syntax);
+        return _b.Lvalues.Place(t.Place, (ExprSyntax)t.Syntax);
     }
 
     // The first count members a deconstruction reads from a value of this type, or null when the type has none
@@ -660,7 +634,7 @@ public sealed class StatementBinder
         {
             if (r.Count == count) break;
             if (m.Kind != SymKind.Property || m.IsStatic) continue;
-            if (m.Decl != null && m.Decl.Kind == NodeKind.Property && !m.Decl.Has(Mods.Public)) continue;
+            if (m.Decl is PropertySyntax written && (written.Mods & Mods.Public) == 0) continue;
             if (!IsStorage(m)) return null;
             r.Add(new BoundPart(m, type.Args != null && type.Args.Count > 0 ? m.Type.Subst(type.Args, null) : m.Type));
         }
@@ -671,56 +645,57 @@ public sealed class StatementBinder
 
     // The initializers, the condition and the iterators are inside the loop, as its body is: a break or continue in a lambda there jumps out of the lambda.
     // `for (init; cond; step) body`: a counting loop when IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
-    private void For(Node s, int origin, List<BoundStat> acc)
+    private void For(ForSyntax s, int origin, List<BoundStat> acc)
     {
         var saveBreak = _b.BreakTarget;
         var saveContinue = _b.ContinueTarget;
         _b.BreakTarget = JumpTarget.Here;
         _b.ContinueTarget = JumpTarget.Here;
         _b.PushScope();
-        Node? declaration = null;
-        if (s.List != null && s.List.Count == 1 && s.List[0].Kind == NodeKind.LocalDecl) declaration = s.List[0];
+        LocalDeclSyntax? declaration = null;
+        if (s.Init != null && s.Init.Count == 1 && s.Init[0] is LocalDeclSyntax only) declaration = only;
         var loop = declaration != null ? new List<BoundStat>() : acc;
         int refusals = _b.Refusals;
-        if (s.List != null)
+        if (s.Init != null)
         {
-            foreach (var init in s.List)
+            foreach (var init in s.Init)
             {
-                if (init.Kind == NodeKind.LocalDecl)
+                if (init is LocalDeclSyntax local)
                 {
                     // More than one declaration is not a form of for the tree has
                     if (declaration == null)
                     {
-                        LocalDecl(init, origin, new List<BoundStat>(), false);
-                        _b.Refuse("expression statement " + init.Kind, init);
+                        LocalDecl(local, origin, new List<BoundStat>(), false);
+                        _b.Refuse("expression statement LocalDecl", init);
                     }
-                    else LocalDecl(init, origin, loop, false);
+                    else LocalDecl(local, origin, loop, false);
                 }
-                else _b.Exprs.ExprStatement(init.A!, origin, loop);
+                // The parser reads the initializers as one declaration or as statements of expressions
+                else if (init is ExprStmtSyntax statement) _b.Exprs.ExprStatement(statement.Expr, origin, loop);
             }
         }
         bool initRefused = _b.Refusals > refusals;
         Operand cond = new Operand();
-        if (s.A != null) cond = _b.Exprs.BindCondition(s.A);
+        if (s.Cond != null) cond = _b.Exprs.BindCondition(s.Cond);
         _b.Depth++;
-        var body = Embedded(s.B!);
+        var body = Embedded(s.Body);
         _b.Depth--;
         // The update expression runs after the body, so it is bound after the body.
         // Its variables are in a scope of their own that the body is not in
         var step = new List<BoundStat>();
-        if (s.List2 != null)
+        if (s.Updates != null)
         {
             _b.PushScope();
-            foreach (var inc in s.List2) _b.Exprs.ExprStatement(inc, origin, step);
+            foreach (var inc in s.Updates) _b.Exprs.ExprStatement(inc, origin, step);
             _b.PopScope();
         }
         _b.PopScope();
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        BoundExpr test = s.A != null ? _b.Val(cond, s.A) : new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
-        if (declaration != null && !initRefused && loop.Count == 1 && loop[0] is BoundLocalDecl counter && IsNumericFor(s, counter, test, step))
+        BoundExpr test = s.Cond != null ? _b.Val(cond, s.Cond) : new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
+        if (declaration != null && !initRefused && loop.Count == 1 && loop[0] is BoundLocalDecl counter && IsNumericFor(s, declaration, counter, test, step))
         {
-            Count(s, counter, (BoundBinary)test, body, origin, acc);
+            Count(counter, (BoundBinary)test, body, origin, acc);
             return;
         }
         loop.Add(new BoundWhile(test, body, new BoundBlock(step), origin));
@@ -728,7 +703,7 @@ public sealed class StatementBinder
     }
 
     // A numeric for over an int: the variable, its start and its limit are where IsNumericFor found them
-    private void Count(Node f, BoundLocalDecl counter, BoundBinary compare, BoundBlock body, int origin, List<BoundStat> acc)
+    private void Count(BoundLocalDecl counter, BoundBinary compare, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var local = counter.Local;
         // The variable is an int, a char or an enum of ints: a number the loop adds one to
@@ -754,140 +729,125 @@ public sealed class StatementBinder
     }
 
     // Whether a for is a numeric for: `for (int i = start; i < limit; i++)` (also `<=` and `i += 1`) whose limit does not change and whose body neither writes nor captures i.
-    // counter is the declaration of the one variable, test the condition and step the iterators, as they were bound
-    private bool IsNumericFor(Node forStmt, BoundLocalDecl counter, BoundExpr test, List<BoundStat> step)
+    // declNode is its one declaration, counter the declaration of the one variable as it was bound, test the condition and step the iterators, as they were bound
+    private bool IsNumericFor(ForSyntax forStmt, LocalDeclSyntax declNode, BoundLocalDecl counter, BoundExpr test, List<BoundStat> step)
     {
-        var declNode = forStmt.List![0];
-        if (declNode.List == null || declNode.List.Count != 1) return false;
-        var decl = declNode.List[0];
+        if (declNode.Vars.Count != 1) return false;
+        var decl = declNode.Vars[0];
         // The numeric for wraps the increment at 32 bits and compares as signed: an enum of a narrower type wraps earlier and an enum of uint compares as unsigned
-        if (decl.A == null || counter.Init == null || !IncrementsAsInt32(counter.Local.Type)) return false;
-        var varName = decl.Text;
-        var condNode = forStmt.A;
-        if (condNode == null || condNode.Kind != NodeKind.Binary || (condNode.Text != "<" && condNode.Text != "<=")) return false;
+        if (decl.Init == null || counter.Init == null || !IncrementsAsInt32(counter.Local.Type)) return false;
+        var varName = decl.Name;
+        var condNode = forStmt.Cond is BinarySyntax binary ? binary : null;
+        if (condNode == null || (condNode.Op != "<" && condNode.Op != "<=")) return false;
         // Only comparisons between ints (a for that widens to float or T? to compare is a general for)
         BoundBinary? compare = null;
         if (test is BoundBinary tested) compare = tested;
         if (compare == null || compare.Op != BoundBinaryOp.IntLt && compare.Op != BoundBinaryOp.IntLe && compare.Op != BoundBinaryOp.UIntLt && compare.Op != BoundBinaryOp.UIntLe) return false;
         if (!IsIntValueType(compare.L.Type) || !IsIntValueType(compare.R.Type)) return false;
-        var condLeft = condNode.A!;
-        if (condLeft.Kind != NodeKind.Name || condLeft.Text != varName) return false;
-        if (forStmt.Count2 != 1) return false;
-        var inc = forStmt.List2![0];
-        bool isIncByOne = (inc.Kind == NodeKind.PostIncDec && inc.Text == "++")
-            || (inc.Kind == NodeKind.Assign && inc.Text == "+=" && inc.B!.Kind == NodeKind.IntLit && SourceText(inc.B) == "1");
-        if (!isIncByOne) return false;
+        if (!IsName(condNode.Left, varName)) return false;
+        if (forStmt.Updates == null || forStmt.Updates.Count != 1) return false;
+        var inc = forStmt.Updates[0];
         // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
-        var incTarget = inc.A!;
-        if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName) return false;
+        if (inc is PostfixSyntax post && post.Op == "++")
+        {
+            if (!IsName(post.Operand, varName)) return false;
+        }
+        else if (inc is AssignSyntax add && add.Op == "+=" && add.Value is IntLiteralSyntax && _b.File!.Text(add.Value) == "1")
+        {
+            if (!IsName(add.Target, varName)) return false;
+        }
+        else return false;
         if (step.Count != 1 || !(step[0] is BoundExprStat stepped && stepped.E is BoundCompoundAssign written && written.Target is LocalPlace target && target.Local == counter.Local)) return false;
-        if (!IsLoopInvariantBound(condNode.B!, compare.R)) return false;
-        if (IsAssignedWithin(forStmt.B!, varName)) return false;
-        if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return false;
+        if (!IsLoopInvariantBound(condNode.Right, compare.R)) return false;
+        if (IsAssignedWithin(forStmt.Body, varName)) return false;
+        if (IsCapturedByLambdaWithin(forStmt.Body, varName)) return false;
         return true;
     }
 
-    private static string SourceText(Node n)
-    {
-        return n.File.Slice(n.Pos, n.End);
-    }
+    private static bool IsName(Syntax e, string name) => e is NameSyntax written && written.Name == name;
 
     // Whether the upper bound of a for stays unchanged during the for: a constant, or a local variable that nothing writes to.
     // A local variable can also be written from another lambda that captured it, so even for a for inside a lambda the whole member body (including lambdas) is examined
-    private bool IsLoopInvariantBound(Node bound, BoundExpr limit)
+    private bool IsLoopInvariantBound(ExprSyntax bound, BoundExpr limit)
     {
-        switch (bound.Kind)
-        {
-            case NodeKind.IntLit:
-            case NodeKind.CharLit:
-                return true;
-        }
-        if (bound.Kind != NodeKind.Name || !(limit is LocalPlace) || _b.MemberSyntax == null) return false;
-        return !IsAssignedWithin(_b.MemberSyntax, bound.Text);
+        if (bound is IntLiteralSyntax || bound is CharLiteralSyntax) return true;
+        if (bound is NameSyntax name && limit is LocalPlace && _b.MemberSyntax != null) return !IsAssignedWithin(_b.MemberSyntax, name.Name);
+        return false;
     }
 
     // Whether name (an identifier with that spelling) is written in scope (the target of an assignment or a deconstructing assignment, ++ / --, a ref / out / in argument)
-    private static bool IsAssignedWithin(Node scope, string name)
+    private static bool IsAssignedWithin(Syntax scope, string name)
     {
-        switch (scope.Kind)
+        switch (scope)
         {
-            case NodeKind.Assign:
-            case NodeKind.PostIncDec:
-            case NodeKind.PreIncDec:
-                if (IsNameTarget(scope.A!, name)) return true;
+            case AssignSyntax assign:
+                if (IsNameTarget(assign.Target, name)) return true;
                 break;
-            case NodeKind.DeconstructAssign:
-                // The list of deconstruction targets (a nested deconstruction is seen as a child DeconstructAssign)
-                if (scope.List == null) break;
-                foreach (var target in scope.List)
+            case PostfixSyntax post:
+                if (IsNameTarget(post.Operand, name)) return true;
+                break;
+            case PrefixSyntax pre:
+                if (IsNameTarget(pre.Operand, name)) return true;
+                break;
+            case DeconstructSyntax deconstruct:
+                // The list of deconstruction targets (a nested deconstruction is seen as a child DeconstructSyntax)
+                if (deconstruct.Targets == null) break;
+                foreach (var target in deconstruct.Targets)
                 {
                     if (IsNameTarget(target, name)) return true;
                 }
                 break;
-            case NodeKind.Arg:
-                if ((scope.Has(Mods.Ref) || scope.Has(Mods.Out) || scope.Has(Mods.In)) && scope.A != null && IsNameTarget(scope.A, name)) return true;
+            case ArgSyntax arg:
+                if ((arg.Mods & (Mods.Ref | Mods.Out | Mods.In)) != 0 && IsNameTarget(arg.Value, name)) return true;
                 break;
         }
         return AnyChild(scope, c => IsAssignedWithin(c, name));
     }
 
     // Whether the write target is the variable name (also when parenthesized as `(name)`)
-    private static bool IsNameTarget(Node target, string name)
+    private static bool IsNameTarget(Syntax target, string name)
     {
         var t = target;
-        while (t.Kind == NodeKind.Paren) t = t.A!;
-        return t.Kind == NodeKind.Name && t.Text == name;
+        while (t is ParenSyntax paren) t = paren.Inner;
+        return IsName(t, name);
     }
 
     // Whether a lambda in scope contains name (an identifier with that spelling)
-    private static bool IsCapturedByLambdaWithin(Node scope, string name)
+    private static bool IsCapturedByLambdaWithin(Syntax scope, string name)
     {
-        if (scope.Kind == NodeKind.Lambda) return ContainsIdentifier(scope, name);
+        if (scope is LambdaSyntax) return ContainsIdentifier(scope, name);
         return AnyChild(scope, c => IsCapturedByLambdaWithin(c, name));
     }
 
-    private static bool ContainsIdentifier(Node n, string name)
+    // Whether n has name written as a name: of an expression, of a member, of a type, of an element of a tuple, of a target of a foreach, of a type parameter of a local function
+    private static bool ContainsIdentifier(Syntax n, string name)
     {
-        if ((n.Kind == NodeKind.Name || n.Kind == NodeKind.Member || n.Kind == NodeKind.TypeName) && n.Text == name) return true;
+        if (n is NameSyntax simple && simple.Name == name) return true;
+        if (n is MemberAccessSyntax member && member.Name == name) return true;
+        if (n is TypeNameSyntax type && type.Name == name) return true;
+        if (n is TupleSyntax tuple && tuple.Names.Contains(name)) return true;
+        if (n is TargetSyntax target && target.Name == name) return true;
+        if (n is TypeParamSyntax typeParam && typeParam.Name == name) return true;
         return AnyChild(n, c => ContainsIdentifier(c, name));
     }
 
-    private static bool AnyChild(Node n, System.Func<Node, bool> f)
+    // Whether f holds for a child of n (the children after the first it holds for are not looked at)
+    private static bool AnyChild(Syntax n, System.Func<Syntax, bool> f)
     {
-        if (n.A != null && f(n.A)) return true;
-        if (n.B != null && f(n.B)) return true;
-        if (n.C != null && f(n.C)) return true;
-        if (n.D != null && f(n.D)) return true;
-        if (n.List != null)
+        bool any = false;
+        SyntaxNodes.Each(n, c =>
         {
-            foreach (var x in n.List)
-            {
-                if (f(x)) return true;
-            }
-        }
-        if (n.List2 != null)
-        {
-            foreach (var x in n.List2)
-            {
-                if (f(x)) return true;
-            }
-        }
-        if (n.List3 != null)
-        {
-            foreach (var x in n.List3)
-            {
-                if (f(x)) return true;
-            }
-        }
-        return false;
+            if (!any && f(c)) any = true;
+        });
+        return any;
     }
 
     // ---- foreach ----
 
-    private void Foreach(Node s, int origin, List<BoundStat> acc)
+    private void Foreach(ForeachSyntax s, int origin, List<BoundStat> acc)
     {
         int first = _b.Temps.Count;
-        var coll = _b.Exprs.Synthesize(s.B!);
+        var coll = _b.Exprs.Synthesize(s.Collection);
         var ct = coll.Type;
         TypeSym elem = TypeSym.ErrorType;
         // What the loop reads from: a List (also the runes of a string), an array (also the keys or the values of a Dictionary), a Dictionary, a HashSet, a Queue
@@ -923,12 +883,12 @@ public sealed class StatementBinder
                 over = TypeKind.Queue;
                 break;
             case TypeKind.String:
-                _c.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), s.B!);
+                _c.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), _b.File!, s.Collection);
                 break;
             case TypeKind.Error:
                 break;
             default:
-                Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.B!);
+                Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.Collection);
                 break;
         }
         int afterCollection = _b.Temps.Count;
@@ -938,28 +898,28 @@ public sealed class StatementBinder
         // The element converted to the type of the variable, and the unnamed local the element is in
         Operand converted = new Operand();
         LocalSym? item = null;
-        if (s.List != null)
+        if (s.Targets != null)
         {
             // foreach (var (k, v) in dict) and sequences of tuples
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
-            if (ct.Kind != TypeKind.Dict && !tupleElems) _c.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), s);
+            if (ct.Kind != TypeKind.Dict && !tupleElems) _c.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), _b.File!, s);
             parts = new List<LocalSym>();
-            for (int i = 0; i < s.List.Count; i++)
+            for (int i = 0; i < s.Targets.Count; i++)
             {
-                var nm = s.List[i];
+                var nm = s.Targets[i];
                 TypeSym lt;
                 if (tupleElems)
                 {
                     lt = i < elem.Args!.Count ? elem.Args[i] : TypeSym.ErrorType;
-                    if (nm.A != null)
+                    if (nm.Type != null)
                     {
-                        var declared = _d.ResolveType(nm.A, _b.Scope!);
+                        var declared = _d.ResolveType(nm.Type, _b.Scope!);
                         if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) Error("CS0029", "Cannot implicitly convert type '" + lt.Display() + "' to '" + declared.Display() + "'", nm);
                         lt = declared;
                     }
                 }
                 else lt = i == 0 && ct.Kind == TypeKind.Dict ? ct.Arg(0) : ct.Kind == TypeKind.Dict ? ct.Arg(1) : TypeSym.ErrorType;
-                var l = new LocalSym(nm.Text, lt);
+                var l = new LocalSym(nm.Name, lt);
                 _b.Declare(nm, l);
                 parts.Add(l);
             }
@@ -967,10 +927,9 @@ public sealed class StatementBinder
         else
         {
             TypeSym vt = elem;
-            bool isVar = s.A!.Kind == NodeKind.TypeName && s.A.Text == "var" && s.A.List == null && s.A.A == null;
-            if (!isVar)
+            if (!IsVarName(s.Type))
             {
-                vt = _d.ResolveType(s.A, _b.Scope!);
+                vt = _d.ResolveType(s.Type!, _b.Scope!);
                 if (!_b.Conv.IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
                 else if (elem.Canon != vt.Canon && !elem.IsError && !vt.IsError)
                 {
@@ -981,13 +940,13 @@ public sealed class StatementBinder
                     _b.Temps.Add(item);
                     // The element comes before what the collection needs
                     _b.SwapTemps(first, afterCollection, _b.Temps.Count);
-                    var element = new Node(NodeKind.Name, s.File, s.Pos);
-                    var read = new Operand(_b.Lvalues.Local(item, elem, _b.Pos(element)), elem, null);
-                    converted = _b.Conv.Cast(s, read, element, vt, _b.Pos(s));
+                    // The element is written nowhere: the cast and its operand are where the foreach is
+                    var read = new Operand(_b.Lvalues.Local(item, elem, _b.Pos(s)), elem, null);
+                    converted = _b.Conv.Cast(s, read, s, vt, _b.Pos(s));
                     if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
                 }
             }
-            local = new LocalSym(s.Text, vt);
+            local = new LocalSym(s.Name, vt);
             // The variable is written before the collection
             _b.Declare(s, local);
         }
@@ -997,7 +956,7 @@ public sealed class StatementBinder
         _b.BreakTarget = JumpTarget.Here;
         _b.ContinueTarget = JumpTarget.Here;
         _b.Depth++;
-        var body = Embedded(s.C!);
+        var body = Embedded(s.Body);
         _b.Depth--;
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
@@ -1037,7 +996,7 @@ public sealed class StatementBinder
                 _b.Refuse(what);
                 return;
             }
-            collection = _b.Val(coll, s.B!);
+            collection = _b.Val(coll, s.Collection);
             if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
@@ -1083,7 +1042,7 @@ public sealed class StatementBinder
                 _b.Refuse("foreach variable");
                 return;
             }
-            collection = _b.Val(coll, s.B!);
+            collection = _b.Val(coll, s.Collection);
             if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
@@ -1094,7 +1053,7 @@ public sealed class StatementBinder
     }
 
     // `foreach (T x in collection)` where T is not the type of the elements: each element is converted to T where the body starts
-    private void ForeachConverted(Node f, Operand coll, LocalSym item, Operand converted, LocalSym local, BoundBlock body, int origin, List<BoundStat> acc)
+    private void ForeachConverted(ForeachSyntax f, Operand coll, LocalSym item, Operand converted, LocalSym local, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
         bool part = IlTypes.IsDictCollection(ct) && IsPlain(ct);
@@ -1110,7 +1069,7 @@ public sealed class StatementBinder
             _b.Refuse("foreach with a conversion");
             return;
         }
-        var collection = _b.Val(coll, f.B!);
+        var collection = _b.Val(coll, f.Collection);
         if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
@@ -1129,7 +1088,7 @@ public sealed class StatementBinder
     }
 
     // `foreach (var (a, b) in list)`: each element goes to a temporary, and its members to the variables where the body starts
-    private void ForeachDeconstruct(Node f, Operand coll, List<LocalSym> parts, BoundBlock body, int origin, List<BoundStat> acc)
+    private void ForeachDeconstruct(ForeachSyntax f, Operand coll, List<LocalSym> parts, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
         if (!IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array)
@@ -1137,7 +1096,7 @@ public sealed class StatementBinder
             _b.Refuse("foreach deconstruction over " + ct.Name);
             return;
         }
-        var collection = _b.Val(coll, f.B!);
+        var collection = _b.Val(coll, f.Collection);
         if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
@@ -1172,35 +1131,36 @@ public sealed class StatementBinder
 
     // ---- switch ----
 
-    private void Switch(Node s, int origin, List<BoundStat> acc)
+    private void Switch(SwitchSyntax s, int origin, List<BoundStat> acc)
     {
-        var input = _b.Exprs.Synthesize(s.A!);
+        var input = _b.Exprs.Synthesize(s.Value);
         var gt = input.Type;
-        if (gt.Kind == TypeKind.Lambda || gt.Kind == TypeKind.MethodGroup) Error("CS8119", "The switch expression must be a value", s.A!);
-        var inputType = _b.Pats.DecisionInput(input, s.A!);
+        if (gt.Kind == TypeKind.Lambda || gt.Kind == TypeKind.MethodGroup) Error("CS8119", "The switch expression must be a value", s.Value);
+        var inputType = _b.Pats.DecisionInput(input, s.Value);
         // A break in the sections (labels and guards included) jumps to the switch; the governing expression is outside it
         var saveBreak = _b.BreakTarget;
         _b.BreakTarget = JumpTarget.Here;
         var sections = new List<BoundSwitchSection>();
         bool hasDefault = false;
         bool ok = true;
-        foreach (var sec in s.List!)
+        foreach (var sec in s.Sections!)
         {
             _b.PushScope();
             var pats = new List<Pat>();
-            foreach (var label in sec.List!)
+            foreach (var label in sec.Labels)
             {
-                if (label.Kind != NodeKind.CaseLabel) continue;
-                var p = _b.Pats.Pattern(label.A!, gt, false, false);
-                if (_b.Checks.Checking(label.A!)) _b.Checks.Pattern(p, gt);
+                if (!(label is CaseLabelSyntax)) continue;
+                var pattern = ((CaseLabelSyntax)label).Pattern;
+                var p = _b.Pats.Pattern(pattern, gt, false, false);
+                if (_b.Checks.Checking(pattern)) _b.Checks.Pattern(p, gt);
                 pats.Add(p);
             }
             var cases = new List<BoundCase>();
             bool isDefault = false;
             int k = 0;
-            foreach (var label in sec.List!)
+            foreach (var label in sec.Labels)
             {
-                if (label.Kind == NodeKind.DefaultLabel)
+                if (label is DefaultLabelSyntax)
                 {
                     if (hasDefault)
                     {
@@ -1211,26 +1171,27 @@ public sealed class StatementBinder
                     isDefault = true;
                     continue;
                 }
-                if (label.Kind != NodeKind.CaseLabel)
+                if (!(label is CaseLabelSyntax))
                 {
                     _b.Refuse("switch label");
                     ok = false;
                     continue;
                 }
+                var guard = ((CaseLabelSyntax)label).When;
                 BoundExpr? when = null;
-                if (label.B != null) when = _b.Val(_b.Exprs.BindCondition(label.B), label.B);
-                cases.Add(_b.Pats.Case(pats[k], label.B, when, inputType));
+                if (guard != null) when = _b.Val(_b.Exprs.BindCondition(guard), guard);
+                cases.Add(_b.Pats.Case(pats[k], guard, when, inputType));
                 k++;
             }
             var body = new List<BoundStat>();
-            if (sec.List2 != null)
+            if (sec.Stmts != null)
             {
-                foreach (var st in sec.List2) Statement(st, body);
+                foreach (var st in sec.Stmts) Statement(st, body);
             }
             _b.PopScope();
             sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body), _b.Pos(sec)));
         }
         _b.BreakTarget = saveBreak;
-        if (ok) acc.Add(new BoundSwitch(_b.Val(input, s.A!), sections, origin));
+        if (ok) acc.Add(new BoundSwitch(_b.Val(input, s.Value), sections, origin));
     }
 }

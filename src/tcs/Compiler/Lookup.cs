@@ -58,7 +58,9 @@ public sealed class Lookup
         _d = b.D;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
+
+    private void Refuse(Refusal r, Syntax at) => _c.Refuse(r, _b.File!, at);
 
     private static Found Group(List<Symbol> cands, bool extension)
     {
@@ -71,12 +73,12 @@ public sealed class Lookup
     // ---- Simple names ----
 
     /// <summary>単純名 e が、書かれた所で指すもの。</summary>
-    public Found Name(Node e)
+    public Found Name(NameSyntax e)
     {
-        string name = e.Text;
+        string name = e.Name;
         // Built-in type names, as in int.Parse
-        if (e.Value == 1) return new Found(RefKind.Type, PredefStatic(name, e));
-        if (e.List == null)
+        if (e.Predef) return new Found(RefKind.Type, PredefStatic(name, e));
+        if (e.TypeArgs == null)
         {
             var l = _b.LookupLocal(name, e);
             if (l != null)
@@ -88,9 +90,9 @@ public sealed class Lookup
             }
         }
         // args of top-level statements (command-line arguments are not mapped to the VM / C)
-        if (_b.Type == null && name == "args" && e.List == null)
+        if (_b.Type == null && name == "args" && e.TypeArgs == null)
         {
-            _c.Refuse(Refusal.Syntax("TopLevelArgs", Reason.Runtime), e);
+            Refuse(Refusal.Syntax("TopLevelArgs", Reason.Runtime), e);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         // Type members (own and enclosing types)
@@ -108,8 +110,8 @@ public sealed class Lookup
             cur = cur.Outer;
         }
         // Types
-        var tsym = _d.LookupTypeByName(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
-        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.List != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
+        var tsym = _d.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
+        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.TypeArgs != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
         // Static members of using static types
         foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
         {
@@ -125,18 +127,18 @@ public sealed class Lookup
         }
         var st = Declarer.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(_c.Interner, name) : null;
         // In a file with only `using TinySystem;`, Math is TinySystem.Math (facade)
-        if (st != null && name == "Math" && UsesTinySystemOnly(e.File)) st = _c.Interner.StaticRef("TinySystem.Math");
+        if (st != null && name == "Math" && UsesTinySystemOnly(_b.File!)) st = _c.Interner.StaticRef("TinySystem.Math");
         if (st != null) return new Found(RefKind.Type, st);
-        var bt = Declarer.BuiltinVisible(name, _b.Scope!) ? _d.BuiltinType(name, TypeArgsOf(e), e, null) : null;
+        var bt = Declarer.BuiltinVisible(name, _b.Scope!) ? _d.BuiltinType(name, TypeArgsOf(e), null) : null;
         if (bt != null) return new Found(RefKind.Type, bt);
         // An unqualified ToString() inside a type is object.ToString (stringifying a type that does not override ToString is outside the subset)
-        if (name == "ToString" && e.List == null && _b.Type != null && !_b.Static)
+        if (name == "ToString" && e.TypeArgs == null && _b.Type != null && !_b.Static)
         {
-            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + _b.Type.SelfType().FullDisplay() + ")", Reason.Semantic), e);
+            Refuse(Refusal.Syntax("UnsupportedToString(" + _b.Type.SelfType().FullDisplay() + ")", Reason.Semantic), e);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         // BCL types that exist in .NET but not in the subset (member references report TCS1002)
-        string? bclKey = _d.BclTypeKey(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
+        string? bclKey = _d.BclTypeKey(name, TypeArgCount(e), _b.Scope!);
         if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
         if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
@@ -144,15 +146,31 @@ public sealed class Lookup
         return new Found(RefKind.Error, TypeSym.ErrorType);
     }
 
-    public List<TypeSym>? TypeArgsOf(Node e)
+    /// <summary>単純名か member access の e に書いた型引数 (無ければ null)。</summary>
+    public List<TypeSym>? TypeArgsOf(Syntax e)
     {
-        if (e.List == null) return null;
+        var written = TypeArgSyntax(e);
+        if (written == null) return null;
         var args = new List<TypeSym>();
-        foreach (var a in e.List) args.Add(_d.ResolveType(a, _b.Scope!));
+        foreach (var a in written) args.Add(_d.ResolveType(a, _b.Scope!));
         return args;
     }
 
-    private TypeSym PredefStatic(string name, Node at)
+    // The type arguments written on a simple name or a member access (null: none)
+    private static List<TypeSyntax>? TypeArgSyntax(Syntax e)
+    {
+        if (e is NameSyntax name) return name.TypeArgs;
+        if (e is MemberAccessSyntax member) return member.TypeArgs;
+        return null;
+    }
+
+    private static int TypeArgCount(Syntax e)
+    {
+        var written = TypeArgSyntax(e);
+        return written == null ? 0 : written.Count;
+    }
+
+    private TypeSym PredefStatic(string name, Syntax at)
     {
         switch (name)
         {
@@ -163,13 +181,13 @@ public sealed class Lookup
             case "bool": return _c.Interner.StaticRef("bool.static");
             case "object": return _c.Interner.StaticRef("object.static");
         }
-        _c.Refuse(Refusal.Api(name, Reason.Runtime), at);
+        Refuse(Refusal.Api(name, Reason.Runtime), at);
         return TypeSym.ErrorType;
     }
 
     // this of a struct is a copy of the receiver, which a lambda may outlive, so a lambda inside a struct cannot use it or its instance members (CS1673)
     // A static lambda has no this (CS8821); nameof reads only the name, so there it may name this
-    public void CheckThisInLambda(Node at)
+    public void CheckThisInLambda(Syntax at)
     {
         if (_b.Lambda == null || _b.Type == null || _b.Static) return;
         if (_b.Type.IsStruct) Error("CS1673", "Anonymous methods, lambda expressions, query expressions, and local functions inside structs cannot access instance members of 'this'. Consider copying 'this' to a local variable outside the anonymous method, lambda expression, query expression, or local function and using the local instead.", at);
@@ -177,7 +195,7 @@ public sealed class Lookup
     }
 
     // The members of a name, found in the type owner. recvType is the type of what they are named on (null: named without a receiver, on an implicit this or statically)
-    private Found MemberRef(Node e, TypeSym? recvType, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
+    private Found MemberRef(Syntax e, TypeSym? recvType, TypeDeclSym owner, List<Symbol> members, bool instanceOk, bool implicitThis)
     {
         var first = members[0];
         if (first.Kind == SymKind.Method) return Group(members, false);
@@ -234,10 +252,11 @@ public sealed class Lookup
         return false;
     }
 
-    public static string NamespaceText(Node n)
+    // The dotted name a simple name or a member access that names a namespace writes
+    public static string NamespaceText(ExprSyntax n)
     {
-        if (n.Kind == NodeKind.Name) return n.Text;
-        return NamespaceText(n.A!) + "." + n.Text;
+        if (n is MemberAccessSyntax member) return NamespaceText(member.Receiver) + "." + member.Name;
+        return n is NameSyntax name ? name.Name : "";
     }
 
     // string is UTF-8; only .NET is UTF-16. Diagnostics for members that deal with positions mention the replacement
@@ -324,25 +343,30 @@ public sealed class Lookup
     }
 
     // The file has `using TinySystem;` and does not have `using System;`
-    private bool UsesTinySystemOnly(SourceFile file)
+    private static bool UsesTinySystemOnly(SyntaxFile file)
     {
-        if (file.Id < 0 || file.Id >= _c.Units.Count) return false;
-        int u = UsingFlags(_c.Units[file.Id]);
+        int u = UsingFlags(file.Root.Usings, file.Root.Members);
         return (u & 1) != 0 && (u & 2) == 0;
     }
 
-    private static int UsingFlags(Node container)
+    // 1: `using TinySystem;` and 2: `using System;` among the usings, and in the namespaces among the members
+    private static int UsingFlags(List<UsingSyntax>? usings, List<MemberSyntax>? members)
     {
         int r = 0;
-        if (container.List == null) return r;
-        foreach (var n in container.List)
+        if (usings != null)
         {
-            if (n.Kind == NodeKind.Using)
+            foreach (var n in usings)
             {
-                if (n.Text == "TinySystem") r = r | 1;
-                if (n.Text == "System") r = r | 2;
+                if (n.Name == "TinySystem") r = r | 1;
+                if (n.Name == "System") r = r | 2;
             }
-            else if (n.Kind == NodeKind.Namespace) r = r | UsingFlags(n);
+        }
+        if (members != null)
+        {
+            foreach (var m in members)
+            {
+                if (m is NamespaceSyntax ns) r = r | UsingFlags(ns.Usings, ns.Members);
+            }
         }
         return r;
     }
@@ -350,7 +374,7 @@ public sealed class Lookup
     // ---- Members ----
 
     /// <summary>型 rt の member としての name。recvType は、それを書いた相手の型 (`?.` の中では値型が `T?` になった型)。isStatic は、相手が型の名前のとき。</summary>
-    public Found Member(Node e, TypeSym recvType, TypeSym rt, string name, bool isStatic)
+    public Found Member(Syntax e, TypeSym recvType, TypeSym rt, string name, bool isStatic)
     {
         // A type that is an error (or a BCL type outside the subset, refused where it was named) has no members to miss
         if (rt.IsError) return OfBclType(e, rt, name);
@@ -380,7 +404,7 @@ public sealed class Lookup
                     if (!c.IsBcl) continue;
                     string? owner = Builtins.BclMemberOwner(c.BclKey, name);
                     if (owner == null) continue;
-                    _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
+                    Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
                     return new Found(RefKind.Error, _c.Interner.Bcl(""));
                 }
             }
@@ -404,7 +428,7 @@ public sealed class Lookup
             {
                 foreach (var nested in rt.Decl.Nested)
                 {
-                    if (nested.Name == name && nested.TypeParams.Count == (e.List == null ? 0 : e.List.Count)) return new Found(RefKind.Type, _c.Interner.OfDecl(nested, TypeArgsOf(e)));
+                    if (nested.Name == name && nested.TypeParams.Count == TypeArgCount(e)) return new Found(RefKind.Type, _c.Interner.OfDecl(nested, TypeArgsOf(e)));
                 }
             }
             if (!isStatic && name == "ToString")
@@ -412,7 +436,7 @@ public sealed class Lookup
                 // Stringifying a class / record / struct / interface that does not override ToString (C# writes the type name or the record's members)
                 if (rt.Kind != TypeKind.Enum)
                 {
-                    _c.Refuse(Refusal.Syntax("UnsupportedToString(" + rt.FullDisplay() + ")", Reason.Semantic), e);
+                    Refuse(Refusal.Syntax("UnsupportedToString(" + rt.FullDisplay() + ")", Reason.Semantic), e);
                     return Group(Builtins.Lookup(_c.Interner, TypeSym.ObjectType, name, false)!, false);
                 }
                 var obj = Builtins.Lookup(_c.Interner, TypeSym.ObjectType, name, false);
@@ -442,21 +466,21 @@ public sealed class Lookup
         if (!isStatic && _c.Extensions.TryGetValue(name, out var exts)) return Group(exts, true);
         if (rt.Kind == TypeKind.String && name == "Length")
         {
-            _c.Refuse(Refusal.Api("string.Length" + StringApiHint("Length"), Reason.Runtime), e);
+            Refuse(Refusal.Api("string.Length" + StringApiHint("Length"), Reason.Runtime), e);
             return new Found(RefKind.None, TypeSym.ErrorType);
         }
         string? bclOwner = BclOwnerOf(rt, isStatic, name);
-        if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), Reason.Runtime), e);
+        if (bclOwner != null) Refuse(Refusal.Api(bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), Reason.Runtime), e);
         else Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
         // For BCL members whose value type is known, keep the type so the following expression can be checked too (.Length of string.Empty etc.)
         return new Found(RefKind.Error, bclOwner == "string" && name == "Empty" ? TypeSym.StringType : TypeSym.ErrorType);
     }
 
     /// <summary>namespace ns の中の name。型でなければ、さらに内側の namespace とする。</summary>
-    public Found InNamespace(Node e, string ns, string name)
+    public Found InNamespace(ExprSyntax e, string ns, string name)
     {
         string full = ns + "." + name;
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, e.List == null ? 0 : e.List.Count), out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, TypeArgCount(e)), out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
         TypeSym? st;
         if (ns == "TinySystem" && name == "List") st = _c.Interner.StaticRef("TinySystem.List");
         else if (ns == "TinySystem" && name == "Math") st = _c.Interner.StaticRef("TinySystem.Math");
@@ -464,22 +488,22 @@ public sealed class Lookup
         else if (ns == "TinySystem" && name == "Dict") st = _c.Interner.StaticRef("TinySystem.Dict");
         else st = Builtins.StaticType(_c.Interner, name);
         if (st != null) return new Found(RefKind.Type, st);
-        var bt = _d.BuiltinType(name, TypeArgsOf(e), e, ns);
+        var bt = _d.BuiltinType(name, TypeArgsOf(e), ns);
         if (bt != null) return new Found(RefKind.Type, bt);
-        string bclKey = ns + "." + Declarer.BclMetadataName(name, e.List == null ? 0 : e.List.Count);
+        string bclKey = ns + "." + Declarer.BclMetadataName(name, TypeArgCount(e));
         if (BclCatalog.TypeDisplay(bclKey) != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         return new Found(RefKind.Namespace, TypeSym.ErrorType);
     }
 
     /// <summary>subset に無い BCL の型 rt の member name。</summary>
-    public Found OfBclType(Node e, TypeSym rt, string name)
+    public Found OfBclType(Syntax e, TypeSym rt, string name)
     {
         // Member of a BCL type not in the subset
         if (rt.IsBcl)
         {
             string? owner = Builtins.BclMemberOwner(rt.BclKey, name);
             if (owner == null) owner = BclCatalog.TypeDisplay(rt.BclKey);
-            if (owner != null) _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
+            if (owner != null) Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
             // The value is a BCL one too (passing it to a built-in call selects a different .NET overload)
             return new Found(RefKind.Error, _c.Interner.Bcl(""));
         }

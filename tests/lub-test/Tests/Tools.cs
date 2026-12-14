@@ -32,6 +32,8 @@ public static class Tools
         yield return new Test("tools.gen-ilnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-ilnodes.py", "--check"]));
         // The same for the file generated from the bound tree records (src/tcs/Compiler/Bound.cs). Regenerate with python3 -I src/tcs/Compiler/gen-boundnodes.py
         yield return new Test("tools.gen-boundnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-boundnodes.py", "--check"]));
+        // The same for the file generated from the syntax records (src/tcs/Compiler/Syntax.cs). Regenerate with python3 -I src/tcs/Compiler/gen-syntaxnodes.py
+        yield return new Test("tools.gen-syntaxnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-syntaxnodes.py", "--check"]));
         // The same for the table of built-in runtime operations: src/tcs/Compiler/BuiltinTable.cs and src/tcs-vm/tcsvm_builtins.h. Regenerate with python3 -I src/tcs/Compiler/gen-builtins.py
         yield return new Test("tools.gen-builtins", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-builtins.py", "--check"]));
         // The shape of the compiler (src/tcs/shape.py): every predicate marked enforced holds, and every one that holds is marked enforced

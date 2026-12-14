@@ -14,11 +14,12 @@ public sealed class TypeScope
     public List<string>? MethodTypeParams;
     // where T : struct of method type arguments (same order as MethodTypeParams)
     public List<bool>? MethodTypeParamStruct;
-    public SourceFile File;
+    // The file the syntax being resolved is written in
+    public SyntaxFile File;
     // using X = A.B;
     public Dictionary<string, string>? Aliases;
 
-    public TypeScope(SourceFile file, string ns, List<string> usings)
+    public TypeScope(SyntaxFile file, string ns, List<string> usings)
     {
         File = file;
         Namespace = ns;
@@ -57,8 +58,9 @@ public sealed class TypeScope
 // Declarations of the whole program
 public sealed class Compilation
 {
+    // The files of the compile, in their order (the order of the diagnostics), and the syntax of each (same order)
     public List<SourceFile> Files = new List<SourceFile>();
-    public List<Node> Units = new List<Node>();
+    public List<SyntaxFile> Syntax = new List<SyntaxFile>();
     public Diagnostics Diags = new Diagnostics();
     public List<TypeDeclSym> Types = new List<TypeDeclSym>();
     // Every type of the compile is made once, here
@@ -91,14 +93,15 @@ public sealed class Compilation
         Ids = ids;
     }
 
-    public void Error(string code, string message, Node at)
+    // An error at the syntax at, which is written in file
+    public void Error(string code, string message, SyntaxFile file, Syntax at)
     {
-        Diags.Error(code, message, at.File, at.Pos);
+        Diags.Error(code, message, file.Source, file.Pos(at));
     }
 
-    public void Refuse(Refusal r, Node at)
+    public void Refuse(Refusal r, SyntaxFile file, Syntax at)
     {
-        Diags.Refuse(r, at.File, at.Pos);
+        Diags.Refuse(r, file.Source, file.Pos(at));
     }
 }
 
@@ -139,32 +142,31 @@ public sealed class Declarer
 
     public void DeclareAll()
     {
-        foreach (var unit in _c.Units)
+        foreach (var file in _c.Syntax)
         {
-            if (unit.List == null) continue;
-            foreach (var n in unit.List)
+            if (file.Root.Usings == null) continue;
+            foreach (var n in file.Root.Usings)
             {
-                if (n.Kind == NodeKind.Using && n.Flags == 1 && n.D == null)
+                if (n.Global && n.Alias == "")
                 {
-                    string u = n.Value == 1 ? StaticUsingPrefix + n.Text : n.Text;
+                    string u = n.Static ? StaticUsingPrefix + n.Name : n.Name;
                     if (!GlobalUsings.Contains(u)) GlobalUsings.Add(u);
                 }
             }
         }
-        for (int i = 0; i < _c.Units.Count; i++)
+        foreach (var file in _c.Syntax)
         {
-            var unit = _c.Units[i];
             var usings = new List<string>();
             var levels = new List<string>();
-            CollectUsings(unit, usings, levels, "");
+            CollectUsings(file.Root.Usings, usings, levels, "");
             foreach (var g in GlobalUsings)
             {
                 if (usings.Contains(g)) continue;
                 usings.Add(g);
                 levels.Add("");
             }
-            _aliases = CollectAliases(unit, null);
-            CollectMembers(unit, "", usings, levels, null);
+            _aliases = CollectAliases(file.Root.Usings, null);
+            CollectMembers(file, file.Root.Members, "", usings, levels, null);
         }
         foreach (var t in _c.Types) DeclareHeader(t);
         CheckInterfaceCycles();
@@ -191,29 +193,30 @@ public sealed class Declarer
         return result;
     }
 
-    public static void CollectUsings(Node container, List<string> usings, List<string> levels, string level)
+    // The using directives written (of a file or of a namespace), other than aliases
+    public static void CollectUsings(List<UsingSyntax>? written, List<string> usings, List<string> levels, string level)
     {
-        if (container.List == null) return;
-        foreach (var n in container.List)
+        if (written == null) return;
+        foreach (var n in written)
         {
-            if (n.Kind == NodeKind.Using && n.D == null)
+            if (n.Alias == "")
             {
                 // using static entries go in the same list with a "static:" prefix (so they do not match namespace usings)
-                usings.Add(n.Value == 1 ? StaticUsingPrefix + n.Text : n.Text);
+                usings.Add(n.Static ? StaticUsingPrefix + n.Name : n.Name);
                 levels.Add(level);
             }
         }
     }
 
-    // Alias of using X = A.B; (the alias Name in the Using's D)
-    public Dictionary<string, string>? CollectAliases(Node container, Dictionary<string, string>? outer)
+    // Alias of using X = A.B; among the using directives written (of a file or of a namespace)
+    public Dictionary<string, string>? CollectAliases(List<UsingSyntax>? written, Dictionary<string, string>? outer)
     {
         Dictionary<string, string>? result = outer;
-        if (container.List == null) return result;
+        if (written == null) return result;
         bool copied = false;
-        foreach (var n in container.List)
+        foreach (var n in written)
         {
-            if (n.Kind != NodeKind.Using || n.D == null) continue;
+            if (n.Alias == "") continue;
             if (!copied)
             {
                 copied = true;
@@ -224,7 +227,7 @@ public sealed class Declarer
                 }
                 result = copy;
             }
-            result![n.D.Text] = n.Text;
+            result![n.Alias] = n.Name;
         }
         return result;
     }
@@ -241,76 +244,77 @@ public sealed class Declarer
         }
     }
 
-    private void CollectMembers(Node container, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
+    // The namespaces and the types of members, which are written in file
+    private void CollectMembers(SyntaxFile file, List<MemberSyntax>? members, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
     {
-        if (container.List == null) return;
-        foreach (var n in container.List)
+        if (members == null) return;
+        foreach (var n in members)
         {
-            if (n.Kind == NodeKind.Namespace)
+            if (n is NamespaceSyntax nsSyntax)
             {
-                string inner = ns == "" ? n.Text : ns + "." + n.Text;
+                string inner = ns == "" ? nsSyntax.Name : ns + "." + nsSyntax.Name;
                 AddNamespace(inner);
                 var innerUsings = new List<string>();
                 foreach (var u in usings) innerUsings.Add(u);
                 var innerLevels = new List<string>();
                 foreach (var l in levels) innerLevels.Add(l);
-                CollectUsings(n, innerUsings, innerLevels, inner);
+                CollectUsings(nsSyntax.Usings, innerUsings, innerLevels, inner);
                 var saveAliases = _aliases;
-                _aliases = CollectAliases(n, _aliases);
-                CollectMembers(n, inner, innerUsings, innerLevels, null);
+                _aliases = CollectAliases(nsSyntax.Usings, _aliases);
+                CollectMembers(file, nsSyntax.Members, inner, innerUsings, innerLevels, null);
                 _aliases = saveAliases;
             }
-            else if (n.Kind == NodeKind.TypeDecl && n.Text != "")
+            else if (n is TypeDeclSyntax typeDecl && typeDecl.Name != "")
             {
-                DeclareType(n, ns, usings, levels, outer);
+                DeclareType(file, typeDecl, ns, usings, levels, outer);
             }
         }
     }
 
-    private void DeclareType(Node n, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
+    private void DeclareType(SyntaxFile file, TypeDeclSyntax n, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
     {
         string full;
-        if (outer != null) full = outer.FullName + "." + n.Text;
-        else full = ns == "" ? n.Text : ns + "." + n.Text;
-        var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Text, n.List2 != null ? n.List2.Count : 0), n.Text, full, ns, n.Value, n);
+        if (outer != null) full = outer.FullName + "." + n.Name;
+        else full = ns == "" ? n.Name : ns + "." + n.Name;
+        var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Name, n.TypeParams != null ? n.TypeParams.Count : 0), n.Name, full, ns, n.Kind, n, file);
         t.Outer = outer;
-        t.IsStatic = n.Has(Mods.Static);
-        if (n.Has(Mods.Abstract) && (n.Has(Mods.Static) || n.Has(Mods.Sealed))) _c.Error("CS0418", "'" + n.Text + "': an abstract type cannot be sealed or static", n);
-        t.IsRef = n.File.IsRef;
+        t.IsStatic = (n.Mods & Mods.Static) != 0;
+        if ((n.Mods & Mods.Abstract) != 0 && (n.Mods & (Mods.Static | Mods.Sealed)) != 0) _c.Error("CS0418", "'" + n.Name + "': an abstract type cannot be sealed or static", file, n);
+        t.IsRef = file.Source.IsRef;
         t.Order = _c.Types.Count;
-        if (n.List2 != null)
+        if (n.TypeParams != null)
         {
-            foreach (var tp in n.List2) t.TypeParams.Add(tp.Text);
+            foreach (var tp in n.TypeParams) t.TypeParams.Add(tp.Name);
         }
-        string key = n.File.IsLibrary && full == "System.ValueTuple" ? Compilation.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
+        string key = file.Source.IsLibrary && full == "System.ValueTuple" ? Compilation.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
         if (_c.TypesByFullName.ContainsKey(key))
         {
-            if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
-            else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Text + "'", n);
+            if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);
+            else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Name + "'", file, n);
             return;
         }
-        if (n.Has(Mods.Partial)) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), n);
+        if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);
         _c.TypesByFullName[key] = t;
         _c.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
-        var scope = new TypeScope(n.File, ns, usings);
+        var scope = new TypeScope(file, ns, usings);
         scope.UsingLevels = levels;
         scope.Type = t;
         scope.Aliases = _aliases;
         t.Scope = scope;
-        if (n.D != null && n.D.List != null)
+        if (n.Attrs != null)
         {
-            foreach (var a in n.D.List)
+            foreach (var a in n.Attrs)
             {
-                if (a.Text == "Flags" || a.Text == "System.Flags" || a.Text == "FlagsAttribute") t.IsFlags = true;
+                if (a.Name == "Flags" || a.Name == "System.Flags" || a.Name == "FlagsAttribute") t.IsFlags = true;
             }
         }
         // Nested types
-        if (n.List != null)
+        if (n.Members != null)
         {
-            foreach (var m in n.List)
+            foreach (var m in n.Members)
             {
-                if (m.Kind == NodeKind.TypeDecl && m.Text != "") DeclareType(m, ns, usings, levels, t);
+                if (m is TypeDeclSyntax nested && nested.Name != "") DeclareType(file, nested, ns, usings, levels, t);
             }
         }
     }
@@ -339,26 +343,26 @@ public sealed class Declarer
     {
         var scope = ScopeOf(t);
         var n = t.Decl;
-        t.TypeParamConstraints = ResolveConstraints(n.List2, scope, false);
-        t.TypeParamClass = ClassFlags(n.List2);
+        t.TypeParamConstraints = ResolveConstraints(n.TypeParams, n.Constraints, scope, false);
+        t.TypeParamClass = ClassFlags(n.TypeParams, n.Constraints);
         if (t.IsEnum)
         {
             t.EnumBase = TypeSym.IntType;
-            if (n.List3 != null && n.List3.Count > 0)
+            if (n.Bases != null && n.Bases.Count > 0)
             {
                 // The base of an enum is an integral type other than char (CS1008)
-                var bt = ResolveType(n.List3[0], scope);
+                var bt = ResolveType(n.Bases[0], scope);
                 if (bt.IsIntegral && bt.Kind != TypeKind.Char) t.EnumBase = bt;
-                else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", n.List3[0]);
+                else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", t.Syntax, n.Bases[0]);
             }
             return;
         }
-        if (n.List3 != null)
+        if (n.Bases != null)
         {
-            foreach (var b in n.List3)
+            foreach (var b in n.Bases)
             {
                 // Attribute declarations from --ref (: Attribute). Attributes are used only for name resolution and emit no IL
-                if (t.IsRef && b.Kind == NodeKind.TypeName && b.Text == "Attribute" && (b.A == null || b.A.Text == "System"))
+                if (t.IsRef && b is TypeNameSyntax bn && bn.Name == "Attribute" && (bn.Qualifier == null || bn.Qualifier.Name == "System"))
                 {
                     t.IsAttribute = true;
                     continue;
@@ -375,61 +379,63 @@ public sealed class Declarer
                 else if (bt.Kind == TypeKind.Object && !t.IsInterface) continue;
                 // User attribute classes (inheriting System.Attribute)
                 else if (bt.IsBcl && bt.BclKey == "System.Attribute" && !t.IsInterface)
-                    _c.Refuse(Refusal.Declaration("ClassInheritance(System.Attribute)", Reason.Semantic), b);
+                    _c.Refuse(Refusal.Declaration("ClassInheritance(System.Attribute)", Reason.Semantic), t.Syntax, b);
                 else if (!bt.IsError)
                 {
-                    if (t.IsInterface) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", b);
-                    else _c.Refuse(Refusal.Declaration("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), b);
+                    if (t.IsInterface) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", t.Syntax, b);
+                    else _c.Refuse(Refusal.Declaration("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), t.Syntax, b);
                 }
             }
         }
     }
 
     // ---- Type resolution ----
+    // The type syntax is written in scope.File
 
-    private static bool IsVoid(Node n) => n.Kind == NodeKind.PredefType && n.Text == "void";
+    private static bool IsVoid(TypeSyntax n) => n is PredefTypeSyntax p && p.Name == "void";
 
     // void is a type only as a return type: ResolveType rejects it (CS1547), and a parameter has its own diagnostic
-    public TypeSym ResolveReturnType(Node n, TypeScope scope) => IsVoid(n) ? TypeSym.VoidType : ResolveType(n, scope);
+    public TypeSym ResolveReturnType(TypeSyntax n, TypeScope scope) => IsVoid(n) ? TypeSym.VoidType : ResolveType(n, scope);
 
-    public TypeSym ResolveParamType(Node n, TypeScope scope)
+    public TypeSym ResolveParamType(TypeSyntax n, TypeScope scope)
     {
         if (!IsVoid(n)) return ResolveType(n, scope);
-        _c.Error("CS1536", "Invalid parameter type 'void'", n);
+        _c.Error("CS1536", "Invalid parameter type 'void'", scope.File, n);
         return TypeSym.ErrorType;
     }
 
-    public TypeSym ResolveType(Node n, TypeScope scope)
+    public TypeSym ResolveType(TypeSyntax n, TypeScope scope)
     {
         _typeDepth++;
         var t = ResolveTypeCore(n, scope);
         _typeDepth--;
+        var file = scope.File;
         // A Dictionary or a HashSet is refused where its type is written: no value of it can be made, and no backend has the type
-        var key = n.File.IsRef || n.File.IsLibrary ? null : Subset.KeyRefusal(t);
+        var key = file.Source.IsRef || file.Source.IsLibrary ? null : Subset.KeyRefusal(t);
         // Runtime: no output has keys of value equality, float or delegate types
-        if (key != null) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), n);
+        if (key != null) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), file, n);
         // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
-        if (n.Kind == NodeKind.TypeName && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(n.File, n.Pos, _typeDepth, null, t));
+        if (n is TypeNameSyntax && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(file.Source, file.Pos(n), _typeDepth, null, t));
         return t;
     }
 
-    private TypeSym ResolveTypeCore(Node n, TypeScope scope)
+    private TypeSym ResolveTypeCore(TypeSyntax n, TypeScope scope)
     {
-        switch (n.Kind)
+        switch (n)
         {
-            case NodeKind.PredefType:
-                return Predefined(n.Text, n);
-            case NodeKind.ArrayType:
+            case PredefTypeSyntax predef:
+                return Predefined(predef.Name, scope.File, predef);
+            case ArrayTypeSyntax array:
                 {
-                    var elem = ResolveType(n.A!, scope);
-                    if (n.Value != 2) return _c.Interner.ArrayOf(elem);
+                    var elem = ResolveType(array.Elem, scope);
+                    if (!array.MultiDim) return _c.Interner.ArrayOf(elem);
                     // A refused type is an error type: what uses it was refused with it
-                    _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), n);
+                    _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), scope.File, array);
                     return TypeSym.ErrorType;
                 }
-            case NodeKind.NullableType:
+            case NullableTypeSyntax nullable:
                 {
-                    var inner = ResolveType(n.A!, scope);
+                    var inner = ResolveType(nullable.Elem, scope);
                     if (inner.IsValueType && inner.Kind != TypeKind.Nullable) return _c.Interner.NullableOf(inner);
                     if (inner.Kind == TypeKind.TypeParam)
                     {
@@ -440,29 +446,30 @@ public sealed class Declarer
                     if (inner.IsError) return inner;
                     return inner.WithAnnotation();
                 }
-            case NodeKind.TupleType:
+            case TupleTypeSyntax tuple:
                 {
                     var elements = new List<TypeSym>();
                     var names = new List<string>();
-                    foreach (var e in n.List!)
+                    foreach (var e in tuple.Elems)
                     {
-                        elements.Add(ResolveType(e.A!, scope));
-                        names.Add(e.Text);
+                        elements.Add(ResolveType(e.Type!, scope));
+                        names.Add(e.Name);
                     }
                     var t = _c.Interner.Tuple(elements, names);
                     // Reject tuples with 8 or more elements. A refused type is an error type: what uses it was refused with it
-                    if (n.Count <= 7 || n.File.IsRef || n.File.IsLibrary) return t;
-                    _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), n);
+                    if (tuple.Elems.Count <= 7 || scope.File.Source.IsRef || scope.File.Source.IsLibrary) return t;
+                    _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), scope.File, tuple);
                     return TypeSym.ErrorType;
                 }
-            case NodeKind.TypeName:
-                return ResolveTypeName(n, scope);
+            case TypeNameSyntax name:
+                return ResolveTypeName(name, scope);
         }
-        _c.Error("CS0246", "The type or namespace name could not be found", n);
+        _c.Error("CS0246", "The type or namespace name could not be found", scope.File, n);
         return TypeSym.ErrorType;
     }
 
-    public TypeSym Predefined(string name, Node at)
+    // A predefined type (written at at, in file)
+    public TypeSym Predefined(string name, SyntaxFile file, Syntax at)
     {
         switch (name)
         {
@@ -473,7 +480,7 @@ public sealed class Declarer
             case "char": return TypeSym.CharType;
             case "byte": return TypeSym.ByteType;
             case "void":
-                _c.Error("CS1547", "Keyword 'void' cannot be used in this context", at);
+                _c.Error("CS1547", "Keyword 'void' cannot be used in this context", file, at);
                 return TypeSym.ErrorType;
             case "object": return TypeSym.ObjectType;
             case "uint": return TypeSym.UIntType;
@@ -481,94 +488,94 @@ public sealed class Declarer
             case "sbyte": return TypeSym.SByteType;
             case "ushort": return TypeSym.UShortType;
             case "double":
-                _c.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), at);
+                _c.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), file, at);
                 return TypeSym.DoubleType;
             case "long":
             case "ulong":
-                _c.Refuse(Refusal.Syntax("LongType (numbers are int and float)", Reason.Runtime), at);
+                _c.Refuse(Refusal.Syntax("LongType (numbers are int and float)", Reason.Runtime), file, at);
                 return TypeSym.LongType;
             case "?":
                 return TypeSym.ErrorType;
             case "decimal":
-                _c.Refuse(Refusal.Syntax("DecimalType", Reason.Runtime), at);
+                _c.Refuse(Refusal.Syntax("DecimalType", Reason.Runtime), file, at);
                 return TypeSym.ErrorType;
         }
-        _c.Refuse(Refusal.Api("type '" + name + "'", Reason.Runtime), at);
+        _c.Refuse(Refusal.Api("type '" + name + "'", Reason.Runtime), file, at);
         return TypeSym.ErrorType;
     }
 
-    private List<TypeSym>? TypeArgs(Node n, TypeScope scope)
+    private List<TypeSym>? TypeArgs(TypeNameSyntax n, TypeScope scope)
     {
-        if (n.List == null) return null;
+        if (n.Args == null) return null;
         var args = new List<TypeSym>();
-        foreach (var a in n.List) args.Add(ResolveType(a, scope));
+        foreach (var a in n.Args) args.Add(ResolveType(a, scope));
         return args;
     }
 
-    private TypeSym ResolveTypeName(Node n, TypeScope scope)
+    private TypeSym ResolveTypeName(TypeNameSyntax n, TypeScope scope)
     {
         var args = TypeArgs(n, scope);
         int arity = args == null ? 0 : args.Count;
-        if (n.A != null)
+        if (n.Qualifier != null)
         {
             // Qualified name: the outer part is a namespace or a type
-            string? qual = QualifiedText(n.A);
+            string? qual = QualifiedText(n.Qualifier);
             if (qual != null)
             {
                 TypeDeclSym? decl;
-                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Text, arity), out decl);
-                else decl = FindTypeInNamespaceOrType(qual, n.Text, arity, scope);
-                if (decl != null) return Instantiate(decl, args, n);
+                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Name, arity), out decl);
+                else decl = FindTypeInNamespaceOrType(qual, n.Name, arity, scope);
+                if (decl != null) return Instantiate(decl, args, scope.File, n);
                 if (IsLibraryNamespace(qual))
                 {
-                    var bt = BuiltinType(n.Text, args, n, qual);
+                    var bt = BuiltinType(n.Name, args, qual);
                     if (bt != null) return bt;
                 }
-                string qualKey = qual + "." + BclMetadataName(n.Text, arity);
-                if (BclCatalog.TypeDisplay(qualKey) != null) return BclTypeMention(qualKey, n);
+                string qualKey = qual + "." + BclMetadataName(n.Name, arity);
+                if (BclCatalog.TypeDisplay(qualKey) != null) return BclTypeMention(qualKey, scope.File, n);
             }
-            var outerType = ResolveType(n.A, scope);
-            if (outerType.Kind == TypeKind.Dict && (n.Text == "KeyCollection" || n.Text == "ValueCollection"))
+            var outerType = ResolveType(n.Qualifier, scope);
+            if (outerType.Kind == TypeKind.Dict && (n.Name == "KeyCollection" || n.Name == "ValueCollection"))
             {
-                return _c.Interner.Collection(n.Text == "KeyCollection" ? TypeKind.KeyCollection : TypeKind.ValueCollection, outerType.Args!);
+                return _c.Interner.Collection(n.Name == "KeyCollection" ? TypeKind.KeyCollection : TypeKind.ValueCollection, outerType.Args!);
             }
             if (outerType.Decl != null)
             {
                 foreach (var nested in outerType.Decl.Nested)
                 {
-                    if (nested.Name == n.Text && nested.TypeParams.Count == arity) return Instantiate(nested, args, n);
+                    if (nested.Name == n.Name && nested.TypeParams.Count == arity) return Instantiate(nested, args, scope.File, n);
                 }
             }
-            _c.Error("CS0246", "The type or namespace name '" + n.Text + "' could not be found", n);
+            _c.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found", scope.File, n);
             return TypeSym.ErrorType;
         }
-        if (n.Value == 1)
+        if (n.Rooted)
         {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Text, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, n);
-            var rootBuiltin = BuiltinType(n.Text, args, n, null);
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, scope.File, n);
+            var rootBuiltin = BuiltinType(n.Name, args, null);
             if (rootBuiltin != null) return rootBuiltin;
-            _c.Error("CS0400", "The type or namespace name '" + n.Text + "' could not be found in the global namespace", n);
+            _c.Error("CS0400", "The type or namespace name '" + n.Name + "' could not be found in the global namespace", scope.File, n);
             return TypeSym.ErrorType;
         }
-        var found = LookupTypeByName(n.Text, arity, scope);
+        var found = LookupTypeByName(n.Name, arity, scope);
         if (found != null)
         {
             if (found.Kind == TypeKind.TypeParam) return found;
-            if (found.Decl != null) return Instantiate(found.Decl, args, n);
+            if (found.Decl != null) return Instantiate(found.Decl, args, scope.File, n);
             return found;
         }
         // Only TinySystem.Random is mapped. The Random visible with only using System is System.Random
-        if (n.Text == "Random" && arity == 0 && !scope.Usings.Contains("TinySystem") && scope.Usings.Contains("System"))
+        if (n.Name == "Random" && arity == 0 && !scope.Usings.Contains("TinySystem") && scope.Usings.Contains("System"))
         {
             // Semantic: the sequence of System.Random cannot be reproduced. TinySystem.Random gives the same one on every output
-            _c.Refuse(Refusal.Api("System.Random (use TinySystem.Random)", Reason.Semantic), n);
+            _c.Refuse(Refusal.Api("System.Random (use TinySystem.Random)", Reason.Semantic), scope.File, n);
             return TypeSym.ErrorType;
         }
-        var builtin = BuiltinVisible(n.Text, scope) ? BuiltinType(n.Text, args, n, null) : null;
+        var builtin = BuiltinVisible(n.Name, scope) ? BuiltinType(n.Name, args, null) : null;
         if (builtin != null) return builtin;
-        string? bclKey = BclTypeKey(n.Text, arity, scope);
-        if (bclKey != null) return BclTypeMention(bclKey, n);
-        _c.Error("CS0246", "The type or namespace name '" + n.Text + "' could not be found (are you missing a using directive or an assembly reference?)", n);
+        string? bclKey = BclTypeKey(n.Name, arity, scope);
+        if (bclKey != null) return BclTypeMention(bclKey, scope.File, n);
+        _c.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found (are you missing a using directive or an assembly reference?)", scope.File, n);
         return TypeSym.ErrorType;
     }
 
@@ -579,21 +586,21 @@ public sealed class Declarer
     }
 
     // Whether it is a qualified name starting with global::
-    private static bool IsRooted(Node n)
+    private static bool IsRooted(TypeNameSyntax n)
     {
         var cur = n;
-        while (cur.A != null) cur = cur.A;
-        return cur.Value == 1;
+        while (cur.Qualifier != null) cur = cur.Qualifier;
+        return cur.Rooted;
     }
 
-    private string? QualifiedText(Node n)
+    private string? QualifiedText(TypeNameSyntax n)
     {
-        if (n.Kind == NodeKind.TypeName && n.List == null)
+        if (n.Args == null)
         {
-            if (n.A == null) return n.Text;
-            var q = QualifiedText(n.A);
+            if (n.Qualifier == null) return n.Name;
+            var q = QualifiedText(n.Qualifier);
             if (q == null) return null;
-            return q + "." + n.Text;
+            return q + "." + n.Name;
         }
         return null;
     }
@@ -663,16 +670,16 @@ public sealed class Declarer
         return false;
     }
 
-    // BCL type at the place where the type is written. Types not in the subset are TCS1002
-    private TypeSym BclTypeMention(string key, Node at)
+    // BCL type at the place where the type is written (at, in file). Types not in the subset are TCS1002
+    private TypeSym BclTypeMention(string key, SyntaxFile file, Syntax at)
     {
         // The System.ValueTuple name is written with tuple syntax
         if (key.StartsWith("System.ValueTuple"))
         {
-            _c.Refuse(Refusal.Syntax("ValueTupleName", Reason.Semantic), at);
+            _c.Refuse(Refusal.Syntax("ValueTupleName", Reason.Semantic), file, at);
             return TypeSym.ErrorType;
         }
-        if (!IsTypeCheckOnlyBcl(key)) _c.Refuse(Refusal.Api(BclCatalog.TypeDisplay(key) ?? "", Reason.Runtime), at);
+        if (!IsTypeCheckOnlyBcl(key)) _c.Refuse(Refusal.Api(BclCatalog.TypeDisplay(key) ?? "", Reason.Runtime), file, at);
         return _c.Interner.Bcl(key);
     }
 
@@ -702,7 +709,7 @@ public sealed class Declarer
                 if (cur.TypeParams[i] == name && arity == 0)
                 {
                     if (cur != scope.Type) break;
-                    return _c.Interner.TypeParam(name, i, false, cur.Decl.List2 != null && i < cur.Decl.List2.Count && (cur.Decl.List2[i].Value & 2) != 0);
+                    return _c.Interner.TypeParam(name, i, false, cur.Decl.TypeParams != null && i < cur.Decl.TypeParams.Count && (Constraints.Flags(cur.Decl.TypeParams, cur.Decl.Constraints, i) & 2) != 0);
                 }
             }
             if (cur.Name == name && cur.TypeParams.Count == arity) return _c.Interner.OfDecl(cur, null);
@@ -742,31 +749,32 @@ public sealed class Declarer
         return null;
     }
 
-    private TypeSym Instantiate(TypeDeclSym decl, List<TypeSym>? args, Node at)
+    // The type decl with the type arguments args, named at at (in file)
+    private TypeSym Instantiate(TypeDeclSym decl, List<TypeSym>? args, SyntaxFile file, Syntax at)
     {
         int arity = args == null ? 0 : args.Count;
         if (arity != decl.TypeParams.Count)
         {
-            _c.Error("CS0305", "Using the generic type '" + decl.Name + "' requires " + decl.TypeParams.Count + " type arguments", at);
+            _c.Error("CS0305", "Using the generic type '" + decl.Name + "' requires " + decl.TypeParams.Count + " type arguments", file, at);
             return TypeSym.ErrorType;
         }
         // Users of a delegate declaration (outside the subset; the declaration is TCS1001) treat it as the delegate type of its signature
-        if (decl.Decl.Has(Mods.Delegate) && decl.Decl.C != null && decl.Scope != null) return DelegateOf(decl, args);
+        if ((decl.Decl.Mods & Mods.Delegate) != 0 && decl.Decl.DelegateReturn != null && decl.Scope != null) return DelegateOf(decl, args);
         return _c.Interner.OfDecl(decl, args);
     }
 
     private TypeSym DelegateOf(TypeDeclSym decl, List<TypeSym>? args)
     {
         var ps = new List<TypeSym>();
-        if (decl.Decl.B != null && decl.Decl.B.List != null)
+        if (decl.Decl.DelegateParams != null && decl.Decl.DelegateParams.Params != null)
         {
-            foreach (var p in decl.Decl.B.List)
+            foreach (var p in decl.Decl.DelegateParams.Params)
             {
-                var pt = p.A != null ? ResolveParamType(p.A, decl.Scope!) : TypeSym.ErrorType;
+                var pt = p.Type != null ? ResolveParamType(p.Type, decl.Scope!) : TypeSym.ErrorType;
                 ps.Add(args != null ? pt.Subst(args, null) : pt);
             }
         }
-        var ret = ResolveReturnType(decl.Decl.C!, decl.Scope!);
+        var ret = ResolveReturnType(decl.Decl.DelegateReturn!, decl.Scope!);
         return _c.Interner.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
     }
 
@@ -784,8 +792,7 @@ public sealed class Declarer
         {
             var st = Builtins.StaticType(_c.Interner, last);
             if (st != null) return st;
-            var dummy = new Node(NodeKind.Name, _c.Files[0], 0);
-            return BuiltinType(last, null, dummy, qual);
+            return BuiltinType(last, null, qual);
         }
         return null;
     }
@@ -830,7 +837,7 @@ public sealed class Declarer
     }
 
     // Built-in types (BCL and TinySystem)
-    public TypeSym? BuiltinType(string name, List<TypeSym>? args, Node at, string? qual)
+    public TypeSym? BuiltinType(string name, List<TypeSym>? args, string? qual)
     {
         int arity = args == null ? 0 : args.Count;
         switch (name)
@@ -915,12 +922,12 @@ public sealed class Declarer
     // Host declarations from --ref are not checked
     private void CheckReadonlyStruct(TypeDeclSym t)
     {
-        if (!t.IsStruct || t.IsRef || !t.Decl.Has(Mods.Readonly)) return;
+        if (!t.IsStruct || t.IsRef || (t.Modifiers & Mods.Readonly) == 0) return;
         foreach (var m in t.Members)
         {
             if (m.IsStatic) continue;
-            if (m.Kind == SymKind.Field && !m.IsReadonly) _c.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.Decl!);
-            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _c.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.Decl!);
+            if (m.Kind == SymKind.Field && !m.IsReadonly) _c.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.DeclFile!, m.Decl!);
+            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _c.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.DeclFile!, m.Decl!);
         }
     }
 
@@ -928,96 +935,110 @@ public sealed class Declarer
     // a constructor, an operator and a member outside a struct do not take the modifier (CS0106) and a static member has no `this` (CS8657).
     // Binder and the order pass read these modifiers as that promise, so a misplaced one must not get past here.
     // Host declarations from --ref are not checked
-    private void CheckReadonlyPlacement(TypeDeclSym t, Node m, Symbol s)
+    private void CheckReadonlyPlacement(TypeDeclSym t, MemberSyntax m, Symbol s)
     {
         if (t.IsRef) return;
-        Node? get = m.Kind == NodeKind.Property ? m.B : null;
-        Node? set = m.Kind == NodeKind.Property ? m.C : null;
-        bool onGet = get != null && get.Has(Mods.Readonly);
-        bool onSet = set != null && set.Has(Mods.Readonly);
-        if (!t.IsStruct || m.Kind == NodeKind.Ctor || m.Kind == NodeKind.OperatorDecl)
+        var file = t.Syntax;
+        AccessorSyntax? get = null;
+        AccessorSyntax? set = null;
+        if (m is PropertySyntax property)
         {
-            if (m.Has(Mods.Readonly)) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", m);
-            if (onGet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", get!);
-            if (onSet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", set!);
+            get = property.Get;
+            set = property.Set;
+        }
+        bool onMember = (s.Modifiers & Mods.Readonly) != 0;
+        bool onGet = get != null && (get.Mods & Mods.Readonly) != 0;
+        bool onSet = set != null && (set.Mods & Mods.Readonly) != 0;
+        if (!t.IsStruct || m is CtorSyntax || m is OperatorSyntax)
+        {
+            if (onMember) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, m);
+            if (onGet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, get!);
+            if (onSet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, set!);
             return;
         }
-        if (m.Kind == NodeKind.Method)
+        if (m is MethodSyntax)
         {
-            if (!m.Has(Mods.Readonly) || !s.IsStatic) return;
+            if (!onMember || !s.IsStatic) return;
             var types = new List<string>();
             foreach (var p in s.Params!) types.Add(p.Type.Display());
             string typeParams = s.TypeParams != null ? "<" + string.Join(", ", s.TypeParams) + ">" : "";
-            _c.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", m);
+            _c.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", file, m);
             return;
         }
         string name = t.Name + "." + s.Name;
-        if (m.Has(Mods.Readonly))
+        if (onMember)
         {
-            if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", m);
-            else if (s.IsAuto && s.HasSetter) _c.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", m);
+            if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", file, m);
+            else if (s.IsAuto && s.HasSetter) _c.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", file, m);
         }
-        if (onGet && onSet) _c.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", m);
-        else if ((onGet || onSet) && (get == null || set == null)) _c.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", m);
-        if (onGet) CheckReadonlyAccessor(m, s, get!, name);
-        if (onSet) CheckReadonlyAccessor(m, s, set!, name);
+        if (onGet && onSet) _c.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", file, m);
+        else if ((onGet || onSet) && (get == null || set == null)) _c.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", file, m);
+        if (onGet) CheckReadonlyAccessor(file, s, get!, name);
+        if (onSet) CheckReadonlyAccessor(file, s, set!, name);
     }
 
     // A readonly accessor does not repeat the modifier of its property (CS8660), and it is an accessor that has a `this` it can leave unchanged:
     // a static accessor has no `this` (CS8657), and an init accessor (CS8903) and the set accessor of an auto property (CS8658) exist to write it
-    private void CheckReadonlyAccessor(Node m, Symbol s, Node acc, string name)
+    private void CheckReadonlyAccessor(SyntaxFile file, Symbol s, AccessorSyntax acc, string name)
     {
-        if (m.Has(Mods.Readonly)) _c.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", acc);
-        else if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "." + acc.Text + "' cannot be marked 'readonly'.", acc);
-        else if (acc.Text == "init") _c.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", acc);
-        else if (acc.Text == "set" && acc.A == null && acc.B == null) _c.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", acc);
+        if ((s.Modifiers & Mods.Readonly) != 0) _c.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", file, acc);
+        else if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "." + acc.Keyword + "' cannot be marked 'readonly'.", file, acc);
+        else if (acc.Keyword == "init") _c.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", file, acc);
+        else if (acc.Keyword == "set" && acc.Body == null) _c.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", file, acc);
     }
 
     private void DeclareMembers(TypeDeclSym t)
     {
         var scope = ScopeOf(t);
+        var file = t.Syntax;
         var n = t.Decl;
         if (t.IsEnum)
         {
-            if (n.List != null)
+            if (n.Members != null)
             {
-                foreach (var em in n.List)
+                foreach (var m in n.Members)
                 {
-                    var s = new Symbol(SymKind.EnumMember, em.Text, _c.Interner.OfDecl(t, null));
-                    s.Id = _c.Ids.Field(t.Id, em.Text);
-                    s.Owner = t;
-                    s.IsStatic = true;
-                    s.IsConst = true;
-                    s.Decl = em;
-                    // Binder folds the value as a constant. Without an initializer, it is the previous value + 1
-                    s.ConstState = em.A == null ? 0 : -1;
-                    if (em.A == null) s.ConstVal = null;
-                    CheckDuplicate(t, s, em);
-                    t.AddMember(s);
+                    if (m is EnumMemberSyntax em)
+                    {
+                        var s = new Symbol(SymKind.EnumMember, em.Name, _c.Interner.OfDecl(t, null));
+                        s.Id = _c.Ids.Field(t.Id, em.Name);
+                        s.Owner = t;
+                        s.IsStatic = true;
+                        s.IsConst = true;
+                        s.Decl = em;
+                        s.DeclFile = file;
+                        // Binder folds the value as a constant. Without an initializer, it is the previous value + 1
+                        s.ConstState = em.Value == null ? 0 : -1;
+                        if (em.Value == null) s.ConstVal = null;
+                        CheckDuplicate(t, s, em);
+                        t.AddMember(s);
+                    }
                 }
             }
             return;
         }
-        if (t.IsRecord && n.A != null)
+        if (t.IsRecord && n.Positional != null)
         {
             t.RecordParams = new List<ParamSym>();
-            var positional = n.A.List != null ? n.A.List : new List<Node>();
+            var positional = n.Positional.Params != null ? n.Positional.Params : new List<ParamSyntax>();
             foreach (var p in positional)
             {
-                var pt = ResolveParamType(p.A!, scope);
-                var ps = new ParamSym(p.Text, pt);
-                ps.Default = p.B;
+                var pt = ResolveParamType(p.Type!, scope);
+                var ps = new ParamSym(p.Name, pt);
+                ps.Default = p.Default;
+                ps.DefaultFile = file;
                 t.RecordParams.Add(ps);
-                var prop = new Symbol(SymKind.Property, p.Text, pt);
-                prop.Id = _c.Ids.Property(t.Id, p.Text);
+                var prop = new Symbol(SymKind.Property, p.Name, pt);
+                prop.Id = _c.Ids.Property(t.Id, p.Name);
                 prop.Owner = t;
                 prop.HasGetter = true;
                 // Positional properties of a (non-readonly) record struct are writable
-                prop.HasSetter = t.DeclKind == DeclKinds.RecordStruct && !n.Has(Mods.Readonly);
+                prop.HasSetter = t.DeclKind == DeclKinds.RecordStruct && (n.Mods & Mods.Readonly) == 0;
                 prop.IsInit = true;
                 prop.IsAuto = true;
                 prop.IsPositional = true;
                 prop.Decl = p;
+                prop.DeclFile = file;
                 t.AddMember(prop);
             }
             var ctor = new Symbol(SymKind.Ctor, ".ctor", TypeSym.VoidType);
@@ -1025,111 +1046,117 @@ public sealed class Declarer
             ctor.Params = t.RecordParams;
             ctor.Id = _c.Ids.Ctor(t.Id, ParamKeys(ctor.Params));
             ctor.IsPositional = true;
-            ctor.Decl = n.A;
+            ctor.Decl = n.Positional;
+            ctor.DeclFile = file;
             t.AddCtor(ctor);
         }
-        if (n.List == null) return;
-        foreach (var m in n.List)
+        if (n.Members == null) return;
+        foreach (var m in n.Members)
         {
-            switch (m.Kind)
+            switch (m)
             {
-                case NodeKind.Field:
+                case FieldSyntax field:
                     {
                         TypeSym ft;
-                        if (IsVoid(m.A!) && !m.Has(Mods.Const))
+                        if (IsVoid(field.Type) && (field.Mods & Mods.Const) == 0)
                         {
-                            _c.Error("CS0670", "Field cannot have void type", m.A!);
+                            _c.Error("CS0670", "Field cannot have void type", file, field.Type);
                             ft = TypeSym.ErrorType;
                         }
-                        else ft = ResolveType(m.A!, scope);
-                        if (m.Has(Mods.Const) && !ft.CanBeConst)
-                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", m.A!);
-                        foreach (var v in m.List!)
+                        else ft = ResolveType(field.Type, scope);
+                        if ((field.Mods & Mods.Const) != 0 && !ft.CanBeConst)
+                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", file, field.Type);
+                        foreach (var v in field.Vars)
                         {
-                            var s = new Symbol(SymKind.Field, v.Text, ft);
-                            s.Id = _c.Ids.Field(t.Id, v.Text);
+                            var s = new Symbol(SymKind.Field, v.Name, ft);
+                            s.Id = _c.Ids.Field(t.Id, v.Name);
                             s.Owner = t;
-                            s.IsStatic = m.Has(Mods.Static) || m.Has(Mods.Const);
-                            s.IsConst = m.Has(Mods.Const);
-                            s.IsReadonly = m.Has(Mods.Readonly) || s.IsConst;
+                            s.IsStatic = (field.Mods & Mods.Static) != 0 || (field.Mods & Mods.Const) != 0;
+                            s.IsConst = (field.Mods & Mods.Const) != 0;
+                            s.IsReadonly = (field.Mods & Mods.Readonly) != 0 || s.IsConst;
                             s.Decl = v;
-                            s.Modifiers = m.Flags;
-                            if (v.A != null)
+                            s.DeclFile = file;
+                            s.Modifiers = field.Mods;
+                            if (v.Init != null)
                             {
-                                s.InitPos = v.A.Pos;
-                                s.InitEnd = v.A.End;
+                                s.InitPos = file.Pos(v.Init);
+                                s.InitEnd = file.End(v.Init);
                             }
                             if (s.IsConst) s.ConstState = -1;
-                            if (s.IsConst && v.A == null) _c.Error("CS0145", "A const field requires a value to be provided", v);
+                            if (s.IsConst && v.Init == null) _c.Error("CS0145", "A const field requires a value to be provided", file, v);
                             CheckDuplicate(t, s, v);
                             t.AddMember(s);
                         }
                         break;
                     }
-                case NodeKind.Property:
+                case PropertySyntax property:
                     {
                         TypeSym pt;
-                        if (IsVoid(m.A!))
+                        if (IsVoid(property.Type))
                         {
-                            _c.Error("CS0547", "'" + t.Name + "." + m.Text + "': property or indexer cannot have void type", m);
+                            _c.Error("CS0547", "'" + t.Name + "." + property.Name + "': property or indexer cannot have void type", file, property);
                             pt = TypeSym.ErrorType;
                         }
-                        else pt = ResolveType(m.A!, scope);
-                        var s = new Symbol(SymKind.Property, m.Text, pt);
-                        s.Id = _c.Ids.Property(t.Id, m.Text);
+                        else pt = ResolveType(property.Type, scope);
+                        var get = property.Get;
+                        var set = property.Set;
+                        var s = new Symbol(SymKind.Property, property.Name, pt);
+                        s.Id = _c.Ids.Property(t.Id, property.Name);
                         s.Owner = t;
-                        s.IsStatic = m.Has(Mods.Static);
-                        s.Decl = m;
-                        s.Modifiers = m.Flags;
-                        s.IsExpressionBodied = m.Value == 1;
-                        s.IsBodiless = m.Value != 1 && (m.B != null || m.C != null) && (m.B == null || m.B.A == null && m.B.B == null) && (m.C == null || m.C.A == null && m.C.B == null);
-                        s.SetterFirst = m.B != null && m.C != null && m.C.Pos < m.B.Pos;
-                        if (m.D != null)
+                        s.IsStatic = (property.Mods & Mods.Static) != 0;
+                        s.Decl = property;
+                        s.DeclFile = file;
+                        s.Modifiers = property.Mods;
+                        s.IsExpressionBodied = property.ExpressionBodied;
+                        s.IsBodiless = !property.ExpressionBodied && (get != null || set != null) && (get == null || get.Body == null) && (set == null || set.Body == null);
+                        s.SetterFirst = get != null && set != null && set.First < get.First;
+                        if (property.Init != null)
                         {
-                            s.InitPos = m.D.Pos;
-                            s.InitEnd = m.D.End;
+                            s.InitPos = file.Pos(property.Init);
+                            s.InitEnd = file.End(property.Init);
                         }
-                        s.HasGetter = m.B != null;
-                        s.HasSetter = m.C != null && m.C.Text != "init";
-                        s.IsInit = m.C != null && m.C.Text == "init";
-                        bool getAuto = m.B != null && m.B.A == null && m.B.B == null;
-                        bool setAuto = m.C == null || m.C.A == null && m.C.B == null;
+                        s.HasGetter = get != null;
+                        s.HasSetter = set != null && set.Keyword != "init";
+                        s.IsInit = set != null && set.Keyword == "init";
+                        bool getAuto = get != null && get.Body == null;
+                        bool setAuto = set == null || set.Body == null;
                         s.IsAuto = getAuto && setAuto && !t.IsInterface;
                         if (t.IsInterface) s.IsAuto = false;
-                        CheckReadonlyPlacement(t, m, s);
-                        CheckDuplicate(t, s, m);
+                        CheckReadonlyPlacement(t, property, s);
+                        CheckDuplicate(t, s, property);
                         t.AddMember(s);
                         break;
                     }
-                case NodeKind.Method:
+                case MethodSyntax method:
                     {
-                        var s = new Symbol(SymKind.Method, m.Text, TypeSym.VoidType);
+                        var s = new Symbol(SymKind.Method, method.Name, TypeSym.VoidType);
                         s.Owner = t;
-                        s.IsStatic = m.Has(Mods.Static);
-                        s.Decl = m;
-                        s.Modifiers = m.Flags;
-                        s.HasBody = m.B != null || m.C != null;
-                        if (m.List2 != null)
+                        s.IsStatic = (method.Mods & Mods.Static) != 0;
+                        s.Decl = method;
+                        s.DeclFile = file;
+                        s.Modifiers = method.Mods;
+                        s.HasBody = method.Body != null;
+                        List<bool>? structFlags = null;
+                        if (method.TypeParams != null)
                         {
                             s.TypeParams = new List<string>();
-                            foreach (var tp in m.List2) s.TypeParams.Add(tp.Text);
-                        }
-                        List<bool>? structFlags = null;
-                        if (m.List2 != null)
-                        {
                             structFlags = new List<bool>();
-                            foreach (var tpn in m.List2) structFlags.Add((tpn.Value & 2) != 0);
+                            for (int i = 0; i < method.TypeParams.Count; i++)
+                            {
+                                s.TypeParams.Add(method.TypeParams[i].Name);
+                                structFlags.Add((Constraints.Flags(method.TypeParams, method.Constraints, i) & 2) != 0);
+                            }
                         }
                         var mscope = scope.WithMethodTypeParams(s.TypeParams, structFlags);
                         if (s.TypeParams != null)
                         {
-                            s.TypeParamConstraints = ResolveConstraints(m.List2, mscope, true);
-                            s.TypeParamClass = ClassFlags(m.List2);
+                            s.TypeParamConstraints = ResolveConstraints(method.TypeParams, method.Constraints, mscope, true);
+                            s.TypeParamClass = ClassFlags(method.TypeParams, method.Constraints);
                         }
-                        s.Type = ResolveReturnType(m.A!, mscope);
-                        s.Params = Params(m, mscope);
+                        s.Type = ResolveReturnType(method.Return, mscope);
+                        s.Params = Params(method.Params, mscope);
                         s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
-                        CheckReadonlyPlacement(t, m, s);
+                        CheckReadonlyPlacement(t, method, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
                             s.IsExtension = true;
@@ -1148,9 +1175,9 @@ public sealed class Declarer
                             foreach (var other in sameName)
                             {
                                 // An override inherits the base signature (including type argument constraints), so it is not compared here (override is outside the subset)
-                                if (other.Kind == SymKind.Method && other.Id == s.Id && !m.Has(Mods.Override) && !(other.Decl != null && other.Decl.Has(Mods.Override)))
+                                if (other.Kind == SymKind.Method && other.Id == s.Id && (method.Mods & Mods.Override) == 0 && !(other.Decl != null && (other.Modifiers & Mods.Override) != 0))
                                 {
-                                    _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + s.Name + "' with the same parameter types", m);
+                                    _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + s.Name + "' with the same parameter types", file, method);
                                     break;
                                 }
                             }
@@ -1158,48 +1185,50 @@ public sealed class Declarer
                         t.AddMember(s);
                         break;
                     }
-                case NodeKind.Ctor:
+                case CtorSyntax ctor:
                     {
                         var s = new Symbol(SymKind.Ctor, ".ctor", TypeSym.VoidType);
                         s.Owner = t;
-                        s.IsStatic = m.Has(Mods.Static);
-                        s.Decl = m;
-                        s.Modifiers = m.Flags;
-                        s.HasBody = m.B != null || m.C != null;
-                        s.Params = Params(m, scope);
+                        s.IsStatic = (ctor.Mods & Mods.Static) != 0;
+                        s.Decl = ctor;
+                        s.DeclFile = file;
+                        s.Modifiers = ctor.Mods;
+                        s.HasBody = ctor.Body != null;
+                        s.Params = Params(ctor.Params, scope);
                         s.Id = _c.Ids.Ctor(t.Id, ParamKeys(s.Params));
-                        CheckReadonlyPlacement(t, m, s);
+                        CheckReadonlyPlacement(t, ctor, s);
                         if (s.IsStatic)
                         {
-                            _c.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), m);
+                            _c.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), file, ctor);
                             break;
                         }
                         foreach (var other in t.Ctors)
                         {
                             if (other.Id == s.Id)
                             {
-                                _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + t.Name + "' with the same parameter types", m);
+                                _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + t.Name + "' with the same parameter types", file, ctor);
                                 break;
                             }
                         }
                         t.AddCtor(s);
                         break;
                     }
-                case NodeKind.OperatorDecl:
+                case OperatorSyntax op:
                     {
-                        var s = new Symbol(SymKind.Method, "op_" + OperatorName(m.Text, m.Count), TypeSym.VoidType);
+                        var s = new Symbol(SymKind.Method, "op_" + OperatorName(op.Op, op.Params == null ? 0 : op.Params.Count), TypeSym.VoidType);
                         s.Owner = t;
                         s.IsStatic = true;
-                        s.Decl = m;
-                        s.Modifiers = m.Flags;
-                        s.Operator = m.Text;
-                        s.HasBody = m.B != null || m.C != null;
-                        s.Type = ResolveReturnType(m.A!, scope);
-                        s.Params = Params(m, scope);
+                        s.Decl = op;
+                        s.DeclFile = file;
+                        s.Modifiers = op.Mods;
+                        s.Operator = op.Op;
+                        s.HasBody = op.Body != null;
+                        s.Type = ResolveReturnType(op.Return, scope);
+                        s.Params = Params(op.Params, scope);
                         // An operator is the method of its metadata name (op_Addition), as in C#
                         s.Id = _c.Ids.Method(t.Id, s.Name, 0, ParamKeys(s.Params));
-                        CheckReadonlyPlacement(t, m, s);
-                        if (!t.IsInterface) CheckOperator(t, m, s);
+                        CheckReadonlyPlacement(t, op, s);
+                        if (!t.IsInterface) CheckOperator(t, op, s);
                         t.AddMember(s);
                         break;
                     }
@@ -1210,58 +1239,60 @@ public sealed class Declarer
     // A user-defined operator of a class or struct is public and static (CS0558), returns a value (CS0590),
     // and takes the containing type (or its T?): as its parameter when unary (CS0562), as one of its parameters when binary (CS0563).
     // An interface operator is a static abstract member, which tcs does not support
-    private void CheckOperator(TypeDeclSym t, Node m, Symbol s)
+    private void CheckOperator(TypeDeclSym t, OperatorSyntax m, Symbol s)
     {
-        if (!m.Has(Mods.Public) || !m.Has(Mods.Static))
+        var file = t.Syntax;
+        if ((m.Mods & Mods.Public) == 0 || (m.Mods & Mods.Static) == 0)
         {
             var types = new List<string>();
             foreach (var p in s.Params!) types.Add(p.Type.Display());
-            _c.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Text + "(" + string.Join(", ", types) + ")' must be declared static and public", m);
+            _c.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Op + "(" + string.Join(", ", types) + ")' must be declared static and public", file, m);
         }
-        if (s.Type.Kind == TypeKind.Void) _c.Error("CS0590", "User-defined operators cannot return void", m);
+        if (s.Type.Kind == TypeKind.Void) _c.Error("CS0590", "User-defined operators cannot return void", file, m);
         bool takesOwner = false;
         foreach (var p in s.Params!)
         {
             if (p.Type.IsError || IlTypes.UnwrapNullable(p.Type).Decl == t) takesOwner = true;
         }
         if (takesOwner) return;
-        if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", m);
-        else if (s.Params.Count == 2) _c.Error("CS0563", "One of the parameters of a binary operator must be the containing type", m);
+        if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", file, m);
+        else if (s.Params.Count == 2) _c.Error("CS0563", "One of the parameters of a binary operator must be the containing type", file, m);
     }
 
-    // Marker for where T : class (the parser puts it in bit 1 of the type argument's Value)
-    private static List<bool> ClassFlags(List<Node>? typeParams)
+    // where T : class on each type parameter (bit 1 of its constraint flags)
+    private static List<bool> ClassFlags(List<TypeParamSyntax>? typeParams, List<ConstraintSyntax>? constraints)
     {
         var result = new List<bool>();
         if (typeParams == null) return result;
-        foreach (var tp in typeParams) result.Add((tp.Value & 1) != 0);
+        for (int i = 0; i < typeParams.Count; i++) result.Add((Constraints.Flags(typeParams, constraints, i) & 1) != 0);
         return result;
     }
 
-    // methodParams: typeParams are the type parameters of a method (a constraint can also name the containing type's)
-    private List<List<TypeSym>> ResolveConstraints(List<Node>? typeParams, TypeScope scope, bool methodParams)
+    // The constraint types of each type parameter. methodParams: typeParams are the type parameters of a method (a constraint can also name the containing type's)
+    private List<List<TypeSym>> ResolveConstraints(List<TypeParamSyntax>? typeParams, List<ConstraintSyntax>? constraints, TypeScope scope, bool methodParams)
     {
         var result = new List<List<TypeSym>>();
         if (typeParams == null) return result;
-        foreach (var tp in typeParams)
+        for (int i = 0; i < typeParams.Count; i++)
         {
             var list = new List<TypeSym>();
-            if (tp.List != null)
+            var types = Constraints.Types(typeParams, constraints, i);
+            if (types != null)
             {
-                foreach (var c in tp.List) list.Add(ResolveType(c, scope));
+                foreach (var c in types) list.Add(ResolveType(c, scope));
             }
             result.Add(list);
         }
         var path = new List<int>();
         var done = new HashSet<int>();
-        for (int i = 0; i < typeParams.Count; i++) DropCircularConstraints(i, typeParams, result, methodParams, path, done);
+        for (int i = 0; i < typeParams.Count; i++) DropCircularConstraints(i, typeParams, result, methodParams, path, done, scope.File);
         return result;
     }
 
     // A constraint that leads back to a type parameter on the current path through the type parameters of the same declaration is CS0454.
     // Like C#, the walk follows declaration order, reports such a constraint at the type parameter it names, and drops it,
     // so walks over the constraints in binding (conversions, member lookup) end
-    private void DropCircularConstraints(int i, List<Node> typeParams, List<List<TypeSym>> constraints, bool methodParams, List<int> path, HashSet<int> done)
+    private void DropCircularConstraints(int i, List<TypeParamSyntax> typeParams, List<List<TypeSym>> constraints, bool methodParams, List<int> path, HashSet<int> done, SyntaxFile file)
     {
         if (done.Contains(i)) return;
         path.Add(i);
@@ -1272,10 +1303,10 @@ public sealed class Declarer
             {
                 if (path.Contains(c.Index))
                 {
-                    _c.Error("CS0454", "Circular constraint dependency involving '" + typeParams[c.Index].Text + "' and '" + typeParams[i].Text + "'", typeParams[c.Index]);
+                    _c.Error("CS0454", "Circular constraint dependency involving '" + typeParams[c.Index].Name + "' and '" + typeParams[i].Name + "'", file, typeParams[c.Index]);
                     continue;
                 }
-                DropCircularConstraints(c.Index, typeParams, constraints, methodParams, path, done);
+                DropCircularConstraints(c.Index, typeParams, constraints, methodParams, path, done, file);
             }
             kept.Add(c);
         }
@@ -1327,7 +1358,7 @@ public sealed class Declarer
             foreach (var bt in t.Interfaces)
             {
                 if (bt.Decl == null || !DependsOn(bt.Decl, t, new HashSet<TypeDeclSym>())) continue;
-                _c.Error("CS0529", "Inherited interface '" + bt.Display() + "' causes a cycle in the interface hierarchy of '" + t.SelfType().Display() + "'", t.Decl);
+                _c.Error("CS0529", "Inherited interface '" + bt.Display() + "' causes a cycle in the interface hierarchy of '" + t.SelfType().Display() + "'", t.Syntax, t.Decl);
                 owners.Add(t);
                 cyclic.Add(bt);
             }
@@ -1364,7 +1395,7 @@ public sealed class Declarer
                 var ft = StructOf(m.Type);
                 if (ft != null && ReachesStruct(ft, t, new HashSet<TypeDeclSym>()))
                 {
-                    _c.Error("CS0523", "Struct member '" + t.Name + "." + m.Name + "' of type '" + m.Type.Display() + "' causes a cycle in the struct layout", m.Decl!);
+                    _c.Error("CS0523", "Struct member '" + t.Name + "." + m.Name + "' of type '" + m.Type.Display() + "' causes a cycle in the struct layout", m.DeclFile!, m.Decl!);
                     break;
                 }
             }
@@ -1394,29 +1425,32 @@ public sealed class Declarer
         return false;
     }
 
-    private void CheckDuplicate(TypeDeclSym t, Symbol s, Node at)
+    // at is the declaration of s, a member of t
+    private void CheckDuplicate(TypeDeclSym t, Symbol s, Syntax at)
     {
         var existing = t.Lookup(s.Name);
         if (existing != null)
-            _c.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", at);
+            _c.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", t.Syntax, at);
     }
 
-    private List<ParamSym> Params(Node m, TypeScope scope)
+    // The parameters written, which are written in scope.File
+    private List<ParamSym> Params(List<ParamSyntax>? written, TypeScope scope)
     {
         var result = new List<ParamSym>();
-        if (m.List == null) return result;
-        foreach (var p in m.List)
+        if (written == null) return result;
+        foreach (var p in written)
         {
-            var pt = ResolveParamType(p.A!, scope);
-            var ps = new ParamSym(p.Text, pt);
-            ps.IsOut = p.Has(Mods.Out);
-            ps.IsByRef = p.Has(Mods.Out) || p.Has(Mods.Ref) || p.Has(Mods.In);
-            ps.IsThis = p.Has(Mods.This);
-            ps.Default = p.B;
+            var pt = ResolveParamType(p.Type!, scope);
+            var ps = new ParamSym(p.Name, pt);
+            ps.IsOut = (p.Mods & Mods.Out) != 0;
+            ps.IsByRef = (p.Mods & Mods.Out) != 0 || (p.Mods & Mods.Ref) != 0 || (p.Mods & Mods.In) != 0;
+            ps.IsThis = (p.Mods & Mods.This) != 0;
+            ps.Default = p.Default;
+            ps.DefaultFile = scope.File;
             // Runtime: IL has no managed references (an out parameter is a value the call returns)
-            if (p.Has(Mods.Ref)) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), p);
-            if (p.Has(Mods.In)) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), p);
-            if (p.Has(Mods.Params)) _c.Refuse(Refusal.Declaration("ParamsParameter", Reason.Semantic), p);
+            if ((p.Mods & Mods.Ref) != 0) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), scope.File, p);
+            if ((p.Mods & Mods.In) != 0) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), scope.File, p);
+            if ((p.Mods & Mods.Params) != 0) _c.Refuse(Refusal.Declaration("ParamsParameter", Reason.Semantic), scope.File, p);
             result.Add(ps);
         }
         return result;
@@ -1428,7 +1462,7 @@ public sealed class Declarer
     {
         if (t.IsStruct)
         {
-            bool immutable = t.Decl.Has(Mods.Readonly);
+            bool immutable = (t.Modifiers & Mods.Readonly) != 0;
             if (!immutable)
             {
                 immutable = true;
@@ -1476,7 +1510,7 @@ public sealed class Declarer
             if (!t.IsEnum)
             {
                 TypeDeclSym? same;
-                if (paths.TryGetValue(path, out same)) _c.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Decl);
+                if (paths.TryGetValue(path, out same)) _c.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Syntax, t.Decl);
                 else paths[path] = t;
             }
             var layout = new Dictionary<string, Symbol>();
@@ -1496,7 +1530,7 @@ public sealed class Declarer
                     // Of one path, the same C symbol is the same text, refused by Claim
                     var symbol = Names.CHost(path + "." + text);
                     Symbol? other;
-                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _c.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.Decl!);
+                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _c.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.DeclFile!, m.Decl!);
                     else symbols[symbol] = m;
                 }
             }
@@ -1512,7 +1546,7 @@ public sealed class Declarer
             texts[text] = m;
             return true;
         }
-        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _c.Refuse(HostNameCollision(text, MemberDisplay(other)), m.Decl!);
+        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _c.Refuse(HostNameCollision(text, MemberDisplay(other)), m.DeclFile!, m.Decl!);
         return false;
     }
 

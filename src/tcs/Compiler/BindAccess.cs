@@ -17,7 +17,7 @@ public sealed class AccessBinder
         _c = b.C;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // What the name or the member access bound last found, and for a member what it was found on (the receiver as a value: inside a chain, what the chain holds).
     // The target of an assignment is checked against these (Lvalues)
@@ -32,14 +32,14 @@ public sealed class AccessBinder
 
     // ---- Names ----
 
-    public Operand Name(Node e, int origin)
+    public Operand Name(NameSyntax e, int origin)
     {
         var f = _b.Lookup.Name(e);
         Last = f;
         return NameValue(e, f, origin);
     }
 
-    private Operand NameValue(Node id, Found f, int origin)
+    private Operand NameValue(NameSyntax id, Found f, int origin)
     {
         var type = f.Type;
         switch (f.Kind)
@@ -47,7 +47,7 @@ public sealed class AccessBinder
             case RefKind.Type:
                 _b.UseOfHost(id, null, type, 0);
                 return new Operand(new BoundTypeName(type, origin), type, null);
-            case RefKind.Namespace: return new Operand(new BoundNamespace(id.Text, type, origin), type, null);
+            case RefKind.Namespace: return new Operand(new BoundNamespace(id.Name, type, origin), type, null);
             case RefKind.MethodGroup: return new Operand(new BoundMethods(id, null, null, f.Cands!, f.Extension, type, origin), type, null);
             case RefKind.Error:
             case RefKind.None:
@@ -94,21 +94,21 @@ public sealed class AccessBinder
 
     // ---- Members ----
 
-    public Operand Member(Node e, int origin)
+    public Operand Member(MemberAccessSyntax e, int origin)
     {
         int diagMark = _c.Diags.Items.Count;
-        var recv = _b.Exprs.BindOpen(e.A!, null);
+        var recv = _b.Exprs.BindOpen(e.Receiver, null);
         return MemberOn(e, recv, true, diagMark, origin);
     }
 
     // The member access e on its receiver, which is bound. recvFresh: the diagnostics from diagMark on are those of binding the receiver
-    public Operand MemberOn(Node e, Operand recv, bool recvFresh, int diagMark, int origin)
+    public Operand MemberOn(MemberAccessSyntax e, Operand recv, bool recvFresh, int diagMark, int origin)
     {
-        var recvNode = e.A!;
-        string name = e.Text;
-        if (e.Value == 1) return ConditionalMember(e, recv, origin);
+        var recvNode = e.Receiver;
+        string name = e.Name;
+        if (e.Conditional) return ConditionalMember(e, recv, origin);
         var rt = recv.Type;
-        if (recv.E is BoundNamespace && (recvNode.Kind == NodeKind.Name || recvNode.Kind == NodeKind.Member))
+        if (recv.E is BoundNamespace && (recvNode is NameSyntax || recvNode is MemberAccessSyntax))
         {
             string ns = Lookup.NamespaceText(recvNode);
             var inside = _b.Lookup.InNamespace(e, ns, name);
@@ -123,7 +123,7 @@ public sealed class AccessBinder
             Last = none;
             return _b.Bad(none.Type, origin);
         }
-        if (recvNode.Kind == NodeKind.Name && !(recv.E is BoundTypeName) && rt.Decl != null && rt.Decl.Name == recvNode.Text && Lookup.IsStaticMemberOf(rt.Decl, name))
+        if (recvNode is NameSyntax recvName && !(recv.E is BoundTypeName) && rt.Decl != null && rt.Decl.Name == recvName.Name && Lookup.IsStaticMemberOf(rt.Decl, name))
         {
             // Color Color rule (C# §12.8.7.2): for a value whose type has the same name as the value, static members of the type are looked up from the type
             recv = new Operand(new BoundTypeName(rt, recv.E.Pos), rt, null);
@@ -142,7 +142,7 @@ public sealed class AccessBinder
     }
 
     // a?.b: null if the receiver is null. A value-type member becomes T?
-    private Operand ConditionalMember(Node e, Operand recv, int origin)
+    private Operand ConditionalMember(MemberAccessSyntax e, Operand recv, int origin)
     {
         var rt = recv.Type;
         if (rt.IsError)
@@ -152,9 +152,9 @@ public sealed class AccessBinder
         }
         if (!rt.IsNullable) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
         var inner = rt.Kind == TypeKind.Nullable ? rt.Elem : rt;
-        var found = _b.Lookup.Member(e, recv.Type, inner, e.Text, false);
+        var found = _b.Lookup.Member(e, recv.Type, inner, e.Name, false);
         var chain = BinderState.Chain(recv.E);
-        var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
+        var receiver = chain != null ? chain.Inner : _b.Val(recv, e.Receiver);
         if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainPos);
         var held = Hold(chain, receiver);
         var on = new Operand(held, held.Type, null);
@@ -196,7 +196,7 @@ public sealed class AccessBinder
     }
 
     // The member found, read on the receiver on. chain: the chain the receiver is in (the methods found are named on it)
-    private Operand MemberValue(Node ma, Found f, Operand on, bool isStatic, BoundChain? chain, int origin)
+    private Operand MemberValue(MemberAccessSyntax ma, Found f, Operand on, bool isStatic, BoundChain? chain, int origin)
     {
         var type = f.Type;
         switch (f.Kind)
@@ -211,7 +211,7 @@ public sealed class AccessBinder
                 return _b.Bad(type, origin);
         }
         var s = f.Sym;
-        var recvNode = ma.A!;
+        var recvNode = ma.Receiver;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
         if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
         if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundConst(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
@@ -240,10 +240,10 @@ public sealed class AccessBinder
     }
 
     // The Count of a collection, the Length of an array and of a Utf8Bytes, and the other values a built-in type gives for one of its values
-    private BoundExpr BuiltinMember(Node ma, Found f, Symbol s, Operand on, bool isStatic, int origin)
+    private BoundExpr BuiltinMember(MemberAccessSyntax ma, Found f, Symbol s, Operand on, bool isStatic, int origin)
     {
         var type = f.Type;
-        var recvNode = ma.A!;
+        var recvNode = ma.Receiver;
         // `Random.Shared`: the one Random of the runtime
         if (s.Builtin == "Random.Shared" && type.Kind == TypeKind.Random) return new BoundBuiltinCall(null, s, new List<BoundExpr>(), null, type, origin);
         if (f.Kind != RefKind.Property || s.Kind != SymKind.Property || s.IsStatic || isStatic) return NoMember(s, type, origin);
@@ -332,22 +332,22 @@ public sealed class AccessBinder
     // ---- Indexers ----
 
     // `recv[index]` of an array, a List, a Dictionary or a Utf8Bytes
-    public Operand Index(Node e, int origin)
+    public Operand Index(IndexSyntax e, int origin)
     {
-        var recv = _b.Exprs.BindOpen(e.A!, null);
+        var recv = _b.Exprs.BindOpen(e.Receiver, null);
         var chain = BinderState.Chain(recv.E);
         var rt = chain != null ? chain.InnerType : recv.Type;
-        if (e.Value == 1)
+        if (e.Conditional)
         {
             if (!rt.IsNullable && !rt.IsError) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
             if (rt.Kind == TypeKind.Nullable) rt = rt.Elem;
         }
-        if (e.Count != 1 && !rt.IsError)
+        if (e.Indices.Count != 1 && !rt.IsError)
         {
             Error("CS0022", "Wrong number of indices inside []", e);
             return _b.Bad(TypeSym.ErrorType, origin);
         }
-        var idx = e.Item(0);
+        var idx = e.Indices[0];
         TypeSym key;
         TypeSym type;
         switch (rt.Kind)
@@ -366,7 +366,7 @@ public sealed class AccessBinder
                 type = TypeSym.ByteType;
                 break;
             case TypeKind.String:
-                _c.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), e);
+                _c.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), _b.File!, e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:
@@ -379,9 +379,9 @@ public sealed class AccessBinder
         }
         // The receiver is evaluated, and for `?[` held, before the index
         Operand on;
-        if (e.Value == 1)
+        if (e.Conditional)
         {
-            var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
+            var receiver = chain != null ? chain.Inner : _b.Val(recv, e.Receiver);
             if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainPos);
             var held = Hold(chain, receiver);
             on = new Operand(held, held.Type, null);
@@ -392,7 +392,7 @@ public sealed class AccessBinder
         return chain != null ? Continue(chain, value) : value;
     }
 
-    private Operand Element(Node ea, Operand on, Operand index, TypeSym type, int origin)
+    private Operand Element(IndexSyntax ea, Operand on, Operand index, TypeSym type, int origin)
     {
         var rt = on.Type;
         bool bytes = IlTypes.IsUtf8Bytes(rt);
@@ -402,8 +402,8 @@ public sealed class AccessBinder
         if (bytes && type.Kind != TypeKind.Byte) return No("index of " + rt.Name, type, origin, null);
         var key = rt.Kind == TypeKind.Dict ? rt.Arg(0) : TypeSym.IntType;
         if (type.Canon != elem.Canon) return No("index of " + rt.Name, type, origin, null);
-        var recv = _b.Val(on, ea.A!);
-        var at = _b.Val(index, ea.Item(0));
+        var recv = _b.Val(on, ea.Receiver);
+        var at = _b.Val(index, ea.Indices[0]);
         if (at.Type.Canon != key.Canon) return No("index of type " + at.Type.Name, type, origin, null);
         return new Operand(_b.Lvalues.Element(recv, at, type, origin), type, null);
     }

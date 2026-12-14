@@ -4,10 +4,13 @@ using TinySystem.Text;
 namespace Tcs;
 
 // Recursive-descent parser. Errors are pushed as diagnostics and parsing continues (no exceptions).
+// A node is made once its children are read, from the index of its first token (first) to the token before the current one (Last)
 public sealed class Parser
 {
     private readonly SourceFile _file;
     private readonly Diagnostics _diags;
+    // The forms of the text the subset does not have (SyntaxFile.Refused)
+    private readonly Diagnostics _refused = new Diagnostics();
     private readonly TokenList _t;
     private int _i;
     // The last token the parser reads: the End of the file, or the End of the interpolation hole being read
@@ -22,10 +25,13 @@ public sealed class Parser
         _stop = tokens.Count - 1;
     }
 
-    public static Node ParseFile(SourceFile file, Diagnostics diags)
+    // The tokens and the tree of a file. It reads the text of the source and nothing else
+    public static SyntaxFile Parse(SourceFile source)
     {
-        var p = new Parser(file, diags, Lexer.Tokens(file, diags));
-        return p.CompilationUnit();
+        var diags = new Diagnostics();
+        var p = new Parser(source, diags, Lexer.Tokens(source, diags));
+        var root = p.CompilationUnit();
+        return new SyntaxFile(source, p._t, root, diags.Items, p._refused.Items);
     }
 
     // ---- Token helpers ----
@@ -169,29 +175,21 @@ public sealed class Parser
 
     private void Unsupported(Refusal r, int pos)
     {
-        // --ref uses only host declarations (bodies are neither bound nor emitted, so syntax outside the subset is accepted too)
-        if (_file.IsRef) return;
-        _diags.Refuse(r, _file, pos);
+        _refused.Refuse(r, _file, pos);
     }
 
-    private Node N(NodeKind kind) => new Node(kind, _file, CurPos);
-
-    private Node NAt(NodeKind kind, int pos) => new Node(kind, _file, pos);
-
-    private Node Done(Node n)
-    {
-        n.End = _i > 0 ? _t.End[_i - 1] : n.Pos;
-        return n;
-    }
+    // The last token of the node being made: the token before the current one
+    private int Last => _i - 1;
 
     // ---- compilation unit ----
 
-    // CompilationUnit: List = usings and members, List2 = top-level statements
-    private Node CompilationUnit()
+    private CompilationUnitSyntax CompilationUnit()
     {
-        var unit = N(NodeKind.CompilationUnit);
+        int first = _i;
         _errorsAtStart = _diags.ErrorCount;
-        Usings(unit);
+        var usings = Usings();
+        List<MemberSyntax>? members = null;
+        List<StmtSyntax>? statements = null;
         // Top-level statements precede the namespace and type declarations of their file.
         // Like C#, only the first statement after a declaration is reported (CS8803)
         bool afterDeclaration = false;
@@ -202,7 +200,7 @@ public sealed class Parser
             if (IsTopLevelStatementStart())
             {
                 int pos = CurPos;
-                unit.Add2(Statement());
+                statements = Add(statements, Statement());
                 // A token that starts no statement is only a syntax error, not a misplaced statement
                 if (_i == before) Advance();
                 else if (afterDeclaration && !misplacedReported)
@@ -215,7 +213,7 @@ public sealed class Parser
             var m = NamespaceMember();
             if (m != null)
             {
-                unit.Add(m);
+                members = Add(members, m);
                 afterDeclaration = true;
             }
             if (_i == before)
@@ -224,14 +222,23 @@ public sealed class Parser
                 Advance();
             }
         }
-        return Done(unit);
+        return new CompilationUnitSyntax(first, Last, usings, members, statements);
     }
 
-    // Using: Text = name
-    private void Usings(Node into)
+    // The list with x added: a node's list that can be empty is null until something is added to it
+    private static List<T> Add<T>(List<T>? list, T x)
     {
+        if (list == null) list = new List<T>();
+        list.Add(x);
+        return list;
+    }
+
+    private List<UsingSyntax>? Usings()
+    {
+        List<UsingSyntax>? usings = null;
         while (IsKw("using") || IsContextual("global") && IsKwAt(1, "using"))
         {
+            int first = _i;
             int pos = CurPos;
             bool isGlobal = false;
             if (IsContextual("global"))
@@ -241,30 +248,26 @@ public sealed class Parser
                 isGlobal = true;
             }
             Advance();
-            // using static T; (Value = 1): static members and nested types of T can be looked up by name
+            // using static T;: static members and nested types of T can be looked up by name
             bool isStatic = AcceptKw("static");
-            Node? alias = null;
+            string alias = "";
             if (IsIdent() && IsPAt(1, "="))
             {
-                // using X = A.B;  (D = alias)
-                alias = N(NodeKind.Name);
-                alias.Text = _t.Text[Advance()];
+                // using X = A.B;
+                alias = _t.Text[Advance()];
                 Advance();
             }
-            var u = NAt(NodeKind.Using, pos);
-            u.D = alias;
-            u.Text = QualifiedName();
-            if (isStatic) u.Value = 1;
-            // global using (Flags = 1) applies to all files (--ref provides .NET's implicit usings)
-            if (isGlobal) u.Flags = 1;
-            if (alias != null && IsP("<"))
+            string name = QualifiedName();
+            if (alias != "" && IsP("<"))
             {
                 Unsupported(Refusal.Syntax("generic using alias", Reason.Semantic), CurPos);
                 SkipBalanced("<", ">");
             }
             Expect(";");
-            into.Add(Done(u));
+            // global using applies to all files (--ref provides .NET's implicit usings)
+            usings = Add(usings, new UsingSyntax(first, Last, alias, name, isStatic, isGlobal));
         }
+        return usings;
     }
 
     private string QualifiedName()
@@ -279,38 +282,37 @@ public sealed class Parser
         return string.Join(".", parts);
     }
 
-    // Namespace: Text = name, List = members, file-scoped if Value = 1
-    private Node? NamespaceMember()
+    private MemberSyntax? NamespaceMember()
     {
         if (IsKw("namespace"))
         {
-            var ns = N(NodeKind.Namespace);
+            int first = _i;
             Advance();
-            ns.Text = QualifiedName();
+            string name = QualifiedName();
+            List<MemberSyntax>? members = null;
             if (Accept(";"))
             {
-                ns.Value = 1;
-                Usings(ns);
+                var fileUsings = Usings();
                 while (CurKind != TokenKind.End)
                 {
                     int before = _i;
                     var m = NamespaceMember();
-                    if (m != null) ns.Add(m);
+                    if (m != null) members = Add(members, m);
                     if (_i == before)
                     {
                         Error("CS1022", "Type or namespace definition, or end-of-file expected");
                         Advance();
                     }
                 }
-                return Done(ns);
+                return new NamespaceSyntax(first, Last, name, true, fileUsings, members);
             }
             Expect("{");
-            Usings(ns);
+            var usings = Usings();
             while (!IsP("}") && CurKind != TokenKind.End)
             {
                 int before = _i;
                 var m = NamespaceMember();
-                if (m != null) ns.Add(m);
+                if (m != null) members = Add(members, m);
                 if (_i == before)
                 {
                     Error("CS1022", "Type or namespace definition, or end-of-file expected");
@@ -320,12 +322,13 @@ public sealed class Parser
             Expect("}");
             // The optional ';' after the body belongs to the declaration, so it is not a top-level statement
             Accept(";");
-            return Done(ns);
+            return new NamespaceSyntax(first, Last, name, false, usings, members);
         }
+        int lead = _i;
         var attrs = Attributes();
-        int pos = CurPos;
+        int head = _i;
         int mods = Modifiers();
-        if (IsTypeDeclStart()) return TypeDecl(pos, mods, attrs);
+        if (IsTypeDeclStart()) return TypeDecl(lead, head, mods, attrs);
         // Top-level statements are not in the subset
         if (CurKind != TokenKind.End)
         {
@@ -355,10 +358,9 @@ public sealed class Parser
         return false;
     }
 
-    // Attribute: Text = name, List = argument expressions
-    private List<Node>? Attributes()
+    private List<AttributeSyntax>? Attributes()
     {
-        List<Node>? result = null;
+        List<AttributeSyntax>? result = null;
         while (IsP("["))
         {
             Advance();
@@ -370,14 +372,15 @@ public sealed class Parser
             }
             while (true)
             {
-                var a = N(NodeKind.Attribute);
+                int first = _i;
                 // global:: does not affect name matching
                 if (IsContextual("global") && IsPAt(1, "::"))
                 {
                     Advance();
                     Advance();
                 }
-                a.Text = QualifiedName();
+                string name = QualifiedName();
+                List<ExprSyntax>? args = null;
                 if (Accept("("))
                 {
                     while (!IsP(")") && CurKind != TokenKind.End)
@@ -387,13 +390,12 @@ public sealed class Parser
                             Advance();
                             Advance();
                         }
-                        a.Add(Expression());
+                        args = Add(args, Expression());
                         if (!Accept(",")) break;
                     }
                     Expect(")");
                 }
-                if (result == null) result = new List<Node>();
-                result.Add(Done(a));
+                result = Add(result, new AttributeSyntax(first, Last, name, args));
                 if (!Accept(",")) break;
                 // One comma may follow the last attribute
                 if (IsP("]")) break;
@@ -474,99 +476,84 @@ public sealed class Parser
         return mods;
     }
 
-    // TypeDecl: Value = DeclKinds, Text = name, Flags = modifiers, List = members, List2 = type argument names (Name),
-    // List3 = base types, A = positional parameters of a record (a Node holding the list of Params in List), D = attributes (List)
-    private Node TypeDecl(int pos, int mods, List<Node>? attrs)
+    // lead is the first token of the attributes, head the first token after them
+    private TypeDeclSyntax TypeDecl(int lead, int head, int mods, List<AttributeSyntax>? attrs)
     {
-        var d = NAt(NodeKind.TypeDecl, pos);
-        d.Flags = mods;
-        if (attrs != null)
-        {
-            var holder = NAt(NodeKind.Attribute, pos);
-            holder.List = attrs;
-            d.D = holder;
-        }
+        int kind = DeclKinds.Class;
+        string name = "";
+        List<TypeParamSyntax>? typeParams = null;
         if (IsKw("delegate"))
         {
             Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), CurPos);
             Advance();
-            d.Value = DeclKinds.Class;
-            d.Text = "";
+            TypeSyntax? ret = null;
+            ParamListSyntax? plist = null;
             // Return type, name, parameters (names are kept for the out-parameter diagnostic and type-checking diagnostics)
             int save = _i;
-            var ret = TryType(true);
-            if (ret != null && IsIdent())
+            var written = TryType(true);
+            if (written != null && IsIdent())
             {
-                d.Text = ExpectIdent();
-                d.Flags |= Mods.Delegate;
-                // C = return type, List2 = type argument names (treated as a delegate type outside the declaration)
-                d.C = ret;
+                name = ExpectIdent();
+                mods |= Mods.Delegate;
+                // The return type and the type parameters (a delegate type outside the declaration)
+                ret = written;
                 if (Accept("<"))
                 {
                     while (true)
                     {
                         AcceptKw("in");
                         AcceptKw("out");
-                        var tp = N(NodeKind.Name);
-                        tp.Text = ExpectIdent();
-                        d.Add2(Done(tp));
+                        int tp = _i;
+                        string tpName = ExpectIdent();
+                        typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, 0));
                         if (!Accept(",")) break;
                     }
                     Expect(">");
                 }
-                if (IsP("("))
-                {
-                    var plist = N(NodeKind.Param);
-                    ParamList(plist);
-                    d.B = plist;
-                }
+                if (IsP("(")) plist = ParamList();
             }
             else _i = save;
             while (!IsP(";") && CurKind != TokenKind.End) Advance();
             Accept(";");
-            return Done(d);
+            return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, null, null, null, null, ret, plist);
         }
         if (IsContextual("record"))
         {
             Advance();
-            if (AcceptKw("struct")) d.Value = DeclKinds.RecordStruct;
+            if (AcceptKw("struct")) kind = DeclKinds.RecordStruct;
             else
             {
                 AcceptKw("class");
-                d.Value = DeclKinds.RecordClass;
+                kind = DeclKinds.RecordClass;
             }
         }
-        else if (AcceptKw("class")) d.Value = DeclKinds.Class;
-        else if (AcceptKw("struct")) d.Value = DeclKinds.Struct;
-        else if (AcceptKw("interface")) d.Value = DeclKinds.Interface;
-        else if (AcceptKw("enum")) d.Value = DeclKinds.Enum;
-        d.Text = ExpectIdent();
+        else if (AcceptKw("class")) kind = DeclKinds.Class;
+        else if (AcceptKw("struct")) kind = DeclKinds.Struct;
+        else if (AcceptKw("interface")) kind = DeclKinds.Interface;
+        else if (AcceptKw("enum")) kind = DeclKinds.Enum;
+        name = ExpectIdent();
         if (IsP("<"))
         {
             Advance();
             while (true)
             {
-                // Variance (in / out) can be written only on interface type arguments. It is kept in the Flags of the type parameter (Mods.In / Mods.Out):
+                // Variance (in / out) can be written only on interface type arguments. It is kept on the type parameter (Mods.In / Mods.Out):
                 // the runtime has no variance, so a type test to a variant interface is left out (SubsetChecks)
                 int vpos = CurPos;
                 int variance = 0;
                 if (AcceptKw("in")) variance = Mods.In;
                 else if (AcceptKw("out")) variance = Mods.Out;
-                if (variance != 0 && d.Value != DeclKinds.Interface) _diags.Error("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", _file, vpos);
-                var tp = N(NodeKind.Name);
-                tp.Flags = variance;
-                tp.Text = ExpectIdent();
-                d.Add2(Done(tp));
+                if (variance != 0 && kind != DeclKinds.Interface) _diags.Error("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", _file, vpos);
+                int tp = _i;
+                string tpName = ExpectIdent();
+                typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, variance));
                 if (!Accept(",")) break;
             }
             Expect(">");
         }
-        if (IsP("("))
-        {
-            var plist = N(NodeKind.Param);
-            ParamList(plist);
-            d.A = plist;
-        }
+        ParamListSyntax? positional = null;
+        if (IsP("(")) positional = ParamList();
+        List<TypeSyntax>? bases = null;
         if (Accept(":"))
         {
             while (true)
@@ -574,34 +561,36 @@ public sealed class Parser
                 var bt = Type();
                 // Arguments to a record's base are included in the inheritance (ClassInheritance) diagnostic
                 if (IsP("(")) SkipBalanced("(", ")");
-                d.Add3(bt);
+                bases = Add(bases, bt);
                 if (!Accept(",")) break;
             }
         }
-        Constraints(d.List2);
-        if (d.Value == DeclKinds.Enum)
+        var constraints = Constraints(typeParams);
+        List<MemberSyntax>? members = null;
+        if (kind == DeclKinds.Enum)
         {
             Expect("{");
             while (!IsP("}") && CurKind != TokenKind.End)
             {
                 Attributes();
-                var em = N(NodeKind.EnumMember);
-                em.Text = ExpectIdent();
-                if (Accept("=")) em.A = Expression();
-                d.Add(Done(em));
+                int em = _i;
+                string emName = ExpectIdent();
+                ExprSyntax? value = null;
+                if (Accept("=")) value = Expression();
+                members = Add(members, new EnumMemberSyntax(em, Last, emName, value));
                 if (!Accept(",")) break;
             }
             Expect("}");
             Accept(";");
-            return Done(d);
+            return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, positional, bases, constraints, members, null, null);
         }
-        if (Accept(";")) return Done(d);
+        if (Accept(";")) return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, positional, bases, constraints, members, null, null);
         Expect("{");
         while (!IsP("}") && CurKind != TokenKind.End)
         {
             int before = _i;
-            var m = Member(d);
-            if (m != null) d.Add(m);
+            var m = Member(name, kind);
+            if (m != null) members = Add(members, m);
             if (_i == before)
             {
                 Error("CS1519", "Invalid token '" + CurText + "' in class, record, struct, or interface member declaration");
@@ -610,59 +599,60 @@ public sealed class Parser
         }
         Expect("}");
         Accept(";");
-        return Done(d);
+        return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, positional, bases, constraints, members, null, null);
     }
 
-    // where T : A, B, class, struct, new(). Constraint types go into the List of the type argument's Name,
-    // and class / struct / new() go into bits of Value (1 / 2 / 4)
-    private void Constraints(List<Node>? typeParams)
+    // where T : A, B, class, struct, new(): each clause whose name is a type parameter (the clauses of another name are reported and dropped)
+    private List<ConstraintSyntax>? Constraints(List<TypeParamSyntax>? typeParams)
     {
+        List<ConstraintSyntax>? result = null;
         while (IsContextual("where"))
         {
+            int first = _i;
             Advance();
             string name = ExpectIdent();
             Expect(":");
-            Node? target = null;
+            bool found = false;
             if (typeParams != null)
             {
                 foreach (var tp in typeParams)
                 {
-                    if (tp.Text == name) target = tp;
+                    if (tp.Name == name) found = true;
                 }
             }
-            if (target == null) Error("CS0699", "'" + name + "' does not define type parameter");
+            if (!found) Error("CS0699", "'" + name + "' does not define type parameter");
+            int flags = 0;
+            List<TypeSyntax>? types = null;
             while (true)
             {
                 if (IsKw("class"))
                 {
                     Advance();
                     Accept("?");
-                    if (target != null) target.Value |= 1;
+                    flags |= 1;
                 }
                 else if (IsKw("struct"))
                 {
                     Advance();
-                    if (target != null) target.Value |= 2;
+                    flags |= 2;
                 }
                 else if (IsKw("new") && IsPAt(1, "("))
                 {
                     Advance();
                     Advance();
                     Expect(")");
-                    if (target != null) target.Value |= 4;
+                    flags |= 4;
                 }
                 else if (IsContextual("notnull") || IsContextual("unmanaged") || IsKw("default"))
                 {
                     Advance();
                 }
-                else
-                {
-                    var ct = Type();
-                    if (target != null) target.Add(ct);
-                }
+                else types = Add(types, Type());
                 if (!Accept(",")) break;
             }
+            if (found) result = Add(result, new ConstraintSyntax(first, Last, name, flags, types));
         }
+        return result;
     }
 
     private void SkipBalanced(string open, string close)
@@ -697,35 +687,38 @@ public sealed class Parser
         return keyword;
     }
 
-    private Node? Member(Node owner)
+    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused
+    private MemberSyntax? Member(string ownerName, int ownerKind)
     {
+        int lead = _i;
         var attrs = Attributes();
+        int head = _i;
         int pos = CurPos;
         int mods = Modifiers();
         if (IsTypeDeclStart() && !(IsKw("delegate") && IsPAt(1, "(")))
         {
-            return TypeDecl(pos, mods, attrs);
+            return TypeDecl(lead, head, mods, attrs);
         }
         // constructor
-        if (IsIdent() && CurText == owner.Text && IsPAt(1, "("))
+        if (IsIdent() && CurText == ownerName && IsPAt(1, "("))
         {
-            var c = NAt(NodeKind.Ctor, pos);
-            c.Flags = mods;
-            c.Text = _t.Text[Advance()];
-            ParamList(c);
+            string name = _t.Text[Advance()];
+            var ps = Params();
+            CtorInitSyntax? init = null;
             if (IsP(":"))
             {
                 // The position of the initializer is the `:` (same as Roslyn's ConstructorInitializer)
-                var init = N(NodeKind.Call);
+                int colon = _i;
                 Advance();
-                if (AcceptKw("this")) init.Text = "this";
-                else if (AcceptKw("base")) init.Text = "base";
+                string keyword = "";
+                if (AcceptKw("this")) keyword = "this";
+                else if (AcceptKw("base")) keyword = "base";
                 else Error("CS1018", "Keyword 'this' or 'base' expected");
-                Arguments(init);
-                c.D = Done(init);
+                var args = Arguments();
+                init = new CtorInitSyntax(colon, Last, keyword, args);
             }
-            MethodBody(c);
-            return Done(c);
+            var body = MethodBody();
+            return new CtorSyntax(lead, Last, head, mods, name, ps, init, body);
         }
         if (IsP("~"))
         {
@@ -733,9 +726,8 @@ public sealed class Parser
             Unsupported(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), CurPos);
             Advance();
             ExpectIdent();
-            var dummy = NAt(NodeKind.Method, pos);
-            ParamList(dummy);
-            MethodBody(dummy);
+            Params();
+            MethodBody();
             return null;
         }
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))
@@ -743,9 +735,8 @@ public sealed class Parser
             Unsupported(Refusal.Declaration("ConversionOperatorDeclaration", Reason.Semantic), pos);
             Advance();
             Type();
-            var dummy = NAt(NodeKind.OperatorDecl, pos);
-            ParamList(dummy);
-            MethodBody(dummy);
+            Params();
+            MethodBody();
             return null;
         }
         if (mods != 0 && (mods & Mods.Event) != 0)
@@ -777,24 +768,21 @@ public sealed class Parser
         var type = Type();
         if (IsKw("operator"))
         {
-            var op = NAt(NodeKind.OperatorDecl, pos);
-            op.Flags = mods;
-            op.A = type;
             Advance();
             int ot = Advance();
-            op.Text = _t.Text[ot];
-            if (op.Text == ">" && IsP(">") && !_t.SpaceBefore(_i))
+            string op = _t.Text[ot];
+            if (op == ">" && IsP(">") && !_t.SpaceBefore(_i))
             {
                 Advance();
-                op.Text = ">>";
+                op = ">>";
             }
-            ParamList(op);
-            MethodBody(op);
-            return Done(op);
+            var ps = Params();
+            var body = MethodBody();
+            return new OperatorSyntax(lead, Last, head, mods, type, op, ps, body);
         }
         if (IsKw("this") && IsPAt(1, "["))
         {
-            bool structOwner = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
+            bool structOwner = ownerKind == DeclKinds.Struct || ownerKind == DeclKinds.RecordStruct;
             Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
             Advance();
             SkipBalanced("[", "]");
@@ -807,8 +795,9 @@ public sealed class Parser
             return null;
         }
         // Explicit interface implementation (I.M)
+        int nameTok = _i;
         int namePos = CurPos;
-        string name = ExpectIdent();
+        string memberName = ExpectIdent();
         // The interface name may have qualifiers and type arguments (`I<U>.F`, `A.I.M`, `IDictionary<int, T>.this[...]`)
         int ifaceSave = _i;
         if (IsP("<"))
@@ -819,7 +808,7 @@ public sealed class Parser
         if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
         {
             Unsupported(Refusal.Declaration("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
-            string iface = name;
+            string iface = memberName;
             while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
             {
                 Advance();
@@ -836,205 +825,200 @@ public sealed class Parser
                     }
                     return null;
                 }
-                name = ExpectIdent();
+                memberName = ExpectIdent();
                 if (IsP("<") && !IsGenericMethodStart())
                 {
                     SkipBalanced("<", ">");
                 }
-                if (IsP(".")) iface = iface + "." + name;
+                if (IsP(".")) iface = iface + "." + memberName;
             }
             // Use a name that does not collide with an ordinary member of the same name (it cannot be used in calls; the declaration is outside the subset)
-            name = iface + "." + name;
+            memberName = iface + "." + memberName;
         }
         if (IsP("(") || IsP("<"))
         {
-            var m = NAt(NodeKind.Method, pos);
-            m.Flags = mods;
-            m.A = type;
-            m.Text = name;
-            if (attrs != null)
-            {
-                var holder = NAt(NodeKind.Attribute, pos);
-                holder.List = attrs;
-                m.D = holder;
-            }
+            List<TypeParamSyntax>? typeParams = null;
             if (Accept("<"))
             {
                 while (true)
                 {
-                    var tp = N(NodeKind.Name);
-                    tp.Text = ExpectIdent();
-                    m.Add2(Done(tp));
+                    int tp = _i;
+                    string tpName = ExpectIdent();
+                    typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, 0));
                     if (!Accept(",")) break;
                 }
                 Expect(">");
             }
-            ParamList(m);
-            Constraints(m.List2);
-            MethodBody(m);
-            return Done(m);
+            var ps = Params();
+            var constraints = Constraints(typeParams);
+            var body = MethodBody();
+            return new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body);
         }
-        if (IsP("{") || IsP("=>") && !(mods != 0 && false))
+        if (IsP("{") || IsP("=>"))
         {
             if (IsP("=>"))
             {
-                // Expression-bodied property
-                var p = NAt(NodeKind.Property, pos);
-                p.Flags = mods;
-                p.A = type;
-                p.Text = name;
-                // Value = 1: expression-bodied property (the form without an accessor list)
-                p.Value = 1;
+                // Expression-bodied property: a get accessor whose body is the expression
                 Advance();
-                var get = N(NodeKind.Accessor);
-                get.Text = "get";
-                get.B = Expression();
-                p.B = Done(get);
+                int getFirst = _i;
+                var value = Expression();
+                var get = new AccessorSyntax(getFirst, Last, 0, "get", new BodySyntax(value.First, value.Last, null, value));
                 Expect(";");
-                return Done(p);
+                return new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true);
             }
-            var prop = NAt(NodeKind.Property, pos);
-            prop.Flags = mods;
-            prop.A = type;
-            prop.Text = name;
+            AccessorSyntax? getter = null;
+            AccessorSyntax? setter = null;
             Advance();
             while (!IsP("}") && CurKind != TokenKind.End)
             {
                 Attributes();
                 int amods = Modifiers();
-                var acc = N(NodeKind.Accessor);
-                acc.Flags = amods;
-                acc.Text = CurText;
-                if (IsContextual("get")) prop.B = acc;
-                else if (IsContextual("set") || IsContextual("init")) prop.C = acc;
-                else
+                int accFirst = _i;
+                string keyword = CurText;
+                bool isGet = IsContextual("get");
+                if (!isGet && !IsContextual("set") && !IsContextual("init"))
                 {
                     Error("CS1014", "A get or set accessor expected");
                     Advance();
                     continue;
                 }
                 Advance();
-                if (IsP("{")) acc.A = Block();
+                BodySyntax? accBody = null;
+                if (IsP("{"))
+                {
+                    var block = Block();
+                    accBody = new BodySyntax(block.First, block.Last, block, null);
+                }
                 else if (Accept("=>"))
                 {
-                    acc.B = Expression();
+                    var arrow = Expression();
+                    accBody = new BodySyntax(arrow.First, arrow.Last, null, arrow);
                     Expect(";");
                 }
                 else Expect(";");
-                Done(acc);
+                var acc = new AccessorSyntax(accFirst, Last, amods, keyword, accBody);
+                if (isGet) getter = acc;
+                else setter = acc;
             }
             Expect("}");
+            ExprSyntax? init = null;
             if (Accept("="))
             {
-                prop.D = VariableInitializer();
+                init = VariableInitializer();
                 Expect(";");
             }
-            return Done(prop);
+            return new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false);
         }
         // field
-        var f = NAt(NodeKind.Field, pos);
-        f.Flags = mods;
-        f.A = type;
-        if (attrs != null)
-        {
-            var holder = NAt(NodeKind.Attribute, pos);
-            holder.List = attrs;
-            f.D = holder;
-        }
-        var first = NAt(NodeKind.VarDeclarator, namePos);
-        first.Text = name;
-        if (Accept("=")) first.A = VariableInitializer();
-        f.Add(Done(first));
+        var vars = new List<VarDeclaratorSyntax>();
+        ExprSyntax? firstInit = null;
+        if (Accept("=")) firstInit = VariableInitializer();
+        vars.Add(new VarDeclaratorSyntax(nameTok, Last, memberName, firstInit));
         while (Accept(","))
         {
-            var v = N(NodeKind.VarDeclarator);
-            v.Text = ExpectIdent();
-            if (Accept("=")) v.A = VariableInitializer();
-            f.Add(Done(v));
+            int v = _i;
+            string vName = ExpectIdent();
+            ExprSyntax? vInit = null;
+            if (Accept("=")) vInit = VariableInitializer();
+            vars.Add(new VarDeclaratorSyntax(v, Last, vName, vInit));
         }
         Expect(";");
-        return Done(f);
+        return new FieldSyntax(lead, Last, head, mods, attrs, type, vars);
     }
 
-    private Node VariableInitializer()
+    private ExprSyntax VariableInitializer()
     {
         if (IsP("{"))
         {
             // Array initializer `int[] a = { 1, 2 }`
-            var init = N(NodeKind.ArrayInit);
+            int first = _i;
             Advance();
+            List<ExprSyntax>? elems = null;
             while (!IsP("}") && CurKind != TokenKind.End)
             {
-                init.Add(VariableInitializer());
+                elems = Add(elems, VariableInitializer());
                 if (!Accept(",")) break;
             }
             Expect("}");
-            return Done(init);
+            return new ArrayInitSyntax(first, Last, elems);
         }
         return Expression();
     }
 
-    // Body of a method / ctor: B = Block, C = expression body
-    private void MethodBody(Node m)
+    // Body of a method, a constructor or an operator: a block, an expression body, or none (`;`)
+    private BodySyntax? MethodBody()
     {
-        if (IsP("{")) m.B = Block();
-        else if (Accept("=>"))
+        if (IsP("{"))
+        {
+            var block = Block();
+            return new BodySyntax(block.First, block.Last, block, null);
+        }
+        if (Accept("=>"))
         {
             // A deconstruction assignment as an expression body (`=> (X, Y) = (x, y);`) is read the same as a statement body
             if (IsP("(") && IsDeconstructionStart())
             {
-                var block = N(NodeKind.Block);
+                int first = _i;
                 var da = DeconstructTargets();
                 Expect("=");
-                da.A = Expression();
-                block.Add(Done(da));
+                var value = Expression();
+                var stmts = new List<StmtSyntax>();
+                stmts.Add(new DeconstructSyntax(da.First, Last, false, da.Targets, value));
                 Expect(";");
-                m.B = Done(block);
-                return;
+                var block = new BlockSyntax(first, Last, stmts);
+                return new BodySyntax(block.First, block.Last, block, null);
             }
-            m.C = Expression();
+            var arrow = Expression();
             Expect(";");
+            return new BodySyntax(arrow.First, arrow.Last, null, arrow);
         }
-        else Expect(";");
+        Expect(";");
+        return null;
     }
 
-    // Param: Text = name, A = type (may be null in a lambda), B = default value, Flags = out / ref / in / this / params
-    private void ParamList(Node into)
+    // The parameters in parentheses (null when there is none)
+    private List<ParamSyntax>? Params()
     {
+        List<ParamSyntax>? result = null;
         Expect("(");
         if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a parameter follows every comma
             while (true)
             {
+                int lead = _i;
                 var pattrs = Attributes();
-                var p = N(NodeKind.Param);
-                // Attributes go in D (the compliance check looks at caller info attributes)
-                if (pattrs != null)
-                {
-                    var holder = NAt(NodeKind.Attribute, p.Pos);
-                    holder.List = pattrs;
-                    p.D = holder;
-                }
+                int head = _i;
+                int mods = 0;
                 while (true)
                 {
-                    if (AcceptKw("out")) p.Flags |= Mods.Out;
-                    else if (AcceptKw("ref")) p.Flags |= Mods.Ref;
-                    else if (AcceptKw("in")) p.Flags |= Mods.In;
-                    else if (AcceptKw("this")) p.Flags |= Mods.This;
-                    else if (AcceptKw("params")) p.Flags |= Mods.Params;
-                    else if (AcceptKw("readonly")) p.Flags |= Mods.Readonly;
+                    if (AcceptKw("out")) mods |= Mods.Out;
+                    else if (AcceptKw("ref")) mods |= Mods.Ref;
+                    else if (AcceptKw("in")) mods |= Mods.In;
+                    else if (AcceptKw("this")) mods |= Mods.This;
+                    else if (AcceptKw("params")) mods |= Mods.Params;
+                    else if (AcceptKw("readonly")) mods |= Mods.Readonly;
                     else if (IsContextual("scoped") && IsIdentAt(1)) Advance();
                     else break;
                 }
-                p.A = Type();
-                p.Text = ExpectIdent();
-                if (Accept("=")) p.B = Expression();
-                into.Add(Done(p));
+                var type = Type();
+                string name = ExpectIdent();
+                ExprSyntax? value = null;
+                if (Accept("=")) value = Expression();
+                result = Add(result, new ParamSyntax(lead, Last, head, mods, pattrs, type, name, value));
                 if (!Accept(",")) break;
             }
         }
         Expect(")");
+        return result;
+    }
+
+    // A parameter list in parentheses as a node (of a record, of a delegate)
+    private ParamListSyntax ParamList()
+    {
+        int first = _i;
+        var ps = Params();
+        return new ParamListSyntax(first, Last, ps);
     }
 
     // ---- Types ----
@@ -1064,26 +1048,25 @@ public sealed class Parser
         return false;
     }
 
-    public Node Type()
+    public TypeSyntax Type()
     {
         var t = TryType(false);
         if (t != null) return t;
         Error("CS1031", "Type expected");
-        var err = N(NodeKind.PredefType);
-        err.Text = "?";
-        return err;
+        return new PredefTypeSyntax(_i, _i - 1, "?");
     }
 
     // When speculative = true, no diagnostics are reported; if it cannot be read as a type, returns null and restores the position
-    private Node? TryType(bool speculative)
+    private TypeSyntax? TryType(bool speculative)
     {
         int save = _i;
-        Node? t = null;
+        TypeSyntax? t = null;
         if (IsP("("))
         {
             // Tuple type
-            var tt = N(NodeKind.TupleType);
+            int first = _i;
             Advance();
+            var elems = new List<ParamSyntax>();
             while (true)
             {
                 var et = TryType(speculative);
@@ -1092,29 +1075,29 @@ public sealed class Parser
                     _i = save;
                     return null;
                 }
-                var elem = NAt(NodeKind.Param, et.Pos);
-                elem.A = et;
-                if (IsIdent()) elem.Text = _t.Text[Advance()];
-                tt.Add(elem);
+                string elemName = "";
+                if (IsIdent()) elemName = _t.Text[Advance()];
+                elems.Add(new ParamSyntax(et.First, Last, SyntaxNodes.At(et), 0, null, et, elemName, null));
                 if (!Accept(",")) break;
             }
-            if (!IsP(")") || tt.Count < 2)
+            if (!IsP(")") || elems.Count < 2)
             {
                 _i = save;
                 return null;
             }
             Advance();
-            t = Done(tt);
+            t = new TupleTypeSyntax(first, Last, elems);
         }
         else if (CurKind == TokenKind.Keyword && IsPredefTypeName(CurText))
         {
-            t = N(NodeKind.PredefType);
-            t.Text = _t.Text[Advance()];
-            Done(t);
+            int first = _i;
+            string name = _t.Text[Advance()];
+            t = new PredefTypeSyntax(first, Last, name);
         }
         else if (IsIdent())
         {
-            // global::X is looked up from the global namespace (Value = 1 on the innermost TypeName)
+            int first = _i;
+            // global::X is looked up from the global namespace (Rooted on the innermost type name)
             bool rooted = false;
             if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
             {
@@ -1122,54 +1105,50 @@ public sealed class Parser
                 Advance();
                 rooted = true;
             }
-            Node? alias = null;
+            TypeNameSyntax? alias = null;
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
                 // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
                 if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
-                alias = N(NodeKind.TypeName);
-                alias.Text = _t.Text[Advance()];
-                Done(alias);
+                int a = _i;
+                string aliasName = _t.Text[Advance()];
+                alias = new TypeNameSyntax(a, Last, a, aliasName, null, null, false);
                 Advance();
             }
-            t = SimpleTypeName(speculative);
-            if (t == null)
+            var name = SimpleTypeName(speculative, first, alias, rooted);
+            if (name == null)
             {
                 _i = save;
                 return null;
             }
-            if (rooted) t.Value = 1;
-            if (alias != null) t.A = alias;
             while (IsP(".") && IsIdentAt(1))
             {
                 Advance();
-                var q = SimpleTypeName(speculative);
+                var q = SimpleTypeName(speculative, first, name, false);
                 if (q == null)
                 {
                     _i = save;
                     return null;
                 }
-                q.A = t;
-                t = q;
+                name = q;
             }
+            t = name;
         }
         else
         {
             return null;
         }
         // C# reads void without a suffix (it is valid only as a return type), so `void? F()` and `void[] F()` are syntax errors at the suffix
-        if (t.Kind == NodeKind.PredefType && t.Text == "void") return t;
+        if (t is PredefTypeSyntax pt && pt.Name == "void") return t;
         // Suffixes: ? and []
         while (true)
         {
             // As in C#, a nullable type takes no second ?, so `int? ?` is a syntax error at the second ?
-            if (IsP("?") && t.Kind == NodeKind.NullableType) break;
+            if (IsP("?") && t is NullableTypeSyntax) break;
             if (IsP("?") && !speculative)
             {
-                var n = NAt(NodeKind.NullableType, t.Pos);
                 Advance();
-                n.A = t;
-                t = Done(n);
+                t = new NullableTypeSyntax(t.First, Last, t);
             }
             else if (IsP("?") && speculative)
             {
@@ -1178,27 +1157,20 @@ public sealed class Parser
                 int nx = PeekTok(1);
                 bool ok = _t.Kind[nx] == TokenKind.Ident || _t.Kind[nx] == TokenKind.Punct && _t.Text[nx] == "[" || !CanStartExpression(_t.Kind[nx], _t.Text[nx]);
                 if (!ok) break;
-                var n = NAt(NodeKind.NullableType, t.Pos);
                 Advance();
-                n.A = t;
-                t = Done(n);
+                t = new NullableTypeSyntax(t.First, Last, t);
             }
             else if (IsP("[") && IsPAt(1, "]"))
             {
-                var a = NAt(NodeKind.ArrayType, t.Pos);
                 Advance();
                 Advance();
-                a.A = t;
-                t = Done(a);
+                t = new ArrayTypeSyntax(t.First, Last, t, false, SyntaxNodes.At(t));
             }
             else if (IsP("[") && IsPAt(1, ","))
             {
-                // Multidimensional array type (Value = 2). Reported as TCS1001 when the type is resolved (type arguments are read by lookahead, so it is not reported here)
-                var a = NAt(NodeKind.ArrayType, t.Pos);
+                // Multidimensional array type. Reported as TCS1001 when the type is resolved (type arguments are read by lookahead, so it is not reported here)
                 SkipBalanced("[", "]");
-                a.A = t;
-                a.Value = 2;
-                t = Done(a);
+                t = new ArrayTypeSyntax(t.First, Last, t, true, SyntaxNodes.At(t));
             }
             else break;
         }
@@ -1261,18 +1233,19 @@ public sealed class Parser
         }
     }
 
-    // TypeName: Text = name, List = type arguments, A = qualifier (the outer name)
-    private Node? SimpleTypeName(bool speculative)
+    // A name of a type, with its type arguments: the name after qualifier (null for the first), from first (where the qualified name starts)
+    private TypeNameSyntax? SimpleTypeName(bool speculative, int first, TypeNameSyntax? qualifier, bool rooted)
     {
-        var n = N(NodeKind.TypeName);
-        n.Text = _t.Text[Advance()];
+        int nameTok = Advance();
+        string name = _t.Text[nameTok];
+        List<TypeSyntax>? args = null;
         // A generic type without type arguments (`typeof(X<>)`, `typeof(D<,>)`). It can only be written inside typeof, and typeof is outside the subset
         if (IsP("<") && (IsPAt(1, ">") || IsPAt(1, ",")))
         {
             Advance();
             while (IsP(",")) Advance();
             Expect(">");
-            return Done(n);
+            return new TypeNameSyntax(first, Last, nameTok, name, qualifier, null, rooted);
         }
         if (IsP("<"))
         {
@@ -1287,37 +1260,33 @@ public sealed class Parser
                     ok = false;
                     break;
                 }
-                n.Add(arg);
+                args = Add(args, arg);
                 if (!Accept(",")) break;
             }
             if (ok && IsP(">")) Advance();
-            else if (ok && IsP(">="))
-            {
-                ok = false;
-            }
             else ok = false;
             if (!ok)
             {
                 if (speculative) return null;
                 _i = save;
-                n.List = null;
+                args = null;
                 Error("CS1003", "Syntax error, '>' expected");
             }
         }
-        return Done(n);
+        return new TypeNameSyntax(first, Last, nameTok, name, qualifier, args, rooted);
     }
 
     // ---- Statements ----
 
-    // Block: List = statements
-    private Node Block()
+    private BlockSyntax Block()
     {
-        var b = N(NodeKind.Block);
+        int first = _i;
+        List<StmtSyntax>? stmts = null;
         Expect("{");
         while (!IsP("}") && CurKind != TokenKind.End)
         {
             int before = _i;
-            b.Add(Statement());
+            stmts = Add(stmts, Statement());
             if (_i == before)
             {
                 Error("CS1513", "} expected");
@@ -1325,18 +1294,18 @@ public sealed class Parser
             }
         }
         Expect("}");
-        return Done(b);
+        return new BlockSyntax(first, Last, stmts);
     }
 
-    private Node Statement()
+    private StmtSyntax Statement()
     {
+        int first = _i;
         int pos = CurPos;
         if (IsP("{")) return Block();
         if (IsP(";"))
         {
-            var e = N(NodeKind.Empty);
             Advance();
-            return Done(e);
+            return new EmptySyntax(first, Last);
         }
         if (CurKind == TokenKind.Keyword)
         {
@@ -1345,52 +1314,45 @@ public sealed class Parser
                 case "if": return IfStatement();
                 case "while":
                     {
-                        // While: A = condition, B = body
-                        var w = N(NodeKind.While);
                         Advance();
                         Expect("(");
-                        w.A = Expression();
+                        var cond = Expression();
                         Expect(")");
-                        w.B = EmbeddedStatement();
-                        return Done(w);
+                        var body = EmbeddedStatement();
+                        return new WhileSyntax(first, Last, cond, body);
                     }
                 case "do":
                     {
-                        // DoWhile: A = condition, B = body
-                        var d = N(NodeKind.DoWhile);
                         Advance();
-                        d.B = EmbeddedStatement();
+                        var body = EmbeddedStatement();
                         ExpectKw("while");
                         Expect("(");
-                        d.A = Expression();
+                        var cond = Expression();
                         Expect(")");
                         Expect(";");
-                        return Done(d);
+                        return new DoSyntax(first, Last, body, cond);
                     }
                 case "for": return ForStatement();
                 case "foreach": return ForeachStatement();
                 case "break":
                     {
-                        var b = N(NodeKind.Break);
                         Advance();
                         Expect(";");
-                        return Done(b);
+                        return new BreakSyntax(first, Last);
                     }
                 case "continue":
                     {
-                        var c = N(NodeKind.Continue);
                         Advance();
                         Expect(";");
-                        return Done(c);
+                        return new ContinueSyntax(first, Last);
                     }
                 case "return":
                     {
-                        // Return: A = value
-                        var r = N(NodeKind.Return);
                         Advance();
-                        if (!IsP(";")) r.A = Expression();
+                        ExprSyntax? value = null;
+                        if (!IsP(";")) value = Expression();
                         Expect(";");
-                        return Done(r);
+                        return new ReturnSyntax(first, Last, value);
                     }
                 case "switch":
                     if (!IsSwitchExpressionStatement()) return SwitchStatement();
@@ -1425,7 +1387,7 @@ public sealed class Parser
             Unsupported(Refusal.Syntax("LabeledStatement", Reason.Semantic), pos);
             Advance();
             Advance();
-            if (IsP("}")) return Done(N(NodeKind.Empty));
+            if (IsP("}")) return new EmptySyntax(_i, Last);
             return Statement();
         }
         // scoped local (a lifetime annotation for ref structs)
@@ -1465,7 +1427,7 @@ public sealed class Parser
             if (IsLocalDeclarationStart())
             {
                 var decl = LocalDeclaration(false);
-                if (decl.Kind == NodeKind.LocalDecl)
+                if (decl is LocalDeclSyntax)
                 {
                     foreach (var m in modifiers) _diags.Error("CS0106", "The modifier '" + _t.Text[m] + "' is not valid for this item", _file, _t.Start[m]);
                 }
@@ -1480,29 +1442,28 @@ public sealed class Parser
             Advance();
             var da = VarDeconstructTargets();
             Expect("=");
-            da.A = Expression();
+            var value = Expression();
             Expect(";");
-            return Done(da);
+            return new DeconstructSyntax(da.First, Last, true, da.Targets, value);
         }
         if (IsP("(") && IsDeconstructionStart())
         {
             var da = DeconstructTargets();
             Expect("=");
-            da.A = Expression();
+            var value = Expression();
             Expect(";");
-            return Done(da);
+            return new DeconstructSyntax(da.First, Last, false, da.Targets, value);
         }
         if (IsLocalDeclarationStart())
         {
             var decl = LocalDeclaration(false);
-            if (decl.Kind == NodeKind.Unsupported) return decl;
+            if (decl is UnsupportedSyntax) return decl;
             Expect(";");
             return decl;
         }
-        var es = N(NodeKind.ExprStmt);
-        es.A = Expression();
+        var e = Expression();
         Expect(";");
-        return Done(es);
+        return new ExprStmtSyntax(first, Last, e);
     }
 
     private bool IsSwitchExpressionStatement() => false;
@@ -1537,73 +1498,71 @@ public sealed class Parser
         return false;
     }
 
-    // List of deconstruction targets: expressions, typed declarations (int x / var x), _, nested ( ... )
-    private Node DeconstructTargets()
+    // List of deconstruction targets: expressions, typed declarations (int x / var x), _, nested ( ... ). The node has no value
+    private DeconstructSyntax DeconstructTargets()
     {
-        var n = N(NodeKind.DeconstructAssign);
+        int first = _i;
+        List<Syntax>? targets = null;
         Expect("(");
         if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a target follows every comma
             while (true)
             {
+                int t = _i;
                 if (IsP("(") && IsNestedTargetList())
                 {
-                    n.Add(DeconstructTargets());
+                    targets = Add(targets, (Syntax)DeconstructTargets());
                 }
                 else if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                 {
-                    var d = N(NodeKind.PatDiscard);
                     Advance();
-                    n.Add(Done(d));
+                    targets = Add(targets, (Syntax)new DiscardPatternSyntax(t, Last));
                 }
                 else if (IsOutDeclaration())
                 {
-                    var d = N(NodeKind.PatDecl);
-                    d.A = Type();
-                    d.Text = ExpectIdent();
-                    n.Add(Done(d));
+                    var type = Type();
+                    string name = ExpectIdent();
+                    targets = Add(targets, (Syntax)new DeclPatternSyntax(t, Last, t, type, name));
                 }
-                else n.Add(Expression());
+                else targets = Add(targets, (Syntax)Expression());
                 if (!Accept(",")) break;
             }
         }
         Expect(")");
-        return Done(n);
+        return new DeconstructSyntax(first, Last, false, targets, null);
     }
 
-    // The var (a, b) form (Roslyn's declaration expression, not tuple syntax) has Text = "var"
-    private Node VarDeconstructTargets()
+    // The var (a, b) form (Roslyn's declaration expression, not tuple syntax): each name is declared with the type var
+    private DeconstructSyntax VarDeconstructTargets()
     {
-        var n = N(NodeKind.DeconstructAssign);
-        n.Text = "var";
+        int first = _i;
+        List<Syntax>? targets = null;
         Expect("(");
         if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a target follows every comma
             while (true)
             {
-                if (IsP("(")) n.Add(VarDeconstructTargets());
+                int t = _i;
+                if (IsP("(")) targets = Add(targets, (Syntax)VarDeconstructTargets());
                 else if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                 {
-                    var d = N(NodeKind.PatDiscard);
                     Advance();
-                    n.Add(Done(d));
+                    targets = Add(targets, (Syntax)new DiscardPatternSyntax(t, Last));
                 }
                 else
                 {
-                    var d = N(NodeKind.PatDecl);
-                    var vt = N(NodeKind.TypeName);
-                    vt.Text = "var";
-                    d.A = vt;
-                    d.Text = ExpectIdent();
-                    n.Add(Done(d));
+                    // The type var is not written at the name: it has no token
+                    var varType = new TypeNameSyntax(t, t - 1, t, "var", null, null, false);
+                    string name = ExpectIdent();
+                    targets = Add(targets, (Syntax)new DeclPatternSyntax(t, Last, t, varType, name));
                 }
                 if (!Accept(",")) break;
             }
         }
         Expect(")");
-        return Done(n);
+        return new DeconstructSyntax(first, Last, true, targets, null);
     }
 
     // Whether it is a nested deconstruction target ((a, b), c) (rather than a parenthesized expression)
@@ -1667,10 +1626,9 @@ public sealed class Parser
         return Reason.Semantic;
     }
 
-    private Node UnsupportedStatement(string what)
+    private UnsupportedSyntax UnsupportedStatement(string what)
     {
-        var u = N(NodeKind.Unsupported);
-        u.Text = what;
+        int first = _i;
         Unsupported(Refusal.Syntax(StatementSyntaxName(what), StatementReason(what)), CurPos);
         // The try block is read (syntax outside the subset inside it is reported too). It is not kept in the tree
         if (what == "try" && IsPAt(1, "{"))
@@ -1694,7 +1652,7 @@ public sealed class Parser
                 Advance();
                 if (IsP("{")) Block();
             }
-            return Done(u);
+            return new UnsupportedSyntax(first, Last, first, what, null);
         }
         // Skip to the end of the statement
         int depth = 0;
@@ -1723,7 +1681,7 @@ public sealed class Parser
             }
             Advance();
         }
-        return Done(u);
+        return new UnsupportedSyntax(first, Last, first, what, null);
     }
 
     private bool IsLocalDeclarationStart()
@@ -1751,25 +1709,23 @@ public sealed class Parser
         return result;
     }
 
-    // LocalDecl: A = type, List = VarDeclarator, Flags = const
-    private Node LocalDeclaration(bool isConst)
+    private StmtSyntax LocalDeclaration(bool isConst)
     {
-        var d = N(NodeKind.LocalDecl);
-        if (isConst) d.Flags = Mods.Const;
-        d.A = Type();
+        int first = _i;
+        var type = Type();
+        int nameTok = _i;
         int namePos = CurPos;
         string name = ExpectIdent();
-        List<Node>? localTypeParams = null;
+        List<TypeParamSyntax>? localTypeParams = null;
         if (IsP("<"))
         {
-            // Type arguments of a generic local function (Name in List2)
-            localTypeParams = new List<Node>();
+            // Type arguments of a generic local function
             Advance();
             while (true)
             {
-                var tp = N(NodeKind.Name);
-                tp.Text = ExpectIdent();
-                localTypeParams.Add(Done(tp));
+                int tp = _i;
+                string tpName = ExpectIdent();
+                localTypeParams = Add(localTypeParams, new TypeParamSyntax(tp, Last, tpName, 0));
                 if (!Accept(",")) break;
             }
             Expect(">");
@@ -1778,179 +1734,185 @@ public sealed class Parser
         {
             // local function
             Unsupported(Refusal.Syntax("LocalFunctionStatement", Reason.Semantic), namePos);
-            var dummy = N(NodeKind.Method);
-            dummy.Text = name;
-            dummy.A = d.A;
-            dummy.List2 = localTypeParams;
-            ParamList(dummy);
-            Constraints(dummy.List2);
-            MethodBody(dummy);
-            var u = NAt(NodeKind.Unsupported, namePos);
-            u.Text = "local function";
+            int head = _i;
+            var ps = Params();
+            var constraints = Constraints(localTypeParams);
+            var body = MethodBody();
             // The body is bound only for the subset check (it is not emitted)
-            u.A = dummy;
-            return Done(u);
+            var function = new MethodSyntax(first, Last, head, 0, null, type, name, localTypeParams, ps, constraints, body);
+            return new UnsupportedSyntax(first, Last, nameTok, "local function", function);
         }
-        var first = NAt(NodeKind.VarDeclarator, namePos);
-        first.Text = name;
-        if (Accept("=")) first.A = VariableInitializer();
-        d.Add(Done(first));
+        var vars = new List<VarDeclaratorSyntax>();
+        ExprSyntax? firstInit = null;
+        if (Accept("=")) firstInit = VariableInitializer();
+        vars.Add(new VarDeclaratorSyntax(nameTok, Last, name, firstInit));
         while (Accept(","))
         {
-            var v = N(NodeKind.VarDeclarator);
-            v.Text = ExpectIdent();
-            if (Accept("=")) v.A = VariableInitializer();
-            d.Add(Done(v));
+            int v = _i;
+            string vName = ExpectIdent();
+            ExprSyntax? vInit = null;
+            if (Accept("=")) vInit = VariableInitializer();
+            vars.Add(new VarDeclaratorSyntax(v, Last, vName, vInit));
         }
-        return Done(d);
+        return new LocalDeclSyntax(first, Last, isConst, type, vars);
     }
 
-    private Node EmbeddedStatement() => Statement();
+    private StmtSyntax EmbeddedStatement() => Statement();
 
-    // If: A = condition, B = then, C = else
-    private Node IfStatement()
+    private IfSyntax IfStatement()
     {
-        var n = N(NodeKind.If);
+        int first = _i;
         Advance();
         Expect("(");
-        n.A = Expression();
+        var cond = Expression();
         Expect(")");
-        n.B = EmbeddedStatement();
-        if (AcceptKw("else")) n.C = EmbeddedStatement();
-        return Done(n);
+        var then = EmbeddedStatement();
+        StmtSyntax? otherwise = null;
+        if (AcceptKw("else")) otherwise = EmbeddedStatement();
+        return new IfSyntax(first, Last, cond, then, otherwise);
     }
 
-    // For: List = initializers (LocalDecl or ExprStmt), A = condition, List2 = update expressions, B = body
-    private Node ForStatement()
+    // Init is a local declaration or a statement of each expression
+    private ForSyntax ForStatement()
     {
-        var n = N(NodeKind.For);
+        int first = _i;
         Advance();
         Expect("(");
+        List<StmtSyntax>? init = null;
         if (!IsP(";"))
         {
-            if (IsLocalDeclarationStart()) n.Add(LocalDeclaration(false));
+            if (IsLocalDeclarationStart()) init = Add(init, LocalDeclaration(false));
             else
             {
                 while (true)
                 {
-                    var es = N(NodeKind.ExprStmt);
-                    es.A = Expression();
-                    n.Add(Done(es));
+                    int es = _i;
+                    var e = Expression();
+                    init = Add(init, (StmtSyntax)new ExprStmtSyntax(es, Last, e));
                     if (!Accept(",")) break;
                 }
             }
         }
         Expect(";");
-        if (!IsP(";")) n.A = Expression();
+        ExprSyntax? cond = null;
+        if (!IsP(";")) cond = Expression();
         Expect(";");
+        List<ExprSyntax>? updates = null;
         if (!IsP(")"))
         {
             while (true)
             {
-                n.Add2(Expression());
+                updates = Add(updates, Expression());
                 if (!Accept(",")) break;
             }
         }
         Expect(")");
-        n.B = EmbeddedStatement();
-        return Done(n);
+        var body = EmbeddedStatement();
+        return new ForSyntax(first, Last, init, cond, updates, body);
     }
 
-    // Foreach: A = type, Text = variable name, B = collection, C = body. List = deconstruction names (var (k, v))
-    private Node ForeachStatement()
+    private ForeachSyntax ForeachStatement()
     {
-        var n = N(NodeKind.Foreach);
+        int first = _i;
         Advance();
         Expect("(");
+        TypeSyntax? type = null;
+        string name = "";
+        bool isVar = false;
+        List<TargetSyntax>? targets = null;
         if (IsContextual("var") && IsPAt(1, "(") || IsP("(") && IsNestedTargetList())
         {
-            // foreach (var (a, b) in ...) / foreach ((int a, int b) in ...): the type is in A of each Name (null for var). The var form has Text = "(var)"
+            // foreach (var (a, b) in ...) / foreach ((int a, int b) in ...): each name has its type (null for var)
             if (IsContextual("var"))
             {
                 Advance();
-                n.Text = "(var)";
+                isVar = true;
             }
             Advance();
             while (true)
             {
-                var nm = N(NodeKind.Name);
-                if (IsIdent() && (IsPAt(1, ",") || IsPAt(1, ")"))) nm.Text = _t.Text[Advance()];
+                int t = _i;
+                TypeSyntax? targetType = null;
+                string targetName;
+                if (IsIdent() && (IsPAt(1, ",") || IsPAt(1, ")"))) targetName = _t.Text[Advance()];
                 else
                 {
-                    nm.A = Type();
-                    nm.Text = ExpectIdent();
+                    targetType = Type();
+                    targetName = ExpectIdent();
                 }
-                n.Add(Done(nm));
+                targets = Add(targets, new TargetSyntax(t, Last, targetType, targetName));
                 if (!Accept(",")) break;
             }
             Expect(")");
         }
         else
         {
-            n.A = Type();
-            n.Text = ExpectIdent();
+            type = Type();
+            name = ExpectIdent();
         }
         ExpectKw("in");
-        n.B = Expression();
+        var collection = Expression();
         Expect(")");
-        n.C = EmbeddedStatement();
-        return Done(n);
+        var body = EmbeddedStatement();
+        return new ForeachSyntax(first, Last, type, name, isVar, targets, collection, body);
     }
 
-    // Switch: A = expression, List = SwitchSection. SwitchSection: List = labels, List2 = statements.
-    // CaseLabel: A = pattern, B = when. DefaultLabel
-    private Node SwitchStatement()
+    private SwitchSyntax SwitchStatement()
     {
-        var n = N(NodeKind.Switch);
+        int first = _i;
         Advance();
         Expect("(");
-        n.A = Expression();
+        var value = Expression();
         Expect(")");
         Expect("{");
+        List<SwitchSectionSyntax>? sections = null;
         while (!IsP("}") && CurKind != TokenKind.End)
         {
-            var sec = N(NodeKind.SwitchSection);
+            int sec = _i;
+            var labels = new List<SwitchLabelSyntax>();
             while (IsKw("case") || IsKw("default") && IsPAt(1, ":"))
             {
                 if (AcceptKw("default"))
                 {
-                    var dl = N(NodeKind.DefaultLabel);
+                    int dl = _i;
                     Expect(":");
-                    sec.Add(Done(dl));
+                    labels.Add(new DefaultLabelSyntax(dl, Last));
                     continue;
                 }
-                var cl = N(NodeKind.CaseLabel);
+                int cl = _i;
                 Advance();
-                cl.A = Pattern(PatternConstant.Conditional);
+                var pattern = Pattern(PatternConstant.Conditional);
+                ExprSyntax? when = null;
                 if (IsContextual("when"))
                 {
                     Advance();
-                    cl.B = Expression();
+                    when = Expression();
                 }
                 Expect(":");
-                sec.Add(Done(cl));
+                labels.Add(new CaseLabelSyntax(cl, Last, pattern, when));
             }
-            if (sec.Count == 0)
+            if (labels.Count == 0)
             {
                 Error("CS1513", "case or default expected");
                 Advance();
                 continue;
             }
+            List<StmtSyntax>? stmts = null;
             while (!IsKw("case") && !(IsKw("default") && IsPAt(1, ":")) && !IsP("}") && CurKind != TokenKind.End)
             {
                 int before = _i;
-                sec.Add2(Statement());
+                stmts = Add(stmts, Statement());
                 if (_i == before) Advance();
             }
-            n.Add(Done(sec));
+            sections = Add(sections, new SwitchSectionSyntax(sec, Last, labels, stmts));
         }
         Expect("}");
-        return Done(n);
+        return new SwitchSyntax(first, Last, value, sections);
     }
 
     // ---- Expressions ----
 
-    public Node Expression()
+    public ExprSyntax Expression()
     {
         return AssignmentExpression();
     }
@@ -1975,8 +1937,7 @@ public sealed class Parser
         return false;
     }
 
-    // Assign: Text = operator, A = left side, B = right side
-    private Node AssignmentExpression()
+    private ExprSyntax AssignmentExpression()
     {
         if (IsLambdaStart()) return Lambda();
         var left = ConditionalExpression();
@@ -1986,23 +1947,17 @@ public sealed class Parser
             // `>>=` is an adjacent `>` and `>=`
             if (op == ">" && IsPAt(1, ">=") && !_t.SpaceBefore(PeekTok(1)))
             {
-                var a = NAt(NodeKind.Assign, left.Pos);
                 Advance();
                 Advance();
-                a.Text = ">>=";
-                a.A = left;
-                a.B = AssignmentExpression();
-                return Done(a);
+                var value = AssignmentExpression();
+                return new AssignSyntax(left.First, Last, ">>=", left, value);
             }
             if (IsAssignOp(op))
             {
-                var a = NAt(NodeKind.Assign, left.Pos);
                 Advance();
-                a.Text = op;
-                a.A = left;
                 if (op == "=" && IsKw("ref")) Unsupported(Refusal.Syntax("ref assignment", Reason.Runtime), CurPos);
-                a.B = AssignmentExpression();
-                return Done(a);
+                var value = AssignmentExpression();
+                return new AssignSyntax(left.First, Last, op, left, value);
             }
         }
         return left;
@@ -2043,16 +1998,16 @@ public sealed class Parser
         return false;
     }
 
-    // Lambda: List = Params, A = expression body, B = Block
-    private Node Lambda()
+    private LambdaSyntax Lambda()
     {
-        var l = N(NodeKind.Lambda);
-        if (AcceptKw("static")) l.Flags |= Mods.Static;
+        int first = _i;
+        bool isStatic = AcceptKw("static");
+        List<ParamSyntax>? ps = null;
         if (IsIdent())
         {
-            var p = N(NodeKind.Param);
-            p.Text = _t.Text[Advance()];
-            l.Add(Done(p));
+            int p = _i;
+            string name = _t.Text[Advance()];
+            ps = Add(ps, new ParamSyntax(p, Last, p, 0, null, null, name, null));
         }
         else
         {
@@ -2062,52 +2017,52 @@ public sealed class Parser
                 // No trailing comma: a parameter follows every comma
                 while (true)
                 {
-                    var p = N(NodeKind.Param);
-                    if (AcceptKw("out")) p.Flags |= Mods.Out;
-                    if (AcceptKw("ref")) p.Flags |= Mods.Ref;
+                    int p = _i;
+                    int mods = 0;
+                    if (AcceptKw("out")) mods |= Mods.Out;
+                    if (AcceptKw("ref")) mods |= Mods.Ref;
                     // The type is optional: a parameter that does not start with a type is a name alone, so a missing parameter is a missing name (CS1001, as in C#)
-                    if (IsP("(") || IsPredefTypeKeywordAt(0) || IsIdent() && !IsPAt(1, ",") && !IsPAt(1, ")")) p.A = Type();
-                    p.Text = ExpectIdent();
-                    l.Add(Done(p));
+                    TypeSyntax? type = null;
+                    if (IsP("(") || IsPredefTypeKeywordAt(0) || IsIdent() && !IsPAt(1, ",") && !IsPAt(1, ")")) type = Type();
+                    string name = ExpectIdent();
+                    ps = Add(ps, new ParamSyntax(p, Last, p, mods, null, type, name, null));
                     if (!Accept(",")) break;
                 }
             }
             Expect(")");
         }
         Expect("=>");
-        if (IsP("{")) l.B = Block();
-        else l.A = Expression();
-        return Done(l);
+        if (IsP("{"))
+        {
+            var block = Block();
+            return new LambdaSyntax(first, Last, isStatic, ps, null, block);
+        }
+        var e = Expression();
+        return new LambdaSyntax(first, Last, isStatic, ps, e, null);
     }
 
-    // Conditional: A = condition, B = true branch, C = false branch
-    private Node ConditionalExpression()
+    private ExprSyntax ConditionalExpression()
     {
         var cond = NullCoalescing();
         if (IsP("?"))
         {
-            var c = NAt(NodeKind.Conditional, cond.Pos);
             Advance();
-            c.A = cond;
-            c.B = Expression();
+            var whenTrue = Expression();
             Expect(":");
-            c.C = Expression();
-            return Done(c);
+            var whenFalse = Expression();
+            return new ConditionalSyntax(cond.First, Last, cond, whenTrue, whenFalse);
         }
         return cond;
     }
 
-    private Node NullCoalescing()
+    private ExprSyntax NullCoalescing()
     {
         var left = BinaryExpression(0);
         if (IsP("??"))
         {
-            var b = NAt(NodeKind.Binary, left.Pos);
             Advance();
-            b.Text = "??";
-            b.A = left;
-            b.B = NullCoalescing();
-            return Done(b);
+            var right = NullCoalescing();
+            return new BinarySyntax(left.First, Last, "??", left, right);
         }
         return left;
     }
@@ -2162,8 +2117,7 @@ public sealed class Parser
         return 0;
     }
 
-    // Binary: Text = operator, A, B. Is: A = expression, B = pattern, Value = 1 for a type test (`x is T`). As: A = expression, B = type
-    private Node BinaryExpression(int minPrec)
+    private ExprSyntax BinaryExpression(int minPrec)
     {
         var left = UnaryExpression();
         while (true)
@@ -2172,70 +2126,58 @@ public sealed class Parser
             if (prec == 0 || prec <= minPrec) break;
             if (op == "is")
             {
-                var isn = NAt(NodeKind.Is, left.Pos);
                 Advance();
-                isn.A = left;
                 int right = CurPos;
-                isn.B = Pattern(PatternConstant.AboveRelational);
+                var pattern = Pattern(PatternConstant.AboveRelational);
                 // A type alone outside parentheses is a type test, not a pattern
-                if (isn.B.Kind == NodeKind.PatType && isn.B.Pos == right) isn.Value = 1;
-                left = Done(isn);
+                bool typeTest = pattern is TypePatternSyntax && _t.Start[SyntaxNodes.At(pattern)] == right;
+                left = new IsSyntax(left.First, Last, left, pattern, typeTest);
                 continue;
             }
             if (op == "as")
             {
-                var asn = NAt(NodeKind.As, left.Pos);
                 Advance();
-                asn.A = left;
-                asn.B = Type();
-                left = Done(asn);
+                var type = Type();
+                left = new AsSyntax(left.First, Last, left, type);
                 continue;
             }
-            var b = NAt(NodeKind.Binary, left.Pos);
             if (op == ">>")
             {
                 Advance();
                 Advance();
             }
             else Advance();
-            b.Text = op;
-            b.A = left;
-            b.B = BinaryExpression(prec);
-            left = Done(b);
+            var r = BinaryExpression(prec);
+            left = new BinarySyntax(left.First, Last, op, left, r);
         }
         return left;
     }
 
-    // Unary: Text = operator, A. PreIncDec: Text, A. Cast: A = type, B = expression
-    private Node UnaryExpression()
+    private ExprSyntax UnaryExpression()
     {
         if (CurKind == TokenKind.Punct)
         {
+            int first = _i;
             string op = CurText;
             if (op == "+" || op == "-" || op == "!" || op == "~")
             {
-                var u = N(NodeKind.Unary);
                 Advance();
-                u.Text = op;
-                u.A = UnaryExpression();
-                return Done(u);
+                var operand = UnaryExpression();
+                return new UnarySyntax(first, Last, op, operand);
             }
             if (op == "++" || op == "--")
             {
-                var u = N(NodeKind.PreIncDec);
                 Advance();
-                u.Text = op;
-                u.A = UnaryExpression();
-                return Done(u);
+                var operand = UnaryExpression();
+                return new PrefixSyntax(first, Last, op, operand);
             }
             if (op == "(" && IsCast(false))
             {
-                var c = N(NodeKind.Cast);
                 Advance();
-                c.A = Type();
+                var type = Type();
                 Expect(")");
-                c.B = UnaryExpression();
-                return Done(c);
+                var value = UnaryExpression();
+                return new CastSyntax(first, Last, type, value);
             }
             if (op == "^" || op == "&" || op == "*")
             {
@@ -2268,7 +2210,7 @@ public sealed class Parser
             int nx = PeekTok(1);
             var nk = _t.Kind[nx];
             string next = _t.Text[nx];
-            bool onlyType = t.Kind == NodeKind.PredefType || t.Kind == NodeKind.NullableType && t.A!.Kind == NodeKind.PredefType || t.Kind == NodeKind.ArrayType;
+            bool onlyType = t is PredefTypeSyntax || t is NullableTypeSyntax n && n.Elem is PredefTypeSyntax || t is ArrayTypeSyntax;
             if (onlyType && !inPattern)
             {
                 result = true;
@@ -2293,13 +2235,13 @@ public sealed class Parser
         return result;
     }
 
-    private Node PrimaryExpression()
+    private ExprSyntax PrimaryExpression()
     {
         // A query expression (`from x in xs ...`) is sugar lowered to Select / Where calls, which tcs does not lower. Skip to the end of the expression
         if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in")))
         {
             Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), CurPos);
-            var q = N(NodeKind.Unsupported);
+            int q = _i;
             int depth = 0;
             while (CurKind != TokenKind.End)
             {
@@ -2312,7 +2254,7 @@ public sealed class Parser
                 else if (depth == 0 && (IsP(";") || IsP(","))) break;
                 Advance();
             }
-            return Done(q);
+            return new UnsupportedSyntax(q, Last, q, "", null);
         }
         // global::X.Y in an expression is read the same as X.Y (hiding a namespace with the same name as a user type is not handled)
         if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
@@ -2327,33 +2269,22 @@ public sealed class Parser
             Advance();
             Advance();
         }
+        int first = _i;
         string text = CurText;
         switch (CurKind)
         {
             case TokenKind.IntLit:
-                {
-                    var n = N(NodeKind.IntLit);
-                    n.Text = _t.Text[Advance()];
-                    return Done(n);
-                }
+                Advance();
+                return new IntLiteralSyntax(first, Last, text);
             case TokenKind.FloatLit:
-                {
-                    var n = N(NodeKind.FloatLit);
-                    n.Text = _t.Text[Advance()];
-                    return Done(n);
-                }
+                Advance();
+                return new FloatLiteralSyntax(first, Last, text);
             case TokenKind.StringLit:
-                {
-                    var n = N(NodeKind.StringLit);
-                    n.Text = _t.Text[Advance()];
-                    return Done(n);
-                }
+                Advance();
+                return new StringLiteralSyntax(first, Last, text);
             case TokenKind.CharLit:
-                {
-                    var n = N(NodeKind.CharLit);
-                    n.Value = int.Parse(_t.Text[Advance()]);
-                    return Done(n);
-                }
+                Advance();
+                return new CharLiteralSyntax(first, Last, int.Parse(text));
             case TokenKind.InterpStart:
                 return InterpolatedString();
             case TokenKind.Punct:
@@ -2364,34 +2295,30 @@ public sealed class Parser
                 return KeywordPrimary();
             case TokenKind.Ident:
                 {
-                    // Name: Text = name, List = type arguments
-                    var n = N(NodeKind.Name);
-                    n.Verbatim = _file.Bytes[CurPos] == '@';
-                    n.Text = _t.Text[Advance()];
-                    TypeArgumentsInExpression(n);
-                    return Done(n);
+                    Advance();
+                    var args = TypeArgumentsInExpression();
+                    return new NameSyntax(first, Last, text, args, false);
                 }
         }
         Error("CS1525", "Invalid expression term '" + text + "'");
-        var err = N(NodeKind.Unsupported);
         if (CurKind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
-        return Done(err);
+        return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
-    // `<` in an expression: type arguments if it can be read as type arguments and is followed by a token allowed by the C# rules
-    private void TypeArgumentsInExpression(Node n)
+    // `<` in an expression: type arguments if it can be read as type arguments and is followed by a token allowed by the C# rules (null when it is not)
+    private List<TypeSyntax>? TypeArgumentsInExpression()
     {
-        if (!IsP("<")) return;
+        if (!IsP("<")) return null;
         int save = _i;
         Advance();
-        var args = new List<Node>();
+        var args = new List<TypeSyntax>();
         while (true)
         {
             var a = TryType(true);
             if (a == null)
             {
                 _i = save;
-                return;
+                return null;
             }
             args.Add(a);
             if (!Accept(",")) break;
@@ -2399,7 +2326,7 @@ public sealed class Parser
         if (!IsP(">"))
         {
             _i = save;
-            return;
+            return null;
         }
         int nx = PeekTok(1);
         bool ok = false;
@@ -2432,80 +2359,64 @@ public sealed class Parser
         if (!ok)
         {
             _i = save;
-            return;
+            return null;
         }
         Advance();
-        n.List = args;
+        return args;
     }
 
-    private Node KeywordPrimary()
+    private ExprSyntax KeywordPrimary()
     {
+        int first = _i;
         string k = CurText;
         switch (k)
         {
             case "true":
             case "false":
-                {
-                    var n = N(NodeKind.BoolLit);
-                    n.Value = k == "true" ? 1 : 0;
-                    Advance();
-                    return Done(n);
-                }
+                Advance();
+                return new BoolLiteralSyntax(first, Last, k == "true");
             case "null":
-                {
-                    var n = N(NodeKind.NullLit);
-                    Advance();
-                    return Done(n);
-                }
+                Advance();
+                return new NullLiteralSyntax(first, Last);
             case "this":
-                {
-                    var n = N(NodeKind.This);
-                    Advance();
-                    return Done(n);
-                }
+                Advance();
+                return new ThisSyntax(first, Last);
             case "base":
-                {
-                    // Semantic: user types have no base types
-                    Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), CurPos);
-                    var n = N(NodeKind.This);
-                    Advance();
-                    return Done(n);
-                }
+                // Semantic: user types have no base types
+                Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), CurPos);
+                Advance();
+                return new ThisSyntax(first, Last);
             case "default":
                 {
-                    // DefaultLit: A = type (default(T)), target-typed if null
-                    var n = N(NodeKind.DefaultLit);
+                    // default(T), and the target-typed default without a type
                     Advance();
+                    TypeSyntax? type = null;
                     if (Accept("("))
                     {
-                        n.A = Type();
+                        type = Type();
                         Expect(")");
                     }
-                    return Done(n);
+                    return new DefaultSyntax(first, Last, type);
                 }
             case "new": return NewExpression();
             case "typeof":
                 {
-                    var n = N(NodeKind.Typeof);
                     // Runtime: no reflection, no Type objects
                     Unsupported(Refusal.Syntax("TypeOfExpression", Reason.Runtime), CurPos);
                     Advance();
                     Expect("(");
-                    n.A = Type();
+                    var type = Type();
                     Expect(")");
-                    return Done(n);
+                    return new TypeofSyntax(first, Last, type);
                 }
             case "checked":
             case "unchecked":
                 {
-                    // Checked: checked if Value = 1, A = expression
-                    var n = N(NodeKind.Checked);
-                    n.Value = k == "checked" ? 1 : 0;
                     Advance();
                     Expect("(");
-                    n.A = Expression();
+                    var inner = Expression();
                     Expect(")");
-                    return Done(n);
+                    return new CheckedSyntax(first, Last, k == "checked", inner);
                 }
             case "sizeof":
             case "stackalloc":
@@ -2516,13 +2427,12 @@ public sealed class Parser
                     // A ref expression (`ref x`, `ref a[0]`) comes along with a ref type (RefType), so it is left to the ref return and ref local diagnostics
                     // Runtime: sizeof and stackalloc are of pointers, throw of exceptions. Semantic: no anonymous methods (lambdas are)
                     if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), CurPos);
-                    var n = N(NodeKind.Unsupported);
                     Advance();
                     if (k == "ref")
                     {
                         AcceptKw("readonly");
                         UnaryExpression();
-                        return Done(n);
+                        return new UnsupportedSyntax(first, Last, first, "", null);
                     }
                     // Element type and length of stackalloc T[n] { ... }
                     if (k == "stackalloc")
@@ -2533,200 +2443,183 @@ public sealed class Parser
                     if (IsP("(")) SkipBalanced("(", ")");
                     if (IsP("{")) SkipBalanced("{", "}");
                     if (k == "throw") UnaryExpression();
-                    return Done(n);
+                    return new UnsupportedSyntax(first, Last, first, "", null);
                 }
         }
         if (IsPredefTypeName(k))
         {
-            // int.Parse etc.: treated as a Name
-            var n = N(NodeKind.Name);
-            n.Text = _t.Text[Advance()];
-            n.Value = 1;
-            return Done(n);
+            // int.Parse etc.: a name
+            Advance();
+            return new NameSyntax(first, Last, k, null, true);
         }
         Error("CS1525", "Invalid expression term '" + k + "'");
-        var err = N(NodeKind.Unsupported);
         Advance();
-        return Done(err);
+        return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
-    // New: A = type (target-typed if null), List = arguments (Arg), B = initializer. Value = 1 if there were argument parentheses
-    // NewArray: A = element type (null for new[]), B = length, C = ArrayInit
-    private Node NewExpression()
+    private ExprSyntax NewExpression()
     {
-        var n = N(NodeKind.New);
+        int first = _i;
         Advance();
         if (IsP("[") && IsPAt(1, "]"))
         {
-            var na = N(NodeKind.NewArray);
-            na.Pos = n.Pos;
             Advance();
             Advance();
-            na.C = ArrayInitializer();
-            return Done(na);
+            var implicitInit = ArrayInitializer();
+            return new NewArraySyntax(first, Last, null, null, implicitInit);
         }
         if (IsP("("))
         {
             // new (int, string)[2]: an array of a tuple element type
             int saveTuple = _i;
             var tupleType = TryType(true);
-            if (tupleType != null && tupleType.Kind == NodeKind.TupleType && IsP("["))
+            bool tupleArray = tupleType is TupleTypeSyntax && IsP("[");
+            _i = saveTuple;
+            if (!tupleArray)
             {
-                _i = saveTuple;
-            }
-            else
-            {
-                _i = saveTuple;
-                Arguments(n);
-                n.Value = 1;
-                if (IsP("{")) n.B = ObjectOrCollectionInitializer();
-                return Done(n);
+                var targetArgs = Arguments();
+                ExprSyntax? targetInit = null;
+                if (IsP("{")) targetInit = ObjectOrCollectionInitializer();
+                return new NewSyntax(first, Last, null, targetArgs, targetInit, true, false);
             }
         }
         if (IsP("{"))
         {
             Unsupported(Refusal.Syntax("AnonymousObjectCreationExpression", Reason.Semantic), CurPos);
             SkipBalanced("{", "}");
-            // Value = 3: anonymous type (binding does not inspect the type)
-            n.Value = 3;
-            return Done(n);
+            // An anonymous type (binding does not inspect the type)
+            return new NewSyntax(first, Last, null, null, null, false, true);
         }
         // Arrays: new T[n] / new T[] { ... }
         var type = TryType(true);
         if (type == null)
         {
             Error("CS1031", "Type expected");
-            return Done(n);
+            return new NewSyntax(first, Last, null, null, null, false, false);
         }
         // `new T` needs an argument list or an initializer after it, so a ? right before one is the nullable suffix (`new int?()`), not a conditional
         if (IsP("?") && (IsPAt(1, "(") || IsPAt(1, "{")))
         {
-            var nullable = NAt(NodeKind.NullableType, type.Pos);
             Advance();
-            nullable.A = type;
-            type = Done(nullable);
+            type = new NullableTypeSyntax(type.First, Last, type);
         }
         if (IsP("[") && !IsPAt(1, "]"))
         {
-            var na = NAt(NodeKind.NewArray, n.Pos);
-            na.A = type;
+            var elem = type;
             Advance();
-            na.B = Expression();
+            var length = Expression();
             if (IsP(","))
             {
                 // new T[n, m]: the element type is the multidimensional array type, which is refused where it is resolved (at the comma)
-                var md = N(NodeKind.ArrayType);
-                md.A = na.A;
-                md.Value = 2;
-                na.A = Done(md);
+                elem = new ArrayTypeSyntax(elem.First, _i, elem, true, _i);
                 while (!IsP("]") && CurKind != TokenKind.End) Advance();
             }
             Expect("]");
             while (IsP("[") && IsPAt(1, "]"))
             {
-                var at = NAt(NodeKind.ArrayType, na.A.Pos);
-                at.A = na.A;
-                na.A = at;
                 Advance();
                 Advance();
+                elem = new ArrayTypeSyntax(elem.First, Last, elem, false, SyntaxNodes.At(elem));
             }
             // The length can only be written in the first [] (new int[3][1] is a C# error)
             if (IsP("[") && !IsPAt(1, ",")) Error("CS0178", "Invalid rank specifier: expected ',' or ']'");
-            if (IsP("{")) na.C = ArrayInitializer();
-            return Done(na);
+            ArrayInitSyntax? init = null;
+            if (IsP("{")) init = ArrayInitializer();
+            return new NewArraySyntax(first, Last, elem, length, init);
         }
-        if (type.Kind == NodeKind.ArrayType)
+        if (type is ArrayTypeSyntax array)
         {
-            var na = NAt(NodeKind.NewArray, n.Pos);
             // new T[,] { ... }: the element type is the multidimensional array type, which is refused where it is resolved
-            na.A = type.Value == 2 ? type : type.A;
-            na.C = ArrayInitializer();
-            return Done(na);
+            var elem = array.MultiDim ? type : array.Elem;
+            var init = ArrayInitializer();
+            return new NewArraySyntax(first, Last, elem, null, init);
         }
-        n.A = type;
+        List<ArgSyntax>? args = null;
+        bool parens = false;
         if (IsP("("))
         {
-            Arguments(n);
-            n.Value = 1;
+            args = Arguments();
+            parens = true;
         }
-        if (IsP("{")) n.B = ObjectOrCollectionInitializer();
-        else if (n.Value == 0) Error("CS1526", "A new expression requires an argument list or an initializer");
-        return Done(n);
+        ExprSyntax? objectInit = null;
+        if (IsP("{")) objectInit = ObjectOrCollectionInitializer();
+        else if (!parens) Error("CS1526", "A new expression requires an argument list or an initializer");
+        return new NewSyntax(first, Last, type, args, objectInit, parens, false);
     }
 
-    // ArrayInit: List = elements
-    private Node ArrayInitializer()
+    private ArrayInitSyntax ArrayInitializer()
     {
-        var init = N(NodeKind.ArrayInit);
+        int first = _i;
+        List<ExprSyntax>? elems = null;
         Expect("{");
         while (!IsP("}") && CurKind != TokenKind.End)
         {
-            init.Add(VariableInitializer());
+            elems = Add(elems, VariableInitializer());
             if (!Accept(",")) break;
         }
         Expect("}");
-        return Done(init);
+        return new ArrayInitSyntax(first, Last, elems);
     }
 
-    // ObjectInit: List = MemberInit (Text = name, A = value) or IndexInit (A = key, B = value)
-    // CollectionInit: List = element expressions or {k, v} ArrayInits
-    private Node ObjectOrCollectionInitializer()
+    // `{ X = 1, [k] = v }` (an object initializer) or `{ a, { k, v } }` (a collection initializer)
+    private ExprSyntax ObjectOrCollectionInitializer()
     {
-        int pos = CurPos;
+        int first = _i;
         Expect("{");
         bool isObject = IsP("}") || IsIdent() && IsPAt(1, "=") || IsP("[");
-        var init = NAt(isObject ? NodeKind.ObjectInit : NodeKind.CollectionInit, pos);
+        List<Syntax>? members = null;
+        List<ExprSyntax>? elems = null;
         while (!IsP("}") && CurKind != TokenKind.End)
         {
+            int m = _i;
             if (isObject)
             {
                 if (IsP("["))
                 {
-                    var ii = N(NodeKind.IndexInit);
                     Advance();
-                    ii.A = Expression();
+                    var key = Expression();
                     Expect("]");
                     Expect("=");
-                    ii.B = IsP("{") ? ObjectOrCollectionInitializer() : Expression();
-                    init.Add(Done(ii));
+                    var value = IsP("{") ? ObjectOrCollectionInitializer() : Expression();
+                    members = Add(members, (Syntax)new IndexInitSyntax(m, Last, key, value));
                 }
                 else
                 {
-                    var mi = N(NodeKind.MemberInit);
-                    mi.Text = ExpectIdent();
+                    string name = ExpectIdent();
                     Expect("=");
-                    mi.A = IsP("{") ? ObjectOrCollectionInitializer() : Expression();
-                    init.Add(Done(mi));
+                    var value = IsP("{") ? ObjectOrCollectionInitializer() : Expression();
+                    members = Add(members, (Syntax)new MemberInitSyntax(m, Last, name, value));
                 }
             }
             else
             {
                 if (IsP("{"))
                 {
-                    var pair = N(NodeKind.ArrayInit);
                     Advance();
+                    List<ExprSyntax>? pair = null;
                     if (!IsP("}") && CurKind != TokenKind.End)
                     {
                         // No trailing comma: the braces hold the arguments of one Add call, and an argument follows every comma
-                        do pair.Add(Expression());
+                        do pair = Add(pair, Expression());
                         while (Accept(","));
                     }
                     Expect("}");
-                    init.Add(Done(pair));
+                    elems = Add(elems, (ExprSyntax)new ArrayInitSyntax(m, Last, pair));
                 }
-                else init.Add(Expression());
+                else elems = Add(elems, Expression());
             }
             if (!Accept(",")) break;
         }
         Expect("}");
-        return Done(init);
+        if (isObject) return new ObjectInitSyntax(first, Last, members);
+        return new CollectionInitSyntax(first, Last, elems);
     }
 
-    // CollectionExpr: List = elements
-    private Node CollectionExpression()
+    private CollectionExprSyntax CollectionExpression()
     {
-        var n = N(NodeKind.CollectionExpr);
+        int first = _i;
         Advance();
+        List<ExprSyntax>? elems = null;
         while (!IsP("]") && CurKind != TokenKind.End)
         {
             if (IsP(".."))
@@ -2734,41 +2627,35 @@ public sealed class Parser
                 Unsupported(Refusal.Syntax("SpreadElement", Reason.Semantic), CurPos);
                 Advance();
             }
-            n.Add(Expression());
+            elems = Add(elems, Expression());
             if (!Accept(",")) break;
         }
         Expect("]");
-        return Done(n);
+        return new CollectionExprSyntax(first, Last, elems);
     }
 
-    // Paren: A. Tuple: List = elements, List2 = element names (Name; Text is empty for unnamed elements)
-    private Node ParenOrTuple()
+    private ExprSyntax ParenOrTuple()
     {
-        var pos = CurPos;
+        int first = _i;
         Advance();
         string firstName = TupleElementName();
-        var first = Expression();
+        var firstElem = Expression();
         if (IsP(",") || firstName != "")
         {
-            var t = NAt(NodeKind.Tuple, pos);
-            t.Add(first);
-            var nm = NAt(NodeKind.Name, pos);
-            nm.Text = firstName;
-            t.Add2(nm);
+            var elems = new List<ExprSyntax>();
+            var names = new List<string>();
+            elems.Add(firstElem);
+            names.Add(firstName);
             while (Accept(","))
             {
-                var nm2 = N(NodeKind.Name);
-                nm2.Text = TupleElementName();
-                t.Add2(nm2);
-                t.Add(Expression());
+                names.Add(TupleElementName());
+                elems.Add(Expression());
             }
             Expect(")");
-            return Done(t);
+            return new TupleSyntax(first, Last, elems, names);
         }
         Expect(")");
-        var p = NAt(NodeKind.Paren, pos);
-        p.A = first;
-        return Done(p);
+        return new ParenSyntax(first, Last, firstElem);
     }
 
     // Tuple element name (name: expr)
@@ -2783,25 +2670,28 @@ public sealed class Parser
         return "";
     }
 
-    // Arg: A = expression, Flags = out / ref / in. For out var x, A = a PatDecl as the DeclarationExpr (A = type, Text = name)
-    private void Arguments(Node into)
+    // The arguments in parentheses (null when there is none)
+    private List<ArgSyntax>? Arguments()
     {
         // Inside arguments is outside the arm's when (the lambda in `when xs.Any(x => x > 0) => 1`)
         bool saveGuard = _inArmGuard;
         _inArmGuard = false;
-        ArgumentList(into);
+        var args = ArgumentList();
         _inArmGuard = saveGuard;
+        return args;
     }
 
-    private void ArgumentList(Node into)
+    // An argument: an expression, or for out a declaration (`out var x`, `out int x`) or a discard
+    private List<ArgSyntax>? ArgumentList()
     {
+        List<ArgSyntax>? args = null;
         Expect("(");
         if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: an argument follows every comma
             while (true)
             {
-                var a = N(NodeKind.Arg);
+                int first = _i;
                 if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
                 {
                     // Semantic: arguments bind by position, so named ones in another order would differ from .NET
@@ -2809,35 +2699,37 @@ public sealed class Parser
                     Advance();
                     Advance();
                 }
+                int mods = 0;
+                Syntax value;
                 if (AcceptKw("out"))
                 {
-                    a.Flags = Mods.Out;
+                    mods = Mods.Out;
+                    int d = _i;
                     if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                     {
-                        var d = N(NodeKind.PatDiscard);
                         Advance();
-                        a.A = Done(d);
+                        value = new DiscardPatternSyntax(d, Last);
                     }
                     else if (IsOutDeclaration())
                     {
-                        var d = N(NodeKind.PatDecl);
-                        d.A = Type();
-                        d.Text = ExpectIdent();
-                        a.A = Done(d);
+                        var type = Type();
+                        string name = ExpectIdent();
+                        value = new DeclPatternSyntax(d, Last, d, type, name);
                     }
-                    else a.A = Expression();
+                    else value = Expression();
                 }
                 else
                 {
-                    if (AcceptKw("ref")) a.Flags = Mods.Ref;
-                    else if (AcceptKw("in")) a.Flags = Mods.In;
-                    a.A = Expression();
+                    if (AcceptKw("ref")) mods = Mods.Ref;
+                    else if (AcceptKw("in")) mods = Mods.In;
+                    value = Expression();
                 }
-                into.Add(Done(a));
+                args = Add(args, new ArgSyntax(first, Last, mods, value));
                 if (!Accept(",")) break;
             }
         }
         Expect(")");
+        return args;
     }
 
     private bool IsOutDeclaration()
@@ -2849,75 +2741,60 @@ public sealed class Parser
         return result;
     }
 
-    // Member: A = expression, Text = name, List = type arguments, ?. if Value = 1
-    // Call: A = callee, List = Args. Index: A = expression, List = indices, ?[ if Value = 1
-    // PostIncDec: Text, A
-    private Node PostfixExpression(Node e)
+    private ExprSyntax PostfixExpression(ExprSyntax e)
     {
         while (true)
         {
             if (IsP("."))
             {
                 Advance();
-                var m = NAt(NodeKind.Member, e.Pos);
-                m.A = e;
-                m.Text = IsWord(_i) ? _t.Text[Advance()] : "";
-                if (m.Text == "") Error("CS1001", "Identifier expected");
-                TypeArgumentsInExpression(m);
-                e = Done(m);
+                string name = IsWord(_i) ? _t.Text[Advance()] : "";
+                if (name == "") Error("CS1001", "Identifier expected");
+                var args = TypeArgumentsInExpression();
+                e = new MemberAccessSyntax(e.First, Last, e, name, args, false);
             }
             else if (IsP("?") && IsPAt(1, "[") && !_t.SpaceBefore(PeekTok(1)))
             {
-                var ix = NAt(NodeKind.Index, e.Pos);
-                ix.Value = 1;
-                ix.A = e;
                 Advance();
                 Advance();
+                var indices = new List<ExprSyntax>();
                 while (true)
                 {
-                    ix.Add(Expression());
+                    indices.Add(Expression());
                     if (!Accept(",")) break;
                 }
                 Expect("]");
-                e = Done(ix);
+                e = new IndexSyntax(e.First, Last, e, indices, true);
             }
             else if (IsP("?."))
             {
                 Advance();
                 if (IsP("["))
                 {
-                    var ix = NAt(NodeKind.Index, e.Pos);
-                    ix.Value = 1;
-                    ix.A = e;
                     Advance();
+                    var indices = new List<ExprSyntax>();
                     while (true)
                     {
-                        ix.Add(Expression());
+                        indices.Add(Expression());
                         if (!Accept(",")) break;
                     }
                     Expect("]");
-                    e = Done(ix);
+                    e = new IndexSyntax(e.First, Last, e, indices, true);
                     continue;
                 }
-                var m = NAt(NodeKind.Member, e.Pos);
-                m.A = e;
-                m.Value = 1;
-                m.Text = ExpectIdent();
-                TypeArgumentsInExpression(m);
-                e = Done(m);
+                string name = ExpectIdent();
+                var args = TypeArgumentsInExpression();
+                e = new MemberAccessSyntax(e.First, Last, e, name, args, true);
             }
             else if (IsP("("))
             {
-                var c = NAt(NodeKind.Call, e.Pos);
-                c.A = e;
-                Arguments(c);
-                e = Done(c);
+                var args = Arguments();
+                e = new CallSyntax(e.First, Last, e, args);
             }
             else if (IsP("["))
             {
-                var ix = NAt(NodeKind.Index, e.Pos);
-                ix.A = e;
                 Advance();
+                var indices = new List<ExprSyntax>();
                 while (true)
                 {
                     if (IsP("^"))
@@ -2925,7 +2802,7 @@ public sealed class Parser
                         Unsupported(Refusal.Syntax("IndexExpression", Reason.Semantic), CurPos);
                         Advance();
                     }
-                    ix.Add(Expression());
+                    indices.Add(Expression());
                     if (IsP(".."))
                     {
                         Unsupported(Refusal.Syntax("RangeExpression", Reason.Semantic), CurPos);
@@ -2935,23 +2812,20 @@ public sealed class Parser
                     if (!Accept(",")) break;
                 }
                 Expect("]");
-                e = Done(ix);
+                e = new IndexSyntax(e.First, Last, e, indices, false);
             }
             else if (IsP("++") || IsP("--"))
             {
-                var p = NAt(NodeKind.PostIncDec, e.Pos);
-                p.Text = _t.Text[Advance()];
-                p.A = e;
-                e = Done(p);
+                string op = _t.Text[Advance()];
+                e = new PostfixSyntax(e.First, Last, op, e);
             }
             else if (IsP("!"))
             {
                 // Right after an expression `!` is always the null-forgiving `x!` (`!=` is its own token), whatever follows it.
-                // It affects only the type, so the tree keeps only that it is written
-                var written = e.NullForgivingNode();
-                if (written != null) _diags.Error("CS8715", "Duplicate null suppression operator ('!')", _file, written.Pos);
+                // It affects only the type: the tree keeps no node of it, and SyntaxFile.NullForgiving finds it after the expression
+                var written = ForgivenNode(e);
+                if (written != null) _diags.Error("CS8715", "Duplicate null suppression operator ('!')", _file, _t.Start[SyntaxNodes.At(written)]);
                 Advance();
-                e.NullForgiving = true;
             }
             else if (IsKw("switch"))
             {
@@ -2963,70 +2837,72 @@ public sealed class Parser
             }
             else if (IsContextual("with") && IsPAt(1, "{"))
             {
-                // With: a Call with Text = "with", A = expression, B = ObjectInit
-                var w = NAt(NodeKind.Call, e.Pos);
-                w.Text = "with";
-                w.A = e;
                 Advance();
-                w.B = ObjectOrCollectionInitializer();
-                e = Done(w);
+                var init = ObjectOrCollectionInitializer();
+                e = new WithSyntax(e.First, Last, e, init);
             }
             else break;
         }
         return e;
     }
 
-    // SwitchExpr: A = expression, List = SwitchArms (A = pattern, B = when, C = value)
-    private Node SwitchExpression(Node governing)
+    // The expression, looking through parentheses, that a null-forgiving `!` read already is written after (SyntaxFile.NullForgivingNode)
+    private Syntax? ForgivenNode(Syntax e)
     {
-        var s = NAt(NodeKind.SwitchExpr, governing.Pos);
-        s.A = governing;
+        var n = e;
+        while (true)
+        {
+            int next = n.Last + 1;
+            if (n.Last >= n.First && next < _i && _t.Kind[next] == TokenKind.Punct && _t.Text[next] == "!") return n;
+            if (n is ParenSyntax p) n = p.Inner;
+            else return null;
+        }
+    }
+
+    private SwitchExprSyntax SwitchExpression(ExprSyntax governing)
+    {
         Advance();
         Expect("{");
+        List<SwitchArmSyntax>? arms = null;
         while (!IsP("}") && CurKind != TokenKind.End)
         {
-            var arm = N(NodeKind.SwitchArm);
-            arm.A = Pattern(PatternConstant.Coalescing);
+            int arm = _i;
+            var pattern = Pattern(PatternConstant.Coalescing);
+            ExprSyntax? when = null;
             if (IsContextual("when"))
             {
                 Advance();
                 _inArmGuard = true;
-                arm.B = Expression();
+                when = Expression();
                 _inArmGuard = false;
             }
             Expect("=>");
-            arm.C = Expression();
-            s.Add(Done(arm));
+            var value = Expression();
+            arms = Add(arms, new SwitchArmSyntax(arm, Last, pattern, when, value));
             if (!Accept(",")) break;
         }
         Expect("}");
-        return Done(s);
+        return new SwitchExprSyntax(governing.First, Last, governing, arms);
     }
 
-    // InterpString: List = StringLits (Text = value) and InterpHoles (A = expression, Text = format, B = alignment).
-    // The tokens of the string are InterpStart, text, holes and InterpEnd (TokenKind). A hole is read as the tokens up to its End were a file of their own:
-    // the parser stops at that End, and starts the hole without the state of what it is inside (the guard of a switch arm, the last error)
-    private Node InterpolatedString()
+    // The tokens of an interpolated string are InterpStart, text, holes and InterpEnd (TokenKind). A hole is read as if the tokens up to its End were a file
+    // of their own: the parser stops at that End, and starts the hole without the state of what it is inside (the guard of a switch arm, the last error)
+    private InterpolatedSyntax InterpolatedString()
     {
-        var n = N(NodeKind.InterpString);
         int start = _i;
         int end = After(start) - 1;
+        List<InterpPartSyntax>? parts = null;
         int j = start + 1;
         while (j < end)
         {
             if (_t.Kind[j] == TokenKind.InterpText)
             {
-                if (_t.Text[j] != "")
-                {
-                    var lit = NAt(NodeKind.StringLit, n.Pos);
-                    lit.Text = _t.Text[j];
-                    n.Add(lit);
-                }
+                if (_t.Text[j] != "") parts = Add(parts, (InterpPartSyntax)new InterpTextSyntax(j, j, _t.Text[j]));
                 j++;
                 continue;
             }
-            // InterpHoleOpen: the hole starts where its braces end
-            var hole = NAt(NodeKind.InterpHole, _t.End[j]);
+            // InterpHoleOpen
+            int open = j;
             int close = j + 1;
             while (_t.Kind[close] != TokenKind.End) close = After(close);
             int saveStop = _stop;
@@ -3036,23 +2912,24 @@ public sealed class Parser
             _stop = close;
             _lastErrorPos = -1;
             _inArmGuard = false;
-            hole.A = Expression();
-            if (Accept(",")) hole.B = Expression();
+            var e = Expression();
+            ExprSyntax? align = null;
+            if (Accept(",")) align = Expression();
             if (CurKind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, CurPos);
             _stop = saveStop;
             _lastErrorPos = saveError;
             _inArmGuard = saveGuard;
             j = close + 1;
+            string format = "";
             if (_t.Kind[j] == TokenKind.InterpFormat)
             {
-                hole.Text = _t.Text[j];
+                format = _t.Text[j];
                 j++;
             }
-            hole.End = _t.End[end];
-            n.Add(hole);
+            parts = Add(parts, (InterpPartSyntax)new InterpHoleSyntax(open, j - 1, e, align, format));
         }
         _i = end + 1;
-        return Done(n);
+        return new InterpolatedSyntax(start, end, parts);
     }
 
     // ---- pattern ----
@@ -3060,7 +2937,7 @@ public sealed class Parser
     // PatOr / PatAnd: A, B. PatNot: A. PatRel: Text = operator, A = expression.
     // PatConst: A = expression. PatType: A = type. PatDecl: A = type, Text = name. PatVar: Text. PatDiscard.
     // PatProp: A = type (may be null), List = PropSubs (Text = name, A = pattern), Text = name (when given)
-    public Node Pattern(PatternConstant constant) => OrPattern(constant);
+    public PatternSyntax Pattern(PatternConstant constant) => OrPattern(constant);
 
     // The loosest expression that a constant in a pattern is read as. It depends on where the pattern stands:
     // after `is` the constant ends before a relational or looser operator (`x is 1 == y` is `(x is 1) == y`),
@@ -3073,54 +2950,50 @@ public sealed class Parser
         Conditional,
     }
 
-    private Node OrPattern(PatternConstant constant)
+    private PatternSyntax OrPattern(PatternConstant constant)
     {
         var left = AndPattern(constant);
         while (IsContextual("or"))
         {
-            var o = NAt(NodeKind.PatOr, left.Pos);
             Advance();
-            o.A = left;
-            o.B = AndPattern(constant);
-            left = Done(o);
+            var right = AndPattern(constant);
+            left = new OrPatternSyntax(left.First, Last, left, right);
         }
         return left;
     }
 
-    private Node AndPattern(PatternConstant constant)
+    private PatternSyntax AndPattern(PatternConstant constant)
     {
         var left = NotPattern(constant);
         while (IsContextual("and"))
         {
-            var a = NAt(NodeKind.PatAnd, left.Pos);
             Advance();
-            a.A = left;
-            a.B = NotPattern(constant);
-            left = Done(a);
+            var right = NotPattern(constant);
+            left = new AndPatternSyntax(left.First, Last, left, right);
         }
         return left;
     }
 
-    private Node NotPattern(PatternConstant constant)
+    private PatternSyntax NotPattern(PatternConstant constant)
     {
         if (IsContextual("not"))
         {
-            var n = N(NodeKind.PatNot);
+            int first = _i;
             Advance();
-            n.A = NotPattern(constant);
-            return Done(n);
+            var inner = NotPattern(constant);
+            return new NotPatternSyntax(first, Last, inner);
         }
         return PrimaryPattern(constant);
     }
 
-    private Node PrimaryPattern(PatternConstant constant)
+    private PatternSyntax PrimaryPattern(PatternConstant constant)
     {
+        int first = _i;
         if (IsP("<") || IsP("<=") || IsP(">") || IsP(">="))
         {
-            var r = N(NodeKind.PatRel);
-            r.Text = _t.Text[Advance()];
-            r.A = BinaryExpression(8);
-            return Done(r);
+            string op = _t.Text[Advance()];
+            var value = BinaryExpression(8);
+            return new RelPatternSyntax(first, Last, op, value);
         }
         // A cast (`(int)3`) and parentheses followed by an operator of the constant (`("a") + "b"`, `(1 + 2) * 3`) start a constant expression, read at the end
         if (IsP("(") && !IsCast(true) && !IsConstantOperatorAfterParen(constant))
@@ -3133,29 +3006,27 @@ public sealed class Parser
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
             Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), CurPos);
-            var c = N(NodeKind.PatDiscard);
             SkipBalanced("(", ")");
-            return Done(c);
+            return new DiscardPatternSyntax(first, Last);
         }
         if (IsP("["))
         {
             Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), CurPos);
             SkipBalanced("[", "]");
-            return Done(N(NodeKind.PatDiscard));
+            // A pattern without tokens, after the list
+            return new DiscardPatternSyntax(_i, Last);
         }
         if (IsP("{")) return PropertyPattern(null);
         if (IsIdent() && CurText == "_")
         {
-            var d = N(NodeKind.PatDiscard);
             Advance();
-            return Done(d);
+            return new DiscardPatternSyntax(first, Last);
         }
         if (IsContextual("var") && IsIdentAt(1))
         {
-            var v = N(NodeKind.PatVar);
             Advance();
-            v.Text = _t.Text[Advance()];
-            return Done(v);
+            string name = _t.Text[Advance()];
+            return new VarPatternSyntax(first, Last, name);
         }
         // A type or a constant expression
         if (CurKind == TokenKind.Ident || CurKind == TokenKind.Keyword && IsPredefTypeName(CurText))
@@ -3166,30 +3037,20 @@ public sealed class Parser
             {
                 if (IsIdent() && !IsContextual("and") && !IsContextual("or") && !IsContextual("when"))
                 {
-                    var d = NAt(NodeKind.PatDecl, type.Pos);
-                    d.A = type;
-                    d.Text = _t.Text[Advance()];
-                    return Done(d);
+                    string name = _t.Text[Advance()];
+                    return new DeclPatternSyntax(type.First, Last, SyntaxNodes.At(type), type, name);
                 }
                 if (IsP("{")) return PropertyPattern(type);
                 // A nullable type is no constant, so it is a type whatever follows (`x is int? == true`)
-                if ((type.Kind == NodeKind.NullableType || IsTypePatternEnd(constant)) && LooksLikeType(type))
-                {
-                    var tp = NAt(NodeKind.PatType, type.Pos);
-                    tp.A = type;
-                    return Done(tp);
-                }
+                if (type is NullableTypeSyntax || IsTypePatternEnd(constant)) return new TypePatternSyntax(type.First, Last, type);
             }
             _i = save;
         }
-        var cp = N(NodeKind.PatConst);
-        cp.A = constant switch
-        {
-            PatternConstant.Conditional => ConditionalExpression(),
-            PatternConstant.Coalescing => NullCoalescing(),
-            _ => BinaryExpression(RelationalPrec),
-        };
-        return Done(cp);
+        ExprSyntax constantValue;
+        if (constant == PatternConstant.Conditional) constantValue = ConditionalExpression();
+        else if (constant == PatternConstant.Coalescing) constantValue = NullCoalescing();
+        else constantValue = BinaryExpression(RelationalPrec);
+        return new ConstPatternSyntax(first, Last, constantValue);
     }
 
     // The precedence of the relational operators in BinaryPrecedence
@@ -3213,9 +3074,6 @@ public sealed class Parser
         _i = save;
         return result;
     }
-
-    // Decides whether to read it as a type pattern: the shape of a type name (the Binder decides for shapes identical to a constant Member access)
-    private bool LooksLikeType(Node t) => true;
 
     // `&&` and `||` end a type only where they also end a constant (`x is A && y`). Elsewhere they continue a constant that starts with a name (`case K && true:`)
     private bool IsTypePatternEnd(PatternConstant constant)
@@ -3243,28 +3101,29 @@ public sealed class Parser
         return false;
     }
 
-    private Node PropertyPattern(Node? type)
+    // `T { A: p, B.C: q } x`, from the type when there is one
+    private PropertyPatternSyntax PropertyPattern(TypeSyntax? type)
     {
-        var p = N(NodeKind.PatProp);
-        if (type != null) p.Pos = type.Pos;
-        p.A = type;
+        int first = type != null ? type.First : _i;
         Expect("{");
+        List<SubpatternSyntax>? subs = null;
         while (!IsP("}") && CurKind != TokenKind.End)
         {
-            var sub = N(NodeKind.PropSub);
-            sub.Text = ExpectIdent();
+            int sub = _i;
+            string name = ExpectIdent();
             while (IsP(".") && IsIdentAt(1))
             {
                 Advance();
-                sub.Text = sub.Text + "." + _t.Text[Advance()];
+                name = name + "." + _t.Text[Advance()];
             }
             Expect(":");
-            sub.A = Pattern(PatternConstant.Conditional);
-            p.Add(Done(sub));
+            var pattern = Pattern(PatternConstant.Conditional);
+            subs = Add(subs, new SubpatternSyntax(sub, Last, name, pattern));
             if (!Accept(",")) break;
         }
         Expect("}");
-        if (IsIdent() && !IsContextual("and") && !IsContextual("or") && !IsContextual("when")) p.Text = _t.Text[Advance()];
-        return Done(p);
+        string designation = "";
+        if (IsIdent() && !IsContextual("and") && !IsContextual("or") && !IsContextual("when")) designation = _t.Text[Advance()];
+        return new PropertyPatternSyntax(first, Last, type, subs, designation);
     }
 }

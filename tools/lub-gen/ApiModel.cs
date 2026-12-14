@@ -476,13 +476,26 @@ public static class ApiModelLoader
         {
             if (t.Outer == null && t.Namespace == ns && t.IsRef) r.Add(t);
         }
-        r.Sort((a, b) => a.Decl.Pos - b.Decl.Pos);
+        r.Sort((a, b) => a.Syntax.Pos(a.Decl) - b.Syntax.Pos(b.Decl));
         return r;
     }
 
     private static bool IsClass(TypeDeclSym t) => t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.RecordClass;
 
-    private static bool IsPublic(Node? decl) => decl != null && decl.Has(Mods.Public);
+    private static bool IsPublic(Syntax? decl) => decl != null && (ModsOf(decl) & Mods.Public) != 0;
+
+    // The modifiers written on a declaration
+    private static int ModsOf(Syntax decl)
+    {
+        if (decl is MethodSyntax m) return m.Mods;
+        if (decl is PropertySyntax p) return p.Mods;
+        if (decl is FieldSyntax f) return f.Mods;
+        if (decl is TypeDeclSyntax t) return t.Mods;
+        if (decl is CtorSyntax c) return c.Mods;
+        if (decl is OperatorSyntax o) return o.Mods;
+        if (decl is ParamSyntax pa) return pa.Mods;
+        return 0;
+    }
 
     private static ApiNamespace LoadNamespace(TypeDeclSym cls)
     {
@@ -497,7 +510,7 @@ public static class ApiModelLoader
         var enums = new List<ApiEnum>();
         var nested = new List<TypeDeclSym>();
         foreach (var t in cls.Nested) nested.Add(t);
-        nested.Sort((a, b) => a.Decl.Pos - b.Decl.Pos);
+        nested.Sort((a, b) => a.Syntax.Pos(a.Decl) - b.Syntax.Pos(b.Decl));
         foreach (var t in nested)
         {
             if (t.IsEnum) enums.Add(LoadEnum(t, cls.Name));
@@ -513,26 +526,27 @@ public static class ApiModelLoader
                 var value = m.ConstVal;
                 var initial = _bodies != null ? _bodies.Initial(m) : null;
                 if (value == null && initial != null) value = initial.Const;
-                consts.Add(new ApiConst(m.Name, Names.HostConst(m.Name), ConstVal.FromConst(value), Doc(FieldDecl(m)!)));
+                consts.Add(new ApiConst(m.Name, Names.HostConst(m.Name), ConstVal.FromConst(value), Doc(FieldDecl(m)!, m.DeclFile!)));
             }
         }
-        return new ApiNamespace(cls.Name, hostPath, functions, enums, fields, consts, Doc(cls.Decl), Line(cls.Decl));
+        return new ApiNamespace(cls.Name, hostPath, functions, enums, fields, consts, Doc(cls.Decl, cls.Syntax), Line(cls.Decl, cls.Syntax));
     }
 
     // Declaration of the field symbol (Symbol.Decl is the declarator, so this is the enclosing field declaration)
-    private static Node? FieldDecl(Symbol f)
+    private static FieldSyntax? FieldDecl(Symbol f)
     {
-        var d = f.Decl;
-        if (d == null) return null;
-        if (d.Kind == NodeKind.Field) return d;
-        var owner = f.Owner!.Decl;
-        if (owner.List == null) return null;
-        foreach (var n in owner.List)
+        var members = f.Owner!.Decl.Members;
+        if (f.Decl is VarDeclaratorSyntax d && members != null)
         {
-            if (n.Kind != NodeKind.Field || n.List == null) continue;
-            foreach (var v in n.List)
+            foreach (var n in members)
             {
-                if (v == d) return n;
+                if (n is FieldSyntax field)
+                {
+                    foreach (var v in field.Vars)
+                    {
+                        if (v.First == d.First) return field;
+                    }
+                }
             }
         }
         return null;
@@ -545,9 +559,9 @@ public static class ApiModelLoader
         {
             if (m.Kind != SymKind.EnumMember) continue;
             int v = m.ConstVal == null ? 0 : m.ConstVal.I;
-            members.Add(new ApiEnumMember(m.Name, Names.HostConst(m.Name), v, Doc(m.Decl!)));
+            members.Add(new ApiEnumMember(m.Name, Names.HostConst(m.Name), v, Doc(m.Decl!, m.DeclFile!)));
         }
-        return new ApiEnum(e.Name, ns, Names.HostPath(e), members, Doc(e.Decl), Line(e.Decl));
+        return new ApiEnum(e.Name, ns, Names.HostPath(e), members, Doc(e.Decl, e.Syntax), Line(e.Decl, e.Syntax));
     }
 
     private static ApiType LoadType(TypeDeclSym t)
@@ -578,10 +592,10 @@ public static class ApiModelLoader
         }
         // Inheritance is outside TinyC# (the stub too). Common fields are written in each class, and the parts that are passed around are kept in fields
         if (t.BaseClass != null) GenError.Report(t.Name + ": a stub class must not have a base class (" + t.BaseClass.Name + ")");
-        var type = new ApiType(t.Name, kind, fields, methods, Doc(t.Decl), Line(t.Decl));
+        var type = new ApiType(t.Name, kind, fields, methods, Doc(t.Decl, t.Syntax), Line(t.Decl, t.Syntax));
         if (t.IsStruct)
         {
-            type.Declaration = (t.Decl.Has(Mods.Readonly) ? "readonly " : "") + (t.IsRecord ? "record struct" : "struct");
+            type.Declaration = ((t.Decl.Mods & Mods.Readonly) != 0 ? "readonly " : "") + (t.IsRecord ? "record struct" : "struct");
             if (t.RecordParams != null)
             {
                 foreach (var p in t.RecordParams) type.PositionalParams.Add(p.Name);
@@ -593,32 +607,33 @@ public static class ApiModelLoader
     private static ApiFunction LoadFunction(Symbol m)
     {
         var ps = new List<ApiParam>();
-        var decl = m.Decl!;
+        var decl = (MethodSyntax)m.Decl!;
         if (m.Params != null)
         {
             for (int i = 0; i < m.Params.Count; i++)
             {
                 var p = m.Params[i];
-                Node? pn = decl.List != null && i < decl.List.Count ? decl.List[i] : null;
+                ParamSyntax? pn = decl.Params != null && i < decl.Params.Count ? decl.Params[i] : null;
                 bool optional = p.Default != null;
                 var dflt = new ConstVal(ValueKind.None);
                 var bound = _bodies != null ? _bodies.Default(p) : null;
                 if (bound != null && bound.Const != null) dflt = ConstVal.FromConst(bound.Const);
                 var ap = new ApiParam(p.Name, Names.HostMember(p.Name), Resolve(p.Type), optional, p.IsOut,
-                    pn == null ? -1 : ArrayLen(pn), dflt);
-                ap.IsCount = pn != null && HasAttr(pn, "LubCount");
+                    pn == null ? -1 : ArrayLen(pn.Attrs), dflt);
+                ap.IsCount = pn != null && HasAttr(pn.Attrs, "LubCount");
                 ps.Add(ap);
             }
         }
-        return new ApiFunction(m.Name, Names.HostMember(m.Name), Resolve(m.Type), ps, Doc(decl),
-            HasAttr(decl, "LubNoFail"), HasAttr(decl, "LubMaybe"), HasAttr(decl, "LubNoC"));
+        return new ApiFunction(m.Name, Names.HostMember(m.Name), Resolve(m.Type), ps, Doc(decl, m.DeclFile!),
+            HasAttr(decl.Attrs, "LubNoFail"), HasAttr(decl.Attrs, "LubMaybe"), HasAttr(decl.Attrs, "LubNoC"));
     }
 
     private static ApiField LoadProperty(Symbol p)
     {
+        // A property declaration keeps no attributes
         var decl = p.Decl!;
         var field = new ApiField(p.Name, Names.HostMember(p.Name), Resolve(p.Type), p.Type.Annotated || p.Type.Kind == TypeKind.Nullable,
-            Doc(decl), ArrayLen(decl), HasAttr(decl, "LubBits"));
+            Doc(decl, p.DeclFile!), -1, false);
         field.Accessor = p.IsInit ? "init" : p.HasSetter ? "set" : "get";
         return field;
     }
@@ -627,46 +642,45 @@ public static class ApiModelLoader
     {
         var decl = FieldDecl(f)!;
         bool optional = f.Type.Annotated || f.Type.Kind == TypeKind.Nullable;
-        var field = new ApiField(f.Name, Names.HostMember(f.Name), Resolve(f.Type), optional, Doc(decl), ArrayLen(decl),
-            HasAttr(decl, "LubBits"));
-        var init = f.Decl != null && f.Decl.Kind == NodeKind.VarDeclarator ? f.Decl.A : null;
-        if (init != null) field.Init = Text.Trim(init.File.Slice(init.Pos, init.End));
+        var field = new ApiField(f.Name, Names.HostMember(f.Name), Resolve(f.Type), optional, Doc(decl, f.DeclFile!), ArrayLen(decl.Attrs),
+            HasAttr(decl.Attrs, "LubBits"));
+        var init = f.Decl is VarDeclaratorSyntax v ? v.Init : null;
+        if (init != null) field.Init = Text.Trim(f.DeclFile!.Text(init));
         return field;
     }
 
-    private static int Line(Node n) => n.File.LineOf(n.Pos);
+    private static int Line(Syntax n, SyntaxFile file) => file.Source.LineOf(file.Pos(n));
 
     private static bool SameAttr(string written, string name) =>
         written == name || written == name + "Attribute" || written.EndsWith("." + name) || written.EndsWith("." + name + "Attribute");
 
-    private static bool HasAttr(Node n, string name)
+    private static bool HasAttr(List<AttributeSyntax>? attrs, string name)
     {
-        if (n.D == null || n.D.Kind != NodeKind.Attribute || n.D.List == null) return false;
-        foreach (var a in n.D.List)
+        if (attrs == null) return false;
+        foreach (var a in attrs)
         {
-            if (SameAttr(a.Text, name)) return true;
+            if (SameAttr(a.Name, name)) return true;
         }
         return false;
     }
 
-    private static int ArrayLen(Node n)
+    private static int ArrayLen(List<AttributeSyntax>? attrs)
     {
-        if (n.D == null || n.D.Kind != NodeKind.Attribute || n.D.List == null) return -1;
-        foreach (var a in n.D.List)
+        if (attrs == null) return -1;
+        foreach (var a in attrs)
         {
-            if (!SameAttr(a.Text, "LubArray") || a.List == null || a.List.Count == 0) continue;
-            var arg = a.List[0];
-            return Text.ParseInt(arg.Text);
+            if (!SameAttr(a.Name, "LubArray") || a.Args == null || a.Args.Count == 0) continue;
+            return a.Args[0] is IntLiteralSyntax n ? Text.ParseInt(n.Text) : Text.ParseInt("");
         }
         return -1;
     }
 
     private static LubTypeKind TypeKindOf(TypeDeclSym t)
     {
-        if (HasAttr(t.Decl, "LubHandle")) return LubTypeKind.Handle;
-        if (HasAttr(t.Decl, "LubView")) return LubTypeKind.View;
-        if (HasAttr(t.Decl, "LubKeyed")) return LubTypeKind.Keyed;
-        if (HasAttr(t.Decl, "LubNative")) return LubTypeKind.Native;
+        if (HasAttr(t.Decl.Attrs, "LubHandle")) return LubTypeKind.Handle;
+        if (HasAttr(t.Decl.Attrs, "LubView")) return LubTypeKind.View;
+        if (HasAttr(t.Decl.Attrs, "LubKeyed")) return LubTypeKind.Keyed;
+        if (HasAttr(t.Decl.Attrs, "LubNative")) return LubTypeKind.Native;
         return LubTypeKind.Record;
     }
 
@@ -717,11 +731,12 @@ public static class ApiModelLoader
 
     // ---- doc comment (the <summary> of the `///` lines before a declaration) ----
 
-    private static string Doc(Node decl)
+    private static string Doc(Syntax decl, SyntaxFile file)
     {
         // If the declaration is not at the start of the line (such as an enum member with another token before it on the same line), there is no doc
-        int at = decl.File.LineOf(decl.Pos);
-        string before = Text.Trim(Text.Sub(_lines[at - 1], 0, decl.File.ColumnOf(decl.Pos) - 1));
+        int pos = file.Pos(decl);
+        int at = file.Source.LineOf(pos);
+        string before = Text.Trim(Text.Sub(_lines[at - 1], 0, file.Source.ColumnOf(pos) - 1));
         if (before != "" && !before.StartsWith("[")) return "";
         // From the declaration line upward, skip attribute lines and collect the consecutive `///` lines
         int line = at - 2;

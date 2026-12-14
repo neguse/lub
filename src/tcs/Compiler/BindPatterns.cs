@@ -3,26 +3,42 @@ using static Tcs.BoundTypes;
 
 namespace Tcs;
 
+// What a pattern is for the binder. It is the kind of its syntax, except that a type pattern whose type names no type is a constant pattern
+public enum PatKind
+{
+    Discard,
+    Var,
+    Type,
+    Decl,
+    Const,
+    Rel,
+    Not,
+    And,
+    Or,
+    Prop,
+}
+
 // A pattern as the binder read it for the input it is tested on: its kind (a type syntax that names a constant is a constant pattern), the type it tests or the type of its input,
 // its variable, its constant, and its parts. The pattern of the bound tree is made from it (PatternBinder.Case), and what the subset leaves out of it is read off it (SubsetChecks.Pattern)
 public sealed class Pat
 {
-    public Node Syntax;
-    public NodeKind Kind;
-    // PatType, PatDecl and a PatProp with a type: the type tested. Any other pattern: the type of its input
+    public PatternSyntax Syntax;
+    public PatKind Kind;
+    // Type, Decl and a Prop with a type: the type tested. Any other pattern: the type of its input
     public TypeSym Type;
     public LocalSym? Local;
-    // PatConst and PatRel: the constant, converted to the type it is compared as; ValueSyntax is its expression. HostValue is the number of a member of an enum of the host
+    // Const and Rel: the constant, converted to the type it is compared as; ValueSyntax is its expression (or the type a type pattern names when that is no name).
+    // HostValue is the number of a member of an enum of the host
     public Operand Value;
-    public Node? ValueSyntax;
+    public Syntax? ValueSyntax;
     public ConstValue? HostValue;
     public Pat? A;
     public Pat? B;
-    // PatProp: whether a type is written, and the members
+    // Prop: whether a type is written, and the members
     public bool Typed;
     public List<PatMember>? Members;
 
-    public Pat(Node syntax, NodeKind kind, TypeSym type)
+    public Pat(PatternSyntax syntax, PatKind kind, TypeSym type)
     {
         Syntax = syntax;
         Kind = kind;
@@ -33,12 +49,12 @@ public sealed class Pat
 // `Name: pattern` of a property pattern: what the name found on the type the pattern tests, and the pattern of its value
 public sealed class PatMember
 {
-    public Node Syntax;
+    public SubpatternSyntax Syntax;
     public Found Found;
     public TypeSym Type;
     public Pat Pattern;
 
-    public PatMember(Node syntax, Found found, TypeSym type, Pat pattern)
+    public PatMember(SubpatternSyntax syntax, Found found, TypeSym type, Pat pattern)
     {
         Syntax = syntax;
         Found = found;
@@ -62,29 +78,29 @@ public sealed class PatternBinder
         _d = b.D;
     }
 
-    private void Error(string code, string message, Node at) => _c.Error(code, message, at);
+    private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // ---- is ----
 
     // `input is pattern`. The variable of the pattern is declared before the statement
-    public Operand Is(Node e)
+    public Operand Is(IsSyntax e)
     {
         var origin = _b.Pos(e);
-        var input = _b.Exprs.Synthesize(e.A!);
+        var input = _b.Exprs.Synthesize(e.Value);
         var it = input.Type;
-        var p = Pattern(e.B!, it, e.Value == 1, false);
+        var p = Pattern(e.Pattern, it, e.TypeTest, false);
         if (_b.Checks.Checking(e)) _b.Checks.Is(e, p, it);
-        var c = Case(p, null, null, DecisionInput(input, e.A!));
+        var c = Case(p, null, null, DecisionInput(input, e.Value));
         if (c.Local != null)
         {
             if (_b.Declared == null) _b.Declared = new List<BoundStat>();
             _b.Declared.Add(new BoundLocalDecl(c.Local, null, c.Local.Type, origin));
         }
-        return new Operand(new BoundIsPattern(_b.Val(input, e.A!), c.Pattern, c.Local, TypeSym.BoolType, origin), TypeSym.BoolType, null);
+        return new Operand(new BoundIsPattern(_b.Val(input, e.Value), c.Pattern, c.Local, TypeSym.BoolType, origin), TypeSym.BoolType, null);
     }
 
     // The type the patterns of a decision are built for: the type of the input as it is evaluated
-    public TypeSym DecisionInput(Operand input, Node at)
+    public TypeSym DecisionInput(Operand input, Syntax at)
     {
         var built = _b.Val(input, at);
         if (input.Type.Canon != built.Type.Canon) _b.Refuse("pattern on a converted input");
@@ -94,30 +110,31 @@ public sealed class PatternBinder
     // ---- switch expression ----
 
     // A switch expression: each arm is a case and the value it gives, of the type of the expression
-    public Operand SwitchValue(Node e, TypeSym? expected)
+    public Operand SwitchValue(SwitchExprSyntax e, TypeSym? expected)
     {
         var origin = _b.Pos(e);
-        var input = _b.Exprs.Synthesize(e.A!);
+        var input = _b.Exprs.Synthesize(e.Value);
         var it = input.Type;
-        var inputType = DecisionInput(input, e.A!);
+        var inputType = DecisionInput(input, e.Value);
         TypeSym? result = null;
         bool targetTyped = false;
         var pats = new List<Pat>();
         var cases = new List<BoundCase>();
         var values = new List<Operand>();
-        foreach (var arm in e.List!)
+        var written = e.Arms!;
+        foreach (var arm in written)
         {
             _b.PushScope();
-            var p = Pattern(arm.A!, it, false, false);
+            var p = Pattern(arm.Pattern, it, false, false);
             pats.Add(p);
             Operand when = new Operand();
-            if (arm.B != null) when = _b.Exprs.BindCondition(arm.B);
-            cases.Add(Case(p, arm.B, arm.B != null ? _b.Val(when, arm.B) : null, inputType));
-            var value = _b.Exprs.Bind(arm.C!, expected);
+            if (arm.When != null) when = _b.Exprs.BindCondition(arm.When);
+            cases.Add(Case(p, arm.When, arm.When != null ? _b.Val(when, arm.When) : null, inputType));
+            var value = _b.Exprs.Bind(arm.Value, expected);
             _b.PopScope();
             values.Add(value);
             var at = value.Type;
-            if (Overloads.IsTargetTyped(arm.C!) || at.Kind == TypeKind.Null) targetTyped = true;
+            if (Overloads.IsTargetTyped(arm.Value) || at.Kind == TypeKind.Null) targetTyped = true;
             if (result == null && at.Kind != TypeKind.Null && !at.IsError) result = at;
             else if (result != null && result.Canon != at.Canon && !at.IsError && at.Kind != TypeKind.Null)
             {
@@ -130,9 +147,9 @@ public sealed class PatternBinder
             Error("CS8506", "No best type was found for the switch expression", e);
             result = TypeSym.ErrorType;
         }
-        for (int i = 0; i < values.Count; i++) values[i] = _b.Conv.Coerce(values[i], result, e.List[i].C!);
+        for (int i = 0; i < values.Count; i++) values[i] = _b.Conv.Coerce(values[i], result, written[i].Value);
         if (_b.Checks.Checking(e)) _b.Checks.Switch(e, pats, it, result);
-        if (!IsPlain(result) || e.List.Count == 0)
+        if (!IsPlain(result) || written.Count == 0)
         {
             _b.Refuse("switch expression of type " + result.Name);
             return new Operand(new BoundBad(result, origin), result, null);
@@ -140,7 +157,7 @@ public sealed class PatternBinder
         var arms = new List<BoundSwitchArm>();
         for (int i = 0; i < values.Count; i++)
         {
-            var value = _b.Val(values[i], e.List[i].C!);
+            var value = _b.Val(values[i], written[i].Value);
             if (value.Type.Canon != result.Canon)
             {
                 _b.Refuse("switch arm of " + value.Type.Name + " for " + result.Name);
@@ -148,12 +165,12 @@ public sealed class PatternBinder
             }
             arms.Add(new BoundSwitchArm(cases[i], value));
         }
-        return new Operand(new BoundSwitchExpr(_b.Val(input, e.A!), arms, result, origin), result, null);
+        return new Operand(new BoundSwitchExpr(_b.Val(input, e.Value), arms, result, origin), result, null);
     }
 
     // ---- Patterns ----
 
-    private bool TryResolveTypeQuiet(Node typeNode, out TypeSym t)
+    private bool TryResolveTypeQuiet(TypeSyntax typeNode, out TypeSym t)
     {
         int save = _c.Diags.Items.Count;
         t = _d.ResolveType(typeNode, _b.Scope!);
@@ -165,52 +182,40 @@ public sealed class PatternBinder
         return true;
     }
 
-    // Turn syntax read as a type back into an expression (case Color.Red: etc.)
-    private static Node TypeNodeToExpr(Node t)
+    // Turn syntax read as a type back into an expression (case Color.Red: etc.): a name, a qualified name, a predefined type.
+    // Another type is no expression: it is given back as it is, and binding it as a constant reports so (Constant)
+    private static Syntax TypeNodeToExpr(TypeSyntax t)
     {
-        if (t.Kind == NodeKind.TypeName)
-        {
-            if (t.A == null)
-            {
-                var n = new Node(NodeKind.Name, t.File, t.Pos);
-                n.Text = t.Text;
-                n.End = t.End;
-                n.List = t.List;
-                return n;
-            }
-            var m = new Node(NodeKind.Member, t.File, t.Pos);
-            m.A = TypeNodeToExpr(t.A);
-            m.Text = t.Text;
-            m.End = t.End;
-            m.List = t.List;
-            return m;
-        }
-        if (t.Kind == NodeKind.PredefType)
-        {
-            var n = new Node(NodeKind.Name, t.File, t.Pos);
-            n.Text = t.Text;
-            n.Value = 1;
-            return n;
-        }
+        if (t is TypeNameSyntax name) return NameToExpr(name);
+        if (t is PredefTypeSyntax predef) return new NameSyntax(predef.First, predef.Last, predef.Name, null, true);
         return t;
+    }
+
+    // A type name as the name or the member access it is read as in an expression. Each part is at its name, as the type name it is made from
+    // (a member access the parser reads is at its receiver), and `global::` is dropped
+    private static ExprSyntax NameToExpr(TypeNameSyntax t)
+    {
+        if (t.Qualifier == null) return new NameSyntax(t.NameToken, t.Last, t.Name, t.Args, false);
+        return new MemberAccessSyntax(t.NameToken, t.Last, NameToExpr(t.Qualifier), t.Name, t.Args, false);
     }
 
     // The value of a constant or relational pattern whose input is a nullable value type, when it is written as a cast to that same type.
     // C# converts the value to the input type and then, for such an input, drops that conversion and converts its operand to the underlying type instead.
     // So (int?)5 on an int? input is read as (int)5, a constant, although (int?)5 itself is not one; only the outermost cast is dropped, so (int?)(int?)5 stays a non-constant.
     // A null constant is kept as it is, because it is compared with the nullable value itself.
-    private Operand CastToInputAsUnderlying(Operand value, Node at, TypeSym input)
+    private Operand CastToInputAsUnderlying(Operand value, Syntax at, TypeSym input)
     {
         if (input.Kind != TypeKind.Nullable) return value;
         var cast = at;
-        while (cast.Kind == NodeKind.Paren) cast = cast.A!;
-        if (cast.Kind != NodeKind.Cast || value.Const != null || value.Type.Canon != input.Canon) return value;
+        while (cast is ParenSyntax paren) cast = paren.Inner;
+        if (!(cast is CastSyntax) || value.Const != null || value.Type.Canon != input.Canon) return value;
+        var written = (CastSyntax)cast;
         // The cast as written has already reported what is wrong with the conversion, and bound its operand: here the operand is converted another way
         int save = _c.Diags.Items.Count;
         int temps = _b.Temps.Count;
         _b.Quiet++;
-        var operand = _b.Exprs.Bind(cast.B!, input);
-        var underlying = _b.Conv.Cast(cast, operand, cast.B!, input.Elem, _b.Pos(cast));
+        var operand = _b.Exprs.Bind(written.Value, input);
+        var underlying = _b.Conv.Cast(written, operand, written.Value, input.Elem, _b.Pos(written));
         _b.Quiet--;
         _b.DropTemps(temps);
         _c.Diags.Truncate(save);
@@ -218,10 +223,10 @@ public sealed class PatternBinder
     }
 
     // null written as the null literal under any number of casts ((int?)null). default of a nullable value type also has the null constant here, but C# does not take it as a constant
-    private static bool IsCastOfNullLiteral(Node e)
+    private static bool IsCastOfNullLiteral(Syntax e)
     {
-        while (e.Kind == NodeKind.Paren) e = e.A!;
-        return e.Kind == NodeKind.NullLit || e.Kind == NodeKind.Cast && IsCastOfNullLiteral(e.B!);
+        while (e is ParenSyntax paren) e = paren.Inner;
+        return e is NullLiteralSyntax || e is CastSyntax cast && IsCastOfNullLiteral(cast.Value);
     }
 
     // Member of a host (--ref) enum. It is a constant in C#, but the host holds the value, so it is not folded to a constant
@@ -236,63 +241,63 @@ public sealed class PatternBinder
     {
         switch (p.Kind)
         {
-            case NodeKind.PatRel:
-            case NodeKind.PatProp:
-            case NodeKind.PatType:
-            case NodeKind.PatDecl:
+            case PatKind.Rel:
+            case PatKind.Prop:
+            case PatKind.Type:
+            case PatKind.Decl:
                 return true;
-            case NodeKind.PatConst:
+            case PatKind.Const:
                 return !(p.Value.IsBound && p.Value.Const != null && p.Value.Const.Kind == ConstKind.Null);
-            case NodeKind.PatAnd:
+            case PatKind.And:
                 return NarrowsToUnderlying(p.A!) || NarrowsToUnderlying(p.B!);
-            case NodeKind.PatOr:
+            case PatKind.Or:
                 return NarrowsToUnderlying(p.A!) && NarrowsToUnderlying(p.B!);
         }
         return false;
     }
 
     /// <summary>pattern p を、型 input の入力に対して bind する。typeTest: p は pattern でなく型の test (`x is T`) の型。narrowed: `and` の前の pattern が、nullable な値型の入力を中の型に絞った。</summary>
-    public Pat Pattern(Node p, TypeSym input, bool typeTest, bool narrowed)
+    public Pat Pattern(PatternSyntax p, TypeSym input, bool typeTest, bool narrowed)
     {
-        switch (p.Kind)
+        switch (p)
         {
-            case NodeKind.PatDiscard:
-                return new Pat(p, NodeKind.PatDiscard, input);
-            case NodeKind.PatVar:
+            case DiscardPatternSyntax:
+                return new Pat(p, PatKind.Discard, input);
+            case VarPatternSyntax variable:
                 {
-                    var l = new LocalSym(p.Text, input);
+                    var l = new LocalSym(variable.Name, input);
                     BinderState.Track(l);
                     _b.Declare(p, l);
-                    var r = new Pat(p, NodeKind.PatVar, input);
+                    var r = new Pat(p, PatKind.Var, input);
                     r.Local = l;
                     return r;
                 }
-            case NodeKind.PatType:
+            case TypePatternSyntax typePattern:
                 {
-                    if (TryResolveTypeQuiet(p.A!, out var t))
+                    if (TryResolveTypeQuiet(typePattern.Type, out var t))
                     {
-                        CheckNullableTestType(p.A!, t, typeTest);
+                        CheckNullableTestType(typePattern.Type, t, typeTest);
                         CheckTypeTest(input, t, p);
-                        return new Pat(p, NodeKind.PatType, t);
+                        return new Pat(p, PatKind.Type, t);
                     }
                     // A type syntax that names no type is the expression of a constant
-                    return Constant(p, TypeNodeToExpr(p.A!), input, narrowed);
+                    return Constant(p, TypeNodeToExpr(typePattern.Type), input, narrowed);
                 }
-            case NodeKind.PatDecl:
+            case DeclPatternSyntax decl:
                 {
-                    var t = _d.ResolveType(p.A!, _b.Scope!);
-                    CheckNullableTestType(p.A!, t, false);
+                    var t = _d.ResolveType(decl.Type, _b.Scope!);
+                    CheckNullableTestType(decl.Type, t, false);
                     CheckTypeTest(input, t, p);
-                    var l = new LocalSym(p.Text, t);
+                    var l = new LocalSym(decl.Name, t);
                     BinderState.Track(l);
                     _b.Declare(p, l);
-                    var r = new Pat(p, NodeKind.PatDecl, t);
+                    var r = new Pat(p, PatKind.Decl, t);
                     r.Local = l;
                     return r;
                 }
-            case NodeKind.PatConst:
-                return Constant(p, p.A!, input, narrowed);
-            case NodeKind.PatRel:
+            case ConstPatternSyntax constant:
+                return Constant(p, constant.Value, input, narrowed);
+            case RelPatternSyntax relational:
                 {
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
                     // The constant is read off the pattern: its expression is not a node of the tree
@@ -300,67 +305,67 @@ public sealed class PatternBinder
                     bool refusedHere = _b.RefusedHere;
                     int refusals = _b.Refusals;
                     int temps = _b.Temps.Count;
-                    var written = _b.Exprs.Bind(p.A!, target);
-                    var given = CastToInputAsUnderlying(written, p.A!, narrowed ? target : input);
-                    var value = _b.Conv.Classify(given, target, p.A!);
+                    var written = _b.Exprs.Bind(relational.Value, target);
+                    var given = CastToInputAsUnderlying(written, relational.Value, narrowed ? target : input);
+                    var value = _b.Conv.Classify(given, target, relational.Value);
                     _b.DropRefusals(refused, refusedHere, refusals);
                     _b.DropTemps(temps);
                     bool host = IsHostEnumMember(given);
-                    if (value.Const == null && !host) Error("CS0150", "A constant value is expected", p.A!);
+                    if (value.Const == null && !host) Error("CS0150", "A constant value is expected", relational.Value);
                     // NaN compares false with every value, so a relational pattern cannot use it as its bound
-                    else if (value.Const != null && value.Const.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", p.A!);
+                    else if (value.Const != null && value.Const.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", relational.Value);
                     if (!target.IsNumeric && target.Kind != TypeKind.Enum && !target.IsError) Error("CS8781", "Relational patterns may not be used for a value of type '" + target.Display() + "'", p);
-                    var r = new Pat(p, NodeKind.PatRel, input);
+                    var r = new Pat(p, PatKind.Rel, input);
                     r.Value = value;
-                    r.ValueSyntax = p.A;
+                    r.ValueSyntax = relational.Value;
                     if (host) r.HostValue = ((BoundConst)given.E).Value;
                     return r;
                 }
-            case NodeKind.PatNot:
+            case NotPatternSyntax negated:
                 {
-                    var r = new Pat(p, NodeKind.PatNot, input);
-                    r.A = Pattern(p.A!, input, false, narrowed);
+                    var r = new Pat(p, PatKind.Not, input);
+                    r.A = Pattern(negated.Inner, input, false, narrowed);
                     return r;
                 }
-            case NodeKind.PatAnd:
+            case AndPatternSyntax both:
                 {
-                    var r = new Pat(p, NodeKind.PatAnd, input);
-                    r.A = Pattern(p.A!, input, false, narrowed);
-                    r.B = Pattern(p.B!, r.A.Kind == NodeKind.PatType || r.A.Kind == NodeKind.PatDecl ? r.A.Type : input, false, narrowed || NarrowsToUnderlying(r.A));
+                    var r = new Pat(p, PatKind.And, input);
+                    r.A = Pattern(both.Left, input, false, narrowed);
+                    r.B = Pattern(both.Right, r.A.Kind == PatKind.Type || r.A.Kind == PatKind.Decl ? r.A.Type : input, false, narrowed || NarrowsToUnderlying(r.A));
                     return r;
                 }
-            case NodeKind.PatOr:
+            case OrPatternSyntax either:
                 {
-                    var r = new Pat(p, NodeKind.PatOr, input);
-                    r.A = Pattern(p.A!, input, false, narrowed);
-                    r.B = Pattern(p.B!, input, false, narrowed);
+                    var r = new Pat(p, PatKind.Or, input);
+                    r.A = Pattern(either.Left, input, false, narrowed);
+                    r.B = Pattern(either.Right, input, false, narrowed);
                     return r;
                 }
-            case NodeKind.PatProp:
+            case PropertyPatternSyntax property:
                 {
                     var t = input;
-                    if (p.A != null)
+                    if (property.Type != null)
                     {
-                        t = _d.ResolveType(p.A, _b.Scope!);
-                        CheckNullableTestType(p.A, t, false);
+                        t = _d.ResolveType(property.Type, _b.Scope!);
+                        CheckNullableTestType(property.Type, t, false);
                         CheckTypeTest(input, t, p);
                     }
-                    var r = new Pat(p, NodeKind.PatProp, t);
-                    r.Typed = p.A != null;
-                    if (p.List != null)
+                    var r = new Pat(p, PatKind.Prop, t);
+                    r.Typed = property.Type != null;
+                    if (property.Subs != null)
                     {
                         r.Members = new List<PatMember>();
-                        foreach (var sub in p.List)
+                        foreach (var sub in property.Subs)
                         {
-                            var found = _b.Lookup.Member(sub, t, t.Kind == TypeKind.Nullable ? t.Elem : t, sub.Text, false);
+                            var found = _b.Lookup.Member(sub, t, t.Kind == TypeKind.Nullable ? t.Elem : t, sub.Name, false);
                             var mt = found.Type;
-                            r.Members.Add(new PatMember(sub, found, mt, Pattern(sub.A!, mt, false, false)));
+                            r.Members.Add(new PatMember(sub, found, mt, Pattern(sub.Pattern, mt, false, false)));
                         }
                     }
-                    if (p.Text != "")
+                    if (property.Name != "")
                     {
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
-                        var l = new LocalSym(p.Text, p.A == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
+                        var l = new LocalSym(property.Name, property.Type == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
                         BinderState.Track(l);
                         _b.Declare(p, l);
                         r.Local = l;
@@ -369,20 +374,20 @@ public sealed class PatternBinder
                 }
         }
         Error("CS8504", "Pattern is not supported", p);
-        return new Pat(p, p.Kind, input);
+        return new Pat(p, PatKind.Discard, input);
     }
 
-    // A constant pattern: value is the expression of the constant
-    private Pat Constant(Node p, Node valueSyntax, TypeSym input, bool narrowed)
+    // A constant pattern: valueSyntax is the expression of the constant (the type of a type pattern that names no type when it is no name)
+    private Pat Constant(PatternSyntax p, Syntax valueSyntax, TypeSym input, bool narrowed)
     {
-        var r = new Pat(p, NodeKind.PatConst, input);
+        var r = new Pat(p, PatKind.Const, input);
         var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
         // The constant is read off the pattern: its expression is not a node of the tree
         int refused = _b.RefusedCount;
         bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
         int temps = _b.Temps.Count;
-        var written = _b.Exprs.Bind(valueSyntax, target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? null : target);
+        var written = valueSyntax is ExprSyntax expr ? _b.Exprs.Bind(expr, target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? null : target) : NoExpression(valueSyntax);
         var valueInput = narrowed ? target : input;
         var value = CastToInputAsUnderlying(written, valueSyntax, valueInput);
         _b.DropRefusals(refused, refusedHere, refusals);
@@ -409,25 +414,32 @@ public sealed class PatternBinder
         return r;
     }
 
+    // A type that is not a name (an array, a nullable or a tuple type) read as the expression of a constant: it is not an expression term
+    private Operand NoExpression(Syntax type)
+    {
+        Error("CS1525", "Invalid expression term", type);
+        return _b.Bad(TypeSym.ErrorType, _b.Pos(type));
+    }
+
     // C# takes a nullable type only as the type of a type test, and there only a nullable value type (`x is int?`)
-    private void CheckNullableTestType(Node typeNode, TypeSym t, bool typeTest)
+    private void CheckNullableTestType(TypeSyntax typeNode, TypeSym t, bool typeTest)
     {
         if (t.IsError) return;
         bool value = t.Kind == TypeKind.Nullable;
-        if (!value && typeNode.Kind != NodeKind.NullableType) return;
+        if (!value && !(typeNode is NullableTypeSyntax)) return;
         if (typeTest && value) return;
         string underlying = value ? t.Elem.Display() : t.Display();
         if (typeTest) Error("CS8650", "It is not legal to use nullable reference type '" + underlying + "?' in an is-type expression; use the underlying type '" + underlying + "' instead.", typeNode);
         else Error("CS8116", "It is not legal to use nullable type '" + underlying + "?' in a pattern; use the underlying type '" + underlying + "' instead.", typeNode);
     }
 
-    private void CheckTypeTest(TypeSym input, TypeSym t, Node at)
+    private void CheckTypeTest(TypeSym input, TypeSym t, Syntax at)
     {
         if (input.IsError || t.IsError) return;
         // Delegate types have no runtime type representation (VM and C closures do not carry the delegate type)
-        if (t.Kind == TypeKind.Delegate || t.Decl != null && t.Decl.Decl.Has(Mods.Delegate))
+        if (t.Kind == TypeKind.Delegate || t.Decl != null && (t.Decl.Decl.Mods & Mods.Delegate) != 0)
         {
-            _c.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
+            _c.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
             return;
         }
         switch (t.Kind)
@@ -439,7 +451,7 @@ public sealed class PatternBinder
             case TypeKind.HashSet:
             case TypeKind.Queue:
                 // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), at);
+                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, at);
                 break;
             case TypeKind.String:
             case TypeKind.Int:
@@ -447,7 +459,7 @@ public sealed class PatternBinder
             case TypeKind.Bool:
                 break;
             default:
-                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), at);
+                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, at);
                 break;
         }
         if (input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon) return;
@@ -460,27 +472,27 @@ public sealed class PatternBinder
 
     // ---- The patterns of the bound tree ----
 
-    private BoundCase NoCase(string what, Node at)
+    private BoundCase NoCase(string what, Syntax at)
     {
         _b.Refuse(what, at);
         return new BoundCase(new BoundDiscardPattern(BoundPos.None), null, null);
     }
 
-    private BoundPattern NoPattern(string what, Node at)
+    private BoundPattern NoPattern(string what, Syntax at)
     {
         _b.Refuse(what, at);
         return new BoundDiscardPattern(BoundPos.None);
     }
 
     /// <summary>根の位置の pattern (is の右、case、arm) と、その `when`。根の pattern は変数を持てる。input は入力の型。</summary>
-    public BoundCase Case(Pat p, Node? whenSyntax, BoundExpr? when, TypeSym input)
+    public BoundCase Case(Pat p, Syntax? whenSyntax, BoundExpr? when, TypeSym input)
     {
         LocalSym? local = null;
         BoundPattern pattern;
         var syntax = p.Syntax;
-        // `T _` is the type pattern T
-        bool named = p.Local != null && syntax.Text != "_";
-        if (p.Kind == NodeKind.PatDecl)
+        // `T _` is the type pattern T (a variable has the name its pattern writes)
+        bool named = p.Local != null && p.Local.Name != "_";
+        if (p.Kind == PatKind.Decl)
         {
             if (!IsTested(input, p.Type)) return NoCase("pattern " + p.Type.Name + " on " + input.Name, syntax);
             pattern = new BoundTypePattern(p.Type, _b.Pos(syntax));
@@ -494,7 +506,7 @@ public sealed class PatternBinder
             }
         }
         // `var x` takes the input as it is
-        else if (p.Kind == NodeKind.PatVar)
+        else if (p.Kind == PatKind.Var)
         {
             pattern = new BoundDiscardPattern(_b.Pos(syntax));
             if (named)
@@ -503,7 +515,7 @@ public sealed class PatternBinder
                 local = p.Local;
             }
         }
-        else if (p.Kind == NodeKind.PatProp && p.Local != null)
+        else if (p.Kind == PatKind.Prop && p.Local != null)
         {
             pattern = Property(p, input);
             if (named)
@@ -521,8 +533,8 @@ public sealed class PatternBinder
     // The type a pattern that tests a type gives the input when it matches (null for a pattern that tests none): what the right side of `and` is tested on
     private static TypeSym? NarrowedBy(Pat p, TypeSym input)
     {
-        if (p.Kind == NodeKind.PatType || p.Kind == NodeKind.PatDecl) return p.Type;
-        if (p.Kind == NodeKind.PatProp) return p.Typed ? p.Type : IsNullable(input) ? input.Elem : null;
+        if (p.Kind == PatKind.Type || p.Kind == PatKind.Decl) return p.Type;
+        if (p.Kind == PatKind.Prop) return p.Typed ? p.Type : IsNullable(input) ? input.Elem : null;
         return null;
     }
 
@@ -533,19 +545,19 @@ public sealed class PatternBinder
         var origin = _b.Pos(syntax);
         switch (p.Kind)
         {
-            case NodeKind.PatDiscard:
+            case PatKind.Discard:
                 return new BoundDiscardPattern(origin);
-            case NodeKind.PatConst:
+            case PatKind.Const:
                 {
                     var value = PatternConstant(p, input);
                     if (value == null) return new BoundDiscardPattern(origin);
                     return new BoundConstPattern(value, origin);
                 }
-            case NodeKind.PatRel:
+            case PatKind.Rel:
                 {
                     var held = IlTypes.UnwrapNullable(input);
                     BoundBinaryOp op;
-                    string text = syntax.Text;
+                    string text = ((RelPatternSyntax)syntax).Op;
                     bool known = text == "<" || text == "<=" || text == ">" || text == ">=";
                     if (!known || !IsPlain(input) || !OperatorBinder.OperatorOf(text, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op)) return NoPattern("pattern " + text + " on " + input.Name, syntax);
                     if (IlTypes.IsUIntEnum(held)) op = Unsigned(op);
@@ -554,30 +566,28 @@ public sealed class PatternBinder
                     if (value.Value.Kind == ConstKind.Null) return NoPattern("pattern " + text + " null", syntax);
                     return new BoundRelationalPattern(op, value, origin);
                 }
-            case NodeKind.PatType:
+            case PatKind.Type:
                 if (!IsTested(input, p.Type)) return NoPattern("pattern " + p.Type.Name + " on " + input.Name, syntax);
                 return new BoundTypePattern(p.Type, origin);
-            case NodeKind.PatNot:
+            case PatKind.Not:
                 return new BoundNotPattern(Bound(p.A!, input), origin);
-            case NodeKind.PatAnd:
-            case NodeKind.PatOr:
+            case PatKind.And:
+            case PatKind.Or:
                 {
                     var left = Bound(p.A!, input);
                     // The right side of `and` after a pattern that tests a type is bound for an input of that type
-                    var narrowed = p.Kind == NodeKind.PatAnd ? NarrowedBy(p.A!, input) : null;
+                    var narrowed = p.Kind == PatKind.And ? NarrowedBy(p.A!, input) : null;
                     if (narrowed != null && (narrowed.Canon == input.Canon || !IsPlain(narrowed))) narrowed = null;
                     var right = Bound(p.B!, narrowed != null ? narrowed : input);
-                    if (p.Kind == NodeKind.PatAnd) return new BoundAndPattern(left, right, narrowed, origin);
+                    if (p.Kind == PatKind.And) return new BoundAndPattern(left, right, narrowed, origin);
                     return new BoundOrPattern(left, right, origin);
                 }
-            case NodeKind.PatProp:
+            case PatKind.Prop:
                 if (p.Local != null) return NoPattern("pattern variable inside a pattern", syntax);
                 return Property(p, input);
-            case NodeKind.PatDecl:
-            case NodeKind.PatVar:
-                return NoPattern("pattern variable inside a pattern", syntax);
         }
-        return NoPattern("pattern " + p.Kind, syntax);
+        // Decl and Var
+        return NoPattern("pattern variable inside a pattern", syntax);
     }
 
     // The order of the numbers of a uint enum
@@ -597,8 +607,13 @@ public sealed class PatternBinder
         var origin = _b.Pos(value);
         var c = p.Value.IsBound ? p.Value.Const : null;
         var x = value;
-        while ((x.Kind == NodeKind.Paren || x.Kind == NodeKind.Cast) && (x.Kind == NodeKind.Cast ? x.B : x.A) != null) x = x.Kind == NodeKind.Cast ? x.B! : x.A!;
-        if (x.Kind == NodeKind.NullLit) c = new ConstValue(ConstKind.Null);
+        while (true)
+        {
+            if (x is ParenSyntax paren) x = paren.Inner;
+            else if (x is CastSyntax cast) x = cast.Value;
+            else break;
+        }
+        if (x is NullLiteralSyntax) c = new ConstValue(ConstKind.Null);
         // A member of an enum is its number
         if (c == null && p.HostValue != null) c = ConstValue.OfInt(p.HostValue.I);
         if (c == null || !IsPlain(input))
@@ -652,8 +667,8 @@ public sealed class PatternBinder
             foreach (var sub in p.Members)
             {
                 var s = sub.Found.Sym;
-                if (sub.Syntax.Text == "" || s == null || s.IsStatic || (s.Builtin != "") != builtin || sub.Syntax.A == null || !IsPlain(sub.Type)) return NoPattern("property pattern member", syntax);
-                if (builtin && !(IsCount(s.Builtin) && s.BuiltinOwner == BoundTypes.BuiltinOwner(input) && sub.Type.Kind == TypeKind.Int)) return NoPattern("property pattern member " + sub.Syntax.Text + " of " + input.Name, syntax);
+                if (sub.Syntax.Name == "" || s == null || s.IsStatic || (s.Builtin != "") != builtin || !IsPlain(sub.Type)) return NoPattern("property pattern member", syntax);
+                if (builtin && !(IsCount(s.Builtin) && s.BuiltinOwner == BoundTypes.BuiltinOwner(input) && sub.Type.Kind == TypeKind.Int)) return NoPattern("property pattern member " + sub.Syntax.Name + " of " + input.Name, syntax);
                 bool element = builtin || holder.Kind == TypeKind.Tuple && s.Kind == SymKind.Field && s.Owner == null;
                 if (!element && (s.Owner == null || s.Owner != holder.Decl)) return NoPattern("property pattern member of another type", syntax);
                 bool accessed = sub.Found.Kind == RefKind.Property && IsAccessed(s);

@@ -32,8 +32,9 @@ tcs/
   Compiler/            compiler (namespace Tcs)
     Text.cs              ソース (Utf8Bytes)、行の表、診断
     BuiltinTable.cs      組み込みの runtime の操作の表 (BuiltinOp と、行ごとの引数の種類と Effect)。番号は VM の runtime 関数の番号 (gen-builtins.py が tcsvm_builtins.h と一緒に作る。古いとテスト tools.gen-builtins が落ちる)
-    Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)
-    Syntax.cs            構文木 (種類の enum と、slot を持つ 1 つの Node class)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
+    Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)。file の token を並列の配列 (TokenList) に書く
+    Syntax.cs            構文木の定義 (family の interface と、種類ごとの record) と、parse した file (SyntaxFile: token と木)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
+    SyntaxNodes.cs       Syntax.cs から gen-syntaxnodes.py が作る: 子の列挙、node を報告する token、子の token が親の中にあることの検査 (古いとテスト tools.gen-syntaxnodes が落ちる)
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
     Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
@@ -113,7 +114,9 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 - 再帰下降の parser。generic な method の型引数の `<` と比較、lambda と括弧式などの曖昧さは先読みで決める
 - 誤りは診断に積んで読み進める (例外は無い)
-- 構文木は種類の enum と slot (`A`〜`D`、`List`、`List2`、`List3`) を持つ 1 つの `Node` class で、束縛の結果 (型、symbol、定数) も同じ Node の field に書く。継承の無いサブセットでは、種類ごとの class にすると走査のたびに型 switch が要る
+- token は file ごとに 1 つの並列の配列 (`TokenList`: 種類、開始、終了、読んだ text) に入る。trivia (空白、comment、directive) は token でない。補間文字列は、開始、文字列の部分、穴 (穴の開始、式の token、穴の終わりの `End`、書式)、終わりの token の列になる
+- 構文木は family の interface (`ExprSyntax`、`StmtSyntax`、`TypeSyntax`、`PatternSyntax`、`MemberSyntax`) と種類ごとの record で、`Syntax.cs` がその定義である。node は位置を token の番号 (`First`、`Last`) で持ち、file を持たない。名前、演算子、literal の値は読んだ text として持つ。束縛の結果は持たない
+- parse は source の text だけの関数で、`SyntaxFile` (token、木、診断) を作る。file の役割 (--ref、library) は読まない。サブセットの外の形の報告は別に持ち、session が --ref の file では報告しない
 - サブセットの外の構文 (try / throw、goto、local function など) も読み、TCS1001 で報告する。読み飛ばした式と文は、報告したことを表す node (`Unsupported`) として残り、宣言と束縛を続けて中の API と構文を報告する。断った local function の名前は、その block の中で型が error の local である
 - C# の構文の誤りがある program は、宣言も束縛もしない。parser は読めなかった所の node を持たないので、名前、型、本体が欠けて、その欠けがまた報告されるためである
 
@@ -197,7 +200,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` の誤りは 2 種類である: 出力の上限と command が指す入口 (`Limit`。型、関数、register の数、jump の届く範囲、struct の入れ子の深さと、program に無い entry や export。IL についてではなく、この出力についての誤り) と、IL の検査 (`IlTypeCheck`、`IlOrderCheck`、組み込みの呼び出しの決まり) を通った IL では起きないはずのもの (`Internal`。`internal:` で始まる compiler の不具合)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
-| reflection が無い | bound tree と IL のノードの子の列挙、書き換え、hash、stage ごとの検査、診断用のテキスト (lambda の本文の指紋に使う) は `gen-boundnodes.py` と `gen-ilnodes.py` が `Bound.cs` と `Il.cs` の record から生成する |
+| reflection が無い | 構文木、bound tree、IL のノードの子の列挙、書き換え、hash、stage ごとの検査、診断用のテキスト (lambda の本文の指紋に使う) は `gen-syntaxnodes.py`、`gen-boundnodes.py`、`gen-ilnodes.py` が `Syntax.cs`、`Bound.cs`、`Il.cs` の record から生成する |
 | C backend の Dictionary の key は int と string と host の class | compiler は int と string を key にする Dictionary だけを使い、symbol に付ける情報は symbol や Node の field に持つ |
 | double / long が無い | int の定数式の overflow の検出は手で書く (`checked` は fault するだけで捕まえられない)。uint の 16 進リテラルは 32 bit の 2 の補数で持つ |
 

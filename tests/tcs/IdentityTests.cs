@@ -137,7 +137,7 @@ public class IdentityTests
         var r = new List<(string, EntityId)>();
         foreach (var d in c.Types)
         {
-            if (d.Decl.File.Path != "p.cs") continue;
+            if (d.File.Path != "p.cs") continue;
             r.Add((d.FullName, d.Id));
             foreach (var m in d.Members.Concat(d.Ctors))
             {

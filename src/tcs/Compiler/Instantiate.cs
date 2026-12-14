@@ -284,6 +284,7 @@ public sealed class Instances
         r.IsOut = p.IsOut;
         r.IsByRef = p.IsByRef;
         r.Default = p.Default;
+        r.DefaultFile = p.DefaultFile;
         r.IsThis = p.IsThis;
         return r;
     }

@@ -37,14 +37,17 @@ public sealed class TokenList
     // Ident and Keyword: the name (without the verbatim @, escapes read). Punct: the operator. StringLit and InterpText: the value.
     // IntLit / FloatLit: the text without '_' (including the suffix). CharLit: the code unit, in decimal. InterpFormat: the format (empty when it is malformed)
     public readonly string[] Text;
+    // `#nullable enable` is written in the file. It affects only the type notation for the C backend (a reference-type var local gets `?`); ranges within the file are not considered
+    public readonly bool NullableEnabled;
 
-    public TokenList(int count, TokenKind[] kind, int[] start, int[] end, string[] text)
+    public TokenList(int count, TokenKind[] kind, int[] start, int[] end, string[] text, bool nullableEnabled)
     {
         Count = count;
         Kind = kind;
         Start = start;
         End = end;
         Text = text;
+        NullableEnabled = nullableEnabled;
     }
 
     // Whether trivia stands between token i - 1 and token i
@@ -59,6 +62,8 @@ public sealed class TokenSink
     private int[] _start;
     private int[] _end;
     private string[] _text;
+    // A lexer read `#nullable enable`
+    private bool _nullable;
 
     // bytes: the length of the text, from which the room for its tokens is guessed (code has a token for every five bytes or so)
     public TokenSink(int bytes)
@@ -100,7 +105,9 @@ public sealed class TokenSink
         _text = text;
     }
 
-    public TokenList ToList() => new TokenList(_count, _kind, _start, _end, _text);
+    public void NullableEnabled() => _nullable = true;
+
+    public TokenList ToList() => new TokenList(_count, _kind, _start, _end, _text, _nullable);
 }
 
 public sealed class Lexer
@@ -312,8 +319,8 @@ public sealed class Lexer
         switch (name)
         {
             case "nullable":
-                // Annotation context. It affects only the type notation for the C backend (a reference-type var local gets `?`). Ranges within the file are not considered
-                if (rest == "enable") _file.NullableEnabled = true;
+                // Annotation context (TokenList.NullableEnabled)
+                if (rest == "enable") _out.NullableEnabled();
                 return;
             case "region":
             case "endregion":
@@ -567,7 +574,6 @@ public sealed class Lexer
         if (_pos > run) parts.Add(_file.Slice(run, _pos));
         string text = string.Join("", parts);
         _out.Add(!verbatim && !escaped && Strings.IsKeyword(text) ? TokenKind.Keyword : TokenKind.Ident, start, _pos, text);
-        _file.Identifiers.Add(text);
     }
 
     private void Number(int start)

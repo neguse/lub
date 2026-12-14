@@ -679,7 +679,9 @@ public sealed class ParamSym
     public bool IsOut;
     // ref / in / out parameter (distinguishes overloads from value parameters)
     public bool IsByRef;
-    public Node? Default;
+    // The default value as written, and the file it is written in (a call in another file binds it)
+    public ExprSyntax? Default;
+    public SyntaxFile? DefaultFile;
     public bool IsThis;
 
     public ParamSym(string name, TypeSym type)
@@ -702,7 +704,10 @@ public sealed class Symbol
     public TypeSym Type;
     public bool IsStatic;
     public List<ParamSym>? Params;
-    public Node? Decl;
+    // The declaration (a VarDeclaratorSyntax of a field, a PropertySyntax, a MethodSyntax, a CtorSyntax, an OperatorSyntax, an EnumMemberSyntax,
+    // the ParamSyntax of a record's positional parameter), and the file it is written in
+    public Syntax? Decl;
+    public SyntaxFile? DeclFile;
     // Names of the method's type arguments
     public List<string>? TypeParams;
     // Name in IL (overload-distinguished name for methods, host name for members of --ref types, renamed name for locals)
@@ -773,6 +778,7 @@ public sealed class Symbol
     public void DeclaredAs(Symbol from)
     {
         Decl = from.Decl;
+        DeclFile = from.DeclFile;
         Modifiers = from.Modifiers;
         Operator = from.Operator;
         HasBody = from.HasBody;
@@ -844,7 +850,9 @@ public sealed class TypeDeclSym
     public IlRef? CtorRef;
     public IlRef? EqualityRef;
     public int DeclKind;
-    public Node Decl;
+    public TypeDeclSyntax Decl;
+    // The file the declaration is written in
+    public SyntaxFile Syntax;
     public TypeDeclSym? Outer;
     public bool IsStatic;
     public bool IsRef;
@@ -876,8 +884,9 @@ public sealed class TypeDeclSym
     public List<TypeSym>? OpenArgs;
     public TypeSym? Closed;
 
-    public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, int declKind, Node decl)
+    public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, int declKind, TypeDeclSyntax decl, SyntaxFile syntax)
     {
+        Syntax = syntax;
         Table = table;
         Id = id;
         Name = name;
@@ -889,13 +898,13 @@ public sealed class TypeDeclSym
     }
 
     // The file the type is declared in, and the modifiers written on its declaration (Mods)
-    public SourceFile File => Decl.File;
-    public int Modifiers => Decl.Flags;
+    public SourceFile File => Syntax.Source;
+    public int Modifiers => Decl.Mods;
 
     /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
     public TypeDeclSym Close(EntityId id, string name, string fullName, string ns)
     {
-        return new TypeDeclSym(Table, id, name, fullName, ns, DeclKind, Decl);
+        return new TypeDeclSym(Table, id, name, fullName, ns, DeclKind, Decl, Syntax);
     }
 
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;
