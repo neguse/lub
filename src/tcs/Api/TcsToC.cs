@@ -25,7 +25,7 @@ public sealed class TcsToC
         if (_emitter != null) return StepEmit();
         if (_compile == null)
         {
-            _compile = TcsCompile.Il();
+            _compile = TcsCompile.Il(Outputs.C);
             _compile.Inputs = Inputs;
         }
         var compiled = _compile.Step();
@@ -33,18 +33,10 @@ public sealed class TcsToC
         // The compile tree is no longer needed, so release it (it is collected at the next step boundary)
         _compile = null;
         if (compiled.Failed) return compiled;
-        // C has no way to decide the compliance errors that the tcs VM accepts, so any error stops
-        var errors = new List<Diagnostic>();
-        foreach (var d in compiled.Diagnostics)
-        {
-            if (d.IsError) errors.Add(d);
-        }
         // Bodies and expressions that could not be turned into IL become null, and C would either stop at the caller with "no IL body" or silently use the default value for an initializer,
         // so stop here and report the reason and location (the same message as tcs vm and tcs check)
-        if (errors.Count == 0)
-        {
-            foreach (var ie in compiled.Il!.InternalErrors) errors.Add(Diagnostic.Plain("internal: " + ie));
-        }
+        var errors = new List<Diagnostic>();
+        foreach (var ie in compiled.Il!.InternalErrors) errors.Add(Diagnostic.Plain("internal: " + ie));
         if (errors.Count > 0)
         {
             compiled.Kind = "error";

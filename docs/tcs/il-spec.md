@@ -40,7 +40,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - IL は generic を、program が使う閉じた型と method ごとに持つ (単相化)。型引数も閉じていない generic の型も IL には無い。IL ノードはすべて単型（examples 決定 3）
 - null は ref・string・List・Queue・HashSet・Dict・関数型の値。i32 / f32 / bool / V は
   非 null
-- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列の要素と Dictionary の値に値なし (null) を入れる形は TCS1003 で止める (§11)。List の要素は値なしを持てる
+- `T?` は「値なし」を持つ独立した型（T244）で、IL は明示ノードで操作する: `IlNullableWrap` (T → T?)、`IlNullableHasValue`、`IlNullableValue` (値なしは fault §12)、`IlNullableGetOrDefault` (`??` / GetValueOrDefault。既定値は値なしのときだけ評価)、`IlLiftedBin` / `IlLiftedUn` (lifted 演算子: 片方でも値なしなら値なし、比較は false、Eq / Ne は両方値なしで等しい、`bool?` の `&` `|` は三値論理)。`x?.M` は receiver を一時の変数に 1 回評価し、null でないとき (`T?` receiver は `IlNullableHasValue` が真のとき) だけ続きを評価する。`T?` receiver の続きは `IlNullableValue` (copy) に対して member を参照する。結果が非 nullable 値型なら `IlNullableWrap` で `T?` に揃え、receiver が null の側は値なし (参照型なら null) になる。`??=` も `T?` では `not IlNullableHasValue` で判定する (T247)。式位置の `a ??= b` の値は代入後の a で、a が `T?` なら式の型 `T` に合わせて `IlNullableValue` で中の値を取り出す (代入後は必ず値がある)。意味論の規範は C# §12.4.8 で、dotnet differential がそれを検証する。文字列化 (`__tcs_nstr`) は値なしを空文字列にする (C# の `string.Concat(null)` / 補間と同じ)。backend 表現は tcs VM が register では `bool has` と T の葉、heap では `{ bool has; T v; }`、C が `{ bool has; T v; }`。配列と List の要素、Dictionary の値は値なし (null) を持てる (§11)
 - double / long はサブセット外（TCS1001。il-design §4）
 
 ## 4. 評価モデル
@@ -185,7 +185,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 
 - `T[]`: 固定長、**0-based**。範囲外 index は fault。`new T[n]` は
   default 値で初期化
-- List / Queue / HashSet / Dict: IL は runtime 型として扱い、メンバー呼び出しは intrinsic call (§13)。意味論の規範は TinySystem dotnet facade（T209 で System 委譲実装済み）+ `known-differences.json`。List の要素は null を持てる。配列の要素に null を入れる形 (null の要素の initializer と代入)、要素の default が null の配列を長さで作る形 (参照型 / `T?` の要素の `new T[n]`)、Dictionary の値に null を入れる形は TCS1003 で止める
+- List / Queue / HashSet / Dict: IL は runtime 型として扱い、メンバー呼び出しは intrinsic call (§13)。意味論の規範は TinySystem dotnet facade（T209 で System 委譲実装済み）+ `known-differences.json`。配列と List の要素、Dictionary の値は null を持てる (長さで作る配列の要素は default で、参照型 / `T?` / 型引数の要素は null)
 - string: **不変の octet 列**で、UTF-8 と定める。source literal は UTF-8 符号化で octet 列へ写す。孤立 surrogate を含む literal はこの写像が存在しないためサブセット外（診断）。
   .NET の string だけが UTF-16 で位置を扱う API の結果が backend で揃わないので、Length・index・IndexOf・Substring・`foreach (char c in s)` はサブセット外（TCS1002）。
   文字と byte の位置は TinySystem.Text（§13）。
@@ -265,7 +265,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
 - List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
 - `GC.Collect()` は `IlCall("__tcs_gc_collect", [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
-  書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にする)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。
+  C の出力で書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にし、`tcs c` だけを止める)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。tcs VM ではどこに書いてもよい。
   C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct、foreach が回しているもの) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
 - `Dictionary.Add(key, value)` は `IlCall("Dict.Add", [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる

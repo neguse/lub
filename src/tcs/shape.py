@@ -9,6 +9,7 @@ so a change that meets one has to say so here.
     python3 -I src/tcs/shape.py --check  fails on a broken enforced predicate, or on a met one not marked enforced
 """
 
+import functools
 import os
 import re
 import sys
@@ -34,45 +35,157 @@ def files(directory, ext):
     return out
 
 
-STRING = re.compile(r'@"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\'')
-LINE_COMMENT = re.compile(r"//[^\n]*")
-BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+STRING = r'@"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\''
+COMMENT = r"/\*.*?\*/|//[^\n]*"
+TOKEN = re.compile(STRING + "|" + COMMENT, re.S)
+_CODE = {}
 
 
-def code(path):
-    """The source without comments and string literals, line numbers kept."""
-    text = read(path)
-    text = BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-    text = STRING.sub('""', text)
-    return LINE_COMMENT.sub("", text)
+def code(path, strings=False):
+    """The source without comments, and without string literals unless strings, line numbers kept."""
+    if (path, strings) in _CODE:
+        return _CODE[(path, strings)]
+
+    def blank(m):
+        t = m.group(0)
+        if t.startswith("/"):
+            return "\n" * t.count("\n")
+        return t if strings else '""'
+    _CODE[(path, strings)] = TOKEN.sub(blank, read(path))
+    return _CODE[(path, strings)]
 
 
-def find(paths, pattern):
+def find(paths, pattern, strings=False):
     """file:line for each line of the code of paths that matches pattern."""
     rx = re.compile(pattern)
     hits = []
     for p in paths:
-        for i, line in enumerate(code(p).split("\n"), 1):
+        if not exists(p):
+            hits.append(f"{p}: no such file")
+            continue
+        for i, line in enumerate(code(p, strings).split("\n"), 1):
             if rx.search(line):
                 hits.append(f"{p}:{i}: {line.strip()[:120]}")
     return hits
 
 
+@functools.lru_cache(None)
+def test_methods():
+    out = set()
+    for directory, _, names in os.walk(os.path.join(ROOT, "tests")):
+        if "/obj" not in directory and "/bin" not in directory:
+            for n in names:
+                if n.endswith(".cs"):
+                    out |= set(re.findall(r"\bvoid\s+(\w+)\s*\(", read(os.path.join(directory, n))))
+    return out
+
+
 def test_named(name):
     """The test name, if a test method of that name exists under tests/."""
-    rx = re.compile(r"\bvoid\s+" + re.escape(name) + r"\s*\(")
-    for directory, _, names in os.walk(os.path.join(ROOT, "tests")):
-        if "/obj" in directory or "/bin" in directory:
-            continue
-        for n in names:
-            if n.endswith(".cs"):
-                with open(os.path.join(directory, n), encoding="utf-8") as f:
-                    if rx.search(f.read()):
-                        return []
-    return [f"no test named {name}"]
+    return [] if name in test_methods() else [f"no test named {name}"]
 
 
 # ---- the layers ----
+
+def compiler(*names):
+    return [COMPILER + "/" + n for n in names]
+
+
+# source → AST → symbol table → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
+# Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
+LAYERS = {
+    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs"), []),
+    "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "Identity.cs"), ["shared"]),
+    "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
+    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
+    "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
+                        "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
+                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
+                        "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
+               ["shared", "ast", "symbols", "bound"]),
+    "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
+    "assemble": ([], ["shared", "symbols", "bound", "binder"]),
+    "lowering": (compiler("Instantiate.cs", "LowerPatterns.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
+                 ["shared", "symbols", "bound", "binder", "assemble", "il"]),
+    "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
+                    "IlBuiltins.cs", "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
+    "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "assemble", "il"]),
+    "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
+    "c": (files("src/tcs/CBackend", ".cs"), ["shared", "image", "il"]),
+    "session": (compiler("Session.cs", "Compiler.cs", "Bodies.cs") + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"), None),
+}
+
+
+def layer(name):
+    return LAYERS[name][0]
+
+
+def unplaced():
+    """Files of the compiler that are in no layer or in two, and files a layer lists that do not exist."""
+    placed = {}
+    out = []
+    for name, (paths, _) in LAYERS.items():
+        for p in paths:
+            if p in placed:
+                out.append(f"{p} is in {placed[p]} and {name}")
+            placed[p] = name
+            if not exists(p):
+                out.append(f"{p}: no such file")
+    for d in [COMPILER, "src/tcs/VmBackend", "src/tcs/CBackend", "src/tcs/Api", "src/tcs/Cli"]:
+        for p in files(d, ".cs"):
+            if p not in placed:
+                out.append(f"{p} is in no layer")
+    return out
+
+
+DECL = re.compile(r"\b(?:class|record|struct|enum|interface)\s+([A-Z]\w*)")
+WORD = re.compile(r"(?<![.\w])[A-Z]\w*\b")
+# Where a name that is also a member name is a type: before a variable, a type argument list, [] or ?; as a type argument; after new, is, as
+TYPE_AFTER = re.compile(r"\.[A-Z]|<|>|\[\]|\?\s+\w+\s*[;=,)]|\s+\w+\s*[;=,)(]")
+TYPE_BEFORE = re.compile(r"(\bnew|\bis|\bas|<)\s*$")
+
+
+@functools.lru_cache(None)
+def declarations():
+    """The layers that declare each type name, and the names that are also used as members."""
+    declared = {}
+    members = set()
+    for other, (paths, _) in LAYERS.items():
+        for p in paths:
+            if exists(p):
+                text = code(p)
+                for n in DECL.findall(text):
+                    declared.setdefault(n, set()).add(other)
+                members |= set(re.findall(r"\.([A-Z]\w*)", text))
+    return declared, members
+
+
+def names_outside(name):
+    """References from the files of a layer to types declared in layers it may not name."""
+    declared, members = declarations()
+    paths, allowed = LAYERS[name]
+    ok = set(allowed) | {name}
+    hits = []
+    for p in paths:
+        if not exists(p):
+            continue
+        for i, line in enumerate(code(p).split("\n"), 1):
+            for m in WORD.finditer(line):
+                n = m.group(0)
+                if n not in declared or declared[n] & ok:
+                    continue
+                after, before = line[m.end():], line[:m.start()]
+                if re.match(r"\s*\(", after) and not re.search(r"\bnew\s+$", before):
+                    continue  # a method of the same name
+                if n in members and not TYPE_AFTER.match(after) and not TYPE_BEFORE.search(before):
+                    continue  # a field or property of the same name
+                hits.append(f"{p}:{i}: {n} ({'/'.join(sorted(declared[n]))})")
+    return hits
+
+
+LOWERING = layer("lowering")
+EMITTERS = layer("vm") + layer("c")
 
 # The front end: the only code that reads syntax
 FRONT = {
@@ -92,10 +205,6 @@ def after_binder():
     for d in ["src/tcs/VmBackend", "src/tcs/CBackend", "src/tcs/Api", "src/tcs/Cli"]:
         out += files(d, ".cs")
     return out
-
-
-LOWERING = [COMPILER + "/" + n for n in ["Instantiate.cs", "LowerPatterns.cs", "Order.cs", "Copy.cs", "IlGen.cs"]]
-EMITTERS = files("src/tcs/VmBackend", ".cs") + files("src/tcs/CBackend", ".cs")
 
 
 def node_fields():
@@ -142,6 +251,145 @@ def il_string_fields():
     return hits
 
 
+# ---- reading declarations ----
+
+def records(paths):
+    """(file, name, [(type, parameter)], bases) for each positional record of paths."""
+    out = []
+    for p in paths:
+        for m in re.finditer(r"\brecord\s+(?:struct\s+)?(\w+)\s*\(([^)]*)\)\s*(?::\s*([\w<>,.\s]+?))?\s*[;{]", code(p)):
+            params = []
+            depth, start, text = 0, 0, m.group(2)
+            for i, ch in enumerate(text + ","):
+                depth += (ch == "<") - (ch == ">")
+                if ch == "," and depth == 0:
+                    parts = text[start:i].split()
+                    if len(parts) >= 2:
+                        params.append((" ".join(parts[:-1]), parts[-1]))
+                    start = i + 1
+            bases = {b.strip() for b in (m.group(3) or "").split(",")}
+            out.append((p, m.group(1), params, bases))
+    return out
+
+
+def interfaces(paths):
+    return {n for p in paths for n in re.findall(r"\binterface\s+(\w+)", code(p))}
+
+
+def class_body(path, name):
+    text = code(path)
+    m = re.search(r"\b(?:class|struct)\s+" + name + r"\b[^{;]*\{", text)
+    if not m:
+        return ""
+    depth = 1
+    for i in range(m.end(), len(text)):
+        depth += (text[i] == "{") - (text[i] == "}")
+        if depth == 0:
+            return text[m.end():i]
+    return text[m.end():]
+
+
+FIELD = re.compile(r"^\s*public\s+(?!readonly\b|const\b|static\b|override\b|abstract\b|virtual\b|sealed\b|record\b|class\b|struct\b"
+                   r"|enum\b|interface\b)[\w<>?,\[\]. ]+?\s+(\w+)\s*(?:;|=[^=>])", re.M)
+
+
+def mutable_fields(paths):
+    """name of each public field that is not readonly, and of each property with a setter."""
+    out = []
+    for p in paths:
+        text = code(p)
+        out += [f"{p}: {n}" for n in FIELD.findall(text)]
+        out += [f"{p}: {n}" for n in re.findall(r"\b(\w+)\s*\{\s*get;\s*(?:private\s+)?set;", text)]
+    return out
+
+
+# ---- what the predicates check ----
+
+def il_ops_are_roots():
+    """An operation (IlOp) and a place whose read faults (IlSlot) never sit inside an expression (IlExpr)."""
+    il = layer("il")
+    hits = [f"no interface {n} in the IL" for n in ["IlOp", "IlSlot"] if n not in interfaces(il)]
+    recs = records(il)
+    ops = {"IlOp", "IlSlot"} | {r[1] for r in recs if r[3] & {"IlOp", "IlSlot"}}
+    for p, name, params, bases in recs:
+        if "IlExpr" not in bases:
+            continue
+        if "IlOp" in bases:
+            hits.append(f"{p}: {name} is both an expression and an operation")
+        for t, n in params:
+            if any(re.search(r"\b" + o + r"\b", t) for o in ops):
+                hits.append(f"{p}: {name}.{n} holds an operation inside an expression")
+    return hits
+
+
+def il_kinds(pattern):
+    """IL records whose name matches pattern."""
+    return [f"{p}: {name}" for p, name, _, _ in records(layer("il")) if re.fullmatch(pattern, name)]
+
+
+def il_expressions_holding(pattern):
+    return [f"{p}: {name}.{n}" for p, name, params, bases in records(layer("il")) if "IlExpr" in bases
+            for t, n in params if re.search(pattern, t)]
+
+
+def bound_syntax_kinds():
+    """Bound kinds that are syntax: a parenthesized expression, an identifier, a member access."""
+    return [f"{p}: {name}" for p, name, _, bases in records(layer("bound")) if bases & {"BoundExpr", "BoundStmt"}
+            and re.fullmatch(r"(Bound)?(Paren\w*|Name|Identifier|Ident|SimpleName|MemberAccess|Member)", name)]
+
+
+def symbols_written_after_binding():
+    """Writes, in flow, lowering, IL and image, of a field of a symbol: a field name that no other type the layer may hold also has."""
+    fields = {h.split(": ")[1] for h in mutable_fields(layer("symbols"))}
+    hits = []
+    for name in ["flow", "lowering", "il", "image"]:
+        held = [p for other in [name] + LAYERS[name][1] if other != "symbols" for p in layer(other)]
+        names = sorted(fields - {h.split(": ")[1] for h in mutable_fields(held)})
+        rx = r"\.(" + "|".join(names) + r")(\s*(=(?!=)|\+\+|--|\+=|-=)|\[[^\]]*\]\s*=(?!=)|\.(Add|Remove|Clear|Insert)\()"
+        hits += find(layer(name), rx)
+    return hits
+
+
+def one_builder(type_name, builder):
+    """new type_name( only in the file that declares class builder, and type_name exists."""
+    src = files(COMPILER, ".cs")
+    if not find(src, r"\b(class|record|struct)\s+" + type_name + r"\b"):
+        return [f"no {type_name} in {COMPILER}"]
+    home = [h.split(":")[0] for h in find(src, r"\bclass\s+" + builder + r"\b")]
+    return find([p for p in src if p not in home], r"\bnew\s+" + type_name + r"\s*\(")
+
+
+def interner_only(pattern):
+    src = files(COMPILER, ".cs")
+    home = [h.split(":")[0] for h in find(layer("symbols"), r"\bclass\s+TypeTable\b")]
+    return ([] if home else ["no TypeTable in the symbol table"]) + find([p for p in src if p not in home], pattern)
+
+
+def lvalue_entrances():
+    """Two modules that judge lvalues, and lvalue judgments outside the binder."""
+    src = files(COMPILER, ".cs")
+    modules = find(src, r"\bclass\s+(Lvalues|Places)\b")
+    after = [p for p in src if p not in layer("binder")]
+    return (modules if len(modules) > 1 else []) + find(after, r"\b(Lvalues|Places)\.\w+\(")
+
+
+def record_has(paths, name, wanted):
+    """The record or class name declares each wanted member."""
+    for p in paths:
+        text = code(p)
+        m = re.search(r"\brecord\s+" + name + r"\s*\(([^)]*)\)", text)
+        body = (m.group(1) if m else "") + class_body(p, name)
+        if m or body:
+            return [f"{p}: {name} has no {w}" for w in wanted if not re.search(r"\b" + w + r"\b", body)]
+    return [f"no {name}"]
+
+
+ALL_CS = files(COMPILER, ".cs") + EMITTERS + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs")
+VM_C = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
+MIGRATE = ["src/tcs-runtime/model/tcs_migrate.c", "src/tcs-runtime/model/tcs_migrate.h"]
+HOSTS = ["src/tcs_build.c", "src/tcs_build.h", "src/vm_player.c", "web/player/main.ts"] + files("lider/src/Core", ".cs")
+
+
 # ---- the predicates ----
 # (id, what holds, enforced, check). The text quotes issue #1168 where it states the property.
 
@@ -173,8 +421,8 @@ PREDICATES = [
     ("tuple-is-library", "tuple は library の generic な struct の instantiation で、lowering は tuple を知らない", False,
      lambda: find(LOWERING, r"\bBoundTuple\b")),
     ("no-check-pass", "unsupported は表に無いことで止まり、別の check の pass を持たない", False,
-     lambda: (["src/tcs/Compiler/Compliance.cs exists"] if exists(COMPILER + "/Compliance.cs") else [])
-     + find([COMPILER + "/SubsetChecks.cs", COMPILER + "/Binder.cs"], r"\bProgram\(\)")),
+     lambda: [p + " exists" for p in compiler("Compliance.cs", "SubsetChecks.cs") if exists(p)]
+     + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
     ("binder-no-syntax", "binder は syntax の node を作らない", False,
      lambda: find([p for p in files(COMPILER, ".cs") if os.path.basename(p) not in ("Parser.cs", "Syntax.cs", "Lexer.cs")], r"\bnew Node\(")),
     ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", False,
@@ -194,6 +442,135 @@ PREDICATES = [
      lambda: find(files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h"), r"\b(TvmList|TvmDict)\b")),
     ("c-bodies-in-vm", "C emitter が出した body を (identity, 版) で登録し、VM から呼ぶ", False,
      lambda: test_named("Vm_CallsTheCompiledBody_OfTheSameIdentityAndVersion")),
+
+    # layers
+    ("layers", "compiler は layer の列で、どの file も 1 つの layer に属する", True,
+     unplaced),
+    ("layer-shared", "source、診断、text の型は、どの layer の型も名指さない", True,
+     lambda: names_outside("shared")),
+    ("layer-ast", "AST は syntax だけを持ち、上の layer の型を名指さない", True,
+     lambda: names_outside("ast")),
+    ("layer-symbols", "symbol table は syntax を node でなく位置で指し、上の layer の型を名指さない", False,
+     lambda: names_outside("symbols")),
+    ("layer-declare", "Declare は AST と symbol table だけを名指す (body を bind する layer を名指さない)", False,
+     lambda: names_outside("declare")),
+    ("layer-bound", "bound tree は symbol を object で指し、上の layer (IL など) の型を名指さない", False,
+     lambda: names_outside("bound")),
+    ("layer-binder", "binder は AST、symbol table、bound tree だけを名指す (flow、lowering、IL、session を名指さない)", False,
+     lambda: names_outside("binder")),
+    ("layer-flow", "flow analysis は bound tree と symbol table だけを名指す", False,
+     lambda: names_outside("flow")),
+    ("layer-assemble", "assemble は symbol table、bound tree、binder の表だけを名指す", True,
+     lambda: names_outside("assemble")),
+    ("layer-lowering", "lowering は symbol table、bound tree、binder の表、assemble、IL だけを名指し、AST を読まない", False,
+     lambda: names_outside("lowering")),
+    ("layer-il", "IL は symbol を持たず、他の layer の型を名指さない", False,
+     lambda: names_outside("il")),
+    ("layer-image", "image は IL、symbol table、assemble の結果だけを名指す (lowering を動かさない)", False,
+     lambda: names_outside("image")),
+    ("layer-vm", "VM emitter は image と IL だけを名指す", False,
+     lambda: names_outside("vm")),
+    ("layer-c", "C emitter は image と IL だけを名指す", False,
+     lambda: names_outside("c")),
+
+    # AST and symbol table
+    ("ast-immutable", "AST は syntax の record で、parse の後に書き換わらない", False,
+     lambda: mutable_fields(layer("ast"))),
+    ("parse-pure", "parse は text だけの関数: file の役割を読まず、入力の source は書き換わらない", False,
+     lambda: find(layer("ast"), r"\b(IsRef|IsLibrary)\b")
+     + [f"SourceFile.{n} is not readonly" for n in FIELD.findall(class_body(COMPILER + "/Text.cs", "SourceFile"))]),
+    ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", False,
+     lambda: test_named("TriviaEdit_KeepsEverySyntaxHash")),
+    ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", False,
+     lambda: find(compiler("Session.cs"), r"\b(ContainsTupleSyntax|CollectQualifiedPrefixes)\(")
+     + test_named("EditingOneBody_KeepsTheSymbolTable")),
+    ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,
+     lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
+    ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", False,
+     lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")),
+    ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", True,
+     lambda: one_builder("EntityId", "Identity")),
+    ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", True,
+     lambda: interner_only(r"\bnew\s+TypeSym\s*\(|\bTypeSym\.Same\(|\bSameType\(")
+     + test_named("InternedTypes_AreEqualExactlyWhenTheirIdsAre")),
+
+    # binder and diagnostics
+    ("one-entrance", "conversion、lvalue、constant folding は、それぞれ 1 つの入口を持つ", False,
+     lambda: find([p for p in layer("binder") if not p.endswith("/Conversions.cs")], r"\bnew\s+BoundConversion\s*\(")
+     + find(files(COMPILER, ".cs"), r"\bConstants\.Fold\w+\(") + lvalue_entrances()),
+    ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", False,
+     lambda: find(LOWERING, r"\b(Lookup|Overloads)\b")),
+    ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,
+     lambda: find(layer("bound") + layer("flow") + layer("lowering") + layer("il"), r"\b(IlPos|SourceFile)\b")
+     + test_named("ADiagnosticOfAReusedBody_IsAtTheCurrentPositionOfItsCode")),
+    # Refusal is shared: the lexer and the parser (which name only the shared layer) refuse forms too
+    ("refusal-rows", "表の断る行は理由と止める出力 (VM、C、両方) を持ち、C の出力だけが持てない形は tcs vm を止めない", True,
+     lambda: record_has(layer("shared"), "Refusal", ["Reason", "Blocks"]) + record_has(layer("shared"), "Diagnostic", ["Blocks"])
+     + find(ALL_CS, r"\bVmAccepted\b") + find(ALL_CS, r"(Error|Diagnostic)\(\s*\"TCS100[12]\"", strings=True)
+     + test_named("TcsCheck_ReportsEveryRefusal_AndVmFailsOnlyOnTheOnesThatBlockIt")),
+    ("diagnostics-sorted", "診断は code と位置を持ち、(file、位置、code、message) の順に並び、重複は session が 1 度だけ除く", False,
+     lambda: find(ALL_CS, r"\bDiagnostic\.Plain\(|\b(_tupleArityReported|_keyReported|DoubleReportedOnLineOf|Reported)\b")
+     + test_named("Diagnostics_AreSortedByFileStartCodeAndMessage_AndDeduplicated")),
+    ("no-cascade-suppression", "TCS の診断を CS の error で隠さず、cascade の抑止を持たない (先の error だけが原因の診断は生まれない)", False,
+     lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError|HasSyntaxError)\b|StartsWith\(\"CS\"\)", strings=True)
+     + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")),
+    ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"
+     "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", False,
+     lambda: find(files(COMPILER, ".cs"), r"AbstractClass|GenericStaticField|ArrayInitializerExpression|IsRecordClassMember|CheckGenericTypeTest"
+                  r"|StructInterfaceConstraint|IsCollidingOverload|GenericArityOverload|Utf8Bytes in string conversion|\"TCS1003\"", strings=True)),
+    ("no-reserved-names", "名前の text が衝突しないので、予約名の制約 (List や Math などの型名、new、ctor、self、__ で始まる名前、"
+     "_ を含む型名、ASCII でない識別子) が無い", False,
+     lambda: find(files(COMPILER, ".cs"), r"NonAsciiIdentifier|DoubleUnderscoreIdentifier|Underscore(Namespace|Type)Name|ReservedIdentifier"
+                  r"|RuntimeGlobal|ReservedClassKey", strings=True)),
+
+    # lowering and IL
+    ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", False,
+     lambda: find(layer("image"), r"\bnew\s+(Refusal|Diagnostic)\s*\(|\bDiagnostics\.Add\(|\.Error\(")),
+    ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", False,
+     lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
+    ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", False,
+     lambda: test_named("LoweringAnEqualInput_GivesAnEqualIlFunction")),
+    ("desugared", "分岐、loop、foreach、as、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", False,
+     lambda: il_kinds(r"Il(While|Do|NumericFor|Foreach\w*|As|With|Switch\w*)")),
+    ("il-ops-at-roots", "IL の操作 (call、allocation、store、check) は文の根にしか置けず、fault しうる場所としない場所の区別を IL の型で表す", False,
+     il_ops_are_roots),
+    ("builtins-by-number", "組み込みの操作は 1 つの表にあり、IL は表の操作を指し、VM と C は番号で結ぶ", False,
+     lambda: find(layer("il"), r"\brecord\s+IlCall\s*\(\s*string\b") + find(EMITTERS, r"\bnew\s+LibCall\s*\(\s*\"", strings=True)
+     + find(["src/tcs-vm/tcsvm_load.c"], r"tvm_intrinsics\[\w+\]\.name")),
+    ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", False,
+     lambda: il_expressions_holding(r"\b(IlBlock|IlStat|IlStmt)\b")
+     + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")),
+    ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばない", False,
+     lambda: find(EMITTERS, r"\b(StructFind|EqualExpr|ValueEq)\s*\(|\bOp\.EQ_REC\b")),
+    ("bound-no-syntax-kinds", "bound tree は parenthesized expression、identifier、member access という syntax の kind を持たない", True,
+     bound_syntax_kinds),
+    ("no-il-inlining", "IL の上の inlining は持たない", True,
+     lambda: find(LOWERING + layer("il") + layer("image") + EMITTERS, r"\bInlin\w*")),
+
+    # image, memo, reload, runtime
+    ("image-content", "image は identity ごとの IL の body で、identity は一意、import は body が参照する entity と一致して解決でき、版は計算し直しても同じ", False,
+     lambda: test_named("ImportsAreExactlyTheEntitiesTheBodyReferences") + test_named("Image_IdsAreUniqueImportsResolveAndVersionsRecompute")),
+    ("one-body-one-version", "関数の本体を 1 つ直して変わる版は、その関数の 1 つだけ", False,
+     lambda: test_named("EditingOneBody_ChangesOnlyItsOwnVersion")),
+    ("hash128", "版は TinyC# で書いた 1 つの 128 bit の hash (.NET、C、VM で同じ値) で作り、text の hash を使わない", False,
+     lambda: find(files(COMPILER, ".cs") + layer("vm"), r"\b(Sha256Hex8|InitializerHash|NormalizedText|LayoutHash|HashText)\b")
+     + test_named("Hash128_GivesTheSameValuesOnDotnetCAndTheVm")),
+    ("code-without-table-index", "VM の code は表の番号を持たない: 無関係な宣言を足しても関数の code は変わらない", False,
+     lambda: test_named("FunctionCode_IsUnchanged_WhenAnUnrelatedDeclarationIsAdded")),
+    ("no-previous-build", "compiler は前の build を持たない", False,
+     lambda: find(files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs") + compiler("Session.cs"),
+                  r"\bprivate\s+(readonly\s+)?(ExportResult|VmDescription)\??\s+_")),
+    ("vm-links-by-id", "VM の table、reload、state の移行は name でなく identity で結ぶ", False,
+     lambda: find(["src/tcs-vm/tcsvm_reload.c", "src/tcs-vm/tcsvm_state.c"] + MIGRATE, r"\b(strcmp|strstr|strrchr|tvm_find|name_hash)\(")
+     + find(VM_C + MIGRATE + layer("vm"), r"<(init|reload-static|static|lambda)\b|\.OnReload\(\)", strings=True)),
+    ("vm-takes-images", "VM には毎回 image の全体を渡す (host と VM に batch、plan、restart の frame が無い)", False,
+     lambda: find(HOSTS + VM_C + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"),
+                  r"vm_batch|restart_required|\.batch\b|tvm_apply_batch|\bPlan\b|\"batch\"", strings=True)),
+    ("reload-continues", "利用者が結果を理解できる reload は止めずに続け、何が起きたかを note に出す。作り直すのは VM が続けようの無いときだけ", False,
+     lambda: test_named("Reload_ContinuesWithANote_AndRestartsOnlyWhenItCannotContinue")),
+    ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", False,
+     lambda: find(files("tools/lub-gen", ".cs"), r"\"[^\"]*\b(Tcs_|tcs_m_|tcs_entry_|tcs_new_)|\"[^\"]*\bf_\"|__string", strings=True)
+     + test_named("CSymbols_DecodeToTheirIdentity")),
 ]
 
 

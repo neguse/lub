@@ -48,7 +48,6 @@ public partial class TinyCsComplianceAnalyzerTests
             "12:TinyC# does not support syntax 'OverrideMember'",
             "13:TinyC# does not support syntax 'NewMemberHiding'",
             "17:TinyC# does not support syntax 'ClassInheritance(R)'",
-            "2:TinyC# does not support syntax 'AbstractClass'",
             "4:TinyC# does not support syntax 'ProtectedMember'",
             "5:TinyC# does not support syntax 'VirtualMember'",
             "6:TinyC# does not support syntax 'AbstractMember'",

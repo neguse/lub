@@ -70,10 +70,10 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 演算子 | **Core** | 24 | 1 | 8 | 5 | 38 |
 | 高度な式 | **Core** | 5 | 2 | 9 | 3 | 19 |
 | パターンマッチング | **Core** | 9 | 0 | 8 | 0 | 17 |
-| 修飾子 | **Useful** | 7 | 1 | 11 | 11 | 30 |
+| 修飾子 | **Useful** | 7 | 2 | 11 | 10 | 30 |
 | ジェネリクス | **Core** | 5 | 1 | 1 | 0 | 7 |
-| 継承 | **Out** | 1 | 0 | 0 | 5 | 6 |
-| **小計** | | **100** | **16** | **82** | **39** | **237** |
+| 継承 | **Out** | 2 | 0 | 0 | 4 | 6 |
+| **小計** | | **101** | **17** | **82** | **37** | **237** |
 
 ### 標準ライブラリ
 
@@ -137,7 +137,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | Nullable 値型 (`int?`) | **Y** | `null`/値/HasValue/Value/GetValueOrDefault (`GetValueOrDefault(x)` の受け手が変数なら、x を評価した後のその変数の値を見る)/`??`/`??=`/`?.` (receiver が `S?` の member / method、結果の `T?` wrap)/null 比較/lifted 演算子 (算術・bit・比較・`bool?` の三値 `&` `\|`)。IL は明示ノード (il-spec §3)、C backend は `{ has, v }`。`.Value` の値なしは fault、文字列化は空文字列 |
 | Nullable 参照型 (`string?`) | **N/A** | 注釈は型の検査だけに使う。参照型は注釈によらず null を持てる |
 | タプル `(int, string)` | **Y** | 戻り値、分解、`(a, b) = (b, a)`、変数と field への保持、`List<(int, int)>`、配列、`T?`。7 要素まで (8 要素以上は TCS1001 `TupleArity`)。tcs VM と C は struct、.NET は ValueTuple |
-| 配列 `int[]` | **P** | 初期化子、index、Length。`new T[n]` の要素は default で埋める (値型は default の値、参照型は null)。null が default になる要素型 (参照型 / `T?` / 型パラメータ (`where T : struct` も含む)、`new int[n][]` を含む) の `new T[n]` と、初期化子・代入の null / 型パラメータの `default` 要素は TCS1003 の警告 (`tcs check` は exit 1。`new T[0]` は対象外)。tcs VM と C はこれらの null の要素を持ち、Length と foreach と添字は .NET と同じ結果になる。多次元配列 (`int[,]`、`new int[5, 2]`) は TCS1001 `MultiDimensionalArray` (jagged 配列 `int[][]` は可)。List\<T\> を推奨 |
+| 配列 `int[]` | **P** | 初期化子 (`new[] { 1, 2 }`、`new int[] { 1, 2 }`、宣言の初期値の `{ 1, 2 }`)、index、Length。`new T[n]` の要素は default で埋める (値型は default の値、参照型 / `T?` / 型パラメータの要素と `new int[n][]` は null)。初期化子と代入の null も要素に持ち、Length と foreach と添字は .NET と同じ結果になる。多次元配列 (`int[,]`、`new int[5, 2]`) は TCS1001 `MultiDimensionalArray` (jagged 配列 `int[][]` は可)。List\<T\> を推奨 |
 | 匿名型 `new { }` | **-** | |
 | `Span<T>` / `ReadOnlySpan<T>` | **N/A** | |
 | ポインタ型 `int*` | **N/A** | |
@@ -149,8 +149,8 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 型 | 状態 | 備考 |
 |----|:----:|------|
 | `class` | **Y** | 基底 class は持てない (継承は対象外、§8)。interface の実装は可。`override string ToString()` は書ける (下の `override` の行)。Equals / GetHashCode の override は TCS1001 `OverrideMember` (値の比較は record / record struct で書く)。ToString を override していない class の値の文字列化 (`ToString()`・連結・補間・`Console.WriteLine`・`string.Join` の要素) は TCS1001 `UnsupportedToString(T)` (C# は型名を書く) |
-| `struct` | **Y** | 値意味論 (il-spec §10)。tcs VM は register では葉の field ごとの register、heap (class の field、配列 / List の要素、static) では C と同じ inline の配置で持ち、C backend は素の C struct。instance member は静的自由関数 (C backend は `Tcs_S *self` のアドレス渡し)。static field、static auto property、static method、custom な static property、演算子は class と同じ規則で書ける (generic な struct の static field は `GenericStaticField`)。List.Contains / IndexOf / Remove は memberwise 等価。copy constructor `new List<T>(source)` と LINQ の lambda parameter、static method の method group の parameter、式本体 (`=>`) の lambda と method の戻り値、`?.` 呼び出しの引数、user operator の operand、式位置の代入の値、switch 式の arm の値、struct の `T?` の値 (値があれば中の struct) も値 copy。override は `ToString` だけ (Equals / GetHashCode は TCS1001 `OverrideMember`)。const は使用箇所で値に畳む。object / interface への変換 (boxing。`object o = s`、`Console.WriteLine(s)`、`(object)s`、struct の `T?` も) は TCS1001 `StructBoxing`。`foreach (IShape s in structs)` も。interface の制約を持つ型引数 (`where T : IShape`) に struct を入れるのも TCS1001 `StructInterfaceConstraint(S)`。data を運ぶ struct は `readonly record struct` を既定にする (IL は readonly な struct の copy を省く) |
-| `record` / `record class` | **Y** | positional record。IL 契約に IsRecord で収載し、C backend は型ごとの構造等価関数と実行時 layout の with copy を持つ。record の継承 (`record D(...) : B(...)`) は対象外 (§8)。==/!= は実行時型の一致と、各 positional field の値等価 (struct field は memberwise、struct の `T?` field は値の有無と中の値、float / `float?` field と generic な record の型 parameter の field は float.Equals で NaN 同士も等しい。型 parameter に struct を入れた field は memberwise。object / interface の field は中の値の実行時の型で比べ、record なら値等価、string と数は値、他の class は参照。C# の合成 Equals と同じ)。static field (const / static readonly 込み) と static auto property は class と同じく pre-zero して型をまたぐ初期化順で初期化する。Equals / GetHashCode 呼びと override は対象外 (override は TCS1001)。文字列化は `ToString` を override すれば書け、しなければ TCS1001 `UnsupportedToString(T)` (C# は member の一覧を書く)。C# の `(T)x` downcast は IlCast で C 側 fault 対象 |
+| `struct` | **Y** | 値意味論 (il-spec §10)。tcs VM は register では葉の field ごとの register、heap (class の field、配列 / List の要素、static) では C と同じ inline の配置で持ち、C backend は素の C struct。instance member は静的自由関数 (C backend は `Tcs_S *self` のアドレス渡し)。static field、static auto property、static method、custom な static property、演算子は class と同じ規則で書ける (generic な struct の static field は `GenericStaticField`)。List.Contains / IndexOf / Remove は memberwise 等価。copy constructor `new List<T>(source)` と LINQ の lambda parameter、static method の method group の parameter、式本体 (`=>`) の lambda と method の戻り値、`?.` 呼び出しの引数、user operator の operand、式位置の代入の値、switch 式の arm の値、struct の `T?` の値 (値があれば中の struct) も値 copy。override は `ToString` だけ (Equals / GetHashCode は TCS1001 `OverrideMember`)。const は使用箇所で値に畳む。object / interface への変換 (boxing。`object o = s`、`Console.WriteLine(s)`、`(object)s`、struct の `T?` も) は TCS1001 `StructBoxing`。`foreach (IShape s in structs)` も。interface の制約を持つ型引数 (`where T : IShape`) に struct を入れられ、制約ごしの呼び出しは .NET と同じく変数の上で走る (readonly な field は copy の上)。その generic な code が型引数を interface に変換する所は、閉じた instance ごとに TCS1001 (`conversion from S to IShape`)。data を運ぶ struct は `readonly record struct` を既定にする (IL は readonly な struct の copy を省く) |
+| `record` / `record class` | **Y** | positional record。本文に instance の field、自動 property、本文のある property を書ける。その初期化子は C# と同じく positional な parameter を読み、instance member は読めない (CS0236)。本文の constructor は `this(...)` を書く (CS8862。`this(...)` 自体は TCS1001 `ThisConstructorInitializer`)。IL 契約に IsRecord で収載し、C backend は型ごとの構造等価関数と実行時 layout の with copy を持つ。record の継承 (`record D(...) : B(...)`) は対象外 (§8)。==/!= は実行時型の一致と、各 instance field (positional と本文の field、自動 property) の値等価 (struct field は memberwise、struct の `T?` field は値の有無と中の値、float / `float?` field と generic な record の型 parameter の field は float.Equals で NaN 同士も等しい。型 parameter に struct を入れた field は memberwise。object / interface の field は中の値の実行時の型で比べ、record なら値等価、string と数は値、他の class は参照。C# の合成 Equals と同じ)。static field (const / static readonly 込み) と static auto property は class と同じく pre-zero して型をまたぐ初期化順で初期化する。Equals / GetHashCode 呼びと override は対象外 (override は TCS1001)。文字列化は `ToString` を override すれば書け、しなければ TCS1001 `UnsupportedToString(T)` (C# は member の一覧を書く)。C# の `(T)x` downcast は IlCast で C 側 fault 対象 |
 | `record struct` | **Y** | positional ctor と合成 `op_Equality`。値等価 ==/!= (field ごとの比較は record class と同じく EqualityComparer\<T\>.Default、struct の List 検索の ValueType.Equals も同じ) と with 式。readonly (record) struct は copy 全省略。IL 契約 (IlStructInfo) と C backend、hot reload の migration も struct と同じ |
 | `interface` | **Y** | 値を作らない型。実装する interface の一覧は class / record の実行時の型が持つ (il-spec §2)。class の `is I` / `as I` / 型 switch は §型パターンの行。property は実装の形 (自動 property、custom、式本体、record の positional) によらず interface 経由なら `get_X` / `set_X` を呼ぶ。継承した interface の member も派生した interface の型から呼べる。実装のない property は C# と同じ CS0535 で、field では実装できない |
 | `enum` | **Y** | initializer 無しの field / auto property / `default(E)` の既定値は member 値に依らず 0。member の値は基底型 (byte / sbyte / short / ushort / int / uint) の定数を実行時の 32 bit の 2 の補数に写す (uint の 0x80000000 は int.MinValue)。8 / 16 bit の基底型の enum への変換 (cast と、定数の `unchecked((E)x)`) と演算 (`++` `--` `~`、enum と整数の `+` `-`、enum どうしの `-`、`+=` `-=`) は C# の unchecked と同じく基底型の範囲へ wrap する (byte の 255 の `++` は 0)。uint の enum の大小 (`<` `<=` `>` `>=` と関係パターン) と比較なしの `List.Sort()` は符号なしの値の順。文字列化 (`ToString()`・文字列連結・補間・`Console.WriteLine`、`E?` も) は Enum.ToString と同じく member 名、`[Flags]` は名前の `", "` 連結、表せない値は数値 (uint の enum は符号なし。`String.FormatEnum`、名前の表は文字列化する地点にだけ出す。`--ref` の enum は stub の名前)。書式は `ToString("G" / "F" / "D")` と補間の `{e:G}` / `{e:F}` (名前 / 名前の組み合わせ) と `{e:D}` (数値。uint の enum は符号なしで `2147483648`)。`ToString` の他の書式 (`"X"` 等、定数でない書式) は TCS1002、補間の他の書式は TCS1001 `UnsupportedFormatSpecifier`。generic の `T` に入れた enum (単相化した IL の `String.FormatEnum`) と `string.Join` に渡した enum の List / 配列 (`String.JoinEnum`) も member 名。`object` に入れた enum は数値のまま (実行時の値が enum の型を持たない) |
@@ -179,7 +179,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 |------|:----:|------|
 | `class` 宣言 | **Y** | |
 | `struct` 宣言 | **Y** | field / method / property / 演算子 / static member / パラメータ付き ctor (複数可)。indexer は TCS1001 `StructMember(IndexerDeclaration)`、引数なしの ctor は TCS1001 `StructMember(ConstructorDeclaration)` (`new S()` は常に 0 の値で、field の初期化子は走らない) |
-| `record` 宣言 (C# 9) | **P** | positional record |
+| `record` 宣言 (C# 9) | **P** | positional record。本文の member は §1.4 の `record` の行 |
 | `record struct` 宣言 (C# 10) | **Y** | readonly 含む。Equals/GetHashCode 呼びは対象外、文字列化は `ToString` を override すれば書け、しなければ TCS1001 `UnsupportedToString(T)`。空の primary parameter list (`record struct R()`) は引数なしの ctor なので、struct と同じく TCS1001 `StructMember(ConstructorDeclaration)` |
 | `interface` 宣言 | **Y** | 出力なし |
 | `enum` 宣言 | **Y** | |
@@ -302,7 +302,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | `??` (null 合体) | **Y** | 右辺は左辺が null のときだけ評価 |
 | `?.` (null 条件アクセス, C# 6) | **Y** | String/List/Dict の member も可。連鎖 (`x?.M().N()` / `x?.P.Q` / `x?[i].M()`) は一番内側を receiver に対する呼び出し / member にする。delegate の `f?.Invoke(...)` は null でなければ delegate 値を呼ぶ (戻り値は `T?` に wrap) |
 | object への値の変換 (boxing) | **P** | int / float / bool だけ。char / byte / enum などは IL で int と同じ値になるので TCS1001 `ValueBoxing` (文字列連結、補間、`Console.WriteLine` の引数は文字列にするだけなので書ける) |
-| `(T)x` (キャスト) | **Y** | 数値変換は il-spec §5 / §6 の契約: `(int)f` は 0 方向 truncation (`__tcs_trunc`)、整数 (int / uint / short / byte / char など) → float は f32 へ丸める (暗黙変換の代入・引数・return・比較の昇格と、`(float?)x` も同じ。定数は float literal に畳む)。C は `(float)` / `tcs_trunc_f32`。object / interface / 型引数からの cast は実行時に型を確かめ、合わなければ fault する (class / record、generic でない interface、string、bool、int、float)。List / Dictionary / Queue / HashSet / 配列 / delegate / generic な型 / 型引数 `T` / enum / char / byte / `T?` への cast は TCS1001 `UnverifiableCast` |
+| `(T)x` (キャスト) | **Y** | 数値変換は il-spec §5 / §6 の契約: `(int)f` は 0 方向 truncation (`__tcs_trunc`)、整数 (int / uint / short / byte / char など) → float は f32 へ丸める (暗黙変換の代入・引数・return・比較の昇格と、`(float?)x` も同じ。定数は float literal に畳む)。C は `(float)` / `tcs_trunc_f32`。object / interface / 型引数からの cast は実行時に型を確かめ、合わなければ fault する (class / record、generic な class / record と Dictionary は型引数まで、generic でない interface、string、bool、int、float)。List / Queue / HashSet / `Dictionary<K, bool>` への cast も C は同じく確かめるが、tcs VM は Queue\<T\> を List\<T\>、HashSet\<T\> を `Dictionary<T, bool>` として持って見分けられないので、tcs VM だけを TCS1001 `UnverifiableCast` で止める。配列 (.NET は共変 (`string[]` は `object[]`) と CLR の要素の同一視 (`int[]` は `uint[]`) で cast する)、delegate、型引数 `T`、enum、char、byte、`T?` への cast は TCS1001 `UnverifiableCast` |
 | `is null` / `is not null` | **Y** | |
 | `is Type` | **Y** | designation なしの binary 形も対応。判定できる型は §5 の型パターンの行。値型の `T?` の入力を `T?` で判定する `n is int?` は、`n is int` と同じく値の有無を見る |
 | `new T(args)` | **Y** | |
@@ -362,7 +362,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | パターン | C# ver | 状態 | 備考 |
 |---------|--------|:----:|------|
 | 定数パターン `is 42`, `is null` | 7 | **Y** | C# と同じく定数と入力を object.Equals で比べるので、float の NaN の定数 (`x is (0f / 0f)`、NaN の const) は NaN に一致する (`==` は NaN どうしで false)。入力が object で定数が数か bool のもの (`o is 5`、`o is true`) は TCS1001 `BoxedValuePattern(T)` (型パターンの行) |
-| 型パターン `is MyClass` | 7 | **Y** | 値型 `T` / `T?` の入力 (struct、数、bool、enum) を同じ型 `T` で照合するのは値の有無だけ (`m is int y` は値があれば中の値を y に入れる)。object / interface / 型引数からの List / Dictionary / Queue / HashSet / 配列 / generic な型 / 型引数 `T` / enum / char / byte への型 test は TCS1001 `UnverifiableTypeTest`。実行時表現の無い型 (delegate、`object`、metadata の class、`--ref` の generic な型) への型 test は TCS1001 `TypeTestWithoutRuntimeType`。interface への `is` / `as` / 型 switch は class と record の値を判定する (tcs VM は実行時の型の表、C は型 id の switch)。interface の継承も辿る。次は TCS1001 `InterfaceTypeTest`: 参照型でない入力 (struct、`T?`、`class` 制約の無い `T`。struct は `StructBoxing` で interface に入らない)、generic な interface、metadata と `--ref` の interface。`--ref` の generic でない class / interface への型 test と cast は、`tcs check` と `tcs c` では TCS1001 `RefTypeTest` / `RefCast` / `RefInterfaceTypeTest` で、`tcs vm` は止めずに型の表で判定する (C の module と混ぜるときは型の番号を合わせる、object-model §10.6。`--ref` の interface への型 test は `tcs vm` も変換で止まる)。object の入力の数 (int / float) への型 test (`o is int`、`o is int or float`、`int =>` の arm) と、object に入った数と bool の値を読む pattern (宣言パターン `o is int x` / `b is bool z`、数と bool の定数パターン、`and` で型の test に続く pattern) は TCS1001 `BoxedValuePattern(T)`。IL は object の int と float を見分けず、C backend はこれらを持たない。値は cast (`(int)o`) で取り出す。object の `is bool` と string の pattern、`T?` の入力の pattern は対象外 |
+| 型パターン `is MyClass` | 7 | **Y** | 値型 `T` / `T?` の入力 (struct、数、bool、enum) を同じ型 `T` で照合するのは値の有無だけ (`m is int y` は値があれば中の値を y に入れる)。object / interface / 型引数からの generic な class / record と Dictionary への型 test は型引数まで比べる。List / Queue / HashSet / `Dictionary<K, bool>` への型 test は C は同じく比べ、tcs VM だけを TCS1001 `UnverifiableTypeTest` で止める (cast の行と同じ理由)。配列 / 型引数 `T` / enum / char / byte への型 test は TCS1001 `UnverifiableTypeTest`。実行時表現の無い型 (delegate、`object`、metadata の class、`--ref` の generic な型) への型 test は TCS1001 `TypeTestWithoutRuntimeType`。interface への `is` / `as` / 型 switch は class と record の値を判定する (tcs VM は実行時の型の表、C は型 id の switch)。interface の継承も辿る。generic な interface は閉じた型引数まで比べる (generic な class の instance が実装する閉じた interface も、generic な method の instance が閉じた `o is IBox<T>` も)。次は TCS1001 `InterfaceTypeTest`: 参照型でない入力 (struct、`T?`、`class` 制約の無い `T`。struct は `StructBoxing` で interface に入らない)、変性 (`in` / `out`) を持つ generic な interface (.NET は変性で変換できる interface にも合うが、実行時の型の一覧は持たない)、metadata と `--ref` の interface。`--ref` の generic でない class / interface への型 test と cast は、`tcs check` と `tcs c` では TCS1001 `RefTypeTest` / `RefCast` / `RefInterfaceTypeTest` で、`tcs vm` は止めずに型の表で判定する (C の module と混ぜるときは型の番号を合わせる、object-model §10.6。`--ref` の interface への型 test は `tcs vm` も変換で止まる)。object の入力の数 (int / float) への型 test (`o is int`、`o is int or float`、`int =>` の arm) と、object に入った数と bool の値を読む pattern (宣言パターン `o is int x` / `b is bool z`、数と bool の定数パターン、`and` で型の test に続く pattern) は TCS1001 `BoxedValuePattern(T)`。IL は object の int と float を見分けず、C backend はこれらを持たない。値は cast (`(int)o`) で取り出す。object の `is bool` と string の pattern、`T?` の入力の pattern は対象外 |
 | `not` パターン `is not null` | 9 | **Y** | |
 | 破棄パターン `_` | 7 | **Y** | `_ when 条件` は条件付きの arm |
 | 宣言パターン `is int i` | 7 | **Y** | if / ternary / 複合条件 / lambda / switch で束縛。struct は入力 (`S?` は中の値) の copy を束縛。入力が object で型が数か bool のもの (`o is int i`) は TCS1001 `BoxedValuePattern(T)` (型パターンの行) |
@@ -400,7 +400,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 修飾子 | 状態 | 備考 |
 |--------|:----:|------|
 | `static` | **Y** | static メソッド/フィールド |
-| `abstract` | **N/A** | TCS1001 `AbstractClass` / `AbstractMember` (継承は対象外、§8) |
+| `abstract` | **P** | `abstract class` / `abstract record` は可 (§8)。member の `abstract` は TCS1001 `AbstractMember` (継承は対象外、§8) |
 | `virtual` | **N/A** | TCS1001 `VirtualMember` |
 | `override` | **P** | `override string ToString()` だけ (class / record / struct / record struct)。呼び出し、連結、補間、`Console.WriteLine` は静的に解決して直接呼ぶ。null の値と、ToString が返した null は連結と補間では空文字列 (C# と同じ)。struct の連結と補間は copy の上で呼ぶ。型引数の値も呼ぶ。`string.Join` の要素と `S?` の連結 / 補間 / `Console.WriteLine` は TCS1001 (`?.ToString()` は書ける)。他の override は TCS1001 `OverrideMember` (`sealed override` も) |
 | `sealed` | **P** | `sealed class` は可 (意味は変わらない)。member の `sealed` は TCS1001 `SealedMember` |
@@ -459,7 +459,7 @@ class / record の継承は対象外。多態は interface の実装と型によ
 | `base(...)` コンストラクタ | **N/A** | TCS1001 `BaseConstructorInitializer` |
 | `base.Method()` | **N/A** | TCS1001 `BaseMemberAccess` |
 | 多重インターフェース実装 | **Y** | class / record / struct の `: IFoo, IBar`。interface 同士の継承も可 |
-| 抽象クラス | **N/A** | TCS1001 `AbstractClass` |
+| 抽象クラス | **Y** | 作れない class。継承が無いので、使えるのは static member、入れ子の型、型 (変数は null を持つ)。作ると CS0144、`static` か `sealed` を併せると CS0418 |
 | 共変戻り値型 (C# 9) | **N/A** | |
 
 ---
@@ -570,11 +570,11 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 数値と bool の他の static method (`float.IsNaN`、`float.IsInfinity`、`int.Max`、`float.Abs`、`bool.Parse` など) | **-** | | TCS1002。NaN は `x != x`、最大と絶対値は `Math.Max` / `Math.Abs` で書く。定数 (`int.MaxValue`、`float.NaN`、`float.PositiveInfinity`、`float.NegativeInfinity` など) は使える |
 | `Convert` | **-** | | |
 | `Environment` | **P** | `GetEnvironmentVariable(s)` (無ければ null) | 他メンバーは未対応 |
-| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。その場で回収する (il-spec §13) | 他メンバーは未対応 |
+| `GC` | **P** | `GC.Collect()` (引数なし)。static の `Main` の本体か top-level の文の直下にだけ書ける (lambda の中と、ほかの method の中は TCS1001 `GcCollectOutsideMain`)。それを書いた `Main` を program の中から呼ぶか method group として使うと TCS1001 `CallToCollectingMain`。どちらも C の出力の回収が知る root の制約で、`tcs c` だけを止める (`tcs vm` は止めない)。その場で回収する (il-spec §13) | 他メンバーは未対応 |
 | `Array` | **-** | | List で代替。`Array.Sort` などの member (配列の `Length` 以外) は TCS1002 |
 | `Tuple` | **-** | | |
 | `ValueTuple` | **-** | タプルの構文で書く。型名を書くのは TCS1001 `ValueTupleName` | |
-| `Nullable<T>` | **Y** | `int?` 等 (Part I 参照) | 配列と Dictionary の値の null は TCS1003。List の要素は null を持てる |
+| `Nullable<T>` | **Y** | `int?` 等 (Part I 参照) | 配列と List の要素、Dictionary の値は null を持てる |
 | `Enum` (静的メソッド) | **-** | | TCS1002 |
 | `Exception` (全サブクラス) | **-** | | try/catch 未対応 |
 | `IDisposable` | **-** | | |
@@ -718,7 +718,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | 型 | 状態 | 備考 |
 |----|:----:|------|
 | `List<T>` | **Y** | 要素は null を持てる (§17) |
-| `Dictionary<TKey, TValue>` | **Y** | null 値は TCS1003 の警告 (§18)。値で比べる key (struct / record)、`T?`、float、delegate、object の key は TCS1001 で build を止める |
+| `Dictionary<TKey, TValue>` | **Y** | 値は null を持てる (§18)。値で比べる key (struct / record)、`T?`、float、delegate、object の key は TCS1001 で build を止める |
 | `HashSet<T>` | **Y** | 値で比べる要素 (struct / record)、`T?`、float、delegate、object は TCS1001 (§17c) |
 | `Queue<T>` | **Y** | §17b |
 | `Stack<T>` | **-** | |
@@ -827,8 +827,7 @@ C backend の class の要素の hash は address で、若い object を入れ�
 - HashSet も挿入順。HashSet の `foreach` は始めた時点の要素を回り、途中の変更は列挙に影響しない
 - C backend、VM、.NET (tcs-system.props が入れる `src/tcs-system/Collections.cs` の Dictionary / HashSet が BCL の同じ名前の型を隠す) が同じ順になる (`tests/tcs-backends` の `DictOrder_*`)
 
-値の `null` (直接の `null` / 参照型の `default`) は TCS1003 の警告 (`tcs check` は exit 1)。
-tcs VM と C は null の値を持ち、`Count`、`ContainsKey`、`TryGetValue`、列挙は .NET と同じ結果になる。
+値は `null` (直接の `null` / 参照型の `default`) を持て、`Count`、`ContainsKey`、`TryGetValue`、列挙は .NET と同じ結果になる。
 
 float と double の key の Dictionary は対応外。
 .NET (`EqualityComparer<float>.Default`) は NaN どうしを同じ key とみなすが、C backend は float の key を持たず、VM は NaN の key と列挙を持たない。
@@ -923,7 +922,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | `u.ToString()` | **Y** | byte 列の string。文字の途中で切った slice の壊れた並びは U+FFFD になる (.NET の `Encoding.UTF8` と同じ位置で同じ個数) |
 
 `Runes.RuneCount(s)` の static の形と `s?.RuneCount()` も同じ。`Utf8Bytes?` は user の struct の `T?` と同じで、`n == null`、`n?.Length`、`n?[i]`、`n?.Slice(a, b)`、`n?.ToString()`、`n.Value` が使える。`u == null` と `u?.Length` は C# の compile error (CS0019 / CS0023)。
-`object` への変換は TCS1001 `StructBoxing`。連結・補間・`Console.WriteLine` は TCS1001 (`ToString()` を書く)。`Utf8Bytes` を値として持つ record は TCS1001 `Utf8BytesInRecord` (等価が揃わない)。`List<Utf8Bytes>` の `Contains` / `IndexOf` / `Remove` は TCS1002 (要素の等価が揃わない)。method group は TCS1001 `TextApiMethodGroup`。Dictionary の key は TCS1001 (struct と同じ)。
+`object` への変換は TCS1001 `StructBoxing`。連結・補間・`Console.WriteLine` は `ToString()` の文字列 (byte の text) を書く (`Utf8Bytes?` は user の struct の `T?` と同じく TCS1001)。`Utf8Bytes` を値として持つ record は TCS1001 `Utf8BytesInRecord` (等価が揃わない)。`List<Utf8Bytes>` の `Contains` / `IndexOf` / `Remove` は TCS1002 (要素の等価が揃わない)。method group は TCS1001 `TextApiMethodGroup`。Dictionary の key は TCS1001 (struct と同じ)。
 
 ## 21. System.IO
 
@@ -973,9 +972,8 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 |------|:----:|------|
 | C# コンパイルエラー報告 | **Y** | ソース位置付き |
 | 未対応構文の診断 | **Y** | TCS1001 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有 (`struct` / `record struct` / `partial` 型 / `lock` / `nameof` など) |
-| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。TCS1003 は warning で、`tcs check` だけが exit 1 にする。analyzer は warning のまま (`.editorconfig` で上書き可能) |
+| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。tcs VM だけが持てない形 (List、Queue、HashSet、`Dictionary<K, bool>` への cast と型 test) は `tcs vm` だけを止める。analyzer は warning のまま (`.editorconfig` で上書き可能)。TCS1003 は予約した code で、出すものは無い (配列と Dictionary の値も .NET と同じく null を持つ) |
 | 未対応 BCL API の診断 | **Y** | TCS1002 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有。core API allowlist は完全シグネチャ単位で、member 外に加えて名前だけ一致する未実装 overload も検出する。完全修飾型qualifierはmemberとして重複診断しない |
-| collection null 保存の警告 | **Y** | TCS1003 / analyzer と `tcs check` で共有 |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
 | namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` は IL 名 `A_Color`) |
 | entry (`static void Main()`) | **Y** | 引数も戻り値も無い `static void Main()` を持つ class が entry になる (tcs vm と C で同じ規則)。top-level 文があれば、`--entry` の指定が無い限りそれが entry。`Main(string[] args)` や `int Main()` は entry にならず、その class を `--entry` に指定すると `no static void Main() entry point in <class>` で止まる。指定なしで複数あると C は `multiple Main entry points; pass --entry CLASS` で止まり、tcs vm は entry の無い module を作る |
@@ -984,7 +982,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | 実行 trace | **Y** | `tcs vm --trace <path-prefix>` で対象ファイルの文と代入を記録する (prefix は path の segment 単位。README) |
 | watch モード | **Y** | `tcs vm --watch` でファイル監視、reload の batch か restart を標準出力に書く (README) |
 | 依存 lock / publish runtime 同梱 | **Y** | package pin + packages.lock.json + `tcs c` が埋め込む runtime の C |
-| 予約された綴りの識別子 | **Y** | `self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` は error (§28)。analyzer / `tcs check` は TCS1001 `ReservedIdentifier(self)` / `DoubleUnderscoreIdentifier(__x)` 等 |
+| 予約された綴りの識別子 | **Y** | `self`、`__` 始まり、非 ASCII、`new` / `ctor`、型名と namespace 名の `_` は error (§28。非 ASCII は `tcs c` だけを止める)。analyzer / `tcs check` は TCS1001 `ReservedIdentifier(self)` / `DoubleUnderscoreIdentifier(__x)` 等 |
 
 ## 25. 許容される C# エラー (TinyC# 固有)
 
@@ -1052,13 +1050,13 @@ host の wire format (snake_case) に写す。ユーザ型の型名 (`Player`) �
 
 user の field と property は C# の識別子のまま、method は C# の名前と引数の型が IL の名前になるので、同じ型の中で名前が衝突することは無い (識別子は `(` を持てない)。C の識別子は、method の名前の後に `__` と引数の型を置く (`tcs_m_Game_Show__int`。型の中の `,` `<` `>` `[]` などは `Z` と 1 文字で書く: `tcs_m_Game_Take__intZcListZlintZg`)。
 
-user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。`--ref` の型は対象外。
+user の宣言の識別子のうち、下の予約された綴りは build を止める TCS1001 (`tcs check` は exit 1、`tcs vm` / `tcs c` は IL の前に止まる、analyzer は warning) にする。非 ASCII の識別子だけは、C の識別子にできないので `tcs c` だけを止め、`tcs vm` は止めない。`--ref` の型は対象外。
 
 | 識別子 | 診断 | 備考 |
 |----|-----|------|
 | `self` と同名の宣言 (member / 型 / local / parameter) | `ReservedIdentifier(self)` | IL は instance member の receiver を `self` と呼ぶ (§11) |
 | `__` で始まる識別子 (member / 型 / namespace / local / parameter) `__hp` | `DoubleUnderscoreIdentifier(__hp)` | IL が作る名前 (operator の `__add`、`__copy`、`__tcs_*` の intrinsic) の領域 |
-| 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する |
+| 非 ASCII の識別子 `速度` | `NonAsciiIdentifier(速度)` | lexer が報告する。C の識別子は ASCII なので `tcs c` だけを止める。tcs VM は名前を UTF-8 の text で持つ |
 | constructor の IL の名前と同名の member `@new`, `ctor` | `ReservedClassKey(new)` | IL の constructor は class が `new`、struct が `ctor` (§2.3) |
 | 型名の `_` `My_Type` | `UnderscoreTypeName(My_Type)` | namespace の中の型の IL の名前は namespace 修飾名を `_` で結合した平らな名前 (`A.B.C` → `A_B_C`) なので、`_` を含む名前は別の修飾名と同じ名前になり得る |
 | namespace 名の `_` `A.B_C` | `UnderscoreNamespaceName(B_C)` | 同上 |

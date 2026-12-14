@@ -24,7 +24,7 @@ public sealed class Conversions
     // Kind of implicit conversion (ConvKind). -1 if there is none. c is the value of the expression when it is a constant (a constant int converts to the narrower types that have it)
     public int ImplicitKind(ConstValue? c, TypeSym from, TypeSym to)
     {
-        if (TypeSym.Same(from, to)) return ConvKind.Identity;
+        if (from.Canon == to.Canon) return ConvKind.Identity;
         if (from.IsError || to.IsError) return ConvKind.Identity;
         if (from.Kind == TypeKind.Null)
         {
@@ -90,7 +90,8 @@ public sealed class Conversions
         return -1;
     }
 
-    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, byte to short and ushort but not to sbyte, and only ushort converts to uint
+    // sbyte, short and ushort share Kind Short and are told apart by name: char converts to ushort but not to sbyte or short, byte to short and ushort but not to sbyte,
+    // sbyte to short, and only ushort converts to uint
     private static int NumericImplicit(TypeSym from, TypeSym to)
     {
         switch (from.Kind)
@@ -109,6 +110,7 @@ public sealed class Conversions
                 break;
             case TypeKind.Short:
                 if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long || to.Kind == TypeKind.UInt && IlTypes.IsUnsignedInteger(from)) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Short && IlTypes.IntegerBits(from) == 8 && IlTypes.IntegerBits(to) == 16 && !IlTypes.IsUnsignedInteger(to)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.UInt:
@@ -133,7 +135,7 @@ public sealed class Conversions
         if (from.Kind != TypeKind.Tuple || to.Kind != TypeKind.Tuple || from.Args == null || to.Args == null || from.Args.Count != to.Args.Count) return false;
         for (int i = 0; i < from.Args.Count; i++)
         {
-            if (!TypeSym.Same(from.Args[i], to.Args[i]) && ImplicitKind(null, from.Args[i], to.Args[i]) < 0 && !IsTupleElementConvertible(from.Args[i], to.Args[i])) return false;
+            if (from.Args[i].Canon != to.Args[i].Canon && ImplicitKind(null, from.Args[i], to.Args[i]) < 0 && !IsTupleElementConvertible(from.Args[i], to.Args[i])) return false;
         }
         return true;
     }
@@ -145,7 +147,7 @@ public sealed class Conversions
         if (from.Kind == TypeKind.Enum && to.IsIntegral || from.IsIntegral && to.Kind == TypeKind.Enum) return true;
         if (from.Kind == TypeKind.Object || from.Kind == TypeKind.Interface || from.Kind == TypeKind.TypeParam) return true;
         if (to.Kind == TypeKind.Interface && from.Kind == TypeKind.Class) return true;
-        if (from.Kind == TypeKind.Nullable && TypeSym.Same(from.Elem, to)) return true;
+        if (from.Kind == TypeKind.Nullable && from.Elem.Canon == to.Canon) return true;
         if (from.Kind == TypeKind.Nullable && IsExplicitlyConvertible(from.Elem, to)) return true;
         return false;
     }
@@ -203,7 +205,7 @@ public sealed class Conversions
     // Whether Coerce puts a value of the type from, whose constant is c, into an object without changing it (the conversion the text of a value is taken under)
     public bool IsBoxing(TypeSym from, TypeSym to)
     {
-        if (from.IsError || to.IsError || TypeSym.Same(from, to)) return false;
+        if (from.IsError || to.IsError || from.Canon == to.Canon) return false;
         if (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup || from.Kind == TypeKind.Null) return false;
         return to.WithoutAnnotation().Kind == TypeKind.Object && from.WithoutAnnotation().Kind != TypeKind.Object;
     }
@@ -219,7 +221,9 @@ public sealed class Conversions
         bool text = _b.TextValue;
         _b.TextValue = false;
         var from = e.Type;
-        if (from.IsError || to.IsError) return e;
+        if (from.IsError) return e;
+        // A value that goes to a place whose type is an error has no node: the error was reported where the type was decided
+        if (to.IsError) return build ? _b.Bad(to, e.E.Origin) : e;
         if (to.Kind == TypeKind.Delegate && (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup))
         {
             if (from.Kind == TypeKind.Lambda)
@@ -229,7 +233,7 @@ public sealed class Conversions
             }
             return ConvertMethodGroup(e, to, at);
         }
-        if (TypeSym.Same(from, to)) return e;
+        if (from.Canon == to.Canon) return e;
         // A target-typed conditional expression converts each arm to the target (not the whole expression)
         if (at.Kind == NodeKind.Conditional && to.IsNullable && !to.IsError)
         {
@@ -250,7 +254,7 @@ public sealed class Conversions
         if (kind < 0)
         {
             // Conversion to a tuple with different element types (implicitly convertible in C#, but backends do not map it)
-            if (at.Kind != NodeKind.Tuple && IsTupleElementConvertible(from, to)) Error("TCS1001", "unsupported syntax: TupleConversion", at);
+            if (at.Kind != NodeKind.Tuple && IsTupleElementConvertible(from, to)) _c.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), at);
             else if (IsExplicitlyConvertible(from, to))
                 Error("CS0266", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'. An explicit conversion exists (are you missing a cast?)", at);
             else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
@@ -281,7 +285,7 @@ public sealed class Conversions
             // null to a reference type: the literal has the type of the place it goes to
             if (IsUntypedNull(e) && (IsReference(to) || IsNullable(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, BinderState.Origin(at));
             if (!IsPlain(to)) return No(what, to, e, at);
-            if (SameType(from, to)) return _b.Val(e, at);
+            if (from.Canon == to.Canon) return _b.Val(e, at);
             // An integer constant where a float is expected is the float the binder folded
             if (folded != null && folded.Kind == ConstKind.Float && IsFloat(IlTypes.UnwrapNullable(to)) && IsInteger(IlTypes.UnwrapNullable(from)))
             {
@@ -292,12 +296,12 @@ public sealed class Conversions
             // An integer constant where a char, a byte or another integer is expected is the constant the binder folded (C# converts only a constant in the range of the type)
             if (IsInteger(to) && folded != null && folded.Kind == ConstKind.Int && IsInteger(from)) return new BoundLiteral(folded, to, BinderState.Origin(at));
             var inner = _b.Val(e, at);
-            if (!SameType(inner.Type, from)) return No("conversion from " + inner.Type.Name + " to " + to.Name, to, e, at);
+            if (inner.Type.Canon != from.Canon) return No("conversion from " + inner.Type.Name + " to " + to.Name, to, e, at);
             var at2 = BinderState.Origin(at);
             // A value where a `T?` is expected is a `T?` that has it
             if (IsNullable(to) && !IsNullable(from) && from.Kind != TypeKind.Object)
             {
-                if (SameType(from, to.Elem)) return new BoundConversion(BoundConversionKind.ToNullable, inner, to, at2);
+                if (from.Canon == to.Elem.Canon) return new BoundConversion(BoundConversionKind.ToNullable, inner, to, at2);
                 var held = Widened(inner, to.Elem, at2);
                 return held != null ? new BoundConversion(BoundConversionKind.ToNullable, held, to, at2) : No(what, to, e, at);
             }
@@ -324,7 +328,7 @@ public sealed class Conversions
             // The conversion of a constant is the constant the binder folded
             if (inner is BoundLiteral lit && lit.Value.Kind == ConstKind.Int) number = new BoundLiteral(ConstValue.OfFloat((float)lit.Value.I), target, origin);
             else if (inner is BoundLiteral flit && flit.Value.Kind == ConstKind.Float) number = new BoundLiteral(flit.Value, target, origin);
-            else if (IsFloat(inner.Type)) number = SameType(inner.Type, target) ? inner : new BoundConversion(BoundConversionKind.Same, inner, target, origin);
+            else if (IsFloat(inner.Type)) number = inner.Type.Canon == target.Canon ? inner : new BoundConversion(BoundConversionKind.Same, inner, target, origin);
             else if (IsInteger(inner.Type) || inner.Type.Kind == TypeKind.Enum) number = new BoundConversion(BoundConversionKind.IntToFloat, inner, target, origin);
             else return No(what, to, e, at);
             return IsNullable(to) ? new BoundConversion(BoundConversionKind.ToNullable, number, to, origin) : number;
@@ -345,7 +349,9 @@ public sealed class Conversions
 
     private BoundExpr No(string what, TypeSym type, Operand e, Node at)
     {
-        _b.Refuse(what, at);
+        // A conversion from or to a type that has an error is so because of that error
+        if (type.ContainsError() || e.Type.ContainsError()) _b.Fail(what);
+        else _b.Refuse(what, at);
         return new BoundBad(type, e.E.Origin);
     }
 
@@ -361,7 +367,7 @@ public sealed class Conversions
     public static BoundExpr? Widened(BoundExpr value, TypeSym to, IlPos? origin)
     {
         var from = value.Type;
-        if (SameType(from, to)) return value;
+        if (from.Canon == to.Canon) return value;
         if (IsInteger(to) && IsInteger(from)) return Renumbered(value, BoundConversionKind.Integer, to, origin);
         if (IsFloat(to) && IsFloat(from)) return Renumbered(value, BoundConversionKind.Same, to, origin);
         return null;
@@ -370,7 +376,7 @@ public sealed class Conversions
     // A value as a value of the type of the place it goes to: the same, an integer as a float, and a T as a `T?`. Null when it is none of these
     public static BoundExpr? ForPlace(BoundExpr value, TypeSym to, IlPos origin)
     {
-        if (SameType(value.Type, to)) return value;
+        if (value.Type.Canon == to.Canon) return value;
         if (IsNullable(to) && !IsNullable(value.Type))
         {
             var held = ForPlace(value, to.Elem, origin);
@@ -388,7 +394,7 @@ public sealed class Conversions
     public static BoundExpr? WidenedFor(BoundExpr value, TypeSym to, IlPos? origin)
     {
         var from = value.Type;
-        if (SameType(from, to)) return value;
+        if (from.Canon == to.Canon) return value;
         if (to.Kind == TypeKind.Object && !IsFunction(from)) return new BoundConversion(IsReference(from) ? BoundConversionKind.Reference : BoundConversionKind.Box, value, to, origin);
         if (IsObject(from) && IsObject(to)) return new BoundConversion(BoundConversionKind.Reference, value, to, origin);
         return null;
@@ -425,9 +431,9 @@ public sealed class Conversions
         if (from.IsNumeric && to.IsNumeric || from.Kind == TypeKind.Enum && to.IsIntegral || from.IsIntegral && to.Kind == TypeKind.Enum || from.Kind == TypeKind.Enum && to.Kind == TypeKind.Enum)
         {
             var v = operand.Const;
-            // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float)
+            // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float). Runtime: a byte is an i32 that does not wrap
             if (to.Kind == TypeKind.Byte && from.Kind == TypeKind.Float && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+                _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
             int kind = ExplicitSame;
             if (from.Kind == TypeKind.Float && to.IsIntegral) kind = ExplicitFloatToInt;
             else if (from.IsIntegral && to.Kind == TypeKind.Float) kind = ExplicitIntToFloat;
@@ -435,7 +441,7 @@ public sealed class Conversions
             else if (to.Kind == TypeKind.Byte)
             {
                 if (!(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                    Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+                    _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
             }
             if (v != null)
             {
@@ -447,17 +453,22 @@ public sealed class Conversions
             }
             return CastNode(cast, operand, operand, at, to, c, origin);
         }
-        if (from.Kind == TypeKind.Nullable && TypeSym.Same(from.Elem, to)) return CastNode(cast, operand, operand, at, to, null, origin);
+        if (from.Kind == TypeKind.Nullable && from.Elem.Canon == to.Canon) return CastNode(cast, operand, operand, at, to, null, origin);
         if (from.Kind == TypeKind.Object || from.Kind == TypeKind.Interface || from.Kind == TypeKind.TypeParam)
         {
-            bool known = to.Kind == TypeKind.Class || to.Kind == TypeKind.Interface
+            bool known = to.Kind == TypeKind.Class || to.Kind == TypeKind.Interface || BoundTypes.IsTypedCollection(to)
                 || from.Kind == TypeKind.Object && (to.Kind == TypeKind.Int || to.Kind == TypeKind.Float || to.Kind == TypeKind.Bool || to.Kind == TypeKind.String);
-            if (!known) Error("TCS1001", "unsupported syntax: UnverifiableCast(" + to.FullDisplay() + ")", cast);
+            // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type).
+            // An array carries its element type, but .NET casts arrays by covariance (a string[] is an object[]) and by the CLR's equivalent elements
+            // (an int[] is a uint[] and an E[]), which the array type of the runtime does not have
+            if (!known) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), cast);
+            // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
+            else if (BoundTypes.SharesVmRuntimeType(to)) _c.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), cast);
             return CastNode(cast, operand, operand, at, to, null, origin);
         }
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);
         // Conversion from a number to byte? is not narrowed to 0..255
-        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) Error("TCS1001", "unsupported syntax: ByteNarrowing", cast);
+        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
         else Error("CS0030", "Cannot convert type '" + from.Display() + "' to '" + to.Display() + "'", cast);
         return CastNode(cast, operand, operand, at, to, null, origin);
     }
@@ -486,7 +497,7 @@ public sealed class Conversions
         else
         {
             var value = _b.Val(src, at);
-            if (!SameType(value.Type, from)) _b.Refuse("cast from " + value.Type.Name + " to " + target.Name);
+            if (value.Type.Canon != from.Canon) _b.Refuse("cast from " + value.Type.Name + " to " + target.Name);
             else
             {
                 // The `?` of the type of a cast is kept only where nullable annotations are on
@@ -502,12 +513,12 @@ public sealed class Conversions
     public static BoundExpr? CastFor(BoundExpr value, TypeSym target, TypeSym type, IlPos? origin)
     {
         var from = value.Type;
-        if (SameType(from, target) && !IsReference(target)) return value;
+        if (from.Canon == target.Canon && !IsReference(target)) return value;
         // A `T?` as a T is the value it has (it faults when it has none), and then that value as the type of the cast
         if (IsNullable(from) && !IsNullable(target))
         {
             BoundExpr held = new BoundConversion(BoundConversionKind.FromNullable, value, from.Elem, origin);
-            if (SameType(from.Elem, target)) return held;
+            if (from.Elem.Canon == target.Canon) return held;
             if (IsFloat(target) && IsInteger(from.Elem)) return new BoundConversion(BoundConversionKind.IntToFloat, held, target, origin);
             var widened = Widened(held, target, origin);
             return widened != null ? widened : null;
@@ -538,7 +549,7 @@ public sealed class Conversions
                 return null;
             }
             BoundExpr? inner = null;
-            if (SameType(from, held)) inner = value;
+            if (from.Canon == held.Canon) inner = value;
             else if (IsFloat(held) && number) inner = new BoundConversion(BoundConversionKind.IntToFloat, value, held, origin);
             else if (held.Kind == TypeKind.Enum && number) inner = new BoundConversion(IlTypes.IntegerBits(IlTypes.EnumUnderlying(held)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, held, origin);
             else inner = Widened(value, held, origin);
@@ -586,9 +597,9 @@ public sealed class Conversions
                 bool ok = true;
                 for (int i = 0; i < m.ParamCount; i++)
                 {
-                    if (!TypeSym.Same(m.Params![i].Type.Subst(null, targs), del.Args[i])) ok = false;
+                    if (m.Params![i].Type.Subst(null, targs).Canon != del.Args[i].Canon) ok = false;
                 }
-                if (ok && (TypeSym.Same(m.Type.Subst(null, targs), del.Ret!) || del.Ret!.Kind == TypeKind.Void))
+                if (ok && (m.Type.Subst(null, targs).Canon == del.Ret!.Canon || del.Ret!.Kind == TypeKind.Void))
                 {
                     found = m;
                     typeArgs = targs;
@@ -603,10 +614,10 @@ public sealed class Conversions
         }
         // TinySystem.Text methods are intrinsics and have no function value
         if (found.Builtin != "" && (found.Builtin.StartsWith("Runes.") || found.Builtin.StartsWith("Utf8Bytes.") || found.BuiltinOwner == "Utf8Bytes"))
-            Error("TCS1001", "unsupported syntax: TextApiMethodGroup", at);
-        else if (found.Builtin != "") _b.Unsupported("method group of a library method", at);
+            _c.Refuse(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), at);
+        else if (found.Builtin != "") _c.Refuse(Refusal.Syntax("method group of a library method", Reason.Semantic), at);
         // Instance method values (bound closures) are not mapped
-        else if (!found.IsStatic && found.Kind == SymKind.Method) Error("TCS1001", "unsupported syntax: InstanceMethodGroup", at);
+        else if (!found.IsStatic && found.Kind == SymKind.Method) _c.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), at);
         _b.UseOfHost(named, found, null, 1);
         var origin = BinderState.Origin(at);
         BoundExpr? built = null;
@@ -637,12 +648,12 @@ public sealed class Conversions
             return new BoundBad(TypeSym.StringType, origin);
         }
         var value = _b.Val(operand, at);
-        if (!SameType(value.Type, t))
+        if (value.Type.Canon != t.Canon)
         {
             _b.Refuse(what + value.Type.Name);
             return new BoundBad(TypeSym.StringType, origin);
         }
-        var text = TextFor(value, origin, _b);
+        var text = TextFor(_c.Interner, value, origin, _b);
         if (text != null) return text;
         _b.Refuse(what + t.Name);
         return new BoundBad(TypeSym.StringType, origin);
@@ -665,7 +676,7 @@ public sealed class Conversions
             return new BoundBad(TypeSym.StringType, origin);
         }
         var value = _b.Val(operand, at);
-        if (!SameType(value.Type, t))
+        if (value.Type.Canon != t.Canon)
         {
             _b.Refuse(what + " of " + value.Type.Name);
             return new BoundBad(TypeSym.StringType, origin);
@@ -674,7 +685,7 @@ public sealed class Conversions
     }
 
     /// <summary>値の文字列。文字列を持たない型の値なら null。temps は、値を 1 度だけ持つための temporary を作る。</summary>
-    public static BoundExpr? TextFor(BoundExpr value, IlPos? origin, TempSource temps)
+    public static BoundExpr? TextFor(TypeTable types, BoundExpr value, IlPos? origin, TempSource temps)
     {
         var t = value.Type;
         var declared = ToStringOf(t);
@@ -696,6 +707,8 @@ public sealed class Conversions
             case TypeKind.Bool: kind = BoundConversionKind.BoolToText; break;
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
+            // Its ToString(): the text of its bytes
+            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
             case TypeKind.Enum: kind = IlNames.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
             case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlNames.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;

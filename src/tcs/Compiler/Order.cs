@@ -830,7 +830,7 @@ public sealed class Order
             if (items.Type.Kind != TypeKind.HashSet) return items with { Items = Operands(items.Items, acc) };
             // A HashSet takes each element as Add does, one after another: the set goes to a temporary, and each element is a call of Add on it
             var set = Pin(new BoundNewCollection(items.Type, items.Origin), acc);
-            var add = Builtins.Lookup(items.Type, "Add", false)![0];
+            var add = Builtins.Lookup(items.Type.Table!, items.Type, "Add", false)![0];
             foreach (var item in items.Items)
             {
                 var given = new List<BoundExpr>();

@@ -271,6 +271,30 @@ public class LambdaTests
         Assert.Equal(expected, result);
     }
 
+    // Whether control reaches the end of a body with no return statement is decided as C# decides it: from the statements, breaks and continues, and conditions that are constants.
+    // Expected values are those of .NET: 1 when the end is reached (only the delegate that returns nothing fits), 2 when it is not
+    [Theory]
+    [InlineData("F(() => { while (true) { if (c) break; } })", "1")]
+    [InlineData("F(() => { for (; ; ) { if (c) continue; } })", "2")]
+    [InlineData("F(() => { switch (n) { default: while (true) { } } })", "2")]
+    [InlineData("F(() => { switch (n) { case 1: while (true) { } } })", "1")]
+    [InlineData("F(() => { if (K) { while (true) { } } })", "2")]
+    [InlineData("F(() => { if (c) { while (true) { } } })", "1")]
+    [InlineData("F(() => { if (c) { while (true) { } } else { while (true) { } } })", "2")]
+    [InlineData("F(() => { do { if (c) continue; } while (true); })", "2")]
+    [InlineData("F(() => { do { if (c) break; } while (true); })", "1")]
+    [InlineData("F(() => { do { } while (false); })", "1")]
+    [InlineData("F(() => { while (K) { } })", "2")]
+    [InlineData("F(() => { while (true) { while (true) { break; } } })", "2")]
+    [InlineData("F(() => { while (true) { switch (n) { default: break; } } })", "2")]
+    [InlineData("F(() => { foreach (var x in new int[0]) { while (true) { } } })", "1")]
+    [InlineData("F(() => { { while (true) { } } })", "2")]
+    public void BlockLambda_WithoutReturn_EndReachableAsCSharpDecides(string call, string expected)
+    {
+        var result = TestHelper.CompileAndRunVm("public class T { static bool c; static int n; const bool K = true; static int F(System.Action f) => 1; static int F(System.Func<bool> f) => 2; public static int Test() => " + call + "; }", "T.Test()");
+        Assert.Equal(expected, result);
+    }
+
     [Theory]
     [InlineData("F(() => { })")]
     [InlineData("F(() => { while (true) { break; } })")]

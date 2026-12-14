@@ -1,6 +1,6 @@
 {
   "arrays.md:Arrayinitializers1": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "arrays.md:Arrayinitializers2": {
     "category": "InRun"
@@ -324,7 +324,7 @@
     "category": "CsErr"
   },
   "classes.md:AsyncFunctions1": {
-    "category": "Diag"
+    "category": "Bug"
   },
   "classes.md:AutomaticProperties1": {
     "category": "InCompile"
@@ -438,7 +438,7 @@
     "category": "Diag"
   },
   "classes.md:ExternalMethods": {
-    "category": "Diag"
+    "category": "Bug"
   },
   "classes.md:FieldInitialization": {
     "category": "InRun"
@@ -936,13 +936,13 @@
     "category": "Diag"
   },
   "expressions.md:ArrayCreationExpressions3": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "expressions.md:ArrayCreationExpressions4": {
     "category": "CsErr"
   },
   "expressions.md:ArrayCreationExpressions5": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "expressions.md:ArrayCreationExpressions6": {
     "category": "Diag"
@@ -1169,7 +1169,7 @@
     "category": "Diag"
   },
   "expressions.md:WithExpression": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "interfaces.md:AbstractClassesAndInterfaces1": {
     "category": "Diag"
@@ -1556,7 +1556,7 @@
     "category": "Diag"
   },
   "statements.md:ForeachStatement3": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "statements.md:GotoStatement": {
     "category": "Diag"

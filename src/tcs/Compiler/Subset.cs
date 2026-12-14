@@ -36,13 +36,6 @@ public static class Subset
         return t.Kind == TypeKind.Object || t.Kind == TypeKind.Interface;
     }
 
-    // Types whose default value is nil (reference types, Nullable, type arguments)
-    public static bool CanDefaultToNil(TypeSym? t)
-    {
-        if (t == null || t.IsError) return false;
-        return !t.IsValueType || t.IsNullable || t.Kind == TypeKind.TypeParam;
-    }
-
     // C#'s implicit numeric conversions (the value range widens)
     public static bool IsWideningNumeric(TypeKind from, TypeKind to)
     {
@@ -66,14 +59,14 @@ public static class Subset
         if (target == null || src == null) return false;
         if (!(src.IsNumeric || src.Kind == TypeKind.Enum) || !(target.IsNumeric || target.Kind == TypeKind.Enum)) return false;
         // A cast that is an implicit (widening) conversion does not overflow
-        if (TypeSym.Same(src, target) || IsWideningNumeric(src.Kind, target.Kind)) return false;
+        if (src.Canon == target.Canon || IsWideningNumeric(src.Kind, target.Kind)) return false;
         return !((src.Kind == TypeKind.Float || src.Kind == TypeKind.Double) && target.Kind == TypeKind.Int);
     }
 
     // Implicit reference conversions (same type, base class, implemented interface)
     public static bool ImplicitReference(TypeSym from, TypeSym to)
     {
-        if (TypeSym.Same(from, to)) return true;
+        if (from.Canon == to.Canon) return true;
         TypeDeclSym? cur = from.Decl;
         while (cur != null)
         {
@@ -87,16 +80,6 @@ public static class Subset
         return false;
     }
 
-    // A struct passed for a type argument with an interface constraint
-    public static bool IsStructForInterface(TypeSym arg, List<TypeSym> constraints)
-    {
-        if (!(arg.Kind == TypeKind.Struct && arg.Decl != null) && arg.Kind != TypeKind.Tuple) return false;
-        foreach (var c in constraints)
-        {
-            if (c.Kind == TypeKind.Interface) return true;
-        }
-        return false;
-    }
 
     // Types that contain Utf8Bytes as a value (.NET equality compares the byte[] inside Utf8Bytes by reference)
     public static bool ContainsUtf8Bytes(TypeSym t)
@@ -207,7 +190,7 @@ public static class Subset
         if (impl.ParamCount != iface.ParamCount) return false;
         for (int i = 0; i < impl.ParamCount; i++)
         {
-            if (!TypeSym.Same(impl.Params![i].Type, iface.Params![i].Type.Subst(ifaceType.Args, null))) return false;
+            if (impl.Params![i].Type.Canon != iface.Params![i].Type.Subst(ifaceType.Args, null).Canon) return false;
         }
         return true;
     }

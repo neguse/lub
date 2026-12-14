@@ -204,14 +204,14 @@ public class GcCollectDifferentialTests
         }
     }
 
-    // GC.Collect() is only for the body of the entry method: elsewhere a caller would hold references the collection does not know
+    // In C, GC.Collect() is only for the body of the entry method: elsewhere a caller would hold references the collection does not know
     [Theory]
     [InlineData("static void Work() { GC.Collect(); } public static void Main() { Work(); }", "GcCollectOutsideMain")]
     [InlineData("public static void Main() { Action a = () => GC.Collect(); a(); }", "GcCollectOutsideMain")]
     [InlineData("public void Main() { GC.Collect(); }", "GcCollectOutsideMain")]
     [InlineData("public static void Main() { GC.Collect(); } static void Again() { Main(); }", "CallToCollectingMain")]
     [InlineData("public static void Main() { GC.Collect(); Action a = Main; }", "CallToCollectingMain")]
-    public void Collect_OutsideTheEntryMethod_StopsWithDiagnostic(string members, string rule)
+    public void Collect_OutsideTheEntryMethod_StopsTheCOutputWithDiagnostic(string members, string rule)
     {
         var program = $$"""
             using System;
@@ -220,11 +220,44 @@ public class GcCollectDifferentialTests
                 {{members}}
             }
             """;
-        foreach (var run in new Func<object>[]
-                 {
-                     () => Backends.EmitVm([program], "P"),
-                     () => Backends.EmitC([program], "P"),
-                 })
-            Assert.Contains($"error TCS1001: unsupported syntax: {rule}", Assert.ThrowsAny<Exception>(run).Message);
+        Assert.Contains($"error TCS1001: unsupported syntax: {rule}", Assert.ThrowsAny<Exception>(() => Backends.EmitC([program], "P")).Message);
+    }
+
+    // The VM saves its frames before it collects, so their registers are roots: GC.Collect() in a callee, in a lambda (also one that List.Sort calls)
+    // and in a Main that is called again keeps what every frame holds. The VM (normal + GC stress) prints what .NET prints
+    [Fact]
+    public void Collect_OutsideTheEntryMethod_RunsOnTheVmLikeDotnet()
+    {
+        if (!Backends.VmEnabled) return;
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            public class P
+            {
+                static int runs = 0;
+                static List<string> Make(int n) { var l = new List<string>(); for (int i = 0; i < n; i++) l.Add("s" + i); return l; }
+                static int Work(List<string> keep) { var junk = Make(1000); GC.Collect(); return keep.Count + junk.Count; }
+                public static void Main()
+                {
+                    var keep = Make(50);
+                    int total = 0;
+                    for (int i = 0; i < 20; i++) total += Work(keep);
+                    Action a = () => GC.Collect();
+                    a();
+                    var sorted = Make(30);
+                    sorted.Sort((x, y) => { GC.Collect(); var t = Make(3); return string.CompareOrdinal(x, y) < 0 ? -1 : string.CompareOrdinal(x, y) > 0 ? 1 : t.Count * 0; });
+                    runs++;
+                    GC.Collect();
+                    if (runs < 3) Again();
+                    Action m = Main;
+                    Console.WriteLine(runs + " " + total + " " + keep[49] + " " + sorted[0] + " " + sorted[29]);
+                }
+                static void Again() { var held = new List<string> { "x" }; Main(); Console.WriteLine(held[0]); }
+            }
+            """;
+        var dotnet = Backends.RunDotnet(program, "P");
+        Assert.Equal("3 21000 s49 s0 s9\nx\n3 21000 s49 s0 s9\nx\n3 21000 s49 s0 s9", dotnet);
+        Assert.Equal(dotnet, Backends.RunVm([program], "P"));
+        Assert.Equal(dotnet, Backends.RunVm([program], "P", stress: true));
     }
 }

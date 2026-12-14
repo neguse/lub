@@ -38,7 +38,6 @@ public class NestedTypeTests
     [Theory]
     [InlineData("public class O { public class A_B { } }", "UnderscoreTypeName(A_B)")]
     [InlineData("public class O { public partial class P { } }", "PartialTypeDeclaration")]
-    [InlineData("public class O { public abstract class P { } }", "AbstractClass")]
     [InlineData("public class O { public class B { } public class D : B { } }", "ClassInheritance")]
     [InlineData("public class O { public delegate void D(); }", "DelegateDeclaration")]
     public void NestedDeclaration_FollowsTheSameRules(string source, string rule)

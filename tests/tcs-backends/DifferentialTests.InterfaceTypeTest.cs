@@ -149,12 +149,60 @@ public class InterfaceTypeTestDifferentialTests
             """.ReplaceLineEndings("\n"), output);
     }
 
+    // A class lists the closed generic interfaces it implements, also those of a generic class closed by its instance, and a test of an invariant
+    // generic interface compares the type arguments (including `o is IBox<T>` in a generic method closed by its instance)
+    [CFact]
+    public void InterfaceTypeTest_GenericInterface()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            using System.Collections.Generic;
+            public interface IBox<T> { T Get(); }
+            public interface IPair<A, B> { }
+            public interface IMore<T> : IBox<T> { }
+            public class IntBox : IBox<int> { public int Get() => 1; }
+            public class Two : IBox<string>, IPair<int, int> { public string Get() => "b"; }
+            public class Gen<T> : IMore<T>, IPair<T, int> { public T V; public T Get() => V; }
+            public static class P
+            {
+                static bool Is<T>(object o) { return o is IBox<T>; }
+                static string Show(object o)
+                {
+                    return o switch
+                    {
+                        IBox<string> s => "s:" + s.Get(),
+                        IBox<int> i => "i:" + i.Get(),
+                        _ => "-",
+                    };
+                }
+                public static void Main()
+                {
+                    var items = new List<object> { new IntBox(), new Two(), new Gen<int> { V = 3 }, new Gen<string> { V = "g" }, "x", null };
+                    foreach (var o in items)
+                        Console.WriteLine((o is IBox<int>) + " " + (o is IBox<string>) + " " + (o is IMore<int>) + " " + (o is IPair<int, int>) + " " + (o is IPair<string, int>)
+                            + " " + Is<int>(o) + " " + Is<float>(o) + " " + Show(o) + " " + ((o as IBox<int>) == null));
+                    IBox<int> b = new Gen<int>();
+                    Console.WriteLine((b is IMore<int>) + " " + (b is IPair<int, int>) + " " + (b is IBox<string>));
+                }
+            }
+            """, "P");
+        Assert.Equal("""
+            True False False False False True False i:1 False
+            False True False True False False False s:b True
+            True False True True False True False i:3 False
+            False True False False True False False s:g True
+            False False False False False False False - True
+            False False False False False False False - True
+            True True False
+            """.ReplaceLineEndings("\n"), output);
+    }
+
     [Theory]
     [InlineData("Console.WriteLine(s is IShape);")]
     [InlineData("Console.WriteLine(s as IShape);")]
     [InlineData("Console.WriteLine(n is IShape);")]
-    [InlineData("object o = c; Console.WriteLine(o is IGen<int>);")]
-    [InlineData("object o = c; Console.WriteLine(o as IGen<int>);")]
+    [InlineData("object o = c; Console.WriteLine(o is IVar<int>);")]
+    [InlineData("object o = c; Console.WriteLine(o as IVar<string> == null);")]
     [InlineData("object o = c; Console.WriteLine(o is System.IComparable);")]
     [InlineData("object o = c; Console.WriteLine(o as System.IComparable);")]
     [InlineData("Console.WriteLine(Open(c));")]
@@ -164,8 +212,9 @@ public class InterfaceTypeTestDifferentialTests
             using System;
             public interface IShape { }
             public interface IGen<T> { }
+            public interface IVar<out T> { }
             public struct S : IShape { public int V; }
-            public class C : IGen<int> { }
+            public class C : IGen<int>, IVar<string> { }
             public static class P
             {
                 static bool Open<T>(T x) { return x is IShape; }

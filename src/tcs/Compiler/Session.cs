@@ -31,6 +31,8 @@ public sealed class Session
 {
     private readonly List<SessionFile> _files = new List<SessionFile>();
     private string _entry = "";
+    // The identities of the entities, interned across the compiles of the session
+    private readonly Identity _identity = new Identity();
 
     // State of an in-progress compile
     private int _phase;
@@ -38,9 +40,7 @@ public sealed class Session
     private Declarer? _declarer;
     private CompileResult _result = new CompileResult();
     // Number of diagnostics before declaration
-    private int _bindMark;
-    // Compliance check diagnostics reported only at the output stage
-    private List<Diagnostic> _deferred = new List<Diagnostic>();
+    private int _declareMark;
 
     // Number of files parsed in the last compile (measures how well incremental compilation works)
     public int ParsedFiles;
@@ -151,9 +151,8 @@ public sealed class Session
                 }
                 // Once there are no files left to reparse, assemble in the same step
                 Assemble();
-                // Do not bind if there are syntax errors (CSxxxx). Syntax outside the subset (TCS1001) was read by rebuilding the tree, so type checking continues too
                 _phase = HasSyntaxError(_c!.Diags) ? PhaseEmit : PhaseDeclare;
-                _bindMark = _c.Diags.Items.Count;
+                _declareMark = _c.Diags.Items.Count;
                 return false;
             case PhaseDeclare:
                 _declarer = new Declarer(_c!);
@@ -164,17 +163,7 @@ public sealed class Session
                 var binder = new Binder(_c!, _declarer!);
                 binder.BindAll();
                 if (KeepDeclarations) Binder = binder;
-                // When there is syntax or API outside the subset, C# errors in declaration and binding may be side effects of it
-                // (calls to skipped local functions, calls with params that are not expanded, etc.). Subset diagnostics are reported first
-                if (HasSubsetError(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _bindMark);
-                if (_c.Diags.ErrorCount == 0)
-                {
-                    foreach (var d in _deferred)
-                    {
-                        _c.Diags.Items.Add(d);
-                        _c.Diags.ErrorCount++;
-                    }
-                }
+                if (HasUndeclared(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _declareMark);
                 _phase = PhaseEmit;
                 return false;
             case PhaseEmit:
@@ -208,7 +197,7 @@ public sealed class Session
     // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
     private void Assemble()
     {
-        var c = new Compilation();
+        var c = new Compilation(_identity);
         _c = c;
         var userNamespaces = new HashSet<string>();
         var userUsings = new HashSet<string>();
@@ -272,75 +261,6 @@ public sealed class Session
         {
             if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Units[i]);
         }
-        _deferred = compliance.Deferred;
-    }
-
-    private static void DropCSharpErrorsFrom(Diagnostics diags, int mark)
-    {
-        var kept = new List<Diagnostic>();
-        for (int i = 0; i < diags.Items.Count; i++)
-        {
-            var d = diags.Items[i];
-            if (i >= mark && IsCascadeError(d.Code))
-            {
-                if (d.IsError) diags.ErrorCount--;
-                continue;
-            }
-            kept.Add(d);
-        }
-        diags.Items = kept;
-    }
-
-    // C# errors that can arise as side effects of skipped syntax or unimplemented APIs (name resolution, overload, conversion, reachability, missing implementation)
-    private static bool IsCascadeError(string code)
-    {
-        switch (code)
-        {
-            case "CS0019":
-            case "CS0021":
-            case "CS0022":
-            case "CS0023":
-            case "CS0029":
-            case "CS0030":
-            case "CS0103":
-            case "CS0117":
-            case "CS0123":
-            case "CS0150":
-            case "CS0161":
-            case "CS0165":
-            case "CS0234":
-            case "CS0246":
-            case "CS0266":
-            case "CS0305":
-            case "CS0428":
-            case "CS0535":
-            case "CS0815":
-            case "CS1061":
-            case "CS1501":
-            case "CS1503":
-            case "CS1579":
-            case "CS1660":
-                return true;
-        }
-        return false;
-    }
-
-    private static bool HasSubsetError(Diagnostics diags)
-    {
-        foreach (var d in diags.Items)
-        {
-            if (d.IsError && (d.Code == "TCS1001" || d.Code == "TCS1002")) return true;
-        }
-        return false;
-    }
-
-    private static bool HasSyntaxError(Diagnostics diags)
-    {
-        foreach (var d in diags.Items)
-        {
-            if (d.IsError && d.Code.StartsWith("CS")) return true;
-        }
-        return false;
     }
 
     // Tuple type / expression syntax (not including the var (a, b) declaration form)
@@ -377,99 +297,121 @@ public sealed class Session
         return false;
     }
 
-    private static bool HasCSharpErrors(Diagnostics diags)
+    // A text that does not parse is not declared or bound. The parser keeps no node for what it could not read, and the gaps would
+    // be reported again as names, types and bodies that are missing
+    private static bool HasSyntaxError(Diagnostics diags) => diags.CSharpErrorSince(0);
+
+    // Whether a refusal kept out of the symbol table what the refused form declares (the members of another part of a partial type,
+    // a base class, operators, events, the expanded form of params, the variables of a pattern, the value of a constant)
+    private static bool HasUndeclared(Diagnostics diags)
     {
         foreach (var d in diags.Items)
         {
-            if (d.IsError && d.Code.StartsWith("CS")) return true;
+            if (d.Row != null && d.Row.Undeclared) return true;
+        }
+        return false;
+    }
+
+    // Then a lookup, conversion, overload or implementation check can miss what C# has, so the C# errors of such misses
+    // (reported from mark on, by declaration and binding) are not reported
+    private static void DropCSharpErrorsFrom(Diagnostics diags, int mark)
+    {
+        var kept = new List<Diagnostic>();
+        for (int i = 0; i < diags.Items.Count; i++)
+        {
+            var d = diags.Items[i];
+            if (i >= mark && IsCascadeError(d.Code))
+            {
+                if (d.IsError) diags.ErrorCount--;
+                continue;
+            }
+            kept.Add(d);
+        }
+        diags.Items = kept;
+    }
+
+    // The C# errors of a miss: name lookup, member, overload, conversion, operator, constant, reachability, interface implementation
+    private static bool IsCascadeError(string code)
+    {
+        switch (code)
+        {
+            case "CS0019":
+            case "CS0021":
+            case "CS0022":
+            case "CS0023":
+            case "CS0029":
+            case "CS0030":
+            case "CS0103":
+            case "CS0117":
+            case "CS0123":
+            case "CS0150":
+            case "CS0161":
+            case "CS0165":
+            case "CS0234":
+            case "CS0246":
+            case "CS0266":
+            case "CS0305":
+            case "CS0428":
+            case "CS0535":
+            case "CS0815":
+            case "CS1061":
+            case "CS1501":
+            case "CS1503":
+            case "CS1579":
+            case "CS1660":
+                return true;
         }
         return false;
     }
 
     private static void Merge(Diagnostics into, Diagnostics from)
     {
-        foreach (var d in from.Items) into.Items.Add(d);
-        into.ErrorCount += from.ErrorCount;
+        foreach (var d in from.Items) into.Add(d);
     }
 
     private void Finish()
     {
         var c = _c!;
         var result = new CompileResult();
-        // The export is produced for input without C# errors even if there are compliance errors (TCS) (diagnostics are returned with it; the tcs VM allows type checks on --ref types)
-        bool exportable = ExportOnly && !HasCSharpErrors(c.Diags);
-        if (c.Diags.ErrorCount == 0 || exportable)
+        // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
+        if ((ExportOnly || CheckOnly) && !c.Diags.CSharpErrorSince(0))
         {
-            if (ExportOnly)
+            var exporter = new IlExporter(c);
+            var export = exporter.Export();
+            foreach (var d in exporter.Refused) c.Diags.Add(d);
+            // IL made from a program with errors can be partial, so it is checked only for a program without them
+            bool whole = c.Diags.ErrorCount == 0;
+            // A program whose generics cannot be closed has no IL
+            if (exporter.Instances.Error != "") c.Diags.Add(Diagnostic.Plain(exporter.Instances.Error));
+            else if (ExportOnly)
             {
-                var exporter = new IlExporter(c);
-                var export = exporter.Export();
-                // A program whose generics cannot be closed has no IL
-                if (exporter.Instances.Error != "")
+                result.Export = export;
+                if (whole && export.InternalErrors.Count == 0)
                 {
-                    result.Diagnostics.Add(Diagnostic.Plain(exporter.Instances.Error));
-                    c.Diags.ErrorCount++;
-                }
-                else
-                {
-                    result.Export = export;
-                    ReportRefused(c, exporter);
-                    // IL made from a program with errors can be partial, so the check is for a program without them
-                    if (c.Diags.ErrorCount == 0 && result.Export.InternalErrors.Count == 0)
-                    {
-                        foreach (var broken in IlTypeCheck.Violations(result.Export)) result.Export.InternalErrors.Add(broken);
-                    }
+                    foreach (var broken in IlTypeCheck.Violations(export)) export.InternalErrors.Add(broken);
                 }
             }
-            else if (CheckOnly)
+            if (CheckOnly)
             {
-                if (CheckIl(c, result)) c.Diags.ErrorCount++;
+                var entryErrors = new List<string>();
+                if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
+                foreach (var e in entryErrors) c.Diags.Add(Diagnostic.Plain(e));
+                if (whole)
+                {
+                    foreach (var ie in export.InternalErrors) c.Diags.Add(Diagnostic.Plain("internal: " + ie));
+                }
             }
         }
-        foreach (var diag in c.Diags.Ordered()) result.Diagnostics.Add(diag);
-        result.ErrorCount = c.Diags.ErrorCount;
-        result.Ok = c.Diags.ErrorCount == 0;
+        result.Diagnostics = c.Diags.Sorted();
+        foreach (var d in result.Diagnostics)
+        {
+            if (d.IsError) result.ErrorCount++;
+        }
+        result.Ok = result.ErrorCount == 0;
         _result = result;
         if (KeepDeclarations) Declarations = c;
         _c = null;
         _declarer = null;
-    }
-
-    // What has no IL because the bound tree has no node for it is unsupported syntax (TCS1001), at the position of what was refused.
-    // A program that has an error that stops every backend is not reported again: that error says why its bodies have no IL.
-    // Every closed instance of a generic body is refused where the generic body is, so the same refusal is reported once
-    private static void ReportRefused(Compilation c, IlExporter exporter)
-    {
-        foreach (var d in c.Diags.Items)
-        {
-            if (d.IsError && !VmAccepted.Is(d.ToString())) return;
-        }
-        var seen = new List<string>();
-        foreach (var r in exporter.Refused)
-        {
-            var d = new Diagnostic("TCS1001", "unsupported syntax: " + r.What, r.File, r.Pos, true);
-            string text = d.ToString();
-            if (seen.Contains(text)) continue;
-            seen.Add(text);
-            c.Diags.Error(d.Code, d.Message, d.File, d.Pos);
-        }
-    }
-
-    // Runs the same building as IL write-out and adds its errors to the result diagnostics. true if there are errors:
-    // what the build refused (TCS1001, in c.Diags), then entry class errors and internal build errors
-    private bool CheckIl(Compilation c, CompileResult result)
-    {
-        var exporter = new IlExporter(c);
-        var export = exporter.Export();
-        ReportRefused(c, exporter);
-        var errors = new List<Diagnostic>();
-        if (exporter.Instances.Error != "") errors.Add(Diagnostic.Plain(exporter.Instances.Error));
-        var entryErrors = new List<string>();
-        if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
-        foreach (var e in entryErrors) errors.Add(Diagnostic.Plain(e));
-        foreach (var ie in export.InternalErrors) errors.Add(Diagnostic.Plain("internal: " + ie));
-        foreach (var e in errors) result.Diagnostics.Add(e);
-        return errors.Count > 0;
     }
 
     // Declared namespaces and namespaces with usings

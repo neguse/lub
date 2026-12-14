@@ -184,10 +184,9 @@ public static class Tool
 /// <summary>IL of the game for `lub-gen tcs` (the same export as tcs c; generics are monomorphized).</summary>
 public static class GameExport
 {
-    // Compliance errors that the tcs VM accepts do not stop it: the IL comes with the diagnostics attached
     public static ExportResult? Export(List<string> sources, string stub, List<string> diagnostics)
     {
-        var job = TcsCompile.Il();
+        var job = TcsCompile.Il(Outputs.C);
         foreach (var s in sources) job.Inputs.Source("", s);
         job.Inputs.Reference(stub);
         var result = job.Run();
