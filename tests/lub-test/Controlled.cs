@@ -39,9 +39,7 @@ public sealed class Controlled
     /// <summary>Sends a command and waits for its answer ({"ok":...}). The test fails if lub ends first, if a line is not a JSON object, or after the limit.</summary>
     public async Task<JsonObject> Send(string command, TimeSpan? limit = null)
     {
-        _log("> " + command);
-        await _process.StandardInput.WriteLineAsync(command);
-        await _process.StandardInput.FlushAsync();
+        await Write(command);
         using var cancel = new CancellationTokenSource(limit ?? TimeSpan.FromMinutes(3));
         for (; ; )
         {
@@ -72,6 +70,17 @@ public sealed class Controlled
         if (answer["ok"]?.GetValue<bool>() != true) throw new TestFailed(command + " failed: " + answer.ToJsonString());
         return answer;
     }
+
+    /// <summary>Sends a command and does not wait for its answer: Exit collects it with the rest.</summary>
+    public async Task Write(string command)
+    {
+        _log("> " + command);
+        await _process.StandardInput.WriteLineAsync(command);
+        await _process.StandardInput.FlushAsync();
+    }
+
+    /// <summary>Ends stdin, as a program that stops driving lub does.</summary>
+    public void CloseInput() => _process.StandardInput.Close();
 
     /// <summary>Waits until lub ends (after quit), and returns its exit code. The lines it wrote after the last answer go to Lines.</summary>
     public async Task<int> Exit(TimeSpan limit)

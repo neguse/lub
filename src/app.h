@@ -31,7 +31,9 @@ typedef struct LubDebugHooks {
                      int32_t *count);
   void (*take_values)(struct App *app, const LubTraceValue **out,
                       int32_t *count);
-  void (*inspect)(struct App *app, LubStr path, int32_t offset, int32_t count,
+  // false (and no nodes) if it cannot give the children: there is no game, or
+  // the path cannot be followed
+  bool (*inspect)(struct App *app, LubStr path, int32_t offset, int32_t count,
                   const LubInspectNode **out, int32_t *n);
   void (*inspect_pin)(struct App *app, LubStr key, LubStr path);
   bool (*inspect_pinned)(struct App *app, LubStr key, LubStr id);

@@ -332,7 +332,7 @@ typedef struct TvmInspectNode {
    of a class are its static fields (in declaration order), of instances and
    structs their fields (in name order), of List and arrays the elements, and of
    Dictionary the entries (in key order). null fields and functions are not
-   returned. 0 if the path cannot be followed */
+   returned. -1 if the path cannot be followed */
 int32_t tvm_inspect(TvmVm *vm, const char *entry, const char *path,
                     int32_t offset, int32_t count, TvmInspectNode *out);
 /* Rewrites the value of the path node to the value in text (path is a

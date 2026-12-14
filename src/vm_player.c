@@ -612,11 +612,11 @@ static const char *cstr(LubStr s, char *buf, size_t cap) {
   return buf;
 }
 
-static void hook_inspect(App *app, LubStr path, int32_t offset, int32_t count,
+static bool hook_inspect(App *app, LubStr path, int32_t offset, int32_t count,
                          const LubInspectNode **out, int32_t *n) {
   Player *p = (Player *)app->debug_user;
   if (!p->lub.vm)
-    return;
+    return false;
   if (count > 4096)
     count = 4096;
   p->nodes = (TvmInspectNode *)grow(p->nodes, &p->node_cap, count,
@@ -624,11 +624,13 @@ static void hook_inspect(App *app, LubStr path, int32_t offset, int32_t count,
   p->lub_nodes = (LubInspectNode *)grow(p->lub_nodes, &p->lub_node_cap, count,
                                         sizeof(LubInspectNode));
   if (p->node_cap < count || p->lub_node_cap < count)
-    return;
+    return false;
   char text[1024];
   int32_t got =
       tvm_inspect(p->lub.vm, p->game.cls, cstr(path, text, sizeof text), offset,
                   count, p->nodes);
+  if (got < 0)
+    return false;
   for (int32_t i = 0; i < got; i++) {
     const TvmInspectNode *t = &p->nodes[i];
     LubInspectNode *l = &p->lub_nodes[i];
@@ -643,6 +645,7 @@ static void hook_inspect(App *app, LubStr path, int32_t offset, int32_t count,
   }
   *out = p->lub_nodes;
   *n = got;
+  return true;
 }
 
 static void hook_inspect_pin(App *app, LubStr key, LubStr path) {
@@ -1433,6 +1436,8 @@ typedef struct Controller {
   // The command being run (RUN, WAIT_RELOAD, WAIT_LOG)
   ControlCmd cmd;
   bool busy;
+  // quit came: it is answered when lub ends, after the lines of OnQuit
+  bool quitting;
   // RUN, WAIT_LOG: frames still to run
   int32_t left;
   // RUN: the last frame is scheduled for capture, and the frames are done
@@ -1548,8 +1553,6 @@ static void control_digest(void *user, uint64_t frame, uint64_t hash) {
 static void control_arrive(const char *text, size_t len) {
   if (len > 0 && text[len - 1] == '\r')
     len--;
-  if (!len)
-    return;
   ControlPending *line =
       (ControlPending *)SDL_malloc(sizeof(ControlPending) + len + 1);
   if (!line)
@@ -1568,8 +1571,9 @@ static void control_arrive(const char *text, size_t len) {
   SDL_UnlockMutex(g_ctl.lock);
 }
 
-// Reads stdin into lines for the frame loop. Blank lines are skipped. At the
-// end of stdin the run ends as with quit.
+// Reads stdin into lines for the frame loop. Every line is answered, a blank
+// one too: a program that waits for one answer per line would hang on a line
+// that gets none. At the end of stdin the run ends as with quit.
 // It reads the file descriptor, not the FILE: a thread blocked in getc holds
 // the lock of stdin, and exit, which flushes every FILE, would wait for it.
 static int SDLCALL control_reader(void *data) {
@@ -1602,7 +1606,8 @@ static int SDLCALL control_reader(void *data) {
     memmove(buf, buf + start, len - start);
     len -= start;
   }
-  if (buf)
+  // Text after the last newline is a line too
+  if (len)
     control_arrive(buf, len);
   SDL_free(buf);
   SDL_LockMutex(g_ctl.lock);
@@ -1610,6 +1615,13 @@ static int SDLCALL control_reader(void *data) {
   SDL_SignalCondition(g_ctl.arrived);
   SDL_UnlockMutex(g_ctl.lock);
   return 0;
+}
+
+static bool control_stdin_ended(void) {
+  SDL_LockMutex(g_ctl.lock);
+  bool eof = g_ctl.eof;
+  SDL_UnlockMutex(g_ctl.lock);
+  return eof;
 }
 
 // The next line (free it with SDL_free), waiting a little for one. NULL if
@@ -1685,9 +1697,10 @@ static void control_finish(void) {
   g_ctl.capture_scheduled = g_ctl.capturing = false;
 }
 
-// When lub ends (after OnQuit): what the game wrote without a newline at the
-// end is a line too, and a command still running (the window was closed) is
-// answered
+// When lub ends, after OnQuit: what the game wrote without a newline at the
+// end is a line too, and then quit, or the command that lub ending cut short
+// (the game quit, the window was closed, a signal), is answered. The answer is
+// the last line, so a program that reads up to it has read everything.
 static void control_end(void) {
   if (!g_ctl.on)
     return;
@@ -1695,8 +1708,11 @@ static void control_end(void) {
     control_log_line(g_ctl.partial, g_ctl.partial_len);
     g_ctl.partial_len = 0;
   }
+  if (g_ctl.quitting)
+    control_ok();
   if (g_ctl.busy) {
-    control_line_error(&g_ctl.line, control_frame(), "lub ended");
+    control_line_error(&g_ctl.line, control_frame(), "lub ended (exit code %d)",
+                       (int)lub_host_exit_code(g_player.ctx));
     control_send();
     control_finish();
   }
@@ -1764,8 +1780,12 @@ static void control_inspect(Player *p, const ControlCmd *cmd) {
   const LubInspectNode *nodes = NULL;
   int32_t n = 0;
   LubStr path = {cmd->path, (int32_t)strlen(cmd->path)};
-  if (app->debug_hooks && app->debug_hooks->inspect)
-    app->debug_hooks->inspect(app, path, cmd->offset, cmd->count, &nodes, &n);
+  if (!hook_inspect(app, path, cmd->offset, cmd->count, &nodes, &n)) {
+    control_line_error(&g_ctl.line, control_frame(),
+                       "no value to inspect at \"%s\"", cmd->path);
+    control_send();
+    return;
+  }
   ControlLine *l = &g_ctl.line;
   control_line_printf(l, "{\"ok\":true,\"frame\":%lld,\"nodes\":[",
                       (long long)control_frame());
@@ -1788,12 +1808,33 @@ static void control_inspect(Player *p, const ControlCmd *cmd) {
   control_send();
 }
 
+// Whether the PNG of a capture can be written at path. It is checked before
+// the frames run, so that a run whose capture cannot be written fails without
+// running any. The file system is left as it was.
+static bool control_writable(const char *path) {
+  bool existed = SDL_GetPathInfo(path, NULL);
+  SDL_IOStream *io = SDL_IOFromFile(path, "ab");
+  if (!io)
+    return false;
+  SDL_CloseIO(io);
+  if (!existed)
+    SDL_RemovePath(path);
+  return true;
+}
+
 static void control_begin(Player *p, const char *text, size_t len) {
   char error[512];
   ControlCmd cmd;
   if (!control_parse(&g_ctl.devices, text, len, &cmd, error, sizeof error)) {
     control_line_error(&g_ctl.line, control_frame(), "%s", error);
     control_send();
+    return;
+  }
+  if (cmd.capture && !control_writable(cmd.capture)) {
+    control_line_error(&g_ctl.line, control_frame(),
+                       "the capture cannot be written: %s", SDL_GetError());
+    control_send();
+    control_cmd_free(&cmd);
     return;
   }
   switch (cmd.kind) {
@@ -1806,7 +1847,7 @@ static void control_begin(Player *p, const char *text, size_t len) {
     control_cmd_free(&cmd);
     return;
   case CONTROL_QUIT:
-    control_ok();
+    g_ctl.quitting = true;
     control_cmd_free(&cmd);
     lub_api_app(p->ctx)->proc->quit_requested = true;
     return;
@@ -1826,6 +1867,17 @@ static const char *const reload_ends[] = {"", "applied", "build_failed",
                                           "restarted", "failed"};
 
 static void control_wait_reload(Player *p) {
+#ifndef __EMSCRIPTEN__
+  // Once stdin has ended no program is left to wait for the reload, and lub
+  // must not outlive it waiting on the files
+  if (control_stdin_ended()) {
+    control_line_error(&g_ctl.line, control_frame(),
+                       "stdin ended, so no reload is waited for");
+    control_send();
+    control_finish();
+    return;
+  }
+#endif
 #ifdef VM_PROJECT
   if (p->project_mode)
     poll_project(p);
@@ -1881,11 +1933,10 @@ static void control_frames(Player *p) {
     }
     if (g_ctl.left > 0)
       return;
+    // No line with the text in the frames: they ran, and the answer has no
+    // "text"
     if (cmd->kind == CONTROL_WAIT_LOG) {
-      control_line_error(&g_ctl.line, control_frame(),
-                         "no line with \"%s\" in %d frames", cmd->text,
-                         (int)cmd->frames);
-      control_send();
+      control_ok();
       control_finish();
       return;
     }
@@ -1928,13 +1979,6 @@ static SDL_AppResult control_iterate(Player *p) {
   }
   if (!lub_host_quit_requested(p->ctx))
     return SDL_APP_CONTINUE;
-  if (g_ctl.busy) {
-    control_line_error(&g_ctl.line, control_frame(),
-                       "the game quit with exit code %d",
-                       (int)lub_host_exit_code(p->ctx));
-    control_send();
-    control_finish();
-  }
   return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 }
 
