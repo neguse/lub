@@ -1,76 +1,65 @@
 /* List<T> of tcs_containers.h */
 #include "tcs_containers.h"
 
-TCS_CONTAINERS_API bool tcs_list_reserve(TcsHeap *heap, TcsList *list,
-                                         int32_t capacity, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_reserve(TcsHeap *heap, TcsList *list,
+                                             int32_t capacity) {
   void *grown;
   if (capacity <= list->capacity)
-    return true;
+    return TCS_FAULT_NONE;
   if (list->element_size != 0 &&
       (size_t)capacity > SIZE_MAX / list->element_size) {
-    *fault = TCS_FAULT_ALLOCATION_OVERFLOW;
-    return false;
+    return TCS_FAULT_ALLOCATION_OVERFLOW;
   }
   grown = heap->storage(heap, (size_t)capacity * list->element_size);
-  if (grown == NULL) {
-    *fault = TCS_FAULT_ALLOCATION;
-    return false;
-  }
+  if (grown == NULL)
+    return TCS_FAULT_ALLOCATION;
   if (list->length != 0)
     memcpy(grown, list->data, (size_t)list->length * list->element_size);
   list->data = grown;
   list->capacity = capacity;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_list_grow(TcsHeap *heap, TcsList *list,
-                                      TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_grow(TcsHeap *heap, TcsList *list) {
   int32_t capacity = list->capacity;
-  if (capacity == INT32_MAX) {
-    *fault = TCS_FAULT_LIST_LENGTH_OVERFLOW;
-    return false;
-  }
+  if (capacity == INT32_MAX)
+    return TCS_FAULT_LIST_LENGTH_OVERFLOW;
   capacity = capacity == 0              ? 4
              : capacity > INT32_MAX / 2 ? INT32_MAX
                                         : capacity * 2;
-  return tcs_list_reserve(heap, list, capacity, fault);
+  return tcs_list_reserve(heap, list, capacity);
 }
 
-TCS_CONTAINERS_API bool tcs_list_insert(TcsHeap *heap, TcsList *list,
-                                        int32_t index, void **at,
-                                        TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_insert(TcsHeap *heap, TcsList *list,
+                                            int32_t index, void **at) {
   unsigned char *place;
   void *end;
-  if (index < 0 || index > list->length) {
-    *fault = TCS_FAULT_BOUNDS;
-    return false;
-  }
-  if (!tcs_list_add(heap, list, &end, fault))
-    return false;
+  if (index < 0 || index > list->length)
+    return TCS_FAULT_BOUNDS;
+  TcsFault f = tcs_list_add(heap, list, &end);
+  if (f != TCS_FAULT_NONE)
+    return f;
   place = tcs_list_item(list, index);
   memmove(place + list->element_size, place,
           (size_t)(list->length - 1 - index) * list->element_size);
   memset(place, 0, list->element_size);
   *at = place;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* The elements after the end are zero, so that a collection finds no stale
  * reference in the storage */
-TCS_CONTAINERS_API bool tcs_list_remove_at(TcsList *list, int32_t index,
-                                           TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_remove_at(TcsList *list, int32_t index) {
   unsigned char *place;
-  if ((uint32_t)index >= (uint32_t)list->length) {
-    *fault = TCS_FAULT_BOUNDS;
-    return false;
-  }
+  if ((uint32_t)index >= (uint32_t)list->length)
+    return TCS_FAULT_BOUNDS;
   place = tcs_list_item(list, index);
   memmove(place, place + list->element_size,
           (size_t)(list->length - index - 1) * list->element_size);
   list->length--;
   list->version++;
   memset(tcs_list_item(list, list->length), 0, list->element_size);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 TCS_CONTAINERS_API void tcs_list_clear(TcsList *list) {
@@ -89,75 +78,70 @@ TCS_CONTAINERS_API void tcs_list_truncate(TcsList *list, int32_t length) {
   list->version++;
 }
 
-TCS_CONTAINERS_API bool tcs_list_resize(TcsHeap *heap, TcsList *list,
-                                        int32_t length, TcsFault *fault) {
-  if (length < 0) {
-    *fault = TCS_FAULT_BOUNDS;
-    return false;
-  }
+TCS_CONTAINERS_API TcsFault tcs_list_resize(TcsHeap *heap, TcsList *list,
+                                            int32_t length) {
+  if (length < 0)
+    return TCS_FAULT_BOUNDS;
   if (length < list->length) {
     tcs_list_truncate(list, length);
-    return true;
+    return TCS_FAULT_NONE;
   }
-  if (!tcs_list_reserve(heap, list, length, fault))
-    return false;
+  TcsFault f = tcs_list_reserve(heap, list, length);
+  if (f != TCS_FAULT_NONE)
+    return f;
   list->length = length;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_list_relayout(TcsHeap *heap, TcsList *list,
-                                          uint32_t element_size, TcsMoveFn move,
-                                          void *ctx, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_relayout(TcsHeap *heap, TcsList *list,
+                                              uint32_t element_size,
+                                              TcsMoveFn move, void *ctx) {
   unsigned char *data = NULL;
   int32_t at;
   if (list->capacity != 0) {
-    if (element_size != 0 && (size_t)list->capacity > SIZE_MAX / element_size) {
-      *fault = TCS_FAULT_ALLOCATION_OVERFLOW;
-      return false;
-    }
+    if (element_size != 0 && (size_t)list->capacity > SIZE_MAX / element_size)
+      return TCS_FAULT_ALLOCATION_OVERFLOW;
     data = heap->storage(heap, (size_t)list->capacity * element_size);
-    if (data == NULL) {
-      *fault = TCS_FAULT_ALLOCATION;
-      return false;
-    }
+    if (data == NULL)
+      return TCS_FAULT_ALLOCATION;
   }
   for (at = 0; at < list->length; at++)
     move(ctx, tcs_list_item(list, at), data + (size_t)at * element_size);
   list->data = data;
   list->element_size = element_size;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_list_get_range(TcsHeap *heap, const TcsList *list,
-                                           int32_t index, int32_t count,
-                                           TcsList *to, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_get_range(TcsHeap *heap,
+                                               const TcsList *list,
+                                               int32_t index, int32_t count,
+                                               TcsList *to) {
   if (index < 0 || count < 0 || index > list->length ||
       count > list->length - index) {
-    *fault = TCS_FAULT_LIST_RANGE;
-    return false;
+    return TCS_FAULT_LIST_RANGE;
   }
-  if (!tcs_list_reserve(heap, to, count, fault))
-    return false;
+  TcsFault f = tcs_list_reserve(heap, to, count);
+  if (f != TCS_FAULT_NONE)
+    return f;
   if (count != 0)
     memcpy(to->data, tcs_list_item(list, index),
            (size_t)count * list->element_size);
   to->length = count;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_list_sort(TcsList *list, int32_t start,
-                                      void *scratch, TcsSortCompare compare,
-                                      void *ctx, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_list_sort(TcsList *list, int32_t start,
+                                          void *scratch, TcsSortCompare compare,
+                                          void *ctx) {
   list->version++;
   if (list->length - start < 2)
-    return true;
+    return TCS_FAULT_NONE;
   /* An inconsistent comparison made the scan leave the range. .NET throws
    * there (IndexOutOfRangeException) */
   if (tcs_sort(tcs_list_item(list, start), (size_t)(list->length - start),
                list->element_size, scratch, compare,
                ctx) == TCS_SORT_INCONSISTENT) {
-    *fault = TCS_FAULT_SORT_COMPARER;
-    return false;
+    return TCS_FAULT_SORT_COMPARER;
   }
-  return true;
+  return TCS_FAULT_NONE;
 }

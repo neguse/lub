@@ -315,13 +315,13 @@ TvmStatus tvm_list_sort(TvmVm *vm, TcsList *list, const TvmClosure *compare) {
     vm->struct_pins[vm->nstruct_pins].count = 2;
     vm->nstruct_pins++;
   }
-  bool sorted = tcs_list_sort(list, 0, scratch, sort_compare, &ctx, &fault);
+  fault = tcs_list_sort(list, 0, scratch, sort_compare, &ctx);
   vm->npins = pins0;
   if (st)
     vm->nstruct_pins--;
   if (ctx.status != TVM_OK)
     return ctx.status;
-  if (!sorted)
+  if (fault != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }

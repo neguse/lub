@@ -441,7 +441,7 @@ void *tvm_list_new_of(TvmVm *vm, const TvmTypeInfo *t, int32_t count) {
 bool tvm_list_resize(TvmVm *vm, void *list, int32_t count) {
   TcsList *l = (TcsList *)list;
   TcsFault fault;
-  if (!tcs_list_resize(&vm->containers, l, count, &fault))
+  if ((fault = tcs_list_resize(&vm->containers, l, count)) != TCS_FAULT_NONE)
     return false;
   vm->heap->barrier(l); /* The grown storage */
   return true;

@@ -571,7 +571,8 @@ static void h_check_visit(int id, Tcs_Node *pointer) {
     if (dict->count != expected || live != expected)
       h_fail("dict count changed", id);
     for (i = 0; i < H_DICT_KEYS; i++) {
-      if (!tcs_dict_find(&tcs_heap, dict, tcs_key_i(i), &at, &fault))
+      if ((fault = tcs_dict_find(&tcs_heap, dict, tcs_key_i(i), &at)) !=
+          TCS_FAULT_NONE)
         h_fail("dict find failed", id);
       if ((at >= 0) != node->dict_has[i])
         h_fail("dict key presence changed", id);
@@ -580,8 +581,8 @@ static void h_check_visit(int id, Tcs_Node *pointer) {
                       *(Tcs_Node **)tcs_dict_value(dict, at));
     }
     for (i = 0; node->grown && i < H_GROW_KEYS; i++) {
-      if (!tcs_dict_find(&tcs_heap, dict, tcs_key_i(H_GROW_BASE + i), &at,
-                         &fault) ||
+      if ((fault = tcs_dict_find(&tcs_heap, dict, tcs_key_i(H_GROW_BASE + i),
+                                 &at)) != TCS_FAULT_NONE ||
           at < 0 || *(Tcs_Node **)tcs_dict_value(dict, at) != NULL)
         h_fail("dict filler entry changed", id);
     }

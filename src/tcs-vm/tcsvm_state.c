@@ -1023,7 +1023,8 @@ static bool load_bodies(Load *ld) {
       for (uint32_t k = 0; k < count; k++) {
         void *at;
         TcsFault fault;
-        if (!tcs_queue_enqueue(&vm->containers, (TcsQueue *)p, &at, &fault))
+        if ((fault = tcs_queue_enqueue(&vm->containers, (TcsQueue *)p, &at)) !=
+            TCS_FAULT_NONE)
           return lfail(ld, "%s", tcs_fault_message(fault));
         if (!load_value(ld, t->elem_kind, est, t->elem_type, (char *)at))
           return false;
@@ -1041,8 +1042,8 @@ static bool load_bodies(Load *ld) {
         TcsFault fault;
         if (!load_slot(ld, t->key_kind, t->key_type, &key))
           return false;
-        if (!tcs_dict_put(&vm->containers, d, tvm_key(d, key), &at, &added,
-                          &fault))
+        if ((fault = tcs_dict_put(&vm->containers, d, tvm_key(d, key), &at,
+                                  &added)) != TCS_FAULT_NONE)
           return lfail(ld, "%s", tcs_fault_message(fault));
         if (t->tkind == TVM_T_DICT &&
             !load_value(ld, t->elem_kind, est, t->elem_type,

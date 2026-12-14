@@ -660,7 +660,7 @@ internal sealed class TcsBindingGen
     {
         Line("static TcsList *tcs_lub_from_" + name + "_list(TcsList *list, const Lub" + name + " *source, int32_t count) {");
         Line("  if (!list) list = tcs_list_new(sizeof(void *), &tcs_layout_ptr);");
-        Line("  for (int i = 0; i < count; i++) { " + Names.CType(Il(name)) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add_or_fault(list, &item, true); }");
+        Line("  for (int i = 0; i < count; i++) { " + Names.CType(Il(name)) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add_or_fault(list, &item, sizeof(item), true); }");
         Line("  return list;\n}");
     }
 

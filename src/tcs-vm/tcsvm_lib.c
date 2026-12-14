@@ -389,7 +389,7 @@ static TvmStatus list_push_str(TvmVm *vm, TcsList *l, const char *p, size_t n) {
   TcsFault fault;
   if (!s)
     return oom(vm);
-  if (!tcs_list_add(&vm->containers, l, &at, &fault))
+  if ((fault = tcs_list_add(&vm->containers, l, &at)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   *(TvmString **)at = s;
   return TVM_OK;
@@ -769,7 +769,8 @@ static TvmStatus list_getrange(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TcsFault fault;
   if (!out)
     return oom(vm);
-  if (!tcs_list_get_range(&vm->containers, l, a[1].i, a[2].i, out, &fault))
+  if ((fault = tcs_list_get_range(&vm->containers, l, a[1].i, a[2].i, out)) !=
+      TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   r[0].p = out;
   return TVM_OK;
@@ -812,7 +813,7 @@ static TvmStatus list_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t i = index_of(vm, l, &a[1]);
   TcsFault fault;
   r[0].i = i >= 0;
-  if (i >= 0 && !tcs_list_remove_at(l, i, &fault))
+  if (i >= 0 && (fault = tcs_list_remove_at(l, i)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }
@@ -955,7 +956,7 @@ static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     cmp = cmp_str;
     break;
   }
-  if (!tcs_list_sort(l, start, scratch, cmp, NULL, &fault))
+  if ((fault = tcs_list_sort(l, start, scratch, cmp, NULL)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }
@@ -1002,7 +1003,7 @@ static TvmStatus dict_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   const TcsDict *d = (const TcsDict *)a[0].p;
   TcsFault fault;
-  if (!tcs_dict_check(d, (uint32_t)a[1].i, &fault))
+  if ((fault = tcs_dict_check(d, (uint32_t)a[1].i)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }
@@ -1024,7 +1025,7 @@ static TvmStatus dict_keys(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TcsDict *d = (const TcsDict *)a[1].p;
   NONNULL_ARG(d);
   TcsFault fault;
-  if (!tcs_dict_keys(&vm->containers, d, l, &fault))
+  if ((fault = tcs_dict_keys(&vm->containers, d, l)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   vm->heap->barrier(l);
   return TVM_OK;
@@ -1036,7 +1037,7 @@ static TvmStatus dict_values(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TcsDict *d = (const TcsDict *)a[1].p;
   NONNULL_ARG(d);
   TcsFault fault;
-  if (!tcs_dict_values(&vm->containers, d, l, &fault))
+  if ((fault = tcs_dict_values(&vm->containers, d, l)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   vm->heap->barrier(l);
   return TVM_OK;
@@ -1159,7 +1160,8 @@ static TvmStatus hashset_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   int32_t at;
   bool added;
   TcsFault fault;
-  if (!tcs_dict_put(&vm->containers, d, tvm_key(d, a[1]), &at, &added, &fault))
+  if ((fault = tcs_dict_put(&vm->containers, d, tvm_key(d, a[1]), &at,
+                            &added)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   vm->heap->barrier(d);
   r[0].i = added;
@@ -1171,7 +1173,8 @@ static TvmStatus hashset_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(d);
   int32_t at;
   TcsFault fault;
-  if (!tcs_dict_find(&vm->containers, d, tvm_key(d, a[1]), &at, &fault))
+  if ((fault = tcs_dict_find(&vm->containers, d, tvm_key(d, a[1]), &at)) !=
+      TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   r[0].i = at >= 0;
   return TVM_OK;
@@ -1182,7 +1185,8 @@ static TvmStatus hashset_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(d);
   bool removed;
   TcsFault fault;
-  if (!tcs_dict_remove(&vm->containers, d, tvm_key(d, a[1]), &removed, &fault))
+  if ((fault = tcs_dict_remove(&vm->containers, d, tvm_key(d, a[1]),
+                               &removed)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   r[0].i = removed;
   return TVM_OK;
@@ -1207,7 +1211,7 @@ static TvmStatus queue_enqueue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(q);
   void *at;
   TcsFault fault;
-  if (!tcs_queue_enqueue(&vm->containers, q, &at, &fault))
+  if ((fault = tcs_queue_enqueue(&vm->containers, q, &at)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   vm->heap->barrier(q); /* The grown storage, and the element to come */
   r[0].i = q->items.length - 1;
@@ -1220,7 +1224,7 @@ static TvmStatus queue_front(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(q);
   void *at;
   TcsFault fault;
-  if (!tcs_queue_front(q, &at, &fault))
+  if ((fault = tcs_queue_front(q, &at)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   r[0].i = q->head;
   return TVM_OK;
@@ -1232,7 +1236,7 @@ static TvmStatus queue_dequeue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TcsQueue *q = (TcsQueue *)a[0].p;
   NONNULL_ARG(q);
   TcsFault fault;
-  if (!tcs_queue_dequeue(q, &fault))
+  if ((fault = tcs_queue_dequeue(q)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }
@@ -1280,7 +1284,7 @@ static TvmStatus queue_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
   const TcsQueue *q = (const TcsQueue *)a[0].p;
   TcsFault fault;
-  if (!tcs_queue_check(q, (uint32_t)a[1].i, a[2].i, &fault))
+  if ((fault = tcs_queue_check(q, (uint32_t)a[1].i, a[2].i)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   return TVM_OK;
 }
@@ -1291,7 +1295,7 @@ static TvmStatus queue_at(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   NONNULL_ARG(q);
   void *at;
   TcsFault fault;
-  if (!tcs_queue_at(q, a[1].i, &at, &fault))
+  if ((fault = tcs_queue_at(q, a[1].i, &at)) != TCS_FAULT_NONE)
     return tvm_fault(vm, fault);
   r[0].i = q->head + a[1].i;
   return TVM_OK;

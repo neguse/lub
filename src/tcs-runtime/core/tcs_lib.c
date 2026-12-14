@@ -89,8 +89,8 @@ static void tcs_list_sort_or_fault(TcsList *list, int32_t start,
    * allocate) */
   scratch = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
   tcs_list_resize_or_fault(scratch, 2);
-  if (!tcs_list_sort(list, start, scratch->data, tcs_list_sort_compare, &c,
-                     &fault))
+  if ((fault = tcs_list_sort(list, start, scratch->data, tcs_list_sort_compare,
+                             &c)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 

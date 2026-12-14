@@ -53,21 +53,23 @@ static TcsList *tcs_list_new(size_t element_size, const TcsLayout *layout) {
 /* Sets the length; new elements are zero. The list may hold new storage */
 static void tcs_list_resize_or_fault(TcsList *list, int32_t length) {
   TcsFault fault;
-  if (!tcs_list_resize(&tcs_heap, list, length, &fault))
+  if ((fault = tcs_list_resize(&tcs_heap, list, length)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   tcs_wb(list);
 }
 
-/* `list.Add(value)`. refs: the elements hold references */
-static void tcs_list_add_or_fault(TcsList *list, const void *value, bool refs) {
+/* `list.Add(value)`. size is the size of an element, given as a constant so
+ * that the copy is a store; refs: the elements hold references */
+static inline void tcs_list_add_or_fault(TcsList *list, const void *value,
+                                         size_t size, bool refs) {
   int32_t capacity;
   void *at;
   TcsFault fault;
   tcs_nonnull(list);
   capacity = list->capacity;
-  if (!tcs_list_add(&tcs_heap, list, &at, &fault))
+  if ((fault = tcs_list_add(&tcs_heap, list, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
-  memcpy(at, value, list->element_size);
+  memcpy(at, value, size);
   /* The list holds new storage, or a new reference */
   if (refs || list->capacity != capacity)
     tcs_wb(list);
@@ -77,7 +79,7 @@ static void *tcs_list_at_or_fault(TcsList *list, int32_t index) {
   void *at;
   TcsFault fault;
   tcs_nonnull(list);
-  if (!tcs_list_at(list, index, &at, &fault))
+  if ((fault = tcs_list_at(list, index, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return at;
 }
@@ -86,7 +88,7 @@ static void *tcs_list_set_at_or_fault(TcsList *list, int32_t index) {
   void *at;
   TcsFault fault;
   tcs_nonnull(list);
-  if (!tcs_list_set_at(list, index, &at, &fault))
+  if ((fault = tcs_list_set_at(list, index, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return at;
 }
@@ -96,7 +98,7 @@ static void *tcs_list_set_at_or_fault(TcsList *list, int32_t index) {
 static void tcs_list_check_or_fault(TcsList *list, uint32_t version,
                                     int32_t length) {
   TcsFault fault;
-  if (!tcs_list_check(list, version, length, &fault))
+  if ((fault = tcs_list_check(list, version, length)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 
@@ -113,18 +115,18 @@ static void tcs_list_clear_or_fault(TcsList *list) {
 static void tcs_list_remove_at_or_fault(TcsList *list, int32_t index) {
   TcsFault fault;
   tcs_nonnull(list);
-  if (!tcs_list_remove_at(list, index, &fault))
+  if ((fault = tcs_list_remove_at(list, index)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 
 static void tcs_list_insert_or_fault(TcsList *list, int32_t index,
-                                     const void *value) {
+                                     const void *value, size_t size) {
   void *at;
   TcsFault fault;
   tcs_nonnull(list);
-  if (!tcs_list_insert(&tcs_heap, list, index, &at, &fault))
+  if ((fault = tcs_list_insert(&tcs_heap, list, index, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
-  memcpy(at, value, list->element_size);
+  memcpy(at, value, size);
   tcs_wb(list);
 }
 
@@ -134,7 +136,8 @@ static TcsList *tcs_list_get_range_or_fault(TcsList *list, int32_t index,
   TcsFault fault;
   tcs_nonnull(list);
   range = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
-  if (!tcs_list_get_range(&tcs_heap, list, index, count, range, &fault))
+  if ((fault = tcs_list_get_range(&tcs_heap, list, index, count, range)) !=
+      TCS_FAULT_NONE)
     tcs_fault(fault);
   return range;
 }
@@ -158,15 +161,15 @@ static TcsQueue *tcs_queue_new(size_t element_size, const TcsLayout *layout) {
 
 /* `queue.Enqueue(value)`. refs: the elements hold references */
 static void tcs_queue_enqueue_or_fault(TcsQueue *queue, const void *value,
-                                       bool refs) {
+                                       size_t size, bool refs) {
   int32_t capacity;
   void *at;
   TcsFault fault;
   tcs_nonnull(queue);
   capacity = queue->items.capacity;
-  if (!tcs_queue_enqueue(&tcs_heap, queue, &at, &fault))
+  if ((fault = tcs_queue_enqueue(&tcs_heap, queue, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
-  memcpy(at, value, queue->items.element_size);
+  memcpy(at, value, size);
   /* The queue holds new storage, or a new reference */
   if (refs || queue->items.capacity != capacity)
     tcs_wb(queue);
@@ -176,7 +179,7 @@ static void *tcs_queue_front_or_fault(TcsQueue *queue) {
   void *at;
   TcsFault fault;
   tcs_nonnull(queue);
-  if (!tcs_queue_front(queue, &at, &fault))
+  if ((fault = tcs_queue_front(queue, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return at;
 }
@@ -184,7 +187,7 @@ static void *tcs_queue_front_or_fault(TcsQueue *queue) {
 static void tcs_queue_dequeue_or_fault(TcsQueue *queue) {
   TcsFault fault;
   tcs_nonnull(queue);
-  if (!tcs_queue_dequeue(queue, &fault))
+  if ((fault = tcs_queue_dequeue(queue)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 
@@ -202,7 +205,7 @@ static void *tcs_queue_at_or_fault(TcsQueue *queue, int32_t index) {
   void *at;
   TcsFault fault;
   tcs_nonnull(queue);
-  if (!tcs_queue_at(queue, index, &at, &fault))
+  if ((fault = tcs_queue_at(queue, index, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return at;
 }
@@ -212,7 +215,7 @@ static void *tcs_queue_at_or_fault(TcsQueue *queue, int32_t index) {
 static void tcs_queue_check_or_fault(TcsQueue *queue, uint32_t version,
                                      int32_t count) {
   TcsFault fault;
-  if (!tcs_queue_check(queue, version, count, &fault))
+  if ((fault = tcs_queue_check(queue, version, count)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 
@@ -254,7 +257,8 @@ static void *tcs_dict_put_or_fault(TcsDict *dict, TcsKey key) {
   bool added;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_put(&tcs_heap, dict, key, &at, &added, &fault))
+  if ((fault = tcs_dict_put(&tcs_heap, dict, key, &at, &added)) !=
+      TCS_FAULT_NONE)
     tcs_fault(fault);
   tcs_wb(dict);
   return tcs_dict_value(dict, at);
@@ -265,7 +269,7 @@ static void *tcs_dict_add_or_fault(TcsDict *dict, TcsKey key) {
   int32_t at;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_add(&tcs_heap, dict, key, &at, &fault))
+  if ((fault = tcs_dict_add(&tcs_heap, dict, key, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   tcs_wb(dict);
   return tcs_dict_value(dict, at);
@@ -275,7 +279,7 @@ static void *tcs_dict_at_or_fault(TcsDict *dict, TcsKey key) {
   int32_t at;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_at(&tcs_heap, dict, key, &at, &fault))
+  if ((fault = tcs_dict_at(&tcs_heap, dict, key, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return tcs_dict_value(dict, at);
 }
@@ -284,7 +288,7 @@ static bool tcs_dict_contains_or_fault(TcsDict *dict, TcsKey key) {
   int32_t at;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_find(&tcs_heap, dict, key, &at, &fault))
+  if ((fault = tcs_dict_find(&tcs_heap, dict, key, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return at >= 0;
 }
@@ -295,7 +299,7 @@ static bool tcs_dict_tryget_or_fault(TcsDict *dict, TcsKey key, void *out_value,
   int32_t at;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_find(&tcs_heap, dict, key, &at, &fault))
+  if ((fault = tcs_dict_find(&tcs_heap, dict, key, &at)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   memcpy(out_value, at >= 0 ? tcs_dict_value(dict, at) : fallback,
          dict->value_size);
@@ -306,7 +310,8 @@ static bool tcs_dict_remove_or_fault(TcsDict *dict, TcsKey key) {
   bool removed;
   TcsFault fault;
   tcs_nonnull(dict);
-  if (!tcs_dict_remove(&tcs_heap, dict, key, &removed, &fault))
+  if ((fault = tcs_dict_remove(&tcs_heap, dict, key, &removed)) !=
+      TCS_FAULT_NONE)
     tcs_fault(fault);
   return removed;
 }
@@ -325,7 +330,7 @@ static int32_t tcs_dict_count_or_fault(TcsDict *dict) {
  * cleared since version was read */
 static void tcs_dict_check_or_fault(TcsDict *dict, uint32_t version) {
   TcsFault fault;
-  if (!tcs_dict_check(dict, version, &fault))
+  if ((fault = tcs_dict_check(dict, version)) != TCS_FAULT_NONE)
     tcs_fault(fault);
 }
 
@@ -335,7 +340,8 @@ static TcsDict *tcs_dict_entry_copy_or_fault(TcsDict *dict, int32_t index) {
   TcsDict *copy =
       tcs_gc_alloc(TCS_KIND_DICT, TCS_GC_HEADER(dict)->layout, sizeof(*copy));
   TcsFault fault;
-  if (!tcs_dict_copy_entry(&tcs_heap, dict, index, copy, &fault))
+  if ((fault = tcs_dict_copy_entry(&tcs_heap, dict, index, copy)) !=
+      TCS_FAULT_NONE)
     tcs_fault(fault);
   return copy;
 }
@@ -348,7 +354,7 @@ static TcsList *tcs_dict_keys_or_fault(TcsDict *dict, size_t element_size,
   TcsFault fault;
   tcs_nonnull(dict);
   keys = tcs_list_new(element_size, layout);
-  if (!tcs_dict_keys(&tcs_heap, dict, keys, &fault))
+  if ((fault = tcs_dict_keys(&tcs_heap, dict, keys)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return keys;
 }
@@ -358,7 +364,7 @@ static TcsList *tcs_dict_values_or_fault(TcsDict *dict) {
   TcsFault fault;
   tcs_nonnull(dict);
   values = tcs_list_new(dict->value_size, TCS_GC_HEADER(dict)->layout);
-  if (!tcs_dict_values(&tcs_heap, dict, values, &fault))
+  if ((fault = tcs_dict_values(&tcs_heap, dict, values)) != TCS_FAULT_NONE)
     tcs_fault(fault);
   return values;
 }
@@ -369,7 +375,8 @@ static bool tcs_hashset_add_or_fault(TcsDict *set, TcsKey key) {
   bool added;
   TcsFault fault;
   tcs_nonnull(set);
-  if (!tcs_dict_put(&tcs_heap, set, key, &at, &added, &fault))
+  if ((fault = tcs_dict_put(&tcs_heap, set, key, &at, &added)) !=
+      TCS_FAULT_NONE)
     tcs_fault(fault);
   tcs_wb(set);
   return added;

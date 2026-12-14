@@ -3,8 +3,8 @@
 
 /* When the storage is full and at least half of it is free space before head,
  * the elements move to the front instead of growing (amortized O(1)) */
-TCS_CONTAINERS_API bool tcs_queue_enqueue(TcsHeap *heap, TcsQueue *queue,
-                                          void **at, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_queue_enqueue(TcsHeap *heap, TcsQueue *queue,
+                                              void **at) {
   TcsList *items = &queue->items;
   if (items->length == items->capacity && queue->head != 0 &&
       queue->head >= items->length - queue->head) {
@@ -17,20 +17,21 @@ TCS_CONTAINERS_API bool tcs_queue_enqueue(TcsHeap *heap, TcsQueue *queue,
     queue->head = 0;
   }
   items->version++;
-  return tcs_list_add(heap, items, at, fault);
+  return tcs_list_add(heap, items, at);
 }
 
-TCS_CONTAINERS_API bool tcs_queue_dequeue(TcsQueue *queue, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_queue_dequeue(TcsQueue *queue) {
   void *front;
-  if (!tcs_queue_front(queue, &front, fault))
-    return false;
+  TcsFault f = tcs_queue_front(queue, &front);
+  if (f != TCS_FAULT_NONE)
+    return f;
   memset(front, 0, queue->items.element_size);
   queue->items.version++;
   if (++queue->head == queue->items.length) {
     queue->items.length = 0;
     queue->head = 0;
   }
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 TCS_CONTAINERS_API void tcs_queue_clear(TcsQueue *queue) {

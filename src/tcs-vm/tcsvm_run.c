@@ -498,8 +498,8 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   TcsList *l = (TcsList *)(listv);                                             \
   NONNULL(l);                                                                  \
   void *ev;                                                                    \
-  TcsFault lf;                                                                 \
-  if (!get(l, (int32_t)(idxv), &ev, &lf))                                      \
+  TcsFault lf = get(l, (int32_t)(idxv), &ev);                                  \
+  if (lf != TCS_FAULT_NONE)                                                    \
     FAULT(lf);                                                                 \
   char *e = (char *)ev + (offset);
 #define LELEM(listv, idxv) LPLACE(tcs_list_at, listv, idxv, 0)
@@ -547,7 +547,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     }                                                                          \
     void *at;                                                                  \
     TcsFault lf;                                                               \
-    if (!tcs_list_add(&vm->containers, l, &at, &lf))                           \
+    if ((lf = tcs_list_add(&vm->containers, l, &at)) != TCS_FAULT_NONE)        \
       FAULT(lf);                                                               \
     *(T *)at = (T)RB.field;                                                    \
     WB(l); /* The grown storage, and the element when it is a reference */     \
@@ -612,7 +612,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     void *at;
     TcsFault lf;
     /* The place after the end is zero */
-    if (!tcs_list_add(&vm->containers, l, &at, &lf))
+    if ((lf = tcs_list_add(&vm->containers, l, &at)) != TCS_FAULT_NONE)
       FAULT(lf);
     WB(l); /* The grown storage */
     NEXT;
@@ -623,7 +623,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TcsList *l = (TcsList *)RA.p;
     void *at;
     TcsFault lf;
-    if (!tcs_list_insert(&vm->containers, l, RB.i, &at, &lf))
+    if ((lf = tcs_list_insert(&vm->containers, l, RB.i, &at)) != TCS_FAULT_NONE)
       FAULT(lf);
     WB(l);
     NEXT;
@@ -632,7 +632,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
     TcsFault lf;
-    if (!tcs_list_remove_at(l, RB.i, &lf))
+    if ((lf = tcs_list_remove_at(l, RB.i)) != TCS_FAULT_NONE)
       FAULT(lf);
     NEXT;
   }
@@ -652,7 +652,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
     TcsFault lf;
-    if (!tcs_list_check(l, (uint32_t)RB.i, RC.i, &lf))
+    if ((lf = tcs_list_check(l, (uint32_t)RB.i, RC.i)) != TCS_FAULT_NONE)
       FAULT(lf);
     NEXT;
   }
@@ -677,26 +677,26 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   TcsDict *d = (TcsDict *)(dv);                                                \
   NONNULL(d);                                                                  \
   int32_t at;                                                                  \
-  TcsFault df;                                                                 \
-  if (!(call))                                                                 \
+  TcsFault df = (call);                                                        \
+  if (df != TCS_FAULT_NONE)                                                    \
     FAULT(df);
 #define DKEY(keyv) tvm_key(d, (keyv))
   CASE(DICT_FIND) {
-    DOP(tcs_dict_at(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
+    DOP(tcs_dict_at(&vm->containers, d, DKEY(RC), &at), RB.p, RC)
     RA.i = at;
     NEXT;
   }
   CASE(DICT_INS) {
     SAFEPOINT();
     bool added;
-    DOP(tcs_dict_put(&vm->containers, d, DKEY(RC), &at, &added, &df), RB.p, RC)
+    DOP(tcs_dict_put(&vm->containers, d, DKEY(RC), &at, &added), RB.p, RC)
     WB(d); /* The key and the grown entries */
     RA.i = at;
     NEXT;
   }
   CASE(DICT_ADD) {
     SAFEPOINT();
-    DOP(tcs_dict_add(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
+    DOP(tcs_dict_add(&vm->containers, d, DKEY(RC), &at), RB.p, RC)
     WB(d); /* The key and the grown entries */
     RA.i = at;
     NEXT;
@@ -761,14 +761,14 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(DICT_HAS) {
-    DOP(tcs_dict_find(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
+    DOP(tcs_dict_find(&vm->containers, d, DKEY(RC), &at), RB.p, RC)
     RA.i = at >= 0;
     NEXT;
   }
   CASE(DICT_REMOVE) {
     bool removed;
-    DOP(tcs_dict_remove(&vm->containers, d, DKEY(RC), &removed, &df), RB.p,
-        RC)(void) at;
+    DOP(tcs_dict_remove(&vm->containers, d, DKEY(RC), &removed), RB.p, RC)(void)
+        at;
     RA.i = removed;
     NEXT;
   }

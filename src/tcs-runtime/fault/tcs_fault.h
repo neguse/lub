@@ -99,6 +99,10 @@ typedef enum TcsFault {
       TCS_FAULT_COUNT
 } TcsFault;
 
+/* What an operation that can fault returns when it did not
+ * (runtime/containers) */
+#define TCS_FAULT_NONE TCS_FAULT_COUNT
+
 TCS_FAULT_API const char *tcs_fault_name(TcsFault kind);
 TCS_FAULT_API const char *tcs_fault_message(TcsFault kind);
 

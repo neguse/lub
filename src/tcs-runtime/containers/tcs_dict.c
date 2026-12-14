@@ -53,12 +53,10 @@ static bool tcs_key_equal(const TcsDict *dict, TcsKey a, TcsKey b) {
 }
 
 /* A Dictionary takes no null key (.NET throws ArgumentNullException) */
-static bool tcs_key_ok(const TcsDict *dict, TcsKey key, TcsFault *fault) {
-  if (!dict->set && dict->key_kind != TCS_KEY_INT && key.p == NULL) {
-    *fault = TCS_FAULT_NULL;
-    return false;
-  }
-  return true;
+static TcsFault tcs_key_ok(const TcsDict *dict, TcsKey key) {
+  if (!dict->set && dict->key_kind != TCS_KEY_INT && key.p == NULL)
+    return TCS_FAULT_NULL;
+  return TCS_FAULT_NONE;
 }
 
 /* Puts every live entry into the empty table */
@@ -93,53 +91,46 @@ static void tcs_dict_refresh(TcsHeap *heap, TcsDict *dict) {
   tcs_dict_index(dict);
 }
 
-/* The bucket of key (where it is, or where it goes) */
-static int32_t tcs_dict_probe(const TcsDict *dict, TcsKey key, uint32_t hash,
-                              bool *found) {
+/* The bucket of key when it is there, otherwise -1 - the bucket where it goes
+ */
+static int32_t tcs_dict_probe(const TcsDict *dict, TcsKey key, uint32_t hash) {
   uint32_t mask = (uint32_t)dict->nbuckets - 1;
   int32_t removed = -1;
   uint32_t i;
   for (i = hash & mask;; i = (i + 1) & mask) {
     int32_t b = dict->buckets[i];
     TcsDictEntry *entry;
-    if (b == 0) {
-      *found = false;
-      return removed >= 0 ? removed : (int32_t)i;
-    }
+    if (b == 0)
+      return -1 - (removed >= 0 ? removed : (int32_t)i);
     if (b < 0) {
       if (removed < 0)
         removed = (int32_t)i;
       continue;
     }
     entry = tcs_dict_entry(dict, b - 1);
-    if (entry->hash == hash && tcs_key_equal(dict, entry->key, key)) {
-      *found = true;
+    if (entry->hash == hash && tcs_key_equal(dict, entry->key, key))
       return (int32_t)i;
-    }
   }
 }
 
 /* Lays the live entries out in order at the start of storage for capacity
    entries, and builds the table again. Nothing changes when it fails */
-static bool tcs_dict_rebuild(TcsHeap *heap, TcsDict *dict, int32_t capacity,
-                             TcsFault *fault) {
+static TcsFault tcs_dict_rebuild(TcsHeap *heap, TcsDict *dict,
+                                 int32_t capacity) {
   unsigned char *entries;
   int32_t *buckets;
   int32_t nbuckets = 8;
   int32_t at, n = 0;
   if ((size_t)capacity > SIZE_MAX / dict->entry_size ||
       capacity > INT32_MAX / 4) {
-    *fault = TCS_FAULT_ALLOCATION_OVERFLOW;
-    return false;
+    return TCS_FAULT_ALLOCATION_OVERFLOW;
   }
   while (nbuckets < capacity * 2)
     nbuckets *= 2;
   entries = heap->storage(heap, (size_t)capacity * dict->entry_size);
   buckets = heap->storage(heap, (size_t)nbuckets * sizeof(*buckets));
-  if (entries == NULL || buckets == NULL) {
-    *fault = TCS_FAULT_ALLOCATION;
-    return false;
-  }
+  if (entries == NULL || buckets == NULL)
+    return TCS_FAULT_ALLOCATION;
   for (at = 0; at < dict->used; at++) {
     if (!tcs_dict_entry(dict, at)->live)
       continue;
@@ -153,21 +144,22 @@ static bool tcs_dict_rebuild(TcsHeap *heap, TcsDict *dict, int32_t capacity,
   dict->nbuckets = nbuckets;
   dict->used = n;
   tcs_dict_index(dict);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* Adds key, which is not there, as a new entry at the end */
-static bool tcs_dict_insert(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                            int32_t *at, TcsFault *fault) {
+static TcsFault tcs_dict_insert(TcsHeap *heap, TcsDict *dict, TcsKey key,
+                                int32_t *at) {
   uint32_t hash = tcs_key_hash(dict, key);
   TcsDictEntry *entry;
   int32_t bucket;
-  bool found;
-  if (dict->used == dict->capacity &&
-      !tcs_dict_rebuild(heap, dict, dict->count > 2 ? dict->count * 2 : 4,
-                        fault))
-    return false;
-  bucket = tcs_dict_probe(dict, key, hash, &found);
+  if (dict->used == dict->capacity) {
+    TcsFault f =
+        tcs_dict_rebuild(heap, dict, dict->count > 2 ? dict->count * 2 : 4);
+    if (f != TCS_FAULT_NONE)
+      return f;
+  }
+  bucket = -1 - tcs_dict_probe(dict, key, hash);
   *at = dict->used++;
   entry = tcs_dict_entry(dict, *at);
   entry->hash = hash;
@@ -181,79 +173,76 @@ static bool tcs_dict_insert(TcsHeap *heap, TcsDict *dict, TcsKey key,
     dict->movable = true;
     dict->epoch = heap->epoch(heap);
   }
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* The entry of key, or -1 */
 static int32_t tcs_dict_lookup(TcsHeap *heap, TcsDict *dict, TcsKey key) {
   int32_t bucket;
-  bool found;
   if (dict->count == 0)
     return -1;
   tcs_dict_refresh(heap, dict);
-  bucket = tcs_dict_probe(dict, key, tcs_key_hash(dict, key), &found);
-  return found ? dict->buckets[bucket] - 1 : -1;
+  bucket = tcs_dict_probe(dict, key, tcs_key_hash(dict, key));
+  return bucket >= 0 ? dict->buckets[bucket] - 1 : -1;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_find(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                      int32_t *at, TcsFault *fault) {
-  if (!tcs_key_ok(dict, key, fault))
-    return false;
+TCS_CONTAINERS_API TcsFault tcs_dict_find(TcsHeap *heap, TcsDict *dict,
+                                          TcsKey key, int32_t *at) {
+  TcsFault f = tcs_key_ok(dict, key);
+  if (f != TCS_FAULT_NONE)
+    return f;
   *at = tcs_dict_lookup(heap, dict, key);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_at(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                    int32_t *at, TcsFault *fault) {
-  if (!tcs_dict_find(heap, dict, key, at, fault))
-    return false;
-  if (*at < 0) {
-    *fault = TCS_FAULT_KEY_NOT_FOUND;
-    return false;
-  }
-  return true;
+TCS_CONTAINERS_API TcsFault tcs_dict_at(TcsHeap *heap, TcsDict *dict,
+                                        TcsKey key, int32_t *at) {
+  TcsFault f = tcs_dict_find(heap, dict, key, at);
+  if (f != TCS_FAULT_NONE)
+    return f;
+  if (*at < 0)
+    return TCS_FAULT_KEY_NOT_FOUND;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_put(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                     int32_t *at, bool *added,
-                                     TcsFault *fault) {
-  if (!tcs_dict_find(heap, dict, key, at, fault))
-    return false;
+TCS_CONTAINERS_API TcsFault tcs_dict_put(TcsHeap *heap, TcsDict *dict,
+                                         TcsKey key, int32_t *at, bool *added) {
+  TcsFault f = tcs_dict_find(heap, dict, key, at);
+  if (f != TCS_FAULT_NONE)
+    return f;
   *added = *at < 0;
-  return *at >= 0 || tcs_dict_insert(heap, dict, key, at, fault);
+  return *added ? tcs_dict_insert(heap, dict, key, at) : TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_add(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                     int32_t *at, TcsFault *fault) {
-  if (!tcs_dict_find(heap, dict, key, at, fault))
-    return false;
-  if (*at >= 0) {
-    *fault = TCS_FAULT_DUPLICATE_KEY;
-    return false;
-  }
-  return tcs_dict_insert(heap, dict, key, at, fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_add(TcsHeap *heap, TcsDict *dict,
+                                         TcsKey key, int32_t *at) {
+  TcsFault f = tcs_dict_find(heap, dict, key, at);
+  if (f != TCS_FAULT_NONE)
+    return f;
+  if (*at >= 0)
+    return TCS_FAULT_DUPLICATE_KEY;
+  return tcs_dict_insert(heap, dict, key, at);
 }
 
-TCS_CONTAINERS_API bool tcs_dict_remove(TcsHeap *heap, TcsDict *dict,
-                                        TcsKey key, bool *removed,
-                                        TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_dict_remove(TcsHeap *heap, TcsDict *dict,
+                                            TcsKey key, bool *removed) {
   int32_t bucket;
-  bool found;
-  if (!tcs_key_ok(dict, key, fault))
-    return false;
+  TcsFault f = tcs_key_ok(dict, key);
+  if (f != TCS_FAULT_NONE)
+    return f;
   *removed = false;
   if (dict->count == 0)
-    return true;
+    return TCS_FAULT_NONE;
   tcs_dict_refresh(heap, dict);
-  bucket = tcs_dict_probe(dict, key, tcs_key_hash(dict, key), &found);
-  if (!found)
-    return true;
+  bucket = tcs_dict_probe(dict, key, tcs_key_hash(dict, key));
+  if (bucket < 0)
+    return TCS_FAULT_NONE;
   /* A hole: the collection finds no reference in it */
   memset(tcs_dict_entry(dict, dict->buckets[bucket] - 1), 0, dict->entry_size);
   dict->buckets[bucket] = -1;
   dict->count--;
   *removed = true;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 TCS_CONTAINERS_API void tcs_dict_clear(TcsDict *dict) {
@@ -267,11 +256,12 @@ TCS_CONTAINERS_API void tcs_dict_clear(TcsDict *dict) {
   dict->version++;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
-                                      TcsList *to, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
+                                          TcsList *to) {
   int32_t at;
-  if (!tcs_list_reserve(heap, to, dict->count, fault))
-    return false;
+  TcsFault f = tcs_list_reserve(heap, to, dict->count);
+  if (f != TCS_FAULT_NONE)
+    return f;
   for (at = 0; at < dict->used; at++) {
     const TcsDictEntry *entry = tcs_dict_entry(dict, at);
     unsigned char *place;
@@ -285,52 +275,47 @@ TCS_CONTAINERS_API bool tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
     else
       memcpy(place, &entry->key.i, sizeof(entry->key.i));
   }
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
-                                        TcsList *to, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
+                                            TcsList *to) {
   int32_t at;
-  if (!tcs_list_reserve(heap, to, dict->count, fault))
-    return false;
+  TcsFault f = tcs_list_reserve(heap, to, dict->count);
+  if (f != TCS_FAULT_NONE)
+    return f;
   for (at = 0; at < dict->used; at++)
     if (tcs_dict_entry(dict, at)->live)
       memcpy(tcs_list_item(to, to->length++), tcs_dict_value(dict, at),
              to->element_size);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_copy_entry(TcsHeap *heap, const TcsDict *dict,
-                                            int32_t index, TcsDict *to,
-                                            TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_dict_copy_entry(TcsHeap *heap,
+                                                const TcsDict *dict,
+                                                int32_t index, TcsDict *to) {
   void *entries = heap->storage(heap, dict->entry_size);
-  if (entries == NULL) {
-    *fault = TCS_FAULT_ALLOCATION;
-    return false;
-  }
+  if (entries == NULL)
+    return TCS_FAULT_ALLOCATION;
   memcpy(entries, tcs_dict_entry(dict, index), dict->entry_size);
   tcs_dict_init(to, dict->key_kind, dict->value_size, dict->set);
   to->entries = entries;
   to->count = to->used = to->capacity = 1;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API bool tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
-                                          uint32_t value_size, TcsMoveFn move,
-                                          void *ctx, TcsFault *fault) {
+TCS_CONTAINERS_API TcsFault tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
+                                              uint32_t value_size,
+                                              TcsMoveFn move, void *ctx) {
   uint32_t entry_size = tcs_dict_entry_size(value_size);
   unsigned char *entries = NULL;
   int32_t at;
   if (dict->capacity != 0) {
-    if ((size_t)dict->capacity > SIZE_MAX / entry_size) {
-      *fault = TCS_FAULT_ALLOCATION_OVERFLOW;
-      return false;
-    }
+    if ((size_t)dict->capacity > SIZE_MAX / entry_size)
+      return TCS_FAULT_ALLOCATION_OVERFLOW;
     entries = heap->storage(heap, (size_t)dict->capacity * entry_size);
-    if (entries == NULL) {
-      *fault = TCS_FAULT_ALLOCATION;
-      return false;
-    }
+    if (entries == NULL)
+      return TCS_FAULT_ALLOCATION;
   }
   /* The indexes stay, so the table stays */
   for (at = 0; at < dict->used; at++) {
@@ -344,5 +329,5 @@ TCS_CONTAINERS_API bool tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
   dict->entries = entries;
   dict->value_size = value_size;
   dict->entry_size = entry_size;
-  return true;
+  return TCS_FAULT_NONE;
 }

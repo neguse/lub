@@ -71,7 +71,7 @@ public class GcEnumerationTests
         { "tcs_wb registers nothing", @"hdr->flags \|= TCS_GC_DIRTY;", "return;" },
         { "tcs_list_add barrier", @"if \(refs \|\| list->capacity != capacity\)\s*tcs_wb\(list\);", "" },
         { "tcs_list_add storage barrier", @"if \(refs \|\| list->capacity != capacity\)", "if (refs)" },
-        { "tcs_dict_put barrier", @"(tcs_dict_put\(&tcs_heap, dict, key, &at, &added, &fault\)\)\s*tcs_fault\(fault\);)\s*tcs_wb\(dict\);", "$1" },
+        { "tcs_dict_put barrier", @"(tcs_dict_put\(&tcs_heap, dict, key, &at, &added\)\) !=\s*TCS_FAULT_NONE\)\s*tcs_fault\(fault\);)\s*tcs_wb\(dict\);", "$1" },
         { "boundary: hold slot forwarding", @"tcs_gc_forward_slot\(tcs_gc_holds\[i\]\);", "(void)tcs_gc_holds[i];" },
         { "boundary: static forwarding", @"tcs_s_G_S = tcs_gc_promote\(tcs_s_G_S\);", "" },
         { "boundary: dirty flag clear", @"tcs_gc_dirty\[i\]->flags &= ~\(uint32_t\)TCS_GC_DIRTY;", "" },

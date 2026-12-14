@@ -287,8 +287,8 @@ static void migrate_object(Reload *rl, void *p) {
      * and its elements are laid out again in the new shape */
     ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
     TcsFault fault;
-    if (!tcs_list_relayout(&vm->containers, (TcsList *)p, nt->elem_size,
-                           move_elem, &move, &fault))
+    if ((fault = tcs_list_relayout(&vm->containers, (TcsList *)p, nt->elem_size,
+                                   move_elem, &move)) != TCS_FAULT_NONE)
       abort(); /* The apply stage has no failure path */
     TVM_TYPE(((TvmObject *)p)) = nt;
     break;
@@ -298,8 +298,8 @@ static void migrate_object(Reload *rl, void *p) {
      * in the new shape (the entry indexes stay, so the table stays) */
     ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
     TcsFault fault;
-    if (!tcs_dict_relayout(&vm->containers, (TcsDict *)p, nt->elem_size,
-                           move_elem, &move, &fault))
+    if ((fault = tcs_dict_relayout(&vm->containers, (TcsDict *)p, nt->elem_size,
+                                   move_elem, &move)) != TCS_FAULT_NONE)
       abort(); /* The apply stage has no failure path */
     TVM_TYPE(((TvmObject *)p)) = nt;
     break;

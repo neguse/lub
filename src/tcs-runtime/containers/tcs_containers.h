@@ -11,9 +11,10 @@
    elements of a List, and of the List at the start of a Queue; the key, when
    it is a reference, and the value of each live entry of a Dictionary).
 
-   An operation that can fail returns false and writes the kind of the fault to
-   *fault; the caller raises it in its own way (the generated C does not return,
-   the tcs VM returns the fault from the call). The container passed to an
+   An operation that can fail returns the kind of the fault, TCS_FAULT_NONE when
+   it did what was asked; the caller raises it in its own way (the generated C
+   does not return, the tcs VM returns the fault from the call). A result comes
+   through a pointer argument. The container passed to an
    operation is never null: the caller checks it, as it checks any reference.
  */
 #ifndef TCS_CONTAINERS_H
@@ -81,54 +82,52 @@ static inline void *tcs_list_item(const TcsList *list, int32_t index) {
 }
 
 /* `list[index]`: the place of the element */
-static inline bool tcs_list_at(const TcsList *list, int32_t index, void **at,
-                               TcsFault *fault) {
-  if ((uint32_t)index >= (uint32_t)list->length) {
-    *fault = TCS_FAULT_BOUNDS;
-    return false;
-  }
+static inline TcsFault tcs_list_at(const TcsList *list, int32_t index,
+                                   void **at) {
+  if ((uint32_t)index >= (uint32_t)list->length)
+    return TCS_FAULT_BOUNDS;
   *at = tcs_list_item(list, index);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* `list[index] = value`: the place the value goes to. Storing counts as a
  * change even when the value is the same */
-static inline bool tcs_list_set_at(TcsList *list, int32_t index, void **at,
-                                   TcsFault *fault) {
-  if (!tcs_list_at(list, index, at, fault))
-    return false;
+static inline TcsFault tcs_list_set_at(TcsList *list, int32_t index,
+                                       void **at) {
+  TcsFault f = tcs_list_at(list, index, at);
+  if (f != TCS_FAULT_NONE)
+    return f;
   list->version++;
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* Makes room for at least capacity elements */
-TCS_CONTAINERS_API bool tcs_list_reserve(TcsHeap *heap, TcsList *list,
-                                         int32_t capacity, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_reserve(TcsHeap *heap, TcsList *list,
+                                             int32_t capacity);
 
 /* Makes room for one more element: 4, then twice as many, up to the longest
  * List (int.MaxValue elements) */
-TCS_CONTAINERS_API bool tcs_list_grow(TcsHeap *heap, TcsList *list,
-                                      TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_grow(TcsHeap *heap, TcsList *list);
 
 /* `list.Add(value)`: the place of the new last element (zero), which the
  * caller writes */
-static inline bool tcs_list_add(TcsHeap *heap, TcsList *list, void **at,
-                                TcsFault *fault) {
-  if (list->length == list->capacity && !tcs_list_grow(heap, list, fault))
-    return false;
+static inline TcsFault tcs_list_add(TcsHeap *heap, TcsList *list, void **at) {
+  if (list->length == list->capacity) {
+    TcsFault f = tcs_list_grow(heap, list);
+    if (f != TCS_FAULT_NONE)
+      return f;
+  }
   *at = tcs_list_item(list, list->length++);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* `list.Insert(index, value)`: the place of the new element, which the caller
  * writes */
-TCS_CONTAINERS_API bool tcs_list_insert(TcsHeap *heap, TcsList *list,
-                                        int32_t index, void **at,
-                                        TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_insert(TcsHeap *heap, TcsList *list,
+                                            int32_t index, void **at);
 
 /* `list.RemoveAt(index)` */
-TCS_CONTAINERS_API bool tcs_list_remove_at(TcsList *list, int32_t index,
-                                           TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_remove_at(TcsList *list, int32_t index);
 
 /* `list.Clear()` */
 TCS_CONTAINERS_API void tcs_list_clear(TcsList *list);
@@ -139,33 +138,32 @@ TCS_CONTAINERS_API void tcs_list_truncate(TcsList *list, int32_t length);
 
 /* Sets the length to length; new elements are zero (the host API, reading a
  * state) */
-TCS_CONTAINERS_API bool tcs_list_resize(TcsHeap *heap, TcsList *list,
-                                        int32_t length, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_resize(TcsHeap *heap, TcsList *list,
+                                            int32_t length);
 
 /* Writes the element at to from the element at from (in another shape) */
 typedef void (*TcsMoveFn)(void *ctx, const void *from, void *to);
 
 /* Lays the elements out again at element_size bytes each, moving each with
  * move (a reload changed the shape of the element type) */
-TCS_CONTAINERS_API bool tcs_list_relayout(TcsHeap *heap, TcsList *list,
-                                          uint32_t element_size, TcsMoveFn move,
-                                          void *ctx, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_relayout(TcsHeap *heap, TcsList *list,
+                                              uint32_t element_size,
+                                              TcsMoveFn move, void *ctx);
 
 /* `list.GetRange(index, count)` into to, an empty list of the same elements
  * (made by the caller, which owns the header) */
-TCS_CONTAINERS_API bool tcs_list_get_range(TcsHeap *heap, const TcsList *list,
-                                           int32_t index, int32_t count,
-                                           TcsList *to, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_get_range(TcsHeap *heap,
+                                               const TcsList *list,
+                                               int32_t index, int32_t count,
+                                               TcsList *to);
 
 /* A foreach that read version and length at its start goes on to its next
    element. Fails when the list changed since */
-static inline bool tcs_list_check(const TcsList *list, uint32_t version,
-                                  int32_t length, TcsFault *fault) {
-  if (list->version != version || list->length != length) {
-    *fault = TCS_FAULT_COLLECTION_MODIFIED;
-    return false;
-  }
-  return true;
+static inline TcsFault tcs_list_check(const TcsList *list, uint32_t version,
+                                      int32_t length) {
+  if (list->version != version || list->length != length)
+    return TCS_FAULT_COLLECTION_MODIFIED;
+  return TCS_FAULT_NONE;
 }
 
 /* `list.Sort()`: sorts the elements from start (for float without a
@@ -173,9 +171,9 @@ static inline bool tcs_list_check(const TcsList *list, uint32_t version,
    Fails when the comparison was inconsistent. A comparison that stopped the
    sort knows why, so that is not a failure here. Sorting counts as a change
    even when nothing moves */
-TCS_CONTAINERS_API bool tcs_list_sort(TcsList *list, int32_t start,
-                                      void *scratch, TcsSortCompare compare,
-                                      void *ctx, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_list_sort(TcsList *list, int32_t start,
+                                          void *scratch, TcsSortCompare compare,
+                                          void *ctx);
 
 /* ---- Queue<T> ---- */
 
@@ -199,46 +197,39 @@ static inline int32_t tcs_queue_count(const TcsQueue *queue) {
 
 /* `queue.Enqueue(value)`: the place of the new last element (zero), which the
  * caller writes */
-TCS_CONTAINERS_API bool tcs_queue_enqueue(TcsHeap *heap, TcsQueue *queue,
-                                          void **at, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_queue_enqueue(TcsHeap *heap, TcsQueue *queue,
+                                              void **at);
 
 /* `queue.Peek()`: the place of the first element */
-static inline bool tcs_queue_front(const TcsQueue *queue, void **at,
-                                   TcsFault *fault) {
-  if (queue->head == queue->items.length) {
-    *fault = TCS_FAULT_QUEUE_EMPTY;
-    return false;
-  }
+static inline TcsFault tcs_queue_front(const TcsQueue *queue, void **at) {
+  if (queue->head == queue->items.length)
+    return TCS_FAULT_QUEUE_EMPTY;
   *at = tcs_list_item(&queue->items, queue->head);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* `queue.Dequeue()` after the caller read the first element */
-TCS_CONTAINERS_API bool tcs_queue_dequeue(TcsQueue *queue, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_queue_dequeue(TcsQueue *queue);
 
 /* `queue.Clear()` */
 TCS_CONTAINERS_API void tcs_queue_clear(TcsQueue *queue);
 
 /* The place of element index of the queue, counted from the first */
-static inline bool tcs_queue_at(const TcsQueue *queue, int32_t index, void **at,
-                                TcsFault *fault) {
-  if ((uint32_t)index >= (uint32_t)tcs_queue_count(queue)) {
-    *fault = TCS_FAULT_BOUNDS;
-    return false;
-  }
+static inline TcsFault tcs_queue_at(const TcsQueue *queue, int32_t index,
+                                    void **at) {
+  if ((uint32_t)index >= (uint32_t)tcs_queue_count(queue))
+    return TCS_FAULT_BOUNDS;
   *at = tcs_list_item(&queue->items, queue->head + index);
-  return true;
+  return TCS_FAULT_NONE;
 }
 
 /* A foreach that read the version of items and the count at its start goes on
    to its next element. Fails when the queue changed since */
-static inline bool tcs_queue_check(const TcsQueue *queue, uint32_t version,
-                                   int32_t count, TcsFault *fault) {
-  if (queue->items.version != version || tcs_queue_count(queue) != count) {
-    *fault = TCS_FAULT_COLLECTION_MODIFIED;
-    return false;
-  }
-  return true;
+static inline TcsFault tcs_queue_check(const TcsQueue *queue, uint32_t version,
+                                       int32_t count) {
+  if (queue->items.version != version || tcs_queue_count(queue) != count)
+    return TCS_FAULT_COLLECTION_MODIFIED;
+  return TCS_FAULT_NONE;
 }
 
 /* ---- Dictionary<K, V> and HashSet<T> ---- */
@@ -332,62 +323,58 @@ static inline void *tcs_dict_value(const TcsDict *dict, int32_t index) {
 
 /* The entry of key, or -1 (`dict.ContainsKey(key)`, TryGetValue, Contains of a
  * HashSet). Fails on a null key of a Dictionary */
-TCS_CONTAINERS_API bool tcs_dict_find(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                      int32_t *at, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_find(TcsHeap *heap, TcsDict *dict,
+                                          TcsKey key, int32_t *at);
 
 /* `dict[key]`: the entry of key */
-TCS_CONTAINERS_API bool tcs_dict_at(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                    int32_t *at, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_at(TcsHeap *heap, TcsDict *dict,
+                                        TcsKey key, int32_t *at);
 
 /* `dict[key] = value`, `set.Add(item)`: the entry of key, added (with a zero
  * value) when it is not there */
-TCS_CONTAINERS_API bool tcs_dict_put(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                     int32_t *at, bool *added, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_put(TcsHeap *heap, TcsDict *dict,
+                                         TcsKey key, int32_t *at, bool *added);
 
 /* `dict.Add(key, value)`: the entry of a new key (with a zero value). A key
  * that is already there fails (.NET throws ArgumentException) */
-TCS_CONTAINERS_API bool tcs_dict_add(TcsHeap *heap, TcsDict *dict, TcsKey key,
-                                     int32_t *at, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_add(TcsHeap *heap, TcsDict *dict,
+                                         TcsKey key, int32_t *at);
 
 /* `dict.Remove(key)`, `set.Remove(item)` */
-TCS_CONTAINERS_API bool tcs_dict_remove(TcsHeap *heap, TcsDict *dict,
-                                        TcsKey key, bool *removed,
-                                        TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_remove(TcsHeap *heap, TcsDict *dict,
+                                            TcsKey key, bool *removed);
 
 /* `dict.Clear()` */
 TCS_CONTAINERS_API void tcs_dict_clear(TcsDict *dict);
 
 /* A foreach that read version at its start goes on to its next entry. Fails
  * when a key was added or the dictionary cleared since */
-static inline bool tcs_dict_check(const TcsDict *dict, uint32_t version,
-                                  TcsFault *fault) {
-  if (dict->version != version) {
-    *fault = TCS_FAULT_COLLECTION_MODIFIED;
-    return false;
-  }
-  return true;
+static inline TcsFault tcs_dict_check(const TcsDict *dict, uint32_t version) {
+  if (dict->version != version)
+    return TCS_FAULT_COLLECTION_MODIFIED;
+  return TCS_FAULT_NONE;
 }
 
 /* `dict.Keys`, the elements of a HashSet: the keys in order, into to, an empty
  * list whose elements are keys */
-TCS_CONTAINERS_API bool tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
-                                      TcsList *to, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
+                                          TcsList *to);
 
 /* `dict.Values`: the values in order, into to, an empty list of the values */
-TCS_CONTAINERS_API bool tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
-                                        TcsList *to, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
+                                            TcsList *to);
 
 /* Entry index alone, into to, a dictionary of the same kind (a KeyValuePair
  * that outlives its iteration). to is made by the caller, which owns the
  * header */
-TCS_CONTAINERS_API bool tcs_dict_copy_entry(TcsHeap *heap, const TcsDict *dict,
-                                            int32_t index, TcsDict *to,
-                                            TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_copy_entry(TcsHeap *heap,
+                                                const TcsDict *dict,
+                                                int32_t index, TcsDict *to);
 
 /* Lays the values out again at value_size bytes each, moving each with move
  * (a reload changed the shape of the value type) */
-TCS_CONTAINERS_API bool tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
-                                          uint32_t value_size, TcsMoveFn move,
-                                          void *ctx, TcsFault *fault);
+TCS_CONTAINERS_API TcsFault tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
+                                              uint32_t value_size,
+                                              TcsMoveFn move, void *ctx);
 
 #endif

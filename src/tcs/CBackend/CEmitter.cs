@@ -1774,7 +1774,7 @@ public sealed class CEmitter
         return "({ TcsList *" + list + " = " + RenderExpr(call.Args[0]) + "; " +
             listType.ElementCName + " " + value + " = " +
             RenderAt(call.Args[1], listType.Element!) + "; " +
-            "tcs_list_add_or_fault(" + list + ", &" + value + ", " +
+            "tcs_list_add_or_fault(" + list + ", &" + value + ", sizeof(" + value + "), " +
             HasRefs(listType.Element!) + "); })";
     }
 
@@ -2272,7 +2272,7 @@ public sealed class CEmitter
                 {
                     var v = Temp("queue_value");
                     return $"({{ {head}{elem.CName} {v} = {RenderAt(call.Args[1], elem)}; " +
-                        $"tcs_queue_enqueue_or_fault({q}, &{v}, {HasRefs(elem)}); }})";
+                        $"tcs_queue_enqueue_or_fault({q}, &{v}, sizeof({v}), {HasRefs(elem)}); }})";
                 }
             case BuiltinOp.QueueDequeue:
                 {
@@ -2328,7 +2328,7 @@ public sealed class CEmitter
                     var index = Temp("index");
                     sb.Add($"int32_t {index} = {RenderExpr(args[1])}; ");
                     sb.Add($"{elem.CName} {v} = {RenderAt(args[2], elem)}; ");
-                    return $"({{ {JoinParts(sb)}tcs_list_insert_or_fault({s}, {index}, &{v}); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_insert_or_fault({s}, {index}, &{v}, sizeof({v})); }})";
                 }
             case BuiltinOp.ListGetRange:
                 {
@@ -4772,7 +4772,9 @@ public sealed class CEmitter
             statements.Add(list);
             statements.Add(", &");
             statements.Add(value);
-            statements.Add(", ");
+            statements.Add(", sizeof(");
+            statements.Add(value);
+            statements.Add("), ");
             statements.Add(HasRefs(type.Element!));
             statements.Add("); ");
         }
