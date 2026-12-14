@@ -14,10 +14,10 @@ extern "C" {
 #endif
 
 typedef struct LubHostOpts {
-  // The backend and its device, "<backend>[:<device>]" as the environment
-  // variable LUB_BACKEND takes it ("vulkan", "d3d12:warp", "vulkan:lavapipe").
-  // len 0 = LUB_BACKEND or the default.
-  // If the game's Config specifies one, that replaces it as a whole.
+  // The backend and its device, "<backend>[:<device>]" as the option --backend
+  // of the players takes it ("vulkan", "d3d12:warp", "vulkan:lavapipe").
+  // It wins over the backend of the game's Config, which is logged and not
+  // used. len 0 = the game's Config, else the platform's default.
   LubStr backend;
   // If > 0, this dt is used every frame (for tests).
   // 0 = measured.

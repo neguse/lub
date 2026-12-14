@@ -22,11 +22,6 @@ struct FSIn { float4 pos : SV_Position; };
 
     static int frame;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     static Bindings Full()
     {
         var b = new Bindings();

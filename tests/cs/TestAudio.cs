@@ -39,7 +39,6 @@ public static class TestAudio
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,

@@ -6,7 +6,8 @@
 // (src/gen/vm_api_gen.c), and the player is not tied to a game (it registers
 // all of the stub).
 //
-//   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--fixed-dt S]
+//   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--backend B[:D]]
+//   [--fixed-dt S]
 //   [--capture PNG] [--capture-frame N] [--digest] [--headless]
 //   lub_vm <Entry>.csproj [...]
 //
@@ -46,6 +47,7 @@
 #include "app.h"
 #include "control.h"
 #include "host_api.h"
+#include "vm_args.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <lub/lub_host.h>
@@ -1242,7 +1244,8 @@ static SDL_EnumerationResult SDLCALL found_entry(void *found, const char *dir,
 // previous export would get mixed in)
 static bool begin_export(const char *os, const char *out) {
   if (!os || !out) {
-    SDL_Log("usage: lub export <web|linux|windows|macos|ios> <entry> -o <dir>");
+    SDL_Log("usage: lub export <web|linux|windows|macos|ios|android> <entry> "
+            "-o <dir>");
     return false;
   }
   bool found = false;
@@ -2187,51 +2190,78 @@ static SDL_AppResult control_iterate(Player *p) {
 
 static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   const char *module = NULL, *entry = NULL;
-  int first = 1;
+  VmArgs args = {.argc = argc, .argv = argv, .next = 1};
 #ifdef VM_PROJECT
   const char *export_os_name = NULL, *export_out = NULL;
   if (argc > 1 && !strcmp(argv[1], "export")) {
     p->exporting = true;
-    first = 2;
+    args.next = 2;
   }
 #endif
-  for (int i = first; i < argc; i++) {
+  const char *value;
+  for (VmArg arg; (arg = vm_arg_next(&args, &value)) != VM_ARG_END;) {
+    switch (arg) {
+    case VM_ARG_END:
+      break;
+    case VM_ARG_BAD:
+      SDL_Log("lub: %s", args.error);
+      return false;
+    case VM_ARG_POSITIONAL:
 #ifdef VM_PROJECT
-    if (p->exporting && !strcmp(argv[i], "-o") && i + 1 < argc) {
-      export_out = argv[++i];
-      continue;
-    }
-    if (p->exporting && !export_os_name) {
-      export_os_name = argv[i];
-      continue;
-    }
+      if (p->exporting && !export_os_name) {
+        export_os_name = value;
+        break;
+      }
 #endif
-    if (!strcmp(argv[i], "--digest"))
+      if (module) {
+        SDL_Log("lub: unknown argument %s", value);
+        return false;
+      }
+      module = value;
+      break;
+    case VM_ARG_OUT:
+#ifdef VM_PROJECT
+      if (p->exporting) {
+        export_out = value;
+        break;
+      }
+#endif
+      SDL_Log("lub: -o is only for lub export");
+      return false;
+    case VM_ARG_DIGEST:
       opts->digest = true;
-    else if (!strcmp(argv[i], "--control"))
+      break;
+    case VM_ARG_CONTROL:
       g_ctl.on = true;
-    else if (!strcmp(argv[i], "--readback-fixed-latency"))
+      break;
+    case VM_ARG_READBACK_FIXED_LATENCY:
       opts->readback_fixed_latency = true;
-    else if (!strcmp(argv[i], "--headless"))
+      break;
+    case VM_ARG_HEADLESS:
       opts->headless = true;
-    else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
-      opts->fixed_dt = strtof(argv[++i], NULL);
-    else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
-      opts->capture_frame = atoi(argv[++i]);
-    else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
-      const char *path = argv[++i];
-      opts->capture_path = (LubStr){path, (int32_t)strlen(path)};
+      break;
+    case VM_ARG_BACKEND:
+      opts->backend = (LubStr){value, (int32_t)strlen(value)};
+      break;
+    case VM_ARG_FIXED_DT:
+      opts->fixed_dt = strtof(value, NULL);
+      break;
+    case VM_ARG_CAPTURE_FRAME:
+      opts->capture_frame = atoi(value);
+      break;
+    case VM_ARG_CAPTURE:
+      opts->capture_path = (LubStr){value, (int32_t)strlen(value)};
       if (!opts->capture_frame)
         opts->capture_frame = 30;
-    } else if (!strcmp(argv[i], "--entry") && i + 1 < argc)
-      entry = argv[++i];
-    else if (!strcmp(argv[i], "--extension") && i + 1 < argc)
-      load_extension(p, argv[++i]);
-    else if (!module)
-      module = argv[i];
-    else {
-      SDL_Log("lub: unknown argument %s", argv[i]);
-      return false;
+      break;
+    case VM_ARG_ENTRY:
+      entry = value;
+      break;
+    case VM_ARG_EXTENSION:
+      load_extension(p, value);
+      break;
+    case VM_ARG_COUNT:
+      break;
     }
   }
 #ifdef VM_PROJECT
@@ -2240,7 +2270,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #endif
   if (!module) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
-            "[--fixed-dt S] "
+            "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
             "[--control]");
     return false;
@@ -2252,6 +2282,10 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #ifdef VM_PROJECT
   if (g_ctl.on && p->exporting) {
     SDL_Log("lub: export runs no frames, so it takes no --control");
+    return false;
+  }
+  if (opts->backend.len > 0 && p->exporting) {
+    SDL_Log("lub: export draws nothing, so it takes no --backend");
     return false;
   }
 #endif

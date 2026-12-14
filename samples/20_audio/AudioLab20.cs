@@ -43,8 +43,6 @@ public static class AudioLab20
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend });
     }
 
     static List<float> Synth()

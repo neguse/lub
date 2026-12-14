@@ -3,6 +3,7 @@
 // App.Run(typeof(Game), args) is the entry point (template: templates/game/host/Program.cs).
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -54,7 +55,7 @@ public static unsafe partial class App
     /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
     /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
     /// --readback-fixed-latency, --headless).
-    /// Returns the exit code given to Quit.
+    /// Returns the exit code given to Quit, or 1 for an argument the player would refuse.
     /// </summary>
     public static int Run(Type entry, string[]? args = null)
     {
@@ -82,15 +83,18 @@ public static unsafe partial class App
     public static int Run(Assembly assembly, string[]? args = null)
     {
         args ??= Array.Empty<string>();
-        var at = Array.IndexOf(args, "--entry");
-        if (at >= 0 && at + 1 < args.Length)
+        string? name = null;
+        var rest = new List<string>();
+        var seen = new HashSet<string>();
+        for (var i = 0; i < args.Length; i++)
         {
-            var name = args[at + 1];
-            var rest = new string[args.Length - 2];
-            Array.Copy(args, 0, rest, 0, at);
-            Array.Copy(args, at + 2, rest, at, args.Length - at - 2);
-            return Run(assembly.GetType(name) ?? throw new ArgumentException($"no entry class {name}"), rest);
+            if (args[i] != "--entry")
+                rest.Add(args[i]);
+            else if ((name = OptionValue(args, ref i, "CLASS", seen)) == null)
+                return 1;
         }
+        if (name != null)
+            return Run(assembly.GetType(name) ?? throw new ArgumentException($"no entry class {name}"), rest.ToArray());
         Type? found = null;
         foreach (var t in assembly.GetTypes())
         {
@@ -104,6 +108,24 @@ public static unsafe partial class App
         return Run(found, args);
     }
 
+    // The value of the option at args[i], or null after an error line when it is missing, empty or starts with '-', or when the option was given before (seen):
+    // the same rule and errors as the tcs VM player (src/vm_args.c) and a tcs C game (src/tcs_host.c) give
+    private static string? OptionValue(string[] args, ref int i, string what, HashSet<string> seen)
+    {
+        var option = args[i];
+        if (i + 1 >= args.Length || args[i + 1].Length == 0 || args[i + 1][0] == '-')
+        {
+            Console.Error.WriteLine($"lub: {option} needs {what}");
+            return null;
+        }
+        if (!seen.Add(option))
+        {
+            Console.Error.WriteLine($"lub: {option} is given twice");
+            return null;
+        }
+        return args[++i];
+    }
+
     public static int Run(Action? onInit, Action<EventData>? onEvent, Action<float> onFrame,
         Action? onQuit, string[]? args = null, Func<string, ErrorAction>? onError = null)
     {
@@ -114,22 +136,35 @@ public static unsafe partial class App
         {
             LubNative.LubHostOpts opts = default;
             args ??= Array.Empty<string>();
+            var seen = new HashSet<string>();
             for (var i = 0; i < args.Length; i++)
             {
-                switch (args[i])
+                var option = args[i];
+                var what = option switch
                 {
-                    case "--backend" when i + 1 < args.Length:
-                        opts.backend = a.Str(args[++i]);
+                    "--backend" => "<backend>[:<device>]",
+                    "--fixed-dt" => "S",
+                    "--capture" => "PNG",
+                    "--capture-frame" => "N",
+                    _ => null,
+                };
+                var value = what == null ? "" : OptionValue(args, ref i, what, seen);
+                if (value == null)
+                    return 1;
+                switch (option)
+                {
+                    case "--backend":
+                        opts.backend = a.Str(value);
                         break;
-                    case "--fixed-dt" when i + 1 < args.Length:
-                        opts.fixed_dt = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
+                    case "--fixed-dt":
+                        opts.fixed_dt = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
                         break;
-                    case "--capture" when i + 1 < args.Length:
-                        opts.capture_path = a.Str(args[++i]);
+                    case "--capture":
+                        opts.capture_path = a.Str(value);
                         if (opts.capture_frame == 0) opts.capture_frame = 30;
                         break;
-                    case "--capture-frame" when i + 1 < args.Length:
-                        opts.capture_frame = int.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
+                    case "--capture-frame":
+                        opts.capture_frame = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
                         break;
                     case "--digest":
                         opts.digest = true;
@@ -141,8 +176,8 @@ public static unsafe partial class App
                         opts.headless = true;
                         break;
                     default:
-                        Console.Error.WriteLine($"lub: unknown argument {args[i]}");
-                        return 2;
+                        Console.Error.WriteLine($"lub: unknown argument {option}");
+                        return 1;
                 }
             }
             ctx = LubNative.lub_host_create(&opts);

@@ -48,17 +48,19 @@ public sealed class Site
 
     public string Lub => Exe("lub");
 
-    /// <summary>The graphics backend and device pairs the tests draw with here, as LUB_BACKEND takes them.
-    /// Where the OS has a CPU rasterizer the tests draw with it, so that what they draw is the same on every machine: Linux Mesa lavapipe (both backends render through it), Windows WARP.
-    /// macOS draws with the real GPU. Linux without lavapipe draws with the machine's Vulkan driver, and its captures do not match the goldens.
+    /// <summary>The graphics backend and device pairs the tests draw with here (--backend, repeatable), as `lub --backend` takes them.
+    /// By default, the pairs of the OS that CI draws with: where the OS has a CPU rasterizer the tests draw with it, so that what they draw is the same on every machine
+    /// (Linux Mesa lavapipe, through which both backends render; Windows WARP), and macOS draws with the real GPU.
     /// A test is named and labeled by the backend part, as the goldens are.</summary>
-    public string[] Backends => Windows ? ["d3d12:warp"] : Mac ? ["metal"] : Lavapipe ? ["sdlgpu:lavapipe", "vulkan:lavapipe"] : ["sdlgpu", "vulkan"];
+    public string[] Backends { get; init; } = DefaultBackends;
+
+    public static string[] DefaultBackends => OperatingSystem.IsWindows() ? ["d3d12:warp"] : OperatingSystem.IsMacOS() ? ["metal"] : ["sdlgpu:lavapipe", "vulkan:lavapipe"];
 
     /// <summary>The pair used when a test needs only one.</summary>
     public string Backend => Backends[0];
 
-    /// <summary>The pair of Backends that draws with the backend.</summary>
-    public string Pair(string backend) => Backends.First(pair => BackendOf(pair) == backend);
+    /// <summary>The pair of Backends that draws with the backend, or null if none does.</summary>
+    public string? Pair(string backend) => Backends.FirstOrDefault(pair => BackendOf(pair) == backend);
 
     /// <summary>The backend part of a pair ("vulkan" of "vulkan:lavapipe").</summary>
     public static string BackendOf(string pair) => pair.Split(':')[0];

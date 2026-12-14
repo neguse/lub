@@ -45,7 +45,6 @@ public static class TestStorageFormat
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("storage_format");
     }
 

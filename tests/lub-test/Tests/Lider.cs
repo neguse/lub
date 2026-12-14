@@ -4,7 +4,7 @@ namespace LubTest.Tests;
 
 /// <summary>lider (lider/README.md) on its own player (lider/build/player/lider_player, built by lider/scripts/build-player.sh before the tests):
 /// the runtime tests (lider/tests/&lt;name&gt;/), whose entry pulls in the lider sources and runs lider itself, and the tests of the editor core (lider/tests/editor/&lt;name&gt;/), which do not run lider.
-/// A test rewrites and writes files, so it runs in a directory of its own.</summary>
+/// A test rewrites and writes files, so it runs in a directory of its own. With a `backend` file, a runtime test draws with that backend (Run.DirBackend).</summary>
 public static class Lider
 {
     public static IEnumerable<Test> All(Site site)
@@ -63,7 +63,7 @@ public static class Lider
         env["LIDER_TEST_FILE"] = target;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_KEYS"] = Path.Combine(dir, "keys.txt");
-        var output = await run.Exec(player, [entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(player, [entry], run.DirBackend(dir), env, dir, TimeSpan.FromMinutes(3));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 
@@ -90,7 +90,7 @@ public static class Lider
         env["EDITOR_TEST_DIR"] = dir;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_JAMO_DICT"] = Dictionary(run);
-        var output = await run.Exec(player, [module, "--entry", entry, "--headless"], env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
+        var output = await run.Headless(player, [module, "--entry", entry], env: env, cwd: dir, timeout: TimeSpan.FromMinutes(2));
         run.Check(output.Ok, "the player exited with " + output.ExitCode);
     }
 

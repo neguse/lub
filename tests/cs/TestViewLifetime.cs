@@ -20,7 +20,7 @@ public static class TestViewLifetime
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", Width = 320, Height = 180 });
+        App.Config(new ConfigOpts { Width = 320, Height = 180 });
     }
 
     // Copies the contents of a view into its own memory (for comparison)

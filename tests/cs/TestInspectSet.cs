@@ -65,11 +65,6 @@ public static class TestInspectSet
         Check.That(!ok && error != null && error.Contains(why), $"InspectSet {path} = {text} should be refused with '{why}': {ok} {error}");
     }
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     public static void OnFrame(float dt)
     {
         Check.Frame();

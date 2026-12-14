@@ -274,7 +274,7 @@ public class XrInput
 /// <summary>App.Config のオプション (OnInit 内でのみ有効)。</summary>
 public class ConfigOpts
 {
-    /// <summary>GPU backend と、描く device の組。環境変数 `LUB_BACKEND` と同じ `<backend>[:<device>]` の形で書き、`LUB_BACKEND` の組を丸ごと置き換える。 backend は native では "d3d12" (Windows の既定) / "vulkan" (Linux の既定。 Windows は Vulkan SDK がある build のみ) / "metal" (macOS / iOS の既定) / "sdlgpu" / "openxr"。 device を省くとその機械の GPU で描く。見つからない device や、backend に合わない device は error になる。 web (WASM) は webgpu のみで、指定は無視される。未指定 (null) なら `LUB_BACKEND` の組か既定のまま。</summary>
+    /// <summary>GPU backend と、描く device の組。 `lub --backend` と同じ `<backend>[:<device>]` の形で書き、既定の組を丸ごと置き換える。 backend は native では "d3d12" (Windows の既定) / "vulkan" (Linux の既定。 Windows は Vulkan SDK がある build のみ) / "metal" (macOS / iOS の既定) / "sdlgpu" / "openxr"。 device を省くとその機械の GPU で描く。見つからない device や、backend に合わない device は error になる。起動に `--backend` が付いていればそちらで描き、この値は使わない (違う組なら、そのことをログに 1 行出す)。 web (WASM) は webgpu のみで、指定は無視される。未指定 (null) なら `--backend` の組か既定のまま。</summary>
     public string? Backend;
     /// <summary>ウィンドウ幅 (px)。 `Height` とセットで指定する。</summary>
     public int? Width;

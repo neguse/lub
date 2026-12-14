@@ -9,6 +9,7 @@ using LubTest;
 //   --name REGEX     only tests whose name matches
 //   --shard K/N      the K-th of N shares of the selected tests (CI runs the shares as separate jobs)
 //   --jobs N         how many tests run at the same time (default: the number of cores)
+//   --backend PAIR   a graphics backend and device pair the games draw with, as `lub --backend` takes it (repeatable; default: the pairs of the OS in Site.Backends)
 //   --build DIR      the build directory of lub (default: build-release-linux, build-mac or build-release, by OS)
 //   --logs DIR       where the files of failed tests are kept (default: a directory under the temporary directory)
 //   --fuzz-count N   how many inputs the fuzz tests generate (default: a small number for each test; the long sweeps of label fuzz default to 500)
@@ -65,6 +66,7 @@ if (args is ["png-diff", var first, var second])
 }
 
 var labels = new List<string>();
+var backends = new List<string>();
 var skipLabels = new List<string>();
 string? name = null;
 string? build = null;
@@ -84,6 +86,7 @@ for (int i = 0; i < args.Length; i++)
         case "--label": labels.Add(Value()); break;
         case "--skip-label": skipLabels.Add(Value()); break;
         case "--name": name = Value(); break;
+        case "--backend": backends.Add(Value()); break;
         case "--build": build = Value(); break;
         case "--logs": logs = Value(); break;
         case "--web-url": webUrl = Value(); break;
@@ -106,7 +109,11 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
-var site = new Site(root, build, jobs, logs) { UpdateGoldens = update, FuzzCount = fuzzCount, FuzzSeed = fuzzSeed, LeakFrames = leakFrames, WebUrl = webUrl, NoBuild = noBuild, Kit = kit };
+var site = new Site(root, build, jobs, logs)
+{
+    UpdateGoldens = update, FuzzCount = fuzzCount, FuzzSeed = fuzzSeed, LeakFrames = leakFrames, WebUrl = webUrl, NoBuild = noBuild, Kit = kit,
+    Backends = backends.Count > 0 ? [.. backends] : Site.DefaultBackends,
+};
 
 var all = Catalog.All(site);
 var duplicate = all.GroupBy(t => t.Name).FirstOrDefault(g => g.Count() > 1);

@@ -22,7 +22,6 @@ public static class TestBufferRecordingOrder
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         for (var i = 0; i < 4; i++)
             rbs.Add(Gfx.Readback("buffer_recording_order_" + cases[i])!);
     }

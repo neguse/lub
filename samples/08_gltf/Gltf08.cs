@@ -10,8 +10,6 @@ public static class Gltf08
 
     public static void OnInit()
     {
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend });
     }
 
     public static void OnEvent(EventData e)

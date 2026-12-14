@@ -15,7 +15,6 @@ public static class TestRenderer3dViewportDraw
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             Width = 128,
             Height = 96,
         });

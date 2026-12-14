@@ -7,11 +7,6 @@ public static class TestUiRender
 {
     static int frames;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     // lub export draws 1 frame and records the shaders and files used
     public static void OnExport() { OnFrame(0); }
 

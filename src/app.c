@@ -59,20 +59,18 @@ static SDL_WindowFlags window_flags_for_backend(BackendKind kind) {
 bool process_init(Process *proc, LubStr backend, bool headless) {
   memset(proc, 0, sizeof(*proc));
   gpu_stats_init_from_env();
-  // The backend is finalized by App.Config (after the window is created), but
-  // the host's or the environment's choice is read here so that the window
-  // fits it, and so that samples that do not name a backend in App.Config
-  // still draw with it. App.Config replaces it as a whole.
+  // The host's choice is read here so that the window fits it. Without one,
+  // App.Config may still choose (after the window is created).
   proc->backend.kind = LUB_DEFAULT_BACKEND;
 #ifndef __EMSCRIPTEN__
   // Export draws nothing, so it ignores the choice
-  LubStr value = backend.len > 0 ? backend : lub_str_c(getenv("LUB_BACKEND"));
-  if (!export_active() && value.len > 0) {
+  if (!export_active() && backend.len > 0) {
     char error[1024];
-    if (!backend_choice_parse(value, &proc->backend, error, sizeof(error))) {
-      SDL_Log("%s: %s", backend.len > 0 ? "backend" : "LUB_BACKEND", error);
+    if (!backend_choice_parse(backend, &proc->backend, error, sizeof(error))) {
+      SDL_Log("--backend: %s", error);
       return false;
     }
+    proc->backend_from_host = true;
   }
   backend_choice_set_vk_drivers(&proc->backend);
 #else
@@ -191,8 +189,7 @@ bool app_backend_init(App *app) {
   }
 
   if (export_active()) {
-    // Export does not depend on the backend (environment variable or
-    // App.Config)
+    // Export does not depend on the backend (--backend or App.Config)
     g_backend = &g_backend_export;
   } else {
     switch (choice->kind) {

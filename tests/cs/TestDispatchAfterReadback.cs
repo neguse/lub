@@ -31,7 +31,6 @@ public static class TestDispatchAfterReadback
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rbA = Gfx.Readback("a");
         rbB = Gfx.Readback("b");
     }

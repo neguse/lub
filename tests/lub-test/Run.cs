@@ -142,7 +142,7 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return started;
     }
 
-    /// <summary>Starts a lub game with --headless and --control added to args, drawing as Headless does, and returns the program's end of the protocol.
+    /// <summary>Starts a lub game with --headless, --control and the --backend of Headless added to args, and returns the program's end of the protocol.
     /// Lines both ways go to the log.</summary>
     public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
     {
@@ -154,9 +154,8 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
             RedirectStandardInput = true,
         };
         foreach (var a in args) info.ArgumentList.Add(a);
-        info.ArgumentList.Add("--headless");
-        info.ArgumentList.Add("--control");
-        foreach (var (key, value) in GameEnv(env, null))
+        foreach (var a in GameArgs(["--headless", "--control"], null)) info.ArgumentList.Add(a);
+        foreach (var (key, value) in GameEnv(env))
         {
             if (value == null) info.Environment.Remove(key);
             else info.Environment[key] = value;
@@ -191,8 +190,8 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return output;
     }
 
-    /// <summary>Runs a lub game with --headless (no window, no audio device, no OS input), drawing with the backend and device pair given (as LUB_BACKEND takes it),
-    /// else with the one LUB_BACKEND names, else with the first pair of Site.Backends, so that what it draws does not depend on the machine.
+    /// <summary>Runs a lub game with --headless (no window, no audio device, no OS input) and --backend with the backend and device pair given,
+    /// else with the first pair of Site.Backends, so that what it draws does not depend on the machine, and the logged command line says what drew.
     /// exe is anything that takes the arguments of lub: lub, the lider player, a .NET or tcs C game.</summary>
     public Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
         string? cwd = null, TimeSpan? timeout = null) =>
@@ -204,13 +203,26 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         Game(exe, args, backend, env, cwd, timeout);
 
     private Task<Output> Game(string exe, IEnumerable<string> args, string? backend, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout) =>
-        Exec(exe, args, GameEnv(env, backend), cwd, timeout ?? TimeSpan.FromMinutes(10));
+        Exec(exe, GameArgs(args, backend), GameEnv(env), cwd, timeout ?? TimeSpan.FromMinutes(10));
 
-    private Dictionary<string, string?> GameEnv(IDictionary<string, string?>? env, string? backend)
+    /// <summary>The pair of Site.Backends for the backend that a test directory names in its file `backend` (a test that needs what only that backend does,
+    /// such as GPU pass times), else null for the first pair. The test fails if no pair has that backend.</summary>
+    public string? DirBackend(string dir)
+    {
+        var file = Path.Combine(dir, "backend");
+        if (!File.Exists(file)) return null;
+        var backend = File.ReadAllText(file).Trim();
+        var pair = Site.Pair(backend);
+        Check(pair != null, $"{file} asks for {backend}, and no --backend pair draws with it");
+        return pair;
+    }
+
+    /// <summary>The arguments of a lub game with --backend added: the pair given, else the first of Site.Backends.</summary>
+    public string[] GameArgs(IEnumerable<string> args, string? backend) => [.. args, "--backend", backend ?? Site.Backend];
+
+    private static Dictionary<string, string?> GameEnv(IDictionary<string, string?>? env)
     {
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
-        if (backend != null) all["LUB_BACKEND"] = backend;
-        else if (!all.ContainsKey("LUB_BACKEND") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LUB_BACKEND"))) all["LUB_BACKEND"] = Site.Backend;
         // A failed SDL assertion would otherwise sit in a message box nobody clicks
         if (!all.ContainsKey("SDL_ASSERT") && Environment.GetEnvironmentVariable("SDL_ASSERT") == null) all["SDL_ASSERT"] = "abort";
         return all;

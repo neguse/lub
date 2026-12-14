@@ -18,7 +18,6 @@ public static class TestReadStorageTexture
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("read_storage_texture");
     }
 

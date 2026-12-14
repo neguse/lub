@@ -9,11 +9,6 @@ using Lub;
 
 public static class TestLoadOp
 {
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     static List<float> QuadVerts(float x0, float y0, float x1, float y1)
     {
         return new List<float> { x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1 };

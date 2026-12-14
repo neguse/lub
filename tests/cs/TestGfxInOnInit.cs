@@ -12,7 +12,6 @@ public static class TestGfxInOnInit
 
     public static void Init(string api)
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         Check.Error(api + " in OnInit", "OnInit");
         if (api == "UseBuffer")
             Gfx.UseBuffer("init_test", Gfx.BufferType.Storage, data);

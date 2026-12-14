@@ -20,7 +20,6 @@ public static class TestSaveDir
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
         if (mode == "write")
             Io.SaveText("/save/existing.txt", "x");
         else if (mode == "mount-fails")

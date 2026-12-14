@@ -16,7 +16,7 @@ public static class TestSweptRefError
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu", ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOpts { ResourceSweepAfterFrames = sweep });
     }
 
     static void DrawSwept()

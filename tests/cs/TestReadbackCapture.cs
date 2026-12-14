@@ -28,7 +28,6 @@ public static class TestReadbackCapture
         Check.That(Environment.GetEnvironmentVariable("LUB_READBACK_CAPTURE_TEST_OUT") != null, "LUB_READBACK_CAPTURE_TEST_OUT is not set");
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             ReadbackFixedLatency = true,
         });
         rb = Gfx.Readback("rt");

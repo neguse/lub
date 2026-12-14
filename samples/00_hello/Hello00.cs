@@ -8,9 +8,6 @@ public static class Hello00
     public static void OnInit()
     {
         Console.WriteLine("[hello] onInit");
-        var backend = Environment.GetEnvironmentVariable("LUB_BACKEND");
-        App.Config(new ConfigOpts { Backend = backend });
-        Console.WriteLine("config called");
         Console.WriteLine("STORAGE=" + Gfx.BufferType.Storage + " RGBA8=" + Gfx.PixelFormat.Rgba8
             + " CLEAR=" + Gfx.LoadAction.Clear);
     }

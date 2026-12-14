@@ -13,11 +13,6 @@ public static class TestDeferredData
 
     static readonly List<float> data = new List<float> { 1.0f, 2.0f, 3.0f, 4.0f };
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
-    }
-
     static void Buffers()
     {
         var b1 = Gfx.UseBuffer("dd_buf", Gfx.BufferType.Storage, data, 1);

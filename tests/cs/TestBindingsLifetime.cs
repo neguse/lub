@@ -24,7 +24,6 @@ struct FSIn { float4 pos : SV_Position; };
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("bindings_lifetime");
         big = new List<float>();
         // Only big[49] is green; it is visible if the values were copied when the block grew

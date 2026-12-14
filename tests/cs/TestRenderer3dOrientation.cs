@@ -17,7 +17,6 @@ public static class TestRenderer3dOrientation
     {
         App.Config(new ConfigOpts
         {
-            Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu",
             Width = W,
             Height = H,
         });

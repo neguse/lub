@@ -1,5 +1,5 @@
 // Vulkan backend (Windows / Linux / Android).
-// Default on Linux; on Windows, select it with LUB_BACKEND=vulkan /
+// Default on Linux; on Windows, select it with --backend vulkan /
 // App.Config(new ConfigOpts { Backend = "vulkan" }).
 // A Vulkan ICD chosen with the backend (vulkan:lavapipe) is the only driver the
 // loader sees (backend_choice_set_vk_drivers), so the device picked below is

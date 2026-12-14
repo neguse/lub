@@ -1,4 +1,5 @@
 #define SDL_MAIN_USE_CALLBACKS 1
+#include "vm_args.h"
 #include "vm_project.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -43,29 +44,23 @@ static SDL_EnumerationResult SDLCALL find_tcsb(void *out, const char *dir,
 static bool resolve_entry(int *argc, char ***argvp) {
   char **argv = *argvp;
   int n = *argc;
-  int first = 1;
-  if (n >= 2 && strcmp(argv[1], "export") == 0)
-    first = 3;
-  int entry = -1;
-  for (int i = first; i < n; ++i) {
-    // Skip options that take a value together with their value
-    if ((strcmp(argv[i], "--capture") == 0 ||
-         strcmp(argv[i], "--capture-frame") == 0 ||
-         strcmp(argv[i], "--fixed-dt") == 0 ||
-         strcmp(argv[i], "--entry") == 0 ||
-         strcmp(argv[i], "--extension") == 0 || strcmp(argv[i], "-o") == 0) &&
-        i + 1 < n) {
-      i++;
-      continue;
-    }
-    if (argv[i][0] != '-' && entry < 0)
-      entry = i;
+  // Under lub export, the first positional argument is the os
+  bool exporting = n >= 2 && strcmp(argv[1], "export") == 0;
+  VmArgs args = {.argc = n, .argv = argv, .next = exporting ? 2 : 1};
+  int entry = -1, positionals = 0;
+  const char *value;
+  for (VmArg arg; (arg = vm_arg_next(&args, &value)) != VM_ARG_END;) {
+    // The player reports a bad argument, wherever the entry is
+    if (arg == VM_ARG_BAD)
+      return true;
+    if (arg == VM_ARG_POSITIONAL && positionals++ == (exporting ? 1 : 0))
+      entry = args.next - 1;
   }
   if (entry < 0) {
     // Launch without an entry (a distributed snapshot): the .tcsb next to the
     // executable
     const char *base = SDL_GetBasePath();
-    if (first != 1 || !base || n + 2 > (int)SDL_arraysize(g_vm_argv))
+    if (exporting || !base || n + 2 > (int)SDL_arraysize(g_vm_argv))
       return false;
     g_vm_entry[0] = 0;
     SDL_EnumerateDirectory(base, find_tcsb, g_vm_entry);
@@ -105,6 +100,15 @@ static void print_usage(void) {
           "\n"
           "options:\n"
           "  --entry CLASS              entry class name\n"
+          "  --backend B[:D]            draw with backend B on device D "
+          "(no D = the GPU),\n"
+          "                             over the Backend of "
+          "App.Config\n"
+          "                             B: "
+          "d3d12|vulkan|metal|sdlgpu|openxr\n"
+          "                             D: warp (d3d12), "
+          "lavapipe|swiftshader|<icd>.json\n"
+          "                             (vulkan, sdlgpu)\n"
           "  --extension LIB            load a native VM extension library\n"
           "  --capture PNG              save a frame to PNG and exit\n"
           "  --capture-frame N          frame number to capture\n"
@@ -118,13 +122,6 @@ static void print_usage(void) {
           "  -h, --help                 show this help\n"
           "\n"
           "env:\n"
-          "  LUB_BACKEND                <backend>[:<device>] (no device = the "
-          "GPU)\n"
-          "                             backend: "
-          "d3d12|vulkan|metal|sdlgpu|openxr\n"
-          "                             device: warp (d3d12), "
-          "lavapipe|swiftshader|<icd>.json\n"
-          "                             (vulkan, sdlgpu)\n"
           "  LUB_PROFILE=1              enable CPU profiler "
           "(LUB_PROFILE_START_FRAME/FRAME/EVERY/LABEL)\n"
           "\n"

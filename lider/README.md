@@ -50,7 +50,7 @@ lider/scripts/build-linux-arm64.sh <sysroot>   # lider/build/linux-arm64/player/
 `<sysroot>/lib` には、動かす機械から写した arm64 の共有 library を置く (名前は `scripts/build-linux-arm64.sh` の先頭)。
 動かす機械には、`lider_player` と、Slang の library (`lider/build/linux-arm64/slang/lib` の `libslang-compiler.so.*`、`libslang-glslang-*.so`、`libslang-glsl-module-*.so`、`libslang-rt.so.*`) を置き、`LD_LIBRARY_PATH` で library の場所を渡す。
 lider の bytecode (`scripts/build-module.sh` が作る `Lider.tcsb`) は機械の種類によらないので、x86_64 で作った物をそのまま使う。
-XR (OpenXR) で動かすには `LUB_BACKEND=openxr` を渡す。
+XR (OpenXR) で動かすには `--backend openxr` を渡す。
 
 ## 画面の組み立て
 

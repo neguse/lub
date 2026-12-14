@@ -27,7 +27,6 @@ public static class TestDrawStateReuse
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
         rb = Gfx.Readback("draw_state_reuse");
     }
 

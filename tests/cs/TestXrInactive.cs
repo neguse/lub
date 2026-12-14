@@ -8,11 +8,6 @@ public static class TestXrInactive
 {
     static int step;
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
-    }
-
     public static void OnFrame(float dt)
     {
         Check.Frame();

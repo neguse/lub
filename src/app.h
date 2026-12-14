@@ -84,13 +84,15 @@ typedef struct Process {
   bool pending_resize;
 
   // The backend and its device. process_init sets phase = PRE_BACKEND and
-  // backend from the host's choice or env LUB_BACKEND (neither = the
-  // platform's default backend on its GPU: Windows d3d12, Linux vulkan, Apple
-  // metal, wasm webgpu, else sdlgpu). The game's App.Config() may replace it
-  // during OnInit (PRE_BACKEND only). app_backend_init flips phase to
-  // POST_BACKEND after init() succeeds.
+  // backend from the host's choice (--backend; none = the platform's default
+  // backend on its GPU: Windows d3d12, Linux vulkan, Apple metal, wasm webgpu,
+  // else sdlgpu). The game's App.Config() may replace the default during
+  // OnInit (PRE_BACKEND only), but not the host's choice, so that whoever
+  // starts lub (CI, an agent) can draw with a device the game did not name.
+  // app_backend_init flips phase to POST_BACKEND after init() succeeds.
   AppPhase phase;
   BackendChoice backend;
+  bool backend_from_host;
 
   // Gamepads by player slot. A slot keeps its pad until that pad is removed.
   SDL_Gamepad *gamepads[LUB_GAMEPAD_SLOTS];
@@ -280,8 +282,8 @@ typedef struct App {
 } App;
 
 // Call after SDL_Init. Decides the backend and creates the window (none when
-// headless). backend is the host's choice (LubHostOpts.backend); len 0 = env
-// LUB_BACKEND. false if the choice is invalid (logged)
+// headless). backend is the host's choice (LubHostOpts.backend); len 0 = none.
+// false if the choice is invalid (logged)
 bool process_init(Process *proc, LubStr backend, bool headless);
 // Shut down the backend and destroy the window (after every app_shutdown,
 // before SDL_Quit)

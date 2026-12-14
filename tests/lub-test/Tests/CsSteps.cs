@@ -21,14 +21,17 @@ public static class CsSteps
         // The backend reuses the binds of the previous draw; each draw must still render with its own state.
         // The frame in which a readback arrives is the same on every backend, and without --readback-fixed-latency it does not wait for the GPU.
         // sdlgpu is covered by the runtime tests, so these run on the backend the OS has besides it
-        string direct = site.Linux ? site.Pair("vulkan") : site.Backend;
-        string directName = Site.BackendOf(direct);
-        yield return new Test($"cs.TestDrawStateReuse.{directName}", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, "TestDrawStateReuse", direct, list.Args));
-        foreach (var entry in new[] { "TestReadbackFixedLatency", "TestReadbackNoWait" })
-            yield return new Test($"cs.{entry}.{directName}.nowait", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, entry, direct, []));
+        // (they are left out when the pairs given to the runner have none)
+        if ((site.Linux ? site.Pair("vulkan") : site.Backend) is { } direct)
+        {
+            string directName = Site.BackendOf(direct);
+            yield return new Test($"cs.TestDrawStateReuse.{directName}", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, "TestDrawStateReuse", direct, list.Args));
+            foreach (var entry in new[] { "TestReadbackFixedLatency", "TestReadbackNoWait" })
+                yield return new Test($"cs.{entry}.{directName}.nowait", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, entry, direct, []));
+        }
         // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
-        if (site.Linux)
-            yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", site.Pair("vulkan"), list.Args));
+        if (site.Linux && site.Pair("vulkan") is { } vulkan)
+            yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", vulkan, list.Args));
 
         if (site.Linux)
         {

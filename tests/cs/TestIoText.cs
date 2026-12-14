@@ -13,11 +13,6 @@ public static class TestIoText
     const string root = "tests/cs/.lub/io_text";
     const string path = root + "/nested/scores.txt";
 
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "vulkan" });
-    }
-
     public static void OnFrame(float dt)
     {
         Check.Frame();

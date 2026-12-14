@@ -35,11 +35,10 @@ public static class Leaks
         await Prepare.Lub(run);
         int frames = site.LeakFrames;
         var env = await Prepare.TcsEnv(run);
-        env["LUB_BACKEND"] = "vulkan:lavapipe";
         env["SDL_ASSERT"] = "abort";
         // Ten lines of statistics over the run
         env["LUB_GPU_STATS_EVERY"] = Math.Max(1, frames / 10).ToString();
-        var lub = run.Start(site.Lub, [project, "--headless", "--capture", Path.Combine(run.Temp, "end.png"), "--capture-frame", frames.ToString(), "--fixed-dt", CsRuntime.FixedDt], env);
+        var lub = run.Start(site.Lub, run.GameArgs([project, "--headless", "--capture", Path.Combine(run.Temp, "end.png"), "--capture-frame", frames.ToString(), "--fixed-dt", CsRuntime.FixedDt], "vulkan:lavapipe"), env);
         var rss = new List<long>();
         while (lub.Running)
         {

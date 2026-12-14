@@ -38,7 +38,6 @@ struct FSIn { float4 pos : SV_Position; };
 
     public static void OnInit()
     {
-        App.Config(new ConfigOpts { Backend = Environment.GetEnvironmentVariable("LUB_BACKEND") ?? "sdlgpu" });
         rb = Gfx.Readback("bindings_shader_swap");
     }
 
