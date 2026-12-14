@@ -208,6 +208,7 @@ internal sealed class TcsBindingGen
         if (onEvent != null) Record(new TypeRef(LubTypeKind.Record, "EventData", false, null, null, null), true);
         Line("/* Generated from lub_stub.cs. Include after the tcs2c game source. */");
         Line("#include <lub/lub_api.h>");
+        Line("#include <setjmp.h>");
         Line("static LubContext *tcs_lub_context;");
         Line(Helpers);
         var external = new List<ApiType>();
@@ -806,9 +807,27 @@ internal sealed class TcsBindingGen
         }
         var call = name + "(" + string.Join(", ", args) + ")";
         if (function.NoFail) Line("  " + (byValue ? "result = " : "") + call + ";");
-        else
+        else Line("  LubStatus status = " + call + ";");
+        bool visits = false;
+        foreach (var param in function.Params)
         {
-            Line("  LubStatus status = " + call + ";");
+            if (param.Type.Kind == LubTypeKind.Func) visits = true;
+        }
+        // A query whose visitor faulted is null (return value and outs are 0), as on the tcs VM
+        if (visits)
+        {
+            Line("  if (tcs_lub_visitor_fault) {");
+            Line("    fprintf(stderr, \"lub: " + ns.HostPath + "." + function.HostName + " visitor: %s\\n\", tcs_lub_visitor_fault);");
+            Line("    tcs_lub_visitor_fault = NULL;");
+            foreach (var param in function.Params)
+            {
+                if (param.IsOut) Line("    *p_" + param.HostName + " = (" + TcsType(param.Type) + "){0};");
+            }
+            Line(returned ? "    return (" + TcsType(ret) + "){0};" : "    return;");
+            Line("  }");
+        }
+        if (!function.NoFail)
+        {
             if (nativeName != null)
                 Line("  while (status == LUB_BINDINGS_FULL) { " + nativeName + " = tcs_lub_bindings_grow(" + nativeParam + "); status = " + call + "; }");
             Line("  tcs_lub_check(status);");
@@ -864,12 +883,17 @@ internal sealed class TcsBindingGen
             values.Add(type.Kind == LubTypeKind.Record ? "tcs_lub_from_" + type.Name + "(" + a + ")" : a);
         }
         var cRet = ret.Kind == LubTypeKind.Void ? "void" : Scalar(ret);
+        var none = cRet == "void" ? "return;" : "return 0;";
         Line("static " + cRet + " " + CallbackName(function, param) + "(" + string.Join(", ", cParams) + ") {");
         Line("  TcsClosure *f = user;");
+        Line("  if (tcs_lub_visitor_fault) " + none);
+        Line("  TcsLubCallbackFrame frame;");
+        Line("  frame.outer = tcs_lub_callback_frame;");
+        Line("  tcs_lub_callback_frame = &frame;");
+        Line("  if (setjmp(frame.jmp) != 0) " + none);
         var call = "((" + TcsType(ret) + " (*)(" + string.Join(", ", tcsParams) + "))f->fn)(" + string.Join(", ", values) + ")";
-        Line("  tcs_lub_callback_depth++;");
         Line("  " + (cRet == "void" ? "" : cRet + " result = ") + call + ";");
-        Line("  tcs_lub_callback_depth--;");
+        Line("  tcs_lub_callback_frame = frame.outer;");
         if (cRet != "void") Line("  return result;");
         Line("}");
     }
@@ -894,9 +918,24 @@ internal sealed class TcsBindingGen
     }
 
     private const string Helpers = """
-        /* Depth of callbacks called from inside runtime functions.
-           A fault in this span cannot unwind across the runtime's frames, so the host stops the process */
-        static int tcs_lub_callback_depth;
+        /* A callback that a runtime function calls (a query visitor) runs in a frame of its own.
+           A fault in it cannot unwind across the runtime's frames, so it unwinds to that frame: the callback returns 0,
+           the rest of the query's visits do not run, and the query is null (tcs_lub_visitor_fault), as on the tcs VM.
+           No entry runs between the frame and the fault, so the runtime needs no tcs_lib_unwind */
+        typedef struct TcsLubCallbackFrame {
+          struct TcsLubCallbackFrame *outer;
+          jmp_buf jmp;
+        } TcsLubCallbackFrame;
+        static TcsLubCallbackFrame *tcs_lub_callback_frame;
+        static const char *tcs_lub_visitor_fault;
+        /* The host's fault handler calls this first. It returns only outside callback frames */
+        static void tcs_lub_callback_fault(const char *kind) {
+          TcsLubCallbackFrame *frame = tcs_lub_callback_frame;
+          if (!frame) return;
+          tcs_lub_callback_frame = frame->outer;
+          tcs_lub_visitor_fault = kind;
+          longjmp(frame->jmp, 1);
+        }
         static void tcs_lub_check(LubStatus status) {
           if (status != LUB_ERROR) return;
           static char text[1024];

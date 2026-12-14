@@ -26,17 +26,23 @@
 
 // A fault in a callback (tcs_fault) aborts that callback and asks OnError of
 // the entry what to do (Log if there is none). If OnError itself faults or
-// returns anything other than Log, Abort (exits with exit code 1). A fault
-// outside callbacks (static initialization) and a fault inside a callback that
-// a runtime function is calling (a query visitor etc.) stop the process.
+// returns anything other than Log, Abort (exits with exit code 1). A fault in a
+// callback that a runtime function is calling (a query visitor) is handled by
+// the binding (tcs_lub_callback_fault): the query is null. A fault in a static
+// initializer leaves the game unstarted (tcs_host_load), as a module that does
+// not load on the tcs VM player; the web player has no unstarted state, so
+// there it stops the process.
 static jmp_buf tcs_fault_jmp;
 static bool tcs_fault_armed;
 static const char *tcs_fault_kind;
 // --control (src/controller.h) was given: faults are also error events
 static bool tcs_controlled;
+// The kind of the fault of a static initializer, or NULL: no callback runs
+static const char *tcs_unloaded;
 
 static void tcs_host_on_fault(const char *kind) {
-  if (!tcs_fault_armed || tcs_lub_callback_depth > 0)
+  tcs_lub_callback_fault(kind);
+  if (!tcs_fault_armed)
     return;
   tcs_fault_armed = false;
   tcs_fault_kind = kind;
@@ -72,6 +78,8 @@ static const char *const tcs_hook_names[] = {"OnInit", "OnEvent", "OnFrame",
 // Calls one callback.
 // true if it finishes without a fault.
 static bool tcs_host_call(TcsHook hook, const LubEventData *event, float dt) {
+  if (tcs_unloaded)
+    return false;
   tcs_fault_armed = true;
   if (setjmp(tcs_fault_jmp) != 0) {
     // The C fault has a kind and no stack trace
@@ -209,6 +217,26 @@ static void control_console(const char *text, size_t length) {
   control_write(NULL, text, length);
 }
 
+// The game does not start once a static initializer faulted
+static const char *control_unstarted(void *user, const char **errors) {
+  (void)user;
+  *errors = tcs_unloaded;
+  return tcs_unloaded ? "its module did not load" : NULL;
+}
+
+// Runs the static initializers: false if one faulted (tcs_unloaded)
+static bool tcs_host_load(void) {
+  tcs_fault_armed = true;
+  if (setjmp(tcs_fault_jmp) != 0) {
+    tcs_lib_unwind();
+    tcs_unloaded = tcs_fault_kind;
+    return false;
+  }
+  tcs_lib_init();
+  tcs_fault_armed = false;
+  return true;
+}
+
 int main(int argc, char **argv) {
   LubHostOpts opts = {0};
   bool backend = false, fixed_dt = false, capture = false,
@@ -251,9 +279,11 @@ int main(int argc, char **argv) {
   tcs_lub_context = lub_host_create(&opts);
   if (!tcs_lub_context)
     return 1;
-  // Before OnInit, so that what it writes is a log event of frame 0. This
-  // player does not reload, and has no value tree to inspect.
-  ControlPlayer player = {NULL, control_event, control_frame, NULL, NULL};
+  // Before the static initializers, so that what they and OnInit write are log
+  // events of frame 0. This player does not reload, and has no value tree to
+  // inspect.
+  ControlPlayer player = {NULL, control_event, control_frame, NULL,
+                          control_unstarted};
   if (tcs_controlled && !control_start(tcs_lub_context, &player)) {
     lub_host_destroy(tcs_lub_context);
     return 1;
@@ -261,7 +291,12 @@ int main(int argc, char **argv) {
   if (tcs_controlled)
     tcs_lib_on_write(control_console);
   tcs_lib_on_fault(tcs_host_on_fault);
-  tcs_lib_init();
+  // Without --control nothing is left to answer, and nothing can make the game
+  // start, so it ends here
+  if (!tcs_host_load() && !tcs_controlled) {
+    lub_host_destroy(tcs_lub_context);
+    return 1;
+  }
   tcs_host_call(TCS_HOOK_INIT, NULL, 0);
   if (lub_host_start(tcs_lub_context) != LUB_OK) {
     lub_host_destroy(tcs_lub_context);

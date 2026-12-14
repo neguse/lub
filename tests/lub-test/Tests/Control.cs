@@ -359,9 +359,20 @@ public static class Control
         }
     }
 
-    /// <summary>The template game, with lines from its callbacks: OnInit, every frame, a mouse move, and OnQuit. A mouse button divides by zero in OnEvent.</summary>
+    /// <summary>The template game, with lines from its callbacks: OnInit, every frame, a mouse move, and OnQuit. A mouse button divides by zero in OnEvent.
+    /// With LUB_TEST_FAULT=static a static initializer divides by zero. While V is down, a frame runs a physics query whose visitor divides by zero, and writes whether it was null.</summary>
     private static string TalkingGame(string original) => original
-        .Replace("t = t + dt;", "t = t + dt;\n        Console.WriteLine(\"t=\" + t);")
+        .Replace("static float t = 0;", "static float t = 0;\n    static int loaded = Load();\n\n"
+            + "    static int Load()\n    {\n        int zero = 0;\n        return Environment.GetEnvironmentVariable(\"LUB_TEST_FAULT\") == \"static\" ? 1 / zero : 0;\n    }")
+        .Replace("t = t + dt;", "t = t + dt;\n        Console.WriteLine(\"t=\" + t);\n"
+            + "        if (Input.KeyDown(\"v\"))\n        {\n"
+            + "            var world = Phys2d.World(\"w\", new WorldOpts { FixedDt = 0.02f, Substeps = 1, MaxSteps = 1 })!;\n"
+            + "            Phys2d.Begin(world);\n"
+            + "            Phys2d.Box(Phys2d.Body(world, \"b\", new BodyDesc { Type = Phys2d.BodyType.Static })!, \"s\", new BoxDesc { Hx = 1, Hy = 1, Density = 0, Contact = true });\n"
+            + "            Phys2d.Step(world, 0.02f);\n"
+            + "            var hits = Phys2d.OverlapAabb(world, new AabbDesc { MinX = -2, MinY = -2, MaxX = 2, MaxY = 2 }, shape =>\n            {\n"
+            + "                Console.WriteLine(\"visit\");\n                int zero = 0;\n                return 1 / zero == 0;\n            });\n"
+            + "            Console.WriteLine(hits == null ? \"no hits\" : \"hits \" + hits.Count);\n        }")
         .Replace("public static void OnInit()\n    {", "public static void OnInit()\n    {\n        Console.WriteLine(\"init\");")
         .Replace("public static void OnInit()",
             "public static void OnQuit()\n    {\n        Console.Write(\"bye\");\n    }\n\n"
@@ -456,6 +467,47 @@ public static class Control
         }
         var both = await run.Exec(exe, ["--control", "--capture", Path.Combine(run.Temp, "x.png"), "--headless"], cwd: dir);
         run.Check(!both.Ok && both.Text.Contains("under --control", StringComparison.Ordinal), "--control with --capture was taken");
+
+        // Faults that cannot unwind to a callback of the game. Both players answer every command, end with 0 and write the same lines,
+        // but for the reason that the module did not load: the tcs VM player's has the path of the module and a C# stack trace, and the tcs C game's is the kind of the fault
+        async Task<List<string>> Faulted(string player, string[] args, string fault, string[] commands)
+        {
+            var lub = run.Control(player, [.. args, "--fixed-dt", FixedDt], new Dictionary<string, string?>(env) { ["LUB_TEST_FAULT"] = fault }, dir);
+            try
+            {
+                foreach (var command in commands) await lub.Send(command, TimeSpan.FromMinutes(5));
+                var code = await lub.Exit(TimeSpan.FromMinutes(1));
+                run.Check(code == 0, fault + ": lub exited with " + code);
+                return [.. lub.Lines.Select(line =>
+                {
+                    var json = JsonNode.Parse(line)!.AsObject();
+                    if (player == exe && json.ContainsKey("errors"))
+                        run.Check(json["errors"]!.GetValue<string>() == "divide-by-zero", fault + ": the reason is not the kind of the fault: " + line);
+                    json.Remove("errors");
+                    return json.ToJsonString();
+                })];
+            }
+            finally
+            {
+                lub.Kill();
+            }
+        }
+        foreach (var (fault, commands, has) in new[]
+        {
+            // A static initializer that faults: the game does not start, and the commands that need it fail
+            ("static", new[] { """{"cmd":"run","frames":1}""", """{"cmd":"key","key":"v","down":true}""", """{"cmd":"quit"}""" },
+                """{"ok":false,"error":"the game has not started: its module did not load","frame":0}"""),
+            // A query whose visitor faults is null, the frame goes on, and so does the game
+            ("visitor", new[] { """{"cmd":"key","key":"v","down":true}""", """{"cmd":"run","frames":1}""", """{"cmd":"key","key":"v","down":false}""", """{"cmd":"run","frames":1}""", """{"cmd":"quit"}""" },
+                """{"event":"log","frame":1,"text":"no hits"}"""),
+        })
+        {
+            var cLines = await Faulted(exe, [], fault, commands);
+            var vmLines = await Faulted(site.Lub, ["Game.csproj"], fault, commands);
+            run.Check(cLines.SequenceEqual(vmLines), fault + ": the tcs C game and the tcs VM player wrote different lines:\n"
+                + string.Join("\n", cLines) + "\n---\n" + string.Join("\n", vmLines));
+            run.Check(cLines.Contains(has), fault + ": no line " + has + " in:\n" + string.Join("\n", cLines));
+        }
     }
 
     private static async Task Lider(Run run)
