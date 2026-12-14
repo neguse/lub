@@ -1,5 +1,6 @@
 // Generated from Compiler/Il.cs by Compiler/gen-ilnodes.py. Do not edit by hand.
 using System.Collections.Generic;
+using TinySystem.Text;
 
 namespace Tcs;
 
@@ -1150,5 +1151,582 @@ public static class IlNodes
         if (v == IlLiftedOp.And) return "And";
         if (v == IlLiftedOp.Or) return "Or";
         return "" + (int)v;
+    }
+}
+
+/// <summary>
+/// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。
+/// 型は表示の text、entity の参照は identity (組み込みの member は持ち主と名前)、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。
+/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。
+/// </summary>
+public sealed class IlHash
+{
+    // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
+    public const int Format = 1289170958;
+    private readonly Hasher _h = new Hasher(Format);
+    private readonly int _anchor;
+    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
+    // The walk of one child, made once: IlNodes.Each gives it each child of a node
+    private readonly System.Action<object> _tree;
+
+    /// <summary>anchor は body の先頭の byte offset。</summary>
+    public IlHash(int anchor)
+    {
+        _anchor = anchor;
+        _tree = x => Tree(x);
+    }
+
+    /// <summary>node と、その下の木を入れる。</summary>
+    public void Tree(object node)
+    {
+        Members(node);
+        IlNodes.Each(node, _tree);
+    }
+
+    public Hash128 Finish() => _h.Finish();
+
+    /// <summary>node の record と member を入れる (子は入れない)。</summary>
+    public void Members(object node)
+    {
+        if (node is IlVar nIlVar)
+        {
+            _h.Int(1);
+            Str(nIlVar.Name);
+            Type(nIlVar.Ty);
+            Pos(nIlVar.Origin);
+            return;
+        }
+        if (node is IlLit nIlLit)
+        {
+            _h.Int(0);
+            _h.Int((int)nIlLit.Kind);
+            _h.Int(nIlLit.I);
+            _h.Float(nIlLit.F);
+            Str(nIlLit.S);
+            Type(nIlLit.Ty);
+            Pos(nIlLit.Origin);
+            return;
+        }
+        if (node is IlBin nIlBin)
+        {
+            _h.Int(6);
+            _h.Int((int)nIlBin.Op);
+            Type(nIlBin.Ty);
+            Pos(nIlBin.Origin);
+            return;
+        }
+        if (node is IlField nIlField)
+        {
+            _h.Int(2);
+            Ref(nIlField.Field);
+            Type(nIlField.Ty);
+            Pos(nIlField.Origin);
+            return;
+        }
+        if (node is IlNonNull nIlNonNull)
+        {
+            _h.Int(3);
+            Type(nIlNonNull.Ty);
+            Pos(nIlNonNull.Origin);
+            return;
+        }
+        if (node is IlBlock nIlBlock)
+        {
+            _h.Int(43);
+            _h.Int(nIlBlock.Stats.Count);
+            return;
+        }
+        if (node is IlLocal nIlLocal)
+        {
+            _h.Int(44);
+            Str(nIlLocal.Name);
+            _h.Int(nIlLocal.Init != null ? 1 : 0);
+            Type(nIlLocal.Type);
+            Pos(nIlLocal.Origin);
+            return;
+        }
+        if (node is IlInvoke nIlInvoke)
+        {
+            _h.Int(15);
+            Ref(nIlInvoke.Method);
+            _h.Int(nIlInvoke.Args.Count);
+            Type(nIlInvoke.Ty);
+            Pos(nIlInvoke.Origin);
+            return;
+        }
+        if (node is IlCall nIlCall)
+        {
+            _h.Int(9);
+            Str(nIlCall.Callee);
+            _h.Int(nIlCall.Args.Count);
+            Type(nIlCall.Ty);
+            Pos(nIlCall.Origin);
+            return;
+        }
+        if (node is IlReturn nIlReturn)
+        {
+            _h.Int(57);
+            _h.Int(nIlReturn.Value != null ? 1 : 0);
+            Pos(nIlReturn.Origin);
+            return;
+        }
+        if (node is IlIf nIlIf)
+        {
+            _h.Int(49);
+            _h.Int(nIlIf.Arms.Count);
+            _h.Int(nIlIf.Else != null ? 1 : 0);
+            Pos(nIlIf.Origin);
+            return;
+        }
+        if (node is IlAssign nIlAssign)
+        {
+            _h.Int(46);
+            Pos(nIlAssign.Origin);
+            return;
+        }
+        if (node is IlCallStat nIlCallStat)
+        {
+            _h.Int(47);
+            Pos(nIlCallStat.Origin);
+            return;
+        }
+        if (node is IlStaticCall nIlStaticCall)
+        {
+            _h.Int(11);
+            Ref(nIlStaticCall.Callee);
+            _h.Int(nIlStaticCall.Args.Count);
+            Type(nIlStaticCall.Ty);
+            Pos(nIlStaticCall.Origin);
+            return;
+        }
+        if (node is IlIndex nIlIndex)
+        {
+            _h.Int(4);
+            _h.Int(nIlIndex.PlusOne ? 1 : 0);
+            Type(nIlIndex.Ty);
+            Pos(nIlIndex.Origin);
+            return;
+        }
+        if (node is IlLen nIlLen)
+        {
+            _h.Int(5);
+            Type(nIlLen.Ty);
+            Pos(nIlLen.Origin);
+            return;
+        }
+        if (node is IlUn nIlUn)
+        {
+            _h.Int(7);
+            _h.Int((int)nIlUn.Op);
+            Type(nIlUn.Ty);
+            Pos(nIlUn.Origin);
+            return;
+        }
+        if (node is IlTernary nIlTernary)
+        {
+            _h.Int(8);
+            Type(nIlTernary.Ty);
+            Pos(nIlTernary.Origin);
+            return;
+        }
+        if (node is IlStaticField nIlStaticField)
+        {
+            _h.Int(10);
+            Ref(nIlStaticField.Field);
+            Type(nIlStaticField.Ty);
+            Pos(nIlStaticField.Origin);
+            return;
+        }
+        if (node is IlHostCall nIlHostCall)
+        {
+            _h.Int(12);
+            Ref(nIlHostCall.Callee);
+            _h.Int(nIlHostCall.Args.Count);
+            Type(nIlHostCall.Ty);
+            Pos(nIlHostCall.Origin);
+            return;
+        }
+        if (node is IlHostValue nIlHostValue)
+        {
+            _h.Int(13);
+            Ref(nIlHostValue.Value);
+            Type(nIlHostValue.Ty);
+            Pos(nIlHostValue.Origin);
+            return;
+        }
+        if (node is IlDynCall nIlDynCall)
+        {
+            _h.Int(14);
+            _h.Int(nIlDynCall.Args.Count);
+            Type(nIlDynCall.Ty);
+            Pos(nIlDynCall.Origin);
+            return;
+        }
+        if (node is IlNewObj nIlNewObj)
+        {
+            _h.Int(16);
+            Ref(nIlNewObj.Ctor);
+            _h.Int(nIlNewObj.Args.Count);
+            Type(nIlNewObj.Ty);
+            Pos(nIlNewObj.Origin);
+            return;
+        }
+        if (node is IlNewList nIlNewList)
+        {
+            _h.Int(17);
+            Type(nIlNewList.ElementType);
+            _h.Int(nIlNewList.Items.Count);
+            Type(nIlNewList.Ty);
+            Pos(nIlNewList.Origin);
+            return;
+        }
+        if (node is IlArrayOf nIlArrayOf)
+        {
+            _h.Int(18);
+            Type(nIlArrayOf.ElementType);
+            _h.Int(nIlArrayOf.Items.Count);
+            Type(nIlArrayOf.Ty);
+            Pos(nIlArrayOf.Origin);
+            return;
+        }
+        if (node is IlNewDict nIlNewDict)
+        {
+            _h.Int(20);
+            Type(nIlNewDict.KeyType);
+            Type(nIlNewDict.ValueType);
+            _h.Int(nIlNewDict.Pairs.Count);
+            Type(nIlNewDict.Ty);
+            Pos(nIlNewDict.Origin);
+            return;
+        }
+        if (node is IlNewRecord nIlNewRecord)
+        {
+            _h.Int(21);
+            Type(nIlNewRecord.ObjectType);
+            Overrides(nIlNewRecord.Members);
+            Type(nIlNewRecord.Ty);
+            Pos(nIlNewRecord.Origin);
+            return;
+        }
+        if (node is IlNewArray nIlNewArray)
+        {
+            _h.Int(22);
+            Type(nIlNewArray.ElementType);
+            Type(nIlNewArray.Ty);
+            Pos(nIlNewArray.Origin);
+            return;
+        }
+        if (node is IlNewQueue nIlNewQueue)
+        {
+            _h.Int(23);
+            Type(nIlNewQueue.Type);
+            Type(nIlNewQueue.Ty);
+            Pos(nIlNewQueue.Origin);
+            return;
+        }
+        if (node is IlNewHashSet nIlNewHashSet)
+        {
+            _h.Int(24);
+            Type(nIlNewHashSet.Type);
+            Type(nIlNewHashSet.Ty);
+            Pos(nIlNewHashSet.Origin);
+            return;
+        }
+        if (node is IlNumericConvert nIlNumericConvert)
+        {
+            _h.Int(25);
+            Type(nIlNumericConvert.TargetType);
+            _h.Int(nIlNumericConvert.Unbox ? 1 : 0);
+            Type(nIlNumericConvert.Ty);
+            Pos(nIlNumericConvert.Origin);
+            return;
+        }
+        if (node is IlRefCast nIlRefCast)
+        {
+            _h.Int(26);
+            Type(nIlRefCast.TargetType);
+            Type(nIlRefCast.Ty);
+            Pos(nIlRefCast.Origin);
+            return;
+        }
+        if (node is IlIsType nIlIsType)
+        {
+            _h.Int(27);
+            Type(nIlIsType.Target);
+            Type(nIlIsType.Ty);
+            Pos(nIlIsType.Origin);
+            return;
+        }
+        if (node is IlIsPrimType nIlIsPrimType)
+        {
+            _h.Int(28);
+            _h.Int((int)nIlIsPrimType.Type);
+            Type(nIlIsPrimType.Ty);
+            Pos(nIlIsPrimType.Origin);
+            return;
+        }
+        if (node is IlClosure nIlClosure)
+        {
+            _h.Int(29);
+            _h.Int(nIlClosure.Ordinal);
+            Strs(nIlClosure.Params);
+            _h.Int(nIlClosure.Body != null ? 1 : 0);
+            _h.Int(nIlClosure.ExprBody != null ? 1 : 0);
+            Strs(nIlClosure.Free);
+            Type(nIlClosure.Ty);
+            Pos(nIlClosure.Origin);
+            return;
+        }
+        if (node is IlMethodGroup nIlMethodGroup)
+        {
+            _h.Int(30);
+            Ref(nIlMethodGroup.Method);
+            Type(nIlMethodGroup.Ty);
+            Pos(nIlMethodGroup.Origin);
+            return;
+        }
+        if (node is IlUpcast nIlUpcast)
+        {
+            _h.Int(31);
+            Type(nIlUpcast.Ty);
+            Pos(nIlUpcast.Origin);
+            return;
+        }
+        if (node is IlAs nIlAs)
+        {
+            _h.Int(32);
+            Type(nIlAs.Ty);
+            Pos(nIlAs.Origin);
+            return;
+        }
+        if (node is IlStructCopy nIlStructCopy)
+        {
+            _h.Int(33);
+            _h.Int(nIlStructCopy.Nullable ? 1 : 0);
+            Type(nIlStructCopy.Ty);
+            Pos(nIlStructCopy.Origin);
+            return;
+        }
+        if (node is IlNullableWrap nIlNullableWrap)
+        {
+            _h.Int(34);
+            Type(nIlNullableWrap.Type);
+            Type(nIlNullableWrap.Ty);
+            Pos(nIlNullableWrap.Origin);
+            return;
+        }
+        if (node is IlNullableHasValue nIlNullableHasValue)
+        {
+            _h.Int(35);
+            Type(nIlNullableHasValue.Ty);
+            Pos(nIlNullableHasValue.Origin);
+            return;
+        }
+        if (node is IlNullableValue nIlNullableValue)
+        {
+            _h.Int(36);
+            Type(nIlNullableValue.Ty);
+            Pos(nIlNullableValue.Origin);
+            return;
+        }
+        if (node is IlNullableGetOrDefault nIlNullableGetOrDefault)
+        {
+            _h.Int(37);
+            Type(nIlNullableGetOrDefault.Ty);
+            Pos(nIlNullableGetOrDefault.Origin);
+            return;
+        }
+        if (node is IlLiftedBin nIlLiftedBin)
+        {
+            _h.Int(38);
+            _h.Int((int)nIlLiftedBin.Op);
+            Type(nIlLiftedBin.Ty);
+            Pos(nIlLiftedBin.Origin);
+            return;
+        }
+        if (node is IlLiftedUn nIlLiftedUn)
+        {
+            _h.Int(39);
+            _h.Int((int)nIlLiftedUn.Op);
+            Type(nIlLiftedUn.Ty);
+            Pos(nIlLiftedUn.Origin);
+            return;
+        }
+        if (node is IlCast nIlCast)
+        {
+            _h.Int(40);
+            Ref(nIlCast.Type);
+            Type(nIlCast.Ty);
+            Pos(nIlCast.Origin);
+            return;
+        }
+        if (node is IlWith nIlWith)
+        {
+            _h.Int(42);
+            Overrides(nIlWith.Overrides);
+            Type(nIlWith.Ty);
+            Pos(nIlWith.Origin);
+            return;
+        }
+        if (node is IlTemp nIlTemp)
+        {
+            _h.Int(45);
+            Str(nIlTemp.Name);
+            Type(nIlTemp.Type);
+            Pos(nIlTemp.Origin);
+            return;
+        }
+        if (node is IlWhile nIlWhile)
+        {
+            _h.Int(50);
+            _h.Int(nIlWhile.Trailer != null ? 1 : 0);
+            Pos(nIlWhile.Origin);
+            return;
+        }
+        if (node is IlNumericFor nIlNumericFor)
+        {
+            _h.Int(51);
+            Str(nIlNumericFor.Var);
+            _h.Int(nIlNumericFor.Inclusive ? 1 : 0);
+            Pos(nIlNumericFor.Origin);
+            return;
+        }
+        if (node is IlForeachList nIlForeachList)
+        {
+            _h.Int(52);
+            Str(nIlForeachList.Var);
+            Pos(nIlForeachList.Origin);
+            return;
+        }
+        if (node is IlForeachDict nIlForeachDict)
+        {
+            _h.Int(53);
+            Str(nIlForeachDict.Var);
+            Pos(nIlForeachDict.Origin);
+            return;
+        }
+        if (node is IlForeachRunes nIlForeachRunes)
+        {
+            _h.Int(54);
+            Str(nIlForeachRunes.Var);
+            Pos(nIlForeachRunes.Origin);
+            return;
+        }
+        if (node is IlBreak nIlBreak)
+        {
+            _h.Int(55);
+            Pos(nIlBreak.Origin);
+            return;
+        }
+        if (node is IlContinue nIlContinue)
+        {
+            _h.Int(56);
+            Pos(nIlContinue.Origin);
+            return;
+        }
+        if (node is IlDo nIlDo)
+        {
+            _h.Int(58);
+            Pos(nIlDo.Origin);
+            return;
+        }
+        if (node is IlLabeled nIlLabeled)
+        {
+            _h.Int(59);
+            Label(nIlLabeled.Label);
+            Pos(nIlLabeled.Origin);
+            return;
+        }
+        if (node is IlLeave nIlLeave)
+        {
+            _h.Int(60);
+            Label(nIlLeave.Label);
+            Pos(nIlLeave.Origin);
+            return;
+        }
+        if (node is IlCallOut nIlCallOut)
+        {
+            _h.Int(61);
+            _h.Int(nIlCallOut.Targets.Count);
+            Pos(nIlCallOut.Origin);
+            return;
+        }
+    }
+
+    // A type is its kind and its text, which names it whole
+    private void Type(IlType? t)
+    {
+        if (t == null)
+        {
+            _h.Int(-1);
+            return;
+        }
+        _h.Int((int)t.Kind);
+        Str(t.Text);
+    }
+
+    // A reference is what it names in which role: the identity of the member or of the type; a member of a built-in type is its owner and its name
+    private void Ref(IlRef r)
+    {
+        _h.Int((int)r.Kind);
+        if (r.Member != null && r.Member.Id != null)
+        {
+            _h.Int(1);
+            _h.Hash(r.Member.Id.Hash);
+            return;
+        }
+        if (r.Member == null && r.Type != null)
+        {
+            _h.Int(2);
+            _h.Hash(r.Type.Id.Hash);
+            return;
+        }
+        _h.Int(3);
+        Str(r.Owner);
+        Str(r.Name);
+    }
+
+    private void Overrides(List<IlOverride> overrides)
+    {
+        _h.Int(overrides.Count);
+        foreach (var o in overrides) Ref(o.Member);
+    }
+
+    private void Label(IlLabel label)
+    {
+        int n;
+        if (!_labels.TryGetValue(label, out n))
+        {
+            n = _labels.Count;
+            _labels[label] = n;
+        }
+        _h.Int(n);
+    }
+
+    // A position is where it is in the body; none is -1
+    private void Pos(IlPos? p) => _h.Int(p != null ? p.Pos - _anchor : -1);
+
+    private void Strs(List<string> items)
+    {
+        _h.Int(items.Count);
+        foreach (var s in items) Str(s);
+    }
+
+    private void NullableStrs(List<string?> items)
+    {
+        _h.Int(items.Count);
+        foreach (var s in items)
+        {
+            if (s == null) _h.Int(-1);
+            else Str(s);
+        }
+    }
+
+    // A text is its length and its bytes
+    private void Str(string s)
+    {
+        var b = new Utf8Bytes(s);
+        _h.Int(b.Length);
+        _h.Bytes(b);
     }
 }

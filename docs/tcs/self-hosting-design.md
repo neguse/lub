@@ -58,7 +58,7 @@ tcs/
     Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
     Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、名前の text は IlNames.cs が symbol から作る。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
-    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
+    IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、木の hash、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査: 文は operation を高々 1 つ、その値の全体として行い、operand は何もしない (il-spec §4)
     IlBuiltins.cs        組み込みの呼び出し (IlCall) の一覧と、それぞれが受ける引数。組み込みの method と runtime の関数の対応、数の書式
@@ -193,7 +193,7 @@ compiler はサブセットで書く最大のプログラムで、書きにく�
 | 例外が無い | parser と binder は診断を積んで続ける。C と VM の backend は最初の誤りを `CFail` に記録して既定の値を返し、出力は誤りが無いときだけ使う (CLI は誤りを出して 1 で終わる)。`CFail` の誤りは 2 種類である: 出力の上限と command が指す入口 (`Limit`。型、関数、register の数、jump の届く範囲、struct の入れ子の深さと、program に無い entry や export。IL についてではなく、この出力についての誤り) と、IL の検査 (`IlTypeCheck`、`IlOrderCheck`、組み込みの呼び出しの決まり) を通った IL では起きないはずのもの (`Internal`。`internal:` で始まる compiler の不具合)。`CFail` は変換ごとに 1 つ作るので、同じ process で同時に走る変換の誤りは混ざらない。compiler 自身の不具合は fault になる |
 | string に位置の API が無い | lexer と書式指定子の解析は `Utf8Bytes` の byte を読む。token の文字列は `Slice(...).ToString()` |
 | StringBuilder が無い (support-matrix §20) | 出力は `List<string>` に積んで `string.Join` |
-| reflection が無い | IL のノードの子の列挙と診断用のテキスト (lambda の本文の指紋に使う) は `gen-ilnodes.py` が `Il.cs` の record から生成する。bound tree のノードの子の列挙、書き換え、hash、stage ごとの検査は `gen-boundnodes.py` が `Bound.cs` の record から生成する |
+| reflection が無い | bound tree と IL のノードの子の列挙、書き換え、hash、stage ごとの検査、診断用のテキスト (lambda の本文の指紋に使う) は `gen-boundnodes.py` と `gen-ilnodes.py` が `Bound.cs` と `Il.cs` の record から生成する |
 | C backend の Dictionary の key は int と string と host の class | compiler は int と string を key にする Dictionary だけを使い、symbol に付ける情報は symbol や Node の field に持つ |
 | double / long が無い | int の定数式の overflow の検出は手で書く (`checked` は fault するだけで捕まえられない)。uint の 16 進リテラルは 32 bit の 2 の補数で持つ |
 

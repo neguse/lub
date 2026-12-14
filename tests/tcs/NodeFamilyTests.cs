@@ -162,4 +162,36 @@ public class NodeFamilyTests
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics.Take(5)));
         Assert.Empty(result.Export!.InternalErrors);
     }
+
+    // ---- IL ----
+
+    private static ExportResult Exported(string program)
+    {
+        var inputs = new TcsInputs();
+        inputs.Source("p.cs", program);
+        var result = TcsCompile.IlSession(inputs).Compile();
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        Assert.Empty(result.Export!.InternalErrors);
+        return result.Export!;
+    }
+
+    private static Hash128 IlHashOf(ExportResult export, string name)
+    {
+        var m = export.Classes.Single(c => c.Name == "P").Methods.Single(x => x.CsName == name);
+        // The anchor: where the first statement starts
+        var h = new IlHash(m.Body!.Stats[0].Origin!.Pos);
+        h.Tree(m.Body!);
+        return h.Finish();
+    }
+
+    [Fact]
+    public void TheIlOfTheSameBodyAtAnotherPlace_HasTheSameHash_AndOfAnotherBody_AnotherOne()
+    {
+        var export = Exported(Program);
+        Assert.Equal(IlHashOf(export, "F"), IlHashOf(export, "Same"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Renamed"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Constant"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Operator"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Moved"));
+    }
 }
