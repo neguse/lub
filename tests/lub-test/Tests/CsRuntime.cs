@@ -57,10 +57,10 @@ public static class CsRuntime
         return new Released(gate);
     }
 
-    /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair, and returns the output.
+    /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair (with --headless unless window is set), and returns the output.
     /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
     public static async Task<Output> OnVm(Run run, string entry, string pair, IEnumerable<string> args, IDictionary<string, string?>? env = null,
-        string? cwd = null, string? module = null)
+        string? cwd = null, string? module = null, bool window = false)
     {
         await Prepare.Lub(run);
         if (module == null) await Prepare.CsTests(run);
@@ -69,8 +69,9 @@ public static class CsRuntime
         // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
         if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
         Output output;
+        string[] vmArgs = [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args];
         using (await OneAtATime(entry))
-            output = await run.Headless(run.Site.Lub, [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args], pair, all, cwd);
+            output = window ? await run.Windowed(run.Site.Lub, vmArgs, pair, all, cwd) : await run.Headless(run.Site.Lub, vmArgs, pair, all, cwd);
         run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
         if (d3d12)
         {

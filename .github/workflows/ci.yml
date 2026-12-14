@@ -142,12 +142,12 @@ jobs:
           key: ccache-linux-${{ github.sha }}
           restore-keys: ccache-linux-
 
-      # mesa-vulkan-drivers = lavapipe (CPU Vulkan), xvfb = headless window.
+      # mesa-vulkan-drivers = lavapipe (CPU Vulkan); the tests draw with --headless and need no display.
       # Only when building SDL3 (when the deps cache misses on the key), install the X11/Wayland/audio dev headers that the SDL3 build needs.
       - name: Install system deps
         uses: ./.github/actions/apt-install
         with:
-          packages: ninja-build libvulkan-dev mesa-vulkan-drivers xvfb ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
+          packages: ninja-build libvulkan-dev mesa-vulkan-drivers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
 
       # Pinned-version ccache (scripts/install-ccache.sh)
       - name: Install ccache
@@ -1064,13 +1064,13 @@ jobs:
           key: ccache-kit-${{ matrix.target }}-${{ github.sha }}
           restore-keys: ccache-kit-${{ matrix.target }}-
 
-      # mesa-vulkan-drivers (lavapipe) and xvfb are used to render and check the lider in the bundle.
+      # mesa-vulkan-drivers (lavapipe) is used to render and check the lider in the bundle.
       # Only when building SDL3 (when the deps cache misses on the key), install the dev headers that the SDL3 build needs.
       - name: Install system deps (Linux)
         if: runner.os == 'Linux'
         uses: ./.github/actions/apt-install
         with:
-          packages: ninja-build patchelf libvulkan-dev mesa-vulkan-drivers xvfb ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
+          packages: ninja-build patchelf libvulkan-dev mesa-vulkan-drivers ${{ steps.deps-cache.outputs.cache-hit != 'true' && 'libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev' || '' }}
 
       - name: Install tools (macOS)
         if: runner.os == 'macOS'
