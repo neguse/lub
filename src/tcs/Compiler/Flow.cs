@@ -103,8 +103,8 @@ public sealed class Flow
     private List<BoundLabel> _labels = new List<BoundLabel>();
     private List<FlowState?> _left = new List<FlowState?>();
     private List<bool> _isLoop = new List<bool>();
-    // A local is reported once in a body
-    private readonly HashSet<LocalSym> _reported = new HashSet<LocalSym>();
+    // A local is reported once in a body (null: none is yet; made then, as most bodies report none)
+    private HashSet<LocalSym>? _reported;
     // The out parameters of the body being walked (null: none, and inside a function value)
     private List<LocalSym>? _outs;
 
@@ -515,7 +515,8 @@ public sealed class Flow
     private void Read(LocalPlace read)
     {
         var local = read.Local;
-        if (!local.Tracked || _s.Has(local) || _reported.Contains(local)) return;
+        if (!local.Tracked || _s.Has(local) || _reported != null && _reported.Contains(local)) return;
+        if (_reported == null) _reported = new HashSet<LocalSym>();
         _reported.Add(local);
         if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Pos);
         else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Pos);
