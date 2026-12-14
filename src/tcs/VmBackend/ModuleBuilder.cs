@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TcsC;
 using Tcs;
+using TypeTable = TcsC.TypeTable;
 using TinySystem.Text;
 
 namespace TcsVm;

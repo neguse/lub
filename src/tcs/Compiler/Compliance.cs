@@ -11,9 +11,10 @@ public sealed class Compliance
     private readonly Diagnostics _diags;
     private SourceFile? _file;
 
-    // Keys the generated code puts in the class table (ReservedClassKeys)
+    // Runtime: IL names the constructors of a class `new` and of a struct `ctor`, in the name space of methods
     private static readonly List<string> ReservedClassKeys = SplitWords("new ctor");
-    // Names the runtime puts in _G (ReservedRuntimeGlobals)
+    // Runtime: the C output names builtins by the runtime's owners (`Math.Max`), and a user type of one of these names takes their place.
+    // A user type named like a library type (`List`) also hides it in lookup, which keys types by name without arity
     public static readonly List<string> RuntimeGlobals = SplitWords("TinySystem List Dict Math String TcsQueue TcsHashSet");
     private static readonly List<string> CallerInfoNames = SplitWords("CallerArgumentExpression CallerMemberName CallerLineNumber CallerFilePath");
 
@@ -42,17 +43,9 @@ public sealed class Compliance
         }
     }
 
-    private void Report(string name, Node at)
+    private void Report(Refusal r, Node at)
     {
-        _diags.Error("TCS1001", "unsupported syntax: " + name, at.File, at.Pos);
-    }
-
-    // Diagnostics known only at the output stage (reported at the type output stage). Reported only when there are no other errors
-    public List<Diagnostic> Deferred = new List<Diagnostic>();
-
-    private void ReportDeferred(string name, Node at)
-    {
-        Deferred.Add(new Diagnostic("TCS1001", "unsupported syntax: " + name, at.File, at.Pos, true));
+        _diags.Refuse(r, at.File, at.Pos);
     }
 
     // ---- Declarations ----
@@ -81,12 +74,12 @@ public sealed class Compliance
             string common = IdentifierRule(part);
             if (common != "")
             {
-                Report(common, n);
+                Report(Refusal.Syntax(common, Reason.Runtime), n);
                 return;
             }
             if (part.Contains("_"))
             {
-                Report("UnderscoreNamespaceName(" + part + ")", n);
+                Report(Refusal.Syntax("UnderscoreNamespaceName(" + part + ")", Reason.Runtime), n);
                 return;
             }
         }
@@ -97,12 +90,12 @@ public sealed class Compliance
         if (n.Text == "") return;
         bool isInterface = n.Value == DeclKinds.Interface;
         string common = IdentifierRule(n.Text);
-        if (common != "") Report(common, n);
-        else if (n.Text.Contains("_")) Report("UnderscoreTypeName(" + n.Text + ")", n);
-        else if (n.Text == "self") Report("ReservedIdentifier(self)", n);
-        else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report("RuntimeGlobalIdentifier(" + n.Text + ")", n);
-        if (inGeneric) Report("NestedTypeInGenericType", n);
-        if (n.Has(Mods.Abstract) && (n.Value == DeclKinds.Class || n.Value == DeclKinds.RecordClass)) Report("AbstractClass", n);
+        if (common != "") Report(Refusal.Syntax(common, Reason.Runtime), n);
+        // Runtime: an IL type name joins its namespaces and outer types with `_`, and IL names the receiver `self`
+        else if (n.Text.Contains("_")) Report(Refusal.Syntax("UnderscoreTypeName(" + n.Text + ")", Reason.Runtime), n);
+        else if (n.Text == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), n);
+        else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report(Refusal.Syntax("RuntimeGlobalIdentifier(" + n.Text + ")", Reason.Runtime), n);
+        if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);
         // Parameters of delegate declarations (out can only be written in method declarations)
         if (n.Has(Mods.Delegate))
         {
@@ -111,7 +104,7 @@ public sealed class Compliance
         }
         bool generic = inGeneric || n.Count2 > 0;
         // An empty primary parameter list of a record struct is a parameterless struct constructor, which tcs does not run (`new R()` is the zero value)
-        if (n.Value == DeclKinds.RecordStruct && n.A != null && (n.A.List == null || n.A.List.Count == 0)) Report("StructMember(ConstructorDeclaration)", n);
+        if (n.Value == DeclKinds.RecordStruct && n.A != null && (n.A.List == null || n.A.List.Count == 0)) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), n);
         // Record positional parameters become members
         if (n.A != null && n.A.List != null)
         {
@@ -135,90 +128,67 @@ public sealed class Compliance
         }
         bool isClass = owner.Value == DeclKinds.Class || owner.Value == DeclKinds.RecordClass;
         bool isStruct = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
-        if (m.Has(Mods.New)) Report("NewMemberHiding", m);
+        if (m.Has(Mods.New)) Report(Refusal.Syntax("NewMemberHiding", Reason.Semantic), m);
         else if ((isClass || isStruct) && !IsToStringOverride(m))
         {
             string inherit = InheritanceModifierName(m);
-            if (inherit != "") Report(inherit, m);
+            if (inherit != "") Report(Refusal.Syntax(inherit, Reason.Semantic), m);
         }
-        if (isStruct && m.Kind == NodeKind.Ctor && !m.Has(Mods.Static) && m.Count == 0) Report("StructMember(ConstructorDeclaration)", m);
+        if (isStruct && m.Kind == NodeKind.Ctor && !m.Has(Mods.Static) && m.Count == 0) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), m);
         // Reject interface fields
-        if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report("InterfaceField", m);
-        // A record class body may contain only methods, operators, static fields and auto properties, and types
-        if (owner.Value == DeclKinds.RecordClass && !IsRecordClassMember(m)) ReportDeferred("member: " + RoslynMemberKind(m), m);
+        if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
         Attributes(m.D);
         switch (m.Kind)
         {
             case NodeKind.Field:
-                if (m.Has(Mods.Static) && !m.Has(Mods.Const) && inGeneric) Report("GenericStaticField", m);
+                if (m.Has(Mods.Static) && !m.Has(Mods.Const) && inGeneric) Report(Refusal.Syntax("GenericStaticField", Reason.Runtime), m);
                 if (m.List != null)
                 {
                     foreach (var v in m.List)
                     {
                         MemberName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;
             case NodeKind.Property:
                 MemberName(m.Text, m);
                 // Reject interface members with an implementation (default implementations)
-                if (owner.Value == DeclKinds.Interface && (!IsAutoAccessor(m.B) || !IsAutoAccessor(m.C) || m.D != null && m.D.Kind != NodeKind.Attribute))
-                    Report("InterfaceDefaultMember", m);
-                if (m.Has(Mods.Static) && inGeneric && IsAutoAccessor(m.B) && IsAutoAccessor(m.C)) Report("GenericStaticField", m);
+                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
+                if (m.Has(Mods.Static) && inGeneric && IsAutoAccessor(m.B) && IsAutoAccessor(m.C)) Report(Refusal.Syntax("GenericStaticField", Reason.Runtime), m);
                 if (m.B != null) Walk(m.B);
                 if (m.C != null) Walk(m.C);
                 if (m.D != null && m.D.Kind != NodeKind.Attribute) Walk(m.D);
                 return;
             case NodeKind.Method:
                 MemberName(m.Text, m);
-                if (owner.Value == DeclKinds.Interface && (m.B != null || m.C != null)) Report("InterfaceDefaultMember", m);
+                if (owner.Value == DeclKinds.Interface && IsDefaultImplementation(m)) Report(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), m);
                 Params(m, true);
                 Body(m);
                 return;
             case NodeKind.Ctor:
-                if (m.D != null && m.D.Kind == NodeKind.Call && m.D.Text == "this") Report("ThisConstructorInitializer", m.D);
+                if (m.D != null && m.D.Kind == NodeKind.Call && m.D.Text == "this") Report(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), m.D);
                 Params(m, false);
                 Body(m);
                 return;
             case NodeKind.OperatorDecl:
-                if (owner.Value == DeclKinds.Interface) Report("InterfaceOperatorDeclaration", m);
-                else if (!IsSupportedOperator(m.Text, m.Count)) Report("OperatorDeclaration(" + m.Text + ")", m);
+                if (owner.Value == DeclKinds.Interface) Report(Refusal.Declaration("InterfaceOperatorDeclaration", Reason.Semantic), m);
+                else if (!IsSupportedOperator(m.Text, m.Count)) Report(Refusal.Declaration("OperatorDeclaration(" + m.Text + ")", Reason.Semantic), m);
                 Params(m, true);
                 Body(m);
                 return;
         }
     }
 
-    private static bool IsRecordClassMember(Node m)
+    private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;
+
+    /// <summary>interface の method か property の宣言 m が本体を持つ (既定の実装)。実装する型はそれを実装しなくてよい。</summary>
+    public static bool IsDefaultImplementation(Node m)
     {
-        switch (m.Kind)
-        {
-            case NodeKind.Method:
-                return true;
-            case NodeKind.OperatorDecl:
-                return IsSupportedOperator(m.Text, m.Count);
-            case NodeKind.Field:
-                return m.Has(Mods.Static) || m.Has(Mods.Const);
-            case NodeKind.Property:
-                return m.Has(Mods.Static) && IsAutoAccessor(m.B) && IsAutoAccessor(m.C);
-        }
+        if (m.Kind == NodeKind.Method) return m.B != null || m.C != null;
+        if (m.Kind == NodeKind.Property) return !IsAutoAccessor(m.B) || !IsAutoAccessor(m.C) || m.D != null && m.D.Kind != NodeKind.Attribute;
         return false;
     }
-
-    private static string RoslynMemberKind(Node m)
-    {
-        switch (m.Kind)
-        {
-            case NodeKind.Field: return "FieldDeclaration";
-            case NodeKind.Property: return "PropertyDeclaration";
-            case NodeKind.Ctor: return "ConstructorDeclaration";
-            case NodeKind.OperatorDecl: return "OperatorDeclaration";
-        }
-        return "MemberDeclaration";
-    }
-
-    private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;
 
     // `public override string ToString()` (sealed is an inheritance keyword, so it is not allowed)
     private static bool IsToStringOverride(Node m) =>
@@ -247,7 +217,7 @@ public sealed class Compliance
         foreach (var a in holder.List)
         {
             string name = SimpleAttributeName(a.Text);
-            if (name == "Conditional") Report("ConditionalAttribute", a);
+            if (name == "Conditional") Report(Refusal.Syntax("ConditionalAttribute", Reason.Semantic), a);
         }
     }
 
@@ -274,10 +244,10 @@ public sealed class Compliance
                 foreach (var a in p.D.List)
                 {
                     string name = SimpleAttributeName(a.Text);
-                    if (CallerInfoNames.Contains(name)) Report("CallerInfoAttribute(" + name + ")", a);
+                    if (CallerInfoNames.Contains(name)) Report(Refusal.Syntax("CallerInfoAttribute(" + name + ")", Reason.Semantic), a);
                 }
             }
-            if (p.Has(Mods.Out) && !outAllowed) Report("OutParameter", p);
+            if (p.Has(Mods.Out) && !outAllowed) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
             LocalName(p.Text, p);
             if (p.B != null) Walk(p.B);
         }
@@ -293,7 +263,8 @@ public sealed class Compliance
 
     // ---- Names ----
 
-    // Rule common to all declarations (names starting with `__`). The lexer reports non-ASCII names
+    // Rule common to all declarations (names starting with `__`). The lexer reports non-ASCII names.
+    // Runtime: the names the compiler makes in IL and C (`__add`, `__copy`, `__tcs_*`) start with `__`, in the name space of user names
     private static string IdentifierRule(string name)
     {
         if (name.StartsWith("__")) return "DoubleUnderscoreIdentifier(" + name + ")";
@@ -304,9 +275,9 @@ public sealed class Compliance
     private void MemberName(string name, Node at)
     {
         string common = IdentifierRule(name);
-        if (common != "") Report(common, at);
-        else if (ReservedClassKeys.Contains(name)) Report("ReservedClassKey(" + name + ")", at);
-        else if (name == "self") Report("ReservedIdentifier(self)", at);
+        if (common != "") Report(Refusal.Syntax(common, Reason.Runtime), at);
+        else if (ReservedClassKeys.Contains(name)) Report(Refusal.Syntax("ReservedClassKey(" + name + ")", Reason.Runtime), at);
+        else if (name == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), at);
     }
 
     // local, parameter, foreach variable, pattern variable
@@ -314,15 +285,8 @@ public sealed class Compliance
     {
         if (name == "") return;
         string common = IdentifierRule(name);
-        if (common != "") Report(common, at);
-        else if (name == "self") Report("ReservedIdentifier(self)", at);
-    }
-
-    private void Initializer(Node init)
-    {
-        // `int[] a = { 1, 2 }` (array initializer without new)
-        if (init.Kind == NodeKind.ArrayInit) Report("expression: ArrayInitializerExpression", init);
-        Walk(init);
+        if (common != "") Report(Refusal.Syntax(common, Reason.Runtime), at);
+        else if (name == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), at);
     }
 
     // ---- Statements and expressions ----
@@ -338,7 +302,7 @@ public sealed class Compliance
                     foreach (var v in n.List)
                     {
                         LocalName(v.Text, v);
-                        if (v.A != null) Initializer(v.A);
+                        Walk(v.A);
                     }
                 }
                 return;
@@ -354,7 +318,7 @@ public sealed class Compliance
                 {
                     foreach (var p in n.List)
                     {
-                        if (p.Has(Mods.Out)) Report("OutParameter", p);
+                        if (p.Has(Mods.Out)) Report(Refusal.Syntax("OutParameter", Reason.Semantic), p);
                         LocalName(p.Text, p);
                     }
                 }
@@ -364,7 +328,7 @@ public sealed class Compliance
             case NodeKind.TypeDecl:
                 return;
             case NodeKind.Tuple:
-                if (n.Count > 7) Report("TupleArity", n);
+                if (n.Count > 7) Report(Refusal.Syntax("TupleArity", Reason.Semantic), n);
                 break;
         }
         Walk(n.A);

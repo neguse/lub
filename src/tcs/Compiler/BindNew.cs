@@ -43,7 +43,7 @@ public sealed class NewBinder
 
     private Operand No(string what, TypeSym type, IlPos origin)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, null);
     }
 
@@ -60,16 +60,16 @@ public sealed class NewBinder
     private const int KindRandom = 9;
     private const int KindTypeParam = 10;
 
-    public Operand New(Node e, TypeSym? expected, int mark)
+    public Operand New(Node e, TypeSym? expected)
     {
         var origin = BinderState.Origin(e);
         // Anonymous type creation expressions (outside the subset; already reported by syntax)
-        if (e.Value == 3) return Done(e, mark, _b.Bad(TypeSym.ErrorType, origin), null, null);
+        if (e.Value == 3) return Done(e, _b.Bad(TypeSym.ErrorType, origin), null);
         TypeSym t;
         if (e.A != null)
         {
             t = _d.ResolveType(e.A, _b.Scope!);
-            if (t.Kind == TypeKind.Nullable) return Done(e, mark, NewNullable(e, t, origin), null, null);
+            if (t.Kind == TypeKind.Nullable) return Done(e, NewNullable(e, t, origin), null);
             // A written T? that did not resolve to Nullable<T> is a nullable reference type (or a type parameter not known to be a struct)
             if (e.A.Kind == NodeKind.NullableType && !t.IsError) Error("CS8628", "Cannot use a nullable reference type in object creation.", e);
         }
@@ -93,7 +93,7 @@ public sealed class NewBinder
                 {
                     var decl = t.Decl!;
                     if (decl.IsStatic) Error("CS0712", "Cannot create an instance of the static class '" + decl.Name + "'", e);
-                    if (decl.IsInterface) Error("CS0144", "Cannot create an instance of the abstract type or interface '" + decl.Name + "'", e);
+                    if (decl.IsInterface || decl.Decl.Has(Mods.Abstract)) Error("CS0144", "Cannot create an instance of the abstract type or interface '" + decl.Name + "'", e);
                     kind = t.Kind == TypeKind.Struct ? KindStruct : KindClass;
                     if (decl.Ctors.Count == 0)
                     {
@@ -127,12 +127,12 @@ public sealed class NewBinder
                     var st = single.Type;
                     if (st.Kind == TypeKind.Int)
                     {
-                        Error("TCS1002", "unsupported API: System.Collections.Generic.List<T>", e);
+                        _c.Refuse(Refusal.Api("System.Collections.Generic.List<T>", Reason.Runtime), e);
                     }
                     else if (st.Kind == TypeKind.List || st.Kind == TypeKind.Array || st.Kind == TypeKind.KeyCollection || st.Kind == TypeKind.ValueCollection)
                     {
                         var se = st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Kind == TypeKind.ValueCollection ? st.Arg(1) : st.Elem;
-                        if (!TypeSym.Same(se, t.Elem)) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "' to 'List<" + t.Elem.Display() + ">'", e);
+                        if (se.Canon != t.Elem.Canon) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "' to 'List<" + t.Elem.Display() + ">'", e);
                         kind = KindListCopy;
                     }
                     else if (!st.IsError) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "'", e);
@@ -141,15 +141,15 @@ public sealed class NewBinder
                 break;
             case TypeKind.Dict:
                 kind = KindDict;
-                if (n != 0) Error("TCS1002", "unsupported API: System.Collections.Generic.Dictionary<TKey, TValue>", e);
+                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.Dictionary<TKey, TValue>", Reason.Runtime), e);
                 break;
             case TypeKind.HashSet:
                 kind = KindHashSet;
-                if (n != 0) Error("TCS1002", "unsupported API: System.Collections.Generic.HashSet<T>", e);
+                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.HashSet<T>", Reason.Runtime), e);
                 break;
             case TypeKind.Queue:
                 kind = KindQueue;
-                if (n != 0) Error("TCS1002", "unsupported API: System.Collections.Generic.Queue<T>", e);
+                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.Queue<T>", Reason.Runtime), e);
                 break;
             case TypeKind.Utf8Bytes:
                 kind = KindUtf8Bytes;
@@ -170,7 +170,7 @@ public sealed class NewBinder
                 {
                     var function = _b.Exprs.Check(e.Item(0).A!, t);
                     var same = new Operand(function.E, t, function.Const);
-                    if (_b.Checks.Checking(e)) _b.Checks.Bound(e, mark, t, null);
+                    if (_b.Checks.Checking(e)) _b.Checks.Bound(e, t, null);
                     return same;
                 }
                 _b.Calls.PreBind(new ArgList(e, null));
@@ -187,7 +187,7 @@ public sealed class NewBinder
                     var zero = n == 0 && e.B == null && !t.IsNullable ? Constants.DefaultConst(t) : null;
                     if (zero != null)
                     {
-                        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, mark, t, null);
+                        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, t, null);
                         var value = DefaultFor(t, origin);
                         if (value == null) return No("default of " + t.Name, t, origin);
                         return new Operand(value, t, zero);
@@ -196,7 +196,7 @@ public sealed class NewBinder
                     if (t.Kind == TypeKind.Object || t.Kind == TypeKind.String)
                     {
                         _b.Calls.PreBind(new ArgList(e, null));
-                        Error("TCS1002", "unsupported API: " + t.Display(), e);
+                        _c.Refuse(Refusal.Api(t.Display(), Reason.Runtime), e);
                         break;
                     }
                     Error("CS0143", "The type '" + t.Display() + "' has no constructors defined", e);
@@ -209,33 +209,33 @@ public sealed class NewBinder
         if (init != null && (kind == KindList || kind == KindHashSet || kind == KindDict))
         {
             var items = Initializer(init, t);
-            return Done(e, mark, CollectionWith(e, t, kind, items, origin), args, items);
+            return Done(e, CollectionWith(e, t, kind, items, origin), args);
         }
         // A new value of a type of the host: its members by name (the host makes the value; a constructor with arguments is not called)
         if (t.Decl != null && t.Decl.IsRef && (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct))
         {
             var items = init != null ? Initializer(init, t) : null;
-            return Done(e, mark, HostValue(e, t, items, origin), args, items);
+            return Done(e, HostValue(e, t, items, origin), args);
         }
         // `new T(args) { M = v }`: the object, then each member set in order
         if (init != null && (kind != KindClass && kind != KindStruct || !IsObject(t) && !IsStruct(t)))
         {
             var items = Initializer(init, t);
-            return Done(e, mark, No("initializer of " + t.Name, t, origin), args, items);
+            return Done(e, No("initializer of " + t.Name, t, origin), args);
         }
         var made = Creation(e, t, kind, ctor, args, single, origin);
-        if (init == null) return Done(e, mark, made, args, null);
+        if (init == null) return Done(e, made, args);
         var before = new List<BoundStat>();
         var held = _b.Temp(_b.Val(made, e), before);
         var members = Initializer(init, t);
         Members(held, members, before);
-        return Done(e, mark, new Operand(new BoundSequence(before, held, t, origin), t, null), args, members);
+        return Done(e, new Operand(new BoundSequence(before, held, t, origin), t, null), args);
     }
 
     // What the subset leaves out of a creation is looked for once it is bound
-    private Operand Done(Node e, int mark, Operand made, ArgList? args, List<InitItem>? items)
+    private Operand Done(Node e, Operand made, ArgList? args)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.New(e, mark, made.Type, args != null ? args.TypeArgs : null, items);
+        if (_b.Checks.Checking(e)) _b.Checks.New(e, made.Type, args != null ? args.TypeArgs : null);
         return made;
     }
 
@@ -252,11 +252,11 @@ public sealed class NewBinder
             var st = single.Type;
             if (IlTypes.IsDictCollection(st))
             {
-                if (!SameType(st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1), t.Elem)) return No("new of " + t.Name + " from " + st.Name, t, origin);
+                if ((st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1)).Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + st.Name, t, origin);
             }
-            else if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || !SameType(st.Elem, t.Elem)) return No("new of " + t.Name + " from " + st.Name, t, origin);
+            else if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || st.Elem.Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + st.Name, t, origin);
             var source = _b.Val(single, a.A);
-            if (!SameType(source.Type, st)) return No("new of " + t.Name + " from " + source.Type.Name, t, origin);
+            if (source.Type.Canon != st.Canon) return No("new of " + t.Name + " from " + source.Type.Name, t, origin);
             return new Operand(new BoundListCopy(source, t, origin), t, null);
         }
         if (kind == KindList || kind == KindDict || kind == KindHashSet || kind == KindQueue)
@@ -343,7 +343,7 @@ public sealed class NewBinder
         var a = e.List![0];
         if (a.Flags != 0 || a.A == null || !held.IsBound) return No("new of " + t.Name, t, origin);
         var value = _b.Val(held, a.A);
-        if (!SameType(value.Type, t.Elem)) return No("new of " + t.Name + " from " + value.Type.Name, t, origin);
+        if (value.Type.Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + value.Type.Name, t, origin);
         return new Operand(new BoundConversion(BoundConversionKind.ToNullable, value, t, origin), t, null);
     }
 
@@ -402,7 +402,7 @@ public sealed class NewBinder
                     // [k] = v
                     if (t.Kind != TypeKind.Dict)
                     {
-                        _b.Unsupported("index initializer", item);
+                        _c.Refuse(Refusal.Syntax("index initializer", Reason.Semantic), item);
                         continue;
                     }
                     bound.Pair = true;
@@ -439,7 +439,7 @@ public sealed class NewBinder
                 }
                 bound.Value = _b.Exprs.Check(item, t.Elem);
                 bound.ValueSyntax = item;
-                if (t.Kind == TypeKind.Queue) _b.Unsupported("Queue initializer", item);
+                if (t.Kind == TypeKind.Queue) _c.Refuse(Refusal.Syntax("Queue initializer", Reason.Semantic), item);
             }
             else if (t.Kind == TypeKind.Dict)
             {
@@ -478,7 +478,7 @@ public sealed class NewBinder
                 if (!e.Pair || !e.Key.IsBound || !e.Value.IsBound) return No("initializer of " + t.Name, t, origin);
                 var key = _b.Val(e.Key, e.Syntax.Kind == NodeKind.IndexInit ? e.Syntax.A! : e.Syntax.Item(0));
                 var value = _b.Val(e.Value, e.ValueSyntax!);
-                if (!SameType(key.Type, t.Arg(0)) || !SameType(value.Type, t.Arg(1))) return No("pair of " + key.Type.Name + " and " + value.Type.Name + " for " + t.Name, t, origin);
+                if (key.Type.Canon != t.Arg(0).Canon || value.Type.Canon != t.Arg(1).Canon) return No("pair of " + key.Type.Name + " and " + value.Type.Name + " for " + t.Name, t, origin);
                 pairs.Add(key);
                 pairs.Add(value);
             }
@@ -504,7 +504,7 @@ public sealed class NewBinder
                 return null;
             }
             var value = _b.Val(item.Value, item.ValueSyntax!);
-            if (!SameType(value.Type, type.Elem))
+            if (value.Type.Canon != type.Elem.Canon)
             {
                 _b.Refuse("element of " + value.Type.Name + " for " + type.Name);
                 return null;
@@ -580,7 +580,7 @@ public sealed class NewBinder
                     return;
                 }
                 Symbol? add = null;
-                var named = Builtins.Lookup(type, "Add", false);
+                var named = Builtins.Lookup(_c.Interner, type, "Add", false);
                 if (named != null)
                 {
                     foreach (var c in named)
@@ -601,7 +601,7 @@ public sealed class NewBinder
                         return;
                     }
                     var added = _b.Val(item.Value, item.ValueSyntax!);
-                    if (!SameType(added.Type, type.Elem))
+                    if (added.Type.Canon != type.Elem.Canon)
                     {
                         _b.Refuse("element of " + added.Type.Name + " for " + type.Name);
                         return;
@@ -618,7 +618,7 @@ public sealed class NewBinder
                 return;
             }
             var value = _b.Val(e.Value, syntax.A);
-            if (!SameType(value.Type, type))
+            if (value.Type.Canon != type.Canon)
             {
                 _b.Refuse("initializer of " + value.Type.Name + " for " + type.Name);
                 return;
@@ -630,7 +630,7 @@ public sealed class NewBinder
     // ---- Arrays ----
 
     // `new T[n]`: n elements of the default value of T. `new T[] { a, b }`: an array of these elements
-    public Operand NewArray(Node e, TypeSym? expected, int mark)
+    public Operand NewArray(Node e, TypeSym? expected)
     {
         var origin = BinderState.Origin(e);
         TypeSym elem;
@@ -649,7 +649,7 @@ public sealed class NewBinder
                 inferred = true;
             }
         }
-        var type = TypeSym.ArrayOf(elem);
+        var type = _c.Interner.ArrayOf(elem);
         Operand length = new Operand();
         if (e.B != null) length = _b.Exprs.Check(e.B, TypeSym.IntType);
         List<Operand>? elements = null;
@@ -662,7 +662,8 @@ public sealed class NewBinder
             if (length.Const == null) Error("CS0150", "A constant value is expected", e.B);
             else if (length.Const.Kind == ConstKind.Int && length.Const.I != e.C.Count) Error("CS0847", "An array initializer of length '" + length.Const.I + "' is expected", e.C);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, mark, type, e.B != null ? length.Const : null);
+        if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, type);
+        if (elem.IsError) return _b.Bad(TypeSym.ErrorType, origin);
         if (e.C != null)
         {
             if (e.B != null || !IsCollection(type)) return No("array initializer", type, origin);
@@ -678,16 +679,15 @@ public sealed class NewBinder
     public Operand ArrayInitializer(Node init, TypeSym t)
     {
         var origin = BinderState.Origin(init);
-        if (t.Kind != TypeKind.Array && _b.Exprs.Reported(init.File, "MultiDimensionalArray"))
+        if (t.IsError)
         {
-            var inner = ArrayElements(init, t, false, new Operand());
-            var nested = TypeSym.ArrayOf(t);
-            if (!IsCollection(nested)) return No("array initializer", nested, origin);
-            return new Operand(ArrayItems(init, inner, nested, origin), nested, null);
+            // The elements of an array whose type is an error (a multidimensional array) are bound for what they report
+            ArrayElements(init, t, false, new Operand());
+            return _b.Bad(TypeSym.ErrorType, origin);
         }
         if (t.Kind != TypeKind.Array)
         {
-            if (!t.IsError) Error("CS0622", "Can only use array initializer expressions to assign to array types", init);
+            Error("CS0622", "Can only use array initializer expressions to assign to array types", init);
             return _b.Bad(TypeSym.ErrorType, origin);
         }
         var elements = ArrayElements(init, t.Elem, false, new Operand());
@@ -709,20 +709,19 @@ public sealed class NewBinder
         if (init.List == null) return elements;
         for (int i = 0; i < init.List.Count; i++)
         {
-            // For a multidimensional array initializer (`{{0, 1}, {2, 3}}`; multidimensional arrays are outside the subset and already reported at the type), only the element values are checked
+            // An element written `{ ... }` is one of a multidimensional array, whose type is an error: its elements are bound for what they report
             var x = init.List[i];
-            if (x.Kind == NodeKind.ArrayInit && elem.Kind != TypeKind.Array && _b.Exprs.Reported(x.File, "MultiDimensionalArray"))
+            if (x.Kind == NodeKind.ArrayInit && elem.IsError) elements.Add(ArrayInitializer(x, elem));
+            else if (x.Kind == NodeKind.ArrayInit)
             {
-                var inner = ArrayElements(x, elem, false, new Operand());
-                var nested = TypeSym.ArrayOf(elem);
-                var origin = BinderState.Origin(x);
-                elements.Add(IsCollection(nested) ? new Operand(ArrayItems(x, inner, nested, origin), nested, null) : No("array initializer", nested, origin));
-                continue;
+                // An element of a jagged array is an array expression: `{ ... }` alone is only the initial value of a declaration
+                Error("CS0623", "Array initializers can only be used in a variable or field initializer. Try using a new expression instead.", x);
+                elements.Add(ArrayInitializer(x, TypeSym.ErrorType));
             }
-            if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
+            else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }
-        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, TypeSym.ArrayOf(elem));
+        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, _c.Interner.ArrayOf(elem));
         return elements;
     }
 
@@ -733,7 +732,7 @@ public sealed class NewBinder
         for (int i = 0; i < elements.Count; i++)
         {
             var value = _b.Val(elements[i], init.List![i]);
-            if (!SameType(value.Type, type.Elem))
+            if (value.Type.Canon != type.Elem.Canon)
             {
                 _b.Refuse("element of " + value.Type.Name + " for " + type.Name);
                 return new BoundBad(type, origin);
@@ -750,7 +749,7 @@ public sealed class NewBinder
         if (expected == null || expected.Kind != TypeKind.List && expected.Kind != TypeKind.Array)
         {
             if (expected == null) Error("CS9176", "There is no target type for the collection expression", e);
-            else if (!expected.IsError) _b.Unsupported("collection expression of type " + expected.Display(), e);
+            else if (!expected.IsError) _c.Refuse(Refusal.Syntax("collection expression of type " + expected.Display(), Reason.Semantic), e);
             if (e.List != null)
             {
                 foreach (var x in e.List) _b.Exprs.Synthesize(x);

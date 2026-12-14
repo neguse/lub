@@ -109,7 +109,7 @@ enum の文字列化 (値から member の名前を引く所) は `runtime/model
 
 ### 準拠チェック
 
-出力を書かず、C# compile error と TinyC# 準拠診断だけを返す。警告またはエラーがあれば exit 1、問題がなければ exit 0。未対応の構文 (TCS1001) と API (TCS1002) は error で、`tcs vm` / `tcs c` (`--watch` と増分 session も) も出力を書かずに失敗する。TCS1003 は warning で、`tcs vm` / `tcs c` は止めない。BCL の型は既定で通さない。[support-matrix](../../docs/tcs/support-matrix.md) の一覧に無い型は TCS1002 になる。TinyC#固有の例外はenumと数値整数 (`char`を除く) の変換・等値比較だけで、同じC#エラーIDの通常の型不一致は失敗する。user の型の member 名は C# の識別子のまま IL の名前になる (`OnFrame` → `OnFrame`、enum メンバ `BigValue` → `BigValue`)。`--ref` 型 (host) の member だけ host の wire format に写す (`BeginPass` → `begin_pass`、enum メンバ `DontCare` → `DONT_CARE`、static アクセス `Lub.Gfx` → `lub.gfx`) ので、host の wire format が snake_case でも C# 側は C# の通常の名前で書ける (規則は `docs/tcs/support-matrix.md` の「名前規則」)。`self` と同名の宣言、`__` で始まる識別子、非 ASCII の識別子、`new` / `ctor` と同名の member、型名と namespace 名の `_` は TCS1001。名前は C# の識別子のまま IL に出るので、tcs は命名の流儀 (PascalCase / camelCase) を検査しない。
+出力を書かず、C# compile error と TinyC# 準拠診断だけを返す。警告またはエラーがあれば exit 1、問題がなければ exit 0。未対応の構文 (TCS1001) と API (TCS1002) は error で、`tcs vm` / `tcs c` (`--watch` と増分 session も) も出力を書かずに失敗する。BCL の型は既定で通さない。[support-matrix](../../docs/tcs/support-matrix.md) の一覧に無い型は TCS1002 になる。TinyC#固有の例外はenumと数値整数 (`char`を除く) の変換・等値比較だけで、同じC#エラーIDの通常の型不一致は失敗する。user の型の member 名は C# の識別子のまま IL の名前になる (`OnFrame` → `OnFrame`、enum メンバ `BigValue` → `BigValue`)。`--ref` 型 (host) の member だけ host の wire format に写す (`BeginPass` → `begin_pass`、enum メンバ `DontCare` → `DONT_CARE`、static アクセス `Lub.Gfx` → `lub.gfx`) ので、host の wire format が snake_case でも C# 側は C# の通常の名前で書ける (規則は `docs/tcs/support-matrix.md` の「名前規則」)。`self` と同名の宣言、`__` で始まる識別子、非 ASCII の識別子、`new` / `ctor` と同名の member、型名と namespace 名の `_` は TCS1001。名前は C# の識別子のまま IL に出るので、tcs は命名の流儀 (PascalCase / camelCase) を検査しない。
 
 ```bash
 scripts/tcs.sh check tests/tcs/samples/hello.cs
@@ -160,10 +160,10 @@ live に当てられない変更 (既存 static の initializer と型、const �
 ### tcs analyzer PoC
 
 Rider などの C# IDE 上で tcs 非準拠コードを警告するための Roslyn Analyzer PoC。
-現時点では struct の indexer、`partial` 型, `lock`, `nameof`, `try/catch`, `throw`, local function, list pattern, 名前付き引数, runtime の global と同名の型 (`class Math` 等), caller info 属性 (`[CallerMemberName]` 等)、未対応 BCL API / 未対応 core library member、配列と Dictionary への null 保存を `TCS1001` / `TCS1002` / `TCS1003` として報告する。
+現時点では struct の indexer、`partial` 型, `lock`, `nameof`, `try/catch`, `throw`, local function, list pattern, 名前付き引数, runtime の global と同名の型 (`class Math` 等), caller info 属性 (`[CallerMemberName]` 等)、未対応 BCL API / 未対応 core library member を `TCS1001` / `TCS1002` として報告する。`TCS1003` は予約した code で、出すものは無い。
 analyzer だけが、.NET で動かすと .NET の実装が動く `System.Math` / `System.MathF` の超越関数を `TCS1004` として報告する。TinySystem を参照する project は `src/tcs-system/tcs-system.props` を Import すると、`Math` / `MathF` が `TinySystem.Math` (tcs の C と VM と同じ実装) になる。
 props は `InvariantGlobalization` も有効にし、string の既定の比較 (Sort / OrderBy / Min / Max) を tcs の C と VM と同じ ordinal にする。
-TCS1001 / TCS1002 / TCS1003 は、analyzer が tcs の compiler (`Compiler`、`tcs check` と同じ実装) を project のソースで動かして出す。規則は compiler の 1 か所にあり、analyzer と `tcs check` と `tcs vm` / `tcs c` の判定は同じになる (`tcs check` などでは TCS1001 / TCS1002 は error だが、analyzer では warning。severity は `.editorconfig` で上げられる)。
+TCS1001 / TCS1002 は、analyzer が tcs の compiler (`Compiler`、`tcs check` と同じ実装) を project のソースで動かして出す。規則は compiler の 1 か所にあり、analyzer と `tcs check` と `tcs vm` / `tcs c` の判定は同じになる (`tcs check` などでは TCS1001 / TCS1002 は error だが、analyzer では warning。severity は `.editorconfig` で上げられる)。
 `--ref` の stub (host の API の宣言) は、AdditionalFiles か Compile の項目に `TinyCsRef="true"` を付けて analyzer に渡す (Roslyn の型の検査にも stub を使うなら Compile)。
 
 ```xml
@@ -195,7 +195,6 @@ repository 内で直接参照する場合:
 ```ini
 dotnet_diagnostic.TCS1001.severity = warning
 dotnet_diagnostic.TCS1002.severity = error
-dotnet_diagnostic.TCS1003.severity = warning
 ```
 
 ## サポートしている C# 機能

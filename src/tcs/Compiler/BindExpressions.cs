@@ -79,73 +79,72 @@ public sealed class ExprBinder
 
     private Operand BindAt(Node e, TypeSym? expected, IlPos? origin)
     {
-        int mark = _b.Checks.Mark();
         var outer = _b.At;
         _b.At = e;
         _b.ExprDepth++;
-        var op = BindKind(e, expected, mark, origin);
+        var op = BindKind(e, expected, origin);
         _b.ExprDepth--;
         _b.At = outer;
         return op;
     }
 
     // What the subset leaves out of an expression is looked for once it is bound: by the part that binds it when that needs what binding found, and else here
-    private Operand Bound(Node e, int mark, Operand op)
+    private Operand Bound(Node e, Operand op)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, mark, op.Type, e.Kind == NodeKind.Name && op.E is BoundLocal l ? l.Local : null);
+        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, op.Type, e.Kind == NodeKind.Name && op.E is BoundLocal l ? l.Local : null);
         return op;
     }
 
     // at is the position of e when the caller has it already (the outermost expression of a chain)
-    private Operand BindKind(Node e, TypeSym? expected, int mark, IlPos? at)
+    private Operand BindKind(Node e, TypeSym? expected, IlPos? at)
     {
         switch (e.Kind)
         {
-            case NodeKind.Name: return Bound(e, mark, _b.Access.Name(e, BinderState.Origin(e)));
-            case NodeKind.Member: return Bound(e, mark, _b.Access.Member(e, at != null ? at : BinderState.Origin(e)));
-            case NodeKind.Call: return _b.Calls.Call(e, at != null ? at : BinderState.Origin(e), mark);
-            case NodeKind.Index: return Bound(e, mark, _b.Access.Index(e, at != null ? at : BinderState.Origin(e)));
-            case NodeKind.IntLit: return IntLit(e, mark);
+            case NodeKind.Name: return Bound(e, _b.Access.Name(e, BinderState.Origin(e)));
+            case NodeKind.Member: return Bound(e, _b.Access.Member(e, at != null ? at : BinderState.Origin(e)));
+            case NodeKind.Call: return _b.Calls.Call(e, at != null ? at : BinderState.Origin(e));
+            case NodeKind.Index: return Bound(e, _b.Access.Index(e, at != null ? at : BinderState.Origin(e)));
+            case NodeKind.IntLit: return IntLit(e);
             case NodeKind.FloatLit:
                 {
                     var c = Constants.FloatLiteral(_b, e);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.FloatType, BinderState.Origin(e)), TypeSym.FloatType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.FloatType, BinderState.Origin(e)), TypeSym.FloatType, c));
                 }
             case NodeKind.StringLit:
                 {
                     var c = ConstValue.OfString(e.Text);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.StringType, BinderState.Origin(e)), TypeSym.StringType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.StringType, BinderState.Origin(e)), TypeSym.StringType, c));
                 }
             case NodeKind.CharLit:
                 {
                     var c = ConstValue.OfInt(e.Value);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.CharType, BinderState.Origin(e)), TypeSym.CharType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.CharType, BinderState.Origin(e)), TypeSym.CharType, c));
                 }
             case NodeKind.BoolLit:
                 {
                     var c = ConstValue.OfBool(e.Value != 0);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.BoolType, BinderState.Origin(e)), TypeSym.BoolType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.BoolType, BinderState.Origin(e)), TypeSym.BoolType, c));
                 }
             case NodeKind.NullLit:
                 {
                     var c = new ConstValue(ConstKind.Null);
-                    return Bound(e, mark, new Operand(new BoundLiteral(c, TypeSym.NullType, BinderState.Origin(e)), TypeSym.NullType, c));
+                    return Bound(e, new Operand(new BoundLiteral(c, TypeSym.NullType, BinderState.Origin(e)), TypeSym.NullType, c));
                 }
-            case NodeKind.DefaultLit: return Bound(e, mark, Default(e, expected));
-            case NodeKind.InterpString: return Bound(e, mark, Interpolation(e));
-            case NodeKind.New: return _b.News.New(e, expected, mark);
-            case NodeKind.NewArray: return _b.News.NewArray(e, expected, mark);
-            case NodeKind.CollectionExpr: return Bound(e, mark, _b.News.CollectionExpression(e, expected));
-            case NodeKind.Unary: return _b.Ops.Unary(e, mark);
+            case NodeKind.DefaultLit: return Bound(e, Default(e, expected));
+            case NodeKind.InterpString: return Bound(e, Interpolation(e));
+            case NodeKind.New: return _b.News.New(e, expected);
+            case NodeKind.NewArray: return _b.News.NewArray(e, expected);
+            case NodeKind.CollectionExpr: return Bound(e, _b.News.CollectionExpression(e, expected));
+            case NodeKind.Unary: return _b.Ops.Unary(e);
             case NodeKind.PreIncDec:
             case NodeKind.PostIncDec:
-                return _b.Ops.Step(e, mark);
-            case NodeKind.Binary: return _b.Ops.Binary(e, expected, mark);
-            case NodeKind.Assign: return _b.Ops.Assign(e, mark);
-            case NodeKind.Conditional: return Bound(e, mark, BindConditional(e, expected));
-            case NodeKind.Is: return _b.Pats.Is(e, mark);
-            case NodeKind.As: return As(e, mark);
-            case NodeKind.Cast: return Cast(e, mark);
+                return _b.Ops.Step(e);
+            case NodeKind.Binary: return _b.Ops.Binary(e, expected);
+            case NodeKind.Assign: return _b.Ops.Assign(e);
+            case NodeKind.Conditional: return Bound(e, BindConditional(e, expected));
+            case NodeKind.Is: return _b.Pats.Is(e);
+            case NodeKind.As: return As(e);
+            case NodeKind.Cast: return Cast(e);
             case NodeKind.Lambda:
                 // A lambda is looked at where it gets its function type (BindLambda)
                 if (expected != null && expected.Kind == TypeKind.Delegate) return BindLambda(e, expected);
@@ -156,23 +155,23 @@ public sealed class ExprBinder
                     if (_b.Static || _b.Type == null)
                     {
                         Error("CS0026", "Keyword 'this' is not valid in a static property, static method, or static field initializer", e);
-                        return Bound(e, mark, _b.Bad(TypeSym.ErrorType, origin));
+                        return Bound(e, _b.Bad(TypeSym.ErrorType, origin));
                     }
                     if (_b.InstanceFieldInit) Error("CS0027", "Keyword 'this' is not available in the current context", e);
                     _b.Lookup.CheckThisInLambda(e);
                     var type = _b.Type.SelfType();
-                    if (!IsObject(type) && !IsStruct(type)) return Bound(e, mark, _b.Refused1("this of type " + type.Name, type, origin));
-                    return Bound(e, mark, new Operand(new BoundThis(type, origin), type, null));
+                    if (!IsObject(type) && !IsStruct(type)) return Bound(e, _b.Refused1("this of type " + type.Name, type, origin));
+                    return Bound(e, new Operand(new BoundThis(type, origin), type, null));
                 }
-            case NodeKind.SwitchExpr: return _b.Pats.SwitchValue(e, expected, mark);
+            case NodeKind.SwitchExpr: return _b.Pats.SwitchValue(e, expected);
             case NodeKind.Paren:
                 {
                     var inner = Bind(e.A!, expected);
                     // The parentheses keep a name from being read as what it names
                     if (inner.E is BoundNonValue) inner = new Operand(new BoundInert(inner.Type, inner.E.Origin), inner.Type, inner.Const);
-                    return Bound(e, mark, inner);
+                    return Bound(e, inner);
                 }
-            case NodeKind.Tuple: return Bound(e, mark, Tuple(e, expected));
+            case NodeKind.Tuple: return Bound(e, Tuple(e, expected));
             case NodeKind.Checked:
                 {
                     // Constant expressions inside unchecked(...) do not treat overflow as an error (checked(...) restores it).
@@ -184,24 +183,27 @@ public sealed class ExprBinder
                     var inner = Bind(e.A!, expected);
                     _b.Unchecked = saveUnchecked;
                     _b.CheckedOps = saveChecked;
-                    return Bound(e, mark, inner);
+                    return Bound(e, inner);
                 }
             case NodeKind.Typeof:
-                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
             case NodeKind.ArrayInit:
                 Error("CS0622", "Can only use array initializer expressions to assign to array types", e);
-                return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+            // What the parser could not read, or read and refused: it reported it
+            case NodeKind.Unsupported:
+                return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
         }
         Error("CS1525", "Invalid expression term", e);
-        return Bound(e, mark, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
+        return Bound(e, _b.Bad(TypeSym.ErrorType, BinderState.Origin(e)));
     }
 
     // ---- `?.` chains ----
 
     // The type of an expression inside a `?.` chain as the chain gives it: a value type becomes `T?`
-    public static TypeSym Lift(TypeSym t)
+    public static TypeSym Lift(TypeTable types, TypeSym t)
     {
-        if (t.IsValueType && t.Kind != TypeKind.Nullable && t.Kind != TypeKind.Void) return TypeSym.NullableOf(t);
+        if (t.IsValueType && t.Kind != TypeKind.Nullable && t.Kind != TypeKind.Void) return types.NullableOf(t);
         return t;
     }
 
@@ -217,13 +219,13 @@ public sealed class ExprBinder
             // A value of a value type is the `T?` that has it
             if (value.Type.IsValueType && !IsNullable(value.Type))
             {
-                if (!IsPlain(TypeSym.NullableOf(value.Type)))
+                if (!IsPlain(_c.Interner.NullableOf(value.Type)))
                 {
                     _b.Refuse("conditional access of " + value.Type.Name);
                     ok = false;
                     break;
                 }
-                value = new BoundConversion(BoundConversionKind.ToNullable, value, TypeSym.NullableOf(value.Type), origin);
+                value = new BoundConversion(BoundConversionKind.ToNullable, value, _c.Interner.NullableOf(value.Type), origin);
             }
             if (!IsReference(value.Type) && !IsNullable(value.Type))
             {
@@ -234,7 +236,7 @@ public sealed class ExprBinder
             BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), value.Type, origin);
             value = new BoundSequence(chain.Befores[i], new BoundConditional(chain.Tests[i], value, none, value.Type, origin), value.Type, origin);
         }
-        if (ok && !SameType(value.Type, whole))
+        if (ok && value.Type.Canon != whole.Canon)
         {
             _b.Refuse("conditional access of " + value.Type.Name + " for " + whole.Name);
             ok = false;
@@ -286,6 +288,7 @@ public sealed class ExprBinder
             if (built is BoundConversion taken && taken.Kind == BoundConversionKind.FromNullable && taken.E is BoundCompoundAssign) built = taken.E;
         }
         else if (e.Kind == NodeKind.PostIncDec || e.Kind == NodeKind.PreIncDec || e.Kind == NodeKind.Call || e.Kind == NodeKind.New) built = _b.Val(op, e);
+        else if (e.Kind == NodeKind.Unsupported) return;
         else
         {
             _b.Refuse("expression statement " + e.Kind, e);
@@ -308,30 +311,9 @@ public sealed class ExprBinder
             case NodeKind.Unsupported:
                 break;
             default:
-                if (ReportedAt(e)) break;
                 Error("CS0201", "Only assignment, call, increment, decrement, and new object expressions can be used as a statement", e);
                 break;
         }
-    }
-
-    // Whether out-of-subset syntax (TCS1001) has already been reported at e's position (a skipped expression remains as a null literal)
-    public bool ReportedAt(Node e)
-    {
-        foreach (var d in _c.Diags.Items)
-        {
-            if (d.File == e.File && d.Pos == e.Pos && d.Code == "TCS1001") return true;
-        }
-        return false;
-    }
-
-    // Whether what has already been reported as out-of-subset syntax (TCS1001) in file
-    public bool Reported(SourceFile file, string what)
-    {
-        foreach (var d in _c.Diags.Items)
-        {
-            if (d.File == file && d.Code == "TCS1001" && d.Message.Contains(what)) return true;
-        }
-        return false;
     }
 
     // ---- Literals ----
@@ -339,7 +321,7 @@ public sealed class ExprBinder
     // Whether the integer literal bound last is 2147483648: under a unary minus it is int.MinValue
     public bool ExactMin;
 
-    private Operand IntLit(Node e, int mark)
+    private Operand IntLit(Node e)
     {
         TypeSym type;
         bool exactMin;
@@ -349,7 +331,7 @@ public sealed class ExprBinder
         if (_b.Checks.Checking(e))
         {
             _b.Checks.IntLiteral(e, type, c, exactMin);
-            _b.Checks.Bound(e, mark, type, null);
+            _b.Checks.Bound(e, type, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
         return new Operand(new BoundLiteral(c, type, origin), type, c);
@@ -369,7 +351,7 @@ public sealed class ExprBinder
         var value = DefaultFor(t, origin);
         if (value == null)
         {
-            _b.Refuse("default of " + t.Name);
+            _b.Refuse("default of " + t.Name, t);
             value = new BoundBad(t, origin);
         }
         return new Operand(value, t, Constants.DefaultConst(t));
@@ -388,7 +370,7 @@ public sealed class ExprBinder
         if (!_b.C.TypesByFullName.ContainsKey("System.ValueTuple" + items.Count)) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
         for (int i = 0; i < items.Count; i++)
         {
-            if (!SameType(items[i].Type, type.Args![i])) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);
+            if (items[i].Type.Canon != type.Args![i].Canon) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);
         }
         return new Operand(new BoundTuple(items, type, origin), type, null);
     }
@@ -396,9 +378,8 @@ public sealed class ExprBinder
     /// <summary>tuple の式 e の要素を bind して elements に入れ、tuple の型を返す。temps には、要素ごとに、それが作った temporary の範囲 (最初と終わり) を入れる。</summary>
     public TypeSym TupleElements(Node e, TypeSym? expected, List<Operand> elements, List<int>? temps)
     {
-        var t = new TypeSym(TypeKind.Tuple, "tuple");
-        t.Args = new List<TypeSym>();
-        t.Names = new List<string>();
+        var types = new List<TypeSym>();
+        var names = new List<string>();
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == e.Count;
         for (int i = 0; i < e.Count; i++)
         {
@@ -416,7 +397,7 @@ public sealed class ExprBinder
                 Error("CS8135", "Tuple with " + e.Count + " elements cannot be converted to type 'object'", e.Item(i));
                 et = TypeSym.ErrorType;
             }
-            t.Args.Add(et);
+            types.Add(et);
             string name = e.List2 != null && i < e.List2.Count ? e.List2[i].Text : "";
             if (name == "" && !target)
             {
@@ -427,10 +408,10 @@ public sealed class ExprBinder
                 // ItemN and Rest are not inferred as element names (C# rule)
                 if (Lookup.IsReservedTupleName(name)) name = "";
             }
-            t.Names.Add(name);
+            names.Add(name);
         }
         // 8 or more elements is TupleArity (Compliance stops it at the syntax level)
-        return target ? expected! : t;
+        return target ? expected! : _c.Interner.Tuple(types, names);
     }
 
     // ---- Interpolation ----
@@ -462,12 +443,12 @@ public sealed class ExprBinder
                     CheckStringifiable(hole.Type, part.A!);
                     // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
                     if (part.B != null && !(part.B.Kind == NodeKind.IntLit || part.B.Kind == NodeKind.Unary && part.B.Text == "-" && part.B.A != null && part.B.A.Kind == NodeKind.IntLit))
-                        Error("TCS1001", "unsupported syntax: NonConstantAlignment", part);
+                        _c.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), part);
                     // Format precision must be digits only
-                    if (Constants.IsMalformedFormatSpecifier(part.Text)) Error("TCS1001", "unsupported syntax: MalformedFormatSpecifier", part);
+                    if (Constants.IsMalformedFormatSpecifier(part.Text)) _c.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), part);
                     // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
                     else if (part.Text != "" && !IsSupportedHoleFormat(hole.Type, part.Text))
-                        Error("TCS1001", "unsupported syntax: UnsupportedFormatSpecifier(" + part.Text + ")", part);
+                        _c.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Text + ")", Reason.Runtime), part);
                     ConstValue? width = null;
                     if (part.B != null)
                     {
@@ -504,7 +485,7 @@ public sealed class ExprBinder
     {
         var t = IlTypes.UnwrapNullable(type);
         if (t.Kind == TypeKind.Bool || t.Kind == TypeKind.String || t.Kind == TypeKind.Char || IlTypes.IsRune(t)) return true;
-        if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface) return true;
+        if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface || t.Kind == TypeKind.Utf8Bytes) return true;
         if (t.Kind == TypeKind.Enum) return format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d";
         if (IlTypes.IsFloating(t)) return Constants.IsSupportedNumberFormat(format, true);
         if (IlTypes.IsIntegral(t)) return Constants.IsSupportedNumberFormat(format, false);
@@ -518,11 +499,10 @@ public sealed class ExprBinder
         if (t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup) Error("CS0428", "Cannot convert method group to non-delegate type 'object'", e);
         if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface)
         {
-            if (!HasToString(t)) Error("TCS1001", "unsupported syntax: UnsupportedToString(" + t.FullDisplay() + ")", e);
+            if (!HasToString(t)) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
-            Error("TCS1001", "unsupported syntax: UnsupportedToString(" + t.FullDisplay() + ")", e);
-        if (t.Kind == TypeKind.Utf8Bytes) Error("TCS1001", "unsupported syntax: Utf8Bytes in string conversion (call ToString())", e);
+            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
     }
 
     private static bool HasToString(TypeSym t)
@@ -605,18 +585,18 @@ public sealed class ExprBinder
         var ct = c.Type;
         TypeSym? result = null;
         bool targetTyped = false;
-        if (TypeSym.Same(bt, ct)) result = bt;
+        if (bt.Canon == ct.Canon) result = bt;
         else if (bt.Kind == TypeKind.Null && ct.IsNullable) result = ct;
         else if (ct.Kind == TypeKind.Null && bt.IsNullable) result = bt;
         // A pair of null and a value type has no natural type, so use the target type if there is one (target-typed; each arm is converted to the target)
         else if (bt.Kind == TypeKind.Null && ct.IsValueType)
         {
-            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(ct, expected) ? expected : TypeSym.NullableOf(ct);
+            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(ct, expected) ? expected : _c.Interner.NullableOf(ct);
             targetTyped = true;
         }
         else if (ct.Kind == TypeKind.Null && bt.IsValueType)
         {
-            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(bt, expected) ? expected : TypeSym.NullableOf(bt);
+            result = expected != null && expected.IsNullable && _b.Conv.IsImplicitlyConvertible(bt, expected) ? expected : _c.Interner.NullableOf(bt);
             targetTyped = true;
         }
         else if (Overloads.IsTargetTyped(e.B!) || Overloads.IsTargetTyped(e.C!) || bt.Kind == TypeKind.Lambda || ct.Kind == TypeKind.Lambda) result = expected;
@@ -643,13 +623,13 @@ public sealed class ExprBinder
         if (!IsPlain(type)) return new Operand(_b.Refused1("conditional of type " + type.Name, type, origin).E, type, value);
         var t = _b.Val(whenTrue, e.B!);
         var f = _b.Val(whenFalse, e.C!);
-        if (!SameType(t.Type, type) || !SameType(f.Type, type)) return new Operand(_b.Refused1("conditional arms", type, origin).E, type, value);
+        if (t.Type.Canon != type.Canon || f.Type.Canon != type.Canon) return new Operand(_b.Refused1("conditional arms", type, origin).E, type, value);
         return new Operand(new BoundConditional(cond, t, f, type, origin), type, value);
     }
 
     // ---- Casts ----
 
-    private Operand Cast(Node e, int mark)
+    private Operand Cast(Node e)
     {
         var origin = BinderState.Origin(e);
         var to = _d.ResolveType(e.A!, _b.Scope!);
@@ -658,11 +638,11 @@ public sealed class ExprBinder
         // A uint operand of a cast to int or to an enum is read as its bits
         if ((to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && Subset.IsUInt(operand.Type)) _b.Checks.WithdrawUIntRange(found);
         var result = _b.Conv.Cast(e, operand, e.B!, to, origin);
-        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, mark, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && !TypeSym.Same(operand.Type, to));
+        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && operand.Type.Canon != to.Canon);
         return result;
     }
 
-    private Operand As(Node e, int mark)
+    private Operand As(Node e)
     {
         var origin = BinderState.Origin(e);
         var operand = Synthesize(e.A!);
@@ -670,9 +650,9 @@ public sealed class ExprBinder
         if (!(to.IsError || operand.Type.IsError))
         {
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
-            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) Error("TCS1001", "unsupported syntax: UnverifiableTypeTest(" + to.FullDisplay() + ")", e);
+            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), e);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.As(e, mark, operand.Type, to);
+        if (_b.Checks.Checking(e)) _b.Checks.As(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
         if (!IsObject(to) || to.Kind != TypeKind.Interface) return new Operand(_b.Refused1("as " + to.Name, to, origin).E, to, null);
         return new Operand(new BoundConversion(BoundConversionKind.As, _b.Val(operand, e.A!), to, origin), to, null);
@@ -692,13 +672,13 @@ public sealed class ExprBinder
         BindLambdaInfer(e, del, false, origin);
         var parameters = _lambdaParams;
         var stats = _lambdaStats;
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, _b.Checks.Mark(), del, null);
+        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, del, null);
         // `x => body` and `(x, y) => { ... }`: the parameters and the result are those of the type of function value
         if (!IsFunction(del)) return new Operand(_b.Refused1("lambda of type " + del.Name, del, origin).E, del, null);
         if (parameters == null || parameters.Count != del.Args!.Count) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
         for (int i = 0; i < parameters.Count; i++)
         {
-            if (!SameType(parameters[i].Type, del.Args[i])) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
+            if (parameters[i].Type.Canon != del.Args[i].Canon) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
         }
         if (stats == null) return new Operand(_b.Refused1("lambda body", del, origin).E, del, null);
         return new Operand(new BoundLambda(parameters, new BoundBlock(stats), del, origin), del, null);
@@ -740,7 +720,7 @@ public sealed class ExprBinder
             if (p.A != null)
             {
                 var declared = _d.ResolveParamType(p.A, _b.Scope!);
-                if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
+                if (declared.Canon != pt.Canon && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
             var l = new LocalSym(p.Text, pt);
@@ -770,7 +750,7 @@ public sealed class ExprBinder
             {
                 var value = Check(e.A, del.Ret);
                 var given = _b.Val(value, e.A);
-                if (!SameType(given.Type, del.Ret)) _b.Refuse("value of " + given.Type.Name + " for " + del.Ret.Name, e.A);
+                if (given.Type.Canon != del.Ret.Canon) _b.Refuse("value of " + given.Type.Name + " for " + del.Ret.Name, e.A);
                 stats.Add(new BoundReturn(given, origin));
             }
             if (_b.Declared != null)
@@ -816,14 +796,7 @@ public sealed class ExprBinder
 
     // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
     // A body with no bound tree counts as one whose end is reached
-    private bool EndReachable(BoundBlock block, int mark, bool refused)
-    {
-        if (!_b.Decls.BoundAsCSharp(mark) || refused) return true;
-        // What the flow reports is dropped here: the body is checked as part of the body it is in
-        var flow = new Flow(new Diagnostics());
-        flow.Body(block, null);
-        return flow.EndReachable;
-    }
+    private bool EndReachable(BoundBlock block, int mark, bool refused) => !_b.Decls.BoundAsCSharp(mark) || refused || Reach.EndReachable(block, null);
 
     // A jump target seen from a lambda body: control cannot leave the body
     private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
@@ -879,7 +852,7 @@ public sealed class ExprBinder
         int refused = _b.Refused != null ? _b.Refused.Count : 0;
         bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
-        var del = TypeSym.Delegate(ps, TypeSym.ErrorType);
+        var del = _c.Interner.Delegate(ps, TypeSym.ErrorType);
         bool trial = _b.Trial;
         _b.Trial = true;
         _b.Quiet++;

@@ -164,7 +164,7 @@ uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *f, 
 closure の関数の規則は vm-design §12.4。
 
 ADDED と RESET の field は 0 の値から始め、値を移し終えた後に initializer を走らせる。
-initializer は `型.<init>field` の関数で (引数を取らず field の値を返す。C# の field initializer は this を読めない)、型の表にある class の全部の field について emitter が作り、VM が名前で引く。
+initializer は `型.<init>field` の関数で (引数を取らず field の値を返す。C# の field initializer は this を読めない。record の initializer は positional な constructor の parameter を読むので、object を取り、各 parameter を constructor がそれを入れた field から読む)、型の表にある class の全部の field について emitter が作り、VM が名前で引く。
 
 static は「型.field」の名前で対応させ、種類と型の名前が同じなら値を保つ。
 `.tcsb` は static の slot の種類表の後に static の field の表 (名前、先頭の slot、種類と型) を持つ。
@@ -295,7 +295,7 @@ reload の計画、walker、class の payload の形) はこのための土台�
   (`{ trampoline, cells[0] = VM の closure }`) に包む。trampoline は `tvm_invoke` で VM の closure を呼び、引数と戻り値を
   写す (string は写さない)。C の module はこの closure を static などに持てる (cells[0] は shared heap の root から辿られ、
   reload では closure が新版の lambda を指す)
-- interface: VM の class が C の module の interface を実装でき、C の dispatcher は object が VM の object (kind FOREIGN) なら `tvm_invoke_method` で method を名前で呼ぶ (reload の後は新版の本文が走る)。`--ref` の interface を user の型で実装する形 (TCS1001 の RefInterfaceImplementation) は `tcs check` と `tcs c` では止めるが、`tcs vm` は止めない (`VmEmitter.Diagnostics`)
+- interface: VM の class が C の module の interface を実装でき、C の dispatcher は object が VM の object (kind FOREIGN) なら `tvm_invoke_method` で method を名前で呼ぶ (reload の後は新版の本文が走る)。`--ref` の interface を user の型で実装する形 (TCS1001 の RefInterfaceImplementation) は `tcs check` と `tcs c` では止めるが、`tcs vm` は止めない (その診断が止める出力は C だけ)
 - VM の中から `--ref` の interface の method を呼ぶ: VM はその interface を `HostIfaceT` (参照) で持ち、method は C の module
   の dispatcher を host の関数 (`ed.itool.use`、受け手は先頭の引数) として呼ぶ。dispatcher は C の object なら C の実装、
   VM の object なら VM へ戻る

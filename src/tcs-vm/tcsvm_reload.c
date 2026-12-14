@@ -583,10 +583,15 @@ void tvm_init_migrated_fields(TvmVm *vm, const TcsMap *map, char *warnings,
         continue;
       const TvmProto *f = &vm->funcs[func];
       TvmSlot rets[256];
-      if (f->nparams || f->nret > 256)
+      /* A record's initializer takes the object: it reads the parameters of
+       * the positional constructor from the fields they were stored in */
+      TvmSlot self;
+      self.p = o;
+      if (f->nparams > 1 || f->nret > 256)
         continue;
       memset(rets, 0, sizeof rets);
-      if (tvm_call(vm, func, NULL, 0, rets, f->nret) != TVM_OK) {
+      if (tvm_call(vm, func, f->nparams ? &self : NULL, f->nparams, rets,
+                   f->nret) != TVM_OK) {
         /* fault: the field stays at the zero value */
         size_t used = strlen(warnings);
         snprintf(warnings + used, size - used, "%s%s", used ? "\n" : "",

@@ -2,7 +2,7 @@ namespace TinyCs.Backends.Tests;
 
 // User identifiers become names in both backends with their C# spelling. Spellings
 // that collide with names reserved by the generated code stop on both backends with the same shared facts diagnostic before
-// IL is produced
+// IL is produced. A non-ASCII name stops only C, whose identifiers are ASCII
 public class IdentifiersDifferentialTests
 {
     private const string IdentifierProgram = """
@@ -34,8 +34,46 @@ public class IdentifiersDifferentialTests
             Assert.Contains("(3,1): error TCS1001: unsupported syntax: UnderscoreTypeName(My_Type)", ex.Message);
             Assert.Contains("(3,35): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__hp)", ex.Message);
             Assert.Contains("(6,5): error TCS1001: unsupported syntax: ReservedClassKey(new)", ex.Message);
-            Assert.Contains("(9,13): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)", ex.Message);
         }
+        Assert.Contains("(9,13): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)",
+            Assert.Throws<InvalidOperationException>(() => Backends.EmitC([IdentifierProgram], "P")).Message);
+    }
+
+    // The VM keeps names as UTF-8 text, so non-ASCII names of types, members, enum members, record parameters, locals and lambdas run as on .NET
+    [Fact]
+    public void NonAsciiIdentifiers_RunOnTheVmLikeDotnet()
+    {
+        if (!Backends.VmEnabled) return;
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            public enum 色 { 赤, 青 }
+            public record 点(int 横, int 縦);
+            public class 敵
+            {
+                public int 体力 = 10;
+                public string 名前 { get; set; } = "スライム";
+                public int 攻撃(int 強さ) { 体力 -= 強さ; return 体力; }
+            }
+            public static class P
+            {
+                static int 合計(List<int> 値) { int s = 0; foreach (var v in 値) s += v; return s; }
+                public static void Main()
+                {
+                    var 速度 = 1;
+                    var e = new 敵();
+                    Console.WriteLine(速度 + e.攻撃(3) + ":" + e.名前);
+                    var p = new 点(2, 3);
+                    Console.WriteLine(p.横 * p.縦 + " " + 色.青 + " " + p.縦);
+                    Func<int, int> 二倍 = x => x * 2;
+                    Console.WriteLine(合計(new List<int> { 1, 2, 二倍(3) }));
+                }
+            }
+            """;
+        var dotnet = Backends.RunDotnet(program, "P");
+        Assert.Equal("8:スライム\n6 青 3\n9", dotnet);
+        Assert.Equal(dotnet, Backends.RunVm([program], "P"));
+        Assert.Contains("NonAsciiIdentifier(色)", Assert.Throws<InvalidOperationException>(() => Backends.EmitC([program], "P")).Message);
     }
 
     // The C entry name (`tcs_entry_<Class>_<Method>`) and the C names of members also use the C# spelling

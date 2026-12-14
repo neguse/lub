@@ -97,8 +97,8 @@ public sealed class Overloads
         if (isOut)
         {
             if (a.Kind == NodeKind.PatDiscard) return true;
-            if (a.Kind == NodeKind.PatDecl) return op.Type == null || TypeSym.Same(op.Type, p) || p.ContainsTypeParam();
-            return op.Type == null || TypeSym.Same(op.Type, p) || op.Type.IsError || p.ContainsTypeParam();
+            if (a.Kind == NodeKind.PatDecl) return op.Type == null || op.Type.Canon == p.Canon || op.Type.IsError || p.ContainsTypeParam();
+            return op.Type == null || op.Type.Canon == p.Canon || op.Type.IsError || p.ContainsTypeParam();
         }
         if (IsTargetTyped(a))
         {
@@ -183,8 +183,8 @@ public sealed class Overloads
             // Passing Dictionary Keys / Values to string.Join: if the element type cannot be stringified, report that diagnostic first
             var joinElem = cands.Count > 0 && cands[0].Builtin.StartsWith("String.Join") && n == 2 ? CollectionElement(args.Ops[1]) : null;
             if (joinElem != null && (joinElem.Kind == TypeKind.Class || joinElem.Kind == TypeKind.Struct || joinElem.Kind == TypeKind.Interface))
-                Error("TCS1001", "unsupported syntax: UnsupportedToString(" + joinElem.FullDisplay() + ")", args.Value(1));
-            else if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + cands[0].Name, at);
+                _c.Refuse(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), args.Value(1));
+            else if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), at);
             else if (!anyArity) Error("CS1501", "No overload for method '" + name + "' takes " + n + " arguments", at);
             else Error("CS1503", "Argument type mismatch for '" + name + "'", at);
             return null;
@@ -210,7 +210,7 @@ public sealed class Overloads
         if (AnyBclArg(args))
         {
             string? bclOwner = BclOverloadOwner(chosen, args);
-            if (bclOwner != null) Error("TCS1002", "unsupported API: " + bclOwner + "." + chosen.Name, at);
+            if (bclOwner != null) _c.Refuse(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), at);
         }
         args.TypeArgs = inferred[best];
         return chosen;
@@ -287,7 +287,7 @@ public sealed class Overloads
         {
             var pa = a.Params![i].Type.Subst(recvType != null ? recvType.Args : null, ia);
             var pb = b.Params![i].Type.Subst(recvType != null ? recvType.Args : null, ib);
-            if (TypeSym.Same(pa, pb)) continue;
+            if (pa.Canon == pb.Canon) continue;
             int c = BetterConversion(args.Value(i), args.Ops[i].IsBound || args.Has(i, Mods.Out) ? args.Ops[i].Type : null, pa, pb);
             if (c > 0) aBetter = true;
             else if (c < 0) bBetter = true;
@@ -323,20 +323,20 @@ public sealed class Overloads
     {
         if (s != null && !IsTargetTyped(arg))
         {
-            if (TypeSym.Same(s, t1)) return 1;
-            if (TypeSym.Same(s, t2)) return -1;
+            if (s.Canon == t1.Canon) return 1;
+            if (s.Canon == t2.Canon) return -1;
         }
         if (arg.Kind == NodeKind.Lambda && t1.Kind == TypeKind.Delegate && t2.Kind == TypeKind.Delegate)
         {
             // A delegate that returns a value is better than one that returns nothing. Inferred lambda return type X: Func<.., X> is better; otherwise the better conversion between the return types
-            if (t1.Ret == null || t2.Ret == null || TypeSym.Same(t1.Ret, t2.Ret)) return 0;
+            if (t1.Ret == null || t2.Ret == null || t1.Ret.Canon == t2.Ret.Canon) return 0;
             if (t2.Ret.Kind == TypeKind.Void) return 1;
             if (t1.Ret.Kind == TypeKind.Void) return -1;
             var x = _b.Exprs.LambdaReturnFor(arg, t1);
             if (x != null)
             {
-                bool s1 = TypeSym.Same(x, t1.Ret);
-                bool s2 = TypeSym.Same(x, t2.Ret);
+                bool s1 = x.Canon == t1.Ret.Canon;
+                bool s2 = x.Canon == t2.Ret.Canon;
                 if (s1 && !s2) return 1;
                 if (s2 && !s1) return -1;
             }
@@ -421,7 +421,7 @@ public sealed class Overloads
                     bool same = true;
                     for (int k = 0; k < ps2.Count; k++)
                     {
-                        if (!TypeSym.Same(cm.Params![k].Type, ps2[k])) same = false;
+                        if (cm.Params![k].Type.Canon != ps2[k].Canon) same = false;
                     }
                     if (!same) continue;
                     Unify(mpt.Ret, cm.Type, result);
@@ -597,10 +597,10 @@ public sealed class Overloads
             bool ok = true;
             for (int i = 0; i < m.ParamCount; i++)
             {
-                if (!TypeSym.Same(m.Params![i].Type, del.Args[i]) || m.Params[i].IsOut) ok = false;
+                if (m.Params![i].Type.Canon != del.Args[i].Canon || m.Params[i].IsOut) ok = false;
             }
             if (!ok) continue;
-            if (!TypeSym.Same(m.Type, del.Ret!) && !(del.Ret!.Kind == TypeKind.Void) && !(m.Type.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(m.Type, del.Ret))) continue;
+            if (m.Type.Canon != del.Ret!.Canon && !(del.Ret!.Kind == TypeKind.Void) && !(m.Type.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(m.Type, del.Ret))) continue;
             return m;
         }
         return null;

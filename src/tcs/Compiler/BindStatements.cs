@@ -60,10 +60,21 @@ public sealed class StatementBinder
         _b.PushScope();
         if (b.List != null)
         {
+            DeclareRefusedFunctions(b.List);
             foreach (var st in b.List) Statement(st, stats);
         }
         _b.PopScope();
         return new BoundBlock(stats);
+    }
+
+    /// <summary>block の文 statements のうち、parser が断った local function の名前を、block 全体で見える ErrorType の local として宣言する。
+    /// その名前を使う所は、断った宣言が理由で bind できないので、何も報告しない。</summary>
+    public void DeclareRefusedFunctions(List<Node> statements)
+    {
+        foreach (var s in statements)
+        {
+            if (s.Kind == NodeKind.Unsupported && s.A != null && s.A.Kind == NodeKind.Method) _b.DeclareLocal(new LocalSym(s.A.Text, TypeSym.ErrorType), s);
+        }
     }
 
     // An embedded statement (the body of an if or of a loop) has its own scope
@@ -88,6 +99,7 @@ public sealed class StatementBinder
             _b.PushScope();
             if (s.List != null)
             {
+                DeclareRefusedFunctions(s.List);
                 foreach (var st in s.List) Statement(st, acc);
             }
             _b.PopScope();
@@ -113,8 +125,9 @@ public sealed class StatementBinder
         {
             case NodeKind.Empty:
                 return;
+            // The parser refused the statement
             case NodeKind.Unsupported:
-                _b.Refuse("statement " + s.Kind);
+                _b.Fail("statement " + s.Kind);
                 if (s.A != null && s.A.Kind == NodeKind.Method) _b.Decls.UnsupportedLocalFunction(s.A);
                 return;
             case NodeKind.LocalDecl:
@@ -255,7 +268,6 @@ public sealed class StatementBinder
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.A);
         foreach (var v in s.List!)
         {
-            int mark = _b.Checks.Mark();
             TypeSym t;
             Operand init = new Operand();
             if (declared == null)
@@ -270,8 +282,9 @@ public sealed class StatementBinder
                     if (v.A.Kind == NodeKind.ArrayInit)
                     {
                         Error("CS0820", "Cannot initialize an implicitly-typed variable with an array initializer", v);
+                        init = _b.News.ArrayInitializer(v.A, TypeSym.ErrorType);
                     }
-                    init = _b.Exprs.Synthesize(v.A);
+                    else init = _b.Exprs.Synthesize(v.A);
                     t = init.Type;
                     if (t.Kind == TypeKind.Null || t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup || t.Kind == TypeKind.Void)
                     {
@@ -300,9 +313,7 @@ public sealed class StatementBinder
             }
             if (v.A == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
-            _b.Checks.DeclMark = mark;
             _b.Declare(v, l);
-            _b.Checks.DeclMark = -1;
             if (!IsPlain(l.Type))
             {
                 _b.Refuse("local of type " + l.Type.Name);
@@ -318,7 +329,7 @@ public sealed class StatementBinder
         bool isVar = decl.A != null && decl.A.Kind == NodeKind.TypeName && decl.A.Text == "var" && decl.A.A == null && decl.A.List == null;
         if (!isVar) return t;
         // A var in a disabled context has no annotation (the annotation of the initializer's type is dropped too)
-        if (!decl.File.NullableEnabled || t.Oblivious) return t.WithoutAnnotation();
+        if (!decl.File.NullableEnabled) return t.WithoutAnnotation();
         if (t.Annotated) return t;
         if (t.IsValueType && !(t.Kind == TypeKind.TypeParam && !t.IsStructParam) || t.IsError || t.Kind == TypeKind.Null) return t;
         return t.WithAnnotation();
@@ -345,7 +356,7 @@ public sealed class StatementBinder
         List<ParamSym>? ps = t.Decl != null ? t.Decl.RecordParams : null;
         if (ps == null)
         {
-            if (!t.IsError) _b.Unsupported("deconstruction of " + t.Display(), s);
+            if (!t.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + t.Display(), Reason.Semantic), s);
             ps = new List<ParamSym>();
         }
         if (ps.Count != s.Count && !t.IsError)
@@ -386,22 +397,20 @@ public sealed class StatementBinder
             TypeSym? expected = null;
             if (right.Kind == NodeKind.Tuple && right.Count == targets.Count)
             {
-                var all = new TypeSym(TypeKind.Tuple, "tuple");
-                all.Args = new List<TypeSym>();
+                var all = new List<TypeSym>();
                 bool allKnown = true;
                 for (int i = 0; i < targets.Count; i++)
                 {
                     var tt = TargetType(targets.Item(i));
                     if (tt == null) allKnown = false;
-                    all.Args.Add(tt ?? TypeSym.ErrorType);
+                    all.Add(tt ?? TypeSym.ErrorType);
                 }
-                if (allKnown) expected = all;
+                if (allKnown) expected = _c.Interner.Tuple(all, null);
             }
             elements = new List<Operand>();
             elementTemps = new List<int>();
-            int mark = _b.Checks.Mark();
             vt = _b.Exprs.TupleElements(written, expected, elements, elementTemps);
-            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, mark, vt, null);
+            if (expected == null && _b.Checks.Checking(written)) _b.Checks.Bound(written, vt, null);
         }
         else
         {
@@ -416,7 +425,7 @@ public sealed class StatementBinder
             elems = new List<TypeSym>();
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
-        else if (!vt.IsError) _b.Unsupported("deconstruction of " + vt.Display(), targets);
+        else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), targets);
         if (elems != null && elems.Count != targets.Count) Error("CS8132", "Cannot deconstruct into " + targets.Count + " variables", targets);
         if (_b.Checks.Checking(targets)) _b.Checks.DoubleType(targets, vt);
         var bound = new DeconstructTarget(targets);
@@ -490,7 +499,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != tgt.Count)
                     {
-                        if (!et.IsError) _b.Unsupported("nested deconstruction of " + et.Display(), tgt);
+                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), tgt);
                         return bound;
                     }
                     bound.Type = et;
@@ -877,7 +886,6 @@ public sealed class StatementBinder
 
     private void Foreach(Node s, IlPos origin, List<BoundStat> acc)
     {
-        int mark = _b.Checks.Mark();
         int first = _b.Temps.Count;
         var coll = _b.Exprs.Synthesize(s.B!);
         var ct = coll.Type;
@@ -903,7 +911,7 @@ public sealed class StatementBinder
                 over = TypeKind.Array;
                 break;
             case TypeKind.Dict:
-                elem = TypeSym.Generic2(TypeKind.KeyValuePair, "KeyValuePair", ct.Arg(0), ct.Arg(1));
+                elem = _c.Interner.Generic2(TypeKind.KeyValuePair, "KeyValuePair", ct.Arg(0), ct.Arg(1));
                 over = TypeKind.Dict;
                 break;
             case TypeKind.HashSet:
@@ -915,7 +923,7 @@ public sealed class StatementBinder
                 over = TypeKind.Queue;
                 break;
             case TypeKind.String:
-                Error("TCS1002", "unsupported API: string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), s.B!);
+                _c.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), s.B!);
                 break;
             case TypeKind.Error:
                 break;
@@ -934,7 +942,7 @@ public sealed class StatementBinder
         {
             // foreach (var (k, v) in dict) and sequences of tuples
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
-            if (ct.Kind != TypeKind.Dict && !tupleElems) _b.Unsupported("foreach deconstruction", s);
+            if (ct.Kind != TypeKind.Dict && !tupleElems) _c.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), s);
             parts = new List<LocalSym>();
             for (int i = 0; i < s.List.Count; i++)
             {
@@ -964,7 +972,7 @@ public sealed class StatementBinder
             {
                 vt = _d.ResolveType(s.A, _b.Scope!);
                 if (!_b.Conv.IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
-                else if (!TypeSym.Same(elem, vt) && !elem.IsError && !vt.IsError)
+                else if (elem.Canon != vt.Canon && !elem.IsError && !vt.IsError)
                 {
                     // The value of the variable: a cast that explicitly converts the element to its type (the same conversion as C#'s foreach; checked with the same rules as a cast).
                     // The element is an unnamed local, a temporary of the body
@@ -976,14 +984,12 @@ public sealed class StatementBinder
                     var element = new Node(NodeKind.Name, s.File, s.Pos);
                     var read = new Operand(new BoundLocal(item, elem, BinderState.Origin(element)), elem, null);
                     converted = _b.Conv.Cast(s, read, element, vt, BinderState.Origin(s));
-                    if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && !TypeSym.Same(elem, vt));
+                    if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
                 }
             }
             local = new LocalSym(s.Text, vt);
             // The variable is written before the collection
-            _b.Checks.DeclMark = mark;
             _b.Declare(s, local);
-            _b.Checks.DeclMark = -1;
         }
         // The collection is outside the loop: only a break or continue in the body jumps to it
         var saveBreak = _b.BreakTarget;
@@ -1032,12 +1038,12 @@ public sealed class StatementBinder
                 return;
             }
             collection = _b.Val(coll, s.B!);
-            if (!SameType(collection.Type, ct))
+            if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
                 return;
             }
-            if (local == null || local.IsConst || !SameType(local.Type, ct.Kind == TypeKind.KeyCollection ? ct.Arg(0) : ct.Arg(1)))
+            if (local == null || local.IsConst || local.Type.Canon != (ct.Kind == TypeKind.KeyCollection ? ct.Arg(0) : ct.Arg(1)).Canon)
             {
                 _b.Refuse("foreach variable");
                 return;
@@ -1060,7 +1066,7 @@ public sealed class StatementBinder
                     return;
                 }
                 element = local.Type;
-                if (!SameType(element.Arg(0), ct.Arg(0)) || !SameType(element.Arg(1), ct.Arg(1)))
+                if (element.Arg(0).Canon != ct.Arg(0).Canon || element.Arg(1).Canon != ct.Arg(1).Canon)
                 {
                     _b.Refuse("foreach variable");
                     return;
@@ -1072,13 +1078,13 @@ public sealed class StatementBinder
                 _b.Refuse(what);
                 return;
             }
-            if (local == null || local.IsConst || !SameType(local.Type, element))
+            if (local == null || local.IsConst || local.Type.Canon != element.Canon)
             {
                 _b.Refuse("foreach variable");
                 return;
             }
             collection = _b.Val(coll, s.B!);
-            if (!SameType(collection.Type, ct))
+            if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
                 return;
@@ -1099,19 +1105,19 @@ public sealed class StatementBinder
             return;
         }
         var element = ct.Kind == TypeKind.ValueCollection ? ct.Arg(1) : ct.Elem;
-        if (!SameType(item.Type, element))
+        if (item.Type.Canon != element.Canon)
         {
             _b.Refuse("foreach with a conversion");
             return;
         }
         var collection = _b.Val(coll, f.B!);
-        if (!SameType(collection.Type, ct))
+        if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
             return;
         }
         var value = _b.Val(converted, f);
-        if (!SameType(value.Type, local.Type))
+        if (value.Type.Canon != local.Type.Canon)
         {
             _b.Refuse("foreach conversion of " + value.Type.Name + " for " + local.Type.Name);
             return;
@@ -1132,7 +1138,7 @@ public sealed class StatementBinder
             return;
         }
         var collection = _b.Val(coll, f.B!);
-        if (!SameType(collection.Type, ct))
+        if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
             return;

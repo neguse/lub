@@ -46,6 +46,8 @@ public sealed class ExMethod
 public sealed class ExCtor
 {
     public List<string> Parameters = new List<string>();
+    // The positional constructor of a record: the field each parameter is stored in (empty for another constructor)
+    public List<string> ParameterFields = new List<string>();
     public List<IlType> ParameterTypes = new List<IlType>();
     public IlBlock? Body;
     public List<IlExpr> BaseArgs = new List<IlExpr>();
@@ -224,9 +226,8 @@ public sealed class IlExporter
     private readonly List<int> _emitted = new List<int>();
     // Struct type (display name) → (name, type) of instance fields. Used to expand into structs for the layout hash
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
-    // What has no IL because the bound tree has no node for it (in statement blocks, expression bodies, initial values, default values, base arguments, top-level statements).
-    // The compile reports each as TCS1001 (Session)
-    public readonly List<Refusal> Refused = new List<Refusal>();
+    // What has no closed form for the type arguments of an instance. The compile reports each (Session)
+    public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
     public IlExporter(Compilation c)
     {
@@ -752,7 +753,7 @@ public sealed class IlExporter
 
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null), and what it refused is in Refused
+    // Each goes bound tree → patterns → order → copies → IL. One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBlock? bound)
     {
         if (bound == null || _openOnly) return null;
@@ -774,17 +775,10 @@ public sealed class IlExporter
         return new IlGen().Block(new Copy(_function).Body(ordered));
     }
 
-    // The bodies whose refusals are in Refused already (the body of a generic declaration is taken once for each of its instances)
-    private readonly HashSet<BoundBody> _refused = new HashSet<BoundBody>();
-
     // The IL of a body the binder bound
     private IlBlock? Lowered(BoundBody? body)
     {
         if (body == null) return null;
-        if (body.Block == null && body.Refused != null && _refused.Add(body))
-        {
-            foreach (var r in body.Refused) Refused.Add(r);
-        }
         _temps = body.Temps;
         return Ordered(body.Block);
     }
@@ -892,7 +886,9 @@ public sealed class IlExporter
             }
         }
         else text = NormalizedText(t.File, declared.InitPos, declared.InitEnd);
-        return Hash64(kind + text);
+        var h = new Hasher(HashFormat);
+        h.Bytes(new Utf8Bytes(kind + text));
+        return h.Finish().Key();
     }
 
     // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length
@@ -909,74 +905,40 @@ public sealed class IlExporter
         return string.Join("", parts);
     }
 
-    // FNV-1a (two 32-bit halves; cryptographic strength is not needed). int arithmetic wraps at 32 bits (the C backend has no uint)
-    private const int FnvOffset = -2128831035;
-    private const int FnvPrime = 16777619;
-
-    public static string Hash64(string s)
-    {
-        var u = new Utf8Bytes(s);
-        int a = FnvOffset;
-        int b = FnvOffset;
-        for (int i = 0; i < u.Length; i++)
-        {
-            a = (a ^ u[i]) * FnvPrime;
-            b = (b ^ u[u.Length - 1 - i]) * FnvPrime;
-        }
-        return Hex8(a) + Hex8(b);
-    }
-
-    private static string Hex8(int v)
-    {
-        const string digits = "0123456789abcdef";
-        var d = new Utf8Bytes(digits);
-        var parts = new List<string>();
-        for (int shift = 28; shift >= 0; shift -= 4)
-        {
-            int nibble = (v >> shift) & 15;
-            parts.Add(d.Slice(nibble, 1).ToString());
-        }
-        return string.Join("", parts);
-    }
+    // The seed of the hashes the export makes (Hasher): the version of what they hash. Change it when that changes
+    private const int HashFormat = 1;
 
     // ---- Layout hash (il-spec §14) ----
 
-    // FNV-1a of the sequence of (name, type) of instance fields. Fields of struct type are expanded transitively into their inner layout
+    // Hash of the sequence of (name, type) of instance fields. Fields of struct type are expanded transitively into their inner layout.
+    // The layout hash of the C type table is 32 bits: the first word of the hash
     private string LayoutHash(List<ExField> fields)
     {
-        int h = FnvOffset;
+        var h = new Hasher(HashFormat);
         foreach (var f in fields)
         {
             if (f.IsStatic) continue;
-            h = HashText(h, f.Name + ":");
-            h = HashType(h, f.Type.Text, new List<string>());
-            h = (h ^ ';') * FnvPrime;
+            HashField(h, f, new List<string>());
         }
-        return Hex8(h);
+        return Strings.Prefix(h.Finish().Key(), 8);
     }
 
-    private static int HashText(int h, string s)
+    private void HashField(Hasher h, ExField f, List<string> expanding)
     {
-        var u = new Utf8Bytes(s);
-        for (int i = 0; i < u.Length; i++) h = (h ^ u[i]) * FnvPrime;
-        return h;
-    }
-
-    private int HashType(int h, string type, List<string> expanding)
-    {
+        h.Bytes(new Utf8Bytes(f.Name));
+        h.Byte(':');
+        string type = f.Type.Text;
         List<ExField>? layout;
-        if (!_structLayouts.TryGetValue(type, out layout) || expanding.Contains(type)) return HashText(h, type);
-        expanding.Add(type);
-        h = (h ^ '{') * FnvPrime;
-        foreach (var f in layout)
+        if (!_structLayouts.TryGetValue(type, out layout) || expanding.Contains(type)) h.Bytes(new Utf8Bytes(type));
+        else
         {
-            h = HashText(h, f.Name + ":");
-            h = HashType(h, f.Type.Text, expanding);
-            h = (h ^ ';') * FnvPrime;
+            expanding.Add(type);
+            h.Byte('{');
+            foreach (var inner in layout) HashField(h, inner, expanding);
+            h.Byte('}');
+            expanding.Remove(type);
         }
-        h = (h ^ '}') * FnvPrime;
-        expanding.Remove(type);
-        return h;
+        h.Byte(';');
     }
 
     // ---- Types ----
@@ -1329,21 +1291,32 @@ public sealed class IlExporter
         return type == IlType.Unknown ? null : type;
     }
 
+    // The positional constructor of a record with a parameter list (the Declarer makes one for each)
+    private static Symbol PositionalCtor(TypeDeclSym t)
+    {
+        foreach (var c in t.Ctors)
+        {
+            if (c.IsPositional) return c;
+        }
+        return null!;
+    }
+
     private List<ExCtor> BuildCtors(TypeDeclSym t)
     {
         var r = new List<ExCtor>();
         var open = t.Open != null ? t.Open : t;
         if (t.IsRecord && open.RecordParams != null && open.RecordParams.Count > 0)
         {
-            // Positional constructor: assigns to fields in declaration order
+            // Positional constructor: assigns to fields in declaration order. The initializers of the instance members read its parameters by these names
             var ctor = new ExCtor();
             var body = new List<IlStat>();
+            ctor.Parameters = ParameterNames(PositionalCtor(open));
             for (int i = 0; i < open.RecordParams.Count; i++)
             {
                 string name = open.RecordParams[i].Name;
-                ctor.Parameters.Add(name);
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(name, ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                ctor.ParameterFields.Add(RecordFieldName(t, name));
+                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);

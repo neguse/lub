@@ -426,12 +426,13 @@ public class DiagnosticTests
             error => error.Contains("error CS0266:"));
     }
 
-    // sbyte, short and ushort share one kind in tcs, and the implicit conversions to and from them still follow C#
+    // sbyte, short and ushort share one kind in tcs, and the conversions between them and from and to the other types follow C#
     [Theory]
     [InlineData("ushort", "uint")]
     [InlineData("char", "ushort")]
     [InlineData("byte", "ushort")]
     [InlineData("byte", "short")]
+    [InlineData("sbyte", "short")]
     public void SmallIntegerImplicitConversion_IsAccepted(string from, string to)
     {
         var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
@@ -442,10 +443,24 @@ public class DiagnosticTests
     [InlineData("byte", "sbyte")]
     [InlineData("char", "short")]
     [InlineData("char", "sbyte")]
+    [InlineData("short", "sbyte")]
+    [InlineData("short", "ushort")]
+    [InlineData("sbyte", "ushort")]
+    [InlineData("ushort", "short")]
+    [InlineData("ushort", "sbyte")]
     public void SmallIntegerImplicitConversion_IsCS0266(string from, string to)
     {
         var result = Checker.Check(["public class T { public static " + to + " Test(" + from + " value) { " + to + " converted = value; return converted; } }"]);
         Assert.Contains("error CS0266: Cannot implicitly convert type '" + from + "' to '" + to + "'", Assert.Single(result.Errors));
+    }
+
+    // sbyte, short and ushort are three types: overloads on them are three methods, and a List or an array of one is not of another
+    [Theory]
+    [InlineData("public static class P { static int F(short x) => 1; static int F(sbyte x) => 2; static int F(ushort x) => 3; public static int G() { short s = 1; sbyte b = 2; ushort u = 3; return F(s) + F(b) + F(u); } }")]
+    [InlineData("using System.Collections.Generic; public static class P { public static int G() { List<sbyte> l = new List<short>(); short[] a = new ushort[2]; return l.Count + a.Length; } }")]
+    public void SmallIntegerTypes_AreToldApart_AsRoslynTellsThem(string source)
+    {
+        Assert.Equal(InterfaceTests.RoslynErrorLines(source), InterfaceTests.TcsErrorLines(source));
     }
 
     [Fact]
@@ -792,46 +807,11 @@ public class DiagnosticTests
         Assert.Contains(apiErrors, w => w.Contains("System.Math.E"));
     }
 
-    [Fact]
-    public void UnsupportedCollectionNulls_ReportWarning()
-    {
-        var result = Checker.Check(["""
-            using System.Collections.Generic;
-
-            public class T
-            {
-                public static void Test()
-                {
-                    var list = new List<string> { null };
-                    list.Add(default);
-                    list[0] = null;
-
-                    var dict = new Dictionary<string, string>
-                    {
-                        { "a", null }
-                    };
-                    dict["b"] = default;
-                }
-            }
-            """]);
-
-        var collectionNulls = result.Warnings
-            .Where(w => w.Contains("unsupported collection null"))
-            .ToArray();
-
-        Assert.True(result.Success);
-        Assert.Equal(2, collectionNulls.Length);
-        Assert.All(collectionNulls, w => Assert.Contains("Dictionary<K,V>", w));
-    }
-
-    // #20: `new T[n]` whose element default can be null is TCS1003 (il-spec §11). Null elements
-    // in initializers and `a[i] = null` are TCS1003 too. Value-type elements (struct / enum / char / bool) are filled with default,
-    // so they are out of scope. `default(int)` is non-null even when converted to int? / object
-    public const string ArrayNullSource = """
+    // tcs VM and C store null in arrays (elements created by size, written in an initializer, or stored) and as Dictionary values as .NET does,
+    // so none of these is diagnosed
+    public const string CollectionNullSource = """
         using System.Collections.Generic;
         public class Foo { public int V; }
-        public struct S { public int X; }
-        public enum E { A = 3 }
         public class Pool<T> { public T[] Items = new T[2]; }
         public class Box<T> where T : struct { public T[] Make(int n) => new T[n]; }
         public class Bag<T>
@@ -851,46 +831,23 @@ public class DiagnosticTests
                 var withNull = new string[] { "a", null };
                 var implicitNull = new[] { "a", (string)null };
                 strings[0] = null;
-
-                var ints = new int[3];
-                var structs = new S[2];
-                var enums = new E[2];
-                var chars = new char[2];
-                var flags = new bool[2];
-                var fine = new string[] { "a", "b" };
-                fine[0] = "c";
-                var inner = new int[][] { new int[2], new int[3] };
-                var liftedZero = new int?[] { default(int) };
-                var boxedZero = new object[] { default(int) };
-                var list = new List<string>();
+                var list = new List<string> { null };
+                list.Add(default);
+                list[0] = null;
+                var dict = new Dictionary<string, string> { { "a", null } };
+                dict["b"] = default;
+                dict.Add("c", null);
             }
         }
         """;
 
     [Fact]
-    public void SizedArraysWithNilDefault_ReportCollectionNullWarning()
+    public void CollectionNulls_AreNotDiagnosed()
     {
-        var result = Checker.Check([ArrayNullSource]);
+        var result = Checker.Check([CollectionNullSource]);
 
-        var collectionNulls = result.Warnings
-            .Where(w => w.Contains("TCS1003"))
-            .ToArray();
-
-        Assert.True(result.Success);
-        Assert.DoesNotContain(result.Warnings, w => !w.Contains("TCS1003"));
-        Assert.Equal(11, collectionNulls.Length);
-        Assert.All(collectionNulls, w => Assert.Contains("null elements", w));
-        Assert.Contains(collectionNulls, w => w.Contains("string[] created by size"));
-        Assert.Contains(collectionNulls, w => w.Contains("Foo[] created by size"));
-        Assert.Contains(collectionNulls, w => w.Contains("int?[] created by size"));
-        Assert.Contains(collectionNulls, w => w.Contains("int[][] created by size"));
-        Assert.Equal(3, collectionNulls.Count(
-            w => w.Contains("string[] cannot store null elements")));
-        Assert.Equal(2, collectionNulls.Count(
-            w => w.Contains("T[] created by size")));
-        Assert.Equal(2, collectionNulls.Count(
-            w => w.Contains("T[] cannot store null elements")));
-        Assert.DoesNotContain(collectionNulls, w => w.Contains("List<T>"));
+        Assert.True(result.Success, string.Join("\n", result.Errors));
+        Assert.Empty(result.Warnings);
     }
 
     // A modifier written twice on one declaration is CS1004, on types, methods, fields, properties and accessors

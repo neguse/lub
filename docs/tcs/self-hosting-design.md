@@ -34,7 +34,8 @@ tcs/
     Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)
     Syntax.cs            構文木 (種類の enum と、slot を持つ 1 つの Node class)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
     Parser.cs            再帰下降の parser
-    Types.cs             型、symbol、定数
+    Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
+    Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
@@ -49,7 +50,8 @@ tcs/
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
     Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
     Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。BoundNodes.cs (node の子の列挙) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
-    Flow.cs              bound tree の上の flow analysis。制御が届くかと、local が代入済みかを評価の順にたどり、body の終わり (CS0161、CS1643)、switch の section の終わり (CS0163)、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
+    Reach.cs             bound tree の上で、制御が届くか (C# §13.2。文、break と continue、全体が定数の条件) を決める。body の終わり (CS0161、CS1643) と switch の section の終わり (CS0163)。binder (lambda の戻り値の型の推論) と flow の pass が読む
+    Flow.cs              bound tree の上の flow analysis。local が代入済みかを評価の順にたどり、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
     Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
@@ -109,10 +111,13 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 - 再帰下降の parser。generic な method の型引数の `<` と比較、lambda と括弧式などの曖昧さは先読みで決める
 - 誤りは診断に積んで読み進める (例外は無い)
 - 構文木は種類の enum と slot (`A`〜`D`、`List`、`List2`、`List3`) を持つ 1 つの `Node` class で、束縛の結果 (型、symbol、定数) も同じ Node の field に書く。継承の無いサブセットでは、種類ごとの class にすると走査のたびに型 switch が要る
-- サブセットの外の構文 (try / throw、goto、local function など) も読み、TCS1001 で報告する。読み飛ばした後も宣言と束縛を続けて中の API と構文を報告し、読み飛ばしの巻き添えで出うる C# の誤りは、サブセットの診断があるときは報告しない
+- サブセットの外の構文 (try / throw、goto、local function など) も読み、TCS1001 で報告する。読み飛ばした式と文は、報告したことを表す node (`Unsupported`) として残り、宣言と束縛を続けて中の API と構文を報告する。断った local function の名前は、その block の中で型が error の local である
+- C# の構文の誤りがある program は、宣言も束縛もしない。parser は読めなかった所の node を持たないので、名前、型、本体が欠けて、その欠けがまた報告されるためである
 
 ### 5.3 宣言と BCL の面
 
+- 型は compile ごとの `TypeTable` (`Compilation.Interner`) だけが作る。同じ形の型は同じ object である。`?` の注釈と tuple の要素名は書いた形として型に残るが、型の同一性は `TypeSym.Canon` (canonical な型) が決め、2 つの型が同じ型であるのは `Canon` が同じ object のときだけである。閉じた instance は generic と型引数の型、tuple は library の `System.ValueTuple` の instance である。`TypeSym.Id` は canonical な型の 128 bit の hash で、compile の間ではこれで型を比べる
+- 宣言した entity (型、field、property、method、constructor、enum の member、閉じた instance) は、宣言から `Identity` が決めた `EntityId` を持つ: 種類、持ち主、名前、arity、parameter の型と渡し方。overload の数にも宣言の順にも依らない。`EntityId` は session の中で intern するので、compile の中では参照で比べ、compile の間では `Hash` で比べる。同じ identity の method と constructor を 2 度宣言すると CS0111
 - BCL と TinySystem の member は `Builtins.cs` の表で持つ。.NET に有るがサブセットに無い API を TCS1002 と報告するため、BCL の型と member の名前の表 `BclCatalog.cs` を参照アセンブリから生成して持つ (`tests/tcs/BclCatalogTests.cs`、`TCS_UPDATE_BCL=1` で作り直す)。どちらの表にも無い名前は C# の誤り (CS0103 など)
 - TinySystem のうち source で配る部分 (`TinySystem/Linq.cs`、`TinySystem/ValueTuple.cs`) は tcs と一緒に配る library として読む。`--ref` の host の stub は宣言だけを読み、本文は使わない
 - collection (List / Queue / HashSet / Dictionary / 配列)、string、`Utf8Bytes` は binder が型の種類として知り、foreach、collection の初期化、添字を種類ごとの規則で束縛する
@@ -122,23 +127,27 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 - binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は `IlPos` で持つ
   - 部品はそれぞれ 1 つの入口を持つ: lookup (`Lookup.cs`。名前が指しうる候補を全部返す)、overload 解決 (`Overloads.cs`。候補から 1 つを選ぶ。最良が 1 つに決まらなければ CS0121)、変換 (`Conversions.cs`)、代入の先 (`Lvalues.cs`)、constant folding (`Constants.cs`)、式の束縛 (`BindExpressions.cs` の `Synthesize` と `Check`)
   - 式は 2 つの向きで bind する。`Synthesize` は式が自分で持つ型を得る。`Check` は場所の型を渡し、その型へ暗黙に変換する (lambda、`null`、`default`、`new()` はその型から型を得る)。結果は bound の式、binder から見た型、定数ならその値である。定数の値は木の横に持ち、木は書かれた形のままである
-  - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たず、断った形と位置を覚える (`BoundBody.Refused`)。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる
+  - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たない。binder は body の文ごとに最初に断った形を、その位置と文と一緒に覚え、全部を bind した後に報告する。その文にどの出力も止める error (C# の error か、構文、宣言、検査の段が同じ形を断ったもの) があれば、それが理由なので報告しない。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる
   - bind した body は `Bodies.cs` の表に、それが body である symbol で入る (method、getter と setter、初期値、parameter の default)。binder の後の段は syntax を読まず、symbol table とこの表を読む。宣言が言うこと (modifier、operator、body の有無、property の形) は symbol が持つ
   - local の IL での名前は、全部を bind した後に binder が付ける (`LocalNames.cs`)
-- flow analysis (`Flow.cs`) は、body の bound tree (binder が返す、lowering の前の木) の上で走る。状態は 2 つの事実である: その地点に制御が届くか (C# §13.2。全体が定数の条件だけが決める) と、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4)。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
-  - 診断: body の終わりに届く (値を返す member は CS0161、値を返す lambda は CS1643)、switch の section の終わりに届く (CS0163)、代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)
+- 制御が届くか (C# §13.2) を決めるのは `Reach.cs` だけである。文の終わりに届くかを、文の kind ごとに子の文の終わりと break、continue から決め、全体が定数の条件だけが道を閉じる。lambda の body は別の body で、Reach はその中に入らない。switch の section の終わりに届けば CS0163 を報告する
+- flow analysis (`Flow.cs`) は、body の bound tree (binder が返す、lowering の前の木) の上で走る。状態は、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4) である。return、break、continue の後と、条件が取らない値の側では、どの local も代入済みとする。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
+  - 診断: 代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)。body の終わりに届くこと (値を返す member は CS0161、値を返す lambda は CS1643) は、flow の pass が Reach に聞いて報告する
   - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後でその bound tree を flow に渡す。binder が C# の error を出した body と、binder が断った body は flow に渡らないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ bind して検査する
-  - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) も、その block の bound tree の flow に聞く
-  - 制御が届くかと代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
-- 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、TCS1003、型を見る TCS1001) は Declarer と Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+  - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) は、binder が flow を呼ばずに、その block の bound tree を Reach に聞く。flow も、switch の section が常に走るかと定数の条件の判断を Reach から読む
+  - 代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
+- 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、型を見る TCS1001) は Declarer と Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+- 断る規則は `Refusal` (code、message、理由、止める出力) を作る。理由は C# の意味 (実装していない、.NET と動きが違う、C# が断る)、runtime の性質、自己 compile のどれかで、止める出力は VM、C、両方のどれかである。診断は止める出力を持ち、`tcs check` は全部を報告し、`tcs vm` と `tcs c` は自分を止める診断でだけ止まる。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs vm` を止めない
   - binder は、式を束縛した所 (式の束縛の出口、変換を作る所、lambda が delegate の型を得る所、local の宣言、pattern の根) で、いま決めた型、symbol、operand から subset に無いものを見つける。型の決まった木を別に歩く pass は無い。型と symbol についての事実は `Subset.cs` の述語である
   - 文脈は束縛する所に渡る: `checked(...)` の中、text として書かれる値への変換、int / enum への cast の uint の operand
   - program の残りに依るものは、束縛が終わったときに決める: `out` 引数 (後ろの lambda が local を capture しうる)、`string.CompareOrdinal` の値の使い道、GC.Collect() を呼ぶ Main への参照、型の宣言 (interface の実装、record の Utf8Bytes、overload の名前の衝突)
   - 診断を捨てる束縛 (overload 解決が lambda を試す束縛) では検査しない
+- 先の error だけが原因の診断は作らない。束縛できなかった式の型は error 型で、error 型について表は何も報告しない (member、呼び出し、変換、値の置き場所、default)。型が error の場所への変換も node を持たないが報告しない。断った型 (多次元配列、要素が 8 以上の tuple) は error 型である。既定の実装を持つ interface の member は実装を求めず、明示的な実装 (`I.M`) は実装に数える
+  - 例外は、宣言するものを symbol table に置かずに断る行 (`Refusal.Declaration`: partial の別の部分、基底 class、operator、event、indexer、params の展開形、pattern の変数、double の定数の値など) である。この行があると、名前、member、overload、変換、interface の実装が C# と違って見つからないことがあるので、その C# の誤り (`Session.IsCascadeError`) を宣言と束縛の診断から除く
 
 ### 5.5 IL
 
-- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。binder が断った形を含む単位は IL を持たず、compile は断った形とその位置を TCS1001 (`unsupported syntax: as Foo`) で報告する。body の文は 1 つずつ bind するので、断った文はどれも報告される。どの backend も止める診断がすでにある program では、その診断が理由なので重ねて報告しない。generic な宣言の本体は、閉じた instance ごとに IL になる。どの instance も断られる形は generic な本体の位置にあるので、binder が断った形は instance が無くても 1 度だけ報告する。field と property の初期値は、文の並びと最後の値の return を持つ body のまま export する (parameter の default 値は C# が定数に限るので、式 1 つである)。tcs c と tcs vm への入力は `IlExport.cs` が作る
+- bound tree から IL (`docs/tcs/il-spec.md`) を組み立てる。IL を作る単位は、文の本体 (method、constructor、accessor、top-level の文)、式 1 つの本体 (`=> e`)、本体の外の式 (field と property の初期値、parameter の default 値) の 3 つである。どの単位も、binder が bound tree にし、`Instantiate.cs` が generic を閉じ、`LowerPatterns.cs`、`Order.cs`、`Copy.cs`、`IlGen.cs` を通す。binder が断った形を含む単位は IL を持たない (その報告は §5.4)。IL を作るのは C# の error の無い program だけで、断った形はあってもよい (`tcs check` もそうして、instance ごとに断る形、entry、compiler の内部の誤りまで報告する)。generic な宣言の本体は、閉じた instance ごとに IL になる。field と property の初期値は、文の並びと最後の値の return を持つ body のまま export する (parameter の default 値は C# が定数に限るので、式 1 つである)。tcs c と tcs vm への入力は `IlExport.cs` が作る
 - generic は instantiate する (`Instantiate.cs`)。generic な型と method は型引数が開いたまま 1 度だけ bind し、program が使う閉じた instance ごとに、bind した結果に型引数を substitute する。syntax は複製せず、binder も呼び直さない
   - 閉じた型 (`Box<int>`。tuple は library の `System.ValueTuple` の閉じた型) は、型引数を持たない型の symbol で、member は generic な型の同じ位置の member の型を置き換えたもの。閉じた generic method は、宣言する型の member の symbol。名前は generic の宣言と型引数だけから決まる (`Box_of_int`、`Id_of_int`)。同じ (generic, 型引数) には同じ symbol を返すので、どこから名指しても同じ型になる。型引数の参照型の `?` と tuple の要素名は別の型を作らない
   - instance は名指されたときに作る。generic でない型と method の signature と body を閉じ、そこが名指す instance を作り、その body がさらに名指す instance を、新しいものが無くなるまで作る。閉じた型はその member を全部持つ。interface の generic method の instance は、その interface を実装する型すべてに同じ名前で作る。instance が 256 を超える program (`class A<T> { A<List<T>> next; }`) は error で止める
@@ -171,6 +180,7 @@ tcs は 4 つの層に分かれ、依存は上から下の一方向である。
 - `Session` はファイルを足し (`SetSource`、`SetReference`、`SetLibrary`)、差し替え、外し (`Remove`)、compile する。parse は内容の変わったファイルだけをやり直し、parse したままの木を持つ。木は parse の後に書かれないので、compile のたびに同じ木の上で、宣言、束縛、出力の全体をやり直す
 - compile は Step に分かれる: 変わったファイルの parse を 1 つずつ、組み立て (構文で決まる準拠検査を含む)、宣言、束縛と型で決まる準拠検査、出力。`Start` は途中の compile を捨てて始め直すので、host は Step の合間に新しい編集を受け取れる
 - 出力は mode で決まる。`ExportOnly` は tcs c と tcs vm への IL、`CheckOnly` は `tcs check` と analyzer の検査 (IL を組み立てて、組み立てられない本文も診断にする)、どちらでもなければ束縛と準拠の診断だけ
+- 診断は compile の終わりに session が 1 度だけ並べる (`Diagnostics.Sorted`): file (host が渡した順で、source、`--ref`、使う library)、file の中の位置、code、message の順で、まったく同じものは 1 つにする。並びは program だけで決まり、どの段がどの順に出したかに依らない。file を持たない診断 (generic を閉じられない、entry の class、compiler の内部の誤り) は最後に置く。CLI、analyzer、lub、lider はこの順で受け取る (`tcs check` は error を warning より先に書く)
 - 編集をまたいで続く tcs VM の build (`TcsSession`、`Api/TcsSession.cs`) は `Session` の上で、最後に通った build を持ち、編集ごとに reload の batch か restart を返す。診断のある編集は最後の build を変えない。`tcs vm --watch` と、名前で持つ複数の session (`Sessions.Call`。lub の lider の player が組み込む) が同じものを使う (`docs/tcs/vm-design.md`)
 
 ## 8. サブセットで compiler を書くことの帰結

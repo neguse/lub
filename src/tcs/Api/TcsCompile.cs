@@ -11,6 +11,7 @@ public sealed class TcsCompile
     public string Entry = "";
 
     private bool _check;
+    private Outputs _output = Outputs.Both;
     private Session? _session;
 
     // The same checks as `tcs check`. Blocking is the errors; warnings stay in Diagnostics
@@ -21,11 +22,12 @@ public sealed class TcsCompile
         return job;
     }
 
-    // The IL (what the backends read).
-    // Compliance errors that the tcs VM accepts (VmAccepted) do not stop it: Il comes with them in Diagnostics
-    public static TcsCompile Il()
+    // The IL (what the backends read) for one output: the errors that block it stop the job, and the others come with Il in Diagnostics
+    public static TcsCompile Il(Outputs output)
     {
-        return new TcsCompile();
+        var job = new TcsCompile();
+        job._output = output;
+        return job;
     }
 
     public TcsResult? Step()
@@ -68,7 +70,7 @@ public sealed class TcsCompile
 
     private TcsResult Finish(CompileResult compiled)
     {
-        return _check ? CheckResult(compiled) : IlResult(compiled);
+        return _check ? CheckResult(compiled) : IlResult(compiled, _output);
     }
 
     private static TcsResult CheckResult(CompileResult compiled)
@@ -89,19 +91,16 @@ public sealed class TcsCompile
         return r;
     }
 
-    // The result of an IL compile (also for a Session that a caller keeps across edits)
-    public static TcsResult IlResult(CompileResult compiled)
+    // The result of an IL compile for output
+    private static TcsResult IlResult(CompileResult compiled, Outputs output)
     {
         var r = new TcsResult();
-        bool stop = false;
         foreach (var d in compiled.Diagnostics)
         {
             r.Diagnostics.Add(d);
-            if (!d.IsError) continue;
-            r.Blocking.Add(d);
-            if (!VmAccepted.Is(d.ToString())) stop = true;
+            if (d.Stops(output)) r.Blocking.Add(d);
         }
-        if (compiled.Export == null || stop)
+        if (compiled.Export == null || r.Blocking.Count > 0)
         {
             if (r.Blocking.Count == 0)
             {
@@ -112,7 +111,6 @@ public sealed class TcsCompile
             r.Kind = "error";
             return r;
         }
-        r.Blocking = new List<Diagnostic>();
         r.Il = compiled.Export;
         return r;
     }
