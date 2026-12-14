@@ -5,45 +5,102 @@ namespace Tcs;
 
 public enum TokenKind
 {
+    // The end of the file, and the end of the expression of an interpolation hole (where the format or the closing brace starts)
     End,
     Ident,
+    // A reserved word (an identifier spelled without @ and without escapes that Strings.IsKeyword names)
+    Keyword,
     IntLit,
     FloatLit,
     StringLit,
     CharLit,
-    InterpString,
     Punct,
+    // An interpolated string is a run of tokens: InterpStart, then text and holes, then InterpEnd.
+    // A hole is InterpHoleOpen, the tokens of its expression (and of its alignment) up to an End, then an InterpFormat when it has a format
+    InterpStart,
+    InterpText,
+    InterpHoleOpen,
+    InterpFormat,
+    InterpEnd,
 }
 
-public sealed class Token
+// The tokens of one file in parallel arrays, in source order. Trivia (whitespace, comments, directives) is not a token.
+// Nothing writes the arrays after the lexer has made them.
+public sealed class TokenList
 {
-    public TokenKind Kind;
-    public int Pos;
-    public int End;
-    // Ident: the name (without the verbatim @). Punct: the operator string. StringLit: the decoded value.
-    // IntLit / FloatLit: the text without '_' (including the suffix). InterpString: the start and end of the contents (ContentStart / ContentEnd)
-    public string Text;
-    public bool IsKeyword;
-    // The code unit of a CharLit
-    public int Value;
-    // Whether whitespace or a newline precedes it (checked when merging `>` `>` into `>>`)
-    public bool SpaceBefore;
-    public int ContentStart;
-    public int ContentEnd;
-    // Written with a leading @ (a verbatim string, or a verbatim identifier)
-    public bool Verbatim;
-    // The number of $ in a raw interpolated string (enclosed by $$ and three or more "), which is the number of { } around a hole. 0 if not raw
-    public int RawDollars;
-    // Indentation removed from each line of a multi-line raw string
-    public int RawIndent;
+    public readonly int Count;
+    // The arrays are as long as the lexer made them: the tokens are the first Count elements
+    public readonly TokenKind[] Kind;
+    // The byte offsets of the token in the file: Start inclusive, End exclusive
+    public readonly int[] Start;
+    public readonly int[] End;
+    // Ident and Keyword: the name (without the verbatim @, escapes read). Punct: the operator. StringLit and InterpText: the value.
+    // IntLit / FloatLit: the text without '_' (including the suffix). CharLit: the code unit, in decimal. InterpFormat: the format (empty when it is malformed)
+    public readonly string[] Text;
 
-    public Token(TokenKind kind, int pos, int end, string text)
+    public TokenList(int count, TokenKind[] kind, int[] start, int[] end, string[] text)
     {
+        Count = count;
         Kind = kind;
-        Pos = pos;
+        Start = start;
         End = end;
         Text = text;
     }
+
+    // Whether trivia stands between token i - 1 and token i
+    public bool SpaceBefore(int i) => i > 0 && Start[i] != End[i - 1];
+}
+
+// The tokens a lexer and the lexers of its interpolation holes write, in source order, into arrays that grow as they fill
+public sealed class TokenSink
+{
+    private int _count;
+    private TokenKind[] _kind;
+    private int[] _start;
+    private int[] _end;
+    private string[] _text;
+
+    // bytes: the length of the text, from which the room for its tokens is guessed (code has a token for every five bytes or so)
+    public TokenSink(int bytes)
+    {
+        int capacity = bytes / 4 + 16;
+        _kind = new TokenKind[capacity];
+        _start = new int[capacity];
+        _end = new int[capacity];
+        _text = new string[capacity];
+    }
+
+    public void Add(TokenKind kind, int start, int end, string text)
+    {
+        if (_count == _kind.Length) Grow();
+        _kind[_count] = kind;
+        _start[_count] = start;
+        _end[_count] = end;
+        _text[_count] = text;
+        _count++;
+    }
+
+    private void Grow()
+    {
+        int capacity = _kind.Length * 2;
+        var kind = new TokenKind[capacity];
+        var start = new int[capacity];
+        var end = new int[capacity];
+        var text = new string[capacity];
+        for (int i = 0; i < _count; i++)
+        {
+            kind[i] = _kind[i];
+            start[i] = _start[i];
+            end[i] = _end[i];
+            text[i] = _text[i];
+        }
+        _kind = kind;
+        _start = start;
+        _end = end;
+        _text = text;
+    }
+
+    public TokenList ToList() => new TokenList(_count, _kind, _start, _end, _text);
 }
 
 public sealed class Lexer
@@ -53,19 +110,21 @@ public sealed class Lexer
     private readonly Diagnostics _diags;
     private int _pos;
     private readonly int _end;
+    private readonly TokenSink _out;
 
-    public Lexer(SourceFile file, Diagnostics diags, int start, int end)
+    public Lexer(SourceFile file, Diagnostics diags, int start, int end, TokenSink sink)
     {
         _file = file;
         _b = file.Bytes;
         _diags = diags;
         _pos = start;
         _end = end;
+        _out = sink;
     }
 
     public int Position => _pos;
 
-    // Reads escapes inside an interpolated string (used by the parser)
+    // Reads the escape at pos (the `\`), with this lexer's end as the end of the literal
     public string EscapeAt(int pos)
     {
         _pos = pos;
@@ -120,25 +179,25 @@ public sealed class Lexer
         return p;
     }
 
-    public List<Token> Tokenize()
+    // The tokens of a file
+    public static TokenList Tokens(SourceFile file, Diagnostics diags)
     {
-        var tokens = new List<Token>();
-        while (true)
-        {
-            bool space = SkipTrivia();
-            var t = Next();
-            _sawToken = true;
-            t.SpaceBefore = space;
-            tokens.Add(t);
-            if (t.Kind == TokenKind.End) break;
-        }
-        CheckDirectivesClosed();
-        return tokens;
+        var sink = new TokenSink(file.Bytes.Length);
+        new Lexer(file, diags, 0, file.Bytes.Length, sink).Tokenize();
+        return sink.ToList();
     }
 
-    private bool SkipTrivia()
+    // Reads the tokens from the start to the end into the sink. The last is an End at the end
+    public void Tokenize()
     {
-        bool any = false;
+        while (Next())
+        {
+        }
+        CheckDirectivesClosed();
+    }
+
+    private void SkipTrivia()
+    {
         bool lineStart = _pos == 0;
         while (_pos < _end)
         {
@@ -147,12 +206,10 @@ public sealed class Lexer
             if (c == ' ' || c == '\t')
             {
                 _pos++;
-                any = true;
             }
             else if (nl > 0)
             {
                 _pos += nl;
-                any = true;
                 lineStart = true;
             }
             else if (c == 0xEF && Peek(1) == 0xBB && Peek(2) == 0xBF)
@@ -162,7 +219,6 @@ public sealed class Lexer
             else if (c == '/' && Peek(1) == '/')
             {
                 while (_pos < _end && NewLine(_pos) == 0) _pos++;
-                any = true;
             }
             else if (c == '/' && Peek(1) == '*')
             {
@@ -171,19 +227,16 @@ public sealed class Lexer
                 while (_pos < _end && !(_b[_pos] == '*' && Peek(1) == '/')) _pos++;
                 if (_pos >= _end) _diags.Error("CS1035", "End-of-file found, '*/' expected", _file, start);
                 else _pos += 2;
-                any = true;
             }
             else if (c == '#' && lineStart)
             {
                 Directive();
-                any = true;
             }
             else
             {
                 break;
             }
         }
-        return any;
     }
 
     // State of conditional compilation (#define / #undef / #if / #elif / #else / #endif).
@@ -430,9 +483,22 @@ public sealed class Lexer
 
     private static bool IsDigit(int c) => c >= '0' && c <= '9';
 
-    private Token Next()
+    // Reads the trivia and the token (or the run of tokens of an interpolated string) after it. False when it was the End
+    private bool Next()
     {
-        if (_pos >= _end) return new Token(TokenKind.End, _pos, _pos, "");
+        SkipTrivia();
+        if (_pos >= _end)
+        {
+            _out.Add(TokenKind.End, _pos, _pos, "");
+            return false;
+        }
+        Token();
+        _sawToken = true;
+        return true;
+    }
+
+    private void Token()
+    {
         int start = _pos;
         int c = _b[_pos];
         // One check for both forms, so a verbatim identifier takes every first character a plain one does (a Unicode escape included)
@@ -441,27 +507,30 @@ public sealed class Lexer
         if (IdentStartAt(first) || IsUnicodeEscape(first))
         {
             _pos = first;
-            return Ident(start, verbatim);
+            Ident(start, verbatim);
         }
-        if (IsDigit(c) || c == '.' && Peek(1) >= 0 && IsDigit(Peek(1))) return Number(start);
-        if (c == '"' && Peek(1) == '"' && Peek(2) == '"') return RawString(start);
-        if (c == '"') return StringLiteral(start, false);
-        if (c == '@' && Peek(1) == '"')
+        else if (IsDigit(c) || c == '.' && Peek(1) >= 0 && IsDigit(Peek(1))) Number(start);
+        else if (c == '"' && Peek(1) == '"' && Peek(2) == '"') RawString(start);
+        else if (c == '"') StringLiteral(start, false);
+        else if (c == '@' && Peek(1) == '"')
         {
             _pos++;
-            return StringLiteral(start, true);
+            StringLiteral(start, true);
         }
-        if (c == '$')
-        {
-            int dollars = 0;
-            while (Peek(dollars) == '$') dollars++;
-            if (Peek(dollars) == '"' && Peek(dollars + 1) == '"' && Peek(dollars + 2) == '"') return RawInterp(start, dollars);
-        }
-        if (c == '$' && Peek(1) == '"') return Interp(start, 1, false);
-        if (c == '$' && Peek(1) == '@' && Peek(2) == '"') return Interp(start, 2, true);
-        if (c == '@' && Peek(1) == '$' && Peek(2) == '"') return Interp(start, 2, true);
-        if (c == '\'') return CharLiteral(start);
-        return Punct(start);
+        else if (c == '$' && RawInterpDollars() > 0) RawInterp(start, RawInterpDollars());
+        else if (c == '$' && Peek(1) == '"') Interp(start, 1, false);
+        else if (c == '$' && Peek(1) == '@' && Peek(2) == '"') Interp(start, 2, true);
+        else if (c == '@' && Peek(1) == '$' && Peek(2) == '"') Interp(start, 2, true);
+        else if (c == '\'') CharLiteral(start);
+        else Punct(start);
+    }
+
+    // The number of $ that start a raw interpolated string here ($ followed by three or more "), or 0
+    private int RawInterpDollars()
+    {
+        int dollars = 0;
+        while (Peek(dollars) == '$') dollars++;
+        return Peek(dollars) == '"' && Peek(dollars + 1) == '"' && Peek(dollars + 2) == '"' ? dollars : 0;
     }
 
     // \uXXXX or \UXXXXXXXX (Unicode escape in an identifier)
@@ -477,7 +546,7 @@ public sealed class Lexer
         return true;
     }
 
-    private Token Ident(int start, bool verbatim)
+    private void Ident(int start, bool verbatim)
     {
         // An identifier containing escapes becomes the unescaped string (it never becomes a keyword)
         var parts = new List<string>();
@@ -497,14 +566,11 @@ public sealed class Lexer
         }
         if (_pos > run) parts.Add(_file.Slice(run, _pos));
         string text = string.Join("", parts);
-        var t = new Token(TokenKind.Ident, start, _pos, text);
-        t.IsKeyword = !verbatim && !escaped && Strings.IsKeyword(text);
-        t.Verbatim = verbatim;
+        _out.Add(!verbatim && !escaped && Strings.IsKeyword(text) ? TokenKind.Keyword : TokenKind.Ident, start, _pos, text);
         _file.Identifiers.Add(text);
-        return t;
     }
 
-    private Token Number(int start)
+    private void Number(int start)
     {
         bool isFloat = false;
         int c = _b[_pos];
@@ -513,7 +579,8 @@ public sealed class Lexer
             _pos += 2;
             while (_pos < _end && IdentPartAt(_pos)) _pos++;
             CheckSeparators(start, true);
-            return new Token(TokenKind.IntLit, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
+            _out.Add(TokenKind.IntLit, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
+            return;
         }
         while (_pos < _end && (IsDigit(_b[_pos]) || _b[_pos] == '_')) _pos++;
         if (_pos < _end && _b[_pos] == '.' && Peek(1) >= 0 && IsDigit(Peek(1)))
@@ -545,7 +612,7 @@ public sealed class Lexer
         }
         var kind = isFloat ? TokenKind.FloatLit : TokenKind.IntLit;
         CheckSeparators(start, false);
-        return new Token(kind, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
+        _out.Add(kind, start, _pos, StripUnderscore(_file.Slice(start, _pos)));
     }
 
     // A run of digit separators `_` goes between two digits of one digit sequence, or right after the 0x / 0b prefix and before a digit.
@@ -576,7 +643,7 @@ public sealed class Lexer
         return s.Replace("_", "");
     }
 
-    private Token StringLiteral(int start, bool verbatim)
+    private void StringLiteral(int start, bool verbatim)
     {
         _pos++;
         var parts = new List<string>();
@@ -616,31 +683,27 @@ public sealed class Lexer
             }
             _pos++;
         }
-        var t = new Token(TokenKind.StringLit, start, _pos, string.Join("", parts));
-        t.Verbatim = verbatim;
-        return t;
+        _out.Add(TokenKind.StringLit, start, _pos, string.Join("", parts));
     }
 
-    // Raw interpolated string. Holes are enclosed by as many { } as there are $. The parser reads the holes and the indentation of each line
-    private Token RawInterp(int start, int dollars)
+    // Raw interpolated string. Holes are enclosed by as many { } as there are $
+    private void RawInterp(int start, int dollars)
     {
         _pos += dollars;
-        var t = RawLiteral(TokenKind.InterpString, start);
-        t.RawDollars = dollars;
-        t.Verbatim = true;
-        return t;
+        var r = RawLiteral(start);
+        RawInterpolation(start, r, dollars);
     }
 
     // raw string literal ("""...""")
-    private Token RawString(int start)
+    private void RawString(int start)
     {
-        var t = RawLiteral(TokenKind.StringLit, start);
+        var r = RawLiteral(start);
         var parts = new List<string>();
-        int i = SkipRawIndent(_b, t.ContentStart, t.ContentEnd, t.RawIndent);
+        int i = SkipRawIndent(_b, r.ContentStart, r.ContentEnd, r.Indent);
         int run = i;
-        while (i < t.ContentEnd)
+        while (i < r.ContentEnd)
         {
-            int nl = SourceFile.NewLineLength(_b, i, t.ContentEnd);
+            int nl = SourceFile.NewLineLength(_b, i, r.ContentEnd);
             if (nl == 0)
             {
                 i++;
@@ -648,18 +711,20 @@ public sealed class Lexer
             }
             i += nl;
             parts.Add(_file.Slice(run, i));
-            i = SkipRawIndent(_b, i, t.ContentEnd, t.RawIndent);
+            i = SkipRawIndent(_b, i, r.ContentEnd, r.Indent);
             run = i;
         }
-        parts.Add(_file.Slice(run, t.ContentEnd));
-        t.Text = string.Join("", parts);
-        return t;
+        parts.Add(_file.Slice(run, r.ContentEnd));
+        _out.Add(TokenKind.StringLit, start, _pos, string.Join("", parts));
     }
 
-    // Reads the delimiters of a raw string and advances _pos past the closing delimiter. The content range goes into ContentStart / ContentEnd.
-    // When whitespace and a newline follow the opening delimiter it is the multi-line form: everything up to that newline, the newline before the closing, and the closing line are removed from the content, and the byte count of the closing line's indentation goes into RawIndent.
+    // The content of a raw string: ContentStart to ContentEnd, and the indentation (in bytes) removed from the start of each line of it (0 on one line)
+    private readonly record struct RawSpan(int ContentStart, int ContentEnd, int Indent);
+
+    // Reads the delimiters of a raw string and advances _pos past the closing delimiter.
+    // When whitespace and a newline follow the opening delimiter it is the multi-line form: everything up to that newline, the newline before the closing, and the closing line are removed from the content, and the byte count of the closing line's indentation is the indentation.
     // The form is decided only by what follows the opening delimiter, and a newline inside an interpolation hole does not change it. Newlines in the content are kept as the bytes written
-    private Token RawLiteral(TokenKind kind, int start)
+    private RawSpan RawLiteral(int start)
     {
         int quotes = 0;
         while (_pos < _end && _b[_pos] == '"')
@@ -691,13 +756,10 @@ public sealed class Lexer
             _diags.Error("CS8997", "Unterminated raw string literal", _file, start);
             contentEnd = _end;
         }
-        var t = new Token(kind, start, _pos, "");
-        t.ContentStart = contentStart;
-        t.ContentEnd = contentEnd;
         int p = contentStart;
         while (p < contentEnd && (_b[p] == ' ' || _b[p] == '\t')) p++;
         int openNl = SourceFile.NewLineLength(_b, p, contentEnd);
-        if (openNl == 0) return t;
+        if (openNl == 0) return new RawSpan(contentStart, contentEnd, 0);
         int first = p + openNl;
         int lastNl = -1;
         int lastLine = first;
@@ -714,10 +776,7 @@ public sealed class Lexer
             i += nl;
             lastLine = i;
         }
-        t.ContentStart = first;
-        t.ContentEnd = lastNl < 0 ? first : lastNl;
-        t.RawIndent = contentEnd - lastLine;
-        return t;
+        return new RawSpan(first, lastNl < 0 ? first : lastNl, contentEnd - lastLine);
     }
 
     // The position after the `\` at p and the byte it escapes. A `\` that is the last byte escapes nothing, so the result never passes end
@@ -791,7 +850,7 @@ public sealed class Lexer
 
     // Reads characters up to the closing quote, as Roslyn does: an unescaped quote always closes the literal, and a newline or the end of the file
     // ends it unclosed without becoming its content. The count of characters read decides between empty (CS1011), one, and too many (CS1012)
-    private Token CharLiteral(int start)
+    private void CharLiteral(int start)
     {
         _pos++;
         int count = 0;
@@ -816,9 +875,7 @@ public sealed class Lexer
         else if (count > 1) _diags.Error("CS1012", "Too many characters in character literal", _file, start);
         // Runtime: a char is one UTF-8 byte
         else if (value < 0) _diags.Refuse(Refusal.Syntax("NonAsciiCharLiteral", Reason.Runtime), _file, start);
-        var t = new Token(TokenKind.CharLit, start, _pos, "");
-        t.Value = value < 0 ? 0 : value;
-        return t;
+        _out.Add(TokenKind.CharLit, start, _pos, (value < 0 ? 0 : value).ToString());
     }
 
     // Reads one character of a char literal (an escape, or one UTF-8 sequence) and returns its byte, or -1 when it is not a single ASCII byte
@@ -835,8 +892,8 @@ public sealed class Lexer
         return c < 0x80 ? c : -1;
     }
 
-    // For an interpolated string only the range of the contents is recorded; the parser re-reads that range of the same file for the hole expressions
-    private Token Interp(int start, int prefix, bool verbatim)
+    // Finds where the interpolated string ends, then gives its tokens
+    private void Interp(int start, int prefix, bool verbatim)
     {
         _pos += prefix + 1;
         int contentStart = _pos;
@@ -927,11 +984,235 @@ public sealed class Lexer
         }
         int contentEnd = _pos;
         if (_pos < _end) _pos++;
-        var t = new Token(TokenKind.InterpString, start, _pos, "");
-        t.ContentStart = contentStart;
-        t.ContentEnd = contentEnd;
-        t.Verbatim = verbatim;
-        return t;
+        Interpolation(start, contentStart, contentEnd, verbatim);
+    }
+
+    // The tokens of the interpolated string from start to _pos whose content is contentStart to contentEnd: InterpStart, its text and holes, InterpEnd.
+    // A text token covers the bytes from the start of the content or the end of a hole to the next hole or the end of the content, and has their value.
+    // A hole whose closing brace is missing ends the content: a text token without value covers the rest
+    private void Interpolation(int start, int contentStart, int contentEnd, bool verbatim)
+    {
+        _out.Add(TokenKind.InterpStart, start, contentStart, "");
+        var b = _b;
+        int i = contentStart;
+        int segment = contentStart;
+        var text = new List<string>();
+        int run = i;
+        while (i < contentEnd)
+        {
+            int c = b[i];
+            if (c == '{' && i + 1 < contentEnd && b[i + 1] == '{' || c == '}' && i + 1 < contentEnd && b[i + 1] == '}')
+            {
+                text.Add(_file.Slice(run, i + 1));
+                i += 2;
+                run = i;
+                continue;
+            }
+            // A `\` that ends the content ends the file too: the literal is already reported as unclosed, and C# does not report the `\` as well
+            if (!verbatim && c == '\\' && i + 1 < contentEnd)
+            {
+                text.Add(_file.Slice(run, i));
+                var escape = new Lexer(_file, _diags, i, contentEnd, _out);
+                text.Add(escape.EscapeAt(i));
+                i = escape.Position;
+                run = i;
+                continue;
+            }
+            if (verbatim && c == '"' && i + 1 < contentEnd && b[i + 1] == '"')
+            {
+                text.Add(_file.Slice(run, i + 1));
+                i += 2;
+                run = i;
+                continue;
+            }
+            if (c == '{')
+            {
+                text.Add(_file.Slice(run, i));
+                Text(segment, i, text);
+                int holeStart = i + 1;
+                int depth = 1;
+                int j = holeStart;
+                int formatAt = -1;
+                int parens = 0;
+                while (j < contentEnd)
+                {
+                    int d = b[j];
+                    // Inside the format, everything up to `}` is literal text (escapes are skipped)
+                    if (formatAt >= 0)
+                    {
+                        if (d == '}') break;
+                        if (!verbatim && d == '\\' || verbatim && d == '"') j++;
+                        j++;
+                        continue;
+                    }
+                    // Do not count inside comments, strings, and characters
+                    int skipped = SkipInHole(b, j, contentEnd);
+                    if (skipped > j)
+                    {
+                        j = skipped;
+                        continue;
+                    }
+                    if (d == '(' || d == '[') parens++;
+                    else if (d == ')' || d == ']') parens--;
+                    else if (d == '{') depth++;
+                    else if (d == '}')
+                    {
+                        depth--;
+                        if (depth == 0) break;
+                    }
+                    else if (d == ':' && depth == 1 && parens == 0 && formatAt < 0) formatAt = j;
+                    j++;
+                }
+                if (j >= contentEnd)
+                {
+                    MissingHoleClose(i, contentEnd);
+                    segment = contentEnd;
+                    run = contentEnd;
+                    break;
+                }
+                Hole(i, holeStart, formatAt, j);
+                i = j + 1;
+                run = i;
+                segment = i;
+                continue;
+            }
+            i++;
+        }
+        text.Add(_file.Slice(run, contentEnd));
+        Text(segment, contentEnd, text);
+        _out.Add(TokenKind.InterpEnd, contentEnd, _pos, "");
+    }
+
+    // The tokens of a raw interpolated string from start to _pos: there are no escapes; a hole starts with as many { as there are $ and ends with the same number of }.
+    // Extra { are kept as literal { characters. For multi-line strings, the indentation is removed from the start of each line of the literal parts (a newline inside a hole does not make a line)
+    private void RawInterpolation(int start, RawSpan r, int dollars)
+    {
+        _out.Add(TokenKind.InterpStart, start, r.ContentStart, "");
+        var b = _b;
+        int end = r.ContentEnd;
+        int i = SkipRawIndent(b, r.ContentStart, end, r.Indent);
+        int segment = r.ContentStart;
+        var text = new List<string>();
+        int run = i;
+        while (i < end)
+        {
+            int c = b[i];
+            int nl = SourceFile.NewLineLength(b, i, end);
+            if (nl > 0)
+            {
+                i += nl;
+                text.Add(_file.Slice(run, i));
+                i = SkipRawIndent(b, i, end, r.Indent);
+                run = i;
+                continue;
+            }
+            if (c == '{')
+            {
+                int braces = 0;
+                while (i + braces < end && b[i + braces] == '{') braces++;
+                if (braces < dollars)
+                {
+                    i += braces;
+                    continue;
+                }
+                // Extra { are literal characters
+                int open = i + braces - dollars;
+                text.Add(_file.Slice(run, open));
+                Text(segment, open, text);
+                int holeStart = i + braces;
+                int j = holeStart;
+                int depth = 0;
+                int formatAt = -1;
+                while (j < end)
+                {
+                    int d = b[j];
+                    // Do not count inside comments, strings, and characters in the expression
+                    int skipped = formatAt < 0 ? SkipInHole(b, j, end) : j;
+                    if (skipped > j)
+                    {
+                        j = skipped;
+                        continue;
+                    }
+                    if (d == '(' || d == '[') depth++;
+                    else if (d == ')' || d == ']') depth--;
+                    else if (d == ':' && depth == 0 && formatAt < 0) formatAt = j;
+                    else if (d == '}')
+                    {
+                        int closes = 0;
+                        while (j + closes < end && b[j + closes] == '}') closes++;
+                        if (closes >= dollars) break;
+                        j += closes;
+                        continue;
+                    }
+                    j++;
+                }
+                if (j >= end)
+                {
+                    MissingHoleClose(i, end);
+                    segment = end;
+                    run = end;
+                    break;
+                }
+                Hole(open, holeStart, formatAt, j);
+                i = j + dollars;
+                run = i;
+                segment = i;
+                continue;
+            }
+            i++;
+        }
+        text.Add(_file.Slice(run, end));
+        Text(segment, end, text);
+        _out.Add(TokenKind.InterpEnd, end, _pos, "");
+    }
+
+    // The text token from start to end with the value of the pieces read, when the range is not empty
+    private void Text(int start, int end, List<string> pieces)
+    {
+        if (end > start) _out.Add(TokenKind.InterpText, start, end, string.Join("", pieces));
+        pieces.Clear();
+    }
+
+    // A hole whose braces start at open, from holeStart to close (the position of the closing }; formatAt is the position of the : of the format, or -1 when there is none).
+    // A lexer of its own reads the expression and the alignment, so a hole starts with no directive state and ends with an End
+    private void Hole(int open, int holeStart, int formatAt, int close)
+    {
+        _out.Add(TokenKind.InterpHoleOpen, open, holeStart, "");
+        new Lexer(_file, _diags, holeStart, formatAt >= 0 ? formatAt : close, _out).Tokenize();
+        if (formatAt < 0) return;
+        // As in C#, a : with nothing after it and a format that ends in whitespace are errors.
+        // A format reported here is left empty, so the binder does not report it a second time
+        string format = "";
+        if (formatAt + 1 == close) _diags.Error("CS8089", "Empty format specifier.", _file, formatAt);
+        else if (EndsInWhitespace(_b, formatAt + 1, close)) _diags.Error("CS8088", "A format specifier may not contain trailing whitespace.", _file, formatAt);
+        else format = _file.Slice(formatAt + 1, close);
+        _out.Add(TokenKind.InterpFormat, formatAt, close, format);
+    }
+
+    // The hole at pos does not close before the end of the content (also when a comment runs to the end of the line containing the closing }).
+    // The rest of the content, from pos to end, is a text token without value
+    private void MissingHoleClose(int pos, int end)
+    {
+        _diags.Error("CS8076", "Missing close delimiter '}' for interpolated expression started with '{'", _file, pos);
+        _out.Add(TokenKind.InterpText, pos, end, "");
+    }
+
+    // Whether the last character of the non-empty text from start to end is a C# whitespace or newline character:
+    // space, tab, vertical tab, form feed, U+001A, U+FEFF, the space separators (Zs), and CR, LF, U+0085, U+2028, U+2029.
+    // The lead byte of a UTF-8 sequence is compared too, so the tail of another character does not match
+    private static bool EndsInWhitespace(Utf8Bytes b, int start, int end)
+    {
+        int c = b[end - 1];
+        if (c == ' ' || c == '\t' || c == 0x0B || c == 0x0C || c == 0x1A || c == '\r' || c == '\n') return true;
+        if (end - start >= 2 && b[end - 2] == 0xC2) return c == 0x85 || c == 0xA0;
+        if (end - start < 3) return false;
+        int lead = b[end - 3];
+        int mid = b[end - 2];
+        if (lead == 0xE1) return mid == 0x9A && c == 0x80;
+        if (lead == 0xE2) return mid == 0x80 && (c >= 0x80 && c <= 0x8A || c == 0xA8 || c == 0xA9 || c == 0xAF) || mid == 0x81 && c == 0x9F;
+        if (lead == 0xE3) return mid == 0x80 && c == 0x80;
+        if (lead == 0xEF) return mid == 0xBB && c == 0xBF;
+        return false;
     }
 
     // The character of an escape's code point. Unpaired surrogates (which cannot be UTF-8) and out-of-range values are rejected
@@ -951,7 +1232,7 @@ public sealed class Lexer
         return char.ConvertFromUtf32(v);
     }
 
-    private Token Punct(int start)
+    private void Punct(int start)
     {
         int c = _b[_pos];
         int c1 = Peek(1);
@@ -1014,6 +1295,6 @@ public sealed class Lexer
                 break;
         }
         _pos += len;
-        return new Token(TokenKind.Punct, start, _pos, _file.Slice(start, _pos));
+        _out.Add(TokenKind.Punct, start, _pos, _file.Slice(start, _pos));
     }
 }
