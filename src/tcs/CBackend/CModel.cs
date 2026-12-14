@@ -139,7 +139,7 @@ public sealed class CType
                 case CTypeKind.Array: return "TcsArray *";
                 case CTypeKind.List: return "TcsList *";
                 case CTypeKind.Queue: return "TcsQueue *";
-                case CTypeKind.HashSet: return "TcsHashSet *";
+                case CTypeKind.HashSet: return "TcsDict *";
                 case CTypeKind.Dict: return "TcsDict *";
                 case CTypeKind.Closure: return "TcsClosure *";
                 case CTypeKind.Random: return "TcsRandom *";

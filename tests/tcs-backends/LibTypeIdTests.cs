@@ -51,10 +51,10 @@ public class LibTypeIdTests
                 check("array_f32", tcs_s_Probe_Array, TCS_TYPEID_ARRAY_F32);
                 check("list_f32_not_array", tcs_s_Probe_Array, TCS_TYPEID_LIST_F32);
                 floats = tcs_typed(tcs_list_new(sizeof(float), NULL), TCS_TYPEID_LIST_F32);
-                tcs_list_add(floats, &f, sizeof(f), NULL);
+                tcs_list_add_or_fault(floats, &f, sizeof(f), false);
                 ints = tcs_typed(tcs_list_new(sizeof(int32_t), NULL), TCS_TYPEID_LIST_I32);
-                tcs_list_add(ints, &i, sizeof(i), NULL);
-                tcs_list_add(ints, &i, sizeof(i), NULL);
+                tcs_list_add_or_fault(ints, &i, sizeof(i), false);
+                tcs_list_add_or_fault(ints, &i, sizeof(i), false);
                 tcs_s_Probe_FromHostFloats = floats;
                 tcs_s_Probe_FromHostInts = ints;
                 tcs_entry_Probe_Report();

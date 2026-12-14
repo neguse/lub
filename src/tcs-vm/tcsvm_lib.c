@@ -332,11 +332,11 @@ static size_t join_string_text(void *ctx, size_t index, char *scratch,
 static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
                            void *ctx) {
   const TvmString *sep = S(a[0]);
-  const TvmList *l = (const TvmList *)a[1].p;
+  const TcsList *l = (const TcsList *)a[1].p;
   TvmString *s = NULL;
   TvmStatus st =
       join_text(vm, sep ? STR_DATA(sep) : NULL, sep ? (size_t)sep->len : 0,
-                (size_t)l->count, text, ctx, &s);
+                (size_t)l->length, text, ctx, &s);
   if (st == TVM_OK)
     r[0].p = s;
   return st;
@@ -344,7 +344,7 @@ static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
 
 /* JoinString: the elements of a List<string> */
 static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[1].p;
+  const TcsList *l = (const TcsList *)a[1].p;
   NONNULL_ARG(l);
   if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
       TVM_TYPE(l)->elem_type != vm->string_type)
@@ -355,7 +355,7 @@ static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of the
    kind (TCS_VALUE_*), stringified as in concatenation */
 static TvmStatus join_values(TvmVm *vm, TvmSlot *a, TvmSlot *r, int kind) {
-  const TvmList *l = (const TvmList *)a[1].p;
+  const TcsList *l = (const TcsList *)a[1].p;
   NONNULL_ARG(l);
   /* The elements have to be stored as that kind */
   int stored = kind == TCS_VALUE_F32    ? TVM_K_F32
@@ -383,31 +383,36 @@ static TvmStatus str_join_char(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return join_values(vm, a, r, TCS_VALUE_CHAR);
 }
 
-static bool list_push_str(TvmVm *vm, TvmList *l, const char *p, size_t n) {
+static TvmStatus list_push_str(TvmVm *vm, TcsList *l, const char *p, size_t n) {
   TvmString *s = tvm_str_new(vm, p, n);
-  if (!s || (l->count == l->cap && !tvm_list_grow(vm, l)))
-    return false;
-  ((TvmString **)l->data)[l->count++] = s;
-  return true;
+  void *at;
+  TcsFault fault;
+  if (!s)
+    return oom(vm);
+  if ((fault = tcs_list_add(&vm->containers, l, &at)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  *(TvmString **)at = s;
+  return TVM_OK;
 }
 
 /* Split(sep): a[0] is the empty List<string> the results are added to (created
  * by the caller). If sep is empty, the original string alone */
 static TvmStatus str_split(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  TvmList *l = (TvmList *)a[0].p;
+  TcsList *l = (TcsList *)a[0].p;
   const TvmString *s = S(a[1]), *sep = S(a[2]);
   NONNULL_ARG(s);
   const char *p = STR_DATA(s), *end = p + s->len;
   if (!sep || sep->len == 0)
-    return list_push_str(vm, l, p, (size_t)s->len) ? TVM_OK : oom(vm);
+    return list_push_str(vm, l, p, (size_t)s->len);
   for (;;) {
     const char *hit =
         find_bytes(p, (size_t)(end - p), STR_DATA(sep), (size_t)sep->len);
     if (!hit)
-      return list_push_str(vm, l, p, (size_t)(end - p)) ? TVM_OK : oom(vm);
-    if (!list_push_str(vm, l, p, (size_t)(hit - p)))
-      return oom(vm);
+      return list_push_str(vm, l, p, (size_t)(end - p));
+    TvmStatus st = list_push_str(vm, l, p, (size_t)(hit - p));
+    if (st != TVM_OK)
+      return st;
     p = hit + sep->len;
   }
 }
@@ -415,19 +420,18 @@ static TvmStatus str_split(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* Split without arguments: splits on whitespace (char.IsWhiteSpace) */
 static TvmStatus str_split_ws(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  TvmList *l = (TvmList *)a[0].p;
+  TcsList *l = (TcsList *)a[0].p;
   const TvmString *s = S(a[1]);
   NONNULL_ARG(s);
   size_t pos = 0, start, stop;
   while (
       tcs_utf8_find_white_space(SDATA(s), (size_t)s->len, pos, &start, &stop)) {
-    if (!list_push_str(vm, l, STR_DATA(s) + pos, start - pos))
-      return oom(vm);
+    TvmStatus st = list_push_str(vm, l, STR_DATA(s) + pos, start - pos);
+    if (st != TVM_OK)
+      return st;
     pos = stop;
   }
-  return list_push_str(vm, l, STR_DATA(s) + pos, (size_t)s->len - pos)
-             ? TVM_OK
-             : oom(vm);
+  return list_push_str(vm, l, STR_DATA(s) + pos, (size_t)s->len - pos);
 }
 
 static TvmStatus str_upper(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
@@ -759,63 +763,58 @@ static TvmStatus m_round2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* ---- List ---- */
 
 static TvmStatus list_getrange(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[0].p;
+  const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
-  int32_t index = a[1].i, count = a[2].i;
-  if (index < 0 || count < 0 || count > l->count - index)
-    return tvm_fault(vm, TCS_FAULT_LIST_RANGE);
-  TvmList *out = tvm_list_new(vm, TVM_TYPE(l));
+  TcsList *out = tvm_list_new(vm, TVM_TYPE(l));
+  TcsFault fault;
   if (!out)
     return oom(vm);
-  while (out->cap < count)
-    if (!tvm_list_grow(vm, out))
-      return oom(vm);
-  if (count)
-    memcpy(out->data, l->data + (size_t)index * TVM_TYPE(l)->elem_size,
-           (size_t)count * TVM_TYPE(l)->elem_size);
-  out->count = count;
+  if ((fault = tcs_list_get_range(&vm->containers, l, a[1].i, a[2].i, out)) !=
+      TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
   r[0].p = out;
   return TVM_OK;
 }
 
 static TvmStatus list_copy(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[0].p;
+  const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
   TvmSlot args[3] = {a[0], {0}, {0}};
-  args[2].i = l->count;
+  args[2].i = l->length;
   return list_getrange(vm, args, r);
 }
 
 /* IndexOf (same equality as EqualityComparer<T>.Default) */
-static int32_t index_of(TvmVm *vm, const TvmList *l, const void *item) {
-  for (int32_t i = 0; i < l->count; i++)
-    if (tvm_value_eq(vm, TVM_TYPE(l)->elem_kind, TVM_TYPE(l)->elem_type,
-                     l->data + (size_t)i * TVM_TYPE(l)->elem_size, item))
+static int32_t index_of(TvmVm *vm, const TcsList *l, const void *item) {
+  const TvmType *t = TVM_TYPE(l);
+  for (int32_t i = 0; i < l->length; i++)
+    if (tvm_value_eq(vm, t->elem_kind, t->elem_type, tcs_list_item(l, i), item))
       return i;
   return -1;
 }
 
 static TvmStatus list_indexof(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[0].p;
+  const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
   r[0].i = index_of(vm, l, &a[1]);
   return TVM_OK;
 }
 
 static TvmStatus list_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[0].p;
+  const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
   r[0].i = index_of(vm, l, &a[1]) >= 0;
   return TVM_OK;
 }
 
 static TvmStatus list_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmList *l = (TvmList *)a[0].p;
+  TcsList *l = (TcsList *)a[0].p;
   NONNULL_ARG(l);
   int32_t i = index_of(vm, l, &a[1]);
+  TcsFault fault;
   r[0].i = i >= 0;
-  if (i >= 0)
-    tvm_list_remove_at(l, i);
+  if (i >= 0 && (fault = tcs_list_remove_at(l, i)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
   return TVM_OK;
 }
 
@@ -840,14 +839,13 @@ static TvmSlot load_slot(const char *p, uint8_t kind) {
 }
 
 static TvmStatus list_findindex(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[0].p;
+  const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l && a[1].p);
-  const char sig[] = {
-      tvm_sig_letter(vm, TVM_TYPE(l)->elem_kind, TVM_TYPE(l)->elem_type), ':',
-      'b', 0};
-  for (int32_t i = 0; i < l->count; i++) {
-    TvmSlot arg = load_slot(l->data + (size_t)i * TVM_TYPE(l)->elem_size,
-                            TVM_TYPE(l)->elem_kind);
+  const TvmType *t = TVM_TYPE(l);
+  const char sig[] = {tvm_sig_letter(vm, t->elem_kind, t->elem_type), ':', 'b',
+                      0};
+  for (int32_t i = 0; i < l->length; i++) {
+    TvmSlot arg = load_slot(tcs_list_item(l, i), t->elem_kind);
     TvmSlot ret;
     TvmStatus st =
         tvm_call_delegate(vm, (const TvmClosure *)a[1].p, sig, &arg, &ret);
@@ -866,22 +864,20 @@ static TvmStatus list_findindex(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
  * and keeps the order of the retained elements. The length is read every time
  */
 static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmList *l = (TvmList *)a[0].p;
+  TcsList *l = (TcsList *)a[0].p;
   NONNULL_ARG(l && a[1].p);
   const TvmClosure *pred = (const TvmClosure *)a[1].p;
-  const char sig[] = {
-      tvm_sig_letter(vm, TVM_TYPE(l)->elem_kind, TVM_TYPE(l)->elem_type), ':',
-      'b', 0};
-  size_t es = TVM_TYPE(l)->elem_size;
+  const TvmType *t = TVM_TYPE(l);
+  const char sig[] = {tvm_sig_letter(vm, t->elem_kind, t->elem_type), ':', 'b',
+                      0};
+  size_t es = l->element_size;
   int32_t free_at = 0;
   for (;;) {
-    if (free_at >= l->count) {
+    if (free_at >= l->length) {
       r[0].i = 0;
       return TVM_OK;
     }
-    TvmSlot arg = load_slot(l->data + (size_t)free_at * es,
-                            TVM_TYPE(l)->elem_kind),
-            ret;
+    TvmSlot arg = load_slot(tcs_list_item(l, free_at), t->elem_kind), ret;
     TvmStatus st = tvm_call_delegate(vm, pred, sig, &arg, &ret);
     if (st != TVM_OK)
       return st;
@@ -890,11 +886,9 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     free_at++;
   }
   int32_t current = free_at + 1;
-  while (current < l->count) {
-    while (current < l->count) {
-      TvmSlot arg = load_slot(l->data + (size_t)current * es,
-                              TVM_TYPE(l)->elem_kind),
-              ret;
+  while (current < l->length) {
+    while (current < l->length) {
+      TvmSlot arg = load_slot(tcs_list_item(l, current), t->elem_kind), ret;
       TvmStatus st = tvm_call_delegate(vm, pred, sig, &arg, &ret);
       if (st != TVM_OK)
         return st;
@@ -902,26 +896,16 @@ static TvmStatus list_removeall(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
         break;
       current++;
     }
-    if (current < l->count) {
-      memcpy(l->data + (size_t)free_at * es, l->data + (size_t)current * es,
-             es);
+    if (current < l->length) {
+      memcpy(tcs_list_item(l, free_at), tcs_list_item(l, current), es);
       free_at++;
       current++;
     }
   }
-  int32_t removed = l->count - free_at;
-  if (removed < 0) {
-    /* The predicate shrank the List: as in tcs2c, returns only the count (.NET
-     * recounts; the VM and tcs2c do not compact) */
-    r[0].i = removed;
-    return TVM_OK;
-  }
-  memset(l->data + (size_t)free_at * es, 0, (size_t)removed * es);
-  l->count = free_at;
-  /* free_at reached the end only if nothing matched, and that returned above
-   */
-  l->version++;
-  r[0].i = removed;
+  /* The predicate may have shrunk the List below free_at: as in tcs2c, that
+   * returns only the count (.NET recounts; the VM and tcs2c do not compact) */
+  r[0].i = l->length - free_at;
+  tcs_list_truncate(l, free_at);
   return TVM_OK;
 }
 
@@ -950,25 +934,21 @@ static int cmp_str(void *ctx, const void *a, const void *b, int *stop) {
 
 static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  TvmList *l = (TvmList *)a[0].p;
+  TcsList *l = (TcsList *)a[0].p;
   NONNULL_ARG(l);
   void *scratch[4];
-  char *data = l->data;
-  size_t n = (size_t)l->count;
+  int32_t start = 0;
   TcsSortCompare cmp;
-  /* Sort counts as a change even when there is nothing to move */
-  l->version++;
+  TcsFault fault;
   switch (TVM_TYPE(l)->elem_kind) {
   case TVM_K_I32:
     cmp = cmp_i32;
     break;
-  case TVM_K_F32: {
-    size_t left = tcs_sort_nans_to_front((float *)data, n);
-    data += left * sizeof(float);
-    n -= left;
+  case TVM_K_F32:
+    start =
+        (int32_t)tcs_sort_nans_to_front((float *)l->data, (size_t)l->length);
     cmp = cmp_f32;
     break;
-  }
   default:
     if (TVM_TYPE(l)->elem_kind != TVM_K_REF ||
         TVM_TYPE(l)->elem_type != vm->string_type)
@@ -976,7 +956,8 @@ static TvmStatus list_sort0(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
     cmp = cmp_str;
     break;
   }
-  tcs_sort(data, n, TVM_TYPE(l)->elem_size, scratch, cmp, NULL);
+  if ((fault = tcs_list_sort(l, start, scratch, cmp, NULL)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
   return TVM_OK;
 }
 
@@ -1012,30 +993,53 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* Version for foreach (Dictionary): read at the start and checked to be
  * unchanged on each iteration (additions during enumeration fault) */
 static TvmStatus dict_version(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmDict *d = (const TvmDict *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = d->version;
+  r[0].i = (int32_t)d->version;
   return TVM_OK;
 }
 
 static TvmStatus dict_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  const TvmDict *d = (const TvmDict *)a[0].p;
-  if (d->version != a[1].i)
-    return tvm_fault(vm, TCS_FAULT_COLLECTION_MODIFIED);
+  const TcsDict *d = (const TcsDict *)a[0].p;
+  TcsFault fault;
+  if ((fault = tcs_dict_check(d, (uint32_t)a[1].i)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
   return TVM_OK;
 }
 
+/* Clear of a Dictionary and of a HashSet */
 static TvmStatus dict_clear(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  TvmDict *d = (TvmDict *)a[0].p;
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  if (d->entries)
-    memset(d->entries, 0, (size_t)d->cap * TVM_TYPE(d)->dict_entry);
-  if (d->buckets)
-    memset(d->buckets, 0, (size_t)d->nbuckets * sizeof(int32_t));
-  d->count = d->used = 0;
-  d->version++;
+  tcs_dict_clear(d);
+  return TVM_OK;
+}
+
+/* Keys / Values of a Dictionary, and the elements of a HashSet: added to a[0],
+ * the empty List the caller made, in order */
+static TvmStatus dict_keys(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsList *l = (TcsList *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[1].p;
+  NONNULL_ARG(d);
+  TcsFault fault;
+  if ((fault = tcs_dict_keys(&vm->containers, d, l)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(l);
+  return TVM_OK;
+}
+
+static TvmStatus dict_values(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsList *l = (TcsList *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[1].p;
+  NONNULL_ARG(d);
+  TcsFault fault;
+  if ((fault = tcs_dict_values(&vm->containers, d, l)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(l);
   return TVM_OK;
 }
 
@@ -1088,7 +1092,7 @@ static size_t join_enum_text(void *ctx, size_t index, char *scratch,
 }
 
 static TvmStatus str_joinenum(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmList *l = (const TvmList *)a[1].p;
+  const TcsList *l = (const TcsList *)a[1].p;
   NONNULL_ARG(l);
   if (!enum_type_ok(vm, a[2].i) || TVM_TYPE(l)->elem_kind != TVM_K_I32)
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
@@ -1148,33 +1152,43 @@ static TvmStatus random_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return TVM_OK;
 }
 
-/* ---- HashSet<T> (on top of Dictionary<T, bool>. Like .NET's HashSet, it
- * accepts null, and the enumeration order reuses removed slots) ---- */
+/* ---- HashSet<T>: a TcsDict with no value (runtime/containers) ---- */
 
-static TvmStatus set_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  if (tvm_dict_find(vm, d, a[1]) >= 0) {
-    r[0].i = 0;
-    return TVM_OK;
-  }
-  if (tvm_dict_insert(vm, d, a[1]) < 0)
-    return oom(vm);
-  r[0].i = 1;
+  int32_t at;
+  bool added;
+  TcsFault fault;
+  if ((fault = tcs_dict_put(&vm->containers, d, tvm_key(d, a[1]), &at,
+                            &added)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(d);
+  r[0].i = added;
   return TVM_OK;
 }
 
-static TvmStatus set_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = tvm_dict_find(vm, d, a[1]) >= 0;
+  int32_t at;
+  TcsFault fault;
+  if ((fault = tcs_dict_find(&vm->containers, d, tvm_key(d, a[1]), &at)) !=
+      TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  r[0].i = at >= 0;
   return TVM_OK;
 }
 
-static TvmStatus set_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = tvm_dict_remove(vm, d, a[1]);
+  bool removed;
+  TcsFault fault;
+  if ((fault = tcs_dict_remove(&vm->containers, d, tvm_key(d, a[1]),
+                               &removed)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  r[0].i = removed;
   return TVM_OK;
 }
 
@@ -1188,11 +1202,103 @@ static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return tvm_fault(vm, TCS_FAULT_SWITCH_NO_MATCH);
 }
 
-/* Dequeue / Peek of an empty Queue (.NET's InvalidOperationException) */
-static TvmStatus queue_empty(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  (void)a;
+/* ---- Queue<T>. The compiler reads and writes an element through the List at
+   the start of the Queue, at the index that these give ---- */
+
+/* Enqueue: the index of the new last element, which the caller writes */
+static TvmStatus queue_enqueue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if ((fault = tcs_queue_enqueue(&vm->containers, q, &at)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(q); /* The grown storage, and the element to come */
+  r[0].i = q->items.length - 1;
+  return TVM_OK;
+}
+
+/* Peek, and the first half of Dequeue: the index of the first element */
+static TvmStatus queue_front(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if ((fault = tcs_queue_front(q, &at)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  r[0].i = q->head;
+  return TVM_OK;
+}
+
+/* Dequeue, after the caller read the first element */
+static TvmStatus queue_dequeue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  return tvm_fault(vm, TCS_FAULT_QUEUE_EMPTY);
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  TcsFault fault;
+  if ((fault = tcs_queue_dequeue(q)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  return TVM_OK;
+}
+
+static TvmStatus queue_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  const TvmType *t = TVM_TYPE(q);
+  r[0].i = 0;
+  for (int32_t i = q->head; i < q->items.length; i++)
+    if (tvm_value_eq(vm, t->elem_kind, t->elem_type,
+                     tcs_list_item(&q->items, i), &a[1])) {
+      r[0].i = 1;
+      break;
+    }
+  return TVM_OK;
+}
+
+static TvmStatus queue_count(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  r[0].i = tcs_queue_count(q);
+  return TVM_OK;
+}
+
+static TvmStatus queue_clear(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  tcs_queue_clear(q);
+  return TVM_OK;
+}
+
+/* foreach: the version of the items, read at the start */
+static TvmStatus queue_version(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  r[0].i = (int32_t)q->items.version;
+  return TVM_OK;
+}
+
+/* foreach: before each step, the queue has the version and the count read at
+ * the start */
+static TvmStatus queue_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  TcsFault fault;
+  if ((fault = tcs_queue_check(q, (uint32_t)a[1].i, a[2].i)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  return TVM_OK;
+}
+
+/* The index in the items of element a[1] counted from the first */
+static TvmStatus queue_at(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if ((fault = tcs_queue_at(q, a[1].i, &at)) != TCS_FAULT_NONE)
+    return tvm_fault(vm, fault);
+  r[0].i = q->head + a[1].i;
+  return TVM_OK;
 }
 
 /* ---- Table ---- */

@@ -42,6 +42,31 @@ void *tvm_alloc_blob(TvmVm *vm, size_t size) {
   return alloc_with_header(vm, size, 1);
 }
 
+/* The storage of the containers of a VM (runtime/containers) is its blob */
+static void *container_storage(TcsHeap *heap, size_t size) {
+  TvmVm *vm = (TvmVm *)(void *)((char *)heap - offsetof(TvmVm, containers));
+  return tvm_alloc_blob(vm, size);
+}
+
+/* On its own heap no object moves. The heap of a C module moves a young object
+ * at a frame boundary */
+static bool container_moves(TcsHeap *heap, const void *object) {
+  TvmVm *vm = (TvmVm *)(void *)((char *)heap - offsetof(TvmVm, containers));
+  return !vm->own_heap &&
+         !(GC_HEADER(object)->flags & (TVM_GC_STATIC | TVM_GC_OLD));
+}
+
+static uint32_t container_epoch(TcsHeap *heap) {
+  TvmVm *vm = (TvmVm *)(void *)((char *)heap - offsetof(TvmVm, containers));
+  return vm->own_heap ? 0 : vm->heap->epoch();
+}
+
+void tvm_containers_init(TvmVm *vm) {
+  vm->containers.storage = container_storage;
+  vm->containers.moves = container_moves;
+  vm->containers.epoch = container_epoch;
+}
+
 void *tvm_alloc_fixed(size_t size) {
   TvmGcHeader *h = (TvmGcHeader *)calloc(1, sizeof(TvmGcHeader) + size);
   if (!h)
@@ -73,26 +98,29 @@ void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
                    ARR_DATA(a), (uint32_t)a->len, fn, ctx);
     break;
   }
-  case TVM_T_LIST: {
-    TvmList *l = (TvmList *)p;
-    fn(ctx, (void **)&l->data);
+  case TVM_T_LIST:
+  case TVM_T_QUEUE: { /* A Queue is a List at its start */
+    TcsList *l = (TcsList *)p;
+    fn(ctx, &l->data);
     if (l->data)
-      tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, t->elem_size,
-                     l->data, (uint32_t)l->count, fn, ctx);
+      tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, l->element_size,
+                     l->data, (uint32_t)l->length, fn, ctx);
     break;
   }
-  case TVM_T_DICT: {
-    TvmDict *d = (TvmDict *)p;
-    fn(ctx, (void **)&d->entries);
+  case TVM_T_DICT:
+  case TVM_T_SET: {
+    TcsDict *d = (TcsDict *)p;
+    fn(ctx, &d->entries);
     fn(ctx, (void **)&d->buckets);
     for (int32_t i = 0; i < d->used; i++) {
-      TvmDictEntry *e = DICT_ENTRY(d, i);
+      TcsDictEntry *e = tcs_dict_entry(d, i);
       if (!e->live)
         continue;
-      if (t->key_kind == TVM_K_REF)
+      if (d->key_kind != TCS_KEY_INT)
         fn(ctx, &e->key.p);
-      tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, t->elem_size,
-                     DICT_VALUE(e), 1, fn, ctx);
+      if (t->tkind == TVM_T_DICT)
+        tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, t->elem_size,
+                       (char *)tcs_dict_value(d, i), 1, fn, ctx);
     }
     break;
   }

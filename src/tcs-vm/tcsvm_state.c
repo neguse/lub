@@ -320,22 +320,35 @@ static void save_object(Save *sv, void *p) {
     break;
   }
   case TVM_T_LIST: {
-    const TvmList *l = (const TvmList *)p;
-    put_u32(h, (uint32_t)l->count);
-    for (int32_t i = 0; i < l->count; i++)
+    const TcsList *l = (const TcsList *)p;
+    put_u32(h, (uint32_t)l->length);
+    for (int32_t i = 0; i < l->length; i++)
       save_value(sv, b, t->elem_kind, t->elem_type,
-                 l->data + (size_t)i * t->elem_size);
+                 (const char *)tcs_list_item(l, i));
     break;
   }
-  case TVM_T_DICT: {
-    const TvmDict *d = (const TvmDict *)p;
+  case TVM_T_QUEUE: {
+    /* The elements from the first */
+    const TcsQueue *q = (const TcsQueue *)p;
+    put_u32(h, (uint32_t)tcs_queue_count(q));
+    for (int32_t i = q->head; i < q->items.length; i++)
+      save_value(sv, b, t->elem_kind, t->elem_type,
+                 (const char *)tcs_list_item(&q->items, i));
+    break;
+  }
+  case TVM_T_DICT:
+  case TVM_T_SET: {
+    /* The keys (and values) in order */
+    const TcsDict *d = (const TcsDict *)p;
     put_u32(h, (uint32_t)d->count);
     for (int32_t i = 0; i < d->used; i++) {
-      const TvmDictEntry *e = DICT_ENTRY(d, i);
+      const TcsDictEntry *e = tcs_dict_entry(d, i);
       if (!e->live)
         continue;
-      save_slot(sv, b, t->key_kind, e->key);
-      save_value(sv, b, t->elem_kind, t->elem_type, DICT_VALUE(e));
+      save_slot(sv, b, t->key_kind, tvm_key_slot(d, e->key));
+      if (t->tkind == TVM_T_DICT)
+        save_value(sv, b, t->elem_kind, t->elem_type,
+                   (const char *)tcs_dict_value(d, i));
     }
     break;
   }
@@ -372,11 +385,15 @@ static void save_type_shape(Save *sv, uint32_t i) {
       save_info(sv, b, t->fields[k].kind, t->fields[k].type);
     }
     break;
+  case TVM_T_SET:
+    save_info(sv, b, t->key_kind, t->key_type);
+    break;
   case TVM_T_DICT:
     save_info(sv, b, t->key_kind, t->key_type);
     /* fallthrough */
   case TVM_T_ARRAY:
   case TVM_T_LIST:
+  case TVM_T_QUEUE:
     save_info(sv, b, t->elem_kind, t->elem_type);
     break;
   case TVM_T_BOX:
@@ -659,12 +676,17 @@ static bool load_types(Load *ld) {
       }
       break;
     }
+    case TVM_T_SET:
+      if (!rd_info(ld, &key))
+        return false;
+      break;
     case TVM_T_DICT:
       if (!rd_info(ld, &key))
         return false;
       /* fallthrough */
     case TVM_T_ARRAY:
     case TVM_T_LIST:
+    case TVM_T_QUEUE:
       if (!rd_info(ld, &elem))
         return false;
       break;
@@ -928,7 +950,11 @@ static bool load_heads(Load *ld) {
         return lfail(ld, "%s", "a list is too long");
       p = tvm_list_new_of(vm, t, (int32_t)count);
       break;
+    case TVM_T_QUEUE:
+      p = tvm_queue_new(vm, t);
+      break;
     case TVM_T_DICT:
+    case TVM_T_SET:
       p = tvm_dict_new(vm, t);
       break;
     case TVM_T_FUNC: {
@@ -990,20 +1016,38 @@ static bool load_bodies(Load *ld) {
     case TVM_T_LIST:
       for (uint32_t k = 0; k < count; k++)
         if (!load_value(ld, t->elem_kind, est, t->elem_type,
-                        ((TvmList *)p)->data + (size_t)k * t->elem_size))
+                        (char *)tcs_list_item((TcsList *)p, (int32_t)k)))
           return false;
       break;
-    case TVM_T_DICT: {
-      TvmDict *d = (TvmDict *)p;
+    case TVM_T_QUEUE:
+      for (uint32_t k = 0; k < count; k++) {
+        void *at;
+        TcsFault fault;
+        if ((fault = tcs_queue_enqueue(&vm->containers, (TcsQueue *)p, &at)) !=
+            TCS_FAULT_NONE)
+          return lfail(ld, "%s", tcs_fault_message(fault));
+        if (!load_value(ld, t->elem_kind, est, t->elem_type, (char *)at))
+          return false;
+      }
+      break;
+    case TVM_T_DICT:
+    case TVM_T_SET: {
+      /* The keys go in again: a key that hashes by its address hashes by the
+       * address of the object made here */
+      TcsDict *d = (TcsDict *)p;
       for (uint32_t k = 0; k < count; k++) {
         TvmSlot key;
+        int32_t at;
+        bool added;
+        TcsFault fault;
         if (!load_slot(ld, t->key_kind, t->key_type, &key))
           return false;
-        int32_t at = tvm_dict_insert(vm, d, key);
-        if (at < 0)
-          return lfail(ld, "%s", "out of memory");
-        if (!load_value(ld, t->elem_kind, est, t->elem_type,
-                        DICT_VALUE(DICT_ENTRY(d, at))))
+        if ((fault = tcs_dict_put(&vm->containers, d, tvm_key(d, key), &at,
+                                  &added)) != TCS_FAULT_NONE)
+          return lfail(ld, "%s", tcs_fault_message(fault));
+        if (t->tkind == TVM_T_DICT &&
+            !load_value(ld, t->elem_kind, est, t->elem_type,
+                        (char *)tcs_dict_value(d, at)))
           return false;
       }
       break;
