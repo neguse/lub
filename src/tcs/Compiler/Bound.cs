@@ -151,7 +151,7 @@ public enum BoundStage
     Bound,
     // Instantiate.cs: the tree of one closed instance
     Closed,
-    // LowerPatterns.cs: no decision over an input is left
+    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, `??`)
     Core,
     // Order.cs: no sequence, compound assignment, deconstruction or loop that tests after its body is left
     Ordered,
@@ -225,8 +225,7 @@ public enum BoundBinaryOp
     // & and | on two `bool?` (only lifted): both operands are evaluated, and none is neither true nor false (true | none is true, false & none is false)
     TriAnd,
     TriOr,
-    // `l ?? r`: l when it is not null, and else r. On a `T?` l is the value it has, and r is of the type T or `T?` of the result.
-    // The right operand is evaluated only when the left one is null
+    // The operation of `target ??= value` (BoundCompoundAssign): the value is evaluated and written only when the target is null
     Coalesce,
 }
 
@@ -258,7 +257,8 @@ public enum BoundConversionKind
     EnumToText,
     // An object seen as a wider type: a class as an interface it implements, an interface as one it inherits. The object is the same one
     Reference,
-    // The object when it is of the type, and null when it is not (`as`, and the value a pattern variable takes)
+    // The object when it is of the type, and null when it is not (`as`). It is the one test of a type that also gives the object as that type:
+    // a pattern whose variable (or whose next part) reads the object tests its type with it, and then only that it is not null
     As,
     // An int, a float or a bool as an object
     Box,
@@ -368,6 +368,10 @@ public record BoundLifted(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Ty
 // An operator on one `T?`: none stays none
 public record BoundLiftedUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// `l ?? r`: l when it is not null, and else r. On a `T?` l is the value it has, and r is of the type T or `T?` of the result.
+// The right operand is evaluated only when the left one is null
+// Stages: to Closed
+public record BoundCoalesce(BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
 // The text of a number or of an enum in a format: `n.ToString("F2")`, `{n:F2}`. Format is the format as written
 public record BoundFormat(BoundExpr E, string Format, TypeSym Type, int Pos) : BoundExpr;
 // A text with spaces added to make it Width characters: before it, or after it when Width is negative (`{s,5}`)
@@ -413,7 +417,7 @@ public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, 
 public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
 
 // ---- Decisions over one input ----
-// The input is evaluated once, and each pattern is a test on it that writes nothing. LowerPatterns turns these into tests, ifs and sequences before the order pass.
+// The input is evaluated once, and each pattern is a test on it that writes nothing. Desugar.cs turns these into tests, ifs and sequences before the order pass.
 
 // `input is pattern`: whether the value of Input matches. With Local of a reference type, the pattern is tested on Local, which first takes the input
 // as an object of its type (null when it is not one). With Local of a value type (the input is of that type, or a `T?` of it), Local takes the value when the pattern matches

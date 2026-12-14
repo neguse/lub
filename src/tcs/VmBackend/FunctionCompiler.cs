@@ -1206,7 +1206,7 @@ public sealed class FunctionCompiler
             case IlNumericConvert:
                 return true;
             case IlBin b:
-                return b.Op != IlBinOp.And && b.Op != IlBinOp.Or && b.Op != IlBinOp.Coalesce;
+                return b.Op != IlBinOp.And && b.Op != IlBinOp.Or;
         }
         return false;
     }
@@ -1996,17 +1996,6 @@ public sealed class FunctionCompiler
     private Val Bin(IlBin b, Val? dest)
     {
         var resultType = TypeOf(b);
-        if (b.Op == IlBinOp.Coalesce)
-        {
-            // Null coalescing: the left if it is not null, otherwise the right (the right is evaluated only when needed)
-            var d = dest != null ? dest : Temp(resultType);
-            var end = new Label();
-            ExprAs(b.L, resultType, d);
-            Jump(Op.JNN, end, d.Reg);
-            ExprAs(b.R, resultType, d);
-            Mark(end);
-            return d;
-        }
         if ((b.Op == IlBinOp.Eq || b.Op == IlBinOp.Ne) && (TypeOf(b.L).Tag == VT.Nullable || TypeOf(b.R).Tag == VT.Nullable))
         {
             // Comparing T? with null checks for a value; comparing two T? is lifted equality (il-spec §3)

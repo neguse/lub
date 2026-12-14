@@ -433,9 +433,14 @@ public sealed class Flow
             else
             {
                 Expr(bin.L);
-                if (bin.Op == BoundBinaryOp.Coalesce) Maybe(bin.R);
-                else Expr(bin.R);
+                Expr(bin.R);
             }
+            return;
+        }
+        if (e is BoundCoalesce coalesce)
+        {
+            Expr(coalesce.L);
+            Maybe(coalesce.R);
             return;
         }
         if (e is BoundUnary unary)

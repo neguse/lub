@@ -86,9 +86,8 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 |---|---|
 | `IlBin` の AddNum、Sub、Mul、DivNum、RemNum、Lt、Le、Gt、Ge | 両方が整数か、両方が float (int と float が出会う所は、builder が int を float に変換する。演算は int を float に上げない) |
 | `IlBin` の And、Or | 両方が bool |
-| `IlBin` の Concat | 両方が string (整数は `IntToString`、float は `FloatToString` などで文字列にして渡す) |
+| `IlBin` の Concat | 両方が string (整数は `IntToString`、float は `FloatToString` などで文字列にして渡す)。null の string は空の文字列として連結する |
 | `IlBin` の Eq、Ne | 同じ型。片方が null の literal でもよい。整数の型どうしは違う型でもよい。型の違う参照 (interface と class など) は、両方を `IlUpcast` で object にして比べる |
-| `IlBin` の Coalesce | 同じ型の参照 (右は null の literal でもよい)。左が null でなければ左、null なら右。右は左が null のときだけ評価する |
 | `IlBin` の BitAnd、BitOr、BitXor、Shl、Shr | 両方が整数 |
 | `IlUn` の Neg | 数値 |
 | `IlUn` の Not | bool |
@@ -151,7 +150,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlStaticField(Field) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Field の Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
 | IlIndex(Recv, Idx, PlusOne) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key |
 | IlLen(E) | List.Count / 配列の Length |
-| IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr / Coalesce (参照の `??`、および連結の中で null の string を "" にする所)。整数の除算と剰余は IlCall(IntDiv / IntRem)、float→int cast は IlCall(FloatToInt) (0 方向 truncation)、`(char)x` は IlCall(IntToChar) (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Coalesce は null の合体 (左が null でなければ左、null なら右を評価する。文字列の連結の operand の null を `""` にする `x Coalesce ""` など)。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
+| IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr。整数の除算と剰余は IlCall(IntDiv / IntRem)、float→int cast は IlCall(FloatToInt) (0 方向 truncation)、`(char)x` は IlCall(IntToChar) (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Concat は null の string を空の文字列として連結する。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
 | IlCall(Op, Args) | 組み込みの runtime の操作。Op は `BuiltinOp` で、受ける引数と、operation か値を作るだけか (Effect) は `Compiler/BuiltinTable.cs` の行が決める (検査が見る)。主なもの (§13: `Math*`、`String*`、`List*` (`ListAdd`、`ListRemoveAt` は 0 始まりの添字。`ListClear` と `DictClear` は receiver だけを引数に取り、runtime の clear になる)、`Dict*`、`HashSet*`、`Queue*`、`Char*`、`Utf8*`、`Random*` (Random を最初の引数に取る)、`WriteLine` / `WriteLineEmpty` / `Write` (Console.WriteLine / Write)、`GetEnv`、`IntParse` / `FloatParse` (int.Parse / float.Parse)、`CharToString` (char → 1 byte string)、`StringToUpper` / `StringToLower`、`FloatRem` (f32 の %)、`RefEq` (参照の比較)、`GcCollect` (GC.Collect)、`IntDiv`、`IntRem`、`IntToString` / `FloatToString` / `BoolToString` / `ValueToString` (文字列化) など)。数の型で違う runtime の関数になる操作は型ごとの行 (`MathMinInt` / `MathMinFloat`) で、省ける引数を持つ method は行が分かれる (`MathRound` / `MathRoundDigits`、`StringSplit` / `StringSplitWhite`、`ListSort` / `ListSortBy`) |
@@ -177,7 +176,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlWith(Src, Overrides) | record with (shallow copy + 上書き)。Overrides は member (field への参照) と値の組。record class なら実行時型の layout で copy、record struct なら値 copy |
 | IlNullableWrap(E, Type) | T → T? (Type = T) |
 | IlUpcast(E) | 広い型への暗黙の変換。`Ty` が行き先の型: class → 基底 class、class → 実装する interface、interface → 継承元の interface、参照 → object、値 → object (box) |
-| IlAs(E) | 狭い型への変換 (C# の `as`)。`Ty` が行き先の class、interface、string: 実行時の型がそれに合えばその参照、合わなければ null。pattern の変数は入力をこれで受け取り、その後で変数に対して pattern を照合する |
+| IlAs(E) | 狭い型への変換 (C# の `as`)。`Ty` が行き先の class、interface、string: 実行時の型がそれに合えばその参照、合わなければ null。型の test でもあり、入力をその型の object として読む pattern (変数、property、`and` の右) は、入力の型をこれで 1 度だけ test し、その後は null でないかだけを test する |
 | IlNullableHasValue(E) | HasValue / `!= null` / `is not null` |
 | IlNullableValue(E) | .Value (値なしは fault) |
 | IlNullableGetOrDefault(E, Default) | `??` / GetValueOrDefault。Default は T か T?、値なしのときだけ評価 |

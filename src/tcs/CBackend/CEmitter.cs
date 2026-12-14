@@ -1526,14 +1526,6 @@ public sealed class CEmitter
 
         if (binary.Op == IlBinOp.And || binary.Op == IlBinOp.Or)
             return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
-        if (binary.Op == IlBinOp.Coalesce)
-        {
-            if (leftType.Kind == CTypeKind.Null) return right;
-            // C names the left side twice (the test and the value): one that does something is evaluated once, into a variable
-            if (IsInert(binary.L)) return "(" + left + " != NULL ? " + left + " : " + right + ")";
-            var held = Temp("coalesce");
-            return "({ " + leftType.CName + " " + held + " = " + left + "; " + held + " != NULL ? " + held + " : " + right + "; })";
-        }
         return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
     }
 
@@ -1615,7 +1607,6 @@ public sealed class CEmitter
             case IlBinOp.Ge: return "Ge";
             case IlBinOp.And: return "And";
             case IlBinOp.Or: return "Or";
-            case IlBinOp.Coalesce: return "Coalesce";
             case IlBinOp.BitAnd: return "BitAnd";
             case IlBinOp.BitOr: return "BitOr";
             case IlBinOp.BitXor: return "BitXor";

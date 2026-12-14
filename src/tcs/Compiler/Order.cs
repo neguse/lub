@@ -8,7 +8,7 @@ namespace Tcs;
 // An operation is the whole value of its statement: the initial value of a local, the value assigned to a local, the value returned, or an expression statement.
 // An operation in any other position goes to a temporary, in order; an operand to its left whose value it could change (one that is not stable:
 // not a literal, `this`, a local nothing writes meanwhile, a temporary) goes to a temporary before it.
-// The right operand of `&&`, `||` and `??` and the arms of `?:` are evaluated only when they are needed: when one has an operation, the choice becomes
+// The right operand of `&&` and `||` and the arms of `?:` are evaluated only when they are needed: when one has an operation, the choice becomes
 // statements. In the position of a condition (of an if or of a loop) it is a jump: each operand is tested in turn and leaves a labeled statement,
 // so the condition is never made a value. Anywhere else the value goes to a temporary that an if writes.
 // The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
@@ -698,34 +698,20 @@ public sealed class Order
     // The operators that evaluate their right operand only when the left one does not decide the value
     private static bool Lazy(BoundBinaryOp op)
     {
-        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr || op == BoundBinaryOp.Coalesce;
+        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr;
     }
 
-    // `l && r`, `l || r` and `l ?? r`: r is evaluated only when l does not decide. When r has an operation, it goes under an if that writes the value to a temporary
+    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r has an operation, it goes under an if that writes the value to a temporary
     private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
     {
         if (!Acts(bin.R)) return bin with { L = Pure(bin.L, acc), R = Value(bin.R, acc) };
         var left = Value(bin.L, acc);
         var inner = new List<BoundStat>();
         var right = Value(bin.R, inner);
-        // `l ?? r` on a `T?`: the result is the T that l has (or l itself when the result is a `T?`), and else r
-        if (bin.Op == BoundBinaryOp.Coalesce && left.Type.Kind == TypeKind.Nullable)
-        {
-            var held = IsStable(left) ? left : Pin(left, acc);
-            var given = Declare(bin.Type, bin.Pos, acc);
-            BoundExpr has = bin.Type.Kind == TypeKind.Nullable ? held : new BoundConversion(BoundConversionKind.FromNullable, held, bin.Type, bin.Pos);
-            var take = new List<BoundStat>();
-            take.Add(new BoundExprStat(new BoundAssign(given, has, bin.Type, bin.Pos), bin.Pos));
-            inner.Add(new BoundExprStat(new BoundAssign(given, right, bin.Type, bin.Pos), bin.Pos));
-            acc.Add(new BoundIf(new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, bin.Pos), new BoundBlock(take), new BoundBlock(inner), bin.Pos));
-            return given;
-        }
         var result = Pin(left, acc);
         inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Pos), bin.Pos));
         BoundExpr test = result;
         if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Pos);
-        else if (bin.Op == BoundBinaryOp.Coalesce)
-            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundConst(new ConstValue(ConstKind.Null), bin.Type, bin.Pos), TypeSym.BoolType, bin.Pos);
         acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Pos));
         return result;
     }
@@ -917,8 +903,8 @@ public sealed class Order
         if (e is ElementPlace || e is IndexerPlace || e is BoundBuiltinMember || e is BoundOutCall) return true;
         // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
         if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
-        // What the pattern pass and this pass open: they have statements
-        if (e is BoundSequence || e is BoundIsPattern || e is BoundSwitchExpr) return true;
+        // What a lowering pass opens: it has statements
+        if (e is BoundSequence) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
         if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundWith || e is BoundItems || e is BoundEntries || e is BoundListCopy || e is BoundRecord) return true;
         if (e is BoundLifted lifted && Faults(lifted.Op)) return true;

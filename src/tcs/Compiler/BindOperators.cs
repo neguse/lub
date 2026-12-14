@@ -635,7 +635,7 @@ public sealed class OperatorBinder
             var first = _b.Val(a, bin.Left);
             var second = _b.Val(b, bin.Right);
             if (first.Type.Canon != lt.Canon || second.Type.Canon != rt.Canon) return No("operator ?? on " + first.Type.Name + " and " + second.Type.Name, type, origin);
-            return new BoundBinary(BoundBinaryOp.Coalesce, first, second, type, origin);
+            return new BoundCoalesce(first, second, type, origin);
         }
         if (IsNullable(lt) || IsNullable(rt)) return Lifted(bin, a, b, type, origin);
         BoundBinaryOp op;

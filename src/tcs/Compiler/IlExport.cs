@@ -706,7 +706,7 @@ public sealed class IlExporter
 
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → closed instance → patterns → order → copies → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier).
+    // Each goes bound tree → closed instance → desugar → order → copies → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier).
     // One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBody body)
     {
@@ -722,7 +722,7 @@ public sealed class IlExporter
             if (closing.Broken.Count > 0 || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
         }
         else if (Instances.Any && VerifyStages && new Instantiator(Instances, null, null, _temps).Body(bound) != bound) _internal.Add("instantiate: a body whose summary names nothing generic changes when it is closed");
-        var core = new LowerPatterns().Body(closed);
+        var core = new Desugar().Body(closed);
         if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
         var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);
         var broken = VerifyStages ? Order.Violation(ordered) : "";

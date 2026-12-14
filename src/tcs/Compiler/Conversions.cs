@@ -760,12 +760,12 @@ public sealed class Conversions
         if (value.Type.IsValueType)
         {
             BoundExpr on = IlTypes.IsMutableStruct(value.Type) && !Copy.IsFresh(value) ? new BoundCopy(value, value.Type, origin) : value;
-            return new BoundBinary(BoundBinaryOp.Coalesce, new BoundCall(on, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
+            return new BoundCoalesce(new BoundCall(on, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         }
         var before = new List<BoundStat>();
         var held = temps.Temp(value, before);
         BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
         BoundExpr text = new BoundConditional(new BoundBinary(BoundBinaryOp.RefNe, held, none, TypeSym.BoolType, origin), new BoundCall(held, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
-        return new BoundSequence(before, new BoundBinary(BoundBinaryOp.Coalesce, text, empty, TypeSym.StringType, origin), TypeSym.StringType, origin);
+        return new BoundSequence(before, new BoundCoalesce(text, empty, TypeSym.StringType, origin), TypeSym.StringType, origin);
     }
 }
