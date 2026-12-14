@@ -116,6 +116,9 @@ typedef struct Process {
   // Set when the window is closed or the XR session ends (App.Quit uses the
   // App's quit_requested)
   bool quit_requested;
+  // --control: input comes only from the program that drives lub, and the OS
+  // gives only the closing and resizing of the window (src/host_api.c)
+  bool controlled;
   // The last resource handle issued.
   // Apps in the same process share the numbering, so one app's handle never
   // points to another app's resource

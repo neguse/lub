@@ -229,7 +229,7 @@ bool app_backend_init(App *app) {
 bool process_frame_waits_for_gpu(Process *proc) {
   if (!capture_state_in_flight(&proc->capture))
     return false;
-  if (capture_state_finish(&proc->capture))
+  if (capture_state_finish(&proc->capture) && proc->capture.then_exit)
     proc->capture_then_exit = true;
   return true;
 }
@@ -280,12 +280,14 @@ void process_frame_submit(Process *proc) {
   bool capture_before_end_frame =
       g_backend && g_backend->capture_before_end_frame;
   gpu_time_frame_end(proc);
-  if (capture_before_end_frame && capture_state_drain(&proc->capture, proc))
+  if (capture_before_end_frame && capture_state_drain(&proc->capture, proc) &&
+      proc->capture.then_exit)
     proc->capture_then_exit = true;
   g_backend->end_frame(proc);
   proc->in_frame = false;
   process_count_fps(proc);
-  if (!capture_before_end_frame && capture_state_drain(&proc->capture, proc))
+  if (!capture_before_end_frame && capture_state_drain(&proc->capture, proc) &&
+      proc->capture.then_exit)
     proc->capture_then_exit = true;
 }
 

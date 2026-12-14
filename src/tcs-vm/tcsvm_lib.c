@@ -489,16 +489,10 @@ static TvmStatus float_tryparse(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 }
 
 static TvmStatus io_write(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  (void)vm;
   (void)r;
   const TvmString *s = S(a[0]);
-  if (s) {
-    fwrite(STR_DATA(s), 1, (size_t)s->len, stdout);
-    /* Console.Write also flushes once a line is complete (outputs line by line,
-     * like Console.WriteLine) */
-    if (memchr(STR_DATA(s), '\n', (size_t)s->len))
-      fflush(stdout);
-  }
+  if (s)
+    tvm_write(vm, STR_DATA(s), (size_t)s->len);
   return TVM_OK;
 }
 

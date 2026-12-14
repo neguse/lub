@@ -64,94 +64,57 @@ static int gamepad_slot(Process *proc, SDL_JoystickID id) {
   return -1;
 }
 
-// Put it in the first free slot.
-static void gamepad_add(Process *proc, SDL_JoystickID id) {
-  if (gamepad_slot(proc, id) >= 0)
-    return;
+// Put it in the first free slot. The slot, or -1 if every slot is taken.
+static int gamepad_add(Process *proc, SDL_JoystickID id) {
+  int slot = gamepad_slot(proc, id);
+  if (slot >= 0)
+    return slot;
   for (int i = 0; i < LUB_GAMEPAD_SLOTS; ++i) {
     if (proc->gamepads[i])
       continue;
     proc->gamepads[i] = SDL_OpenGamepad(id);
     proc->gamepad_ids[i] = id;
-    return;
+    return proc->gamepads[i] ? i : -1;
   }
+  return -1;
 }
 
-// SDL sends the releases of held buttons as button events before REMOVED.
-static void gamepad_remove(Process *proc, SDL_JoystickID id) {
+// The slot it was in, or -1 if it had none.
+static int gamepad_remove(Process *proc, SDL_JoystickID id) {
   int slot = gamepad_slot(proc, id);
   if (slot < 0)
-    return;
+    return -1;
   SDL_CloseGamepad(proc->gamepads[slot]);
   proc->gamepads[slot] = NULL;
-}
-
-_Static_assert(SDL_GAMEPAD_BUTTON_COUNT <= 32,
-               "gamepad buttons are kept in a uint32_t bit mask");
-
-static void gamepad_button(App *app, const SDL_GamepadButtonEvent *e) {
-  int slot = gamepad_slot(app->proc, e->which);
-  if (slot < 0 || e->button >= SDL_GAMEPAD_BUTTON_COUNT)
-    return;
-  uint32_t bit = UINT32_C(1) << e->button;
-  if (e->down)
-    app->input.pad_pressed[slot] |= bit;
-  else
-    app->input.pad_released[slot] |= bit;
+  return slot;
 }
 
 // Convert an SDL axis (-32768..32767) to an Input.GamepadAxis value.
 // Sticks are divided so the ends are -1 and 1, and triggers (0..32767) become
 // 0..1.
-static float pad_axis(SDL_Gamepad *pad, int axis) {
-  int value = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)axis);
+static float pad_axis(int axis, int value) {
   if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
       axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
     return value > 0 ? (float)value / 32767.0f : 0.0f;
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
-// Copy what is currently held (keys, mouse buttons and position, gamepads) from
-// SDL's state. Press / release edges and motion totals are accumulated by
-// events.
-static void input_sample(App *app) {
-  InputState *in = &app->input;
-  int n = 0;
-  const bool *keys = SDL_GetKeyboardState(&n);
-  memset(in->keys, 0, sizeof(in->keys));
-  if (keys)
-    memcpy(in->keys, keys,
-           (size_t)(n < SDL_SCANCODE_COUNT ? n : SDL_SCANCODE_COUNT));
-  float px = 0.0f, py = 0.0f;
-  in->mouse_buttons = SDL_GetMouseState(&px, &py);
-  float density = lub_host_pixel_density(app->proc);
-  int main_x = 0, main_y = 0, main_w = 0, main_h = 0;
-  lub_host_main_rect(app->proc, &main_x, &main_y, &main_w, &main_h);
-  in->mouse_x = px * density - (float)main_x;
-  in->mouse_y = py * density - (float)main_y;
-  for (int i = 0; i < LUB_GAMEPAD_SLOTS; ++i) {
-    SDL_Gamepad *pad = app->proc->gamepads[i];
-    in->pad_connected[i] = pad != NULL;
-    in->pad_down[i] = 0;
-    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
-      in->pad_axes[i][a] = pad ? pad_axis(pad, a) : 0.0f;
-    for (int b = 0; pad && b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
-      if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)b))
-        in->pad_down[i] |= UINT32_C(1) << b;
-  }
-}
-
 // Keep the runtime running even if gamepads are unavailable (even if subsystem
 // init fails).
-static void gamepads_init(Process *proc) {
+// The pads that are there at startup are folded in as connected.
+static void gamepads_init(App *app) {
   if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
     SDL_Log("gamepad init failed: %s", SDL_GetError());
     return;
   }
   int count = 0;
   SDL_JoystickID *ids = SDL_GetGamepads(&count);
-  for (int i = 0; ids && i < count; ++i)
-    gamepad_add(proc, ids[i]);
+  for (int i = 0; ids && i < count; ++i) {
+    InputEvent added = {.kind = INPUT_PAD_ADDED};
+    added.slot = gamepad_add(app->proc, ids[i]);
+    if (added.slot >= 0)
+      input_fold(&app->input, &added);
+  }
   SDL_free(ids);
 }
 
@@ -224,7 +187,10 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
       }
     }
   }
-  gamepads_init(proc);
+  gamepads_init(app);
+  if (proc->window &&
+      (SDL_GetWindowFlags(proc->window) & SDL_WINDOW_INPUT_FOCUS))
+    input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
   return lub_api_ctx(app);
 }
 
@@ -273,8 +239,9 @@ void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
 
 // Values of EventData.Mods
 static int32_t event_mods(SDL_Keymod mod) {
-  return ((mod & SDL_KMOD_SHIFT) ? 1 : 0) | ((mod & SDL_KMOD_CTRL) ? 2 : 0) |
-         ((mod & SDL_KMOD_ALT) ? 4 : 0);
+  return ((mod & SDL_KMOD_SHIFT) ? INPUT_MOD_SHIFT : 0) |
+         ((mod & SDL_KMOD_CTRL) ? INPUT_MOD_CTRL : 0) |
+         ((mod & SDL_KMOD_ALT) ? INPUT_MOD_ALT : 0);
 }
 
 // Values of EventData.Typed and Plain. The keymap is the OS layout on native;
@@ -286,95 +253,111 @@ static int32_t event_char(SDL_Scancode scancode, SDL_Keymod mod) {
   return (int32_t)k;
 }
 
-static bool translate_event(App *app, const SDL_Event *e, LubEventData *out) {
+// The input event of an SDL input event: the OS keymap fills the characters,
+// and the window's scale and safe area the position. false if the event is not
+// input, or is input of a device lub does not track (a gamepad without a slot).
+static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
   memset(out, 0, sizeof(*out));
   out->mods = event_mods(SDL_GetModState());
   float density = lub_host_pixel_density(app->proc);
   int main_x = 0, main_y = 0, main_w = 0, main_h = 0;
   lub_host_main_rect(app->proc, &main_x, &main_y, &main_w, &main_h);
   switch (e->type) {
-  case SDL_EVENT_QUIT:
-    app->proc->quit_requested = true;
-    out->kind = LUB_EVENT_KIND_QUIT;
-    return true;
-  case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-    app->proc->pending_resize = true;
-    out->kind = LUB_EVENT_KIND_WINDOW_RESIZE;
-    out->x = (float)e->window.data1;
-    out->y = (float)e->window.data2;
-    return true;
   case SDL_EVENT_KEY_DOWN:
-    if (!e->key.repeat && e->key.scancode < SDL_SCANCODE_COUNT)
-      app->input.key_pressed[e->key.scancode] = true;
-    out->kind = LUB_EVENT_KIND_KEY_DOWN;
-    out->key = (int32_t)e->key.scancode;
-    out->mods = event_mods(e->key.mod);
-    out->typed = event_char(e->key.scancode, e->key.mod);
-    out->plain = event_char(e->key.scancode, SDL_KMOD_NONE);
-    return true;
   case SDL_EVENT_KEY_UP:
-    if (e->key.scancode < SDL_SCANCODE_COUNT)
-      app->input.key_released[e->key.scancode] = true;
-    out->kind = LUB_EVENT_KIND_KEY_UP;
-    out->key = (int32_t)e->key.scancode;
+    out->kind = e->type == SDL_EVENT_KEY_DOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
+    out->code = (int32_t)e->key.scancode;
+    out->repeat = e->key.repeat;
     out->mods = event_mods(e->key.mod);
     out->typed = event_char(e->key.scancode, e->key.mod);
     out->plain = event_char(e->key.scancode, SDL_KMOD_NONE);
     return true;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    app->input.mouse_pressed_mask |= input_mouse_bit(e->button.button);
-    out->kind = LUB_EVENT_KIND_MOUSE_BUTTON_DOWN;
-    out->button = e->button.button;
-    out->x = e->button.x * density - (float)main_x;
-    out->y = e->button.y * density - (float)main_y;
-    return true;
   case SDL_EVENT_MOUSE_BUTTON_UP:
-    app->input.mouse_released_mask |= input_mouse_bit(e->button.button);
-    out->kind = LUB_EVENT_KIND_MOUSE_BUTTON_UP;
-    out->button = e->button.button;
+    out->kind = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? INPUT_MOUSE_DOWN
+                                                       : INPUT_MOUSE_UP;
+    out->code = e->button.button;
     out->x = e->button.x * density - (float)main_x;
     out->y = e->button.y * density - (float)main_y;
     return true;
   case SDL_EVENT_MOUSE_MOTION:
-    app->input.mouse_rel_x += e->motion.xrel * density;
-    app->input.mouse_rel_y += e->motion.yrel * density;
-    out->kind = LUB_EVENT_KIND_MOUSE_MOTION;
+    out->kind = INPUT_MOUSE_MOVE;
     out->x = e->motion.x * density - (float)main_x;
     out->y = e->motion.y * density - (float)main_y;
     out->dx = e->motion.xrel * density;
     out->dy = e->motion.yrel * density;
     return true;
-  case SDL_EVENT_GAMEPAD_ADDED:
-    gamepad_add(app->proc, e->gdevice.which);
-    out->kind = LUB_EVENT_KIND_OTHER;
-    return true;
-  case SDL_EVENT_GAMEPAD_REMOVED:
-    gamepad_remove(app->proc, e->gdevice.which);
-    out->kind = LUB_EVENT_KIND_OTHER;
-    return true;
-  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-  case SDL_EVENT_GAMEPAD_BUTTON_UP:
-    gamepad_button(app, &e->gbutton);
-    out->kind = LUB_EVENT_KIND_OTHER;
-    return true;
   case SDL_EVENT_MOUSE_WHEEL:
-    app->input.mouse_wheel_x += e->wheel.x;
-    app->input.mouse_wheel_y += e->wheel.y;
-    out->kind = LUB_EVENT_KIND_MOUSE_WHEEL;
+    out->kind = INPUT_MOUSE_WHEEL;
     out->dx = e->wheel.x;
     out->dy = e->wheel.y;
     return true;
-  default:
-    out->kind = LUB_EVENT_KIND_OTHER;
+  case SDL_EVENT_GAMEPAD_ADDED:
+    out->kind = INPUT_PAD_ADDED;
+    out->slot = gamepad_add(app->proc, e->gdevice.which);
+    return out->slot >= 0;
+  case SDL_EVENT_GAMEPAD_REMOVED:
+    // SDL sends the releases of held buttons as button events before this
+    out->kind = INPUT_PAD_REMOVED;
+    out->slot = gamepad_remove(app->proc, e->gdevice.which);
+    return out->slot >= 0;
+  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+  case SDL_EVENT_GAMEPAD_BUTTON_UP:
+    out->kind = e->gbutton.down ? INPUT_PAD_DOWN : INPUT_PAD_UP;
+    out->slot = gamepad_slot(app->proc, e->gbutton.which);
+    out->code = e->gbutton.button;
+    return out->slot >= 0;
+  case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    out->kind = INPUT_PAD_AXIS;
+    out->slot = gamepad_slot(app->proc, e->gaxis.which);
+    out->code = e->gaxis.axis;
+    out->x = pad_axis(e->gaxis.axis, e->gaxis.value);
+    return out->slot >= 0;
+  case SDL_EVENT_WINDOW_FOCUS_GAINED:
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    out->kind = e->type == SDL_EVENT_WINDOW_FOCUS_GAINED ? INPUT_FOCUS_GAINED
+                                                         : INPUT_FOCUS_LOST;
     return true;
+  default:
+    return false;
   }
 }
 
-// A translated event is passed to OnEvent, so advance the declaration boundary.
+// An event passed to OnEvent advances the declaration boundary.
+void lub_host_input(App *app, const InputEvent *e, LubEventData *out) {
+  input_fold(&app->input, e);
+  input_event_data(e, out);
+  app->declare_epoch++;
+}
+
 bool lub_host_translate_event(App *app, const SDL_Event *e, LubEventData *out) {
-  if (!translate_event(app, e, out))
-    return false;
-  input_sample(app);
+  // Under --control the program that drives lub gives all of the input, and
+  // only closing and resizing the window come from the OS
+  bool os_input = !app->proc->controlled;
+  InputEvent input;
+  if (os_input && os_input_event(app, e, &input)) {
+    lub_host_input(app, &input, out);
+    return true;
+  }
+  memset(out, 0, sizeof(*out));
+  out->mods = event_mods(SDL_GetModState());
+  switch (e->type) {
+  case SDL_EVENT_QUIT:
+    app->proc->quit_requested = true;
+    out->kind = LUB_EVENT_KIND_QUIT;
+    break;
+  case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    app->proc->pending_resize = true;
+    out->kind = LUB_EVENT_KIND_WINDOW_RESIZE;
+    out->x = (float)e->window.data1;
+    out->y = (float)e->window.data2;
+    break;
+  default:
+    if (!os_input)
+      return false;
+    out->kind = LUB_EVENT_KIND_OTHER;
+    break;
+  }
   app->declare_epoch++;
   return true;
 }
@@ -427,7 +410,6 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
     return false;
   }
   app->declare_epoch++;
-  input_sample(app);
   ui_new_frame(app, (float)app->proc->frame_dt, w, h);
   pick_frame_begin(app);
   profile_begin_scope(&app->profile, "script.onFrame");
@@ -436,26 +418,11 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
   return true;
 }
 
-// Clear press / release edges and the motion and wheel totals (after OnFrame)
-static void input_latch_clear(App *app) {
-  InputState *in = &app->input;
-  memset(in->key_pressed, 0, sizeof(in->key_pressed));
-  memset(in->key_released, 0, sizeof(in->key_released));
-  in->mouse_pressed_mask = 0;
-  in->mouse_released_mask = 0;
-  in->mouse_rel_x = 0.0f;
-  in->mouse_rel_y = 0.0f;
-  in->mouse_wheel_x = 0.0f;
-  in->mouse_wheel_y = 0.0f;
-  memset(in->pad_pressed, 0, sizeof(in->pad_pressed));
-  memset(in->pad_released, 0, sizeof(in->pad_released));
-}
-
 void lub_host_frame_end(LubContext *ctx, bool frame_ok) {
   App *app = lub_api_app(ctx);
   uint64_t profile_frame = app->frame_index;
   profile_end_scope(&app->profile, "script.onFrame");
-  input_latch_clear(app);
+  input_frame_clear(&app->input);
   profile_begin_scope(&app->profile, "runtime.pass_guard");
   if (pass_state_in_pass(&app->pass))
     pass_state_end(&app->pass);

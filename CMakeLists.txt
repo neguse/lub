@@ -251,6 +251,7 @@ set(LUB_SOURCES
   src/backend_choice.c
   src/api_xr.c
   src/host_api.c
+  src/input.c
   src/api_core.c
   src/api_gfx.c
   src/api_bindings.c
@@ -362,7 +363,7 @@ endif()
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
 # library: custom players (their own main with statically linked native extensions) link the same one (include/lub/lub_vm.h)
-add_library(lub_vm_player STATIC src/vm_player.c)
+add_library(lub_vm_player STATIC src/vm_player.c src/control.c)
 if(NOT LUB_WASM)
   target_sources(lub_vm_player PRIVATE src/vm_project.c)
 endif()

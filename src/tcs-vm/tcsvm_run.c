@@ -40,12 +40,27 @@ static TvmStatus fault(TvmVm *vm, TvmFrame *base, TvmFrame *ci,
   return TVM_FAULT;
 }
 
-/* Console.WriteLine. Flushes per line (lines do not pile up even when stdout is
- * a file or a pipe) */
-static void print_line(const char *s, size_t n) {
-  fwrite(s, 1, n, stdout);
-  fputc('\n', stdout);
-  fflush(stdout);
+void tvm_set_write(TvmVm *vm, TvmWriteFn fn, void *user) {
+  vm->write = fn;
+  vm->write_user = user;
+}
+
+/* Flushes stdout per line (lines do not pile up even when stdout is a file or a
+ * pipe) */
+void tvm_write(TvmVm *vm, const char *text, size_t len) {
+  if (vm->write) {
+    vm->write(vm->write_user, text, len);
+    return;
+  }
+  fwrite(text, 1, len, stdout);
+  if (memchr(text, '\n', len))
+    fflush(stdout);
+}
+
+/* Console.WriteLine */
+static void print_line(TvmVm *vm, const char *s, size_t n) {
+  tvm_write(vm, s, n);
+  tvm_write(vm, "\n", 1);
 }
 
 #if defined(__GNUC__) && !defined(TVM_SWITCH_DISPATCH)
@@ -1050,26 +1065,26 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(PRINT_I32) {
     char buf[TCS_FORMAT_I32_MAX];
-    print_line(buf, tcs_format_i32(RA.i, buf));
+    print_line(vm, buf, tcs_format_i32(RA.i, buf));
     NEXT;
   }
   CASE(PRINT_F32) {
     char buf[TCS_FORMAT_F32_MAX];
     size_t n = tcs_format_f32(RA.f, buf);
-    print_line(buf, n);
+    print_line(vm, buf, n);
     NEXT;
   }
   CASE(PRINT_B) {
     char buf[TCS_FORMAT_BOOL_MAX];
-    print_line(buf, tcs_format_bool(RA.i, buf));
+    print_line(vm, buf, tcs_format_bool(RA.i, buf));
     NEXT;
   }
   CASE(PRINT_S) {
     const TvmString *s = (const TvmString *)RA.p;
     if (s)
-      print_line(STR_DATA(s), (size_t)s->len);
+      print_line(vm, STR_DATA(s), (size_t)s->len);
     else
-      print_line("", 0);
+      print_line(vm, "", 0);
     NEXT;
   }
   CASE(TRACE) {

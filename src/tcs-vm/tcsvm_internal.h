@@ -384,8 +384,10 @@ struct TvmVm {
      debt reaches limit, it collects at a frame boundary (tvm_frame_end) or an
      interpreter allocation point */
   size_t gc_debt, gc_limit, gc_live, gc_count;
-  bool gc_stress; /* Collects at every allocation point and frame boundary
-                     (finds root leaks through differences in output) */
+  bool gc_stress;   /* Collects at every allocation point and frame boundary
+                       (finds root leaks through differences in output) */
+  TvmWriteFn write; /* Console output (tvm_set_write; NULL = stdout) */
+  void *write_user;
   /* Reference locations held by the runtime C (the List.Sort work area and the
    * buffer being sorted) */
   void **pins[TVM_MAX_PINS];

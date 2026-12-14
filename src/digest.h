@@ -14,6 +14,9 @@ struct App;
 typedef struct DigestState {
   bool enabled;
   uint64_t h;
+  // Where the value of a frame goes (--control). NULL prints a line to stdout
+  void (*sink)(void *user, uint64_t frame, uint64_t hash);
+  void *sink_user;
 } DigestState;
 
 void digest_tag(struct App *app, const char *tag);

@@ -142,6 +142,29 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return started;
     }
 
+    /// <summary>Starts lub with --control added to args and returns the program's end of the protocol. Lines both ways go to the log.</summary>
+    public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
+    {
+        var info = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = cwd ?? Site.Root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+        };
+        foreach (var a in args) info.ArgumentList.Add(a);
+        info.ArgumentList.Add("--control");
+        foreach (var (key, value) in env ?? new Dictionary<string, string?>())
+        {
+            if (value == null) info.Environment.Remove(key);
+            else info.Environment[key] = value;
+        }
+        Log("$ (controlled) " + exe + " " + string.Join(" ", info.ArgumentList));
+        var controlled = new Controlled(new Process { StartInfo = info }, Log);
+        cancel.Register(controlled.Kill);
+        return controlled;
+    }
+
     /// <summary>Exec, and the test fails unless the process exits with 0.</summary>
     public async Task<Output> Must(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null,
         TimeSpan? timeout = null)
