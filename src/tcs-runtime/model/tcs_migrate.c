@@ -135,13 +135,13 @@ TCS_MODEL_API const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold,
         mt->change = TCS_MAP_RELAYOUT;
         err = map_fields(m, mt, j);
       }
-    } else if (n->tkind == TCS_T_DICT &&
+    } else if ((n->tkind == TCS_T_DICT || n->tkind == TCS_T_SET) &&
                !tcs_same_info(oldtypes, nold,
                               (TcsInfo){o->key_kind, o->key_type}, newtypes,
                               nnew, (TcsInfo){n->key_kind, n->key_type})) {
       mt->mismatch = "has a different key";
     } else if (n->tkind == TCS_T_ARRAY || n->tkind == TCS_T_LIST ||
-               n->tkind == TCS_T_DICT) {
+               n->tkind == TCS_T_QUEUE || n->tkind == TCS_T_DICT) {
       if (!tcs_same_info(oldtypes, nold, oe, newtypes, nnew, ne))
         mt->mismatch = "has a different element";
       else if (n->elem_kind == TCS_K_STRUCT && n->elem_type < nnew &&

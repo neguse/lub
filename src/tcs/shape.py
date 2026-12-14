@@ -391,6 +391,36 @@ HOSTS = ["src/tcs_build.c", "src/tcs_build.h", "src/vm_player.c", "web/player/ma
 
 
 # ---- the predicates ----
+CONTAINER_SHAPES = r"\btypedef struct (Tcs|Tvm)(List|Queue|HashSet|Dict|DictEntry|DictNode)\b"
+# A write to the state of a container (a field only a container has, or a field of a variable that names one; the GC moving the
+# storage is not a change): only runtime/containers changes a container
+_SET = r"\s*(\+\+|--|[-+*]?=(?!=))"
+CONTAINER_WRITE = (r"(->|\.)(version|head|nbuckets|entry_size|value_size|movable)" + _SET
+                   + r"|\b(l|list|q|queue|items|d|dict|set|copy|scratch|keys|values|range|out)(->|\.)(length|capacity|element_size|count|used)" + _SET
+                   + r"|(\+\+|--)\s*\w+(->|\.)(length|version|head|count|used)\b")
+
+
+def one_runtime():
+    """One implementation of each container: its shape is declared only in runtime/containers, the tcs VM, runtime/core and the C that
+    the C emitter writes change no field of a container, and the VM compiler makes a Queue and a HashSet of their own kinds and calls
+    their own operations."""
+    if not exists("src/tcs-runtime/containers"):
+        return ["src/tcs-runtime/containers: no such directory"]
+    runtime = files("src/tcs-runtime/containers", ".h") + files("src/tcs-runtime/containers", ".c")
+    vm = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
+    core = files("src/tcs-runtime/core", ".c") + files("src/tcs-runtime/core", ".h")
+    others = [p for p in vm + core if p not in runtime]
+    hits = find(others, CONTAINER_SHAPES)
+    hits += [f"{p}: no container shape" for p in ["src/tcs-runtime/containers/tcs_containers.h"] if not find([p], CONTAINER_SHAPES)]
+    hits += find(vm + core, CONTAINER_WRITE)
+    hits += find(["src/tcs/CBackend/CEmitter.cs", "tools/lub-gen/TcsBinding.cs"], CONTAINER_WRITE, strings=True)
+    hits += find(vm, r"\b(tvm_list_grow|tvm_list_insert0|tvm_list_remove_at|tvm_dict_find|tvm_dict_insert|tvm_dict_remove|dict_rebuild"
+                     r"|set_add|set_contains|set_remove|queue_empty)\b")
+    hits += find(["src/tcs/VmBackend/ModuleBuilder.cs"], r"IlTypeKind\.(Queue|HashSet):\s*return VType\.Of(List|Dict)\b")
+    hits += find(["src/tcs/VmBackend/FunctionCompiler.cs"], r"new IlCall\(BuiltinOp\.(List|Dict)\w*")
+    return hits
+
+
 # (id, what holds, enforced, check). The text quotes issue #1168 where it states the property.
 
 PREDICATES = [
@@ -438,8 +468,8 @@ PREDICATES = [
      lambda: test_named("Reload_KeepsTheFunctionsWhoseVersionIsTheSame")),
     ("one-migration-rule", "reload と state の復元は、static も含めて 1 つの移行の規則を使う", False,
      lambda: test_named("ReloadAndStateLoad_KeepTheSameStatics")),
-    ("one-runtime", "tcs VM と C の出力が同じ runtime の容器を使う", False,
-     lambda: find(files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h"), r"\b(TvmList|TvmDict)\b")),
+    ("one-runtime", "tcs VM と C の出力が同じ runtime の容器を使う", True,
+     one_runtime),
     ("c-bodies-in-vm", "C emitter が出した body を (identity, 版) で登録し、VM から呼ぶ", False,
      lambda: test_named("Vm_CallsTheCompiledBody_OfTheSameIdentityAndVersion")),
 

@@ -226,6 +226,8 @@ enum {
       9,           /* object. The value is any object (value types are boxed) */
   TVM_T_BOX = 10,  /* int / float / bool stored in an object */
   TVM_T_ENUM = 11, /* enum. Its members (a value of the enum is an i32) */
+  TVM_T_QUEUE = 12,
+  TVM_T_SET = 13, /* HashSet: its element is the key */
 };
 
 /* class flags */

@@ -3,6 +3,7 @@
    file). docs/tcs/object-model.md §10.2 */
 #include "tcsvm.h"
 
+#include "../tcs-runtime/containers/tcs_containers.h"
 #include "../tcs-runtime/fault/tcs_fault.h"
 #include "../tcs-runtime/fmt/tcs_fmt.h"
 #include "../tcs-runtime/math/tcs_math.h"

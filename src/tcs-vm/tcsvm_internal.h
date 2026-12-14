@@ -3,6 +3,7 @@
 #ifndef TCSVM_INTERNAL_H
 #define TCSVM_INTERNAL_H
 
+#include "../tcs-runtime/containers/tcs_containers.h"
 #include "../tcs-runtime/fault/tcs_fault.h"
 #include "../tcs-runtime/model/tcs_migrate.h"
 #include "../tcs-runtime/model/tcs_model.h"
@@ -93,49 +94,6 @@ _Static_assert(sizeof(TvmString) == sizeof(size_t),
 #endif
 
 #define STR_DATA(s) ((char *)(s) + sizeof(TvmString))
-
-typedef struct TvmList {
-  int32_t count, cap;
-  char *data;
-  /* Counts the changes that a foreach over the list does not survive and that
-     may leave the length as it was: a removal, Clear, Sort, storing to an
-     index. foreach reads it and the length at the start (LIST_VER, LIST_LEN)
-     and faults when either has moved (LIST_CHK), which also catches Add and
-     Insert (the changes that .NET's List<T> counts). A Queue is a List */
-  uint32_t version;
-} TvmList;
-
-/* Dictionary: the list of entries in insertion order (enumeration is in
-   insertion order, support-matrix §18; removed entries are holes with live = 0,
-   compacted on growth) and an open addressing table that looks up entry
-   indices. An entry is { hash, live, key, value (sequence of the type's leaves)
-   } */
-typedef struct TvmDictEntry {
-  uint32_t hash;
-  uint32_t live;
-  TvmSlot key;
-  /* Followed by the value (type->elem_size bytes, aligned to 8) */
-} TvmDictEntry;
-
-#define DICT_VALUE(e) ((char *)(e) + sizeof(TvmDictEntry))
-
-typedef struct TvmDict {
-  int32_t count; /* Live entries */
-  int32_t used;  /* Pushed entries (including removed ones) */
-  int32_t cap;   /* Capacity of the entry list */
-  int32_t nbuckets;
-  int32_t version;  /* Incremented each time a new key is added or Clear is
-                       called (foreach faults on additions during enumeration) */
-  char *entries;    /* blob */
-  int32_t *buckets; /* blob: entry index + 1. 0 is empty, -1 is removed */
-  /* For keys compared by identity: the heap's epoch when the table was last
-     built. The hash of such a key is its address, so when objects may have
-     moved the table is built again (dict_refresh) */
-  uint32_t epoch;
-} TvmDict;
-
-#define DICT_ENTRY(d, i)                                                       \
-  ((TvmDictEntry *)((d)->entries + (size_t)(i) * TVM_TYPE(d)->dict_entry))
 
 typedef struct TvmBox {
   TvmSlot value;
@@ -312,6 +270,8 @@ typedef struct TvmGcHeader {
 /* Object that is never collected (string constants; same value as
  * TCS_GC_STATIC) */
 #define TVM_GC_STATIC 2u
+/* An object in the old generation of the heap (same value as TCS_GC_OLD) */
+#define TVM_GC_OLD 4u
 /* Old object recreated by the reload migration (a bit that does not overlap
  * with the tcs flags) */
 #define TVM_GC_RELOADED 0x100u
@@ -327,6 +287,9 @@ typedef struct TvmGcHeader {
 #define TVM_MAX_PINS 1024
 
 struct TvmVm {
+  /* The heap as the containers (runtime/containers) see it: their storage is a
+   * blob of this VM */
+  TcsHeap containers;
   /* module */
   uint32_t nstrings;
   char **strings;
@@ -524,6 +487,8 @@ void *tvm_alloc(
     TvmVm *vm,
     size_t size); /* Typed object (starting with TvmType *). Zero-filled */
 void *tvm_alloc_blob(TvmVm *vm, size_t size); /* Untyped buffer. Zero-filled */
+/* Gives vm->containers the storage of this VM */
+void tvm_containers_init(TvmVm *vm);
 void *
 tvm_alloc_fixed(size_t size); /* Object that is never collected (constants) */
 void tvm_free_fixed(void *p);
@@ -538,16 +503,31 @@ void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
 TvmString *tvm_str_new(TvmVm *vm, const char *data, size_t len);
 TvmString *tvm_str_concat(TvmVm *vm, const TvmString *a, const TvmString *b);
 bool tvm_str_eq(const TvmString *a, const TvmString *b);
-TvmList *tvm_list_new(TvmVm *vm, const TvmType *type);
-bool tvm_list_grow(TvmVm *vm, TvmList *list);
-TvmDict *tvm_dict_new(TvmVm *vm, const TvmType *type);
-int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d,
-                      TvmSlot key); /* -1 if missing */
-int32_t tvm_dict_insert(TvmVm *vm, TvmDict *d,
-                        TvmSlot key); /* -1 if allocation fails */
-bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key);
-bool tvm_list_insert0(TvmVm *vm, TvmList *list, int32_t at);
-void tvm_list_remove_at(TvmList *list, int32_t at);
+/* An empty List / Queue of the type */
+TcsList *tvm_list_new(TvmVm *vm, const TvmType *type);
+TcsQueue *tvm_queue_new(TvmVm *vm, const TvmType *type);
+/* An empty Dictionary / HashSet of the type */
+TcsDict *tvm_dict_new(TvmVm *vm, const TvmType *type);
+/* A key of a Dictionary (an element of a HashSet) between a register and the
+ * dictionary */
+static inline TcsKey tvm_key(const TcsDict *d, TvmSlot s) {
+  TcsKey k;
+  k.p = NULL;
+  if (d->key_kind == TCS_KEY_INT)
+    k.i = s.i;
+  else
+    k.p = s.p;
+  return k;
+}
+static inline TvmSlot tvm_key_slot(const TcsDict *d, TcsKey k) {
+  TvmSlot s;
+  s.u = 0;
+  if (d->key_kind == TCS_KEY_INT)
+    s.i = k.i;
+  else
+    s.p = k.p;
+  return s;
+}
 bool tvm_value_eq(TvmVm *vm, uint8_t kind, uint16_t type, const void *a,
                   const void *b);
 bool tvm_record_eq(TvmVm *vm, const TvmObject *a, const TvmObject *b);
@@ -572,9 +552,10 @@ bool tvm_bind_host_types(TvmVm *vm);
 const TvmType *tvm_type_of(TvmVm *vm, const void *o);
 
 /* Runtime functions (CALLR). params / rets are kind strings:
-   i int, f float, b bool, s string, o any ref, L List, A array, D Dictionary, F
-   closure, e element of arg0 (List / array) (1 leaf), k key of arg0
-   (Dictionary), r same type as arg0. Strings of host functions (tvm_host) use
+   i int, f float, b bool, s string, o any ref, L List, Q Queue, A array, D
+   Dictionary, H HashSet, F closure, e element of arg0 (List / Queue / array)
+   (1 leaf), k key of arg0 (Dictionary) or element of arg0 (HashSet), r same
+   type as arg0. Strings of host functions (tvm_host) use
    the tcsvm.h notation (i f b s o, S{type}, & prefix for out) */
 typedef TvmStatus (*TvmIntrinsicFn)(TvmVm *vm, TvmSlot *args, TvmSlot *rets);
 struct TvmIntrinsic {
@@ -649,6 +630,6 @@ TvmStatus tvm_run_nested(TvmVm *vm, const TvmProto *proto, const TvmSlot *args,
 TvmDelegateFn tvm_delegate_for(TvmVm *vm, const TvmType *t);
 
 /* List.Sort in tcsvm_rt.c */
-TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare);
+TvmStatus tvm_list_sort(TvmVm *vm, TcsList *list, const TvmClosure *compare);
 
 #endif

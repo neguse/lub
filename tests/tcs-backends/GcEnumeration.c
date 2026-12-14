@@ -10,7 +10,7 @@
    - Enumerates the mutator ops (new / root assignment / field store / List /
    Dict / frame boundary) with depth-limited DFS. States with the same structure
    reachable from the roots (including object flags and dirty registration, List
-   lengths, Dict chain order) are visited only once
+   lengths, Dict entry order) are visited only once
    - Stores call the emitted functions (tcs_m_G_*), so the barrier placement of
    the emitter and the runtime is checked as is. The harness only adds how ops
    are chosen
@@ -41,7 +41,7 @@
 #define H_ARENA_BYTES ((size_t)1 << 20)
 #define H_DICT_KEYS 2
 #define H_GROW_BASE 100
-#define H_GROW_KEYS 33 /* The 33rd put doubles the buckets from 16 → 32 */
+#define H_GROW_KEYS 33 /* The puts grow the entries more than once */
 #define H_MAX_IDS (H_DEPTH + 1)
 #define H_KEY_MAX 16384
 #define H_EXPECT_MAX 1024
@@ -257,9 +257,8 @@ static int h_path_len;
 static size_t h_states, h_frames;
 static size_t
     h_cov_old_young; /* Store of a young object into a slot of an old object */
-static size_t h_cov_grow_old;      /* Rehash of a Dict that holds old nodes */
-static size_t h_cov_remove_hazard; /* remove that makes an old owner's link
-                                      point to a young node */
+static size_t h_cov_grow_old;   /* Rehash of a Dict that holds old nodes */
+static size_t h_cov_remove_old; /* remove from an old Dict */
 
 static void h_fail(const char *reason, int id) {
   int i;
@@ -345,26 +344,11 @@ static int h_is_old(const void *pointer) {
   return pointer != NULL && (TCS_GC_HEADER(pointer)->flags & TCS_GC_OLD) != 0;
 }
 
-/* If the owner of the link that remove rewrites (the previous node or the Dict
-   itself) is in the old generation and the newly pointed node is young, a store
-   without a barrier has put a young object into a slot of an old object.
-   tcs_dict_remove has no barrier, so the property the enumeration should
-   confirm is that this shape does not break at a boundary */
-static void h_cover_remove(TcsDict *dict, int32_t key) {
-  TcsDictNode *node, *prev = NULL;
-  const void *owner = dict;
-  if (dict->bucket_count == 0)
-    return;
-  node = dict->buckets[tcs_dict_hash(dict, key, NULL) % dict->bucket_count];
-  for (; node != NULL; prev = node, node = node->next) {
-    if (node->key_i != key)
-      continue;
-    if (prev != NULL)
-      owner = prev;
-    if (h_is_old(owner) && node->next != NULL && !h_is_old(node->next))
-      h_cov_remove_hazard++;
-    return;
-  }
+/* remove writes into the entries of a Dict without a barrier (it only clears
+   an entry). The enumeration should confirm that an old Dict survives it */
+static void h_cover_remove(TcsDict *dict) {
+  if (h_is_old(dict))
+    h_cov_remove_old++;
 }
 
 static void h_apply(const HOp *op) {
@@ -445,7 +429,7 @@ static void h_apply(const HOp *op) {
     node->dict_val[op->k] = y;
     break;
   case OP_DICTREMOVE:
-    h_cover_remove(real->f_D, op->k);
+    h_cover_remove(real->f_D);
     tcs_m_G_DictRemove__NodeZcint(real, op->k);
     node->dict_has[op->k] = 0;
     node->dict_val[op->k] = -1;
@@ -565,47 +549,41 @@ static void h_check_visit(int id, Tcs_Node *pointer) {
       h_fail("dict slot should be null", id);
   } else {
     TcsDict *dict = pointer->f_D;
-    size_t b, chain = 0;
+    int32_t at, live = 0;
     int32_t expected = node->grown ? H_GROW_KEYS : 0;
+    TcsFault fault;
     if (dict == NULL)
       h_fail("dict was lost", id);
     h_expect_object(dict, TCS_KIND_DICT, "dict has the wrong kind", id);
     if (dict->buckets != NULL)
       h_expect_object(dict->buckets, TCS_KIND_RAW, "dict bucket buffer kind",
                       id);
-    /* Nodes in insertion order (support-matrix §18). The number of live nodes
-     * must equal count */
-    if (dict->order != NULL) {
-      size_t live = 0;
-      h_expect_object(dict->order, TCS_KIND_RAW, "dict order buffer kind", id);
-      for (b = 0; b < dict->order_len; b++)
-        if (dict->order[b] != NULL)
-          live++;
-      if (live != (size_t)dict->count)
-        h_fail("dict order lost a node", id);
-    }
-    for (b = 0; b < dict->bucket_count; b++) {
-      TcsDictNode *entry;
-      for (entry = dict->buckets[b]; entry != NULL; entry = entry->next) {
-        h_expect_object(entry, TCS_KIND_DICT_NODE,
-                        "dict node has the wrong kind", id);
-        chain++;
-      }
-    }
+    if (dict->entries != NULL)
+      h_expect_object(dict->entries, TCS_KIND_RAW, "dict entry buffer kind",
+                      id);
+    /* Entries in insertion order (support-matrix §18). The number of live
+     * entries must equal count */
+    for (at = 0; at < dict->used; at++)
+      if (tcs_dict_entry(dict, at)->live)
+        live++;
     for (i = 0; i < H_DICT_KEYS; i++)
       expected += node->dict_has[i];
-    if (dict->count != expected || chain != (size_t)expected)
+    if (dict->count != expected || live != expected)
       h_fail("dict count changed", id);
     for (i = 0; i < H_DICT_KEYS; i++) {
-      TcsDictNode *entry = tcs_dict_find(dict, i, NULL);
-      if ((entry != NULL) != node->dict_has[i])
+      if ((fault = tcs_dict_find(&tcs_heap, dict, tcs_key_i(i), &at)) !=
+          TCS_FAULT_NONE)
+        h_fail("dict find failed", id);
+      if ((at >= 0) != node->dict_has[i])
         h_fail("dict key presence changed", id);
-      if (entry != NULL)
-        h_check_visit(node->dict_val[i], *(Tcs_Node **)entry->value);
+      if (at >= 0)
+        h_check_visit(node->dict_val[i],
+                      *(Tcs_Node **)tcs_dict_value(dict, at));
     }
     for (i = 0; node->grown && i < H_GROW_KEYS; i++) {
-      TcsDictNode *entry = tcs_dict_find(dict, H_GROW_BASE + i, NULL);
-      if (entry == NULL || *(Tcs_Node **)entry->value != NULL)
+      if ((fault = tcs_dict_find(&tcs_heap, dict, tcs_key_i(H_GROW_BASE + i),
+                                 &at)) != TCS_FAULT_NONE ||
+          at < 0 || *(Tcs_Node **)tcs_dict_value(dict, at) != NULL)
         h_fail("dict filler entry changed", id);
     }
   }
@@ -711,18 +689,16 @@ static void h_key_visit(int id) {
   h_key_byte(node->has_dict);
   if (node->has_dict) {
     TcsDict *dict = node->real->f_D;
-    size_t b;
+    int32_t at;
     h_key_header(dict);
     h_key_header(dict->buckets);
-    h_key_u32((uint32_t)dict->bucket_count);
-    for (b = 0; b < dict->bucket_count; b++) {
-      TcsDictNode *entry;
-      for (entry = dict->buckets[b]; entry != NULL; entry = entry->next) {
-        h_key_u32((uint32_t)entry->key_i);
-        h_key_header(entry);
-      }
-      h_key_byte(0xFC);
+    h_key_header(dict->entries);
+    h_key_u32((uint32_t)dict->capacity);
+    for (at = 0; at < dict->used; at++) {
+      const TcsDictEntry *entry = tcs_dict_entry(dict, at);
+      h_key_u32(entry->live ? (uint32_t)entry->key.i : 0xFFFFFFFFu);
     }
+    h_key_byte(0xFC);
     for (i = 0; i < H_DICT_KEYS; i++)
       h_key_visit(node->dict_has[i] ? node->dict_val[i] : -1);
   }
@@ -901,8 +877,8 @@ int main(void) {
     h_dfs(depth);
   }
   printf("ok depth=%d ops=%d states=%zu frames=%zu old_young_stores=%zu "
-         "grow_old=%zu remove_hazard=%zu\n",
+         "grow_old=%zu remove_old=%zu\n",
          H_DEPTH, h_op_count, h_states, h_frames, h_cov_old_young,
-         h_cov_grow_old, h_cov_remove_hazard);
+         h_cov_grow_old, h_cov_remove_old);
   return 0;
 }

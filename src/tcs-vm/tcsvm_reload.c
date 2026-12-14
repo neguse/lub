@@ -227,6 +227,17 @@ static void migrate_elems(Reload *rl, const TvmType *ot, const char *src,
                       dst + (size_t)i * nsize);
 }
 
+/* One element of a container from the old shape of its type to the new */
+typedef struct ElemMove {
+  Reload *rl;
+  const TvmType *ot, *nt;
+} ElemMove;
+
+static void move_elem(void *ctx, const void *from, void *to) {
+  ElemMove *m = (ElemMove *)ctx;
+  tcs_migrate_value(&m->rl->map, m->ot, (const char *)from, m->nt, (char *)to);
+}
+
 /* Moves an object to the new type. Recreated class instances are pushed as
  * roots for the initializers */
 static void migrate_object(Reload *rl, void *p) {
@@ -270,39 +281,27 @@ static void migrate_object(Reload *rl, void *p) {
     root(vm, b);
     break;
   }
-  case TVM_T_LIST: {
-    /* The List object stays the same, and the element buffer is reallocated
-     * with the new element size */
-    TvmList *l = (TvmList *)p;
-    if (l->data) {
-      char *data =
-          (char *)xalloc(tvm_alloc_blob(vm, (size_t)l->cap * nt->elem_size));
-      migrate_elems(rl, &vm->types[ot->elem_type], l->data, ot->elem_size,
-                    &nv->types[nt->elem_type], data, nt->elem_size,
-                    (uint32_t)l->count);
-      l->data = data;
-    }
-    TVM_TYPE(l) = nt;
+  case TVM_T_LIST:
+  case TVM_T_QUEUE: {
+    /* The List object (or the List at the start of the Queue) stays the same,
+     * and its elements are laid out again in the new shape */
+    ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
+    TcsFault fault;
+    if ((fault = tcs_list_relayout(&vm->containers, (TcsList *)p, nt->elem_size,
+                                   move_elem, &move)) != TCS_FAULT_NONE)
+      abort(); /* The apply stage has no failure path */
+    TVM_TYPE(((TvmObject *)p)) = nt;
     break;
   }
   case TVM_T_DICT: {
-    /* Entry indices do not change (the buckets can be used as is) */
-    TvmDict *d = (TvmDict *)p;
-    if (d->entries) {
-      uint32_t oe = ot->dict_entry, ne = nt->dict_entry;
-      char *entries = (char *)xalloc(tvm_alloc_blob(vm, (size_t)d->cap * ne));
-      for (int32_t i = 0; i < d->used; i++) {
-        TvmDictEntry *from = (TvmDictEntry *)(d->entries + (size_t)i * oe);
-        TvmDictEntry *to = (TvmDictEntry *)(entries + (size_t)i * ne);
-        *to = *from;
-        if (from->live)
-          tcs_migrate_value(&rl->map, &vm->types[ot->elem_type],
-                            DICT_VALUE(from), &nv->types[nt->elem_type],
-                            DICT_VALUE(to));
-      }
-      d->entries = entries;
-    }
-    TVM_TYPE(d) = nt;
+    /* The Dictionary object stays the same, and its values are laid out again
+     * in the new shape (the entry indexes stay, so the table stays) */
+    ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
+    TcsFault fault;
+    if ((fault = tcs_dict_relayout(&vm->containers, (TcsDict *)p, nt->elem_size,
+                                   move_elem, &move)) != TCS_FAULT_NONE)
+      abort(); /* The apply stage has no failure path */
+    TVM_TYPE(((TvmObject *)p)) = nt;
     break;
   }
   default:
@@ -502,8 +501,10 @@ static void reflect(Reload *rl) {
   vm->types_version = tvm_next_types_version();
   /* If any object was recreated, state snapshots taken before that cannot be
    * restored */
+  bool recreated = false;
   for (uint32_t i = 0; i < objs.n; i++)
     if (GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED) {
+      recreated = true;
       vm->layout_version++;
       tvm_snapshots_invalidate(vm);
       break;
@@ -533,6 +534,17 @@ static void reflect(Reload *rl) {
   for (size_t i = 0; i < objs.n; i++)
     if (!(GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED))
       vm->heap->barrier(objs.p[i]);
+  /* A Dictionary or a HashSet keyed by identity hashes its keys by their
+   * address, and the recreated keys now have other addresses */
+  if (recreated)
+    for (size_t i = 0; i < objs.n; i++) {
+      const TvmType *t;
+      if (GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED)
+        continue;
+      t = TVM_TYPE((TvmObject *)objs.p[i]);
+      if (t->tkind == TVM_T_DICT || t->tkind == TVM_T_SET)
+        tcs_dict_rehash((TcsDict *)objs.p[i]);
+    }
   free(objs.p);
   for (uint32_t i = 0; i < vm->nstatics; i++)
     if (vm->static_info[i].kind == TVM_K_REF)

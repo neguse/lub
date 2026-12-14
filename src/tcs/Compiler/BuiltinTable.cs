@@ -118,7 +118,9 @@ public enum BuiltinOp
     QueueContains,
     QueueCount,
     QueueClear,
-    QueueEmpty,
+    QueueVersion,
+    QueueCheck,
+    QueueAt,
     Utf8New,
     Utf8Default,
     Utf8At,
@@ -185,7 +187,7 @@ public sealed record BuiltinRow(BuiltinOp Op, string Name, BuiltinParam[] Params
 public static class BuiltinTable
 {
     /// <summary>表の hash (FNV-1a、32 bit)。module の header に入り、VM は自分の表の hash と違う module を読まない。</summary>
-    public const int Hash = -1935473586;
+    public const int Hash = -1729204168;
 
     private static List<BuiltinRow>? _rows;
 
@@ -396,7 +398,9 @@ public static class BuiltinTable
         rows.Add(new BuiltinRow(BuiltinOp.QueueContains, "QueueContains", p40, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.QueueCount, "QueueCount", p41, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.QueueClear, "QueueClear", p41, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueEmpty, "QueueEmpty", p42, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueVersion, "QueueVersion", p42, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueCheck, "QueueCheck", p42, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueAt, "QueueAt", p42, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.Utf8New, "Utf8New", p8, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.Utf8Default, "Utf8Default", p42, false, Effect.Pure));
         rows.Add(new BuiltinRow(BuiltinOp.Utf8At, "Utf8At", p43, false, Effect.Operation));

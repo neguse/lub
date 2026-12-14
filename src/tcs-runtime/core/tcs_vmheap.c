@@ -48,16 +48,23 @@ static void tcs_vmh_visit_object(TcsGcHeader *hdr, TvmSlotFn fn) {
   }
   case TCS_KIND_LIST: {
     TcsList *list = payload;
-    for (i = 0; hdr->layout != NULL && list->data != NULL && i < list->length;
-         i++)
-      tcs_vmh_visit_value((unsigned char *)list->data + i * list->element_size,
-                          hdr->layout, fn);
+    int32_t at;
+    for (at = 0; hdr->layout != NULL && list->data != NULL && at < list->length;
+         at++)
+      tcs_vmh_visit_value(tcs_list_item(list, at), hdr->layout, fn);
     break;
   }
-  case TCS_KIND_DICT_NODE: {
-    TcsDictNode *node = payload;
-    fn((void **)&node->key_s);
-    tcs_vmh_visit_value(node->value, hdr->layout, fn);
+  case TCS_KIND_DICT: {
+    TcsDict *dict = payload;
+    int32_t at;
+    for (at = 0; at < dict->used; at++) {
+      TcsDictEntry *entry = tcs_dict_entry(dict, at);
+      if (!entry->live)
+        continue;
+      if (dict->key_kind != TCS_KEY_INT && entry->key.p != NULL)
+        fn(&entry->key.p);
+      tcs_vmh_visit_value(tcs_dict_value(dict, at), hdr->layout, fn);
+    }
     break;
   }
   case TCS_KIND_CLOSURE: {

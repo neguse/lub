@@ -59,8 +59,8 @@ public class GcEnumerationTests
         // That the enumeration actually hit the shapes that matter for the properties (so it is not an empty check that is always green)
         Assert.True(stats["frames"] > 0);
         Assert.True(stats["old_young_stores"] > 0, "no store of a young object into an old one");
-        Assert.True(stats["grow_old"] > 0, "no rehash of a Dict holding old nodes");
-        Assert.True(stats["remove_hazard"] > 0, "no barrier-free remove relinking an old owner to a young node");
+        Assert.True(stats["grow_old"] > 0, "no growth of an old Dict");
+        Assert.True(stats["remove_old"] > 0, "no barrier-free remove from an old Dict");
     }
 
     // (name, regular expression that appears at least once in the generated C, replacement). On the runtime side, the C text of runtime/core;
@@ -69,24 +69,20 @@ public class GcEnumerationTests
     {
         { "emitter: class field store barrier", @"tcs_wb\(__tcs_object_\d+\);", "" },
         { "tcs_wb registers nothing", @"hdr->flags \|= TCS_GC_DIRTY;", "return;" },
-        { "tcs_list_add barrier", @"if \(layout != NULL\)\s*tcs_wb\(list\);", "" },
-        { "tcs_list_reserve barrier", @"(list->capacity = capacity;)\s*tcs_wb\(list\);", "$1" },
-        { "tcs_dict_grow node barrier", @"tcs_wb\(node\);(\s*buckets\[bucket\] = node;)", "$1" },
-        // tcs_wb(dict) at the end of tcs_dict_grow is subsumed by the barrier at the end of its only caller
-        // tcs_dict_put, so dropping it causes no violation (GC section of the README)
-        { "tcs_dict_put existing node barrier", @"\{\s*tcs_wb\(node\);\s*return node->value;\s*\}", "{ return node->value; }" },
-        { "tcs_dict_put new node barrier", @"(dict->count\+\+;)\s*tcs_wb\(dict\);", "$1" },
+        { "tcs_list_add barrier", @"if \(refs \|\| list->capacity != capacity\)\s*tcs_wb\(list\);", "" },
+        { "tcs_list_add storage barrier", @"if \(refs \|\| list->capacity != capacity\)", "if (refs)" },
+        { "tcs_dict_put barrier", @"(tcs_dict_put\(&tcs_heap, dict, key, &at, &added\)\) !=\s*TCS_FAULT_NONE\)\s*tcs_fault\(fault\);)\s*tcs_wb\(dict\);", "$1" },
         { "boundary: hold slot forwarding", @"tcs_gc_forward_slot\(tcs_gc_holds\[i\]\);", "(void)tcs_gc_holds[i];" },
         { "boundary: static forwarding", @"tcs_s_G_S = tcs_gc_promote\(tcs_s_G_S\);", "" },
         { "boundary: dirty flag clear", @"tcs_gc_dirty\[i\]->flags &= ~\(uint32_t\)TCS_GC_DIRTY;", "" },
         { "boundary: dirty object forwarding", @"tcs_gc_forward_object\(tcs_gc_dirty\[i\]\);", "" },
         { "boundary: scan queue drain", @"tcs_gc_forward_object\(tcs_gc_mark_stack\[--tcs_gc_mark_count\]\);", "--tcs_gc_mark_count;" },
         { "forward: list buffer", @"list->data = tcs_gc_promote\(list->data\);", "" },
-        { "forward: dict node value", @"tcs_gc_forward_value\(node->value, hdr->layout\);", "" },
+        { "forward: dict entry buffer", @"dict->entries = tcs_gc_promote\(dict->entries\);", "" },
+        { "forward: dict value", @"tcs_gc_forward_value\(tcs_dict_value\(dict, at\), hdr->layout\);", "" },
         { "mark: list buffer", @"tcs_gc_mark_ptr\(list->data\);", "" },
-        // Marking of the node chain (node->next) can be dropped without a violation, because the insertion-order order visits every node (support-matrix §18).
-        // Instead, drops the mark of the order buffer itself
-        { "mark: dict order buffer", @"tcs_gc_mark_ptr\(dict->order\);", "" },
+        { "mark: dict entry buffer", @"tcs_gc_mark_ptr\(dict->entries\);", "" },
+        { "mark: dict value", @"tcs_gc_mark_value\(tcs_dict_value\(dict, at\), hdr->layout\);", "" },
     };
 
     [CTheory]
