@@ -18,8 +18,8 @@ namespace Tcs;
 // That tree is what the binder checks and what the flow analysis reads. The lowering passes and the IL never see it: Instantiate.cs gives, for each closed instance
 // the program uses, the tree with the type arguments substituted, in which no type parameter, no generic type and no tuple is left (a tuple is a closed ValueTuple struct).
 //
-// Values of structs. A struct is a value: a node of a struct type gives the value, and the nodes that are places (a local, a field, an element of an array) name where one is.
-// Which expressions are variables is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
+// Values of structs. A struct is a value: a node of a struct type gives the value, and a place (Place: a local, a field, an element of an array) names where one is.
+// Which places are variables at run time is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
 
 // Positions. Pos is where the syntax a node was bound from starts, as a byte offset from the anchor of its body (BoundBody.Anchor: where the body starts),
 // so a body that moves in its file keeps its tree. A node that no syntax was written for has BoundPos.None.
@@ -239,28 +239,46 @@ public enum BoundConversionKind
     HeldToText,
 }
 
+// ---- Places ----
+
+// A variable, or a member that is read and written like one: what an assignment, an out argument and a deconstruction write, and what a method
+// of a struct is called on. Where it is a value, a place is read. The binder makes places only through Lvalues (the one judge of what can be written).
+// Which places are variables at run time (where a struct is changed in place) is in Places.cs
+public interface Place : BoundExpr
+{
+}
+
+// A local variable, a parameter, or a temporary a lowering pass made
+public record LocalPlace(LocalSym Local, TypeSym Type, int Pos) : Place;
+// `this` of a struct: the variable the struct the method is called on is in (`this` of a class is ThisValue)
+public record ThisPlace(TypeSym Type, int Pos) : Place;
+// An instance field of a class or of a struct (an auto property is its field). On a struct that is not in a variable (the value of a call) it is only read
+public record FieldPlace(BoundExpr Recv, Symbol Field, TypeSym Type, int Pos) : Place;
+// TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
+public record StaticPlace(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
+// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
+// TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property).
+// It stays a place through the order pass, which finds its receiver once for a read and a write (`p.P += 1`)
+public record PropertyPlace(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
+// An element of an array: `recv[index]`. The read and the write find a null Recv and an index out of range
+public record ElementPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
+// An element of a List or a Dictionary (by its key), or a byte of a Utf8Bytes: `recv[index]`. The read and the write are operations of the runtime,
+// which find a null Recv, an index out of range and (the read) a key that is not there. It stays a place through the order pass, as a property does
+public record IndexerPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
+// A place that drops what is written to it: `out _`, `_` of a deconstruction
+public record DiscardPlace(TypeSym Type, int Pos) : Place;
+
 // ---- Expressions ----
 
 // A constant: a literal, or a const the binder folded
 public record BoundLiteral(ConstValue Value, TypeSym Type, int Pos) : BoundExpr;
-// A local variable, a parameter, or a temporary a lowering pass made
-public record BoundLocal(LocalSym Local, TypeSym Type, int Pos) : BoundExpr;
-public record BoundThis(TypeSym Type, int Pos) : BoundExpr;
-// An instance field of a class (an auto property is its field)
-public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, int Pos) : BoundExpr;
-// TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
-public record BoundStaticField(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
-// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
-// TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property)
-public record BoundProperty(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
+// `this` of a class: the object the method is called on (a value: `this` of a struct is ThisPlace)
+public record ThisValue(TypeSym Type, int Pos) : BoundExpr;
 // A call of a method the program declares, or of a method the host declares (a --ref type). Recv is null for a static method.
 // OwnerArgs is the type arguments of the generic type that declares a static method, as the use names them, and TypeArgs the type arguments of a generic method.
 // Each is null when there is none. The type that declares a method called on a receiver is in the type of the receiver.
 // A method called on a value of a type parameter is a method of an interface the parameter is limited to: the call is of the method that implements it in the argument
 public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
-// An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
-// The read and the write find a null Recv, an index out of range and (the read) a key that is not there
-public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : BoundExpr;
 // A value a built-in type gives for one of its values: the Count of a List, the Length of an array, the keys and the values of a Dictionary (a copy of them,
 // in the order they were added), the Key and the Value of a pair of a Dictionary. It finds a null Recv itself (a pair is never null)
 public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, int Pos) : BoundExpr;
@@ -271,9 +289,7 @@ public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> A
 // A call that also writes places (its `out` arguments): Call is the call with its other arguments (a BoundCall or a BoundBuiltinCall), and the callee gives
 // one more value for each place of Outs, in the order of its out parameters. The places are written when the call has returned.
 // A place is a local or a discard, so it has no operands. After the order pass every place is a local
-public record BoundOutCall(BoundExpr Call, List<BoundExpr> Outs, TypeSym Type, int Pos) : BoundExpr;
-// A place that drops what is written to it: `out _`
-public record BoundDiscard(TypeSym Type, int Pos) : BoundExpr;
+public record BoundOutCall(BoundExpr Call, List<Place> Outs, TypeSym Type, int Pos) : BoundExpr;
 // A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null.
 // Also a new Utf8Bytes: the bytes of the string that is its one argument, or with no argument the empty value (Ctor is null).
 // Also `new T()` of a type parameter: a new value of its argument (Ctor is null)
@@ -311,14 +327,14 @@ public record BoundPad(BoundExpr E, int Width, TypeSym Type, int Pos) : BoundExp
 // `cond ? whenTrue : whenFalse`: only the chosen arm is evaluated
 public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, int Pos) : BoundExpr;
 // `target = value`. Its value is the value assigned
-public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
+public record BoundAssign(Place Target, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
 // `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign.
 // Its value is the value written, or with ValueIsOld the value read (`x++`).
 // With Operator the operation is a call of that operator method of the program on the value read and Value. On a target of a type `T?` the operation is lifted.
 // With the Op Coalesce (`target ??= value`) the value is evaluated and written only when the target is null (a `T?`: has no value), and the value of the
 // expression is what the target has afterwards
 // Stages: to Core
-public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, Symbol? Operator, bool ValueIsOld, TypeSym Type, int Pos) : BoundExpr;
+public record BoundCompoundAssign(BoundBinaryOp Op, Place Target, BoundExpr Value, Symbol? Operator, bool ValueIsOld, TypeSym Type, int Pos) : BoundExpr;
 // The value of E, which faults when it is null. The order pass places it where C# finds the null
 public record BoundNonNull(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // Whether the value of E is an object of the type Target. Null is of no type
@@ -431,7 +447,7 @@ public record BoundReturn(BoundExpr? Value, int Pos) : BoundStat;
 // and then the statements of Before, which evaluate the right side into temporaries. A value is a temporary of Before, a member of one, or a constant.
 // A target that is a discard takes nothing. The order pass opens it into those statements and assignments
 // Stages: to Core
-public record BoundMultiAssign(List<BoundExpr> Targets, BoundBlock Before, List<BoundExpr> Values, int Pos) : BoundStat;
+public record BoundMultiAssign(List<Place> Targets, BoundBlock Before, List<BoundExpr> Values, int Pos) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
 // Stages: to Closed
 public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, int Pos) : BoundStat;

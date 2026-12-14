@@ -262,7 +262,7 @@ public sealed class LocalFacts
         }
         // A method or an accessor called on a variable of a struct can write the variable
         else if (e is BoundCall called && called.Recv != null && MayBeValue(called.Recv.Type) && Mutates(called.Method)) WrittenPlace(called.Recv, inExpression, own);
-        else if (e is BoundProperty read && read.Recv != null && MayBeValue(read.Recv.Type) && Mutates(read.Property)) WrittenPlace(read.Recv, inExpression, own);
+        else if (e is PropertyPlace read && read.Recv != null && MayBeValue(read.Recv.Type) && Mutates(read.Property)) WrittenPlace(read.Recv, inExpression, own);
         // A built-in method called on a value of a type parameter, and the text of one (`x.ToString()`, `"" + x`), is for a struct argument a call of the method the struct declares
         else if (e is BoundBuiltinCall builtin && builtin.Recv != null && builtin.Recv.Type.Kind == TypeKind.TypeParam) WrittenPlace(builtin.Recv, inExpression, own);
         else if (e is BoundConversion text && text.Kind == BoundConversionKind.HeldToText)
@@ -292,18 +292,18 @@ public sealed class LocalFacts
     // The local a variable is in (the local itself, or a local a field of a struct is part of), or null
     private static LocalSym? Root(BoundExpr e)
     {
-        if (e is BoundLocal local) return local.Local;
-        if (e is BoundField field && MayBeValue(field.Recv.Type)) return Root(field.Recv);
-        if (e is BoundProperty property && property.Recv != null && MayBeValue(property.Recv.Type)) return Root(property.Recv);
+        if (e is LocalPlace local) return local.Local;
+        if (e is FieldPlace field && MayBeValue(field.Recv.Type)) return Root(field.Recv);
+        if (e is PropertyPlace property && property.Recv != null && MayBeValue(property.Recv.Type)) return Root(property.Recv);
         return null;
     }
 
     // Whether a variable is in `this` of a struct
     private static bool InThis(BoundExpr e)
     {
-        if (e is BoundThis me) return MayBeValue(me.Type);
-        if (e is BoundField field && MayBeValue(field.Recv.Type)) return InThis(field.Recv);
-        if (e is BoundProperty property && property.Recv != null && MayBeValue(property.Recv.Type)) return InThis(property.Recv);
+        if (e is ThisPlace) return true;
+        if (e is FieldPlace field && MayBeValue(field.Recv.Type)) return InThis(field.Recv);
+        if (e is PropertyPlace property && property.Recv != null && MayBeValue(property.Recv.Type)) return InThis(property.Recv);
         return false;
     }
 

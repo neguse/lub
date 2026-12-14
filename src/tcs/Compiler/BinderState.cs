@@ -41,8 +41,9 @@ public record BoundUnboundLambda(Node Syntax, TypeSym Type, int Pos) : BoundExpr
 public record BoundInert(TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
 // `s.EnumerateRunes()`: the characters of the string Text, which only a foreach reads
 public record BoundRunes(BoundExpr Text, TypeSym Type, int Pos) : BoundExpr, BoundNonValue;
-// An expression that has no bound node: one with an error, or one the binder refused (BinderState.Refuse). The body it is in has no bound tree
-public record BoundBad(TypeSym Type, int Pos) : BoundExpr;
+// An expression that has no bound node: one with an error, or one the binder refused (BinderState.Refuse). The body it is in has no bound tree.
+// It stands for a place too (a target that cannot be written)
+public record BoundBad(TypeSym Type, int Pos) : Place;
 
 // `a?.b.c(d)` while it is bound. Each `?.` holds its receiver in a temporary (Befores) and tests it (Tests); Inner is what follows the last `?.`, on the receiver it holds.
 // The expression that ends the chain closes it (ExprBinder.Close): a holds, and when it is not null the value is Inner, and else null
@@ -302,9 +303,9 @@ public sealed class BinderState : TempSource
         return null;
     }
 
-    public static BoundLocal? Local(BoundExpr? e)
+    public static LocalPlace? Local(BoundExpr? e)
     {
-        if (e is BoundLocal local) return local;
+        if (e is LocalPlace local) return local;
         return null;
     }
 
@@ -422,7 +423,7 @@ public sealed class BinderState : TempSource
         var local = new LocalSym(Names.Temp("b" + Temps.Count), value.Type);
         Temps.Add(local);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
-        return new BoundLocal(local, value.Type, value.Pos);
+        return Lvalues.Local(local, value.Type, value.Pos);
     }
 
     // A temporary that is not declared by a statement of its own (the element of a foreach that converts)

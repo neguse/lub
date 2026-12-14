@@ -16,6 +16,8 @@ src = open(os.path.join(here, 'Bound.cs'), encoding='utf-8').read()
 # The families: a node of one is a value of the interface, and a record with no interface (a part of a node: an arm, a case, a section, a member of a property pattern,
 # the block of statements) is a node of its own
 FAMILIES = ('BoundExpr', 'BoundStat', 'BoundPattern')
+# A place is an expression too: a family inside BoundExpr, with a rewriter method of its own so a place stays a place
+PLACE = 'Place'
 ENUMS = set(re.findall(r'^public enum (\w+)', src, re.M))
 STAGES = [x.strip() for x in re.sub(r'//.*', '', re.search(r'^public enum BoundStage\s*\{(.*?)\}', src, re.M | re.S).group(1)).split(',') if x.strip()]
 
@@ -37,7 +39,8 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     records.append({'name': name, 'family': family, 'fields': fields, 'stages': stages})
 NAMES = {r['name'] for r in records}
 BY_NAME = {r['name']: r for r in records}
-NODE_TYPES = set(FAMILIES) | NAMES
+NODE_TYPES = set(FAMILIES) | NAMES | {PLACE}
+EXPRS = ('BoundExpr', PLACE)
 
 
 def base(typ):
@@ -60,16 +63,20 @@ def is_child(typ):
 
 # The records in the order of how often they are in the bodies of tcs itself (the program the selfbench compiles), the most frequent first:
 # a node is found by testing one record after another. The records not named here come after them, in the order of Bound.cs
-COMMON = ['BoundLocal', 'BoundLiteral', 'BoundField', 'BoundBinary', 'BoundBlock', 'BoundCall', 'BoundThis', 'BoundExprStat', 'BoundReturn', 'BoundIf',
-          'BoundLocalDecl', 'BoundAssign', 'BoundNonNull', 'BoundProperty', 'BoundBuiltinCall', 'BoundElement', 'BoundConversion', 'BoundCase',
+COMMON = ['LocalPlace', 'BoundLiteral', 'FieldPlace', 'BoundBinary', 'BoundBlock', 'BoundCall', 'ThisValue', 'BoundExprStat', 'BoundReturn', 'BoundIf',
+          'BoundLocalDecl', 'BoundAssign', 'BoundNonNull', 'PropertyPlace', 'BoundBuiltinCall', 'ElementPlace', 'BoundConversion', 'BoundCase',
           'BoundTypePattern', 'BoundNew', 'BoundConstantPattern', 'BoundIs', 'BoundSwitchSection', 'BoundUnary', 'BoundBuiltinMember', 'BoundConditional',
-          'BoundForeach', 'BoundNewCollection', 'BoundStaticField', 'BoundCompoundAssign', 'BoundWhile', 'BoundBreak', 'BoundScope', 'BoundContinue',
-          'BoundWith', 'BoundSwitch', 'BoundOutCall', 'BoundInvoke']
+          'BoundForeach', 'BoundNewCollection', 'StaticPlace', 'BoundCompoundAssign', 'BoundWhile', 'BoundBreak', 'BoundScope', 'BoundContinue',
+          'BoundWith', 'BoundSwitch', 'BoundOutCall', 'BoundInvoke', 'ThisPlace', 'IndexerPlace']
 ORDER = [n for n in COMMON if n in NAMES] + [r['name'] for r in records if r['name'] not in COMMON]
 
 
+def short(name):
+    return name[len('Bound'):] if name.startswith('Bound') else name
+
+
 def var(name):
-    return name[len('Bound'):].lower() + 'Node'
+    return short(name).lower() + 'Node'
 
 
 lines = []
@@ -94,9 +101,9 @@ w('        var r = new List<BoundExpr>();')
 first = True
 for name in ORDER:
     r = BY_NAME[name]
-    if r['family'] != 'BoundExpr':
+    if r['family'] not in EXPRS:
         continue
-    children = [(t, f) for t, f in r['fields'] if base(t) == 'BoundExpr']
+    children = [(t, f) for t, f in r['fields'] if base(t) in EXPRS]
     # A record with no operand is tested in its place too: a node of a frequent one is answered by its test instead of failing the test of every record
     v = var(name)
     w(f'        {"if" if first else "else if"} (node is {r["name"]}{" " + v if children else ""})')
@@ -152,6 +159,7 @@ w('/// <summary>A pass that rewrites a tree: BoundRewrite gives it each child of
 w('public interface BoundRewriter')
 w('{')
 w('    BoundExpr Expr(BoundExpr e);')
+w('    Place Place(Place p);')
 w('    BoundStat Stat(BoundStat s);')
 w('    BoundBlock Block(BoundBlock b);')
 w('    BoundPattern Pattern(BoundPattern p);')
@@ -166,13 +174,9 @@ w('{')
 PARTS = [r['name'] for r in records if r['family'] is None and r['name'] != 'BoundBlock']
 
 
-def short(name):
-    return name[len('Bound'):]
-
-
 def rewrite_call(b, value):
     """The rewritten child of the type b: the method of the rewriter for a family and for a block, the function of a part"""
-    if b in FAMILIES or b == 'BoundBlock':
+    if b in FAMILIES or b == 'BoundBlock' or b == PLACE:
         return f'r.{short(b)}({value})'
     return f'{short(b)}({value}, r)'
 
@@ -212,13 +216,15 @@ for rec in records:
         if is_list(t) and is_child(t) and base(t) not in LIST_TYPES:
             LIST_TYPES.append(base(t))
 
-for fam, method in (('BoundExpr', 'Expr'), ('BoundStat', 'Stat'), ('BoundPattern', 'Pattern')):
-    var_name = {'BoundExpr': 'e', 'BoundStat': 's', 'BoundPattern': 'p'}[fam]
+for fam, method in (('BoundExpr', 'Expr'), (PLACE, 'Place'), ('BoundStat', 'Stat'), ('BoundPattern', 'Pattern')):
+    var_name = {'BoundExpr': 'e', PLACE: 'p', 'BoundStat': 's', 'BoundPattern': 'p'}[fam]
+    # A place is an expression: Expr rewrites it as Place does
+    fams = EXPRS if fam == 'BoundExpr' else (fam,)
     w(f'    public static {fam} {method}({fam} {var_name}, BoundRewriter r)')
     w('    {')
     for name in ORDER:
         r = BY_NAME[name]
-        if r['family'] != fam:
+        if r['family'] not in fams:
             continue
         v = var(name)
         body = []

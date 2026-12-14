@@ -144,7 +144,7 @@ public sealed class Reach
     public static ConstValue? ConstantOf(BoundExpr e)
     {
         if (e is BoundLiteral lit) return lit.Value;
-        if (e is BoundLocal local && local.Local.IsConst) return local.Local.ConstVal;
+        if (e is LocalPlace local && local.Local.IsConst) return local.Local.ConstVal;
         return null;
     }
 

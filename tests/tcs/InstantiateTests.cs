@@ -220,7 +220,7 @@ public class InstantiateTests
         return closed;
     }
 
-    private static BoundExpr Value(TypeSym type) => new BoundLocal(new LocalSym("x", type), type, BoundPos.None);
+    private static BoundExpr Value(TypeSym type) => new LocalPlace(new LocalSym("x", type), type, BoundPos.None);
 
     [Fact]
     public void ABodyThatNamesNoGeneric_IsTheSameTree()
@@ -229,7 +229,7 @@ public class InstantiateTests
         var x = new LocalSym("x", TypeSym.IntType);
         var body = new BoundBlock([
             new BoundLocalDecl(x, new BoundLiteral(ConstValue.OfInt(1), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None),
-            new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new BoundLocal(x, TypeSym.IntType, BoundPos.None), new BoundLiteral(ConstValue.OfInt(2), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None), BoundPos.None),
+            new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new LocalPlace(x, TypeSym.IntType, BoundPos.None), new BoundLiteral(ConstValue.OfInt(2), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None), BoundPos.None),
         ]);
         Assert.Same(body, new Instantiator(new Instances(c), null, null, 0, null, 0).Body(body));
         Assert.Same(body, new Instantiator(new Instances(c), null, Args(TypeSym.StringType), 0, null, 0).Body(body));
@@ -283,7 +283,7 @@ public class InstantiateTests
         BoundExpr Wide(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Reference, Value(T(c)), TypeSym.ObjectType, BoundPos.None), argument);
         Assert.Equal(BoundConversionKind.Box, Assert.IsType<BoundConversion>(Wide(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Reference, Assert.IsType<BoundConversion>(Wide(TypeSym.StringType)).Kind);
-        Assert.IsType<BoundLocal>(Wide(TypeSym.ObjectType));
+        Assert.IsType<LocalPlace>(Wide(TypeSym.ObjectType));
         BoundExpr Narrow(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Cast, Value(TypeSym.ObjectType), T(c), BoundPos.None), argument);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.FloatType)).Kind);

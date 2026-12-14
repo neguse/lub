@@ -91,7 +91,7 @@ public sealed class ExprBinder
     // What the subset leaves out of an expression is looked for once it is bound: by the part that binds it when that needs what binding found, and else here
     private Operand Bound(Node e, Operand op)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, op.Type, e.Kind == NodeKind.Name && op.E is BoundLocal l ? l.Local : null);
+        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, op.Type, e.Kind == NodeKind.Name && op.E is LocalPlace l ? l.Local : null);
         return op;
     }
 
@@ -161,7 +161,7 @@ public sealed class ExprBinder
                     _b.Lookup.CheckThisInLambda(e);
                     var type = _b.Type.SelfType();
                     if (!IsObject(type) && !IsStruct(type)) return Bound(e, _b.Refused1("this of type " + type.Name, type, origin));
-                    return Bound(e, new Operand(new BoundThis(type, origin), type, null));
+                    return Bound(e, new Operand(_b.Lvalues.This(type, origin), type, null));
                 }
             case NodeKind.SwitchExpr: return _b.Pats.SwitchValue(e, expected);
             case NodeKind.Paren:

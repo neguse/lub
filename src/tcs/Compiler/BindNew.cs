@@ -554,9 +554,9 @@ public sealed class NewBinder
                 _b.Refuse("initializer member of type " + type.Name);
                 return;
             }
-            BoundExpr member;
-            if (IsAccessed(s)) member = new BoundProperty(target, s, null, type, origin);
-            else if (IsStorage(s)) member = new BoundField(target, s, type, origin);
+            Place member;
+            if (IsAccessed(s)) member = _b.Lvalues.Property(target, s, null, type, origin);
+            else if (IsStorage(s)) member = _b.Lvalues.Field(target, s, type, origin);
             else
             {
                 _b.Refuse("initializer member: " + NotStorage(s));

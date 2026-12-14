@@ -44,6 +44,8 @@ public sealed class LowerPatterns : BoundRewriter
 
     public BoundStat Stat(BoundStat s) => BoundRewrite.Stat(s, this);
 
+    public Place Place(Place p) => BoundRewrite.Place(p, this);
+
     // A pattern is lowered with the decision it is in (Is, SwitchValue, Switch)
     public BoundPattern Pattern(BoundPattern p) => BoundRewrite.Pattern(p, this);
 
@@ -163,12 +165,13 @@ public sealed class LowerPatterns : BoundRewriter
     {
         var input = Expr(test.Input);
         var before = new List<BoundStat>();
-        bool simple = input is BoundLocal || input is BoundThis || input is BoundLiteral;
+        bool simple = input is LocalPlace || input is ThisValue || input is ThisPlace || input is BoundLiteral;
         BoundExpr subject;
         if (test.Local != null && !test.Local.Type.IsValueType)
         {
-            subject = new BoundLocal(test.Local, test.Local.Type, test.Pos);
-            before.Add(new BoundExprStat(new BoundAssign(subject, Taken(input, test.Local.Type, test.Pos), test.Local.Type, test.Pos), test.Pos));
+            var variable = new LocalPlace(test.Local, test.Local.Type, test.Pos);
+            before.Add(new BoundExprStat(new BoundAssign(variable, Taken(input, test.Local.Type, test.Pos), test.Local.Type, test.Pos), test.Pos));
+            subject = variable;
         }
         // An input the test does not read is still evaluated
         else if (test.Local != null || Reads(test.Pattern, input.Type) != 1) subject = simple ? input : Temp(input, before);
@@ -190,7 +193,7 @@ public sealed class LowerPatterns : BoundRewriter
     {
         BoundExpr value = subject.Type.Kind == TypeKind.Nullable ? new BoundConversion(BoundConversionKind.FromNullable, subject, local.Type, origin) : subject;
         var write = new List<BoundStat>();
-        write.Add(new BoundExprStat(new BoundAssign(new BoundLocal(local, local.Type, origin), value, local.Type, origin), origin));
+        write.Add(new BoundExprStat(new BoundAssign(new LocalPlace(local, local.Type, origin), value, local.Type, origin), origin));
         BoundExpr taken = new BoundSequence(write, new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, origin), TypeSym.BoolType, origin);
         if (matched is BoundLiteral always && always.Value.Kind == ConstKind.Bool && always.Value.B) return taken;
         return new BoundBinary(BoundBinaryOp.BoolAnd, matched, taken, TypeSym.BoolType, origin);
@@ -202,7 +205,7 @@ public sealed class LowerPatterns : BoundRewriter
     {
         var before = new List<BoundStat>();
         var input = Temp(Expr(choice.Input), before);
-        var result = new BoundLocal(NewLocal(choice.Type), choice.Type, choice.Pos);
+        var result = new LocalPlace(NewLocal(choice.Type), choice.Type, choice.Pos);
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
@@ -245,7 +248,7 @@ public sealed class LowerPatterns : BoundRewriter
         if (c.Local != null && !held)
         {
             bound.Add(new BoundLocalDecl(c.Local, Taken(input, c.Local.Type, origin), c.Local.Type, origin));
-            subject = new BoundLocal(c.Local, c.Local.Type, origin);
+            subject = new LocalPlace(c.Local, c.Local.Type, origin);
         }
         else if (held) bound.Add(new BoundLocalDecl(c.Local!, null, c.Local!.Type, origin));
         else if (c.Pattern is BoundPropertyPattern typed && typed.Target != null && !typed.Target.IsValueType && typed.Target.Canon != input.Type.Canon)
@@ -379,7 +382,7 @@ public sealed class LowerPatterns : BoundRewriter
         {
             if (Reads(m.Pattern, m.Type) == 0) continue;
             BoundExpr value = m.Member.Builtin != "" ? new BoundBuiltinMember(holder, m.Member, m.Type, origin)
-                : m.Accessed ? new BoundProperty(holder, m.Member, null, m.Type, origin) : new BoundField(holder, m.Member, m.Type, origin);
+                : m.Accessed ? new PropertyPlace(holder, m.Member, null, m.Type, origin) : new FieldPlace(holder, m.Member, m.Type, origin);
             if (m.Accessed && holder.Type.IsValueType && LocalFacts.Mutates(m.Member)) Changed(holder);
             BoundExpr matched;
             if (Reads(m.Pattern, m.Type) <= 1) matched = Test(value, m.Pattern);
@@ -412,11 +415,11 @@ public sealed class LowerPatterns : BoundRewriter
         var root = holder;
         while (true)
         {
-            if (root is BoundField field && field.Recv.Type.IsValueType) root = field.Recv;
-            else if (root is BoundProperty property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
+            if (root is FieldPlace field && field.Recv.Type.IsValueType) root = field.Recv;
+            else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
             else break;
         }
-        if (root is BoundLocal local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
+        if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
     }
 
     // A temporary that has the value, declared in acc
@@ -424,6 +427,6 @@ public sealed class LowerPatterns : BoundRewriter
     {
         var local = NewLocal(value.Type);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
-        return new BoundLocal(local, value.Type, value.Pos);
+        return new LocalPlace(local, value.Type, value.Pos);
     }
 }

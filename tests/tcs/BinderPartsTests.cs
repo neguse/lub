@@ -326,12 +326,12 @@ public class BinderPartsTests
     {
         var f = new Fixture();
         var read = f.B.Exprs.Synthesize(f.Parse("b.F"));
-        var field = Assert.IsType<BoundField>(read.E);
+        var field = Assert.IsType<FieldPlace>(read.E);
         Assert.Equal("F", field.Field.Name);
-        var local = Assert.IsType<BoundLocal>(field.Recv);
+        var local = Assert.IsType<LocalPlace>(field.Recv);
         Assert.Equal("b", local.Local.Name);
         // Parentheses leave no node
-        Assert.IsType<BoundLocal>(f.B.Exprs.Synthesize(f.Parse("((n))")).E);
+        Assert.IsType<LocalPlace>(f.B.Exprs.Synthesize(f.Parse("((n))")).E);
     }
 
     [Fact]

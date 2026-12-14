@@ -373,7 +373,7 @@ public sealed class Flow
     private void Expr(BoundExpr e)
     {
         if (e is BoundLiteral) return;
-        if (e is BoundLocal read)
+        if (e is LocalPlace read)
         {
             Read(read);
             return;
@@ -463,13 +463,13 @@ public sealed class Flow
     // A place that is written: its operands are evaluated, and a local is not read
     private void Place(BoundExpr target)
     {
-        if (target is BoundLocal || target is BoundDiscard) return;
+        if (target is LocalPlace || target is DiscardPlace) return;
         Expr(target);
     }
 
     private void Written(BoundExpr target)
     {
-        if (target is BoundLocal local) Assign(local.Local);
+        if (target is LocalPlace local) Assign(local.Local);
     }
 
     private void Assign(LocalSym local)
@@ -477,7 +477,7 @@ public sealed class Flow
         if (local.Tracked) _s.Assign(local);
     }
 
-    private void Read(BoundLocal read)
+    private void Read(LocalPlace read)
     {
         var local = read.Local;
         if (!local.Tracked || _s.Has(local) || _reported.Contains(local)) return;

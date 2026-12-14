@@ -856,7 +856,7 @@ public sealed class OperatorBinder
             var dropped = _b.Exprs.Synthesize(e.B!);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, dropped.Type);
             var value = _b.Val(dropped, e.B!);
-            return new Operand(new BoundAssign(new BoundDiscard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
+            return new Operand(new BoundAssign(_b.Lvalues.Discard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
         var target = _b.Lvalues.Target(targetNode);
         // C# does not allow the null-forgiving `!` on the target of an assignment (it does on ++ / -- and out arguments)
