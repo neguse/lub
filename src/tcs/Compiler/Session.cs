@@ -31,6 +31,8 @@ public sealed class Session
 {
     private readonly List<SessionFile> _files = new List<SessionFile>();
     private string _entry = "";
+    // The identities of the entities, interned across the compiles of the session
+    private readonly Identity _identity = new Identity();
 
     // State of an in-progress compile
     private int _phase;
@@ -195,7 +197,7 @@ public sealed class Session
     // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
     private void Assemble()
     {
-        var c = new Compilation();
+        var c = new Compilation(_identity);
         _c = c;
         var userNamespaces = new HashSet<string>();
         var userUsings = new HashSet<string>();

@@ -156,8 +156,8 @@ public sealed class SubsetChecks
         if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (op == "+" && type.Kind == TypeKind.String)
         {
-            TextOperand(n.A!, x.Type, !TypeSym.Same(x.Type, a.Type) && Subset.IsReferenceTarget(a.Type));
-            TextOperand(n.B!, y.Type, !TypeSym.Same(y.Type, b.Type) && Subset.IsReferenceTarget(b.Type));
+            TextOperand(n.A!, x.Type, x.Type.Canon != a.Type.Canon && Subset.IsReferenceTarget(a.Type));
+            TextOperand(n.B!, y.Type, y.Type.Canon != b.Type.Canon && Subset.IsReferenceTarget(b.Type));
         }
         Equality(n, x, y, a, b);
         // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
@@ -481,7 +481,7 @@ public sealed class SubsetChecks
         if (type.Kind != TypeKind.Class && !(cast && !generic && type.Kind == TypeKind.Interface)) return;
         bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
             || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
-        if (!runtime || TypeSym.Same(input, type) || Subset.ImplicitReference(input, type)) return;
+        if (!runtime || input.Canon == type.Canon || Subset.ImplicitReference(input, type)) return;
         if (generic) Report(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), at);
         else Report(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
     }
@@ -570,7 +570,7 @@ public sealed class SubsetChecks
                 if (a.A == null || !args.Raw[i].IsBound) continue;
                 var written = args.Raw[i].Type;
                 var given = args.Ops[i].Type;
-                TextOperand(a.A, written, !TypeSym.Same(written, given) && Subset.IsReferenceTarget(given));
+                TextOperand(a.A, written, written.Canon != given.Canon && Subset.IsReferenceTarget(given));
             }
         }
         // string.Join elements must be of a type that has a text

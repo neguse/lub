@@ -96,7 +96,7 @@ def compiler(*names):
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "Identity.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
@@ -488,9 +488,9 @@ PREDICATES = [
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
     ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", False,
      lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")),
-    ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", False,
+    ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", True,
      lambda: one_builder("EntityId", "Identity")),
-    ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", False,
+    ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", True,
      lambda: interner_only(r"\bnew\s+TypeSym\s*\(|\bTypeSym\.Same\(|\bSameType\(")
      + test_named("InternedTypes_AreEqualExactlyWhenTheirIdsAre")),
 

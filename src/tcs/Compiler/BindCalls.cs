@@ -330,7 +330,7 @@ public sealed class CallBinder
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, t);
         if (!(IsObject(t) && t.Kind == TypeKind.Class && t.Decl!.IsRecord || IsStruct(t) && t.Kind == TypeKind.Struct) || e.Value == 1) return No("with on " + t.Name, t, origin);
         var copied = _b.Val(src, e.A!);
-        if (!SameType(copied.Type, t)) return No("with on " + copied.Type.Name, t, origin);
+        if (copied.Type.Canon != t.Canon) return No("with on " + copied.Type.Name, t, origin);
         var members = new List<Symbol>();
         var values = new List<BoundExpr>();
         if (e.B != null && e.B.List != null)
@@ -342,7 +342,7 @@ public sealed class CallBinder
                 if (item.Syntax.Kind != NodeKind.MemberInit || item.Syntax.A == null || s == null || s.IsStatic || s.Owner != t.Decl || !IsStorage(s)) return No("with member", t, origin);
                 if (item.Nested != null || !item.Value.IsBound) return No("with member initializer", t, origin);
                 var value = _b.Val(item.Value, item.Syntax.A);
-                if (!IsPlain(s.Type) || !SameType(value.Type, s.Type)) return No("with member of " + value.Type.Name + " for " + s.Type.Name, t, origin);
+                if (!IsPlain(s.Type) || value.Type.Canon != s.Type.Canon) return No("with member of " + value.Type.Name + " for " + s.Type.Name, t, origin);
                 members.Add(s);
                 values.Add(value);
             }
@@ -509,7 +509,7 @@ public sealed class CallBinder
         if (x.Kind == NodeKind.PatDecl)
         {
             var declared = op.IsBound ? BinderState.Local(op.E) : null;
-            if (declared == null || !SameType(declared.Local.Type, type))
+            if (declared == null || declared.Local.Type.Canon != type.Canon)
             {
                 _b.Refuse("out declaration");
                 return new BoundBad(type, origin);
@@ -524,7 +524,7 @@ public sealed class CallBinder
             _b.Refuse("out argument that is not a local");
             return new BoundBad(type, origin);
         }
-        if (!SameType(local.Local.Type, type))
+        if (local.Local.Type.Canon != type.Canon)
         {
             _b.Refuse("out argument of " + local.Local.Type.Name + " for " + type.Name);
             return new BoundBad(type, origin);
@@ -593,7 +593,7 @@ public sealed class CallBinder
             // C# takes only a constant, a default value or a new value of a struct as a default: it is built where the call is, as an argument written there would be
             else arg = _b.Val(_b.Decls.ParameterDefault(method, p), p.Default!);
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
-            if (!SameType(arg.Type, type))
+            if (arg.Type.Canon != type.Canon)
             {
                 _b.Refuse("call argument of " + arg.Type.Name + " for " + type.Name);
                 return null;
@@ -634,7 +634,7 @@ public sealed class CallBinder
             if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
         }
         var type = ct.Ret!;
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(type) : type);
+        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(_c.Interner, type) : type);
         var built = InvokeNode(e, calleeNode, on, property, given, type, origin);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
@@ -644,17 +644,17 @@ public sealed class CallBinder
         var ft = on.Type;
         if (!IsFunction(ft)) return No("call of a delegate of type " + ft.Name, type, origin);
         if (property) return No("call of a delegate property", type, origin);
-        if (!SameType(type, ft.Ret!) || type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
+        if (type.Canon != ft.Ret!.Canon || type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
         if (given.Count != ft.Args!.Count) return No("call arguments", type, origin);
         var target = _b.Val(on, calleeNode);
-        if (!SameType(target.Type, ft)) return No("call of a delegate of type " + target.Type.Name, type, origin);
+        if (target.Type.Canon != ft.Canon) return No("call of a delegate of type " + target.Type.Name, type, origin);
         var args = new List<BoundExpr>();
         for (int i = 0; i < given.Count; i++)
         {
             var a = call.List![i];
             if (a.Flags != 0 || a.A == null) return No("out, ref or in argument", type, origin);
             var arg = _b.Val(given[i], a.A);
-            if (!SameType(arg.Type, ft.Args[i])) return No("call argument of " + arg.Type.Name + " for " + ft.Args[i].Name, type, origin);
+            if (arg.Type.Canon != ft.Args[i].Canon) return No("call argument of " + arg.Type.Name + " for " + ft.Args[i].Name, type, origin);
             args.Add(arg);
         }
         return new Operand(new BoundInvoke(target, args, type, origin), type, null);
@@ -694,7 +694,7 @@ public sealed class CallBinder
             var first = _b.Val(recvOp, callee.A!);
             // The conversion of the receiver to the type of the first parameter is one that keeps the value (to object, to an interface, to a wider number)
             var to = m.Params[0].Type.Subst(ownerArgs, args.TypeArgs);
-            if (!SameType(first.Type, to))
+            if (first.Type.Canon != to.Canon)
             {
                 BoundExpr? wide = null;
                 if (to.Kind == TypeKind.Object && !IsFunction(first.Type)) wide = new BoundConversion(IsReference(first.Type) ? BoundConversionKind.Reference : BoundConversionKind.Box, first, to, origin);
@@ -723,7 +723,7 @@ public sealed class CallBinder
     {
         var callee = call.A!;
         if (m.TypeParams != null || m.IsExtension || m.Owner!.TypeParams.Count > 0) return No("call of a method of a host type", type, origin);
-        if (type.Kind != TypeKind.Void && !IsPlain(type) || !SameType(type, m.Type)) return No("call of type " + type.Name, type, origin);
+        if (type.Kind != TypeKind.Void && !IsPlain(type) || type.Canon != m.Type.Canon) return No("call of type " + type.Name, type, origin);
         int count = call.List != null ? call.List.Count : 0;
         if (m.Params == null || count > m.Params.Count) return No("call arguments", type, origin);
         var parameters = new List<ParamSym>();
@@ -814,9 +814,9 @@ public sealed class CallBinder
                 {
                     bool compare = m.Builtin == "Math.CompareTo";
                     if (!IsPlain(rt) || (compare ? !IsInteger(rt) && !IsFloat(rt) : !IsNullable(rt))) return No("builtin " + m.Builtin + " on " + rt.Name, type, origin);
-                    if (!IsPlain(type) || !SameType(type, compare ? TypeSym.IntType : rt.Elem)) return No("call of type " + type.Name, type, origin);
+                    if (!IsPlain(type) || type.Canon != (compare ? TypeSym.IntType : rt.Elem).Canon) return No("call of type " + type.Name, type, origin);
                     var on = _b.Val(recvOp, receiver);
-                    if (!SameType(on.Type, rt)) return No("builtin " + m.Builtin + " on " + on.Type.Name, type, origin);
+                    if (on.Type.Canon != rt.Canon) return No("builtin " + m.Builtin + " on " + on.Type.Name, type, origin);
                     var given = Arguments(args, m, m.Params, rt.Args, null, 0, null, origin);
                     if (given == null) return new Operand(new BoundBad(type, origin), type, null);
                     if (given.Count != (m.Builtin == "Nullable.GetValueOrDefault" ? 0 : 1)) return No("builtin " + m.Builtin, type, origin);
@@ -826,7 +826,7 @@ public sealed class CallBinder
             case "Random.NextFloat":
             case "Random.Range":
                 {
-                    if (rt.Kind != TypeKind.Random || !IsPlain(type) || !SameType(type, m.Type)) return No("builtin " + m.Builtin, type, origin);
+                    if (rt.Kind != TypeKind.Random || !IsPlain(type) || type.Canon != m.Type.Canon) return No("builtin " + m.Builtin, type, origin);
                     var on = _b.Val(recvOp, receiver);
                     var given = Arguments(args, m, m.Params, null, null, 0, null, origin);
                     if (given == null) return new Operand(new BoundBad(type, origin), type, null);
@@ -836,7 +836,7 @@ public sealed class CallBinder
         if (IlBuiltins.Callee(m) == "") return No("builtin " + m.Builtin, type, origin);
         if (!IsPlain(rt) || BuiltinOwner(rt) == "" || m.BuiltinOwner != BuiltinOwner(rt)) return No("builtin " + m.Builtin + " on " + rt.Name, type, origin);
         if (type.Kind != TypeKind.Void && !IsPlain(type)) return No("call of type " + type.Name, type, origin);
-        if (type.Kind != TypeKind.Void && !SameType(type, m.Type.Subst(rt.Args, null))) return No("call of type " + type.Name, type, origin);
+        if (type.Kind != TypeKind.Void && type.Canon != m.Type.Subst(rt.Args, null).Canon) return No("call of type " + type.Name, type, origin);
         var recv = _b.Val(recvOp, receiver);
         var list = Arguments(args, m, m.Params, rt.Args, null, 0, null, origin);
         if (list == null) return new Operand(new BoundBad(type, origin), type, null);
@@ -909,7 +909,7 @@ public sealed class CallBinder
     {
         var inner = _b.Conv.IsBoxing(written.Type, given.Type) ? written : given;
         var t = inner.Type;
-        if (!SameType(written.Type, t))
+        if (written.Type.Canon != t.Canon)
         {
             _b.Refuse("print of a converted value");
             return null;
@@ -920,14 +920,14 @@ public sealed class CallBinder
             return null;
         }
         var value = _b.Val(inner, at);
-        if (!SameType(value.Type, t))
+        if (value.Type.Canon != t.Canon)
         {
             _b.Refuse("print of " + value.Type.Name);
             return null;
         }
         if ((IsInteger(t) && t.Kind != TypeKind.Char || t.Kind == TypeKind.String) && Conversions.ToStringOf(t) == null) return value;
         // A value of a type that has no text is given as it is: the backends say which of them they write
-        var text = Conversions.TextFor(value, origin, _b);
+        var text = Conversions.TextFor(_c.Interner, value, origin, _b);
         return text != null ? text : value;
     }
 
@@ -944,7 +944,7 @@ public sealed class CallBinder
         var vt = joined.Type;
         if (!IsPlain(vt)) return No("builtin " + m.Builtin + " of " + vt.Name, type, origin);
         var values = _b.Val(joined, second.A);
-        if (!SameType(values.Type, vt)) return No("builtin " + m.Builtin + " of " + values.Type.Name, type, origin);
+        if (values.Type.Canon != vt.Canon) return No("builtin " + m.Builtin + " of " + values.Type.Name, type, origin);
         var list = new List<BoundExpr>();
         list.Add(separator);
         list.Add(values);
@@ -964,7 +964,7 @@ public sealed class CallBinder
             var rt = recvOp.Type;
             if (m.IsStatic || typeReceiver || rt.Kind != TypeKind.Dict || !IsCollection(rt)) return No("builtin " + m.Builtin + " on " + rt.Name, type, origin);
             recv = _b.Val(recvOp, receiver);
-            if (!SameType(recv.Type, rt)) return No("builtin " + m.Builtin + " on " + recv.Type.Name, type, origin);
+            if (recv.Type.Canon != rt.Canon) return No("builtin " + m.Builtin + " on " + recv.Type.Name, type, origin);
             typeArgs = rt.Args;
         }
         else if (!m.IsStatic || !typeReceiver) return No("builtin " + m.Builtin, type, origin);

@@ -132,7 +132,7 @@ public sealed class NewBinder
                     else if (st.Kind == TypeKind.List || st.Kind == TypeKind.Array || st.Kind == TypeKind.KeyCollection || st.Kind == TypeKind.ValueCollection)
                     {
                         var se = st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Kind == TypeKind.ValueCollection ? st.Arg(1) : st.Elem;
-                        if (!TypeSym.Same(se, t.Elem)) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "' to 'List<" + t.Elem.Display() + ">'", e);
+                        if (se.Canon != t.Elem.Canon) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "' to 'List<" + t.Elem.Display() + ">'", e);
                         kind = KindListCopy;
                     }
                     else if (!st.IsError) Error("CS1503", "Argument 1: cannot convert from '" + st.Display() + "'", e);
@@ -252,11 +252,11 @@ public sealed class NewBinder
             var st = single.Type;
             if (IlTypes.IsDictCollection(st))
             {
-                if (!SameType(st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1), t.Elem)) return No("new of " + t.Name + " from " + st.Name, t, origin);
+                if ((st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1)).Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + st.Name, t, origin);
             }
-            else if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || !SameType(st.Elem, t.Elem)) return No("new of " + t.Name + " from " + st.Name, t, origin);
+            else if (st.Kind != TypeKind.List && st.Kind != TypeKind.Array || !IsCollection(st) || st.Elem.Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + st.Name, t, origin);
             var source = _b.Val(single, a.A);
-            if (!SameType(source.Type, st)) return No("new of " + t.Name + " from " + source.Type.Name, t, origin);
+            if (source.Type.Canon != st.Canon) return No("new of " + t.Name + " from " + source.Type.Name, t, origin);
             return new Operand(new BoundListCopy(source, t, origin), t, null);
         }
         if (kind == KindList || kind == KindDict || kind == KindHashSet || kind == KindQueue)
@@ -343,7 +343,7 @@ public sealed class NewBinder
         var a = e.List![0];
         if (a.Flags != 0 || a.A == null || !held.IsBound) return No("new of " + t.Name, t, origin);
         var value = _b.Val(held, a.A);
-        if (!SameType(value.Type, t.Elem)) return No("new of " + t.Name + " from " + value.Type.Name, t, origin);
+        if (value.Type.Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + value.Type.Name, t, origin);
         return new Operand(new BoundConversion(BoundConversionKind.ToNullable, value, t, origin), t, null);
     }
 
@@ -478,7 +478,7 @@ public sealed class NewBinder
                 if (!e.Pair || !e.Key.IsBound || !e.Value.IsBound) return No("initializer of " + t.Name, t, origin);
                 var key = _b.Val(e.Key, e.Syntax.Kind == NodeKind.IndexInit ? e.Syntax.A! : e.Syntax.Item(0));
                 var value = _b.Val(e.Value, e.ValueSyntax!);
-                if (!SameType(key.Type, t.Arg(0)) || !SameType(value.Type, t.Arg(1))) return No("pair of " + key.Type.Name + " and " + value.Type.Name + " for " + t.Name, t, origin);
+                if (key.Type.Canon != t.Arg(0).Canon || value.Type.Canon != t.Arg(1).Canon) return No("pair of " + key.Type.Name + " and " + value.Type.Name + " for " + t.Name, t, origin);
                 pairs.Add(key);
                 pairs.Add(value);
             }
@@ -504,7 +504,7 @@ public sealed class NewBinder
                 return null;
             }
             var value = _b.Val(item.Value, item.ValueSyntax!);
-            if (!SameType(value.Type, type.Elem))
+            if (value.Type.Canon != type.Elem.Canon)
             {
                 _b.Refuse("element of " + value.Type.Name + " for " + type.Name);
                 return null;
@@ -580,7 +580,7 @@ public sealed class NewBinder
                     return;
                 }
                 Symbol? add = null;
-                var named = Builtins.Lookup(type, "Add", false);
+                var named = Builtins.Lookup(_c.Interner, type, "Add", false);
                 if (named != null)
                 {
                     foreach (var c in named)
@@ -601,7 +601,7 @@ public sealed class NewBinder
                         return;
                     }
                     var added = _b.Val(item.Value, item.ValueSyntax!);
-                    if (!SameType(added.Type, type.Elem))
+                    if (added.Type.Canon != type.Elem.Canon)
                     {
                         _b.Refuse("element of " + added.Type.Name + " for " + type.Name);
                         return;
@@ -618,7 +618,7 @@ public sealed class NewBinder
                 return;
             }
             var value = _b.Val(e.Value, syntax.A);
-            if (!SameType(value.Type, type))
+            if (value.Type.Canon != type.Canon)
             {
                 _b.Refuse("initializer of " + value.Type.Name + " for " + type.Name);
                 return;
@@ -649,7 +649,7 @@ public sealed class NewBinder
                 inferred = true;
             }
         }
-        var type = TypeSym.ArrayOf(elem);
+        var type = _c.Interner.ArrayOf(elem);
         Operand length = new Operand();
         if (e.B != null) length = _b.Exprs.Check(e.B, TypeSym.IntType);
         List<Operand>? elements = null;
@@ -721,7 +721,7 @@ public sealed class NewBinder
             else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }
-        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, TypeSym.ArrayOf(elem));
+        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, _c.Interner.ArrayOf(elem));
         return elements;
     }
 
@@ -732,7 +732,7 @@ public sealed class NewBinder
         for (int i = 0; i < elements.Count; i++)
         {
             var value = _b.Val(elements[i], init.List![i]);
-            if (!SameType(value.Type, type.Elem))
+            if (value.Type.Canon != type.Elem.Canon)
             {
                 _b.Refuse("element of " + value.Type.Name + " for " + type.Name);
                 return new BoundBad(type, origin);

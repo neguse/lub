@@ -109,7 +109,7 @@ public sealed class Lookup
         }
         // Types
         var tsym = _d.LookupTypeByName(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
-        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.List != null ? TypeSym.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
+        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.List != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
         // Static members of using static types
         foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
         {
@@ -123,9 +123,9 @@ public sealed class Lookup
             if (statics.Count == 0) continue;
             return MemberRef(e, null, usingType, statics, false, true);
         }
-        var st = Declarer.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(name) : null;
+        var st = Declarer.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(_c.Interner, name) : null;
         // In a file with only `using TinySystem;`, Math is TinySystem.Math (facade)
-        if (st != null && name == "Math" && UsesTinySystemOnly(e.File)) st = new TypeSym(TypeKind.StaticRef, "TinySystem.Math");
+        if (st != null && name == "Math" && UsesTinySystemOnly(e.File)) st = _c.Interner.StaticRef("TinySystem.Math");
         if (st != null) return new Found(RefKind.Type, st);
         var bt = Declarer.BuiltinVisible(name, _b.Scope!) ? _d.BuiltinType(name, TypeArgsOf(e), e, null) : null;
         if (bt != null) return new Found(RefKind.Type, bt);
@@ -137,7 +137,7 @@ public sealed class Lookup
         }
         // BCL types that exist in .NET but not in the subset (member references report TCS1002)
         string? bclKey = _d.BclTypeKey(name, e.List == null ? 0 : e.List.Count, _b.Scope!);
-        if (bclKey != null) return new Found(RefKind.Type, TypeSym.Bcl(bclKey));
+        if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
         if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
         Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
@@ -156,12 +156,12 @@ public sealed class Lookup
     {
         switch (name)
         {
-            case "int": return new TypeSym(TypeKind.StaticRef, "int.static");
-            case "float": return new TypeSym(TypeKind.StaticRef, "float.static");
-            case "string": return new TypeSym(TypeKind.StaticRef, "string.static");
-            case "char": return new TypeSym(TypeKind.StaticRef, "char.static");
-            case "bool": return new TypeSym(TypeKind.StaticRef, "bool.static");
-            case "object": return new TypeSym(TypeKind.StaticRef, "object.static");
+            case "int": return _c.Interner.StaticRef("int.static");
+            case "float": return _c.Interner.StaticRef("float.static");
+            case "string": return _c.Interner.StaticRef("string.static");
+            case "char": return _c.Interner.StaticRef("char.static");
+            case "bool": return _c.Interner.StaticRef("bool.static");
+            case "object": return _c.Interner.StaticRef("object.static");
         }
         _c.Refuse(Refusal.Api(name, Reason.Runtime), at);
         return TypeSym.ErrorType;
@@ -381,7 +381,7 @@ public sealed class Lookup
                     string? owner = Builtins.BclMemberOwner(c.BclKey, name);
                     if (owner == null) continue;
                     _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
-                    return new Found(RefKind.Error, TypeSym.Bcl(""));
+                    return new Found(RefKind.Error, _c.Interner.Bcl(""));
                 }
             }
         }
@@ -404,7 +404,7 @@ public sealed class Lookup
             {
                 foreach (var nested in rt.Decl.Nested)
                 {
-                    if (nested.Name == name) return new Found(RefKind.Type, TypeSym.OfDecl(nested, TypeArgsOf(e)));
+                    if (nested.Name == name) return new Found(RefKind.Type, _c.Interner.OfDecl(nested, TypeArgsOf(e)));
                 }
             }
             if (!isStatic && name == "ToString")
@@ -413,11 +413,11 @@ public sealed class Lookup
                 if (rt.Kind != TypeKind.Enum)
                 {
                     _c.Refuse(Refusal.Syntax("UnsupportedToString(" + rt.FullDisplay() + ")", Reason.Semantic), e);
-                    return Group(Builtins.Lookup(TypeSym.ObjectType, name, false)!, false);
+                    return Group(Builtins.Lookup(_c.Interner, TypeSym.ObjectType, name, false)!, false);
                 }
-                var obj = Builtins.Lookup(TypeSym.ObjectType, name, false);
+                var obj = Builtins.Lookup(_c.Interner, TypeSym.ObjectType, name, false);
                 if (obj != null && !rt.IsValueType || rt.Kind == TypeKind.Enum)
-                    return Group(Builtins.Lookup(rt.Kind == TypeKind.Enum ? new TypeSym(TypeKind.Enum, "enum") : TypeSym.ObjectType, name, false)!, false);
+                    return Group(Builtins.Lookup(_c.Interner, rt.Kind == TypeKind.Enum ? rt : TypeSym.ObjectType, name, false)!, false);
             }
             if (rt.Kind == TypeKind.Interface && !isStatic)
             {
@@ -428,7 +428,7 @@ public sealed class Lookup
                 }
             }
         }
-        var builtins = Builtins.Lookup(rt, name, isStatic);
+        var builtins = Builtins.Lookup(_c.Interner, rt, name, isStatic);
         if (builtins != null)
         {
             var first = builtins[0];
@@ -456,18 +456,18 @@ public sealed class Lookup
     public Found InNamespace(Node e, string ns, string name)
     {
         string full = ns + "." + name;
-        if (_c.TypesByFullName.TryGetValue(full, out var td)) return new Found(RefKind.Type, TypeSym.OfDecl(td, TypeArgsOf(e)));
+        if (_c.TypesByFullName.TryGetValue(full, out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
         TypeSym? st;
-        if (ns == "TinySystem" && name == "List") st = new TypeSym(TypeKind.StaticRef, "TinySystem.List");
-        else if (ns == "TinySystem" && name == "Math") st = new TypeSym(TypeKind.StaticRef, "TinySystem.Math");
-        else if (ns == "TinySystem" && name == "String") st = new TypeSym(TypeKind.StaticRef, "TinySystem.String");
-        else if (ns == "TinySystem" && name == "Dict") st = new TypeSym(TypeKind.StaticRef, "TinySystem.Dict");
-        else st = Builtins.StaticType(name);
+        if (ns == "TinySystem" && name == "List") st = _c.Interner.StaticRef("TinySystem.List");
+        else if (ns == "TinySystem" && name == "Math") st = _c.Interner.StaticRef("TinySystem.Math");
+        else if (ns == "TinySystem" && name == "String") st = _c.Interner.StaticRef("TinySystem.String");
+        else if (ns == "TinySystem" && name == "Dict") st = _c.Interner.StaticRef("TinySystem.Dict");
+        else st = Builtins.StaticType(_c.Interner, name);
         if (st != null) return new Found(RefKind.Type, st);
         var bt = _d.BuiltinType(name, TypeArgsOf(e), e, ns);
         if (bt != null) return new Found(RefKind.Type, bt);
         string bclKey = ns + "." + Declarer.BclMetadataName(name, e.List == null ? 0 : e.List.Count);
-        if (BclCatalog.TypeDisplay(bclKey) != null) return new Found(RefKind.Type, TypeSym.Bcl(bclKey));
+        if (BclCatalog.TypeDisplay(bclKey) != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         return new Found(RefKind.Namespace, TypeSym.ErrorType);
     }
 
@@ -481,7 +481,7 @@ public sealed class Lookup
             if (owner == null) owner = BclCatalog.TypeDisplay(rt.BclKey);
             if (owner != null) _c.Refuse(Refusal.Api(owner + "." + name, Reason.Runtime), e);
             // The value is a BCL one too (passing it to a built-in call selects a different .NET overload)
-            return new Found(RefKind.Error, TypeSym.Bcl(""));
+            return new Found(RefKind.Error, _c.Interner.Bcl(""));
         }
         return new Found(RefKind.Error, TypeSym.ErrorType);
     }

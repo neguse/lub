@@ -87,7 +87,7 @@ public sealed class PatternBinder
     public TypeSym DecisionInput(Operand input, Node at)
     {
         var built = _b.Val(input, at);
-        if (!SameType(input.Type, built.Type)) _b.Refuse("pattern on a converted input");
+        if (input.Type.Canon != built.Type.Canon) _b.Refuse("pattern on a converted input");
         return built.Type;
     }
 
@@ -119,12 +119,12 @@ public sealed class PatternBinder
             var at = value.Type;
             if (Overloads.IsTargetTyped(arm.C!) || at.Kind == TypeKind.Null) targetTyped = true;
             if (result == null && at.Kind != TypeKind.Null && !at.IsError) result = at;
-            else if (result != null && !TypeSym.Same(result, at) && !at.IsError && at.Kind != TypeKind.Null)
+            else if (result != null && result.Canon != at.Canon && !at.IsError && at.Kind != TypeKind.Null)
             {
                 if (_b.Conv.IsImplicitlyConvertible(result, at) && !_b.Conv.IsImplicitlyConvertible(at, result)) result = at;
             }
         }
-        if (expected != null && (targetTyped || result == null || !TypeSym.Same(result, expected) && _b.Conv.IsImplicitlyConvertible(result, expected))) result = expected;
+        if (expected != null && (targetTyped || result == null || result.Canon != expected.Canon && _b.Conv.IsImplicitlyConvertible(result, expected))) result = expected;
         if (result == null)
         {
             Error("CS8506", "No best type was found for the switch expression", e);
@@ -141,7 +141,7 @@ public sealed class PatternBinder
         for (int i = 0; i < values.Count; i++)
         {
             var value = _b.Val(values[i], e.List[i].C!);
-            if (!SameType(value.Type, result))
+            if (value.Type.Canon != result.Canon)
             {
                 _b.Refuse("switch arm of " + value.Type.Name + " for " + result.Name);
                 return new Operand(new BoundBad(result, origin), result, null);
@@ -204,7 +204,7 @@ public sealed class PatternBinder
         if (input.Kind != TypeKind.Nullable) return value;
         var cast = at;
         while (cast.Kind == NodeKind.Paren) cast = cast.A!;
-        if (cast.Kind != NodeKind.Cast || value.Const != null || !TypeSym.Same(value.Type, input)) return value;
+        if (cast.Kind != NodeKind.Cast || value.Const != null || value.Type.Canon != input.Canon) return value;
         // The cast as written has already reported what is wrong with the conversion, and bound its operand: here the operand is converted another way
         int save = _c.Diags.Items.Count;
         int temps = _b.Temps.Count;
@@ -439,7 +439,7 @@ public sealed class PatternBinder
             case TypeKind.HashSet:
             case TypeKind.Queue:
                 // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-                if (!TypeSym.Same(input, t) && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), at);
+                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), at);
                 break;
             case TypeKind.String:
             case TypeKind.Int:
@@ -447,14 +447,14 @@ public sealed class PatternBinder
             case TypeKind.Bool:
                 break;
             default:
-                if (!TypeSym.Same(input, t) && !(input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t))) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), at);
+                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), at);
                 break;
         }
-        if (input.Kind == TypeKind.Nullable && TypeSym.Same(input.Elem, t)) return;
-        if (input.Kind == TypeKind.Struct || input.IsValueType && !TypeSym.Same(input, t) && input.Kind != TypeKind.Nullable)
+        if (input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon) return;
+        if (input.Kind == TypeKind.Struct || input.IsValueType && input.Canon != t.Canon && input.Kind != TypeKind.Nullable)
         {
             // Interface type tests are reported as InterfaceTypeTest
-            if (!TypeSym.Same(input, t) && t.Kind != TypeKind.Interface) Error("CS8121", "An expression of type '" + input.Display() + "' cannot be handled by a pattern of type '" + t.Display() + "'", at);
+            if (input.Canon != t.Canon && t.Kind != TypeKind.Interface) Error("CS8121", "An expression of type '" + input.Display() + "' cannot be handled by a pattern of type '" + t.Display() + "'", at);
         }
     }
 
@@ -486,7 +486,7 @@ public sealed class PatternBinder
             pattern = new BoundTypePattern(p.Type, BinderState.Origin(syntax));
             if (named)
             {
-                if (!SameType(p.Local!.Type, p.Type)) return NoCase("pattern variable", syntax);
+                if (p.Local!.Type.Canon != p.Type.Canon) return NoCase("pattern variable", syntax);
                 // A variable of a value type takes the value of an input of that type, or of a `T?` of it: the IL has no way to take one out of an object
                 // On an input of a type parameter that is decided where the body is closed (Instantiator)
                 if (input.Kind != TypeKind.TypeParam && !TakesValue(input, p.Type)) return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name, syntax);
@@ -499,7 +499,7 @@ public sealed class PatternBinder
             pattern = new BoundAnyPattern(BinderState.Origin(syntax));
             if (named)
             {
-                if (!SameType(p.Local!.Type, input)) return NoCase("pattern variable", syntax);
+                if (p.Local!.Type.Canon != input.Canon) return NoCase("pattern variable", syntax);
                 local = p.Local;
             }
         }
@@ -509,7 +509,7 @@ public sealed class PatternBinder
             if (named)
             {
                 var held = p.Typed ? p.Type : IsNullable(input) ? input.Elem : input;
-                if (!IsPlain(p.Local.Type) || !SameType(p.Local.Type, held)) return NoCase("pattern variable", syntax);
+                if (!IsPlain(p.Local.Type) || p.Local.Type.Canon != held.Canon) return NoCase("pattern variable", syntax);
                 local = p.Local;
             }
         }
@@ -565,7 +565,7 @@ public sealed class PatternBinder
                     var left = Bound(p.A!, input);
                     // The right side of `and` after a pattern that tests a type is bound for an input of that type
                     var narrowed = p.Kind == NodeKind.PatAnd ? NarrowedBy(p.A!, input) : null;
-                    if (narrowed != null && (SameType(narrowed, input) || !IsPlain(narrowed))) narrowed = null;
+                    if (narrowed != null && (narrowed.Canon == input.Canon || !IsPlain(narrowed))) narrowed = null;
                     var right = Bound(p.B!, narrowed != null ? narrowed : input);
                     if (p.Kind == NodeKind.PatAnd) return new BoundAndPattern(left, right, narrowed, origin);
                     return new BoundOrPattern(left, right, origin);
@@ -641,7 +641,7 @@ public sealed class PatternBinder
         // A member of a built-in type is one the runtime reads (the Count of a List, the Length of an array)
         bool builtin = target == null && (IsCollection(input) || input.Kind == TypeKind.String);
         // `{ }` with no member is the test that the input is not null: any input has it
-        bool own = target != null && target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target));
+        bool own = target != null && target.IsValueType && (input.Canon == target.Canon || IsNullable(input) && input.Elem.Canon == target.Canon);
         bool bare = (target == null || own) && (p.Members == null || p.Members.Count == 0) && IsPlain(input);
         bool known = bare || builtin || IsObject(input) || IsStruct(input) || IsNullable(input) && IsStruct(input.Elem) || input.Kind == TypeKind.Object && target != null;
         if (!known || !builtin && !bare && (!IsObject(holder) && !IsStruct(holder) || holder.Decl == null && holder.Kind != TypeKind.Tuple)) return NoPattern("property pattern on " + input.Name, syntax);
