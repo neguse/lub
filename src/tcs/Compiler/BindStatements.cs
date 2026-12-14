@@ -120,7 +120,7 @@ public sealed class StatementBinder
 
     private void StatementAt(Node s, List<BoundStat> acc)
     {
-        var origin = BinderState.Origin(s);
+        var origin = _b.Pos(s);
         switch (s.Kind)
         {
             case NodeKind.Empty:
@@ -224,7 +224,7 @@ public sealed class StatementBinder
         else if (target == JumpTarget.OutsideLambda) Error("CS1632", "Control cannot leave the body of an anonymous method or lambda expression", s);
     }
 
-    private void Return(Node s, IlPos origin, List<BoundStat> acc)
+    private void Return(Node s, int origin, List<BoundStat> acc)
     {
         Operand value = new Operand();
         var lambda = _b.Lambda;
@@ -259,7 +259,7 @@ public sealed class StatementBinder
     }
 
     // display: the type the declaration shows is the type as written (a `var` of a reference type has the annotation of its context); a for shows the type of the local
-    private void LocalDecl(Node s, IlPos origin, List<BoundStat> acc, bool display)
+    private void LocalDecl(Node s, int origin, List<BoundStat> acc, bool display)
     {
         bool isVar = s.A!.Kind == NodeKind.TypeName && s.A.Text == "var" && s.A.List == null && s.A.A == null && _d.LookupTypeByName("var", 0, _b.Scope!) == null;
         TypeSym? declared = isVar ? null : _d.ResolveType(s.A, _b.Scope!);
@@ -381,7 +381,7 @@ public sealed class StatementBinder
     }
 
     // (a, var b, (c, d)) = value
-    private void Deconstruct(Node targets, Node right, IlPos origin, List<BoundStat> acc)
+    private void Deconstruct(Node targets, Node right, int origin, List<BoundStat> acc)
     {
         int first = _b.Temps.Count;
         // Value: if it is a tuple expression, convert each element to the deconstruction target's type
@@ -432,7 +432,7 @@ public sealed class StatementBinder
         bound.Items = new List<DeconstructTarget>();
         for (int i = 0; i < targets.Count; i++) bound.Items.Add(Target(targets.Item(i), elems != null && i < elems.Count ? elems[i] : TypeSym.ErrorType));
         // The places, the statements that evaluate the right side into temporaries, and the value each place takes
-        var places = new List<BoundExpr>();
+        var places = new List<Place>();
         var values = new List<BoundExpr>();
         var before = new List<BoundStat>();
         var order = new List<int>();
@@ -450,7 +450,7 @@ public sealed class StatementBinder
         }
         if (!ok) return;
         _b.OrderTemps(order);
-        acc.Add(new BoundMultiAssign(places, new BoundBlock(before), values, origin));
+        acc.Add(new BoundDeconstruct(places, new BoundBlock(before), values, origin));
     }
 
     // The temporaries made since there were first of them are the next ones in the order of evaluation
@@ -515,7 +515,7 @@ public sealed class StatementBinder
     }
 
     // A tuple written on the right gives each target its own element
-    private bool IntoTuple(DeconstructTarget list, Node right, List<Operand> elements, List<int> elementTemps, List<BoundExpr> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, IlPos origin)
+    private bool IntoTuple(DeconstructTarget list, Node right, List<Operand> elements, List<int> elementTemps, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
     {
         int n = list.Items!.Count;
         if (elements.Count != n || list.Syntax.Count != n)
@@ -543,7 +543,7 @@ public sealed class StatementBinder
     }
 
     // One target takes a value that is evaluated already
-    private bool IntoOne(DeconstructTarget t, BoundExpr value, List<BoundExpr> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, IlPos origin)
+    private bool IntoOne(DeconstructTarget t, BoundExpr value, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
     {
         if (t.Items != null)
         {
@@ -572,12 +572,12 @@ public sealed class StatementBinder
     }
 
     // The value given for a place is evaluated into a temporary, and the place takes it converted to its type
-    private bool Assign(BoundExpr place, BoundExpr value, List<BoundExpr> places, List<BoundExpr> values, List<BoundStat> before, List<int> order, IlPos origin)
+    private bool Assign(Place place, BoundExpr value, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<int> order, int origin)
     {
         int first = _b.Temps.Count;
         var held = _b.Temp(value, before);
         Note(order, first);
-        if (place is BoundDiscard) return true;
+        if (place is DiscardPlace) return true;
         var converted = Conversions.ForPlace(held, place.Type, origin);
         if (converted == null)
         {
@@ -590,7 +590,7 @@ public sealed class StatementBinder
     }
 
     // The members of a value held in a temporary go to the targets of a list
-    private bool FromValue(DeconstructTarget list, BoundExpr holder, List<BoundExpr> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, IlPos origin)
+    private bool FromValue(DeconstructTarget list, BoundExpr holder, List<Place> places, List<BoundExpr> values, List<BoundStat> before, List<BoundStat> decls, List<int> order, int origin)
     {
         int n = list.Syntax.Count;
         var members = MembersOf(holder.Type, n);
@@ -602,7 +602,7 @@ public sealed class StatementBinder
         for (int i = 0; i < n; i++)
         {
             var t = list.Items[i];
-            BoundExpr member = new BoundField(holder, members[i].Sym, members[i].Type, origin);
+            BoundExpr member = _b.Lvalues.Field(holder, members[i].Sym, members[i].Type, origin);
             if (t.Items != null)
             {
                 int first = _b.Temps.Count;
@@ -613,7 +613,7 @@ public sealed class StatementBinder
             }
             var place = Place(t, decls, order, origin);
             if (place == null) return false;
-            if (place is BoundDiscard) continue;
+            if (place is DiscardPlace) continue;
             var converted = Conversions.ForPlace(member, place.Type, origin);
             if (converted == null)
             {
@@ -627,9 +627,9 @@ public sealed class StatementBinder
     }
 
     // A target that is not a list: a variable it declares (declared in decls), a discard, or a place
-    private BoundExpr? Place(DeconstructTarget t, List<BoundStat> decls, List<int> order, IlPos origin)
+    private Place? Place(DeconstructTarget t, List<BoundStat> decls, List<int> order, int origin)
     {
-        if (t.Discard) return new BoundDiscard(t.Type != null && IsPlain(t.Type) ? t.Type : TypeSym.ObjectType, origin);
+        if (t.Discard) return _b.Lvalues.Discard(t.Type != null && IsPlain(t.Type) ? t.Type : TypeSym.ObjectType, origin);
         if (t.Local != null)
         {
             if (!IsPlain(t.Local.Type))
@@ -638,7 +638,7 @@ public sealed class StatementBinder
                 return null;
             }
             decls.Add(new BoundLocalDecl(t.Local, null, t.Local.Type, origin));
-            return new BoundLocal(t.Local, t.Local.Type, origin);
+            return _b.Lvalues.Local(t.Local, t.Local.Type, origin);
         }
         NoteSlice(order, t.First, t.End);
         return _b.Lvalues.Place(t.Place, t.Syntax);
@@ -671,7 +671,7 @@ public sealed class StatementBinder
 
     // The initializers, the condition and the iterators are inside the loop, as its body is: a break or continue in a lambda there jumps out of the lambda.
     // `for (init; cond; step) body`: a counting loop when IsNumericFor shows it is one, or else the init, then a while with the step, in a scope when the init declares
-    private void For(Node s, IlPos origin, List<BoundStat> acc)
+    private void For(Node s, int origin, List<BoundStat> acc)
     {
         var saveBreak = _b.BreakTarget;
         var saveContinue = _b.ContinueTarget;
@@ -717,7 +717,7 @@ public sealed class StatementBinder
         _b.PopScope();
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        BoundExpr test = s.A != null ? _b.Val(cond, s.A) : new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, origin);
+        BoundExpr test = s.A != null ? _b.Val(cond, s.A) : new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
         if (declaration != null && !initRefused && loop.Count == 1 && loop[0] is BoundLocalDecl counter && IsNumericFor(s, counter, test, step))
         {
             Count(s, counter, (BoundBinary)test, body, origin, acc);
@@ -728,7 +728,7 @@ public sealed class StatementBinder
     }
 
     // A numeric for over an int: the variable, its start and its limit are where IsNumericFor found them
-    private void Count(Node f, BoundLocalDecl counter, BoundBinary compare, BoundBlock body, IlPos origin, List<BoundStat> acc)
+    private void Count(Node f, BoundLocalDecl counter, BoundBinary compare, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var local = counter.Local;
         // The variable is an int, a char or an enum of ints: a number the loop adds one to
@@ -745,7 +745,7 @@ public sealed class StatementBinder
             return;
         }
         // The limit is read at every test: it is a value nothing changes
-        if (!(limit is BoundLiteral || limit is BoundLocal))
+        if (!(limit is BoundConst || limit is LocalPlace))
         {
             _b.Refuse("for limit");
             return;
@@ -780,7 +780,7 @@ public sealed class StatementBinder
         // If the increment target is not the loop variable (`for (int i = 0; i < n; j++)`), a general for
         var incTarget = inc.A!;
         if (incTarget.Kind != NodeKind.Name || incTarget.Text != varName) return false;
-        if (step.Count != 1 || !(step[0] is BoundExprStat stepped && stepped.E is BoundCompoundAssign written && written.Target is BoundLocal target && target.Local == counter.Local)) return false;
+        if (step.Count != 1 || !(step[0] is BoundExprStat stepped && stepped.E is BoundCompoundAssign written && written.Target is LocalPlace target && target.Local == counter.Local)) return false;
         if (!IsLoopInvariantBound(condNode.B!, compare.R)) return false;
         if (IsAssignedWithin(forStmt.B!, varName)) return false;
         if (IsCapturedByLambdaWithin(forStmt.B!, varName)) return false;
@@ -802,7 +802,7 @@ public sealed class StatementBinder
             case NodeKind.CharLit:
                 return true;
         }
-        if (bound.Kind != NodeKind.Name || !(limit is BoundLocal) || _b.MemberSyntax == null) return false;
+        if (bound.Kind != NodeKind.Name || !(limit is LocalPlace) || _b.MemberSyntax == null) return false;
         return !IsAssignedWithin(_b.MemberSyntax, bound.Text);
     }
 
@@ -884,7 +884,7 @@ public sealed class StatementBinder
 
     // ---- foreach ----
 
-    private void Foreach(Node s, IlPos origin, List<BoundStat> acc)
+    private void Foreach(Node s, int origin, List<BoundStat> acc)
     {
         int first = _b.Temps.Count;
         var coll = _b.Exprs.Synthesize(s.B!);
@@ -982,8 +982,8 @@ public sealed class StatementBinder
                     // The element comes before what the collection needs
                     _b.SwapTemps(first, afterCollection, _b.Temps.Count);
                     var element = new Node(NodeKind.Name, s.File, s.Pos);
-                    var read = new Operand(new BoundLocal(item, elem, BinderState.Origin(element)), elem, null);
-                    converted = _b.Conv.Cast(s, read, element, vt, BinderState.Origin(s));
+                    var read = new Operand(_b.Lvalues.Local(item, elem, _b.Pos(element)), elem, null);
+                    converted = _b.Conv.Cast(s, read, element, vt, _b.Pos(s));
                     if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
                 }
             }
@@ -1094,7 +1094,7 @@ public sealed class StatementBinder
     }
 
     // `foreach (T x in collection)` where T is not the type of the elements: each element is converted to T where the body starts
-    private void ForeachConverted(Node f, Operand coll, LocalSym item, Operand converted, LocalSym local, BoundBlock body, IlPos origin, List<BoundStat> acc)
+    private void ForeachConverted(Node f, Operand coll, LocalSym item, Operand converted, LocalSym local, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
         bool part = IlTypes.IsDictCollection(ct) && IsPlain(ct);
@@ -1129,7 +1129,7 @@ public sealed class StatementBinder
     }
 
     // `foreach (var (a, b) in list)`: each element goes to a temporary, and its members to the variables where the body starts
-    private void ForeachDeconstruct(Node f, Operand coll, List<LocalSym> parts, BoundBlock body, IlPos origin, List<BoundStat> acc)
+    private void ForeachDeconstruct(Node f, Operand coll, List<LocalSym> parts, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
         if (!IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array)
@@ -1144,7 +1144,7 @@ public sealed class StatementBinder
             return;
         }
         var item = _b.TempLocal(ct.Elem);
-        BoundExpr holder = new BoundLocal(item, ct.Elem, origin);
+        BoundExpr holder = _b.Lvalues.Local(item, ct.Elem, origin);
         var members = MembersOf(ct.Elem, parts.Count);
         if (members == null || members.Count != parts.Count)
         {
@@ -1156,14 +1156,14 @@ public sealed class StatementBinder
         for (int i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
-            var value = Conversions.ForPlace(new BoundField(holder, members[i].Sym, members[i].Type, origin), part.Type, origin);
+            var value = Conversions.ForPlace(_b.Lvalues.Field(holder, members[i].Sym, members[i].Type, origin), part.Type, origin);
             if (value == null)
             {
                 _b.Refuse("foreach deconstruction of " + members[i].Type.Name + " for " + part.Type.Name);
                 return;
             }
             stats.Add(new BoundLocalDecl(part, null, part.Type, origin));
-            writes.Add(new BoundExprStat(new BoundAssign(new BoundLocal(part, part.Type, origin), value, part.Type, origin), origin));
+            writes.Add(new BoundExprStat(new BoundAssign(_b.Lvalues.Local(part, part.Type, origin), value, part.Type, origin), origin));
         }
         foreach (var w in writes) stats.Add(w);
         foreach (var b in body.Stats) stats.Add(b);
@@ -1172,7 +1172,7 @@ public sealed class StatementBinder
 
     // ---- switch ----
 
-    private void Switch(Node s, IlPos origin, List<BoundStat> acc)
+    private void Switch(Node s, int origin, List<BoundStat> acc)
     {
         var input = _b.Exprs.Synthesize(s.A!);
         var gt = input.Type;
@@ -1228,7 +1228,7 @@ public sealed class StatementBinder
                 foreach (var st in sec.List2) Statement(st, body);
             }
             _b.PopScope();
-            sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body), BinderState.Origin(sec)));
+            sections.Add(new BoundSwitchSection(cases, isDefault, new BoundBlock(body), _b.Pos(sec)));
         }
         _b.BreakTarget = saveBreak;
         if (ok) acc.Add(new BoundSwitch(_b.Val(input, s.A!), sections, origin));

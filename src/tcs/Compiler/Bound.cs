@@ -18,18 +18,82 @@ namespace Tcs;
 // That tree is what the binder checks and what the flow analysis reads. The lowering passes and the IL never see it: Instantiate.cs gives, for each closed instance
 // the program uses, the tree with the type arguments substituted, in which no type parameter, no generic type and no tuple is left (a tuple is a closed ValueTuple struct).
 //
-// Values of structs. A struct is a value: a node of a struct type gives the value, and the nodes that are places (a local, a field, an element of an array) name where one is.
-// Which expressions are variables is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
+// Values of structs. A struct is a value: a node of a struct type gives the value, and a place (Place: a local, a field, an element of an array) names where one is.
+// Which places are variables at run time is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
 
+// Positions. Pos is where the syntax a node was bound from starts, as a byte offset from the anchor of its body (BoundBody.Anchor: where the body starts),
+// so a body that moves in its file keeps its tree. A node that no syntax was written for has BoundPos.None.
 public interface BoundExpr
 {
     TypeSym Type { get; }
-    IlPos? Origin { get; }
+    int Pos { get; }
 }
 
 public interface BoundStat
 {
-    IlPos? Origin { get; }
+    int Pos { get; }
+}
+
+public static class BoundPos
+{
+    // The position of a node no syntax was written for
+    public const int None = -1;
+}
+
+// What a labeled statement is left by: a BoundLeave names the BoundLabeled it leaves by this object
+public sealed class BoundLabel
+{
+}
+
+// A local variable, a parameter, or a temporary of a body or of a function value in it
+public sealed class LocalSym
+{
+    public string Name;
+    public TypeSym Type;
+    public string IlName;
+    public bool IsParam;
+    public bool IsOut;
+    public bool IsConst;
+    public ConstValue? ConstVal;
+    // A local declared without an initializer (tracked by definite assignment analysis)
+    public bool Tracked;
+    // Used by a function value other than the one that declares it
+    public bool Captured;
+    public int Depth;
+    // A temporary the order pass made for the value of an operand
+    public bool IsTemp;
+    // What the binder writes when the bind of the body ends (LocalFacts). A temporary a lowering pass makes has no number (-1) and none of these facts:
+    // its number in the function that declares it (the parameters first, then the locals in the order they are declared), and the function value that declares it (null: the body itself)
+    public int Ordinal = -1;
+    public LambdaSym? Function;
+    // Written by a function value other than the one that declares it: a call can change it (any call may run that function value)
+    public bool CapturedAndWritten;
+    // Written while an expression is evaluated (an assignment, an out argument, a method that can change a struct, in the position of a value; a target of a deconstruction;
+    // the variable of a pattern, which the test writes): a later operand of an expression can change it after an earlier operand read it
+    public bool WrittenInExpression;
+
+    public LocalSym(string name, TypeSym type)
+    {
+        Name = name;
+        Type = type;
+        IlName = name;
+    }
+}
+
+// A function value written in a body (BoundLambda). With the identity of the body, its number is its identity
+public sealed class LambdaSym
+{
+    public readonly int Pos;
+    // What the binder writes when the bind of the body ends (LocalFacts): its number among the function values written directly in the function around it
+    // (in the order they are written), that function (null: the body itself), and its locals (its parameters first)
+    public int Ordinal = -1;
+    public LambdaSym? Outer;
+    public readonly List<LocalSym> Locals = new List<LocalSym>();
+
+    public LambdaSym(int pos)
+    {
+        Pos = pos;
+    }
 }
 
 // The stages of a tree, in the order the passes make them
@@ -175,114 +239,130 @@ public enum BoundConversionKind
     HeldToText,
 }
 
+// ---- Places ----
+
+// A variable, or a member that is read and written like one: what an assignment, an out argument and a deconstruction write, and what a method
+// of a struct is called on. Where it is a value, a place is read. The binder makes places only through Lvalues (the one judge of what can be written).
+// Which places are variables at run time (where a struct is changed in place) is in Places.cs
+public interface Place : BoundExpr
+{
+}
+
+// A local variable, a parameter, or a temporary a lowering pass made
+public record LocalPlace(LocalSym Local, TypeSym Type, int Pos) : Place;
+// `this` of a struct: the variable the struct the method is called on is in (`this` of a class is ThisValue)
+public record ThisPlace(TypeSym Type, int Pos) : Place;
+// An instance field of a class or of a struct (an auto property is its field). On a struct that is not in a variable (the value of a call) it is only read
+public record FieldPlace(BoundExpr Recv, Symbol Field, TypeSym Type, int Pos) : Place;
+// TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
+public record StaticPlace(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
+// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
+// TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property).
+// It stays a place through the order pass, which finds its receiver once for a read and a write (`p.P += 1`)
+public record PropertyPlace(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
+// An element of an array: `recv[index]`. The read and the write find a null Recv and an index out of range
+public record ElementPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
+// An element of a List or a Dictionary (by its key), or a byte of a Utf8Bytes: `recv[index]`. The read and the write are operations of the runtime,
+// which find a null Recv, an index out of range and (the read) a key that is not there. It stays a place through the order pass, as a property does
+public record IndexerPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
+// A place that drops what is written to it: `out _`, `_` of a deconstruction
+public record DiscardPlace(TypeSym Type, int Pos) : Place;
+
 // ---- Expressions ----
 
 // A constant: a literal, or a const the binder folded
-public record BoundLiteral(ConstValue Value, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A local variable, a parameter, or a temporary a lowering pass made
-public record BoundLocal(LocalSym Local, TypeSym Type, IlPos? Origin) : BoundExpr;
-public record BoundThis(TypeSym Type, IlPos? Origin) : BoundExpr;
-// An instance field of a class (an auto property is its field)
-public record BoundField(BoundExpr Recv, Symbol Field, TypeSym Type, IlPos? Origin) : BoundExpr;
-// TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
-public record BoundStaticField(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
-// TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property)
-public record BoundProperty(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundConst(ConstValue Value, TypeSym Type, int Pos) : BoundExpr;
+// `this` of a class: the object the method is called on (a value: `this` of a struct is ThisPlace)
+public record ThisValue(TypeSym Type, int Pos) : BoundExpr;
 // A call of a method the program declares, or of a method the host declares (a --ref type). Recv is null for a static method.
 // OwnerArgs is the type arguments of the generic type that declares a static method, as the use names them, and TypeArgs the type arguments of a generic method.
 // Each is null when there is none. The type that declares a method called on a receiver is in the type of the receiver.
 // A method called on a value of a type parameter is a method of an interface the parameter is limited to: the call is of the method that implements it in the argument
-public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
-// An element of an array, a List or a Dictionary: `recv[index]`. It is a place (an assignment can target it).
-// The read and the write find a null Recv, an index out of range and (the read) a key that is not there
-public record BoundElement(BoundExpr Recv, BoundExpr Index, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
 // A value a built-in type gives for one of its values: the Count of a List, the Length of an array, the keys and the values of a Dictionary (a copy of them,
 // in the order they were added), the Key and the Value of a pair of a Dictionary. It finds a null Recv itself (a pair is never null)
-public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, int Pos) : BoundExpr;
 // A call of a method of a built-in type: `list.Add(x)`, `int.TryParse(s, out n)`. Recv is null for a static method. The method finds a null Recv itself, after the arguments;
 // a method of a Random is called on a receiver that is checked like the receiver of a method of the program.
 // Facade is the TinySystem type a static method is named on (`TinySystem.Math.Sqrt`), or null: the same method of the runtime under the name of that type
-public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym? Facade, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym? Facade, TypeSym Type, int Pos) : BoundExpr;
 // A call that also writes places (its `out` arguments): Call is the call with its other arguments (a BoundCall or a BoundBuiltinCall), and the callee gives
 // one more value for each place of Outs, in the order of its out parameters. The places are written when the call has returned.
 // A place is a local or a discard, so it has no operands. After the order pass every place is a local
-public record BoundOutCall(BoundExpr Call, List<BoundExpr> Outs, TypeSym Type, IlPos? Origin) : BoundExpr;
-// A place that drops what is written to it: `out _`
-public record BoundDiscard(TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundOutCall(BoundExpr Call, List<Place> Outs, TypeSym Type, int Pos) : BoundExpr;
 // A new object of a class the program declares. Ctor is null when the class declares no constructor. Its value is never null.
 // Also a new Utf8Bytes: the bytes of the string that is its one argument, or with no argument the empty value (Ctor is null).
 // Also `new T()` of a type parameter: a new value of its argument (Ctor is null)
-public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundNew(Symbol? Ctor, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // A new value of a type the host declares (a --ref type), with each member of Members set to the value of Values at the same index, evaluated in order
-public record BoundRecord(List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundRecord(List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, int Pos) : BoundExpr;
 // An operator the host declares on its types (`a + b`, `a == b`, `-a`): the host computes it from the operands, evaluated in order. Op is the operator as written
-public record BoundHostOperator(string Op, List<BoundExpr> Operands, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundHostOperator(string Op, List<BoundExpr> Operands, TypeSym Type, int Pos) : BoundExpr;
 // `src with { M = v, ... }`: a copy of the record object Src, with each member of Members set to the value of Values at the same index.
 // Src is evaluated and copied (it faults when it is null) before the first value is evaluated, and the values are evaluated in order.
 // When the values depend on their order, the order pass opens it into the copy (a BoundWith with no values) and one assignment for each member
-public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, int Pos) : BoundExpr;
 // A new empty List, Dictionary, HashSet or Queue
-public record BoundNewCollection(TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundNewCollection(TypeSym Type, int Pos) : BoundExpr;
 // A new List, array or HashSet that has these elements, evaluated in order (a HashSet takes each one as Add does: one that is there already is dropped)
-public record BoundItems(List<BoundExpr> Items, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundItems(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundExpr;
 // A new Dictionary that has these pairs: Pairs is the key and then the value of each pair, evaluated in that order
-public record BoundEntries(List<BoundExpr> Pairs, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundEntries(List<BoundExpr> Pairs, TypeSym Type, int Pos) : BoundExpr;
 // A new List that has the elements of Source: a List or an array, or the keys or the values of a Dictionary. It faults when Source is null
-public record BoundListCopy(BoundExpr Source, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundListCopy(BoundExpr Source, TypeSym Type, int Pos) : BoundExpr;
 // A new array of Length elements, each the default value of the element type
-public record BoundNewArray(BoundExpr Length, TypeSym Type, IlPos? Origin) : BoundExpr;
-public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
-public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundNewArray(BoundExpr Length, TypeSym Type, int Pos) : BoundExpr;
+public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
+public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // An operator on two `T?` (Op is the operator of T): both operands are evaluated. An arithmetic operator gives none when either has no value;
 // a comparison gives false then, except == and !=, for which two values that are both none are equal
-public record BoundLifted(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundLifted(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
 // An operator on one `T?`: none stays none
-public record BoundLiftedUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
-public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundLiftedUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // The text of a number or of an enum in a format: `n.ToString("F2")`, `{n:F2}`. Format is the format as written
-public record BoundFormat(BoundExpr E, string Format, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundFormat(BoundExpr E, string Format, TypeSym Type, int Pos) : BoundExpr;
 // A text with spaces added to make it Width characters: before it, or after it when Width is negative (`{s,5}`)
-public record BoundPad(BoundExpr E, int Width, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundPad(BoundExpr E, int Width, TypeSym Type, int Pos) : BoundExpr;
 // `cond ? whenTrue : whenFalse`: only the chosen arm is evaluated
-public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, int Pos) : BoundExpr;
 // `target = value`. Its value is the value assigned
-public record BoundAssign(BoundExpr Target, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundAssign(Place Target, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
 // `target op= value`, `++` and `--`: target is evaluated once, read, and written. The order pass opens it into a BoundAssign.
 // Its value is the value written, or with ValueIsOld the value read (`x++`).
 // With Operator the operation is a call of that operator method of the program on the value read and Value. On a target of a type `T?` the operation is lifted.
 // With the Op Coalesce (`target ??= value`) the value is evaluated and written only when the target is null (a `T?`: has no value), and the value of the
 // expression is what the target has afterwards
 // Stages: to Core
-public record BoundCompoundAssign(BoundBinaryOp Op, BoundExpr Target, BoundExpr Value, Symbol? Operator, bool ValueIsOld, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundCompoundAssign(BoundBinaryOp Op, Place Target, BoundExpr Value, Symbol? Operator, bool ValueIsOld, TypeSym Type, int Pos) : BoundExpr;
 // The value of E, which faults when it is null. The order pass places it where C# finds the null
-public record BoundNonNull(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundNonNull(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // Whether the value of E is an object of the type Target. Null is of no type
 // Stages: from Closed
-public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, int Pos) : BoundExpr;
 // A function value: its parameters and its body, which is a body of its own nested in the body that makes the value. Making the value runs nothing.
 // The body reads and writes the locals of the bodies around it: it has the variables themselves, not their values, so it sees a later write and its writes are seen.
 // Two evaluations make two values that call the same function over the same variables
-public record BoundLambda(List<LocalSym> Params, BoundBlock Body, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundLambda(LambdaSym Lambda, List<LocalSym> Params, BoundBlock Body, TypeSym Type, int Pos) : BoundExpr;
 // A static method the program declares, as a function value: the function that calls it, with the parameters and the result of Type.
 // OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
-public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
 // A new tuple of these values, evaluated in order. A tuple is a struct whose fields are Item1, Item2, ...
-public record BoundTuple(List<BoundExpr> Items, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundTuple(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundExpr;
 // The default value of a type that has no literal for it: a struct whose members all have their default values, the empty Utf8Bytes,
 // and for a type parameter the default value of its argument
-public record BoundDefault(TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundDefault(TypeSym Type, int Pos) : BoundExpr;
 // The value of E as a value of its own: what is done to it afterwards is not done to what E reads. The copy pass (Copy.cs) places it.
 // For a value whose type is a type parameter it copies when the argument is a struct
-public record BoundCopy(BoundExpr E, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundCopy(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
-public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:
 // by the builder for what is defined as steps on a value held once (an object with an initializer, `?.`, the text of an object that declares ToString()),
 // and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression).
 // A local that Before declares is read only by Before and by Value
 // Stages: to Core
-public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
 
 // ---- Decisions over one input ----
 // The input is evaluated once, and each pattern is a test on it that writes nothing. LowerPatterns turns these into tests, ifs and sequences before the order pass.
@@ -290,95 +370,95 @@ public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Typ
 // `input is pattern`: whether the value of Input matches. With Local of a reference type, the pattern is tested on Local, which first takes the input
 // as an object of its type (null when it is not one). With Local of a value type (the input is of that type, or a `T?` of it), Local takes the value when the pattern matches
 // Stages: to Closed
-public record BoundIs(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundIsPattern(BoundExpr Input, BoundPattern Pattern, LocalSym? Local, TypeSym Type, int Pos) : BoundExpr;
 // A switch expression: the value of the first arm whose case matches the input. When none matches it faults
 // Stages: to Closed
-public record BoundSwitchValue(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, IlPos? Origin) : BoundExpr;
+public record BoundSwitchExpr(BoundExpr Input, List<BoundSwitchArm> Arms, TypeSym Type, int Pos) : BoundExpr;
 // Stages: to Closed
 public record BoundSwitchArm(BoundCase Case, BoundExpr Value);
-// One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIs; Local has its value before the first case is tested
+// One case: the pattern matches, and then When (when there is one) is true. With Local, as in BoundIsPattern; Local has its value before the first case is tested
 // Stages: to Closed
 public record BoundCase(BoundPattern Pattern, LocalSym? Local, BoundExpr? When);
 // The cases of a section in order, and the statements that run when one of them matches. The section with Default also runs when no case of any section matches.
 // A break in Body that no loop of Body takes leaves the switch. Control does not reach the end of Body: a section ends with a jump (its last break, a return, a continue)
 // Stages: to Closed
-public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body, IlPos? Origin);
+public record BoundSwitchSection(List<BoundCase> Cases, bool Default, BoundBlock Body, int Pos);
 
 public interface BoundPattern
 {
-    IlPos? Origin { get; }
+    int Pos { get; }
 }
 
 // The input equals Value. A null Value matches a null input (a `T?` that has no value), and a NaN Value a NaN input.
 // On a `T?` input Value is a T: it matches the input that has that value. A string Value on an object input matches a string of that text
 // Stages: to Closed
-public record BoundConstantPattern(BoundLiteral Value, IlPos? Origin) : BoundPattern;
+public record BoundConstPattern(BoundConst Value, int Pos) : BoundPattern;
 // The input compares with Value: Op is the <, <=, > or >= of the type of the input (of T for a `T?` input, which does not match when it has no value)
 // Stages: to Closed
-public record BoundRelationalPattern(BoundBinaryOp Op, BoundLiteral Value, IlPos? Origin) : BoundPattern;
+public record BoundRelationalPattern(BoundBinaryOp Op, BoundConst Value, int Pos) : BoundPattern;
 // The input is an object of the type Target. For a value type Target the input is of that type (it always matches) or a `T?` of it (it matches when it has a value)
 // Stages: to Closed
-public record BoundTypePattern(TypeSym Target, IlPos? Origin) : BoundPattern;
+public record BoundTypePattern(TypeSym Target, int Pos) : BoundPattern;
 // The input is not null (with Target: it is an object of that type; a `T?`: it has a value), and then each member matches its pattern, in order.
 // An input of a struct type is never null
 // Stages: to Closed
-public record BoundPropertyPattern(TypeSym? Target, List<BoundMemberPattern> Members, IlPos? Origin) : BoundPattern;
+public record BoundPropertyPattern(TypeSym? Target, List<BoundMemberPattern> Members, int Pos) : BoundPattern;
 // Member is a field, or with Accessed a property with a get accessor, of the type the property pattern tests
 // Stages: to Closed
 public record BoundMemberPattern(Symbol Member, bool Accessed, TypeSym Type, BoundPattern Pattern);
 // Stages: to Closed
-public record BoundNotPattern(BoundPattern Pattern, IlPos? Origin) : BoundPattern;
+public record BoundNotPattern(BoundPattern Pattern, int Pos) : BoundPattern;
 // Right is tested only when Left matches. Narrowed is the type the input has for Right when Left, a pattern that tests a type, matched (null when Left tests none)
 // Stages: to Closed
-public record BoundAndPattern(BoundPattern Left, BoundPattern Right, TypeSym? Narrowed, IlPos? Origin) : BoundPattern;
+public record BoundAndPattern(BoundPattern Left, BoundPattern Right, TypeSym? Narrowed, int Pos) : BoundPattern;
 // Right is tested only when Left does not match
 // Stages: to Closed
-public record BoundOrPattern(BoundPattern Left, BoundPattern Right, IlPos? Origin) : BoundPattern;
+public record BoundOrPattern(BoundPattern Left, BoundPattern Right, int Pos) : BoundPattern;
 // Matches every input (`_`)
 // Stages: to Closed
-public record BoundAnyPattern(IlPos? Origin) : BoundPattern;
+public record BoundDiscardPattern(int Pos) : BoundPattern;
 
 // ---- Statements ----
 
 public record BoundBlock(List<BoundStat> Stats);
 // DeclaredType is the type the declaration shows (a `var` of a reference type has the annotation of its context)
-public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, IlPos? Origin) : BoundStat;
-public record BoundExprStat(BoundExpr E, IlPos? Origin) : BoundStat;
-public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, IlPos? Origin) : BoundStat;
+public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, int Pos) : BoundStat;
+public record BoundExprStat(BoundExpr E, int Pos) : BoundStat;
+public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, int Pos) : BoundStat;
 // Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
-public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, IlPos? Origin) : BoundStat;
+public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, int Pos) : BoundStat;
 // `do body while (cond)`: the body, then the test, and again while it is true. A continue in the body goes to the test
 // Stages: to Core
-public record BoundDoWhile(BoundBlock Body, BoundExpr Cond, IlPos? Origin) : BoundStat;
+public record BoundDoWhile(BoundBlock Body, BoundExpr Cond, int Pos) : BoundStat;
 // A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
 // The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
-public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, IlPos? Origin) : BoundStat;
+public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, int Pos) : BoundStat;
 // The statements of an inner scope: the locals declared in it end with it (the variable of a `for`)
-public record BoundScope(BoundBlock Body, IlPos? Origin) : BoundStat;
+public record BoundScope(BoundBlock Body, int Pos) : BoundStat;
 // `foreach`: Local is each element of Collection in turn. Collection is evaluated once, before the first element.
 // Over a string, Local is each character of it (a Rune).
 // Over a List, an array or a Queue the loop reads the collection as it goes, and finds one that the body changed itself.
 // Over a HashSet, and over the keys or the values of a Dictionary, it reads the elements the collection has when the loop starts.
 // Over a Dictionary, Local is each pair of a key and its value, in the order the keys were added.
 // The loop finds a null collection itself
-public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, IlPos? Origin) : BoundStat;
-public record BoundReturn(BoundExpr? Value, IlPos? Origin) : BoundStat;
+public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, int Pos) : BoundStat;
+public record BoundReturn(BoundExpr? Value, int Pos) : BoundStat;
 // A deconstruction: each place of Targets takes the value of Values at the same index, in order, after the operands of every target are evaluated (in order)
 // and then the statements of Before, which evaluate the right side into temporaries. A value is a temporary of Before, a member of one, or a constant.
 // A target that is a discard takes nothing. The order pass opens it into those statements and assignments
 // Stages: to Core
-public record BoundMultiAssign(List<BoundExpr> Targets, BoundBlock Before, List<BoundExpr> Values, IlPos? Origin) : BoundStat;
+public record BoundDeconstruct(List<Place> Targets, BoundBlock Before, List<BoundExpr> Values, int Pos) : BoundStat;
 // A switch statement: the sections are tried in order, the cases of each in order, and the first section with a case that matches runs (see BoundSwitchSection)
 // Stages: to Closed
-public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, IlPos? Origin) : BoundStat;
+public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, int Pos) : BoundStat;
 // The statements of Body, which a BoundLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
 // Stages: from Core
-public record BoundLabeled(IlLabel Label, BoundBlock Body, IlPos? Origin) : BoundStat;
+public record BoundLabeled(BoundLabel Label, BoundBlock Body, int Pos) : BoundStat;
 // Goes to the end of the BoundLabeled of Label, which is around it in the same body
 // Stages: from Core
-public record BoundLeave(IlLabel Label, IlPos? Origin) : BoundStat;
+public record BoundLeave(BoundLabel Label, int Pos) : BoundStat;
 // The fault of a switch expression none of whose arms matched
 // Stages: from Core
-public record BoundNoMatch(IlPos? Origin) : BoundStat;
-public record BoundBreak(IlPos? Origin) : BoundStat;
-public record BoundContinue(IlPos? Origin) : BoundStat;
+public record BoundNoMatch(int Pos) : BoundStat;
+public record BoundBreak(int Pos) : BoundStat;
+public record BoundContinue(int Pos) : BoundStat;

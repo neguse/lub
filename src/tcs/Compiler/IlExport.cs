@@ -726,20 +726,21 @@ public sealed class IlExporter
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
     // Each goes bound tree → closed instance → patterns → order → copies → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier).
     // One the binder refused has no IL (null)
-    private IlBlock? Ordered(BoundBlock? bound)
+    private IlBlock? Ordered(BoundBody body)
     {
+        var bound = body.Block;
         if (bound == null || _openOnly || !Verified(BoundStage.Bound, bound, BoundStage.Bound, null)) return null;
         var closed = bound;
         if (Instances.Any)
         {
-            var closing = new Instantiator(Instances, TypeArgs, MethodArgs, _temps);
+            var closing = new Instantiator(Instances, TypeArgs, MethodArgs, _temps, body.File, body.Anchor);
             closed = closing.Body(bound);
             foreach (var r in closing.Refused) Refused.Add(r);
             if (closing.Refused.Count > 0 || Instances.Error != "" || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
         }
         var core = new LowerPatterns().Body(closed);
         if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
-        var ordered = new Order(_function).Body(core);
+        var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);
         var broken = VerifyStages ? Order.Violation(ordered) : "";
         if (broken != "")
         {
@@ -749,7 +750,7 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core)) return null;
         var copied = new Copy(_function).Body(ordered);
         if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered)) return null;
-        return new IlGen().Block(copied);
+        return new IlGen(body.File, body.Anchor).Block(copied);
     }
 
     // Whether the tree a pass gave has only kinds of its stage. A tree with another kind is a bug of the pass that made it: an internal error, and no IL.
@@ -769,7 +770,7 @@ public sealed class IlExporter
     {
         if (body == null) return null;
         _temps = body.Temps;
-        return Ordered(body.Block);
+        return Ordered(body);
     }
 
     // The default value of a parameter: the one expression its body returns. C# takes only a constant there, so the body has no other statement

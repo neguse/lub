@@ -19,7 +19,7 @@ public sealed class OperatorBinder
 
     private void Error(string code, string message, Node at) => _c.Error(code, message, at);
 
-    private BoundExpr No(string what, TypeSym type, IlPos origin)
+    private BoundExpr No(string what, TypeSym type, int origin)
     {
         _b.Refuse(what);
         return new BoundBad(type, origin);
@@ -29,7 +29,7 @@ public sealed class OperatorBinder
 
     public Operand Unary(Node e)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         string op = e.Text;
         Operand a;
         if (op == "-" && e.A!.Kind == NodeKind.IntLit)
@@ -96,13 +96,13 @@ public sealed class OperatorBinder
         return UnaryDone(e, a, TypeSym.ErrorType, null, null, origin);
     }
 
-    private Operand UnaryDone(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, IlPos origin)
+    private Operand UnaryDone(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
     {
         if (_b.Checks.Checking(u)) _b.Checks.Unary(u, type, sym);
         return new Operand(UnaryNode(u, a, type, sym, c, origin), type, c);
     }
 
-    private BoundExpr UnaryNode(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, IlPos origin)
+    private BoundExpr UnaryNode(Node u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
     {
         if (sym != null && sym.Builtin == "")
         {
@@ -113,9 +113,9 @@ public sealed class OperatorBinder
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded is its value: what is reachable is decided from it
-        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundLiteral(c, type, origin);
+        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // int.MinValue is written as the negation of a literal that is not an int
-        if (u.Text == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundLiteral(c, type, origin);
+        if (u.Text == "-" && c != null && c.Kind == ConstKind.Int && c.I == -2147483647 - 1 && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
         var t = a.Type;
         if (!IsPlain(t) || !IsPlain(type)) return No("unary operand", type, origin);
         if (u.Text == "+") return _b.Val(a, u.A!);
@@ -159,7 +159,7 @@ public sealed class OperatorBinder
     // `x++` and `--x`: x = x + 1. The value of the postfix form is x before the write
     public Operand Step(Node e)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         var target = _b.Lvalues.Target(e.A!);
         var t = target.Type;
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
@@ -174,12 +174,12 @@ public sealed class OperatorBinder
         BoundBinaryOp op;
         if (IsInteger(held) || held.Kind == TypeKind.Enum)
         {
-            one = new BoundLiteral(ConstValue.OfInt(1), TypeSym.IntType, origin);
+            one = new BoundConst(ConstValue.OfInt(1), TypeSym.IntType, origin);
             op = up ? BoundBinaryOp.IntAdd : BoundBinaryOp.IntSub;
         }
         else if (IsFloat(held))
         {
-            one = new BoundLiteral(ConstValue.OfFloat(1f), TypeSym.FloatType, origin);
+            one = new BoundConst(ConstValue.OfFloat(1f), TypeSym.FloatType, origin);
             op = up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub;
         }
         else return new Operand(No("step on " + pt.Name, t, origin), t, null);
@@ -194,7 +194,7 @@ public sealed class OperatorBinder
 
     public Operand Binary(Node e, TypeSym? expected)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         string op = e.Text;
         if (op == "??") return Coalesce(e, expected, origin);
         Operand a;
@@ -357,7 +357,7 @@ public sealed class OperatorBinder
 
     // The operator is decided: x and y are the operands as written, and a and b the operands converted to what the operator takes.
     // afterA and afterB are how many temporaries the body had when each operand was bound
-    private Operand Done(Node e, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, IlPos origin, int afterA, int afterB)
+    private Operand Done(Node e, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
     {
         if (_b.Checks.Checking(e)) _b.Checks.Binary(e, x, y, a, b, type, sym);
         return new Operand(BinaryNode(e, a, b, type, sym, c, origin, afterA, afterB), type, c);
@@ -422,7 +422,7 @@ public sealed class OperatorBinder
         return true;
     }
 
-    private Operand Arithmetic(Node e, Operand a, Operand b, IlPos origin, int afterA, int afterB)
+    private Operand Arithmetic(Node e, Operand a, Operand b, int origin, int afterA, int afterB)
     {
         var x = a;
         var y = b;
@@ -442,7 +442,7 @@ public sealed class OperatorBinder
         return Done(e, x, y, a, b, pt, null, c, origin, afterA, afterB);
     }
 
-    private Operand Equality(Node e, Operand a, Operand b, IlPos origin, int afterA, int afterB)
+    private Operand Equality(Node e, Operand a, Operand b, int origin, int afterA, int afterB)
     {
         var x = a;
         var y = b;
@@ -519,7 +519,7 @@ public sealed class OperatorBinder
         return Done(e, x, y, a, b, type, null, null, origin, afterA, afterB);
     }
 
-    private Operand Coalesce(Node e, TypeSym? expected, IlPos origin)
+    private Operand Coalesce(Node e, TypeSym? expected, int origin)
     {
         var a = _b.Exprs.Synthesize(e.A!);
         int afterA = _b.Temps.Count;
@@ -569,7 +569,7 @@ public sealed class OperatorBinder
     }
 
     // The node of a binary operator on the operands a and b, converted to what the operator takes: the operator is the one the table has for their types
-    private BoundExpr BinaryNode(Node bin, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, IlPos origin, int afterA, int afterB)
+    private BoundExpr BinaryNode(Node bin, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
     {
         var lt = a.Type;
         var rt = b.Type;
@@ -584,9 +584,9 @@ public sealed class OperatorBinder
             return UserOperator(sym, nodes, operands, type, origin);
         }
         // A bool the binder folded (a comparison of constants, && and || of constants) is its value: what is reachable is decided from it
-        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundLiteral(c, type, origin);
+        if (c != null && c.Kind == ConstKind.Bool && type.Kind == TypeKind.Bool) return new BoundConst(c, type, origin);
         // A constant integer remainder is the value the binder folded: C# folds int.MinValue % -1 to 0, while the remainder at run time faults on it (il-spec §5)
-        if (bin.Text == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundLiteral(c, type, origin);
+        if (bin.Text == "%" && c != null && c.Kind == ConstKind.Int && type.Kind == TypeKind.Int) return new BoundConst(c, type, origin);
         bool equality = bin.Text == "==" || bin.Text == "!=";
         // `x == null`: the literal has the type of the other operand
         if (equality && (lt.Kind == TypeKind.Null) != (rt.Kind == TypeKind.Null))
@@ -601,7 +601,7 @@ public sealed class OperatorBinder
                 var maybe = _c.Interner.NullableOf(other);
                 if (value.Type.Canon != other.Canon || !IsPlain(maybe)) return No("operator " + bin.Text + " on " + value.Type.Name + " and null", type, origin);
                 BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
-                BoundExpr absent = new BoundLiteral(new ConstValue(ConstKind.Null), maybe, origin);
+                BoundExpr absent = new BoundConst(new ConstValue(ConstKind.Null), maybe, origin);
                 var same = bin.Text == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
                 return lt.Kind == TypeKind.Null ? new BoundLifted(same, absent, held, type, origin) : new BoundLifted(same, held, absent, type, origin);
             }
@@ -612,7 +612,7 @@ public sealed class OperatorBinder
                 BoundExpr has = new BoundUnary(BoundUnaryOp.HasValue, value, type, origin);
                 return bin.Text == "!=" ? has : new BoundUnary(BoundUnaryOp.BoolNot, has, type, origin);
             }
-            BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), other, origin);
+            BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), other, origin);
             var nullOp = other.Kind == TypeKind.String ? (bin.Text == "==" ? BoundBinaryOp.StringEq : BoundBinaryOp.StringNe) : (bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe);
             return lt.Kind == TypeKind.Null ? new BoundBinary(nullOp, none, value, type, origin) : new BoundBinary(nullOp, value, none, type, origin);
         }
@@ -662,7 +662,7 @@ public sealed class OperatorBinder
         {
             var f = _b.Val(a, bin.A!);
             var g = _b.Val(b, bin.B!);
-            bool none = f is BoundLiteral fl && fl.Value.Kind == ConstKind.Null || g is BoundLiteral gl && gl.Value.Kind == ConstKind.Null;
+            bool none = f is BoundConst fl && fl.Value.Kind == ConstKind.Null || g is BoundConst gl && gl.Value.Kind == ConstKind.Null;
             if (!none) return No("operator " + bin.Text + " on " + lt.Name, type, origin);
             return new BoundBinary(bin.Text == "==" ? BoundBinaryOp.RefEq : BoundBinaryOp.RefNe, f, g, type, origin);
         }
@@ -707,7 +707,7 @@ public sealed class OperatorBinder
     }
 
     // An operator on operands of which one is a `T?`: the operator of T on two `T?` (a T operand is the `T?` that has it)
-    private BoundExpr Lifted(Node bin, Operand a, Operand b, TypeSym type, IlPos origin)
+    private BoundExpr Lifted(Node bin, Operand a, Operand b, TypeSym type, int origin)
     {
         var lt = a.Type;
         var rt = b.Type;
@@ -731,7 +731,7 @@ public sealed class OperatorBinder
     }
 
     // An operator the program declares (+ - * / % and the negation) is a call of its method with the operands as arguments
-    private BoundExpr UserOperator(Symbol op, List<Node> nodes, List<Operand> operands, TypeSym type, IlPos origin)
+    private BoundExpr UserOperator(Symbol op, List<Node> nodes, List<Operand> operands, TypeSym type, int origin)
     {
         if (op.Kind == SymKind.Method && op.Owner != null && op.Owner.IsRef && op.Decl != null) return HostOperator(op.Operator, nodes, operands, type, origin);
         if (op.Kind != SymKind.Method || op.Owner == null || op.Owner.IsInterface || op.Owner.IsRef || op.Decl == null || Names.Operator(op) == null || op.Params == null || op.Params.Count != operands.Count)
@@ -764,7 +764,7 @@ public sealed class OperatorBinder
     }
 
     // An operator of a type of the host: the host computes it
-    private BoundExpr HostOperator(string op, List<Node> nodes, List<Operand> operands, TypeSym type, IlPos origin)
+    private BoundExpr HostOperator(string op, List<Node> nodes, List<Operand> operands, TypeSym type, int origin)
     {
         bool known = operands.Count == 1 ? op == "-" : op == "+" || op == "-" || op == "*" || op == "/" || op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
         if (!known || !IsPlain(type)) return No("operator " + op + " of a host type", type, origin);
@@ -846,7 +846,7 @@ public sealed class OperatorBinder
 
     public Operand Assign(Node e)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         string op = e.Text;
         var targetNode = e.A!;
         // `_! = expr` is not a discard but an assignment to the name `_`, as in C#
@@ -856,7 +856,7 @@ public sealed class OperatorBinder
             var dropped = _b.Exprs.Synthesize(e.B!);
             if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, dropped.Type);
             var value = _b.Val(dropped, e.B!);
-            return new Operand(new BoundAssign(new BoundDiscard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
+            return new Operand(new BoundAssign(_b.Lvalues.Discard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
         var target = _b.Lvalues.Target(targetNode);
         // C# does not allow the null-forgiving `!` on the target of an assignment (it does on ++ / -- and out arguments)
@@ -978,7 +978,7 @@ public sealed class OperatorBinder
     }
 
     // `x ??= y`: y is evaluated and written only when x is null. The value of the expression is x afterwards (of a `T?`: the T it has)
-    private BoundExpr CoalesceAssign(Node assign, Operand target, Operand value, TypeSym type, IlPos origin)
+    private BoundExpr CoalesceAssign(Node assign, Operand target, Operand value, TypeSym type, int origin)
     {
         var place = _b.Lvalues.Place(target, assign.A!);
         var t = place.Type;
@@ -992,7 +992,7 @@ public sealed class OperatorBinder
     }
 
     // `target op= value`: with an operator the program declares, a concatenation on a string, or the operator the table has for the numbers of the target
-    private BoundExpr CompoundNode(Node assign, Operand target, Operand value, Symbol? sym, IlPos origin)
+    private BoundExpr CompoundNode(Node assign, Operand target, Operand value, Symbol? sym, int origin)
     {
         var place = _b.Lvalues.Place(target, assign.A!);
         var t = place.Type;

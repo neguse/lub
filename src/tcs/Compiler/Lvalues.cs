@@ -20,6 +20,33 @@ public sealed class Lvalues
 
     private void Error(string code, string message, Node at) => _c.Error(code, message, at);
 
+    // ---- The places of a bound tree ----
+    // The binder makes every place through these: the kind of the node says what the variable is
+
+    public LocalPlace Local(LocalSym local, TypeSym type, int pos) => new LocalPlace(local, type, pos);
+
+    // `this`: of a struct, the variable the struct is in; of a class, the object, which is a value
+    public BoundExpr This(TypeSym type, int pos)
+    {
+        if (type.IsValueType) return new ThisPlace(type, pos);
+        return new ThisValue(type, pos);
+    }
+
+    public FieldPlace Field(BoundExpr recv, Symbol field, TypeSym type, int pos) => new FieldPlace(recv, field, type, pos);
+
+    public StaticPlace Static(Symbol field, List<TypeSym>? typeArgs, TypeSym type, int pos) => new StaticPlace(field, typeArgs, type, pos);
+
+    public PropertyPlace Property(BoundExpr? recv, Symbol property, List<TypeSym>? typeArgs, TypeSym type, int pos) => new PropertyPlace(recv, property, typeArgs, type, pos);
+
+    // An element: of an array, a variable; of a List, a Dictionary or a Utf8Bytes, what the runtime reads and writes
+    public Place Element(BoundExpr recv, BoundExpr index, TypeSym type, int pos)
+    {
+        if (recv.Type.Kind == TypeKind.Array) return new ElementPlace(recv, index, type, pos);
+        return new IndexerPlace(recv, index, type, pos);
+    }
+
+    public DiscardPlace Discard(TypeSym type, int pos) => new DiscardPlace(type, pos);
+
     /// <summary>代入先の式 left を bind し、書けない代入先なら診断を出す。</summary>
     public Operand Target(Node left)
     {
@@ -28,21 +55,28 @@ public sealed class Lvalues
         return op;
     }
 
-    /// <summary>bind した代入先 target が書き込む先の node: local、field、static field、property、collection の要素。</summary>
-    public BoundExpr Place(Operand target, Node left)
+    /// <summary>bind した代入先 target が書き込む先の place: local、field、static field、property、配列と collection の要素。</summary>
+    public Place Place(Operand target, Node left)
     {
         var x = left;
         while (x.Kind == NodeKind.Paren && x.A != null) x = x.A;
         if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index)
         {
             _b.Refuse("assignment target " + x.Kind, x);
-            return new BoundBad(target.Type, target.E.Origin);
+            return new BoundBad(target.Type, target.E.Pos);
         }
-        var place = _b.Val(target, x);
-        if (!(place is BoundLocal || place is BoundField || place is BoundStaticField || place is BoundElement || place is BoundProperty) || place is BoundElement element && IlTypes.IsUtf8Bytes(element.Recv.Type))
+        var value = _b.Val(target, x);
+        Place? place = null;
+        if (value is LocalPlace local) place = local;
+        else if (value is FieldPlace field) place = field;
+        else if (value is StaticPlace stat) place = stat;
+        else if (value is ElementPlace element) place = element;
+        else if (value is PropertyPlace property) place = property;
+        else if (value is IndexerPlace indexed && !IlTypes.IsUtf8Bytes(indexed.Recv.Type)) place = indexed;
+        if (place == null)
         {
             _b.Refuse("assignment target", x);
-            return new BoundBad(target.Type, target.E.Origin);
+            return new BoundBad(target.Type, target.E.Pos);
         }
         return place;
     }
@@ -83,7 +117,7 @@ public sealed class Lvalues
                     break;
                 }
             case NodeKind.Index:
-                if (op.E is BoundElement element && element.Recv.Type.Kind == TypeKind.Utf8Bytes) break;
+                if (op.E is ElementPlace element && element.Recv.Type.Kind == TypeKind.Utf8Bytes) break;
                 return;
             case NodeKind.Paren:
                 CheckAssignable(e.A!, op);
@@ -139,8 +173,8 @@ public sealed class Lvalues
     private static Symbol? FieldOf(Node r, BoundExpr bound)
     {
         if (r.Kind != NodeKind.Name && r.Kind != NodeKind.Member) return null;
-        if (bound is BoundField f && f.Field.Kind == SymKind.Field) return f.Field;
-        if (bound is BoundStaticField s && s.Field.Kind == SymKind.Field) return s.Field;
+        if (bound is FieldPlace f && f.Field.Kind == SymKind.Field) return f.Field;
+        if (bound is StaticPlace s && s.Field.Kind == SymKind.Field) return s.Field;
         return null;
     }
 
@@ -162,7 +196,7 @@ public sealed class Lvalues
             case NodeKind.Name:
             case NodeKind.Member:
                 {
-                    if (bound is BoundLocal) return false;
+                    if (bound is LocalPlace) return false;
                     var f = FieldOf(r, bound);
                     if (f != null)
                     {
@@ -170,14 +204,14 @@ public sealed class Lvalues
                         if (f.IsReadonly && !CanAssignReadonly(f)) return Source(r, bound);
                         if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return false;
                         if (r.Kind == NodeKind.Name) return ThisIsReadonly() ? Source(r, bound) : false;
-                        return r.A != null && bound is BoundField held ? NonWritableStructSource(r.A, held.Recv) : Source(r, bound);
+                        return r.A != null && bound is FieldPlace held ? NonWritableStructSource(r.A, held.Recv) : Source(r, bound);
                     }
                     // A type, a namespace, a constant and a name that has an error are no value to write to; anything else a name gives is a value (a property, methods)
-                    if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundLiteral) return false;
+                    if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundConst) return false;
                     return Source(r, bound);
                 }
             case NodeKind.Index:
-                if (bound is BoundElement element && element.Recv.Type.Kind == TypeKind.Array) return false;
+                if (bound is ElementPlace element && element.Recv.Type.Kind == TypeKind.Array) return false;
                 return Source(r, bound);
             case NodeKind.Call:
                 return Source(r, bound);
@@ -198,9 +232,9 @@ public sealed class Lvalues
         if (r.Kind == NodeKind.Member || r.Kind == NodeKind.Name)
         {
             Symbol? s = null;
-            if (bound is BoundField f) s = f.Field;
-            else if (bound is BoundStaticField sf) s = sf.Field;
-            else if (bound is BoundProperty p) s = p.Property;
+            if (bound is FieldPlace f) s = f.Field;
+            else if (bound is StaticPlace sf) s = sf.Field;
+            else if (bound is PropertyPlace p) s = p.Property;
             else if (bound is BoundBuiltinMember bm) s = bm.Member;
             else if (bound is BoundMethodGroup mg) s = mg.Method;
             if (s != null) return (s.Owner != null ? s.Owner.Name + "." : "") + s.Name;

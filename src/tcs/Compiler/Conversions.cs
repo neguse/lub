@@ -199,7 +199,7 @@ public sealed class Conversions
     // The null literal before a conversion gives it a type
     public static bool IsUntypedNull(Operand a)
     {
-        return a.Type.Kind == TypeKind.Null && a.E is BoundLiteral lit && lit.Value.Kind == ConstKind.Null;
+        return a.Type.Kind == TypeKind.Null && a.E is BoundConst lit && lit.Value.Kind == ConstKind.Null;
     }
 
     // Whether Coerce puts a value of the type from, whose constant is c, into an object without changing it (the conversion the text of a value is taken under)
@@ -223,7 +223,7 @@ public sealed class Conversions
         var from = e.Type;
         if (from.IsError) return e;
         // A value that goes to a place whose type is an error has no node: the error was reported where the type was decided
-        if (to.IsError) return build ? _b.Bad(to, e.E.Origin) : e;
+        if (to.IsError) return build ? _b.Bad(to, e.E.Pos) : e;
         if (to.Kind == TypeKind.Delegate && (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup))
         {
             if (from.Kind == TypeKind.Lambda)
@@ -242,7 +242,7 @@ public sealed class Conversions
             {
                 var whenTrue = Coerce(arms.B, to, at.B!);
                 var whenFalse = Coerce(arms.C, to, at.C!);
-                return _b.Exprs.Conditional(at, arms.Cond, whenTrue, whenFalse, to, e.E.Origin, null);
+                return _b.Exprs.Conditional(at, arms.Cond, whenTrue, whenFalse, to, e.E.Pos, null);
             }
         }
         if (from.Kind == TypeKind.Lambda || from.Kind == TypeKind.MethodGroup)
@@ -283,21 +283,21 @@ public sealed class Conversions
         if (kind == ConvKind.Identity)
         {
             // null to a reference type: the literal has the type of the place it goes to
-            if (IsUntypedNull(e) && (IsReference(to) || IsNullable(to))) return new BoundLiteral(new ConstValue(ConstKind.Null), to, BinderState.Origin(at));
+            if (IsUntypedNull(e) && (IsReference(to) || IsNullable(to))) return new BoundConst(new ConstValue(ConstKind.Null), to, _b.Pos(at));
             if (!IsPlain(to)) return No(what, to, e, at);
             if (from.Canon == to.Canon) return _b.Val(e, at);
             // An integer constant where a float is expected is the float the binder folded
             if (folded != null && folded.Kind == ConstKind.Float && IsFloat(IlTypes.UnwrapNullable(to)) && IsInteger(IlTypes.UnwrapNullable(from)))
             {
-                var origin = BinderState.Origin(at);
-                BoundExpr number = new BoundLiteral(folded, IlTypes.UnwrapNullable(to), origin);
+                var origin = _b.Pos(at);
+                BoundExpr number = new BoundConst(folded, IlTypes.UnwrapNullable(to), origin);
                 return IsNullable(to) ? new BoundConversion(BoundConversionKind.ToNullable, number, to, origin) : number;
             }
             // An integer constant where a char, a byte or another integer is expected is the constant the binder folded (C# converts only a constant in the range of the type)
-            if (IsInteger(to) && folded != null && folded.Kind == ConstKind.Int && IsInteger(from)) return new BoundLiteral(folded, to, BinderState.Origin(at));
+            if (IsInteger(to) && folded != null && folded.Kind == ConstKind.Int && IsInteger(from)) return new BoundConst(folded, to, _b.Pos(at));
             var inner = _b.Val(e, at);
             if (inner.Type.Canon != from.Canon) return No("conversion from " + inner.Type.Name + " to " + to.Name, to, e, at);
-            var at2 = BinderState.Origin(at);
+            var at2 = _b.Pos(at);
             // A value where a `T?` is expected is a `T?` that has it
             if (IsNullable(to) && !IsNullable(from) && from.Kind != TypeKind.Object)
             {
@@ -323,11 +323,11 @@ public sealed class Conversions
             var target = IlTypes.UnwrapNullable(to);
             if (!IsPlain(to) || !IsFloat(target) || IsNullable(from)) return No(what, to, e, at);
             var inner = _b.Val(e, at);
-            var origin = BinderState.Origin(at);
+            var origin = _b.Pos(at);
             BoundExpr number;
             // The conversion of a constant is the constant the binder folded
-            if (inner is BoundLiteral lit && lit.Value.Kind == ConstKind.Int) number = new BoundLiteral(ConstValue.OfFloat((float)lit.Value.I), target, origin);
-            else if (inner is BoundLiteral flit && flit.Value.Kind == ConstKind.Float) number = new BoundLiteral(flit.Value, target, origin);
+            if (inner is BoundConst lit && lit.Value.Kind == ConstKind.Int) number = new BoundConst(ConstValue.OfFloat((float)lit.Value.I), target, origin);
+            else if (inner is BoundConst flit && flit.Value.Kind == ConstKind.Float) number = new BoundConst(flit.Value, target, origin);
             else if (IsFloat(inner.Type)) number = inner.Type.Canon == target.Canon ? inner : new BoundConversion(BoundConversionKind.Same, inner, target, origin);
             else if (IsInteger(inner.Type) || inner.Type.Kind == TypeKind.Enum) number = new BoundConversion(BoundConversionKind.IntToFloat, inner, target, origin);
             else return No(what, to, e, at);
@@ -338,10 +338,10 @@ public sealed class Conversions
         {
             if (!IsNullable(to) || !IsFloat(to.Elem)) return No(what, to, e, at);
             var inner = _b.Val(e, at);
-            var origin = BinderState.Origin(at);
+            var origin = _b.Pos(at);
             if (IsNullable(inner.Type)) return IsInteger(inner.Type.Elem) ? new BoundConversion(BoundConversionKind.LiftedIntToFloat, inner, to, origin) : No(what, to, e, at);
             if (!IsInteger(inner.Type)) return No(what, to, e, at);
-            BoundExpr number = inner is BoundLiteral c && c.Value.Kind == ConstKind.Int ? new BoundLiteral(ConstValue.OfFloat((float)c.Value.I), to.Elem, origin) : new BoundConversion(BoundConversionKind.IntToFloat, inner, to.Elem, origin);
+            BoundExpr number = inner is BoundConst c && c.Value.Kind == ConstKind.Int ? new BoundConst(ConstValue.OfFloat((float)c.Value.I), to.Elem, origin) : new BoundConversion(BoundConversionKind.IntToFloat, inner, to.Elem, origin);
             return new BoundConversion(BoundConversionKind.ToNullable, number, to, origin);
         }
         return No("conversion " + kind, to, e, at);
@@ -352,19 +352,19 @@ public sealed class Conversions
         // A conversion from or to a type that has an error is so because of that error
         if (type.ContainsError() || e.Type.ContainsError()) _b.Fail(what);
         else _b.Refuse(what, at);
-        return new BoundBad(type, e.E.Origin);
+        return new BoundBad(type, e.E.Pos);
     }
 
     // The same number as a value of another type: a constant is the constant of that type
-    private static BoundExpr Renumbered(BoundExpr value, BoundConversionKind kind, TypeSym to, IlPos? origin)
+    private static BoundExpr Renumbered(BoundExpr value, BoundConversionKind kind, TypeSym to, int origin)
     {
-        if (value is BoundLiteral number && number.Value.Kind != ConstKind.Null) return new BoundLiteral(number.Value, to, origin);
+        if (value is BoundConst number && number.Value.Kind != ConstKind.Null) return new BoundConst(number.Value, to, origin);
         return new BoundConversion(kind, value, to, origin);
     }
 
     // A number as the same number of a type that holds it as it is: an integer as another integer type (a char or a byte as an int), a float as a double.
     // Null when the two types are not such a pair
-    public static BoundExpr? Widened(BoundExpr value, TypeSym to, IlPos? origin)
+    public static BoundExpr? Widened(BoundExpr value, TypeSym to, int origin)
     {
         var from = value.Type;
         if (from.Canon == to.Canon) return value;
@@ -374,7 +374,7 @@ public sealed class Conversions
     }
 
     // A value as a value of the type of the place it goes to: the same, an integer as a float, and a T as a `T?`. Null when it is none of these
-    public static BoundExpr? ForPlace(BoundExpr value, TypeSym to, IlPos origin)
+    public static BoundExpr? ForPlace(BoundExpr value, TypeSym to, int origin)
     {
         if (value.Type.Canon == to.Canon) return value;
         if (IsNullable(to) && !IsNullable(value.Type))
@@ -384,14 +384,14 @@ public sealed class Conversions
         }
         if (IsFloat(to) && IsInteger(value.Type))
         {
-            if (value is BoundLiteral lit && lit.Value.Kind == ConstKind.Int) return new BoundLiteral(ConstValue.OfFloat((float)lit.Value.I), to, origin);
+            if (value is BoundConst lit && lit.Value.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)lit.Value.I), to, origin);
             return new BoundConversion(BoundConversionKind.IntToFloat, value, to, origin);
         }
         return Widened(value, to, origin);
     }
 
     /// <summary>value を、それを保ったまま型 to の値にする変換 (object へ、interface へ)。その変換が無ければ null。</summary>
-    public static BoundExpr? WidenedFor(BoundExpr value, TypeSym to, IlPos? origin)
+    public static BoundExpr? WidenedFor(BoundExpr value, TypeSym to, int origin)
     {
         var from = value.Type;
         if (from.Canon == to.Canon) return value;
@@ -409,7 +409,7 @@ public sealed class Conversions
     private const int ExplicitIntToChar = 3;
 
     /// <summary>`(to)operand` の変換。cast は cast の構文 (その位置に診断を出す)、at は operand の構文。</summary>
-    public Operand Cast(Node cast, Operand operand, Node at, TypeSym to, IlPos origin)
+    public Operand Cast(Node cast, Operand operand, Node at, TypeSym to, int origin)
     {
         var from = operand.Type;
         if (from.IsError || to.IsError) return CastNode(cast, operand, operand, at, to, null, origin);
@@ -475,7 +475,7 @@ public sealed class Conversions
 
     // The node of a cast. written is the operand as it is written, and given the operand after the implicit conversion the cast is (the same operand when it is not one):
     // the node is made from the operand as written, and a cast the binder folded is its constant
-    private Operand CastNode(Node cast, Operand written, Operand given, Node at, TypeSym target, ConstValue? c, IlPos origin)
+    private Operand CastNode(Node cast, Operand written, Operand given, Node at, TypeSym target, ConstValue? c, int origin)
     {
         var src = written;
         // A function value has no cast: the conversion of a lambda or of a method group to its type is the value
@@ -487,13 +487,13 @@ public sealed class Conversions
         if (IsUntypedNull(src) && IsReference(target) && !IsFunction(target))
         {
             var to = cast.File.NullableEnabled ? target : target.WithoutAnnotation();
-            built = new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), to, origin), to, origin);
+            built = new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), to, origin), to, origin);
         }
         // `(int?)null`: no value, with the type of the cast (a null literal has no type of its own in the IL)
-        else if (IsUntypedNull(src) && IsNullable(target)) built = new BoundConversion(BoundConversionKind.Cast, new BoundLiteral(new ConstValue(ConstKind.Null), target, origin), target, origin);
+        else if (IsUntypedNull(src) && IsNullable(target)) built = new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), target, origin), target, origin);
         else if (!IsPlain(target) || !IsPlain(from) || IsFunction(target) || IsFunction(from)) _b.Refuse(what);
-        else if (c != null && (IsInteger(target) || target.Kind == TypeKind.Enum) && c.Kind == ConstKind.Int) built = new BoundLiteral(ConstValue.OfInt(c.I), target, origin);
-        else if (c != null && IsFloat(target) && c.Kind == ConstKind.Float) built = new BoundLiteral(c, target, origin);
+        else if (c != null && (IsInteger(target) || target.Kind == TypeKind.Enum) && c.Kind == ConstKind.Int) built = new BoundConst(ConstValue.OfInt(c.I), target, origin);
+        else if (c != null && IsFloat(target) && c.Kind == ConstKind.Float) built = new BoundConst(c, target, origin);
         else
         {
             var value = _b.Val(src, at);
@@ -510,7 +510,7 @@ public sealed class Conversions
     }
 
     /// <summary>value を型 target の値にする cast (type は、cast の結果に書く型)。その cast が無ければ null。</summary>
-    public static BoundExpr? CastFor(BoundExpr value, TypeSym target, TypeSym type, IlPos? origin)
+    public static BoundExpr? CastFor(BoundExpr value, TypeSym target, TypeSym type, int origin)
     {
         var from = value.Type;
         if (from.Canon == target.Canon && !IsReference(target)) return value;
@@ -619,7 +619,7 @@ public sealed class Conversions
         // Instance method values (bound closures) are not mapped
         else if (!found.IsStatic && found.Kind == SymKind.Method) _c.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), at);
         _b.UseOfHost(named, found, null, 1);
-        var origin = BinderState.Origin(at);
+        var origin = _b.Pos(at);
         BoundExpr? built = null;
         if (!IsFunction(del)) _b.Refuse("method group of type " + del.Name, at);
         else if (found.Kind != SymKind.Method || !found.IsStatic || found.Builtin != "" || found.Owner == null || found.Owner.IsRef) _b.Refuse("method group", at);
@@ -639,7 +639,7 @@ public sealed class Conversions
     // ---- Text ----
 
     // The text of a value (BoundConversionKind): a string is its own text, and a value of another type is converted. what starts the reason when the type has no text here
-    public BoundExpr Text(Operand operand, Node at, IlPos origin, string what)
+    public BoundExpr Text(Operand operand, Node at, int origin, string what)
     {
         var t = operand.Type;
         if (!IsPlain(t))
@@ -660,7 +660,7 @@ public sealed class Conversions
     }
 
     // The text of a number or of an enum in a format (`{n:F2}`, `n.ToString("F2")`). The format is one the type has
-    public BoundExpr Formatted(Operand operand, Node at, string format, IlPos origin, string what)
+    public BoundExpr Formatted(Operand operand, Node at, string format, int origin, string what)
     {
         var t = operand.Type;
         if (!IsPlain(t))
@@ -685,7 +685,7 @@ public sealed class Conversions
     }
 
     /// <summary>値の文字列。文字列を持たない型の値なら null。temps は、値を 1 度だけ持つための temporary を作る。</summary>
-    public static BoundExpr? TextFor(TypeTable types, BoundExpr value, IlPos? origin, TempSource temps)
+    public static BoundExpr? TextFor(TypeTable types, BoundExpr value, int origin, TempSource temps)
     {
         var t = value.Type;
         var declared = ToStringOf(t);
@@ -739,9 +739,9 @@ public sealed class Conversions
 
     // The text of a value whose type declares ToString(): what it returns, and the empty text when that is null.
     // The text of a struct is made on a copy (ToString cannot change the value it is the text of), and a null object has the empty text
-    private static BoundExpr DeclaredText(BoundExpr value, Symbol method, IlPos? origin, TempSource temps)
+    private static BoundExpr DeclaredText(BoundExpr value, Symbol method, int origin, TempSource temps)
     {
-        BoundExpr empty = new BoundLiteral(ConstValue.OfString(""), TypeSym.StringType, origin);
+        BoundExpr empty = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
         if (value.Type.IsValueType)
         {
             BoundExpr on = IlTypes.IsMutableStruct(value.Type) && !Copy.IsFresh(value) ? new BoundCopy(value, value.Type, origin) : value;
@@ -749,7 +749,7 @@ public sealed class Conversions
         }
         var before = new List<BoundStat>();
         var held = temps.Temp(value, before);
-        BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), value.Type, origin);
+        BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
         BoundExpr text = new BoundConditional(new BoundBinary(BoundBinaryOp.RefNe, held, none, TypeSym.BoolType, origin), new BoundCall(held, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         return new BoundSequence(before, new BoundBinary(BoundBinaryOp.Coalesce, text, empty, TypeSym.StringType, origin), TypeSym.StringType, origin);
     }

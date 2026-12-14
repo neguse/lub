@@ -16,6 +16,8 @@ src = open(os.path.join(here, 'Bound.cs'), encoding='utf-8').read()
 # The families: a node of one is a value of the interface, and a record with no interface (a part of a node: an arm, a case, a section, a member of a property pattern,
 # the block of statements) is a node of its own
 FAMILIES = ('BoundExpr', 'BoundStat', 'BoundPattern')
+# A place is an expression too: a family inside BoundExpr, with a rewriter method of its own so a place stays a place
+PLACE = 'Place'
 ENUMS = set(re.findall(r'^public enum (\w+)', src, re.M))
 STAGES = [x.strip() for x in re.sub(r'//.*', '', re.search(r'^public enum BoundStage\s*\{(.*?)\}', src, re.M | re.S).group(1)).split(',') if x.strip()]
 
@@ -37,7 +39,8 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     records.append({'name': name, 'family': family, 'fields': fields, 'stages': stages})
 NAMES = {r['name'] for r in records}
 BY_NAME = {r['name']: r for r in records}
-NODE_TYPES = set(FAMILIES) | NAMES
+NODE_TYPES = set(FAMILIES) | NAMES | {PLACE}
+EXPRS = ('BoundExpr', PLACE)
 
 
 def base(typ):
@@ -60,16 +63,20 @@ def is_child(typ):
 
 # The records in the order of how often they are in the bodies of tcs itself (the program the selfbench compiles), the most frequent first:
 # a node is found by testing one record after another. The records not named here come after them, in the order of Bound.cs
-COMMON = ['BoundLocal', 'BoundLiteral', 'BoundField', 'BoundBinary', 'BoundBlock', 'BoundCall', 'BoundThis', 'BoundExprStat', 'BoundReturn', 'BoundIf',
-          'BoundLocalDecl', 'BoundAssign', 'BoundNonNull', 'BoundProperty', 'BoundBuiltinCall', 'BoundElement', 'BoundConversion', 'BoundCase',
-          'BoundTypePattern', 'BoundNew', 'BoundConstantPattern', 'BoundIs', 'BoundSwitchSection', 'BoundUnary', 'BoundBuiltinMember', 'BoundConditional',
-          'BoundForeach', 'BoundNewCollection', 'BoundStaticField', 'BoundCompoundAssign', 'BoundWhile', 'BoundBreak', 'BoundScope', 'BoundContinue',
-          'BoundWith', 'BoundSwitch', 'BoundOutCall', 'BoundInvoke']
+COMMON = ['LocalPlace', 'BoundConst', 'FieldPlace', 'BoundBinary', 'BoundBlock', 'BoundCall', 'ThisValue', 'BoundExprStat', 'BoundReturn', 'BoundIf',
+          'BoundLocalDecl', 'BoundAssign', 'BoundNonNull', 'PropertyPlace', 'BoundBuiltinCall', 'ElementPlace', 'BoundConversion', 'BoundCase',
+          'BoundTypePattern', 'BoundNew', 'BoundConstPattern', 'BoundIsPattern', 'BoundSwitchSection', 'BoundUnary', 'BoundBuiltinMember', 'BoundConditional',
+          'BoundForeach', 'BoundNewCollection', 'StaticPlace', 'BoundCompoundAssign', 'BoundWhile', 'BoundBreak', 'BoundScope', 'BoundContinue',
+          'BoundWith', 'BoundSwitch', 'BoundOutCall', 'BoundInvoke', 'ThisPlace', 'IndexerPlace']
 ORDER = [n for n in COMMON if n in NAMES] + [r['name'] for r in records if r['name'] not in COMMON]
 
 
+def short(name):
+    return name[len('Bound'):] if name.startswith('Bound') else name
+
+
 def var(name):
-    return name[len('Bound'):].lower() + 'Node'
+    return short(name).lower() + 'Node'
 
 
 lines = []
@@ -94,9 +101,9 @@ w('        var r = new List<BoundExpr>();')
 first = True
 for name in ORDER:
     r = BY_NAME[name]
-    if r['family'] != 'BoundExpr':
+    if r['family'] not in EXPRS:
         continue
-    children = [(t, f) for t, f in r['fields'] if base(t) == 'BoundExpr']
+    children = [(t, f) for t, f in r['fields'] if base(t) in EXPRS]
     # A record with no operand is tested in its place too: a node of a frequent one is answered by its test instead of failing the test of every record
     v = var(name)
     w(f'        {"if" if first else "else if"} (node is {r["name"]}{" " + v if children else ""})')
@@ -152,6 +159,7 @@ w('/// <summary>A pass that rewrites a tree: BoundRewrite gives it each child of
 w('public interface BoundRewriter')
 w('{')
 w('    BoundExpr Expr(BoundExpr e);')
+w('    Place Place(Place p);')
 w('    BoundStat Stat(BoundStat s);')
 w('    BoundBlock Block(BoundBlock b);')
 w('    BoundPattern Pattern(BoundPattern p);')
@@ -166,13 +174,9 @@ w('{')
 PARTS = [r['name'] for r in records if r['family'] is None and r['name'] != 'BoundBlock']
 
 
-def short(name):
-    return name[len('Bound'):]
-
-
 def rewrite_call(b, value):
     """The rewritten child of the type b: the method of the rewriter for a family and for a block, the function of a part"""
-    if b in FAMILIES or b == 'BoundBlock':
+    if b in FAMILIES or b == 'BoundBlock' or b == PLACE:
         return f'r.{short(b)}({value})'
     return f'{short(b)}({value}, r)'
 
@@ -183,7 +187,7 @@ def rewrite_body(r, v, out):
     for typ, fname in r['fields']:
         b = base(typ)
         # The constant of a pattern has no child: the rewriter is not given it
-        if not is_child(typ) or b == 'BoundLiteral':
+        if not is_child(typ) or b == 'BoundConst':
             continue
         local, old = 'new' + fname, f'{v}.{fname}'
         if is_list(typ):
@@ -212,13 +216,15 @@ for rec in records:
         if is_list(t) and is_child(t) and base(t) not in LIST_TYPES:
             LIST_TYPES.append(base(t))
 
-for fam, method in (('BoundExpr', 'Expr'), ('BoundStat', 'Stat'), ('BoundPattern', 'Pattern')):
-    var_name = {'BoundExpr': 'e', 'BoundStat': 's', 'BoundPattern': 'p'}[fam]
+for fam, method in (('BoundExpr', 'Expr'), (PLACE, 'Place'), ('BoundStat', 'Stat'), ('BoundPattern', 'Pattern')):
+    var_name = {'BoundExpr': 'e', PLACE: 'p', 'BoundStat': 's', 'BoundPattern': 'p'}[fam]
+    # A place is an expression: Expr rewrites it as Place does
+    fams = EXPRS if fam == 'BoundExpr' else (fam,)
     w(f'    public static {fam} {method}({fam} {var_name}, BoundRewriter r)')
     w('    {')
     for name in ORDER:
         r = BY_NAME[name]
-        if r['family'] != fam:
+        if r['family'] not in fams:
             continue
         v = var(name)
         body = []
@@ -300,7 +306,8 @@ SCALAR = {
     'TypeSym': 'Type({})', 'TypeSym?': 'TypeOrNone({})', 'List<TypeSym>?': 'Types({})',
     'Symbol': 'Sym({})', 'Symbol?': 'SymOrNone({})', 'List<Symbol>': 'Syms({})',
     'LocalSym': 'Local({})', 'LocalSym?': 'LocalOrNone({})', 'List<LocalSym>': 'Locals({})',
-    'IlPos?': 'Pos({})', 'IlLabel': 'Label({})', 'ConstValue': 'Const({})',
+    'LambdaSym': 'Function({})',
+    'BoundLabel': 'Label({})', 'ConstValue': 'Const({})',
     'string': 'Str({})', 'int': '_h.Int({})', 'bool': '_h.Int({} ? 1 : 0)',
 }
 
@@ -325,8 +332,8 @@ FORMAT = zlib.crc32(form.encode('utf-8')) & 0x7fffffff
 
 w('/// <summary>')
 w('/// bound tree の hash。node ごとに record の番号と member を入れ、子は Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
-w('/// 型は identity (TypeSym.Id)、symbol は entity の identity (組み込みの member は catalog の名前)、local と label は body の中で初めて現れた順の番号 (local は名前、型、parameter か out かも)、')
-w('/// 位置は body の先頭 (anchor) からの byte 数で入れる。位置を入れるのは、この hash を key に残す結果 (flow の診断、IL) が body の中の位置を持つから。')
+w('/// 型は identity (TypeSym.Id)、symbol は entity の identity と宣言の行の hash (Signatures。組み込みの member は catalog の名前)、local と label は body の中で初めて現れた順の番号 (local は名前、型、parameter か out かも)、')
+w('/// 位置は node が持つとおり (body の anchor からの byte 数) に入れる。位置を入れるのは、この hash を key に残す結果 (flow の診断、IL) が body の中の位置を持つから。')
 w('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (Each の順に歩くなら Tree と同じ hash になる)。')
 w('/// </summary>')
 w('public sealed class BoundHash')
@@ -334,15 +341,10 @@ w('{')
 w('    // The format of the hash: gen-boundnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash')
 w(f'    public const int Format = {FORMAT};')
 w('    private readonly Hasher _h = new Hasher(Format);')
-w('    private readonly int _anchor;')
 w('    private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();')
-w('    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();')
-w('')
-w('    /// <summary>anchor は body の先頭の byte offset。</summary>')
-w('    public BoundHash(int anchor)')
-w('    {')
-w('        _anchor = anchor;')
-w('    }')
+w('    private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();')
+w('    // The Sig of each symbol hashed so far')
+w('    private readonly Dictionary<Symbol, Hash128> _sigs = new Dictionary<Symbol, Hash128>();')
 w('')
 
 w('    public Hash128 Finish() => _h.Finish();')
@@ -417,13 +419,20 @@ w('''
         foreach (var t in ts) _h.Hash(t.Id);
     }
 
-    // A member the program declares is its entity; a member of a built-in type is the row of its catalog
+    // A member the program declares is its entity and the row of its declaration (Signatures: what the tree depends on of it); a member of a built-in type is the row of its catalog
     private void Sym(Symbol s)
     {
         if (s.Id != null)
         {
             _h.Int(1);
             _h.Hash(s.Id.Hash);
+            Hash128 sig;
+            if (!_sigs.TryGetValue(s, out sig))
+            {
+                sig = Signatures.Of(s);
+                _sigs[s] = sig;
+            }
+            _h.Hash(sig);
             return;
         }
         _h.Int(2);
@@ -467,13 +476,16 @@ w('''
         else Local(l);
     }
 
+    // A function value is its number in the function around it (where it is in the tree says which function that is)
+    private void Function(LambdaSym f) => _h.Int(f.Ordinal);
+
     private void Locals(List<LocalSym> ls)
     {
         _h.Int(ls.Count);
         foreach (var l in ls) Local(l);
     }
 
-    private void Label(IlLabel label)
+    private void Label(BoundLabel label)
     {
         int n;
         if (!_labels.TryGetValue(label, out n))
@@ -483,9 +495,6 @@ w('''
         }
         _h.Int(n);
     }
-
-    // A position is where it is in the body; none is -1
-    private void Pos(IlPos? p) => _h.Int(p != null ? p.Pos - _anchor : -1);
 
     private void Const(ConstValue c)
     {

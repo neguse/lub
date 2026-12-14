@@ -37,6 +37,7 @@ tcs/
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
     Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
+    Signatures.cs        宣言の行の hash (Sig): 宣言を名指す body がそこから読むもの (kind、flag、名前、signature の型の identity。型は各 member の identity と Sig も)。bound body の hash が、名指す symbol ごとに入れる
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表。runtime の操作である member は BuiltinTable の行を持つ。数の書式と string.Join の要素の扱い
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
@@ -46,7 +47,9 @@ tcs/
     Lookup.cs            名前と member の lookup (候補を全部返す)
     Overloads.cs         overload 解決と generic の型推論
     Conversions.cs       変換 (暗黙と明示の分類、変換の node)
-    Lvalues.cs           代入の先と、書ける場所かどうか
+    Lvalues.cs           代入の先と、書ける場所かどうか。bound tree の place (変数を表す node: local、struct の this、field、static field、property、配列の要素、List と Dictionary の要素、discard) は、binder がここでだけ作る
+    BodySummary.cs       body の要約: 使う generic な entity と type parameter (位置と一緒に)、entry の Main を名指すか、GC.Collect を呼ぶか。assemble が木を読まずに要る instance を集めるためのもので、木の hash (BoundBody.Bound) と同じく必要なときだけ作る
+    LocalFacts.cs        body の bind の終わりに、local と lambda に番号と、何が書くか (式の途中で書かれる、別の lambda が書く) を書く。order の pass が読む
     Constants.cs         literal の値と constant folding
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
     Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
@@ -55,7 +58,7 @@ tcs/
     Flow.cs              bound tree の上の flow analysis。local が代入済みかを評価の順にたどり、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
-    Places.cs            bound tree の式が変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
+    Places.cs            bound tree の place が実行の時に変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
     Copy.cs              order を通した bound tree の上で、struct の値を copy する地点 (il-spec §10) を決める。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
     Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、IlNames.cs が作る。名前の text は Names.cs (名前の text を作る唯一の module。C# の表示、host の名前、C の識別子) が作る。IlType.cs、IlTypes.cs (IL の型と、型の述語)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
@@ -124,12 +127,13 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.4 束縛と検査
 
-- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は `IlPos` で持つ
+- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は body の先頭からの byte 数 (`int Pos`) で持ち、IL を作るときに file、行、列にする
   - 部品はそれぞれ 1 つの入口を持つ: lookup (`Lookup.cs`。名前が指しうる候補を全部返す)、overload 解決 (`Overloads.cs`。候補から 1 つを選ぶ。最良が 1 つに決まらなければ CS0121)、変換 (`Conversions.cs`)、代入の先 (`Lvalues.cs`)、constant folding (`Constants.cs`)、式の束縛 (`BindExpressions.cs` の `Synthesize` と `Check`)
   - 式は 2 つの向きで bind する。`Synthesize` は式が自分で持つ型を得る。`Check` は場所の型を渡し、その型へ暗黙に変換する (lambda、`null`、`default`、`new()` はその型から型を得る)。結果は bound の式、binder から見た型、定数ならその値である。定数の値は木の横に持ち、木は書かれた形のままである
   - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たない。binder は body の文ごとに最初に断った形を、その位置と文と一緒に覚え、全部を bind した後に報告する。その文にどの出力も止める error (C# の error か、構文、宣言、検査の段が同じ形を断ったもの) があれば、それが理由なので報告しない。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる
   - bind した body は `Bodies.cs` の表に、それが body である symbol で入る (method、getter と setter、初期値、parameter の default)。binder の後の段は syntax を読まず、symbol table とこの表を読む。宣言が言うこと (modifier、operator、body の有無、property の形) は symbol が持つ
   - local の IL での名前は、全部を bind した後に binder が付ける (`LocalNames.cs`)。C# の名前のままで、同じ member の同じ名前の pattern 変数だけを分ける
+  - body の bind の終わりに、binder は local と lambda について書く (`LocalFacts.cs`): local の番号 (宣言する関数の中で、parameter が先)、宣言する lambda、lambda の番号 (書かれた関数の中で書かれた順)、式の途中で書かれるか (値の位置の代入と out 引数、struct を書きうる method、分解の先、pattern の変数)、宣言しない lambda が書くか、struct の `this` が式の途中で書かれるか。order の pass は木を探さずにこれを読み、読んだ後の operand が値を変えうる local の読みを一時の変数に置く。generic の body は開いたまま 1 度だけ見るので、型引数が struct なら書きうる呼び出し (制約ごしの呼び出し、`T` の値の `ToString()` と文字列) も書くものに数える
 - 制御が届くか (C# §13.2) を決めるのは `Reach.cs` だけである。文の終わりに届くかを、文の kind ごとに子の文の終わりと break、continue から決め、全体が定数の条件だけが道を閉じる。lambda の body は別の body で、Reach はその中に入らない。switch の section の終わりに届けば CS0163 を報告する
 - flow analysis (`Flow.cs`) は、body の bound tree (binder が返す、lowering の前の木) の上で走る。状態は、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4) である。return、break、continue の後と、条件が取らない値の側では、どの local も代入済みとする。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
   - 診断: 代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)。body の終わりに届くこと (値を返す member は CS0161、値を返す lambda は CS1643) は、flow の pass が Reach に聞いて報告する
