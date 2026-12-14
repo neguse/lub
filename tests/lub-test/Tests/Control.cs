@@ -144,9 +144,14 @@ public static class Control
             var seconds = float.Parse(text["seconds=".Length..], CultureInfo.InvariantCulture);
             run.Check(seconds == (float)(Frame(line) * (double)dt), $"the clock in frame {Frame(line)} is {seconds}");
         }
+
+        // The commands pace the frame loop, whatever SDL_MAIN_CALLBACK_RATE says: with waitevent, SDL would wait for an OS event before each iteration
+        var paced = await ClockScript(run, new() { ["SDL_MAIN_CALLBACK_RATE"] = "waitevent" });
+        run.Check(paced.Lines.SequenceEqual(first.Lines), "SDL_MAIN_CALLBACK_RATE=waitevent changed the lines:\n"
+            + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", paced.Lines));
     }
 
-    private static async Task<Transcript> ClockScript(Run run)
+    private static async Task<Transcript> ClockScript(Run run, Dictionary<string, string?>? extraEnv = null)
     {
         var site = run.Site;
         var dir = Path.Combine(run.Temp, "clock");
@@ -158,6 +163,7 @@ public static class Control
             .Replace("App.Config(new ConfigOpts { Width = 1280, Height = 720 });", "App.Config(new ConfigOpts { Width = 1280, Height = 720 });\n        Console.WriteLine(\"seconds=\" + Sys.Seconds());"));
         var env = await Prepare.TcsEnv(run);
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
+        foreach (var (key, value) in extraEnv ?? []) env[key] = value;
         var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
         try
         {

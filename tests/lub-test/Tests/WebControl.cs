@@ -247,6 +247,41 @@ public static class WebControl
         }
     }
 
+    /// <summary>SDL_MAIN_CALLBACK_RATE, which setFiles' env can give, would move lub's frame loop off the browser's (a number: a timer of that rate;
+    /// waitevent: iterations that run no frame until an event comes). Under --control lub keeps one iteration in each of the browser's frames,
+    /// so every command is answered, as on native.</summary>
+    private static async Task CallbackRate(Run run, IBrowserContext context, string module)
+    {
+        foreach (var rate in new[] { "30", "60", "waitevent" })
+        {
+            var page = await OpenPlayer(run, context);
+            try
+            {
+                await GotoPlayer(run, page);
+                var got = await page.EvaluateAsync<string[]>("""
+                    async ([module, rate]) => {
+                      window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
+                        argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: { SDL_MAIN_CALLBACK_RATE: rate } }, "*");
+                      const answer = (sent) => Promise.race([
+                        sent.then((lines) => lines[lines.length - 1], (e) => "rejected: " + e.message),
+                        new Promise((r) => setTimeout(() => r("not settled"), 30000))]);
+                      const sent = ['{"cmd":"run","frames":1}', '{"cmd":"run","frames":30}', '{"cmd":"run","frames":1}', '{"cmd":"quit"}']
+                        .map((line) => answer(window.lubControl.send(line)));
+                      const out = [];
+                      for (const s of sent) out.push(await s);
+                      return out;
+                    }
+                    """, new object[] { module, rate });
+                run.Check(got.SequenceEqual(["""{"ok":true,"frame":1}""", """{"ok":true,"frame":31}""", """{"ok":true,"frame":32}""", """{"ok":true,"frame":32}"""]),
+                    "SDL_MAIN_CALLBACK_RATE=" + rate + ": the answers were " + string.Join(", ", got));
+            }
+            finally
+            {
+                await page.CloseAsync();
+            }
+        }
+    }
+
     private static async Task Control(Run run)
     {
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
@@ -269,6 +304,7 @@ public static class WebControl
         await Stopped(run, context, bytes);
         await QuitInInit(run, context, Convert.ToBase64String(File.ReadAllBytes(quitModule)));
         await ControlThrows(run, context, bytes);
+        await CallbackRate(run, context, bytes);
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, png) in first.Captures)
