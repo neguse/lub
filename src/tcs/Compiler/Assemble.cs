@@ -767,7 +767,6 @@ public sealed class Instances
         }
         s.DeclaredAs(m);
         s.IsConst = m.IsConst;
-        s.ConstVal = m.ConstVal;
         s.HasGetter = m.HasGetter;
         s.HasSetter = m.HasSetter;
         s.IsAuto = m.IsAuto;
@@ -776,7 +775,6 @@ public sealed class Instances
         s.Builtin = m.Builtin;
         s.BuiltinOwner = m.BuiltinOwner;
         s.IsExtension = m.IsExtension;
-        s.ConstState = m.ConstState;
         s.TypeRef = m.TypeRef;
         // A generic method of a generic type stays generic in the closed type: it is closed where a call names its own type arguments
         if (m.TypeParams != null && methodArgs == null)

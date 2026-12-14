@@ -79,6 +79,8 @@ public sealed class Compilation
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
     // The bodies of the program after binding
     public Bodies Bodies = new Bodies();
+    // The values of the constants the signatures declare, which the binder works out
+    public readonly ConstTable Consts = new ConstTable();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
 
@@ -1002,9 +1004,6 @@ public sealed class Declarer
                         s.IsConst = true;
                         s.Decl = em;
                         s.DeclFile = file;
-                        // Binder folds the value as a constant. Without an initializer, it is the previous value + 1
-                        s.ConstState = em.Value == null ? 0 : -1;
-                        if (em.Value == null) s.ConstVal = null;
                         CheckDuplicate(t, s, em);
                         t.AddMember(s);
                     }
@@ -1077,7 +1076,6 @@ public sealed class Declarer
                                 s.InitPos = file.Pos(v.Init);
                                 s.InitEnd = file.End(v.Init);
                             }
-                            if (s.IsConst) s.ConstState = -1;
                             if (s.IsConst && v.Init == null) _c.Error("CS0145", "A const field requires a value to be provided", file, v);
                             CheckDuplicate(t, s, v);
                             t.AddMember(s);

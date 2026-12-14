@@ -109,7 +109,7 @@ public sealed class ExEnum
     public List<int> SortedValues = new List<int>();
 
     /// <summary>Fills the Enum.ToString part from the declaration.</summary>
-    public void DescribeNames(TypeDeclSym d)
+    public void DescribeNames(TypeDeclSym d, ConstTable consts)
     {
         IsFlags = d.IsFlags;
         var underlying = IlTypes.EnumUnderlying(d.SelfType());
@@ -122,7 +122,8 @@ public sealed class ExEnum
             if (m.Kind != SymKind.EnumMember) continue;
             order.Add(names.Count);
             names.Add(m.Name);
-            keys.Add(m.ConstVal != null ? m.ConstVal.I : 0);
+            var value = consts.Of(m);
+            keys.Add(value != null ? value.I : 0);
         }
         EnumSort.SortByValue(keys, order);
         for (int i = 0; i < order.Count; i++)
@@ -231,6 +232,13 @@ public sealed class IlExporter
     // Struct type (display name) → (name, type) of instance fields. Used to expand into structs for the layout hash
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
 
+    // The value of an enum member (0 when the binder gave it none)
+    private int Value(Symbol member)
+    {
+        var v = _c.Consts.Of(member);
+        return v != null ? v.I : 0;
+    }
+
     // set is what assemble gave for the program: the program has no diagnostic of it
     public IlExporter(Compilation c, ProgramSet set)
     {
@@ -307,9 +315,9 @@ public sealed class IlExporter
                 {
                     if (m.Kind != SymKind.EnumMember) continue;
                     info.MemberNames.Add(m.Name);
-                    info.MemberValues.Add(m.ConstVal != null ? m.ConstVal.I : 0);
+                    info.MemberValues.Add(Value(m));
                 }
-                info.DescribeNames(t);
+                info.DescribeNames(t, _c.Consts);
                 result.Enums.Add(info.Name);
                 result.EnumTypes.Add(info);
             }
@@ -581,11 +589,11 @@ public sealed class IlExporter
             foreach (var m in d.Members)
             {
                 if (m.Kind != SymKind.EnumMember) continue;
-                int value = m.ConstVal != null ? m.ConstVal.I : 0;
+                int value = Value(m);
                 info.MemberNames.Add(Names.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }
-            info.DescribeNames(d);
+            info.DescribeNames(d, _c.Consts);
             int at;
             if (_enumKeys.TryGetValue(display, out at)) enums[at] = info;
             else

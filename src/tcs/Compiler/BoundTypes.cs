@@ -192,11 +192,6 @@ public static class BoundTypes
         return s.Kind == SymKind.Property && !s.IsCustomProperty;
     }
 
-    public static bool IsConstant(Symbol? s)
-    {
-        return s != null && s.IsConst && s.Kind != SymKind.EnumMember && s.ConstVal != null;
-    }
-
     // Why a field or a property is not storage this builder reads and writes (IsStorage)
     public static string NotStorage(Symbol? s)
     {

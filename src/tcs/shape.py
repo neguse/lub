@@ -554,7 +554,7 @@ PREDICATES = [
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
     ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
-    ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", False,
+    ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", True,
      lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")),
     ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", True,
      lambda: one_builder("EntityId", "Identity")),

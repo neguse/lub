@@ -416,6 +416,7 @@ public static class ApiModelLoader
     private static List<string> _lines = new List<string>();
     // The bound bodies of the stub: where the values of its constants and of its parameter defaults are
     private static Bodies? _bodies;
+    private static ConstTable? _consts;
 
     /// <summary>Reads the stub with the tcs compiler up to declarations (--ref) and builds the API surface. C# errors go to errors.</summary>
     public static ApiModel Load(string stubPath, string text, List<string> errors)
@@ -434,6 +435,7 @@ public static class ApiModelLoader
         var types = new List<ApiType>();
         if (c == null) return new ApiModel(namespaces, types);
         _bodies = c.Bodies;
+        _consts = c.Consts;
 
         var members = TopLevel(c, RootNamespace);
         var rootEnums = new List<ApiEnum>();
@@ -523,7 +525,7 @@ public static class ApiModelLoader
         {
             if (m.Kind == SymKind.Field && m.IsConst && IsPublic(FieldDecl(m)))
             {
-                var value = m.ConstVal;
+                var value = _consts != null ? _consts.Of(m) : null;
                 var initial = _bodies != null ? _bodies.Initial(m) : null;
                 if (value == null && initial != null) value = initial.Const;
                 consts.Add(new ApiConst(m.Name, Names.HostConst(m.Name), ConstVal.FromConst(value), Doc(FieldDecl(m)!, m.DeclFile!)));
@@ -558,7 +560,8 @@ public static class ApiModelLoader
         foreach (var m in e.Members)
         {
             if (m.Kind != SymKind.EnumMember) continue;
-            int v = m.ConstVal == null ? 0 : m.ConstVal.I;
+            var value = _consts != null ? _consts.Of(m) : null;
+            int v = value == null ? 0 : value.I;
             members.Add(new ApiEnumMember(m.Name, Names.HostConst(m.Name), v, Doc(m.Decl!, m.DeclFile!)));
         }
         return new ApiEnum(e.Name, ns, Names.HostPath(e), members, Doc(e.Decl, e.Syntax), Line(e.Decl, e.Syntax));

@@ -719,7 +719,6 @@ public sealed class Symbol
     // Names of the method's type arguments
     public List<string>? TypeParams;
     public bool IsConst;
-    public ConstValue? ConstVal;
     // property: which accessors exist, and whether it is auto-implemented without a body
     public bool HasGetter;
     public bool HasSetter;
@@ -738,8 +737,6 @@ public sealed class Symbol
     public List<List<TypeSym>>? TypeParamConstraints;
     // where T : class of the method's type arguments (same order as TypeParams)
     public List<bool>? TypeParamClass;
-    // Whether the field initializer has been bound (detects const cycles)
-    public int ConstState;
     public TypeDeclSym? TypeRef;
     // The position of the member in Owner.Members (of a constructor: in Owner.Ctors). A member of a closed type is at the position of the member it closes
     public int Slot;

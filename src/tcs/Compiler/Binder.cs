@@ -463,33 +463,33 @@ public sealed class Binder
     // Determine the value of m, whose previous member is prev (null for the first member). Binding is in the enum (its file and its scope)
     private void EnsureEnumValue(Symbol m, Symbol? prev)
     {
-        if (m.ConstVal != null) return;
+        var consts = _c.Consts;
+        if (consts.Known(m)) return;
         var em = (EnumMemberSyntax)m.Decl!;
         if (em.Value != null)
         {
-            m.ConstState = 1;
+            consts.Begin(m);
             var outer = Outer();
             BeginBody(em, em.Value);
             var value = _b.Exprs.Check(em.Value, m.Owner!.EnumBase!);
             Restore(outer);
             if (value.Const != null && value.Const.Kind == ConstKind.Int)
             {
-                m.ConstVal = ConstValue.OfInt(value.Const.I);
+                consts.Set(m, ConstValue.OfInt(value.Const.I));
             }
             else
             {
                 _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.DeclFile!, em);
-                m.ConstVal = ConstValue.OfInt(0);
+                consts.Set(m, ConstValue.OfInt(0));
             }
         }
-        else if (prev == null) m.ConstVal = ConstValue.OfInt(0);
-        else if (IsLargestOf(m.Owner!.EnumBase!, prev.ConstVal!.I))
+        else if (prev == null) consts.Set(m, ConstValue.OfInt(0));
+        else if (IsLargestOf(m.Owner!.EnumBase!, consts.Of(prev)!.I))
         {
             _c.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.DeclFile!, em);
-            m.ConstVal = ConstValue.OfInt(0);
+            consts.Set(m, ConstValue.OfInt(0));
         }
-        else m.ConstVal = ConstValue.OfInt(prev.ConstVal.I + 1);
-        m.ConstState = 2;
+        else consts.Set(m, ConstValue.OfInt(consts.Of(prev)!.I + 1));
     }
 
     // The body being bound is set aside while another one is bound
@@ -539,7 +539,7 @@ public sealed class Binder
     /// <summary>enum の member m の値 (前の member の値に依るので、enum の先頭から順に決める)。</summary>
     public ConstValue EnumValue(Symbol m)
     {
-        if (m.ConstVal != null) return m.ConstVal;
+        if (_c.Consts.Known(m)) return _c.Consts.Of(m)!;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
         var saveFile = _b.File;
@@ -560,10 +560,10 @@ public sealed class Binder
         foreach (var o in m.Owner!.Members)
         {
             if (o.Kind != SymKind.EnumMember) continue;
-            if (o.ConstState == 1 && o.ConstVal == null)
+            if (_c.Consts.Working(o))
             {
                 _c.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.DeclFile!, o.Decl!);
-                o.ConstVal = ConstValue.OfInt(0);
+                _c.Consts.Set(o, ConstValue.OfInt(0));
             }
             EnsureEnumValue(o, prev);
             prev = o;
@@ -578,7 +578,7 @@ public sealed class Binder
         _b.Lambda = saveLambda;
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        return m.ConstVal!;
+        return _c.Consts.Of(m)!;
     }
 
     // The initializer of the field or property m: an instance one reads no instance member (CS0236, CS0027), and in a record it reads the parameters of
@@ -928,14 +928,16 @@ public sealed class Binder
     /// <summary>const の field f の値。</summary>
     public ConstValue? ConstOfField(Symbol f)
     {
-        if (f.ConstState == 2) return f.ConstVal;
-        if (f.ConstState == 1)
+        var consts = _c.Consts;
+        if (consts.Known(f)) return consts.Of(f);
+        if (consts.Working(f))
         {
             _c.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.DeclFile!, f.Decl!);
-            f.ConstState = 2;
+            consts.Set(f, null);
             return null;
         }
-        f.ConstState = 1;
+        consts.Begin(f);
+        ConstValue? found = null;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
         var saveFile = _b.File;
@@ -951,12 +953,12 @@ public sealed class Binder
         {
             var value = ValueBody(decl, decl.Init, f.Type, false, false, null);
             _c.Bodies.Initials[f] = _valueBody!;
-            if (value.Const != null) f.ConstVal = value.Const;
+            if (value.Const != null) found = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
             else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
             else _c.Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", _b.File!, decl.Init);
         }
-        f.ConstState = 2;
+        consts.Set(f, found);
         Restore(outer);
         _b.Type = saveType;
         _b.Scope = saveScope;
@@ -967,6 +969,6 @@ public sealed class Binder
         _b.Lambda = saveLambda;
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        return f.ConstVal;
+        return found;
     }
 }
