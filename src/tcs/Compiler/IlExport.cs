@@ -881,16 +881,37 @@ public sealed class IlExporter
         return h.Finish().Key();
     }
 
-    // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length
+    // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length. An interpolated string is one piece, as written
     private static string NormalizedText(SourceFile file, int pos, int end)
     {
-        var tokens = new Lexer(file, new Diagnostics(), pos, end).Tokenize();
+        var sink = new TokenSink(end - pos);
+        new Lexer(file, new Diagnostics(), pos, end, sink).Tokenize();
+        var t = sink.ToList();
         var parts = new List<string>();
-        foreach (var t in tokens)
+        int i = 0;
+        while (i < t.Count)
         {
-            if (t.Kind == TokenKind.End) continue;
-            string piece = file.Slice(t.Pos, t.End);
-            parts.Add(new Utf8Bytes(piece).Length + ":" + piece);
+            int last = i;
+            if (t.Kind[i] == TokenKind.InterpStart)
+            {
+                int depth = 0;
+                while (true)
+                {
+                    if (t.Kind[last] == TokenKind.InterpStart) depth++;
+                    else if (t.Kind[last] == TokenKind.InterpEnd)
+                    {
+                        depth--;
+                        if (depth == 0) break;
+                    }
+                    last++;
+                }
+            }
+            if (t.Kind[i] != TokenKind.End)
+            {
+                string piece = file.Slice(t.Start[i], t.End[last]);
+                parts.Add(new Utf8Bytes(piece).Length + ":" + piece);
+            }
+            i = last + 1;
         }
         return string.Join("", parts);
     }

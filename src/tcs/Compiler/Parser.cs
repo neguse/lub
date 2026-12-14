@@ -8,36 +8,64 @@ public sealed class Parser
 {
     private readonly SourceFile _file;
     private readonly Diagnostics _diags;
-    private readonly List<Token> _toks;
+    private readonly TokenList _t;
     private int _i;
+    // The last token the parser reads: the End of the file, or the End of the interpolation hole being read
+    private int _stop;
     private int _errorsAtStart;
 
-    public Parser(SourceFile file, Diagnostics diags, List<Token> tokens)
+    public Parser(SourceFile file, Diagnostics diags, TokenList tokens)
     {
         _file = file;
         _diags = diags;
-        _toks = tokens;
+        _t = tokens;
+        _stop = tokens.Count - 1;
     }
 
     public static Node ParseFile(SourceFile file, Diagnostics diags)
     {
-        var lexer = new Lexer(file, diags, 0, file.Bytes.Length);
-        var p = new Parser(file, diags, lexer.Tokenize());
+        var p = new Parser(file, diags, Lexer.Tokens(file, diags));
         return p.CompilationUnit();
     }
 
     // ---- Token helpers ----
 
-    private Token Cur => _toks[_i];
+    private TokenKind CurKind => _t.Kind[_i];
 
-    private Token PeekTok(int n)
+    private string CurText => _t.Text[_i];
+
+    private int CurPos => _t.Start[_i];
+
+    // The index of the token n ahead (the last token when that is past it)
+    private int PeekTok(int n)
     {
-        int j = _i + n;
-        if (j >= _toks.Count) j = _toks.Count - 1;
-        return _toks[j];
+        int j = _i;
+        for (int k = 0; k < n && j < _stop; k++) j = After(j);
+        return j;
     }
 
-    private bool IsP(string s) => Cur.Kind == TokenKind.Punct && Cur.Text == s;
+    // The index after the token at j. An interpolated string is one step, from its InterpStart past its InterpEnd:
+    // only the parser of the string itself reads the tokens inside it
+    private int After(int j)
+    {
+        if (_t.Kind[j] != TokenKind.InterpStart) return j + 1;
+        int depth = 0;
+        while (true)
+        {
+            if (_t.Kind[j] == TokenKind.InterpStart) depth++;
+            else if (_t.Kind[j] == TokenKind.InterpEnd)
+            {
+                depth--;
+                if (depth == 0) return j + 1;
+            }
+            j++;
+        }
+    }
+
+    // An identifier or a reserved word
+    private bool IsWord(int i) => _t.Kind[i] == TokenKind.Ident || _t.Kind[i] == TokenKind.Keyword;
+
+    private bool IsP(string s) => CurKind == TokenKind.Punct && CurText == s;
 
     // `<...>(` (type arguments of a generic method)
     private bool IsGenericMethodStart()
@@ -51,39 +79,39 @@ public sealed class Parser
 
     private bool IsPredefTypeKeywordAt(int n)
     {
-        var t = PeekTok(n);
-        return t.Kind == TokenKind.Ident && t.IsKeyword && IsPredefTypeName(t.Text);
+        int t = PeekTok(n);
+        return _t.Kind[t] == TokenKind.Keyword && IsPredefTypeName(_t.Text[t]);
     }
 
     private bool IsPAt(int n, string s)
     {
-        var t = PeekTok(n);
-        return t.Kind == TokenKind.Punct && t.Text == s;
+        int t = PeekTok(n);
+        return _t.Kind[t] == TokenKind.Punct && _t.Text[t] == s;
     }
 
-    private bool IsKw(string s) => Cur.Kind == TokenKind.Ident && Cur.Text == s && Cur.IsKeyword;
+    private bool IsKw(string s) => CurKind == TokenKind.Keyword && CurText == s;
 
     private bool IsKwAt(int n, string s)
     {
-        var t = PeekTok(n);
-        return t.Kind == TokenKind.Ident && t.Text == s && t.IsKeyword;
+        int t = PeekTok(n);
+        return _t.Kind[t] == TokenKind.Keyword && _t.Text[t] == s;
     }
 
     // A plain identifier, including contextual keywords (var, get, set, record, etc.)
-    private bool IsIdent() => Cur.Kind == TokenKind.Ident && !Cur.IsKeyword;
+    private bool IsIdent() => CurKind == TokenKind.Ident;
 
     private bool IsIdentAt(int n)
     {
-        var t = PeekTok(n);
-        return t.Kind == TokenKind.Ident && !t.IsKeyword;
+        return _t.Kind[PeekTok(n)] == TokenKind.Ident;
     }
 
-    private bool IsContextual(string s) => Cur.Kind == TokenKind.Ident && !Cur.IsKeyword && Cur.Text == s;
+    private bool IsContextual(string s) => CurKind == TokenKind.Ident && CurText == s;
 
-    private Token Advance()
+    // The index of the current token, moving past it (never past the last token)
+    private int Advance()
     {
-        var t = Cur;
-        if (_i < _toks.Count - 1) _i++;
+        int t = _i;
+        if (_i < _stop) _i = After(_i);
         return t;
     }
 
@@ -124,7 +152,7 @@ public sealed class Parser
 
     private string ExpectIdent()
     {
-        if (Cur.Kind == TokenKind.Ident && !Cur.IsKeyword) return Advance().Text;
+        if (CurKind == TokenKind.Ident) return _t.Text[Advance()];
         Error("CS1001", "Identifier expected");
         return "";
     }
@@ -132,9 +160,9 @@ public sealed class Parser
     private void Error(string code, string message)
     {
         // Do not repeat errors at the same position
-        if (_diags.ErrorCount > _errorsAtStart && _lastErrorPos == Cur.Pos) return;
-        _lastErrorPos = Cur.Pos;
-        _diags.Error(code, message, _file, Cur.Pos);
+        if (_diags.ErrorCount > _errorsAtStart && _lastErrorPos == CurPos) return;
+        _lastErrorPos = CurPos;
+        _diags.Error(code, message, _file, CurPos);
     }
 
     private int _lastErrorPos = -1;
@@ -146,13 +174,13 @@ public sealed class Parser
         _diags.Refuse(r, _file, pos);
     }
 
-    private Node N(NodeKind kind) => new Node(kind, _file, Cur.Pos);
+    private Node N(NodeKind kind) => new Node(kind, _file, CurPos);
 
     private Node NAt(NodeKind kind, int pos) => new Node(kind, _file, pos);
 
     private Node Done(Node n)
     {
-        n.End = _i > 0 ? _toks[_i - 1].End : n.Pos;
+        n.End = _i > 0 ? _t.End[_i - 1] : n.Pos;
         return n;
     }
 
@@ -168,12 +196,12 @@ public sealed class Parser
         // Like C#, only the first statement after a declaration is reported (CS8803)
         bool afterDeclaration = false;
         bool misplacedReported = false;
-        while (Cur.Kind != TokenKind.End)
+        while (CurKind != TokenKind.End)
         {
             int before = _i;
             if (IsTopLevelStatementStart())
             {
-                int pos = Cur.Pos;
+                int pos = CurPos;
                 unit.Add2(Statement());
                 // A token that starts no statement is only a syntax error, not a misplaced statement
                 if (_i == before) Advance();
@@ -204,7 +232,7 @@ public sealed class Parser
     {
         while (IsKw("using") || IsContextual("global") && IsKwAt(1, "using"))
         {
-            int pos = Cur.Pos;
+            int pos = CurPos;
             bool isGlobal = false;
             if (IsContextual("global"))
             {
@@ -220,7 +248,7 @@ public sealed class Parser
             {
                 // using X = A.B;  (D = alias)
                 alias = N(NodeKind.Name);
-                alias.Text = Advance().Text;
+                alias.Text = _t.Text[Advance()];
                 Advance();
             }
             var u = NAt(NodeKind.Using, pos);
@@ -231,7 +259,7 @@ public sealed class Parser
             if (isGlobal) u.Flags = 1;
             if (alias != null && IsP("<"))
             {
-                Unsupported(Refusal.Syntax("generic using alias", Reason.Semantic), Cur.Pos);
+                Unsupported(Refusal.Syntax("generic using alias", Reason.Semantic), CurPos);
                 SkipBalanced("<", ">");
             }
             Expect(";");
@@ -263,7 +291,7 @@ public sealed class Parser
             {
                 ns.Value = 1;
                 Usings(ns);
-                while (Cur.Kind != TokenKind.End)
+                while (CurKind != TokenKind.End)
                 {
                     int before = _i;
                     var m = NamespaceMember();
@@ -278,7 +306,7 @@ public sealed class Parser
             }
             Expect("{");
             Usings(ns);
-            while (!IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsP("}") && CurKind != TokenKind.End)
             {
                 int before = _i;
                 var m = NamespaceMember();
@@ -295,14 +323,14 @@ public sealed class Parser
             return Done(ns);
         }
         var attrs = Attributes();
-        int pos = Cur.Pos;
+        int pos = CurPos;
         int mods = Modifiers();
         if (IsTypeDeclStart()) return TypeDecl(pos, mods, attrs);
         // Top-level statements are not in the subset
-        if (Cur.Kind != TokenKind.End)
+        if (CurKind != TokenKind.End)
         {
             // Semantic: C# rejects a statement here
-            Unsupported(Refusal.Syntax("top-level statement", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Syntax("top-level statement", Reason.Semantic), CurPos);
             Statement();
         }
         return null;
@@ -335,7 +363,7 @@ public sealed class Parser
         {
             Advance();
             // Attribute target (`[return: X]`, `[field: X]`; return is a reserved word)
-            if (Cur.Kind == TokenKind.Ident && IsPAt(1, ":"))
+            if (IsWord(_i) && IsPAt(1, ":"))
             {
                 Advance();
                 Advance();
@@ -352,7 +380,7 @@ public sealed class Parser
                 a.Text = QualifiedName();
                 if (Accept("("))
                 {
-                    while (!IsP(")") && Cur.Kind != TokenKind.End)
+                    while (!IsP(")") && CurKind != TokenKind.End)
                     {
                         if (IsIdent() && (IsPAt(1, "=") || IsPAt(1, ":")))
                         {
@@ -381,10 +409,10 @@ public sealed class Parser
         while (true)
         {
             int m = 0;
-            if (Cur.Kind == TokenKind.Ident)
+            if (IsWord(_i))
             {
-                string t = Cur.Text;
-                if (Cur.IsKeyword)
+                string t = CurText;
+                if (CurKind == TokenKind.Keyword)
                 {
                     switch (t)
                     {
@@ -408,19 +436,19 @@ public sealed class Parser
                         case "event": m = Mods.Event; break;
                         case "ref":
                             // Declaration of a ref struct (a struct whose lifetime is checked)
-                            if (IsKwAt(1, "struct") || PeekTok(1).Text == "partial" && IsKwAt(2, "struct"))
+                            if (IsKwAt(1, "struct") || _t.Text[PeekTok(1)] == "partial" && IsKwAt(2, "struct"))
                             {
                                 // Semantic: the escape rules of a ref struct are not checked, so C# programs it rejects would pass
-                                Unsupported(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), Cur.Pos);
+                                Unsupported(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), CurPos);
                                 Advance();
                                 continue;
                             }
                             break;
                     }
                 }
-                else if (t == "partial" && (IsKwAt(1, "class") || IsKwAt(1, "struct") || IsKwAt(1, "interface") || IsIdentAt(1) && PeekTok(1).Text == "record" || IsKwAt(1, "void")
+                else if (t == "partial" && (IsKwAt(1, "class") || IsKwAt(1, "struct") || IsKwAt(1, "interface") || IsIdentAt(1) && _t.Text[PeekTok(1)] == "record" || IsKwAt(1, "void")
                     // partial method (`partial bool M();`, `partial Task<int> M();`)
-                    || IsPredefTypeKeywordAt(1) || IsIdentAt(1) && PeekTok(1).Text != "record" && (IsIdentAt(2) || IsPAt(2, "<"))))
+                    || IsPredefTypeKeywordAt(1) || IsIdentAt(1) && _t.Text[PeekTok(1)] != "record" && (IsIdentAt(2) || IsPAt(2, "<"))))
                 {
                     m = Mods.Partial;
                 }
@@ -439,7 +467,7 @@ public sealed class Parser
             }
             if (m == 0) break;
             // `file` shares the Private bit, so only the same modifier written twice is a duplicate
-            if ((mods & m) != 0 && Cur.Text != "file") Error("CS1004", "Duplicate '" + Cur.Text + "' modifier");
+            if ((mods & m) != 0 && CurText != "file") Error("CS1004", "Duplicate '" + CurText + "' modifier");
             mods |= m;
             Advance();
         }
@@ -460,7 +488,7 @@ public sealed class Parser
         }
         if (IsKw("delegate"))
         {
-            Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), CurPos);
             Advance();
             d.Value = DeclKinds.Class;
             d.Text = "";
@@ -494,7 +522,7 @@ public sealed class Parser
                 }
             }
             else _i = save;
-            while (!IsP(";") && Cur.Kind != TokenKind.End) Advance();
+            while (!IsP(";") && CurKind != TokenKind.End) Advance();
             Accept(";");
             return Done(d);
         }
@@ -520,7 +548,7 @@ public sealed class Parser
             {
                 // Variance (in / out) can be written only on interface type arguments. It is kept in the Flags of the type parameter (Mods.In / Mods.Out):
                 // the runtime has no variance, so a type test to a variant interface is left out (SubsetChecks)
-                int vpos = Cur.Pos;
+                int vpos = CurPos;
                 int variance = 0;
                 if (AcceptKw("in")) variance = Mods.In;
                 else if (AcceptKw("out")) variance = Mods.Out;
@@ -554,7 +582,7 @@ public sealed class Parser
         if (d.Value == DeclKinds.Enum)
         {
             Expect("{");
-            while (!IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsP("}") && CurKind != TokenKind.End)
             {
                 Attributes();
                 var em = N(NodeKind.EnumMember);
@@ -569,14 +597,14 @@ public sealed class Parser
         }
         if (Accept(";")) return Done(d);
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             int before = _i;
             var m = Member(d);
             if (m != null) d.Add(m);
             if (_i == before)
             {
-                Error("CS1519", "Invalid token '" + Cur.Text + "' in class, record, struct, or interface member declaration");
+                Error("CS1519", "Invalid token '" + CurText + "' in class, record, struct, or interface member declaration");
                 Advance();
             }
         }
@@ -640,7 +668,7 @@ public sealed class Parser
     private void SkipBalanced(string open, string close)
     {
         int depth = 0;
-        while (Cur.Kind != TokenKind.End)
+        while (CurKind != TokenKind.End)
         {
             if (IsP(open)) depth++;
             else if (IsP(close))
@@ -672,18 +700,18 @@ public sealed class Parser
     private Node? Member(Node owner)
     {
         var attrs = Attributes();
-        int pos = Cur.Pos;
+        int pos = CurPos;
         int mods = Modifiers();
         if (IsTypeDeclStart() && !(IsKw("delegate") && IsPAt(1, "(")))
         {
             return TypeDecl(pos, mods, attrs);
         }
         // constructor
-        if (IsIdent() && Cur.Text == owner.Text && IsPAt(1, "("))
+        if (IsIdent() && CurText == owner.Text && IsPAt(1, "("))
         {
             var c = NAt(NodeKind.Ctor, pos);
             c.Flags = mods;
-            c.Text = Advance().Text;
+            c.Text = _t.Text[Advance()];
             ParamList(c);
             if (IsP(":"))
             {
@@ -702,7 +730,7 @@ public sealed class Parser
         if (IsP("~"))
         {
             // Runtime: the GC has no finalization
-            Unsupported(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), Cur.Pos);
+            Unsupported(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), CurPos);
             Advance();
             ExpectIdent();
             var dummy = NAt(NodeKind.Method, pos);
@@ -725,7 +753,7 @@ public sealed class Parser
             // Runtime: a delegate is one closure, with no multicast
             Unsupported(Refusal.Declaration("EventDeclaration", Reason.Runtime), pos);
             // Field form (`event D E;`, `event D E = x;`) or the form with an add / remove block
-            while (!IsP(";") && !IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsP(";") && !IsP("}") && CurKind != TokenKind.End)
             {
                 if (IsP("{"))
                 {
@@ -742,7 +770,7 @@ public sealed class Parser
         if (IsKw("ref"))
         {
             // Runtime: IL has no managed references
-            Unsupported(Refusal.Syntax("RefType", Reason.Runtime), Cur.Pos);
+            Unsupported(Refusal.Syntax("RefType", Reason.Runtime), CurPos);
             Advance();
             AcceptKw("readonly");
         }
@@ -753,16 +781,12 @@ public sealed class Parser
             op.Flags = mods;
             op.A = type;
             Advance();
-            var ot = Advance();
-            op.Text = ot.Text;
-            if (ot.Text == ">" && IsP(">") && !Cur.SpaceBefore)
+            int ot = Advance();
+            op.Text = _t.Text[ot];
+            if (op.Text == ">" && IsP(">") && !_t.SpaceBefore(_i))
             {
                 Advance();
                 op.Text = ">>";
-            }
-            else if (ot.Kind == TokenKind.Ident)
-            {
-                op.Text = ot.Text;
             }
             ParamList(op);
             MethodBody(op);
@@ -771,19 +795,19 @@ public sealed class Parser
         if (IsKw("this") && IsPAt(1, "["))
         {
             bool structOwner = owner.Value == DeclKinds.Struct || owner.Value == DeclKinds.RecordStruct;
-            Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
             Advance();
             SkipBalanced("[", "]");
             if (IsP("{")) SkipBalanced("{", "}");
             else
             {
-                while (!IsP(";") && Cur.Kind != TokenKind.End) Advance();
+                while (!IsP(";") && CurKind != TokenKind.End) Advance();
                 Accept(";");
             }
             return null;
         }
         // Explicit interface implementation (I.M)
-        int namePos = Cur.Pos;
+        int namePos = CurPos;
         string name = ExpectIdent();
         // The interface name may have qualifiers and type arguments (`I<U>.F`, `A.I.M`, `IDictionary<int, T>.this[...]`)
         int ifaceSave = _i;
@@ -807,7 +831,7 @@ public sealed class Parser
                     if (IsP("{")) SkipBalanced("{", "}");
                     else
                     {
-                        while (!IsP(";") && Cur.Kind != TokenKind.End) Advance();
+                        while (!IsP(";") && CurKind != TokenKind.End) Advance();
                         Accept(";");
                     }
                     return null;
@@ -874,13 +898,13 @@ public sealed class Parser
             prop.A = type;
             prop.Text = name;
             Advance();
-            while (!IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsP("}") && CurKind != TokenKind.End)
             {
                 Attributes();
                 int amods = Modifiers();
                 var acc = N(NodeKind.Accessor);
                 acc.Flags = amods;
-                acc.Text = Cur.Text;
+                acc.Text = CurText;
                 if (IsContextual("get")) prop.B = acc;
                 else if (IsContextual("set") || IsContextual("init")) prop.C = acc;
                 else
@@ -939,7 +963,7 @@ public sealed class Parser
             // Array initializer `int[] a = { 1, 2 }`
             var init = N(NodeKind.ArrayInit);
             Advance();
-            while (!IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsP("}") && CurKind != TokenKind.End)
             {
                 init.Add(VariableInitializer());
                 if (!Accept(",")) break;
@@ -978,7 +1002,7 @@ public sealed class Parser
     private void ParamList(Node into)
     {
         Expect("(");
-        if (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a parameter follows every comma
             while (true)
@@ -1070,7 +1094,7 @@ public sealed class Parser
                 }
                 var elem = NAt(NodeKind.Param, et.Pos);
                 elem.A = et;
-                if (IsIdent()) elem.Text = Advance().Text;
+                if (IsIdent()) elem.Text = _t.Text[Advance()];
                 tt.Add(elem);
                 if (!Accept(",")) break;
             }
@@ -1082,10 +1106,10 @@ public sealed class Parser
             Advance();
             t = Done(tt);
         }
-        else if (Cur.Kind == TokenKind.Ident && Cur.IsKeyword && IsPredefTypeName(Cur.Text))
+        else if (CurKind == TokenKind.Keyword && IsPredefTypeName(CurText))
         {
             t = N(NodeKind.PredefType);
-            t.Text = Advance().Text;
+            t.Text = _t.Text[Advance()];
             Done(t);
         }
         else if (IsIdent())
@@ -1102,9 +1126,9 @@ public sealed class Parser
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
                 // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
-                if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), Cur.Pos);
+                if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
                 alias = N(NodeKind.TypeName);
-                alias.Text = Advance().Text;
+                alias.Text = _t.Text[Advance()];
                 Done(alias);
                 Advance();
             }
@@ -1151,8 +1175,8 @@ public sealed class Parser
             {
                 // Distinguish from the expression `a ? b : c`: as in C#, the ? is the conditional operator only when its operand can follow.
                 // An identifier (`T? name`) and [ (`T?[]`) can start an operand, but are read as following a nullable type
-                var nx = PeekTok(1);
-                bool ok = nx.Kind == TokenKind.Ident && !nx.IsKeyword || nx.Kind == TokenKind.Punct && nx.Text == "[" || !CanStartExpression(nx);
+                int nx = PeekTok(1);
+                bool ok = _t.Kind[nx] == TokenKind.Ident || _t.Kind[nx] == TokenKind.Punct && _t.Text[nx] == "[" || !CanStartExpression(_t.Kind[nx], _t.Text[nx]);
                 if (!ok) break;
                 var n = NAt(NodeKind.NullableType, t.Pos);
                 Advance();
@@ -1182,16 +1206,17 @@ public sealed class Parser
     }
 
     // Whether C# can read the token as the first token of an expression
-    private static bool CanStartExpression(Token t)
+    private static bool CanStartExpression(TokenKind kind, string text)
     {
-        switch (t.Kind)
+        switch (kind)
         {
             case TokenKind.End:
                 return false;
             case TokenKind.Ident:
-                if (!t.IsKeyword) return true;
-                if (IsPredefTypeName(t.Text)) return t.Text != "void";
-                switch (t.Text)
+                return true;
+            case TokenKind.Keyword:
+                if (IsPredefTypeName(text)) return text != "void";
+                switch (text)
                 {
                     case "true":
                     case "false":
@@ -1213,7 +1238,7 @@ public sealed class Parser
                 }
                 return false;
             case TokenKind.Punct:
-                switch (t.Text)
+                switch (text)
                 {
                     case "(":
                     case "[":
@@ -1240,7 +1265,7 @@ public sealed class Parser
     private Node? SimpleTypeName(bool speculative)
     {
         var n = N(NodeKind.TypeName);
-        n.Text = Advance().Text;
+        n.Text = _t.Text[Advance()];
         // A generic type without type arguments (`typeof(X<>)`, `typeof(D<,>)`). It can only be written inside typeof, and typeof is outside the subset
         if (IsP("<") && (IsPAt(1, ">") || IsPAt(1, ",")))
         {
@@ -1289,7 +1314,7 @@ public sealed class Parser
     {
         var b = N(NodeKind.Block);
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             int before = _i;
             b.Add(Statement());
@@ -1305,7 +1330,7 @@ public sealed class Parser
 
     private Node Statement()
     {
-        int pos = Cur.Pos;
+        int pos = CurPos;
         if (IsP("{")) return Block();
         if (IsP(";"))
         {
@@ -1313,9 +1338,9 @@ public sealed class Parser
             Advance();
             return Done(e);
         }
-        if (Cur.Kind == TokenKind.Ident && Cur.IsKeyword)
+        if (CurKind == TokenKind.Keyword)
         {
-            switch (Cur.Text)
+            switch (CurText)
             {
                 case "if": return IfStatement();
                 case "while":
@@ -1380,11 +1405,11 @@ public sealed class Parser
                 case "checked":
                 case "unchecked":
                 case "yield":
-                    if (Cur.Text == "checked" || Cur.Text == "unchecked")
+                    if (CurText == "checked" || CurText == "unchecked")
                     {
                         if (IsPAt(1, "(")) break;
                     }
-                    return UnsupportedStatement(Cur.Text);
+                    return UnsupportedStatement(CurText);
                 case "const":
                     {
                         Advance();
@@ -1395,7 +1420,7 @@ public sealed class Parser
             }
         }
         // A labeled statement (`done: ...`, a goto target): report the label and read the statement
-        if (Cur.Kind == TokenKind.Ident && !Cur.IsKeyword && IsPAt(1, ":"))
+        if (CurKind == TokenKind.Ident && IsPAt(1, ":"))
         {
             Unsupported(Refusal.Syntax("LabeledStatement", Reason.Semantic), pos);
             Advance();
@@ -1417,7 +1442,7 @@ public sealed class Parser
         if (IsKw("ref") && !IsPAt(1, "("))
         {
             int save = _i;
-            int refPos = Cur.Pos;
+            int refPos = CurPos;
             Advance();
             AcceptKw("readonly");
             if (IsLocalDeclarationStart())
@@ -1435,14 +1460,14 @@ public sealed class Parser
         if ((IsKw("static") || IsContextual("async")) && !IsPAt(1, "."))
         {
             int save = _i;
-            var modifiers = new List<Token>();
+            var modifiers = new List<int>();
             while (IsKw("static") || IsContextual("async")) modifiers.Add(Advance());
             if (IsLocalDeclarationStart())
             {
                 var decl = LocalDeclaration(false);
                 if (decl.Kind == NodeKind.LocalDecl)
                 {
-                    foreach (var m in modifiers) _diags.Error("CS0106", "The modifier '" + m.Text + "' is not valid for this item", _file, m.Pos);
+                    foreach (var m in modifiers) _diags.Error("CS0106", "The modifier '" + _t.Text[m] + "' is not valid for this item", _file, _t.Start[m]);
                 }
                 return decl;
             }
@@ -1452,9 +1477,8 @@ public sealed class Parser
         if (IsContextual("var") && IsPAt(1, "("))
         {
             // var (a, (b, c)) = ...: a deconstruction assignment that declares every name with var
-            var varTok = Cur;
             Advance();
-            var da = VarDeconstructTargets(varTok);
+            var da = VarDeconstructTargets();
             Expect("=");
             da.A = Expression();
             Expect(";");
@@ -1489,26 +1513,26 @@ public sealed class Parser
         int depth = 0;
         int j = _i;
         bool comma = false;
-        while (j < _toks.Count)
+        while (j <= _stop)
         {
-            var t = _toks[j];
-            if (t.Kind == TokenKind.End) return false;
-            if (t.Kind == TokenKind.Punct)
+            if (_t.Kind[j] == TokenKind.End) return false;
+            string t = _t.Text[j];
+            if (_t.Kind[j] == TokenKind.Punct)
             {
-                if (t.Text == "(") depth++;
-                else if (t.Text == "," && depth == 1) comma = true;
-                else if (t.Text == ")")
+                if (t == "(") depth++;
+                else if (t == "," && depth == 1) comma = true;
+                else if (t == ")")
                 {
                     depth--;
                     if (depth == 0)
                     {
-                        var nx = _toks[j + 1];
-                        return comma && nx.Kind == TokenKind.Punct && nx.Text == "=";
+                        int nx = After(j);
+                        return comma && _t.Kind[nx] == TokenKind.Punct && _t.Text[nx] == "=";
                     }
                 }
-                else if (t.Text == ";" || t.Text == "{" || t.Text == "}") return false;
+                else if (t == ";" || t == "{" || t == "}") return false;
             }
-            j++;
+            j = After(j);
         }
         return false;
     }
@@ -1518,7 +1542,7 @@ public sealed class Parser
     {
         var n = N(NodeKind.DeconstructAssign);
         Expect("(");
-        if (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a target follows every comma
             while (true)
@@ -1527,7 +1551,7 @@ public sealed class Parser
                 {
                     n.Add(DeconstructTargets());
                 }
-                else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                else if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                 {
                     var d = N(NodeKind.PatDiscard);
                     Advance();
@@ -1549,18 +1573,18 @@ public sealed class Parser
     }
 
     // The var (a, b) form (Roslyn's declaration expression, not tuple syntax) has Text = "var"
-    private Node VarDeconstructTargets(Token varTok)
+    private Node VarDeconstructTargets()
     {
         var n = N(NodeKind.DeconstructAssign);
         n.Text = "var";
         Expect("(");
-        if (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: a target follows every comma
             while (true)
             {
-                if (IsP("(")) n.Add(VarDeconstructTargets(varTok));
-                else if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                if (IsP("(")) n.Add(VarDeconstructTargets());
+                else if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                 {
                     var d = N(NodeKind.PatDiscard);
                     Advance();
@@ -1588,21 +1612,21 @@ public sealed class Parser
         int depth = 0;
         int j = _i;
         bool comma = false;
-        while (j < _toks.Count)
+        while (j <= _stop)
         {
-            var t = _toks[j];
-            if (t.Kind == TokenKind.End) return false;
-            if (t.Kind == TokenKind.Punct)
+            if (_t.Kind[j] == TokenKind.End) return false;
+            string t = _t.Text[j];
+            if (_t.Kind[j] == TokenKind.Punct)
             {
-                if (t.Text == "(") depth++;
-                else if (t.Text == ")")
+                if (t == "(") depth++;
+                else if (t == ")")
                 {
                     depth--;
                     if (depth == 0) return comma;
                 }
-                else if (t.Text == "," && depth == 1) comma = true;
+                else if (t == "," && depth == 1) comma = true;
             }
-            j++;
+            j = After(j);
         }
         return false;
     }
@@ -1647,7 +1671,7 @@ public sealed class Parser
     {
         var u = N(NodeKind.Unsupported);
         u.Text = what;
-        Unsupported(Refusal.Syntax(StatementSyntaxName(what), StatementReason(what)), Cur.Pos);
+        Unsupported(Refusal.Syntax(StatementSyntaxName(what), StatementReason(what)), CurPos);
         // The try block is read (syntax outside the subset inside it is reported too). It is not kept in the tree
         if (what == "try" && IsPAt(1, "{"))
         {
@@ -1674,7 +1698,7 @@ public sealed class Parser
         }
         // Skip to the end of the statement
         int depth = 0;
-        while (Cur.Kind != TokenKind.End)
+        while (CurKind != TokenKind.End)
         {
             if (IsP("{")) depth++;
             else if (IsP("}"))
@@ -1686,7 +1710,7 @@ public sealed class Parser
                     Advance();
                     if (IsKw("catch") || IsKw("finally"))
                     {
-                        while (!IsP("{") && Cur.Kind != TokenKind.End) Advance();
+                        while (!IsP("{") && CurKind != TokenKind.End) Advance();
                         continue;
                     }
                     break;
@@ -1704,18 +1728,19 @@ public sealed class Parser
 
     private bool IsLocalDeclarationStart()
     {
-        if (!(Cur.Kind == TokenKind.Ident || IsP("("))) return false;
-        if (Cur.Kind == TokenKind.Ident && Cur.IsKeyword && !IsPredefTypeName(Cur.Text)) return false;
+        if (!(IsWord(_i) || IsP("("))) return false;
+        if (CurKind == TokenKind.Keyword && !IsPredefTypeName(CurText)) return false;
         int save = _i;
         var t = TryType(true);
         bool result = false;
         if (t != null && IsIdent())
         {
-            var nx = PeekTok(1);
-            result = nx.Kind == TokenKind.Punct && (nx.Text == "=" || nx.Text == ";" || nx.Text == "," || nx.Text == "(");
-            if (nx.Kind == TokenKind.Ident && nx.Text == "in" && nx.IsKeyword) result = true;
+            int nx = PeekTok(1);
+            string next = _t.Text[nx];
+            result = _t.Kind[nx] == TokenKind.Punct && (next == "=" || next == ";" || next == "," || next == "(");
+            if (_t.Kind[nx] == TokenKind.Keyword && next == "in") result = true;
             // Generic local function (`T M<T>(T a) => a;`)
-            if (!result && nx.Kind == TokenKind.Punct && nx.Text == "<")
+            if (!result && _t.Kind[nx] == TokenKind.Punct && next == "<")
             {
                 Advance();
                 SkipBalanced("<", ">");
@@ -1732,7 +1757,7 @@ public sealed class Parser
         var d = N(NodeKind.LocalDecl);
         if (isConst) d.Flags = Mods.Const;
         d.A = Type();
-        int namePos = Cur.Pos;
+        int namePos = CurPos;
         string name = ExpectIdent();
         List<Node>? localTypeParams = null;
         if (IsP("<"))
@@ -1849,7 +1874,7 @@ public sealed class Parser
             while (true)
             {
                 var nm = N(NodeKind.Name);
-                if (IsIdent() && (IsPAt(1, ",") || IsPAt(1, ")"))) nm.Text = Advance().Text;
+                if (IsIdent() && (IsPAt(1, ",") || IsPAt(1, ")"))) nm.Text = _t.Text[Advance()];
                 else
                 {
                     nm.A = Type();
@@ -1882,7 +1907,7 @@ public sealed class Parser
         n.A = Expression();
         Expect(")");
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             var sec = N(NodeKind.SwitchSection);
             while (IsKw("case") || IsKw("default") && IsPAt(1, ":"))
@@ -1911,7 +1936,7 @@ public sealed class Parser
                 Advance();
                 continue;
             }
-            while (!IsKw("case") && !(IsKw("default") && IsPAt(1, ":")) && !IsP("}") && Cur.Kind != TokenKind.End)
+            while (!IsKw("case") && !(IsKw("default") && IsPAt(1, ":")) && !IsP("}") && CurKind != TokenKind.End)
             {
                 int before = _i;
                 sec.Add2(Statement());
@@ -1955,11 +1980,11 @@ public sealed class Parser
     {
         if (IsLambdaStart()) return Lambda();
         var left = ConditionalExpression();
-        if (Cur.Kind == TokenKind.Punct)
+        if (CurKind == TokenKind.Punct)
         {
-            string op = Cur.Text;
+            string op = CurText;
             // `>>=` is an adjacent `>` and `>=`
-            if (op == ">" && IsPAt(1, ">=") && !PeekTok(1).SpaceBefore)
+            if (op == ">" && IsPAt(1, ">=") && !_t.SpaceBefore(PeekTok(1)))
             {
                 var a = NAt(NodeKind.Assign, left.Pos);
                 Advance();
@@ -1975,7 +2000,7 @@ public sealed class Parser
                 Advance();
                 a.Text = op;
                 a.A = left;
-                if (op == "=" && IsKw("ref")) Unsupported(Refusal.Syntax("ref assignment", Reason.Runtime), Cur.Pos);
+                if (op == "=" && IsKw("ref")) Unsupported(Refusal.Syntax("ref assignment", Reason.Runtime), CurPos);
                 a.B = AssignmentExpression();
                 return Done(a);
             }
@@ -1995,25 +2020,25 @@ public sealed class Parser
         // The matching ) is followed by =>
         int depth = 0;
         int j = _i;
-        while (j < _toks.Count)
+        while (j <= _stop)
         {
-            var t = _toks[j];
-            if (t.Kind == TokenKind.End) return false;
-            if (t.Kind == TokenKind.Punct)
+            if (_t.Kind[j] == TokenKind.End) return false;
+            string t = _t.Text[j];
+            if (_t.Kind[j] == TokenKind.Punct)
             {
-                if (t.Text == "(") depth++;
-                else if (t.Text == ")")
+                if (t == "(") depth++;
+                else if (t == ")")
                 {
                     depth--;
                     if (depth == 0)
                     {
-                        var nx = _toks[j + 1];
-                        return nx.Kind == TokenKind.Punct && nx.Text == "=>";
+                        int nx = After(j);
+                        return _t.Kind[nx] == TokenKind.Punct && _t.Text[nx] == "=>";
                     }
                 }
-                else if (t.Text == ";" || t.Text == "{" || t.Text == "}") return false;
+                else if (t == ";" || t == "{" || t == "}") return false;
             }
-            j++;
+            j = After(j);
         }
         return false;
     }
@@ -2026,13 +2051,13 @@ public sealed class Parser
         if (IsIdent())
         {
             var p = N(NodeKind.Param);
-            p.Text = Advance().Text;
+            p.Text = _t.Text[Advance()];
             l.Add(Done(p));
         }
         else
         {
             Expect("(");
-            if (!IsP(")") && Cur.Kind != TokenKind.End)
+            if (!IsP(")") && CurKind != TokenKind.End)
             {
                 // No trailing comma: a parameter follows every comma
                 while (true)
@@ -2091,17 +2116,17 @@ public sealed class Parser
     private int BinaryPrecedence(out string op)
     {
         op = "";
-        if (Cur.Kind == TokenKind.Ident && Cur.IsKeyword)
+        if (CurKind == TokenKind.Keyword)
         {
-            if (Cur.Text == "is" || Cur.Text == "as")
+            if (CurText == "is" || CurText == "as")
             {
-                op = Cur.Text;
+                op = CurText;
                 return 7;
             }
             return 0;
         }
-        if (Cur.Kind != TokenKind.Punct) return 0;
-        op = Cur.Text;
+        if (CurKind != TokenKind.Punct) return 0;
+        op = CurText;
         switch (op)
         {
             case "||": return 1;
@@ -2117,13 +2142,13 @@ public sealed class Parser
             case ">=":
                 return 7;
             case ">":
-                if (IsPAt(1, ">") && !PeekTok(1).SpaceBefore)
+                if (IsPAt(1, ">") && !_t.SpaceBefore(PeekTok(1)))
                 {
-                    if (IsPAt(2, "=") && !PeekTok(2).SpaceBefore) return 0;
+                    if (IsPAt(2, "=") && !_t.SpaceBefore(PeekTok(2))) return 0;
                     op = ">>";
                     return 8;
                 }
-                if (IsPAt(1, ">=") && !PeekTok(1).SpaceBefore) return 0;
+                if (IsPAt(1, ">=") && !_t.SpaceBefore(PeekTok(1))) return 0;
                 return 7;
             case "<<": return 8;
             case "+":
@@ -2150,7 +2175,7 @@ public sealed class Parser
                 var isn = NAt(NodeKind.Is, left.Pos);
                 Advance();
                 isn.A = left;
-                int right = Cur.Pos;
+                int right = CurPos;
                 isn.B = Pattern(PatternConstant.AboveRelational);
                 // A type alone outside parentheses is a type test, not a pattern
                 if (isn.B.Kind == NodeKind.PatType && isn.B.Pos == right) isn.Value = 1;
@@ -2184,9 +2209,9 @@ public sealed class Parser
     // Unary: Text = operator, A. PreIncDec: Text, A. Cast: A = type, B = expression
     private Node UnaryExpression()
     {
-        if (Cur.Kind == TokenKind.Punct)
+        if (CurKind == TokenKind.Punct)
         {
-            string op = Cur.Text;
+            string op = CurText;
             if (op == "+" || op == "-" || op == "!" || op == "~")
             {
                 var u = N(NodeKind.Unary);
@@ -2215,7 +2240,7 @@ public sealed class Parser
             if (op == "^" || op == "&" || op == "*")
             {
                 // Runtime: pointers are not in IL. Semantic: no Index (`^1`)
-                Unsupported(Refusal.Syntax("unary '" + op + "'", op == "^" ? Reason.Semantic : Reason.Runtime), Cur.Pos);
+                Unsupported(Refusal.Syntax("unary '" + op + "'", op == "^" ? Reason.Semantic : Reason.Runtime), CurPos);
                 Advance();
                 return UnaryExpression();
             }
@@ -2223,7 +2248,7 @@ public sealed class Parser
         if (IsContextual("await"))
         {
             // Runtime: one thread and no tasks
-            Unsupported(Refusal.Syntax("AwaitExpression", Reason.Runtime), Cur.Pos);
+            Unsupported(Refusal.Syntax("AwaitExpression", Reason.Runtime), CurPos);
             Advance();
             return UnaryExpression();
         }
@@ -2240,27 +2265,26 @@ public sealed class Parser
         bool result = false;
         if (t != null && IsP(")"))
         {
-            var nx = PeekTok(1);
+            int nx = PeekTok(1);
+            var nk = _t.Kind[nx];
+            string next = _t.Text[nx];
             bool onlyType = t.Kind == NodeKind.PredefType || t.Kind == NodeKind.NullableType && t.A!.Kind == NodeKind.PredefType || t.Kind == NodeKind.ArrayType;
             if (onlyType && !inPattern)
             {
                 result = true;
             }
-            else if (nx.Kind == TokenKind.Ident)
-            {
-                if (nx.IsKeyword) result = nx.Text != "is" && nx.Text != "as";
-                else result = !inPattern || nx.Text != "and" && nx.Text != "or" && nx.Text != "when";
-            }
-            else if (onlyType && nx.Kind == TokenKind.Punct && (nx.Text == "+" || nx.Text == "-" || nx.Text == "&" || nx.Text == "*"))
+            else if (nk == TokenKind.Keyword) result = next != "is" && next != "as";
+            else if (nk == TokenKind.Ident) result = !inPattern || next != "and" && next != "or" && next != "when";
+            else if (onlyType && nk == TokenKind.Punct && (next == "+" || next == "-" || next == "&" || next == "*"))
             {
                 // After a type-only `(int)` these are the unary operators of the operand (`(int)-1`)
                 result = true;
             }
-            else if (nx.Kind == TokenKind.IntLit || nx.Kind == TokenKind.FloatLit || nx.Kind == TokenKind.StringLit || nx.Kind == TokenKind.CharLit || nx.Kind == TokenKind.InterpString)
+            else if (nk == TokenKind.IntLit || nk == TokenKind.FloatLit || nk == TokenKind.StringLit || nk == TokenKind.CharLit || nk == TokenKind.InterpStart)
             {
                 result = true;
             }
-            else if (nx.Kind == TokenKind.Punct && (nx.Text == "(" || nx.Text == "!" || nx.Text == "~"))
+            else if (nk == TokenKind.Punct && (next == "(" || next == "!" || next == "~"))
             {
                 result = true;
             }
@@ -2274,10 +2298,10 @@ public sealed class Parser
         // A query expression (`from x in xs ...`) is sugar lowered to Select / Where calls, which tcs does not lower. Skip to the end of the expression
         if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in")))
         {
-            Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), CurPos);
             var q = N(NodeKind.Unsupported);
             int depth = 0;
-            while (Cur.Kind != TokenKind.End)
+            while (CurKind != TokenKind.End)
             {
                 if (IsP("(") || IsP("[") || IsP("{")) depth++;
                 else if (IsP(")") || IsP("]") || IsP("}"))
@@ -2299,57 +2323,58 @@ public sealed class Parser
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
             // A name qualified with a using alias (`S::Socket.Create()`, outside the subset)
-            Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
             Advance();
             Advance();
         }
-        var t = Cur;
-        switch (t.Kind)
+        string text = CurText;
+        switch (CurKind)
         {
             case TokenKind.IntLit:
                 {
                     var n = N(NodeKind.IntLit);
-                    n.Text = Advance().Text;
+                    n.Text = _t.Text[Advance()];
                     return Done(n);
                 }
             case TokenKind.FloatLit:
                 {
                     var n = N(NodeKind.FloatLit);
-                    n.Text = Advance().Text;
+                    n.Text = _t.Text[Advance()];
                     return Done(n);
                 }
             case TokenKind.StringLit:
                 {
                     var n = N(NodeKind.StringLit);
-                    n.Text = Advance().Text;
+                    n.Text = _t.Text[Advance()];
                     return Done(n);
                 }
             case TokenKind.CharLit:
                 {
                     var n = N(NodeKind.CharLit);
-                    n.Value = Advance().Value;
+                    n.Value = int.Parse(_t.Text[Advance()]);
                     return Done(n);
                 }
-            case TokenKind.InterpString:
-                return InterpolatedString(Advance());
+            case TokenKind.InterpStart:
+                return InterpolatedString();
             case TokenKind.Punct:
-                if (t.Text == "(") return ParenOrTuple();
-                if (t.Text == "[") return CollectionExpression();
+                if (text == "(") return ParenOrTuple();
+                if (text == "[") return CollectionExpression();
                 break;
+            case TokenKind.Keyword:
+                return KeywordPrimary();
             case TokenKind.Ident:
-                if (t.IsKeyword) return KeywordPrimary();
                 {
                     // Name: Text = name, List = type arguments
                     var n = N(NodeKind.Name);
-                    n.Verbatim = t.Verbatim;
-                    n.Text = Advance().Text;
+                    n.Verbatim = _file.Bytes[CurPos] == '@';
+                    n.Text = _t.Text[Advance()];
                     TypeArgumentsInExpression(n);
                     return Done(n);
                 }
         }
-        Error("CS1525", "Invalid expression term '" + t.Text + "'");
+        Error("CS1525", "Invalid expression term '" + text + "'");
         var err = N(NodeKind.Unsupported);
-        if (Cur.Kind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
+        if (CurKind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
         return Done(err);
     }
 
@@ -2376,11 +2401,11 @@ public sealed class Parser
             _i = save;
             return;
         }
-        var nx = PeekTok(1);
+        int nx = PeekTok(1);
         bool ok = false;
-        if (nx.Kind == TokenKind.Punct)
+        if (_t.Kind[nx] == TokenKind.Punct)
         {
-            switch (nx.Text)
+            switch (_t.Text[nx])
             {
                 case "(":
                 case ")":
@@ -2403,7 +2428,7 @@ public sealed class Parser
                     break;
             }
         }
-        else if (nx.Kind == TokenKind.End) ok = true;
+        else if (_t.Kind[nx] == TokenKind.End) ok = true;
         if (!ok)
         {
             _i = save;
@@ -2415,7 +2440,7 @@ public sealed class Parser
 
     private Node KeywordPrimary()
     {
-        string k = Cur.Text;
+        string k = CurText;
         switch (k)
         {
             case "true":
@@ -2441,7 +2466,7 @@ public sealed class Parser
             case "base":
                 {
                     // Semantic: user types have no base types
-                    Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), Cur.Pos);
+                    Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), CurPos);
                     var n = N(NodeKind.This);
                     Advance();
                     return Done(n);
@@ -2463,7 +2488,7 @@ public sealed class Parser
                 {
                     var n = N(NodeKind.Typeof);
                     // Runtime: no reflection, no Type objects
-                    Unsupported(Refusal.Syntax("TypeOfExpression", Reason.Runtime), Cur.Pos);
+                    Unsupported(Refusal.Syntax("TypeOfExpression", Reason.Runtime), CurPos);
                     Advance();
                     Expect("(");
                     n.A = Type();
@@ -2490,7 +2515,7 @@ public sealed class Parser
                 {
                     // A ref expression (`ref x`, `ref a[0]`) comes along with a ref type (RefType), so it is left to the ref return and ref local diagnostics
                     // Runtime: sizeof and stackalloc are of pointers, throw of exceptions. Semantic: no anonymous methods (lambdas are)
-                    if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), Cur.Pos);
+                    if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), CurPos);
                     var n = N(NodeKind.Unsupported);
                     Advance();
                     if (k == "ref")
@@ -2515,7 +2540,7 @@ public sealed class Parser
         {
             // int.Parse etc.: treated as a Name
             var n = N(NodeKind.Name);
-            n.Text = Advance().Text;
+            n.Text = _t.Text[Advance()];
             n.Value = 1;
             return Done(n);
         }
@@ -2560,7 +2585,7 @@ public sealed class Parser
         }
         if (IsP("{"))
         {
-            Unsupported(Refusal.Syntax("AnonymousObjectCreationExpression", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Syntax("AnonymousObjectCreationExpression", Reason.Semantic), CurPos);
             SkipBalanced("{", "}");
             // Value = 3: anonymous type (binding does not inspect the type)
             n.Value = 3;
@@ -2594,7 +2619,7 @@ public sealed class Parser
                 md.A = na.A;
                 md.Value = 2;
                 na.A = Done(md);
-                while (!IsP("]") && Cur.Kind != TokenKind.End) Advance();
+                while (!IsP("]") && CurKind != TokenKind.End) Advance();
             }
             Expect("]");
             while (IsP("[") && IsPAt(1, "]"))
@@ -2634,7 +2659,7 @@ public sealed class Parser
     {
         var init = N(NodeKind.ArrayInit);
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             init.Add(VariableInitializer());
             if (!Accept(",")) break;
@@ -2647,11 +2672,11 @@ public sealed class Parser
     // CollectionInit: List = element expressions or {k, v} ArrayInits
     private Node ObjectOrCollectionInitializer()
     {
-        int pos = Cur.Pos;
+        int pos = CurPos;
         Expect("{");
         bool isObject = IsP("}") || IsIdent() && IsPAt(1, "=") || IsP("[");
         var init = NAt(isObject ? NodeKind.ObjectInit : NodeKind.CollectionInit, pos);
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             if (isObject)
             {
@@ -2680,7 +2705,7 @@ public sealed class Parser
                 {
                     var pair = N(NodeKind.ArrayInit);
                     Advance();
-                    if (!IsP("}") && Cur.Kind != TokenKind.End)
+                    if (!IsP("}") && CurKind != TokenKind.End)
                     {
                         // No trailing comma: the braces hold the arguments of one Add call, and an argument follows every comma
                         do pair.Add(Expression());
@@ -2702,11 +2727,11 @@ public sealed class Parser
     {
         var n = N(NodeKind.CollectionExpr);
         Advance();
-        while (!IsP("]") && Cur.Kind != TokenKind.End)
+        while (!IsP("]") && CurKind != TokenKind.End)
         {
             if (IsP(".."))
             {
-                Unsupported(Refusal.Syntax("SpreadElement", Reason.Semantic), Cur.Pos);
+                Unsupported(Refusal.Syntax("SpreadElement", Reason.Semantic), CurPos);
                 Advance();
             }
             n.Add(Expression());
@@ -2719,7 +2744,7 @@ public sealed class Parser
     // Paren: A. Tuple: List = elements, List2 = element names (Name; Text is empty for unnamed elements)
     private Node ParenOrTuple()
     {
-        var pos = Cur.Pos;
+        var pos = CurPos;
         Advance();
         string firstName = TupleElementName();
         var first = Expression();
@@ -2751,7 +2776,7 @@ public sealed class Parser
     {
         if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
         {
-            string name = Advance().Text;
+            string name = _t.Text[Advance()];
             Advance();
             return name;
         }
@@ -2771,7 +2796,7 @@ public sealed class Parser
     private void ArgumentList(Node into)
     {
         Expect("(");
-        if (!IsP(")") && Cur.Kind != TokenKind.End)
+        if (!IsP(")") && CurKind != TokenKind.End)
         {
             // No trailing comma: an argument follows every comma
             while (true)
@@ -2780,14 +2805,14 @@ public sealed class Parser
                 if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
                 {
                     // Semantic: arguments bind by position, so named ones in another order would differ from .NET
-                    Unsupported(Refusal.Syntax("NamedArgument", Reason.Semantic), Cur.Pos);
+                    Unsupported(Refusal.Syntax("NamedArgument", Reason.Semantic), CurPos);
                     Advance();
                     Advance();
                 }
                 if (AcceptKw("out"))
                 {
                     a.Flags = Mods.Out;
-                    if (IsIdent() && Cur.Text == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
+                    if (IsIdent() && CurText == "_" && (IsPAt(1, ",") || IsPAt(1, ")")))
                     {
                         var d = N(NodeKind.PatDiscard);
                         Advance();
@@ -2836,12 +2861,12 @@ public sealed class Parser
                 Advance();
                 var m = NAt(NodeKind.Member, e.Pos);
                 m.A = e;
-                m.Text = Cur.Kind == TokenKind.Ident ? Advance().Text : "";
+                m.Text = IsWord(_i) ? _t.Text[Advance()] : "";
                 if (m.Text == "") Error("CS1001", "Identifier expected");
                 TypeArgumentsInExpression(m);
                 e = Done(m);
             }
-            else if (IsP("?") && IsPAt(1, "[") && !PeekTok(1).SpaceBefore)
+            else if (IsP("?") && IsPAt(1, "[") && !_t.SpaceBefore(PeekTok(1)))
             {
                 var ix = NAt(NodeKind.Index, e.Pos);
                 ix.Value = 1;
@@ -2897,13 +2922,13 @@ public sealed class Parser
                 {
                     if (IsP("^"))
                     {
-                        Unsupported(Refusal.Syntax("IndexExpression", Reason.Semantic), Cur.Pos);
+                        Unsupported(Refusal.Syntax("IndexExpression", Reason.Semantic), CurPos);
                         Advance();
                     }
                     ix.Add(Expression());
                     if (IsP(".."))
                     {
-                        Unsupported(Refusal.Syntax("RangeExpression", Reason.Semantic), Cur.Pos);
+                        Unsupported(Refusal.Syntax("RangeExpression", Reason.Semantic), CurPos);
                         Advance();
                         if (!IsP("]")) Expression();
                     }
@@ -2915,7 +2940,7 @@ public sealed class Parser
             else if (IsP("++") || IsP("--"))
             {
                 var p = NAt(NodeKind.PostIncDec, e.Pos);
-                p.Text = Advance().Text;
+                p.Text = _t.Text[Advance()];
                 p.A = e;
                 e = Done(p);
             }
@@ -2958,7 +2983,7 @@ public sealed class Parser
         s.A = governing;
         Advance();
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             var arm = N(NodeKind.SwitchArm);
             arm.A = Pattern(PatternConstant.Coalescing);
@@ -2978,239 +3003,56 @@ public sealed class Parser
         return Done(s);
     }
 
-    // InterpString: List = StringLits (Text = value) and InterpHoles (A = expression, Text = format, B = alignment)
-    private Node InterpolatedString(Token t)
+    // InterpString: List = StringLits (Text = value) and InterpHoles (A = expression, Text = format, B = alignment).
+    // The tokens of the string are InterpStart, text, holes and InterpEnd (TokenKind). A hole is read as the tokens up to its End were a file of their own:
+    // the parser stops at that End, and starts the hole without the state of what it is inside (the guard of a switch arm, the last error)
+    private Node InterpolatedString()
     {
-        if (t.RawDollars > 0) return RawInterpolatedString(t);
-        var n = NAt(NodeKind.InterpString, t.Pos);
-        var b = _file.Bytes;
-        int i = t.ContentStart;
-        int end = t.ContentEnd;
-        var text = new List<string>();
-        int run = i;
-        while (i < end)
+        var n = N(NodeKind.InterpString);
+        int start = _i;
+        int end = After(start) - 1;
+        int j = start + 1;
+        while (j < end)
         {
-            int c = b[i];
-            if (c == '{' && i + 1 < end && b[i + 1] == '{')
+            if (_t.Kind[j] == TokenKind.InterpText)
             {
-                text.Add(_file.Slice(run, i + 1));
-                i += 2;
-                run = i;
-                continue;
-            }
-            if (c == '}' && i + 1 < end && b[i + 1] == '}')
-            {
-                text.Add(_file.Slice(run, i + 1));
-                i += 2;
-                run = i;
-                continue;
-            }
-            // A `\` that ends the content ends the file too: the literal is already reported as unclosed, and C# does not report the `\` as well
-            if (!t.Verbatim && c == '\\' && i + 1 < end)
-            {
-                text.Add(_file.Slice(run, i));
-                var sub = new Lexer(_file, _diags, i, end);
-                text.Add(sub.EscapeAt(i));
-                i = sub.Position;
-                run = i;
-                continue;
-            }
-            if (t.Verbatim && c == '"' && i + 1 < end && b[i + 1] == '"')
-            {
-                text.Add(_file.Slice(run, i + 1));
-                i += 2;
-                run = i;
-                continue;
-            }
-            if (c == '{')
-            {
-                text.Add(_file.Slice(run, i));
-                FlushText(n, text, t.Pos);
-                int holeStart = i + 1;
-                int depth = 1;
-                int j = holeStart;
-                int formatAt = -1;
-                int parens = 0;
-                while (j < end)
+                if (_t.Text[j] != "")
                 {
-                    int d = b[j];
-                    // Inside the format, everything up to `}` is literal text (escapes are skipped)
-                    if (formatAt >= 0)
-                    {
-                        if (d == '}') break;
-                        if (!t.Verbatim && d == '\\' || t.Verbatim && d == '"') j++;
-                        j++;
-                        continue;
-                    }
-                    // Do not count inside comments, strings, and characters
-                    int skipped = Lexer.SkipInHole(b, j, end);
-                    if (skipped > j)
-                    {
-                        j = skipped;
-                        continue;
-                    }
-                    if (d == '(' || d == '[') parens++;
-                    else if (d == ')' || d == ']') parens--;
-                    else if (d == '{') depth++;
-                    else if (d == '}')
-                    {
-                        depth--;
-                        if (depth == 0) break;
-                    }
-                    else if (d == ':' && depth == 1 && parens == 0 && formatAt < 0) formatAt = j;
-                    j++;
+                    var lit = NAt(NodeKind.StringLit, n.Pos);
+                    lit.Text = _t.Text[j];
+                    n.Add(lit);
                 }
-                if (j >= end)
-                {
-                    MissingHoleClose(i);
-                    run = end;
-                    break;
-                }
-                n.Add(InterpHole(holeStart, formatAt, j));
-                i = j + 1;
-                run = i;
+                j++;
                 continue;
             }
-            i++;
+            // InterpHoleOpen: the hole starts where its braces end
+            var hole = NAt(NodeKind.InterpHole, _t.End[j]);
+            int close = j + 1;
+            while (_t.Kind[close] != TokenKind.End) close = After(close);
+            int saveStop = _stop;
+            int saveError = _lastErrorPos;
+            bool saveGuard = _inArmGuard;
+            _i = j + 1;
+            _stop = close;
+            _lastErrorPos = -1;
+            _inArmGuard = false;
+            hole.A = Expression();
+            if (Accept(",")) hole.B = Expression();
+            if (CurKind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, CurPos);
+            _stop = saveStop;
+            _lastErrorPos = saveError;
+            _inArmGuard = saveGuard;
+            j = close + 1;
+            if (_t.Kind[j] == TokenKind.InterpFormat)
+            {
+                hole.Text = _t.Text[j];
+                j++;
+            }
+            hole.End = _t.End[end];
+            n.Add(hole);
         }
-        text.Add(_file.Slice(run, end));
-        FlushText(n, text, t.Pos);
-        n.End = t.End;
-        return n;
-    }
-
-    // Raw interpolated string: there are no escapes; a hole starts with as many { as there are $ and ends with the same number of }.
-    // Extra { are kept as literal { characters. For multi-line strings, the indentation is removed from the start of each line of the literal parts (a newline inside a hole does not make a line)
-    private Node RawInterpolatedString(Token t)
-    {
-        var n = NAt(NodeKind.InterpString, t.Pos);
-        var b = _file.Bytes;
-        int end = t.ContentEnd;
-        int i = Lexer.SkipRawIndent(b, t.ContentStart, end, t.RawIndent);
-        int dollars = t.RawDollars;
-        var text = new List<string>();
-        int run = i;
-        while (i < end)
-        {
-            int c = b[i];
-            int nl = SourceFile.NewLineLength(b, i, end);
-            if (nl > 0)
-            {
-                i += nl;
-                text.Add(_file.Slice(run, i));
-                i = Lexer.SkipRawIndent(b, i, end, t.RawIndent);
-                run = i;
-                continue;
-            }
-            if (c == '{')
-            {
-                int braces = 0;
-                while (i + braces < end && b[i + braces] == '{') braces++;
-                if (braces < dollars)
-                {
-                    i += braces;
-                    continue;
-                }
-                // Extra { are literal characters
-                text.Add(_file.Slice(run, i + braces - dollars));
-                FlushText(n, text, t.Pos);
-                int holeStart = i + braces;
-                int j = holeStart;
-                int depth = 0;
-                int formatAt = -1;
-                while (j < end)
-                {
-                    int d = b[j];
-                    // Do not count inside comments, strings, and characters in the expression
-                    int skipped = formatAt < 0 ? Lexer.SkipInHole(b, j, end) : j;
-                    if (skipped > j)
-                    {
-                        j = skipped;
-                        continue;
-                    }
-                    if (d == '(' || d == '[') depth++;
-                    else if (d == ')' || d == ']') depth--;
-                    else if (d == ':' && depth == 0 && formatAt < 0) formatAt = j;
-                    else if (d == '}')
-                    {
-                        int closes = 0;
-                        while (j + closes < end && b[j + closes] == '}') closes++;
-                        if (closes >= dollars) break;
-                        j += closes;
-                        continue;
-                    }
-                    j++;
-                }
-                if (j >= end)
-                {
-                    MissingHoleClose(i);
-                    run = end;
-                    break;
-                }
-                n.Add(InterpHole(holeStart, formatAt, j));
-                i = j + dollars;
-                run = i;
-                continue;
-            }
-            i++;
-        }
-        text.Add(_file.Slice(run, end));
-        FlushText(n, text, t.Pos);
-        n.End = t.End;
-        return n;
-    }
-
-    // The expression, alignment, and format of a hole (from holeStart to close, the position of the closing }; formatAt is the position of the : of the format, or -1 when there is none).
-    // As in C#, the alignment is the expression after the , that follows the expression read, so a , inside the expression (an initializer, type arguments) does not become an alignment
-    private Node InterpHole(int holeStart, int formatAt, int close)
-    {
-        var hole = NAt(NodeKind.InterpHole, holeStart);
-        var lexer = new Lexer(_file, _diags, holeStart, formatAt >= 0 ? formatAt : close);
-        var sub = new Parser(_file, _diags, lexer.Tokenize());
-        hole.A = sub.Expression();
-        if (sub.Accept(",")) hole.B = sub.Expression();
-        if (sub.Cur.Kind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, sub.Cur.Pos);
-        if (formatAt >= 0)
-        {
-            // As in C#, a : with nothing after it and a format that ends in whitespace are errors.
-            // A format reported here is left out of the hole, so the binder does not report it a second time
-            if (formatAt + 1 == close) _diags.Error("CS8089", "Empty format specifier.", _file, formatAt);
-            else if (EndsInWhitespace(_file.Bytes, formatAt + 1, close)) _diags.Error("CS8088", "A format specifier may not contain trailing whitespace.", _file, formatAt);
-            else hole.Text = _file.Slice(formatAt + 1, close);
-        }
-        return Done(hole);
-    }
-
-    // Whether the last character of the non-empty text from start to end is a C# whitespace or newline character:
-    // space, tab, vertical tab, form feed, U+001A, U+FEFF, the space separators (Zs), and CR, LF, U+0085, U+2028, U+2029.
-    // The lead byte of a UTF-8 sequence is compared too, so the tail of another character does not match
-    private static bool EndsInWhitespace(Utf8Bytes b, int start, int end)
-    {
-        int c = b[end - 1];
-        if (c == ' ' || c == '\t' || c == 0x0B || c == 0x0C || c == 0x1A || c == '\r' || c == '\n') return true;
-        if (end - start >= 2 && b[end - 2] == 0xC2) return c == 0x85 || c == 0xA0;
-        if (end - start < 3) return false;
-        int lead = b[end - 3];
-        int mid = b[end - 2];
-        if (lead == 0xE1) return mid == 0x9A && c == 0x80;
-        if (lead == 0xE2) return mid == 0x80 && (c >= 0x80 && c <= 0x8A || c == 0xA8 || c == 0xA9 || c == 0xAF) || mid == 0x81 && c == 0x9F;
-        if (lead == 0xE3) return mid == 0x80 && c == 0x80;
-        if (lead == 0xEF) return mid == 0xBB && c == 0xBF;
-        return false;
-    }
-
-    // The hole does not close before the end of the content (also when a comment runs to the end of the line containing the closing })
-    private void MissingHoleClose(int pos) =>
-        _diags.Error("CS8076", "Missing close delimiter '}' for interpolated expression started with '{'", _file, pos);
-
-    private void FlushText(Node n, List<string> text, int pos)
-    {
-        string s = string.Join("", text);
-        text.Clear();
-        if (s == "") return;
-        var lit = NAt(NodeKind.StringLit, pos);
-        lit.Text = s;
-        n.Add(lit);
+        _i = end + 1;
+        return Done(n);
     }
 
     // ---- pattern ----
@@ -3276,7 +3118,7 @@ public sealed class Parser
         if (IsP("<") || IsP("<=") || IsP(">") || IsP(">="))
         {
             var r = N(NodeKind.PatRel);
-            r.Text = Advance().Text;
+            r.Text = _t.Text[Advance()];
             r.A = BinaryExpression(8);
             return Done(r);
         }
@@ -3290,19 +3132,19 @@ public sealed class Parser
             if (Accept(")")) return inner;
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
-            Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), CurPos);
             var c = N(NodeKind.PatDiscard);
             SkipBalanced("(", ")");
             return Done(c);
         }
         if (IsP("["))
         {
-            Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), Cur.Pos);
+            Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), CurPos);
             SkipBalanced("[", "]");
             return Done(N(NodeKind.PatDiscard));
         }
         if (IsP("{")) return PropertyPattern(null);
-        if (IsIdent() && Cur.Text == "_")
+        if (IsIdent() && CurText == "_")
         {
             var d = N(NodeKind.PatDiscard);
             Advance();
@@ -3312,11 +3154,11 @@ public sealed class Parser
         {
             var v = N(NodeKind.PatVar);
             Advance();
-            v.Text = Advance().Text;
+            v.Text = _t.Text[Advance()];
             return Done(v);
         }
         // A type or a constant expression
-        if (Cur.Kind == TokenKind.Ident && (!Cur.IsKeyword || IsPredefTypeName(Cur.Text)))
+        if (CurKind == TokenKind.Ident || CurKind == TokenKind.Keyword && IsPredefTypeName(CurText))
         {
             int save = _i;
             var type = TryType(true);
@@ -3326,7 +3168,7 @@ public sealed class Parser
                 {
                     var d = NAt(NodeKind.PatDecl, type.Pos);
                     d.A = type;
-                    d.Text = Advance().Text;
+                    d.Text = _t.Text[Advance()];
                     return Done(d);
                 }
                 if (IsP("{")) return PropertyPattern(type);
@@ -3378,10 +3220,10 @@ public sealed class Parser
     // `&&` and `||` end a type only where they also end a constant (`x is A && y`). Elsewhere they continue a constant that starts with a name (`case K && true:`)
     private bool IsTypePatternEnd(PatternConstant constant)
     {
-        if (Cur.Kind == TokenKind.End) return true;
-        if (Cur.Kind == TokenKind.Punct)
+        if (CurKind == TokenKind.End) return true;
+        if (CurKind == TokenKind.Punct)
         {
-            switch (Cur.Text)
+            switch (CurText)
             {
                 case ")":
                 case ":":
@@ -3407,14 +3249,14 @@ public sealed class Parser
         if (type != null) p.Pos = type.Pos;
         p.A = type;
         Expect("{");
-        while (!IsP("}") && Cur.Kind != TokenKind.End)
+        while (!IsP("}") && CurKind != TokenKind.End)
         {
             var sub = N(NodeKind.PropSub);
             sub.Text = ExpectIdent();
             while (IsP(".") && IsIdentAt(1))
             {
                 Advance();
-                sub.Text = sub.Text + "." + Advance().Text;
+                sub.Text = sub.Text + "." + _t.Text[Advance()];
             }
             Expect(":");
             sub.A = Pattern(PatternConstant.Conditional);
@@ -3422,7 +3264,7 @@ public sealed class Parser
             if (!Accept(",")) break;
         }
         Expect("}");
-        if (IsIdent() && !IsContextual("and") && !IsContextual("or") && !IsContextual("when")) p.Text = Advance().Text;
+        if (IsIdent() && !IsContextual("and") && !IsContextual("or") && !IsContextual("when")) p.Text = _t.Text[Advance()];
         return Done(p);
     }
 }
