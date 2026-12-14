@@ -289,7 +289,13 @@ void lub_profiler_report(LubContext *ctx, LubStr label) {
 }
 
 float lub_sys_seconds(LubContext *ctx) {
-  (void)ctx;
+  Process *proc = lub_api_app(ctx)->proc;
+  // Under --fixed-dt the clock is the frames, not the wall: the sum of the dt
+  // given to OnFrame so far, counting the frame running. Reading the wall here
+  // would give the same commands of --control different frames on each run.
+  if (proc->fixed_frame_dt > 0.0)
+    return (float)((double)(proc->frame_index + (proc->in_frame ? 1 : 0)) *
+                   proc->fixed_frame_dt);
   return (float)((double)SDL_GetTicksNS() / (double)SDL_NS_PER_SECOND);
 }
 

@@ -3722,6 +3722,9 @@ LUB_API float lub_sys_actual_fps(LubContext *ctx);
 
 // lub が起動してからの秒。呼ぶたびに整数の時計から作るので、足し合わせの誤差
 // はたまらない (float の精度は、1 時間で 0.24 ms、1 日で 7.8 ms)。
+// `--fixed-dt` の間は壁時計に依らず、それまでに始まった frame の数 × fixed dt
+// を返す (OnFrame に渡した dt の和。最初の frame の前は 0、frame の中はその
+// frame を数える)。
 LUB_API float lub_sys_seconds(LubContext *ctx);
 
 // tcs の --trace で変換したソースが、前に呼んでから実行した行 ("file:line")
