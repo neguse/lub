@@ -39,7 +39,7 @@ typedef enum { J_STRING, J_NUMBER, J_BOOL, J_NULL } JType;
 typedef struct JField {
   char key[32];
   JType type;
-  char *s; // J_STRING: decoded UTF-8 with a terminating NUL
+  char *s; // J_STRING: decoded UTF-8 with no NUL but the terminating one
   size_t slen;
   double n;
   bool b;
@@ -182,6 +182,11 @@ static bool read_string(Reader *r, char **out, size_t *len) {
       } else if (c >= 0xDC00 && c <= 0xDFFF) {
         free(buf);
         return fail(r, "a lone surrogate in a \\u escape");
+      } else if (c == 0) {
+        // Names, paths and texts go on as C strings, which would end at it and
+        // take the rest of the string for something it is not
+        free(buf);
+        return fail(r, "a string with U+0000");
       }
       put_utf8(buf, &n, c);
       continue;

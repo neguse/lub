@@ -152,6 +152,20 @@ public static class Control
                 run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, $"the blank line \"{blank}\": " + answer.ToJsonString());
             }
 
+            // A string with U+0000 is refused whole: a name, a path or a field name never stops short at it
+            foreach (var nul in new[]
+            {
+                """{"cmd":"key","key":"a\u0000junk","down":true}""",
+                """{"cmd":"key","key":"a","down\u0000junk":true}""",
+                """{"cmd":"run\u0000junk","frames":1}""",
+                """{"cmd":"run","frames":1,"capture":"nul.png\u0000junk"}""",
+            })
+            {
+                var answer = await lub.Send(nul, limit);
+                run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, nul + ": " + answer.ToJsonString());
+            }
+            run.Check(!File.Exists(Path.Combine(dir, "nul.png")), "a capture path with U+0000 wrote nul.png");
+
             // A failed input command moves no device: the commands after it find the devices as they were
             foreach (var bad in new[]
             {
@@ -264,6 +278,81 @@ public static class Control
         finally
         {
             lub.Kill();
+        }
+
+        // A game that has not started (its first build has errors, then its module does not load) answers every command:
+        // what needs the game fails with why, input waits for the first frame, and a reload starts the game from OnInit with its App.Config
+        var later = Path.Combine(run.Temp, "later");
+        CopyTree(site.Path_("templates", "game"), later);
+        var laterSource = Path.Combine(later, "Game.cs");
+        var small = File.ReadAllText(laterSource).Replace("Width = 1280, Height = 720", "Width = 320, Height = 240");
+        var unbuilt = small.Replace("static int score = 0;", "static int score = 0");
+        File.WriteAllText(laterSource, unbuilt);
+        lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+        try
+        {
+            var down = await lub.Send("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+            run.Check(down["ok"]!.GetValue<bool>() == false && Frame(down) == 0 && down["errors"]?.GetValue<string>().Contains("Game.cs", StringComparison.Ordinal) == true,
+                "run while the first build has errors: " + down.ToJsonString());
+            foreach (var needsGame in new[] { """{"cmd":"wait","for":"log","text":"x","frames":1}""", """{"cmd":"inspect","path":""}""" })
+            {
+                var answer = await lub.Send(needsGame, limit);
+                run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 0 && answer["errors"] != null, needsGame + " before the game started: " + answer.ToJsonString());
+            }
+            await lub.Must("""{"cmd":"mouse","x":10,"y":20}""", limit);
+
+            File.WriteAllText(laterSource, small.Replace("static int score = 0;", "static int score = int.Parse(\"x\");"));
+            var unloaded = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            run.Check(unloaded["reload"]?.GetValue<string>() == "failed" && unloaded["errors"] != null && Frame(unloaded) == 0, "the reload of a module that does not load: " + unloaded.ToJsonString());
+            down = await lub.Send("""{"cmd":"run","frames":1}""", limit);
+            run.Check(down["ok"]!.GetValue<bool>() == false && Frame(down) == 0 && down["errors"]?.GetValue<string>().Contains("Game.cs", StringComparison.Ordinal) == true,
+                "run while the module does not load: " + down.ToJsonString());
+
+            File.WriteAllText(laterSource, small);
+            var started = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            run.Check(started["reload"]?.GetValue<string>() == "restarted" && Frame(started) == 0, "the reload that starts the game: " + started.ToJsonString());
+            run.Check(Frame(await lub.Must("""{"cmd":"run","frames":1,"capture":"first.png"}""", limit)) == 1, "the first frame of the game");
+            var first = PngDiff.Load(Path.Combine(later, "first.png"));
+            run.Check(first.Width == 320 && first.Height == 240, $"the game that started late draws {first.Width}x{first.Height}, not the size of its App.Config");
+            lub.CloseInput();
+            var code = await lub.Exit(limit);
+            run.Check(code == 0, "lub exited with " + code + " after stdin ended");
+        }
+        finally
+        {
+            lub.Kill();
+        }
+
+        // The end of stdin and a signal end lub before the game started: while its first build runs, and once the build has failed
+        File.WriteAllText(laterSource, unbuilt);
+        lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+        try
+        {
+            lub.CloseInput();
+            var code = await lub.Exit(TimeSpan.FromMinutes(5));
+            run.Check(code == 0 && lub.Lines.Count == 0, $"lub exited with {code} after stdin ended during the first build, and wrote: " + string.Join(" ", lub.Lines));
+        }
+        finally
+        {
+            lub.Kill();
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var building in new[] { true, false })
+            {
+                lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+                try
+                {
+                    if (!building)
+                        run.Check((await lub.Send("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5)))["ok"]!.GetValue<bool>() == false, "run while the first build has errors");
+                    lub.Signal("TERM");
+                    await lub.Exit(limit);
+                }
+                finally
+                {
+                    lub.Kill();
+                }
+            }
         }
     }
 

@@ -83,6 +83,7 @@ $ lub Game.csproj --control --fixed-dt 0.02
 
 命令は来た順に 1 つずつ実行し、答えを返してから次の命令を読む。
 1 行には必ず 1 つの答えを返す。空の行や空白だけの行も、失敗の答えになる。
+文字列 (field の名前も) に U+0000 (`\u0000`) を含む命令は失敗する。
 答えは `"ok"` と、それまでに走り終えた frame の数 `"frame"` を持つ。
 失敗した命令の答えは `{"ok":false,"error":"...","frame":N}` で、その命令は何も変えず、frame も進めない。
 `run` は、frame を進める前に `capture` の path に書けることを確かめる。
@@ -108,8 +109,15 @@ reload の終わり方は次の 4 つ。
 
 - `applied`: 差分を、動いている VM にその場で当てた (`OnReload` を呼ぶ)。
 - `build_failed`: 変換が error で終わった。動いているコードはそのまま (`OnBuildFailed` を呼ぶ)。
-- `restarted`: その場で当てられない変更 (型を消す、型の種類や基底を変える、static field の初期化子を消すなど) か、`.tcsb` を直接動かしていてそれが書き換わった。`OnQuit` を呼んでから、VM を `OnInit` から作り直した。
-- `failed`: 当てられなかった。作り直す module が読めない (壊れた `.tcsb` など) ときは、`restarted` と同じに `OnQuit` を呼んでから読もうとしたので、次に書き換わるまでゲームは動かない。
+- `restarted`: その場で当てられない変更 (型を消す、型の種類や基底を変える、static field の初期化子を消すなど) か、`.tcsb` を直接動かしていてそれが書き換わった。`OnQuit` を呼んでから、VM を `OnInit` から作り直した。始まっていなかったゲーム (下) は、`OnInit` から始めた。
+- `failed`: 当てられなかった。作り直す module が読めない (壊れた `.tcsb`、static field の初期化子が失敗するなど) ときは、`restarted` と同じに `OnQuit` を呼んでから読もうとしたので、次に書き換わるまでゲームは動かない。
+
+`.csproj` を渡すと、lub は最初の build が終わるまで命令を読まずに待つ。
+最初の build が error で終わるか、できた module が読めないと (`.tcsb` を渡して読めないときも)、ゲームは始まらないまま命令に答える。
+
+- `run`、`wait` の `log`、`inspect` は失敗し、答えの `"errors"` に理由 (build の error か、module が読めない理由) を持つ。`"frame"` は 0。
+- 入力の命令は、ゲームの最初の frame の前に届く。
+- `wait` の `reload` は次の build を待ち、その build でゲームを `OnInit` から始めて `restarted` を答える。`OnInit` の `App.Config` は、すぐに始まったときと同じに backend とメイン画像の大きさを決める。build が error なら `build_failed`、module が読めなければ `failed` を答え、ゲームは始まらないまま。
 
 入力の命令は、次に進める frame の前に、OS の入力と同じ道でゲームに届く (`Input.*` が読む状態に入り、`OnEvent` に渡る)。
 key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定によらず US 配列で決まる。
@@ -122,7 +130,7 @@ key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定�
 - `{"event":"digest","frame":N,"hash":"..."}`: `--digest` の値
 - `{"event":"error","frame":N,"in":"OnFrame","text":"..."}`: `in` の callback がエラー (C# の例外にあたるもの) で止まった。`text` は C# の stack trace を含む
 
-標準入力が終わると、それまでに来た命令を終えてから `quit` と同じに終わる。
+標準入力が終わると、それまでに来た命令を終えてから `quit` と同じに終わる。最初の build の間でも、来た命令が無いまま標準入力が終わるか、signal を受けると、build を待たずに終わる。
 lub が終わるときは、`OnQuit` が書いた行を出してから、`quit` の答えか、終わることで途中で止まった命令 (ゲームが `App.Quit` を呼んだ、窓を閉じた、signal を受けた) の失敗の答えを出し、標準出力を閉じる。
 その後ろに送られていた行 (`quit` の後の行など) は読まず、答えない。
 読まれずに一杯の標準出力へ行を書きかけたところで signal を受けても、その行は切らずに最後まで書いてから終わる。
