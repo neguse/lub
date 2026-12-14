@@ -17,6 +17,8 @@ function(lub_vm_player_link_options target dir)
     -sSTACK_SIZE=1048576
     # ENV: player.ts (dev/test) injects env vars in preRun (copied from ?env=).
     # addRunDependency / removeRunDependency: make main() wait until player.ts has finished placing the fetched files
-    "SHELL:-sEXPORTED_RUNTIME_METHODS=['FS','ccall','UTF8ToString','ENV','addRunDependency','removeRunDependency']"
+    # HEAPU8, _malloc, _free: the page copies a --control line into lub's heap (a line may be longer than the stack)
+    "SHELL:-sEXPORTED_RUNTIME_METHODS=['FS','ccall','UTF8ToString','ENV','addRunDependency','removeRunDependency','HEAPU8']"
+    "SHELL:-sEXPORTED_FUNCTIONS=['_main','_malloc','_free']"
   )
 endfunction()

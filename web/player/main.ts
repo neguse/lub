@@ -214,18 +214,10 @@ const slangReady = initSlang().catch((e: any) => {
   console.error("[player] slang-wasm init failed:", e?.message ?? e);
 });
 
+// Starts lub once, with what the first setFiles gave. A start that fails (no WebGPU, lub.js not loaded) ends lub, as a failed start does on native.
 async function startWasm() {
-  if (wasmStarted) return;
-  wasmStarted = true;
   const assets = fetchAssets(pendingEntry || "");
-  let device: any;
-  try {
-    device = await initWebGPU();
-  } catch (e: any) {
-    console.error("WebGPU init failed:", e.message);
-    controlRefuse("lub ended");
-    return;
-  }
+  const device = await initWebGPU();
   const _seenErrors = new Set<string>();
   device.addEventListener("uncapturederror", (e: any) => {
     const msg = String(e.error?.message ?? e.error);
@@ -255,9 +247,13 @@ async function startWasm() {
     onControlEnd: () => controlRefuse("lub ended"),
     onAbort: () => controlRefuse("lub ended"),
     onRuntimeInitialized: () => {
+      lubEnter();
       controlReady = true;
       controlFlush();
     },
+    postRun: [lubLeave],
+    preMainLoop: lubEnter,
+    postMainLoop: lubLeave,
   };
   const env = Object.entries(pendingEnv);
   if (env.length > 0) {
@@ -302,8 +298,26 @@ async function startWasm() {
   window.Module = moduleConfig;
   const s = document.createElement("script");
   s.src = import.meta.env.BASE_URL + wasmDir + "lub.js";
+  s.onerror = () => {
+    console.error("[player] lub.js did not load:", s.src);
+    controlRefuse("lub ended");
+  };
   document.body.appendChild(s);
   watchRuntimeReady();
+}
+
+// lub's main, and each iteration of its frame loop, run from a task of the page; lubEnter marks the start and lubLeave the return.
+// An error out of one (a wasm trap, or an exception that did not go through abort(), which Module.onAbort sees) skips lubLeave, and stops the frame loop for good.
+// The check runs once the task is over, however it ended, and then lub has ended.
+let lubRunning = false;
+function lubEnter() {
+  lubRunning = true;
+  queueMicrotask(() => {
+    if (lubRunning) controlRefuse("lub ended");
+  });
+}
+function lubLeave() {
+  lubRunning = false;
 }
 
 // --control: the program's end of the protocol, as stdin and stdout are on native.
@@ -313,13 +327,15 @@ async function startWasm() {
 // lub takes the next command in a later iteration of the browser's frame loop, so a run of N frames is answered after N animation frames at least.
 // send may be called at any time: lines sent before setFiles, or before the runtime is up, wait here until lub can take them.
 // Once lub ended (Module.onControlEnd, as the end of stdout on native), sends without an answer and later sends reject.
-type ControlWaiter = {
+type ControlSend = {
+  line: string;
   resolve: (lines: string[]) => void;
   reject: (error: Error) => void;
 };
+// Sends whose line lub has not taken yet, and sends whose line lub took and has not answered, each in order
+const controlHeld: ControlSend[] = [];
+const controlWaiting: ControlSend[] = [];
 const controlLines: string[] = [];
-const controlWaiting: ControlWaiter[] = [];
-const controlQueued: string[] = [];
 // lub takes lines once its runtime is up (lines before main wait in lub for --control to start)
 let controlReady = false;
 // Why sends reject: the player was started without --control, or lub ended
@@ -334,22 +350,28 @@ function controlLine(line: string) {
 function controlRefuse(why: string) {
   if (controlRefused) return;
   controlRefused = new Error(why);
-  controlQueued.length = 0;
-  for (const waiter of controlWaiting.splice(0)) waiter.reject(controlRefused);
+  for (const send of [...controlHeld.splice(0), ...controlWaiting.splice(0)])
+    send.reject(controlRefused);
 }
 
-// Each line goes as its UTF-8 bytes with their length, so a U+0000 in it reaches lub as on stdin
+// Each line goes as its UTF-8 bytes with their length, so a U+0000 in it reaches lub as on stdin.
+// The bytes are copied into lub's heap, not onto its stack (ccall's "array"): the stack is 1 MB, and a longer line would overrun it.
+// A line lub has no memory for never reaches it: that send alone rejects, and the answers of the others keep their order.
 function controlFlush() {
   if (!controlReady) return;
+  const M = window.Module;
   const encoder = new TextEncoder();
-  for (const line of controlQueued.splice(0)) {
-    const bytes = encoder.encode(line);
-    window.Module.ccall(
-      "lub_control",
-      null,
-      ["array", "number"],
-      [bytes, bytes.length],
-    );
+  for (const send of controlHeld.splice(0)) {
+    const bytes = encoder.encode(send.line);
+    const at: number = M._malloc(Math.max(bytes.length, 1));
+    let taken = false;
+    if (at) {
+      M.HEAPU8.set(bytes, at);
+      taken = M._lub_control(at, bytes.length) !== 0;
+      M._free(at);
+    }
+    if (taken) controlWaiting.push(send);
+    else send.reject(new Error("lub has no memory for the line"));
   }
 }
 
@@ -359,9 +381,8 @@ window.lubControl = {
       return Promise.reject(new Error("a command is one line"));
     if (controlRefused) return Promise.reject(controlRefused);
     const answered = new Promise<string[]>((resolve, reject) =>
-      controlWaiting.push({ resolve, reject }),
+      controlHeld.push({ line, resolve, reject }),
     );
-    controlQueued.push(line);
     controlFlush();
     return answered;
   },
@@ -376,13 +397,22 @@ window.addEventListener("message", (e: MessageEvent) => {
     env?: Record<string, string>;
   };
   if (d.type === "setFiles") {
+    // The first setFiles starts lub. A later one would not start another, so it changes nothing: not the files, nor whether sends are taken
+    if (wasmStarted) {
+      console.error("[player] the player has started: setFiles is ignored");
+      return;
+    }
+    wasmStarted = true;
     pendingFiles = d.files || {};
     pendingEntry = d.entry || null;
     pendingArgv = d.argv ?? null;
     pendingEnv = d.env ?? {};
     if (!pendingArgv?.includes("--control"))
       controlRefuse("the player was not started with --control");
-    startWasm();
+    startWasm().catch((e: any) => {
+      console.error("[player] lub did not start:", e?.message ?? e);
+      controlRefuse("lub ended");
+    });
   } else if (d.type === "syncFiles") {
     const FS = window.FS;
     if (!FS) {

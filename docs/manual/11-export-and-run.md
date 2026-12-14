@@ -200,14 +200,19 @@ const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"
 ```
 
 - player は postMessage の `setFiles` で起動し、`argv` に `--control` を入れる (`["Game.tcsb", "--control", "--fixed-dt", "0.02"]`)。
+  起動するのは最初の `setFiles` だけ。その後の `setFiles` は、file も `send` を受けるかどうかも変えない。
 - `send` は、page を読み込んでからならいつ呼んでもよい (`window.lubControl` は page が `playerReady` を送る前からある)。`setFiles` より前に送った行も、`setFiles` と同じ task の中で送った行も、page が持っておき、lub が受けられるようになってから順に渡す。
 - `setFiles` の `argv` に `--control` が無いと、それまでに送った `send` もその後の `send` も `the player was not started with --control` の error で reject される。
-- 命令は 1 行ずつ渡す。改行を含む文字列は reject される。ほかの文字は U+0000 も含めて UTF-8 の byte のまま lub に届き、標準入力の行と同じ答えになる。
+- 命令は 1 行ずつ渡す。改行を含む文字列は reject される。ほかの文字は U+0000 も含めて UTF-8 の byte のまま lub に届き、標準入力の行と同じ答えになる。対になっていない surrogate (JavaScript の文字列には入りうる) は U+FFFD として届く。
+- 行の長さには、native と同じに memory のほかの限りは無い。lub の memory に入らない行は lub に届かず、その `send` だけが `lub has no memory for the line` の error で reject される。
 - `OnInit` が書いた行など、最初の答えより前の行は、最初の命令の結果に入る。
 - `capture` の path と reload で見る file は、page の file system (MEMFS) の path。撮った PNG は `window.FS.readFile(path)` で読む。
 - page は命令を順に受け、答えも順に返すので、答えを待たずに次の命令を送ってもよい。
 - 標準入力の終わりにあたるものは無い。終えるときは `quit` を送る。
-- lub が終わると (`quit`、ゲームの `App.Quit`、`--control` と `--capture` を組んだときなどの起動の失敗)、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。
+- lub が終わると、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。終わるのは次のとき。
+  - `quit` や、ゲームの `App.Quit`
+  - 起動の失敗 (`--control` と `--capture` を組んだときなど)、lub.js が読めない、WebGPU が使えない
+  - wasm の abort、または trap などの error が lub の `main` か frame loop の 1 回から出て、frame loop が止まった
 
 lub は browser の frame loop (`requestAnimationFrame`) の 1 回ごとに、命令が無ければ待ち、`run` なら 1 frame 進め、`wait` の `reload` なら 1 度 file を見る。
 browser では GPU から画像を読むのを待って止まれないので、`capture` は画像が届いた後の回で答える。

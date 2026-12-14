@@ -199,13 +199,14 @@ static void queue_unlock(void) {
 #endif
 }
 
-static void control_arrive(const char *text, size_t len) {
+// Queues one line. False if there is no memory for it.
+static bool control_arrive(const char *text, size_t len) {
   if (len > 0 && text[len - 1] == '\r')
     len--;
   ControlPending *line =
       (ControlPending *)SDL_malloc(sizeof(ControlPending) + len + 1);
   if (!line)
-    return;
+    return false;
   line->next = NULL;
   line->len = len;
   memcpy(line->text, text, len);
@@ -220,15 +221,17 @@ static void control_arrive(const char *text, size_t len) {
   SDL_SignalCondition(g_ctl.arrived);
 #endif
   queue_unlock();
+  return true;
 }
 
 #ifdef __EMSCRIPTEN__
 // The page's end of the protocol (web/player/main.ts): queues one command line
 // of len bytes (UTF-8, no newline; a NUL is a byte of it, as on stdin), which
 // runs as the frame loop takes it. Lines that come before --control started
-// wait for it.
-EMSCRIPTEN_KEEPALIVE void lub_control(const char *text, size_t len) {
-  control_arrive(text, len);
+// wait for it. False if lub has no memory for the line: it never runs, and no
+// answer comes for it.
+EMSCRIPTEN_KEEPALIVE bool lub_control(const char *text, size_t len) {
+  return control_arrive(text, len);
 }
 
 // clang-format off
