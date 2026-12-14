@@ -61,18 +61,21 @@ public static class WebControl
           new Promise((r) => setTimeout(() => r("not settled"), 30000))]);
         """;
 
-    /// <summary>Sends that lub will never answer reject: to a player started without --control (sent before setFiles too), and to one that did not start
-    /// (--control with --capture).</summary>
+    /// <summary>Sends that lub will never answer reject: to a player started without --control (sent before setFiles too), to one that did not start
+    /// (--control with --capture), and to one whose lub.js does not load.</summary>
     private static async Task Refused(Run run, IBrowserContext context, string module)
     {
-        foreach (var (argv, why) in new[]
+        foreach (var (argv, noScript, why) in new[]
         {
-            (new[] { "control/Game.tcsb", "--fixed-dt", "0.02" }, "the player was not started with --control"),
-            (new[] { "control/Game.tcsb", "--control", "--capture", "/x.png" }, "lub ended"),
+            (new[] { "control/Game.tcsb", "--fixed-dt", "0.02" }, false, "the player was not started with --control"),
+            (new[] { "control/Game.tcsb", "--control", "--capture", "/x.png" }, false, "lub ended"),
+            (new[] { "control/Game.tcsb", "--control" }, true, "lub ended"),
         })
         {
             var page = await context.NewPageAsync();
             page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+            if (noScript)
+                await page.RouteAsync("**/wasm/vm/lub.js", route => route.FulfillAsync(new() { Status = 404, Body = "not found" }));
             try
             {
                 await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
@@ -86,12 +89,41 @@ public static class WebControl
                     }
                     """, new object[] { module, argv });
                 foreach (var g in got)
-                    run.Check(g == "rejected: " + why, string.Join(" ", argv) + ": a send was " + g + ", not rejected with " + why);
+                    run.Check(g == "rejected: " + why, string.Join(" ", argv) + (noScript ? " (lub.js not found)" : "") + ": a send was " + g + ", not rejected with " + why);
             }
             finally
             {
                 await page.CloseAsync();
             }
+        }
+    }
+
+    /// <summary>An error out of an iteration of lub's frame loop that does not go through abort (a wasm trap; here a GPU call that throws) stops lub:
+    /// the send it cut short and a later send reject.</summary>
+    private static async Task Stopped(Run run, IBrowserContext context, string module)
+    {
+        var page = await context.NewPageAsync();
+        page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+        try
+        {
+            await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+            var got = await page.EvaluateAsync<string[]>("""
+                async (module) => {
+                """ + Settled + """
+                  window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
+                    argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*");
+                  const first = await settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                  GPUQueue.prototype.submit = () => { throw new Error("submit failed"); };
+                  const cut = settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                  return [first, await cut, await settled(window.lubControl.send('{"cmd":"run","frames":1}'))];
+                }
+                """, module);
+            run.Check(got[0] == "answered", "the first run was " + got[0]);
+            run.Check(got[1] == "rejected: lub ended" && got[2] == "rejected: lub ended", "the sends after the frame loop stopped: " + got[1] + ", " + got[2]);
+        }
+        finally
+        {
+            await page.CloseAsync();
         }
     }
 
@@ -109,6 +141,7 @@ public static class WebControl
         var first = await Script(run, context, bytes);
         var second = await Script(run, context, bytes);
         await Refused(run, context, bytes);
+        await Stopped(run, context, bytes);
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, png) in first.Captures)
@@ -165,6 +198,10 @@ public static class WebControl
             run.Check(ten.Count == 12 && ten.Skip(1).Take(10).Select(Frame).SequenceEqual(Enumerable.Range(1, 10).Select(f => (long)f)) && Frame(ten[^1]) == 10,
                 "the lines of 10 frames: " + string.Join(" ", ten.Select(l => l.ToJsonString())));
 
+            // A later setFiles does not start another player, and leaves the one that runs and its --control as they are
+            await page.EvaluateAsync("""
+                (module) => window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game", argv: ["control/Game.tcsb"], env: {} }, "*")
+                """, module);
             await Must("""{"cmd":"key","key":"space","down":true}""");
             run.Check(Frame((await Must("""{"cmd":"run","frames":1,"capture":"/held.png"}"""))[^1]) == 11, "run 1 after the key");
             await Must("""{"cmd":"key","key":"space","down":false}""");
@@ -175,6 +212,7 @@ public static class WebControl
             var waited = await Must("""{"cmd":"wait","for":"log","text":"t=","frames":5}""");
             run.Check(Frame(waited[^1]) == 13 && Text(waited[^1])?.StartsWith("t=", StringComparison.Ordinal) == true, "wait log: " + waited[^1].ToJsonString());
             var inspected = await Must("""{"cmd":"inspect","path":"Game"}""");
+            var inspectedLine = lines[^1];
             run.Check(inspected[^1]["nodes"]!.AsArray().Any(n => n!["name"]!.GetValue<string>() == "t"), "inspect has no Game.t: " + inspected[^1].ToJsonString());
 
             // A failed command changes nothing, and the files did not change, so no reload ends
@@ -186,6 +224,17 @@ public static class WebControl
             var nul = await Send("{\"cmd\":\"run\",\"frames\":1}\u0000garbage");
             run.Check(nul[^1]["error"]?.GetValue<string>()?.Contains("text after the object", StringComparison.Ordinal) == true && Frame(nul[^1]) == 13,
                 "a line with U+0000 after the object: " + nul[^1].ToJsonString());
+            // A line longer than lub's stack on the web (1 MB) reaches lub whole, as on stdin: inspect with 1.5 MB of spaces before the closing brace
+            // answers as the same command without them
+            var longAnswer = await page.EvaluateAsync<string>("""
+                async (line) => {
+                """ + Settled + """
+                  let got;
+                  const how = await settled(window.lubControl.send(line).then((lines) => { got = lines; }));
+                  return how === "answered" ? got.join("\n") : how;
+                }
+                """, "{\"cmd\":\"inspect\",\"path\":\"Game\"" + new string(' ', 1_500_000) + "}");
+            run.Check(longAnswer == inspectedLine, "a line of 1.5 MB was answered with: " + longAnswer + ", not " + inspectedLine);
 
             var captures = new Dictionary<string, byte[]>();
             foreach (var name in new[] { "/ten.png", "/held.png" })
