@@ -74,14 +74,10 @@ static void tcs_dict_index(TcsDict *dict) {
   }
 }
 
-/* The keys that hash by their address were moved: takes their hashes again.
-   After a collection that may move objects, none of the keys moves any more,
-   until a new key that may */
-static void tcs_dict_refresh(TcsHeap *heap, TcsDict *dict) {
+TCS_CONTAINERS_API void tcs_dict_rehash(TcsDict *dict) {
   int32_t at;
-  if (!dict->movable || heap->epoch(heap) == dict->epoch)
+  if (dict->key_kind != TCS_KEY_IDENTITY || dict->nbuckets == 0)
     return;
-  dict->movable = false;
   for (at = 0; at < dict->used; at++) {
     TcsDictEntry *entry = tcs_dict_entry(dict, at);
     if (entry->live)
@@ -89,6 +85,16 @@ static void tcs_dict_refresh(TcsHeap *heap, TcsDict *dict) {
   }
   memset(dict->buckets, 0, (size_t)dict->nbuckets * sizeof(*dict->buckets));
   tcs_dict_index(dict);
+}
+
+/* The keys that hash by their address were moved by a collection: takes their
+   hashes again. After a collection that may move objects, none of the keys
+   moves any more, until a new key that may */
+static void tcs_dict_refresh(TcsHeap *heap, TcsDict *dict) {
+  if (!dict->movable || heap->epoch(heap) == dict->epoch)
+    return;
+  dict->movable = false;
+  tcs_dict_rehash(dict);
 }
 
 /* The bucket of key when it is there, otherwise -1 - the bucket where it goes

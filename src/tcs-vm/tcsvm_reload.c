@@ -501,8 +501,10 @@ static void reflect(Reload *rl) {
   vm->types_version = tvm_next_types_version();
   /* If any object was recreated, state snapshots taken before that cannot be
    * restored */
+  bool recreated = false;
   for (uint32_t i = 0; i < objs.n; i++)
     if (GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED) {
+      recreated = true;
       vm->layout_version++;
       tvm_snapshots_invalidate(vm);
       break;
@@ -532,6 +534,17 @@ static void reflect(Reload *rl) {
   for (size_t i = 0; i < objs.n; i++)
     if (!(GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED))
       vm->heap->barrier(objs.p[i]);
+  /* A Dictionary or a HashSet keyed by identity hashes its keys by their
+   * address, and the recreated keys now have other addresses */
+  if (recreated)
+    for (size_t i = 0; i < objs.n; i++) {
+      const TvmType *t;
+      if (GC_HEADER(objs.p[i])->flags & TVM_GC_RELOADED)
+        continue;
+      t = TVM_TYPE((TvmObject *)objs.p[i]);
+      if (t->tkind == TVM_T_DICT || t->tkind == TVM_T_SET)
+        tcs_dict_rehash((TcsDict *)objs.p[i]);
+    }
   free(objs.p);
   for (uint32_t i = 0; i < vm->nstatics; i++)
     if (vm->static_info[i].kind == TVM_K_REF)

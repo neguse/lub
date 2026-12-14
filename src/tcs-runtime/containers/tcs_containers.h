@@ -377,4 +377,9 @@ TCS_CONTAINERS_API TcsFault tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
                                               uint32_t value_size,
                                               TcsMoveFn move, void *ctx);
 
+/* Takes again the hashes of the keys that hash by their address, after the
+ * objects they point to were moved to other addresses (a reload recreated
+ * them, and the key slots now point to the new objects) */
+TCS_CONTAINERS_API void tcs_dict_rehash(TcsDict *dict);
+
 #endif
