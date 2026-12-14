@@ -159,12 +159,13 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
 }
 #else
 // The value of the option at argv[*i], or NULL after an error line when it is
-// missing or empty, or when the option was given before (*seen): the same
-// errors as the tcs VM player (src/vm_args.c) and .NET execution give
+// missing, empty or starts with '-', or when the option was given before
+// (*seen): the same rule and errors as the tcs VM player (src/vm_args.c) and
+// .NET execution give
 static const char *option_value(int argc, char **argv, int *i, const char *what,
                                 bool *seen) {
   const char *option = argv[*i];
-  if (*i + 1 >= argc || !argv[*i + 1][0]) {
+  if (*i + 1 >= argc || !argv[*i + 1][0] || argv[*i + 1][0] == '-') {
     fprintf(stderr, "lub: %s needs %s\n", option, what);
     return NULL;
   }

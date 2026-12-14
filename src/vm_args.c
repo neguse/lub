@@ -35,9 +35,14 @@ VmArg vm_arg_next(VmArgs *args, const char **value) {
       continue;
     if (!k_options[a].value)
       return (VmArg)a;
-    // An empty value is missing too: `--backend ""` is what a script passes
-    // for a variable that was never set
-    if (args->next >= args->argc || !args->argv[args->next][0]) {
+    // An empty value, or one that starts with '-', is missing too: a script
+    // whose variable B was never set passes `--backend "$B"` as an empty
+    // value, and `--backend $B --headless` as `--backend --headless`. Taking
+    // the next option for the value would fail later with an error that does
+    // not name this option. No value lub takes starts with '-': a number is
+    // never negative, and a path that does is written ./-x
+    if (args->next >= args->argc || !args->argv[args->next][0] ||
+        args->argv[args->next][0] == '-') {
       SDL_snprintf(args->error, sizeof(args->error), "%s needs %s", arg,
                    k_options[a].value);
       return VM_ARG_BAD;

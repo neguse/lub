@@ -33,8 +33,10 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
-値を取るオプションに値が無いとき (空の値も含む)、同じオプションを 2 回書いたとき (`--extension` だけは何度でも書ける)、知らないオプションを書いたときは、lub は起動の時点で error で終わる (終了コードは 1)。
+値を取るオプションに値が無いとき、値を取るオプションを 2 回書いたとき (`--extension` だけは何度でも書ける)、知らないオプションを書いたときは、lub は起動の時点で error で終わる (終了コードは 1)。
+空の値と `-` で始まる値も、値が無いとみなす (`lub: --backend needs <backend>[:<device>]`)。設定されていない変数 `B` を `--backend $B --headless` と渡した script で、次のオプションを値に取って別の error になるのを防ぐため。lub が取る値に `-` で始まるものは無い (数は負にならず、`-` で始まる path は `./-x.png` と書く)。
 tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプションについて同じ error を出す。
+値を取らないオプション (`--headless` など) は、2 回書いても 1 回書いたのと同じ。
 
 ### 描く backend と device を選ぶ (`--backend`)
 
@@ -185,6 +187,7 @@ lub export <platform> Game.csproj -o dist/
 ```
 
 `<platform>` には `web`・`linux`・`windows`・`macos`・`ios`・`android` のいずれかを指定する (`windows` は DXIL 生成に `dxcompiler` が必要なため、Windows 版の `lub` で実行する)。
+描かないので `--backend` は取らず、付けると error で終わる (終了コードは 1)。
 
 出力ディレクトリには次がまとめられる:
 

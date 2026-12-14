@@ -1244,7 +1244,8 @@ static SDL_EnumerationResult SDLCALL found_entry(void *found, const char *dir,
 // previous export would get mixed in)
 static bool begin_export(const char *os, const char *out) {
   if (!os || !out) {
-    SDL_Log("usage: lub export <web|linux|windows|macos|ios> <entry> -o <dir>");
+    SDL_Log("usage: lub export <web|linux|windows|macos|ios|android> <entry> "
+            "-o <dir>");
     return false;
   }
   bool found = false;
@@ -2281,6 +2282,10 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #ifdef VM_PROJECT
   if (g_ctl.on && p->exporting) {
     SDL_Log("lub: export runs no frames, so it takes no --control");
+    return false;
+  }
+  if (opts->backend.len > 0 && p->exporting) {
+    SDL_Log("lub: export draws nothing, so it takes no --backend");
     return false;
   }
 #endif

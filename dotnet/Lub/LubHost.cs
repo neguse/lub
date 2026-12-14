@@ -83,15 +83,18 @@ public static unsafe partial class App
     public static int Run(Assembly assembly, string[]? args = null)
     {
         args ??= Array.Empty<string>();
-        var at = Array.IndexOf(args, "--entry");
-        if (at >= 0 && at + 1 < args.Length)
+        string? name = null;
+        var rest = new List<string>();
+        var seen = new HashSet<string>();
+        for (var i = 0; i < args.Length; i++)
         {
-            var name = args[at + 1];
-            var rest = new string[args.Length - 2];
-            Array.Copy(args, 0, rest, 0, at);
-            Array.Copy(args, at + 2, rest, at, args.Length - at - 2);
-            return Run(assembly.GetType(name) ?? throw new ArgumentException($"no entry class {name}"), rest);
+            if (args[i] != "--entry")
+                rest.Add(args[i]);
+            else if ((name = OptionValue(args, ref i, "CLASS", seen)) == null)
+                return 1;
         }
+        if (name != null)
+            return Run(assembly.GetType(name) ?? throw new ArgumentException($"no entry class {name}"), rest.ToArray());
         Type? found = null;
         foreach (var t in assembly.GetTypes())
         {
@@ -105,6 +108,24 @@ public static unsafe partial class App
         return Run(found, args);
     }
 
+    // The value of the option at args[i], or null after an error line when it is missing, empty or starts with '-', or when the option was given before (seen):
+    // the same rule and errors as the tcs VM player (src/vm_args.c) and a tcs C game (src/tcs_host.c) give
+    private static string? OptionValue(string[] args, ref int i, string what, HashSet<string> seen)
+    {
+        var option = args[i];
+        if (i + 1 >= args.Length || args[i + 1].Length == 0 || args[i + 1][0] == '-')
+        {
+            Console.Error.WriteLine($"lub: {option} needs {what}");
+            return null;
+        }
+        if (!seen.Add(option))
+        {
+            Console.Error.WriteLine($"lub: {option} is given twice");
+            return null;
+        }
+        return args[++i];
+    }
+
     public static int Run(Action? onInit, Action<EventData>? onEvent, Action<float> onFrame,
         Action? onQuit, string[]? args = null, Func<string, ErrorAction>? onError = null)
     {
@@ -115,7 +136,6 @@ public static unsafe partial class App
         {
             LubNative.LubHostOpts opts = default;
             args ??= Array.Empty<string>();
-            // The same errors as the tcs VM player (src/vm_args.c) and a tcs C game (src/tcs_host.c) give
             var seen = new HashSet<string>();
             for (var i = 0; i < args.Length; i++)
             {
@@ -128,21 +148,9 @@ public static unsafe partial class App
                     "--capture-frame" => "N",
                     _ => null,
                 };
-                var value = "";
-                if (what != null)
-                {
-                    if (i + 1 >= args.Length || args[i + 1].Length == 0)
-                    {
-                        Console.Error.WriteLine($"lub: {option} needs {what}");
-                        return 1;
-                    }
-                    if (!seen.Add(option))
-                    {
-                        Console.Error.WriteLine($"lub: {option} is given twice");
-                        return 1;
-                    }
-                    value = args[++i];
-                }
+                var value = what == null ? "" : OptionValue(args, ref i, what, seen);
+                if (value == null)
+                    return 1;
                 switch (option)
                 {
                     case "--backend":
