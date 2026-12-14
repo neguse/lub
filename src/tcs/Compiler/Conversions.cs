@@ -690,10 +690,27 @@ public sealed class Conversions
         var t = value.Type;
         var declared = ToStringOf(t);
         if (declared != null) return DeclaredText(value, declared, origin, temps);
+        if (t.Kind == TypeKind.String) return value;
+        // Its ToString(): the text of its bytes
+        if (t.Kind == TypeKind.Utf8Bytes) return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
         BoundConversionKind kind;
+        if (!TextConversion(t, out kind)) return null;
+        return new BoundConversion(kind, value, TypeSym.StringType, origin);
+    }
+
+    /// <summary>型 t の値が文字列を持つか (TextFor が null を返さないか)。</summary>
+    public static bool HasText(TypeSym t)
+    {
+        BoundConversionKind kind;
+        return ToStringOf(t) != null || t.Kind == TypeKind.String || t.Kind == TypeKind.Utf8Bytes || TextConversion(t, out kind);
+    }
+
+    // The conversion that is the text of a value of t (a number, a bool, a char, a rune, an enum, a T?, an object), or false when t has none
+    private static bool TextConversion(TypeSym t, out BoundConversionKind kind)
+    {
+        kind = BoundConversionKind.HeldToText;
         switch (t.Kind)
         {
-            case TypeKind.String: return value;
             case TypeKind.Int:
             case TypeKind.Byte:
             case TypeKind.UInt:
@@ -707,8 +724,6 @@ public sealed class Conversions
             case TypeKind.Bool: kind = BoundConversionKind.BoolToText; break;
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
-            // Its ToString(): the text of its bytes
-            case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
             case TypeKind.Enum: kind = IlTypes.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
             case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
@@ -716,9 +731,9 @@ public sealed class Conversions
             case TypeKind.TypeParam:
                 kind = BoundConversionKind.HeldToText;
                 break;
-            default: return null;
+            default: return false;
         }
-        return new BoundConversion(kind, value, TypeSym.StringType, origin);
+        return true;
     }
 
     // The ToString() a class or a struct of the program declares, or null

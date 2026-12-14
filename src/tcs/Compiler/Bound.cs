@@ -107,9 +107,16 @@ public sealed class BoundBody
         Anchor = anchor;
     }
 
+    // The summary, made on the first ask
+    private BodySummary? _summary;
+
     /// <summary>body の要約: assemble が木を読まずに読む、使う generic な entity と type parameter、entry を名指すか、GC.Collect を呼ぶか。
-    /// 木から必要なときに作り、毎回の compile では作らない。木の無い body は null。</summary>
-    public BodySummary? Summary() => Block != null ? BodySummary.Of(Block) : null;
+    /// 木から 1 度だけ作る。木の無い body は null。</summary>
+    public BodySummary? Summary()
+    {
+        if (_summary == null && Block != null) _summary = BodySummary.Of(Block);
+        return _summary;
+    }
 
     /// <summary>木の hash (lowering の memo の key): node の kind、定数、local、位置 (body の先頭から)、型の identity、名指す symbol の identity と Sig。
     /// 必要なときにだけ作る (毎回の compile では作らない)。</summary>

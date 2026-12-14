@@ -615,9 +615,9 @@ public sealed class SubsetChecks
         if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.Args != null && call.Args.Count == 2 && args.Raw != null)
         {
             var values = args.Raw[1].Type;
-            var elem = values != null ? Builtins.JoinElement(values) : null;
-            // A type parameter is decided when the method is closed (Instantiate.cs checks each instance)
-            if (elem != null && elem.Kind != TypeKind.TypeParam && IlTypes.EnumTypeRef(elem) == null && Builtins.JoinRow(elem) == null)
+            // A type parameter is decided when the method is closed (assemble checks each instance)
+            var elem = values != null ? Builtins.JoinElementWithoutText(values) : null;
+            if (elem != null)
                 Report(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), call.Args[1].Value);
         }
         // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)
@@ -722,7 +722,7 @@ public sealed class SubsetChecks
     // Whether the interface members are implemented (CS0535)
     private void CheckInterfaceMembers(TypeDeclSym t)
     {
-        foreach (var iface in IlTypes.AllInterfaces(t))
+        foreach (var iface in t.AllInterfaces())
         {
             var d = iface.Decl!;
             if (d.IsRef) continue;

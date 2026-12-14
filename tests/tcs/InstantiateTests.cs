@@ -2,7 +2,7 @@ using Tcs;
 
 namespace TinyCs.Tests;
 
-// Instantiation (Compiler/Instantiate.cs): the closed instances of generic types and methods, and the bound tree of a body with type arguments substituted
+// Instantiation: the closed instances of generic types and methods (Compiler/Assemble.cs), and the bound tree of a body with type arguments substituted (Compiler/Instantiate.cs)
 public class InstantiateTests
 {
     private const string Program = """
@@ -50,7 +50,7 @@ public class InstantiateTests
     public void TheSameGenericAndArguments_AreOneType()
     {
         var c = Bound(Program);
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Decl(box, Args(TypeSym.IntType)));
@@ -69,14 +69,13 @@ public class InstantiateTests
         var nested = instances.Decl(box, Args(c.Interner.OfDecl(box, Args(TypeSym.IntType))))!;
         Assert.Equal("Box<Box<int>>", nested.Name);
         Assert.Same(closed.Closed, nested.OpenArgs![0]);
-        Assert.Equal("", instances.Error);
     }
 
     [Fact]
     public void ATuple_IsTheClosedValueTuple_WhateverItsElementNames()
     {
         var c = Bound(Program);
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var named = TypeOf(c, "P").Lookup("Pair")![0].Type;
         Assert.Equal(TypeKind.Tuple, named.Kind);
         var closed = instances.Close(named);
@@ -95,7 +94,7 @@ public class InstantiateTests
     public void TheMembersOfAClosedType_AreTheMembersOfTheGeneric_WithItsArguments()
     {
         var c = Bound(Program);
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Equal(box.Members.Count, closed.Members.Count);
@@ -120,7 +119,7 @@ public class InstantiateTests
     public void AClosedGenericMethod_IsOneMemberOfItsType()
     {
         var c = Bound(Program);
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var p = TypeOf(c, "P");
         var id = p.Lookup("Id")![0];
         var closed = instances.Method(id, Args(TypeSym.IntType))!;
@@ -139,7 +138,7 @@ public class InstantiateTests
     public void AClosedGenericMethodOfAnInterface_IsMadeInEveryTypeThatImplementsIt()
     {
         var c = Bound(Program);
-        var instances = new Instances(c);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
         var visit = TypeOf(c, "IVisitor").Lookup("Visit")![0];
         var closed = instances.Method(visit, Args(TypeSym.IntType))!;
         Assert.Equal("Visit<int>", closed.Name);
@@ -159,14 +158,42 @@ public class InstantiateTests
         return string.Join("\n", export.Diagnostics);
     }
 
+    // How deep type arguments nest in an instance: a closed instance is one more than its deepest argument
     [Fact]
-    public void AProgramThatNeverStopsNamingInstances_IsStoppedAtTheLimit()
+    public void TheDepthOfAType_IsHowDeepItsTypeArgumentsNest()
     {
-        Assert.Contains("C generic specialization exceeds 256 closed classes", ExportError("""
+        var c = Bound(Program);
+        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var box = TypeOf(c, "Box");
+        Assert.Equal(0, Instances.Depth(TypeSym.IntType));
+        Assert.Equal(1, Instances.Depth(c.Interner.ListOf(TypeSym.IntType)));
+        Assert.Equal(1, Instances.Depth(instances.Decl(box, Args(TypeSym.IntType))!.Closed!));
+        Assert.Equal(3, Instances.Depth(instances.Decl(box, Args(c.Interner.ListOf(c.Interner.OfDecl(box, Args(TypeSym.IntType)))))!.Closed!));
+    }
+
+    // A program that names instances without end (each A<T> has an A<List<T>>) stops at the limit, with an error where the type that nests deeper is written.
+    // An instance as deep as the limit is made
+    [Fact]
+    public void InstantiationNestedBeyondTheLimit_IsAnErrorAtTheReference()
+    {
+        Assert.Equal(8, Assemble.DepthLimit);
+        Assert.Equal(["(2,40): error TCS1001: unsupported syntax: type arguments nested deeper than 8: A<List<List<List<List<List<List<List<List<int>>>>>>>>>"], ExportError("""
             using System.Collections.Generic;
             public class A<T> { public A<List<T>>? Next; }
             public static class P { public static A<int>? Root; public static void Main() { } }
-            """));
+            """).Split("\n"));
+        // In a body: each call names the next instance, and the error is at the statement that names the one too deep
+        Assert.Equal(["(2,60): error TCS1001: unsupported syntax: type arguments nested deeper than 8: G.Deep<List<List<List<List<List<List<List<List<int>>>>>>>>>"], ExportError("""
+            using System.Collections.Generic;
+            public static class G { public static int Deep<T>(int n) { return n == 0 ? 0 : Deep<List<T>>(n - 1); } }
+            public static class P { public static void Main() { G.Deep<int>(3); } }
+            """).Split("\n"));
+        var deepest = IlExport.Export(["""
+            public class Box<T> { public T Value = default!; }
+            public static class P { public static Box<Box<Box<Box<Box<Box<Box<int>>>>>>>? B; public static Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>? C; public static void Main() { } }
+            """]);
+        Assert.Empty(deepest.Diagnostics);
+        Assert.Contains(deepest.Classes, c => c.Name == "Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>");
     }
 
     // A closed type is named by the generic and its type arguments in C# notation, which no declaration can spell
@@ -214,9 +241,9 @@ public class InstantiateTests
 
     private static BoundExpr Closed(Compilation c, BoundExpr open, TypeSym argument)
     {
-        var closing = new Instantiator(new Instances(c), null, Args(argument), 0, null, 0);
+        var closing = new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, Args(argument), 0);
         var closed = closing.Value(open);
-        Assert.Empty(closing.Refused);
+        Assert.Empty(closing.Broken);
         return closed;
     }
 
@@ -231,8 +258,8 @@ public class InstantiateTests
             new BoundLocalDecl(x, new BoundConst(ConstValue.OfInt(1), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None),
             new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new LocalPlace(x, TypeSym.IntType, BoundPos.None), new BoundConst(ConstValue.OfInt(2), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None), BoundPos.None),
         ]);
-        Assert.Same(body, new Instantiator(new Instances(c), null, null, 0, null, 0).Body(body));
-        Assert.Same(body, new Instantiator(new Instances(c), null, Args(TypeSym.StringType), 0, null, 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, null, 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, Args(TypeSym.StringType), 0).Body(body));
     }
 
     [Fact]

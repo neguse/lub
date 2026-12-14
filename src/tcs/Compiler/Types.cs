@@ -86,7 +86,7 @@ public sealed class TypeSym
     private TypeSym? _annotated;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
-    // The type with every generic type in it closed (Instances.Close) when that is another type, made on the first use, and the Instances that made it
+    // The type with every generic type in it closed (Instances.Close in Assemble.cs) when that is another type, made on the first use, and the Instances that made it
     public TypeSym? ClosedForm;
     public Instances? ClosedBy;
 
@@ -402,7 +402,7 @@ public sealed class TypeTable
     // A number for each declaration that goes into a key hash
     private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
     private int _serial = TypeSym.SharedCount;
-    // The types the program declares, by Compilation.TypeKey (where the library's System.ValueTuple of each arity is)
+    // The types the program declares, by Compilation.TypeKey and TupleKey (where the library's System.ValueTuple of each arity is)
     private readonly Dictionary<string, TypeDeclSym>? _declared;
     // The members of the built-in types (Builtins.Catalog), made on the first lookup
     public Dictionary<string, List<Symbol>>? Catalog;
@@ -410,6 +410,20 @@ public sealed class TypeTable
     public TypeTable(Dictionary<string, TypeDeclSym>? declared)
     {
         _declared = declared;
+    }
+
+    /// <summary>
+    /// library の System.ValueTuple (TinySystem/ValueTuple.cs) の、要素の数 count の型の TypesByFullName の key。program は tuple を tuple の構文で書くので、
+    /// この key は名前では引けない (名前で書いた System.ValueTuple は ValueTupleName として断る)。
+    /// </summary>
+    public static string TupleKey(int count) => "(" + count + ")";
+
+    /// <summary>要素の数 count の tuple である library の System.ValueTuple の宣言。library が無ければ null。</summary>
+    public TypeDeclSym? TupleDecl(int count)
+    {
+        TypeDeclSym? vt = null;
+        if (_declared != null) _declared.TryGetValue(TupleKey(count), out vt);
+        return vt;
     }
 
     // The format of the encoding IdOf hashes: change it when the encoding changes
@@ -476,7 +490,7 @@ public sealed class TypeTable
 
     /// <summary>
     /// この表の型 t の canonical な型 (TypeSym.Canon)。型の同一性はここで決まる: `?` の注釈、tuple の要素名、struct 制約の印は型を変えない。
-    /// closed な instance (Instantiate.cs) は generic と type argument の型、tuple は library の System.ValueTupleN の instance、error 型はどれも 1 つの error 型、
+    /// closed な instance (Assemble.cs) は generic と type argument の型、tuple は library の System.ValueTupleN の instance、error 型はどれも 1 つの error 型、
     /// 値でない型の名前はどれも 1 つの型である。type parameter は位置と名前で決まる。
     /// </summary>
     public TypeSym Canonical(TypeSym t)
@@ -492,8 +506,7 @@ public sealed class TypeTable
                 return t.IsStructParam ? TypeParam(t.Name, t.Index, t.IsMethodParam, false) : t;
             case TypeKind.Tuple:
                 {
-                    TypeDeclSym? vt = null;
-                    if (_declared != null) _declared.TryGetValue(Compilation.TupleKey(t.Args!.Count), out vt);
+                    var vt = TupleDecl(t.Args!.Count);
                     if (vt != null) return OfDecl(vt, t.Args).Canon;
                     break;
                 }
@@ -737,12 +750,14 @@ public sealed class Symbol
     public TypeDeclSym? TypeRef;
     // The position of the member in Owner.Members (of a constructor: in Owner.Ctors). A member of a closed type is at the position of the member it closes
     public int Slot;
-    // The member of a generic type, or the generic method, this symbol is the closed instance of (Instantiate.cs). Null for a symbol the program declares
+    // The member of a generic type, or the generic method, this symbol is the closed instance of (Assemble.cs). Null for a symbol the program declares
     public Symbol? Open;
     // The type arguments of a closed generic method (closed types). Null for any other symbol
     public List<TypeSym>? MethodArgs;
     // Declared by the program or a library it reads (not a member of a built-in type)
     public bool IsDeclared => Decl != null;
+    // Where the declaration is written in its file (where a diagnostic at the declaration is reported; 0 for a member of a built-in type)
+    public int Pos => Decl != null ? DeclFile!.Pos(Decl) : 0;
     // What the declaration says, for what comes after binding (which does not read syntax):
     // the modifiers written on it (Mods; for a field, those of its declaration)
     public int Modifiers;
@@ -879,7 +894,7 @@ public sealed class TypeDeclSym
     public bool MembersDeclared;
     // The struct instance state cannot be modified (all fields are readonly, and there is no auto-implemented property with set). Copies can be skipped
     public bool IsImmutable;
-    // A closed instance of a generic type (Instantiate.cs): the generic type, its type arguments (closed types), and the one TypeSym that names the instance. Null for a declared type
+    // A closed instance of a generic type (Assemble.cs): the generic type, its type arguments (closed types), and the one TypeSym that names the instance. Null for a declared type
     public TypeDeclSym? Open;
     public List<TypeSym>? OpenArgs;
     public TypeSym? Closed;
@@ -897,8 +912,9 @@ public sealed class TypeDeclSym
         Decl = decl;
     }
 
-    // The file the type is declared in, and the modifiers written on its declaration (Mods)
+    // The file the type is declared in, where in it (where a diagnostic at the declaration is reported), and the modifiers written on its declaration (Mods)
     public SourceFile File => Syntax.Source;
+    public int Pos => Syntax.Pos(Decl);
     public int Modifiers => Decl.Mods;
 
     /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
@@ -910,6 +926,8 @@ public sealed class TypeDeclSym
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;
 
     public bool IsStruct => DeclKind == DeclKinds.Struct || DeclKind == DeclKinds.RecordStruct;
+
+    public bool IsClass => DeclKind == DeclKinds.Class || DeclKind == DeclKinds.RecordClass;
 
     public bool IsInterface => DeclKind == DeclKinds.Interface;
 
@@ -931,6 +949,31 @@ public sealed class TypeDeclSym
             ByName[s.Name] = list;
         }
         list.Add(s);
+    }
+
+    /// <summary>この型が実装する interface の全部 (継承した interface を含む)。Roslyn の AllInterfaces と同じ順: base の型から、各型の interface を宣言の逆順に後順で集め、最後に逆にする。</summary>
+    public List<TypeSym> AllInterfaces()
+    {
+        var result = new List<TypeSym>();
+        var visited = new List<TypeDeclSym>();
+        TypeDeclSym? cur = this;
+        while (cur != null)
+        {
+            for (int i = cur.Interfaces.Count - 1; i >= 0; i--) AddAllInterfaces(cur.Interfaces[i], visited, result);
+            cur = cur.BaseClass;
+        }
+        var reversed = new List<TypeSym>();
+        for (int i = result.Count - 1; i >= 0; i--) reversed.Add(result[i]);
+        return reversed;
+    }
+
+    private static void AddAllInterfaces(TypeSym iface, List<TypeDeclSym> visited, List<TypeSym> result)
+    {
+        if (iface.Decl == null || visited.Contains(iface.Decl)) return;
+        visited.Add(iface.Decl);
+        var bases = iface.Decl.Interfaces;
+        for (int i = bases.Count - 1; i >= 0; i--) AddAllInterfaces(bases[i], visited, result);
+        result.Add(iface);
     }
 
     public List<Symbol>? Lookup(string name)
