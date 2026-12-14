@@ -53,6 +53,7 @@
 #include <lub/lub_host.h>
 #include <lub/lub_vm.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -126,6 +127,13 @@ typedef struct Player {
   // failed (RELOAD_FAILED)
   ReloadEnd reload_end;
   char *reload_error;
+  // The game has started: its first OnInit ran, App.Config there chose the
+  // backend and the size of the main image, and the host runs frames
+  bool started;
+  // --control, before the game started: how the last try to start it ended
+  // (RELOAD_BUILD_FAILED or RELOAD_FAILED), RELOAD_NONE while the first build
+  // runs
+  ReloadEnd unstarted;
   // Inputs and tcs vm --watch when running from a .csproj
   bool project_mode;
   char csproj[1024];
@@ -133,6 +141,9 @@ typedef struct Player {
   bool exporting; // lub export
   VmProject project;
   TcsPipeline tcs;
+  // tcs vm --watch has written the module. Before that it writes no frame for
+  // a build that passes, after that one for every build that passes
+  bool tcs_wrote;
   // Body of reload_notes to attach to the next vm_batch
   char *notes;
   size_t notes_len;
@@ -237,17 +248,28 @@ static void clear_hooks(Hooks *h) {
       h->reload_notes = h->error = h->export_ = -1;
 }
 
+// Logs why the module cannot run, and keeps it as why the reload failed
+static void module_failed(Player *p, const char *fmt, ...) {
+  char text[2048];
+  va_list ap;
+  va_start(ap, fmt);
+  SDL_vsnprintf(text, sizeof(text), fmt, ap);
+  va_end(ap);
+  SDL_Log("lub: %s", text);
+  status_text(&p->reload_error, text, strlen(text));
+}
+
 // Function indices change on reload, so they are looked up again after loading
 // and after reload. Type offsets are checked at the same time.
 static bool bind_entry(Player *p) {
   char error[512];
   if (!vm_lub_verify(p->lub.vm, error, sizeof(error))) {
-    SDL_Log("lub: the module does not match the host: %s", error);
+    module_failed(p, "the module does not match the host: %s", error);
     return false;
   }
   bind_hooks(p, &p->game);
   if (p->game.frame < 0) {
-    SDL_Log("lub: %s has no static OnFrame(float)", p->game.cls);
+    module_failed(p, "%s has no static OnFrame(float)", p->game.cls);
     return false;
   }
   return true;
@@ -363,7 +385,8 @@ static void load_extension(Player *p, const char *path) {
 }
 
 // Creates a VM from the .tcsb.
-// On failure, there is still no VM (waits for the next rewrite).
+// On failure, there is still no VM (waits for the next rewrite), and
+// p->reload_error says why.
 static bool load_module(Player *p) {
   // Record the mtime before reading.
   // Recording it after reading would count a newer .tcsb that tcs rewrote in
@@ -373,23 +396,25 @@ static bool load_module(Player *p) {
   size_t size = 0;
   void *bytes = SDL_LoadFile(p->module, &size);
   if (!bytes) {
-    SDL_Log("lub: cannot read %s: %s", p->module, SDL_GetError());
+    module_failed(p, "cannot read %s: %s", p->module, SDL_GetError());
     return false;
   }
   p->lub.vm = tvm_new(NULL);
   if (p->lub.vm && control_on())
     tvm_set_write(p->lub.vm, control_write, NULL);
   bool ok = p->lub.vm && vm_lub_register(&p->lub, p->lub.vm);
+  if (!ok)
+    module_failed(p, "cannot create a VM for %s", p->module);
   static const LubVmExtensionApi api = {LUB_VM_EXTENSION_VERSION, tvm_host,
                                         tvm_host_fault, tvm_string_new,
                                         tvm_string_data};
   for (int i = 0; ok && i < p->nextensions; i++)
     if (!p->extensions[i](&api, p->lub.vm)) {
-      SDL_Log("lub: a native extension failed to register its functions");
+      module_failed(p, "a native extension failed to register its functions");
       ok = false;
     }
   if (ok && tvm_load(p->lub.vm, bytes, size) != TVM_OK) {
-    SDL_Log("lub: cannot load %s: %s", p->module, tvm_error(p->lub.vm));
+    module_failed(p, "cannot load %s: %s", p->module, tvm_error(p->lub.vm));
     ok = false;
   }
   SDL_free(bytes);
@@ -419,7 +444,8 @@ static void restart(Player *p, const char *why) {
   phys3d_state_shutdown(&app->phys3);
   phys3d_state_init(&app->phys3);
   if (!load_module(p)) {
-    reload_ended(p, RELOAD_FAILED, "the module did not load (see the log)");
+    // load_module kept why in reload_error
+    p->reload_end = RELOAD_FAILED;
     return;
   }
   reload_ended(p, RELOAD_RESTARTED, NULL);
@@ -1064,8 +1090,8 @@ static void poll_project(Player *p) {
   }
 }
 
-// Collects the inputs, runs tcs vm --watch, and waits for the first build (the
-// .tcsb is rewritten). While it does not pass, waits for a fix to be saved.
+// Collects the inputs and runs tcs vm --watch. The game starts from the
+// module of its first build that passes (poll_start).
 static bool start_project(Player *p) {
   if (!vm_project_open(&p->project, p->csproj))
     return false;
@@ -1076,13 +1102,20 @@ static bool start_project(Player *p) {
     load_extension(p, p->project.extensions[i]);
   const char *args[256];
   int n = vm_project_args(&p->project, args, 256);
-  int64_t before = file_mtime(p->module);
+  // A .tcsb from an earlier run is not this build
+  p->module_mtime = file_mtime(p->module);
   if (!tcs_vm_pipeline_start(&p->tcs, args, n))
     return false;
   SDL_Log("tcs: compiling %s for the tcs VM ...", p->csproj);
+  return true;
+}
+
+// export uses only the first build: waits until it is written, and stops tcs.
+// While it does not pass, waits for a fix to be saved.
+static bool export_first_build(Player *p) {
   for (;;) {
     int64_t mtime = file_mtime(p->module);
-    if (mtime >= 0 && mtime != before)
+    if (mtime >= 0 && mtime != p->module_mtime)
       break;
     if (!tcs_pipeline_alive(&p->tcs))
       return false;
@@ -1090,19 +1123,113 @@ static bool start_project(Player *p) {
     char *body = NULL;
     size_t len = 0;
     while (tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len))
-      SDL_free(body); // tcs also writes the diagnostics from before the first
-                      // build to stderr
+      SDL_free(body); // tcs also writes the diagnostics to stderr
     if (SDL_GetTicks() >= p->next_scan) {
       vm_project_scan(&p->project);
       p->next_scan = SDL_GetTicks() + 300;
     }
     SDL_Delay(50);
   }
-  SDL_Log("tcs: %s ready (watching)", p->module);
+  tcs_pipeline_stop(&p->tcs);
   return true;
 }
 
 #endif
+
+// Starts the game from the module: OnInit, whose App.Config chooses the
+// backend and the size of the main image, then the host. false if the module
+// did not load (p->reload_error says why).
+static bool begin_game(Player *p) {
+  if (!load_module(p))
+    return false;
+  call_init(p);
+  if (lub_host_quit_requested(p->ctx))
+    return true;
+  p->started = true;
+  if (lub_host_start(p->ctx) != LUB_OK)
+    lub_app_quit(p->ctx, 1);
+  return true;
+}
+
+// Before the game started: looks for a new module and starts the game from it.
+// Ends at most one try per call (p->reload_end): the build has errors, the
+// game started (RELOAD_RESTARTED), or the module did not load.
+static void poll_start(Player *p) {
+  p->reload_end = RELOAD_NONE;
+  bool fresh = false;
+#ifdef VM_PROJECT
+  if (p->project_mode) {
+    if (SDL_GetTicks() >= p->next_scan) {
+      vm_project_scan(&p->project);
+      p->next_scan = SDL_GetTicks() + 300;
+    }
+    TcsFrameKind kind;
+    char *body = NULL;
+    size_t len = 0;
+    while (!fresh && tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len)) {
+      if (kind == TCS_FRAME_BUILD_FAILED) {
+        status_text(&p->build_error, body, len);
+        SDL_free(body);
+        reload_ended(p, RELOAD_BUILD_FAILED, NULL);
+        return;
+      }
+      // tcs writes the module before the frame of its build. The diff in it is
+      // from a module that is not running, so the module is loaded whole
+      fresh = kind == TCS_FRAME_VM_BATCH || kind == TCS_FRAME_RESTART_REQUIRED;
+      SDL_free(body);
+    }
+    int64_t mtime = file_mtime(p->module);
+    if (!p->tcs_wrote && mtime >= 0 && mtime != p->module_mtime) {
+      SDL_Log("tcs: %s ready (watching)", p->module);
+      p->tcs_wrote = true;
+      fresh = true;
+    }
+  } else
+#endif
+  {
+    size_t errors_size = 0;
+    char *errors = SDL_GetPathInfo(p->errors, NULL)
+                       ? (char *)SDL_LoadFile(p->errors, &errors_size)
+                       : NULL;
+    if (errors) {
+      SDL_RemovePath(p->errors);
+      status_text(&p->build_error, errors, errors_size);
+      SDL_free(errors);
+      reload_ended(p, RELOAD_BUILD_FAILED, NULL);
+      return;
+    }
+    // A batch is a diff from a module that is not running: the module after
+    // it is loaded whole
+    if (SDL_GetPathInfo(p->batch, NULL)) {
+      SDL_RemovePath(p->batch);
+      fresh = true;
+    }
+    int64_t mtime = file_mtime(p->module);
+    fresh = fresh || (mtime >= 0 && mtime != p->module_mtime);
+  }
+  if (!fresh)
+    return;
+  if (!begin_game(p)) {
+    // load_module kept why in reload_error
+    p->reload_end = RELOAD_FAILED;
+    return;
+  }
+  status_text(&p->build_error, NULL, 0);
+  reload_ended(p, RELOAD_RESTARTED, NULL);
+}
+
+// Between the polls of the first build. A tcs that ended will not finish it,
+// so lub ends.
+static void first_build_wait(Player *p) {
+#ifdef VM_PROJECT
+  if (p->project_mode && !tcs_pipeline_alive(&p->tcs)) {
+    SDL_Log("lub: tcs ended before the game started");
+    lub_app_quit(p->ctx, 1);
+    return;
+  }
+#endif
+  SDL_Delay(10);
+}
 
 #ifdef VM_PROJECT
 static SDL_EnumerationResult SDLCALL found_entry(void *found, const char *dir,
@@ -1647,6 +1774,14 @@ static bool control_stdin_ended(void) {
   return eof;
 }
 
+// stdin ended, and every line it gave was taken
+static bool control_drained(void) {
+  SDL_LockMutex(g_ctl.lock);
+  bool drained = g_ctl.eof && !g_ctl.head;
+  SDL_UnlockMutex(g_ctl.lock);
+  return drained;
+}
+
 // The next line (free it with SDL_free), waiting a little for one. NULL if
 // none came; *eof then says whether none will.
 static ControlPending *control_take(bool *eof) {
@@ -1844,12 +1979,32 @@ static bool control_writable(const char *path) {
   return true;
 }
 
+// A command that needs the game, before it started: fails with why
+static void control_unstarted(Player *p) {
+  bool build = p->unstarted == RELOAD_BUILD_FAILED;
+  const char *why = build ? p->build_error : p->reload_error;
+  ControlLine *l = &g_ctl.line;
+  control_line_printf(
+      l, "{\"ok\":false,\"error\":\"the game has not started: %s\"",
+      build ? "its build has errors" : "its module did not load");
+  control_line_printf(l, ",\"errors\":");
+  control_line_string(l, why ? why : "", why ? strlen(why) : 0);
+  control_line_printf(l, ",\"frame\":%lld}", (long long)control_frame());
+  control_send();
+}
+
 static void control_begin(Player *p, const char *text, size_t len) {
   char error[512];
   ControlCmd cmd;
   if (!control_parse(&g_ctl.devices, text, len, &cmd, error, sizeof error)) {
     control_line_error(&g_ctl.line, control_frame(), "%s", error);
     control_send();
+    return;
+  }
+  if (!p->started && (cmd.kind == CONTROL_RUN || cmd.kind == CONTROL_WAIT_LOG ||
+                      cmd.kind == CONTROL_INSPECT)) {
+    control_unstarted(p);
+    control_cmd_free(&cmd);
     return;
   }
   if (cmd.capture && !control_writable(cmd.capture)) {
@@ -1900,12 +2055,17 @@ static void control_wait_reload(Player *p) {
     return;
   }
 #endif
+  if (!p->started)
+    poll_start(p);
 #ifdef VM_PROJECT
-  if (p->project_mode)
+  else if (p->project_mode)
     poll_project(p);
-  else
 #endif
+  else
     poll_reload(p);
+  if (!p->started &&
+      (p->reload_end == RELOAD_BUILD_FAILED || p->reload_end == RELOAD_FAILED))
+    p->unstarted = p->reload_end;
   if (p->reload_end != RELOAD_NONE) {
     ControlLine *l = &g_ctl.line;
     control_line_printf(l, "{\"ok\":true,\"frame\":%lld,\"reload\":\"%s\"",
@@ -1981,7 +2141,30 @@ static void control_frames(Player *p) {
   control_finish();
 }
 
+// The first build of a .csproj: the commands wait for it as they wait for a
+// frame, and once it ended (the game started, its build has errors, or its
+// module did not load) they are taken. The end of stdin ends lub meanwhile.
+static void control_first_build(Player *p) {
+#ifndef __EMSCRIPTEN__
+  if (control_drained()) {
+    lub_api_app(p->ctx)->proc->quit_requested = true;
+    return;
+  }
+#endif
+  poll_start(p);
+  if (p->reload_end == RELOAD_BUILD_FAILED || p->reload_end == RELOAD_FAILED)
+    p->unstarted = p->reload_end;
+  else if (p->reload_end == RELOAD_NONE)
+    first_build_wait(p);
+}
+
 static SDL_AppResult control_iterate(Player *p) {
+  if (!p->started && p->unstarted == RELOAD_NONE) {
+    control_first_build(p);
+    return !lub_host_quit_requested(p->ctx)  ? SDL_APP_CONTINUE
+           : lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS
+                                             : SDL_APP_FAILURE;
+  }
 #ifndef __EMSCRIPTEN__
   if (!g_ctl.busy) {
     bool eof = false;
@@ -2163,34 +2346,37 @@ SDL_AppResult lub_vm_app_init(int argc, char **argv,
 #ifdef VM_PROJECT
   if (p->project_mode && !start_project(p))
     return SDL_APP_FAILURE;
+  if (p->exporting) {
+    if ((p->project_mode && !export_first_build(p)) || !load_module(p))
+      return SDL_APP_FAILURE;
+    char name[320];
+    SDL_snprintf(name, sizeof(name), "%s.tcsb", p->game.cls);
+    export_copy(p->module, name);
+    call_init(p);
+    if (lub_host_exit_code(p->ctx) != 0)
+      return SDL_APP_FAILURE;
+    if (lub_host_quit_requested(p->ctx))
+      return SDL_APP_SUCCESS;
+    return lub_host_start(p->ctx) == LUB_OK ? SDL_APP_CONTINUE
+                                            : SDL_APP_FAILURE;
+  }
 #else
   if (p->project_mode) {
     SDL_Log("lub: this player cannot compile a .csproj");
     return SDL_APP_FAILURE;
   }
 #endif
-#ifdef VM_PROJECT
-  // export uses only the first build
-  if (p->exporting && p->project_mode)
-    tcs_pipeline_stop(&p->tcs);
-#endif
-  if (!load_module(p))
-    return SDL_APP_FAILURE;
-#ifdef VM_PROJECT
-  if (p->exporting) {
-    char name[320];
-    SDL_snprintf(name, sizeof(name), "%s.tcsb", p->game.cls);
-    export_copy(p->module, name);
+  // A .csproj starts in lub_vm_app_iterate, once its first build passes. Under
+  // --control a module that does not load answers the commands as one that
+  // has not been built (a reload can start it); otherwise lub ends.
+  if (!p->project_mode && !begin_game(p)) {
+    if (!g_ctl.on)
+      return SDL_APP_FAILURE;
+    p->unstarted = RELOAD_FAILED;
   }
-#endif
-  call_init(p);
-#ifdef VM_PROJECT
-  if (p->exporting && lub_host_exit_code(p->ctx) != 0)
-    return SDL_APP_FAILURE;
-#endif
   if (lub_host_quit_requested(p->ctx))
     return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
-  return lub_host_start(p->ctx) == LUB_OK ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
+  return SDL_APP_CONTINUE;
 }
 
 SDL_AppResult lub_vm_app_event(SDL_Event *event) {
@@ -2232,13 +2418,23 @@ SDL_AppResult lub_vm_app_iterate(void) {
 #endif
   if (g_ctl.on)
     return control_iterate(p);
+  if (!p->started) {
+    // A build with errors waits for the next one; a module that does not load
+    // ends lub
+    poll_start(p);
+    if (p->reload_end == RELOAD_FAILED)
+      lub_app_quit(p->ctx, 1);
+    else if (p->reload_end != RELOAD_RESTARTED)
+      first_build_wait(p);
+  } else {
 #ifdef VM_PROJECT
-  if (p->project_mode)
-    poll_project(p);
-  else
+    if (p->project_mode)
+      poll_project(p);
+    else
 #endif
-    poll_reload(p);
-  run_frame(p);
+      poll_reload(p);
+    run_frame(p);
+  }
   if (lub_host_quit_requested(p->ctx))
     return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
   return SDL_APP_CONTINUE;
