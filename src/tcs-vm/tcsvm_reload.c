@@ -281,9 +281,10 @@ static void migrate_object(Reload *rl, void *p) {
     root(vm, b);
     break;
   }
-  case TVM_T_LIST: {
-    /* The List object stays the same, and its elements are laid out again in
-     * the new shape */
+  case TVM_T_LIST:
+  case TVM_T_QUEUE: {
+    /* The List object (or the List at the start of the Queue) stays the same,
+     * and its elements are laid out again in the new shape */
     ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
     TcsFault fault;
     if (!tcs_list_relayout(&vm->containers, (TcsList *)p, nt->elem_size,

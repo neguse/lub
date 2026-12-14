@@ -46,7 +46,7 @@ bool tvm_str_eq(const TvmString *a, const TvmString *b) {
   return memcmp(STR_DATA(a), STR_DATA(b), (size_t)a->len) == 0;
 }
 
-/* ---- List ---- */
+/* ---- List and Queue ---- */
 
 TcsList *tvm_list_new(TvmVm *vm, const TvmType *type) {
   TcsList *l = (TcsList *)tvm_alloc(vm, sizeof(TcsList));
@@ -55,6 +55,15 @@ TcsList *tvm_list_new(TvmVm *vm, const TvmType *type) {
     tcs_list_init(l, type->elem_size);
   }
   return l;
+}
+
+TcsQueue *tvm_queue_new(TvmVm *vm, const TvmType *type) {
+  TcsQueue *q = (TcsQueue *)tvm_alloc(vm, sizeof(TcsQueue));
+  if (q) {
+    TVM_TYPE(q) = type;
+    tcs_queue_init(q, type->elem_size);
+  }
+  return q;
 }
 
 /* ---- Dictionary: a list of entries in insertion order and an open addressing

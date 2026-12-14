@@ -64,7 +64,7 @@ typedef struct TcsField {
 } TcsField;
 
 typedef struct TcsType {
-  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX / ENUM */
+  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX / ENUM / QUEUE */
   const char *name;       /* IL の型の名前。版を跨いで型を同じものと見る鍵 */
   uint32_t layout_hash;   /* IlExport の LayoutHash (field の名前と型、struct は展開)。変化の検出の高速化 */
   uint8_t flags;          /* RECORD、HAS_ON_RELOAD (instance の OnReload がある) */
@@ -92,7 +92,7 @@ u32 型の数
   CLASS / STRUCT:
     u16 field の数、field ごとに: u32 名前、u8 kind、u16 型
   CLASS: u16 interface の数と型の番号、u16 itable の数と (selector、関数) — VM だけが使う (tcs2c は 0 を書く)
-  ARRAY / LIST: 要素の (kind、型)
+  ARRAY / LIST / QUEUE: 要素の (kind、型)
   DICT: key の (kind、型)、値の (kind、型)
   FUNC: 引数の葉の数と (kind、型)、戻り値の葉の数と (kind、型)
   BOX: 中の kind
@@ -157,7 +157,7 @@ uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *f, 
 - 型は名前で対応させる。新版に同じ名前の型が無い旧版の型は消えた型、旧版に無い新版の型は ADDED
 - class と struct は、field の数、並び、名前、種類、型の名前のどれかが違えば RELAYOUT。struct の field は、その struct が RELAYOUT なら持ち主も RELAYOUT にする。だから形の変わった struct は、それを持つ型 (cell、`T?`、tuple、KeyValuePair を含む) を全部 RELAYOUT にする
 - RELAYOUT の型の field は名前で対応させる。種類と型の名前が同じなら RETAINED、違えば RESET (新しい型の 0 の値。hot-reload §5.2)、旧版に同じ名前の field が無ければ ADDED。どの新しい field にも RETAINED で引かれない旧版の field は捨てる
-- 配列、List、Dictionary は、要素の struct が RELAYOUT なら RELAYOUT
+- 配列、List、Queue、Dictionary は、要素の struct が RELAYOUT なら RELAYOUT
 - 同じ名前で、型の種類、要素、key、host の値の有無のどれかが違う型は MISMATCH で、値を移さない。reload は `TVM_RESTART` を返し、状態の読み込みは断る
 - 旧版の表の、名前だけの型 (tkind が 0。状態の表は、参照の場所の宣言の型を名前だけで持つ) は何にも対応しない
 

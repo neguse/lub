@@ -152,15 +152,19 @@ ROWS = [
     ('HashSetClear', 'set', O, None),
     ('HashSetToList', 'set', O, None),
 
-    # Queue (a List on the VM: Contains is the function of ListContains)
-    ('QueueEnqueue', 'queue elem', O, None),
-    ('QueueDequeue', 'queue', O, None),
-    ('QueuePeek', 'queue', O, None),
-    ('QueueContains', 'queue elem', O, None),
-    ('QueueCount', 'queue', O, None),
-    ('QueueClear', 'queue', O, None),
-    # The fault of Dequeue and Peek on an empty Queue
-    ('QueueEmpty', '', O, ('', '', 'queue_empty')),
+    # Queue. The VM reads and writes an element through the List at the start of the Queue, at the index that Enqueue and Peek give;
+    # Dequeue drops the first element after the VM read it with Peek
+    ('QueueEnqueue', 'queue elem', O, ('Q', 'i', 'queue_enqueue')),
+    ('QueueDequeue', 'queue', O, ('Q', '', 'queue_dequeue')),
+    ('QueuePeek', 'queue', O, ('Q', 'i', 'queue_front')),
+    ('QueueContains', 'queue elem', O, ('Qe', 'b', 'queue_contains')),
+    ('QueueCount', 'queue', O, ('Q', 'i', 'queue_count')),
+    ('QueueClear', 'queue', O, ('Q', '', 'queue_clear')),
+    # The VM walks a Queue (foreach, Contains of struct elements) with these: the version at the start, the check before each step,
+    # and the index in the List of the element counted from the first
+    ('QueueVersion', '', O, ('Q', 'i', 'queue_version')),
+    ('QueueCheck', '', O, ('Qii', '', 'queue_check')),
+    ('QueueAt', '', O, ('Qi', 'i', 'queue_at')),
 
     # Utf8Bytes, runes
     ('Utf8New', 'string', O, None),

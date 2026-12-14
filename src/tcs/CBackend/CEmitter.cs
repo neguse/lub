@@ -1024,7 +1024,7 @@ public sealed class CEmitter
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
     private string RuntimeSort() => EmbedRuntime("sort", "TCS_SORT_STATIC", "tcs_sort.h tcs_sort.c");
     // The shapes and operations of the containers, shared with the tcs VM (docs/tcs/object-model.md §10.6)
-    private string RuntimeContainers() => EmbedRuntime("containers", "TCS_CONTAINERS_STATIC", "tcs_containers.h tcs_list.c");
+    private string RuntimeContainers() => EmbedRuntime("containers", "TCS_CONTAINERS_STATIC", "tcs_containers.h tcs_list.c tcs_queue.c");
     private string RuntimeRandom() => EmbedRuntime("random", "TCS_RANDOM_STATIC", "tcs_random.h tcs_random.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
@@ -1048,7 +1048,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
         foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
-        foreach (var n in "tcs_containers.h tcs_list.c".Split(' ')) list.Add("containers/" + n);
+        foreach (var n in "tcs_containers.h tcs_list.c tcs_queue.c".Split(' ')) list.Add("containers/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c tcs_vmheap.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
@@ -1975,9 +1975,9 @@ public sealed class CEmitter
         var length = Temp("foreach_length");
         var index = Temp("foreach_index");
         var lengthFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_length"
-            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count" : "tcs_list_length";
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count_or_fault" : "tcs_list_length";
         var atFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at"
-            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at" : "tcs_list_at_or_fault";
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at_or_fault" : "tcs_list_at_or_fault";
         // A List and a Queue count their changes. The loop reads the count and the length at the start and checks them before each step,
         // also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET)
         var changes = sequenceType.Kind == CTypeKind.List ? sequence
@@ -1989,11 +1989,11 @@ public sealed class CEmitter
         Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(loop.Coll) + ";");
         _gcHidden.Add(sequence);
         Line("int32_t " + length + " = " + lengthFunction + "(" + sequence + ");");
-        if (changes != null) Line("uint32_t " + version + " = " + changes + "->version;");
+        if (changes != null) Line("uint32_t " + version + " = " + changes + (sequenceType.Kind == CTypeKind.Queue ? ".version;" : "->version;"));
         Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
         _indent++;
         if (sequenceType.Kind == CTypeKind.List) Line("tcs_list_check_or_fault(" + sequence + ", " + version + ", " + length + ");");
-        else if (changes != null) Line("tcs_list_check_version(" + changes + ", " + version + ", " + length + ", " + lengthFunction + "(" + sequence + "));");
+        else if (changes != null) Line("tcs_queue_check_or_fault(" + sequence + ", " + version + ", " + length + ");");
         Line("if (" + index + " >= " + length + ") break;");
         PushScope();
         _continueTargets.Add(null);
@@ -2261,20 +2261,20 @@ public sealed class CEmitter
                 {
                     var v = Temp("queue_value");
                     return $"({{ {head}{elem.CName} {v} = {RenderAt(call.Args[1], elem)}; " +
-                        $"tcs_queue_enqueue({q}, &{v}, sizeof({v}), {LayoutRef(elem)}); }})";
+                        $"tcs_queue_enqueue_or_fault({q}, &{v}, {HasRefs(elem)}); }})";
                 }
             case BuiltinOp.QueueDequeue:
                 {
                     var v = Temp("queue_value");
-                    return $"({{ {head}{elem.CName} {v} = *({elem.CName} *)tcs_queue_front({q}); " +
-                        $"tcs_queue_drop({q}); {v}; }})";
+                    return $"({{ {head}{elem.CName} {v} = *({elem.CName} *)tcs_queue_front_or_fault({q}); " +
+                        $"tcs_queue_dequeue_or_fault({q}); {v}; }})";
                 }
             case BuiltinOp.QueuePeek:
-                return $"(*({elem.CName} *)tcs_queue_front({RenderExpr(call.Args[0])}))";
+                return $"(*({elem.CName} *)tcs_queue_front_or_fault({RenderExpr(call.Args[0])}))";
             case BuiltinOp.QueueClear:
-                return $"tcs_queue_clear({RenderExpr(call.Args[0])})";
+                return $"tcs_queue_clear_or_fault({RenderExpr(call.Args[0])})";
             case BuiltinOp.QueueCount:
-                return $"tcs_queue_count({RenderExpr(call.Args[0])})";
+                return $"tcs_queue_count_or_fault({RenderExpr(call.Args[0])})";
             case BuiltinOp.QueueContains:
                 {
                     var target = Temp("target");
@@ -2283,8 +2283,8 @@ public sealed class CEmitter
                     var v = Temp("v");
                     return $"({{ {head}{elem.CName} {target} = {RenderAt(call.Args[1], elem)}; " +
                         $"bool {found} = false; tcs_nonnull({q}); " +
-                        $"for (size_t {i} = {q}->head; {i} < (size_t){q}->items->length; {i}++) {{ " +
-                        $"{elem.CName} {v} = *({elem.CName} *)tcs_list_at_or_fault({q}->items, (int32_t){i}); " +
+                        $"for (int32_t {i} = 0; {i} < tcs_queue_count({q}); {i}++) {{ " +
+                        $"{elem.CName} {v} = *({elem.CName} *)tcs_queue_at_or_fault({q}, {i}); " +
                         $"if ({EqualExpr(elem, v, target)}) {{ {found} = true; break; }} }} {found}; }})";
                 }
             default:
@@ -6382,6 +6382,7 @@ public static class TypeTable
     public const int Object = 9;
     public const int Box = 10;
     public const int Enum = 11;
+    public const int Queue = 12;
     // Flags of an Enum entry (TCS_ENUM_* in runtime/model/tcs_enum.h)
     public const int EnumFlags = 1;
     public const int EnumUnsigned = 2;
@@ -6468,7 +6469,7 @@ public static class TypeTable
                     }
                 }
             }
-            else if (t.TKind == Array || t.TKind == List)
+            else if (t.TKind == Array || t.TKind == List || t.TKind == Queue)
             {
                 WriteInfo(w, t.Element);
             }

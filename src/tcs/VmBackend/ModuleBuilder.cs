@@ -311,8 +311,8 @@ public sealed class ModuleBuilder
             case IlTypeKind.Dict: return VType.OfDict(args[0], args[1]);
             case IlTypeKind.Func: return VType.OfFunc(args, ret);
             case IlTypeKind.KeyValuePair: return VType.OfKvp(args[0], args[1]);
-            // Queue<T> is a List in the VM (Dequeue removes the first element), and HashSet<T> is Dictionary<T, bool> (enumeration is in the same order as .NET)
-            case IlTypeKind.Queue: return VType.OfList(args[0]);
+            case IlTypeKind.Queue: return VType.OfQueue(args[0]);
+            // HashSet<T> is Dictionary<T, bool> (enumeration is in the same order as .NET)
             case IlTypeKind.HashSet: return VType.OfDict(args[0], VType.Bool);
         }
         Fail.Internal("type '" + t.Text + "' is not in the VM yet");
@@ -474,6 +474,7 @@ public sealed class ModuleBuilder
                 TypeIndex(t.Elem!);
                 break;
             case VT.List:
+            case VT.Queue:
                 TypeIndex(t.Elem!);
                 break;
             case VT.Dict:
@@ -1138,6 +1139,12 @@ public sealed class ModuleBuilder
             case VT.List:
                 {
                     var e = new TypeTableEntry(TypeTable.List, name);
+                    e.Element = FieldInfo(t.Elem!);
+                    return e;
+                }
+            case VT.Queue:
+                {
+                    var e = new TypeTableEntry(TypeTable.Queue, name);
                     e.Element = FieldInfo(t.Elem!);
                     return e;
                 }

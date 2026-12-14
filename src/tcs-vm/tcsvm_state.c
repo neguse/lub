@@ -327,6 +327,15 @@ static void save_object(Save *sv, void *p) {
                  (const char *)tcs_list_item(l, i));
     break;
   }
+  case TVM_T_QUEUE: {
+    /* The elements from the first */
+    const TcsQueue *q = (const TcsQueue *)p;
+    put_u32(h, (uint32_t)tcs_queue_count(q));
+    for (int32_t i = q->head; i < q->items.length; i++)
+      save_value(sv, b, t->elem_kind, t->elem_type,
+                 (const char *)tcs_list_item(&q->items, i));
+    break;
+  }
   case TVM_T_DICT: {
     const TvmDict *d = (const TvmDict *)p;
     put_u32(h, (uint32_t)d->count);
@@ -377,6 +386,7 @@ static void save_type_shape(Save *sv, uint32_t i) {
     /* fallthrough */
   case TVM_T_ARRAY:
   case TVM_T_LIST:
+  case TVM_T_QUEUE:
     save_info(sv, b, t->elem_kind, t->elem_type);
     break;
   case TVM_T_BOX:
@@ -665,6 +675,7 @@ static bool load_types(Load *ld) {
       /* fallthrough */
     case TVM_T_ARRAY:
     case TVM_T_LIST:
+    case TVM_T_QUEUE:
       if (!rd_info(ld, &elem))
         return false;
       break;
@@ -928,6 +939,9 @@ static bool load_heads(Load *ld) {
         return lfail(ld, "%s", "a list is too long");
       p = tvm_list_new_of(vm, t, (int32_t)count);
       break;
+    case TVM_T_QUEUE:
+      p = tvm_queue_new(vm, t);
+      break;
     case TVM_T_DICT:
       p = tvm_dict_new(vm, t);
       break;
@@ -992,6 +1006,16 @@ static bool load_bodies(Load *ld) {
         if (!load_value(ld, t->elem_kind, est, t->elem_type,
                         (char *)tcs_list_item((TcsList *)p, (int32_t)k)))
           return false;
+      break;
+    case TVM_T_QUEUE:
+      for (uint32_t k = 0; k < count; k++) {
+        void *at;
+        TcsFault fault;
+        if (!tcs_queue_enqueue(&vm->containers, (TcsQueue *)p, &at, &fault))
+          return lfail(ld, "%s", tcs_fault_message(fault));
+        if (!load_value(ld, t->elem_kind, est, t->elem_type, (char *)at))
+          return false;
+      }
       break;
     case TVM_T_DICT: {
       TvmDict *d = (TvmDict *)p;

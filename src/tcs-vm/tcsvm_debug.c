@@ -629,6 +629,11 @@ static void put_object(TvmVm *vm, Buf *b, void *p, int depth) {
     put_int(b, ((TcsList *)p)->length);
     puts_(b, "]");
     return;
+  case TVM_T_QUEUE:
+    puts_(b, "[");
+    put_int(b, tcs_queue_count((TcsQueue *)p));
+    puts_(b, "]");
+    return;
   case TVM_T_ARRAY:
     puts_(b, "[");
     put_int(b, ((TvmArray *)p)->len);
@@ -1038,12 +1043,19 @@ static void children_of(TvmVm *vm, const Loc *l, uint32_t from, uint32_t count,
     qsort(out->v, out->n, sizeof(Child), cmp_child);
     return;
   case TVM_T_LIST:
+  case TVM_T_QUEUE:
   case TVM_T_ARRAY: {
-    uint32_t n = (uint32_t)(t->tkind == TVM_T_LIST ? ((TcsList *)p)->length
-                                                   : ((TvmArray *)p)->len);
-    const char *data = t->tkind == TVM_T_LIST
-                           ? (const char *)((TcsList *)p)->data
-                           : ARR_DATA(p);
+    /* A Queue shows its elements from the first */
+    uint32_t n =
+        (uint32_t)(t->tkind == TVM_T_LIST    ? ((TcsList *)p)->length
+                   : t->tkind == TVM_T_QUEUE ? tcs_queue_count((TcsQueue *)p)
+                                             : ((TvmArray *)p)->len);
+    const char *data =
+        t->tkind == TVM_T_LIST ? (const char *)((TcsList *)p)->data
+        : t->tkind == TVM_T_QUEUE
+            ? (const char *)tcs_list_item(&((TcsQueue *)p)->items,
+                                          ((TcsQueue *)p)->head)
+            : ARR_DATA(p);
     uint32_t lo = from < n ? from : n;
     uint32_t hi = count < n - lo ? lo + count : n;
     out->first = lo;
@@ -1118,6 +1130,8 @@ static uint32_t count_children(TvmVm *vm, const Loc *l) {
   const TvmType *t = p ? type_of(p) : NULL;
   if (t && t->tkind == TVM_T_LIST)
     return (uint32_t)((TcsList *)p)->length;
+  if (t && t->tkind == TVM_T_QUEUE)
+    return (uint32_t)tcs_queue_count((TcsQueue *)p);
   if (t && t->tkind == TVM_T_ARRAY)
     return (uint32_t)((TvmArray *)p)->len;
   Children c = {0};

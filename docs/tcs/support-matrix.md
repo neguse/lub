@@ -778,7 +778,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 
 ## 17b. Queue\<T\> メンバー
 
-C は連続 buffer と先頭の添字で、先頭の空きが半分以上あれば詰める (Enqueue / Dequeue は償却 O(1))。tcs VM は List と同じ連続 buffer で、Dequeue は残りの要素を前に詰める (要素数に比例する時間)。要素は null を持てる。
+C と tcs VM は同じ実装 (`runtime/containers`) で、連続 buffer と先頭の添字を持ち、buffer が埋まったときに先頭の空きが半分以上あれば詰める (Enqueue / Dequeue は償却 O(1))。要素は null を持てる。
 
 | メンバー | 状態 | 備考 |
 |---------|:----:|------|

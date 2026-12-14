@@ -39,6 +39,7 @@ enum {
   TCS_T_OBJECT = 9,
   TCS_T_BOX = 10,
   TCS_T_ENUM = 11, /* flags are TCS_ENUM_* */
+  TCS_T_QUEUE = 12,
 };
 
 /* flags */
@@ -88,7 +89,7 @@ typedef struct TcsType {
   TcsLeaf *leaves;
   uint32_t size;  /* class: payload size, struct: value size */
   uint32_t align; /* struct alignment */
-  /* values of arrays / List / Dictionary, contents of a box */
+  /* values of arrays / List / Queue / Dictionary, contents of a box */
   uint8_t elem_kind;
   uint16_t elem_type;
   uint32_t elem_size;

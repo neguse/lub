@@ -62,12 +62,6 @@ typedef struct TcsArray {
   _Alignas(max_align_t) unsigned char data[];
 } TcsArray;
 
-/* Queue: the space before head is free (cleared with 0) */
-typedef struct TcsQueue {
-  TcsList *items;
-  size_t head;
-} TcsQueue;
-
 /* HashSet: same structure as .NET's HashSet, with the same enumeration order.
    items holds the element per slot, buckets maps hash → slot + 1 (0 = empty),
    nexts is the chain (0 or more = next slot, -1 = end, -2 or less = free slot,

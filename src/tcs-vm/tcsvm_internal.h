@@ -533,8 +533,9 @@ void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
 TvmString *tvm_str_new(TvmVm *vm, const char *data, size_t len);
 TvmString *tvm_str_concat(TvmVm *vm, const TvmString *a, const TvmString *b);
 bool tvm_str_eq(const TvmString *a, const TvmString *b);
-/* An empty List (or Queue) of the type */
+/* An empty List / Queue of the type */
 TcsList *tvm_list_new(TvmVm *vm, const TvmType *type);
+TcsQueue *tvm_queue_new(TvmVm *vm, const TvmType *type);
 TvmDict *tvm_dict_new(TvmVm *vm, const TvmType *type);
 int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d,
                       TvmSlot key); /* -1 if missing */
@@ -565,8 +566,9 @@ bool tvm_bind_host_types(TvmVm *vm);
 const TvmType *tvm_type_of(TvmVm *vm, const void *o);
 
 /* Runtime functions (CALLR). params / rets are kind strings:
-   i int, f float, b bool, s string, o any ref, L List, A array, D Dictionary, F
-   closure, e element of arg0 (List / array) (1 leaf), k key of arg0
+   i int, f float, b bool, s string, o any ref, L List, Q Queue, A array, D
+   Dictionary, F closure, e element of arg0 (List / Queue / array) (1 leaf), k
+   key of arg0
    (Dictionary), r same type as arg0. Strings of host functions (tvm_host) use
    the tcsvm.h notation (i f b s o, S{type}, & prefix for out) */
 typedef TvmStatus (*TvmIntrinsicFn)(TvmVm *vm, TvmSlot *args, TvmSlot *rets);

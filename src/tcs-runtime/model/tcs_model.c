@@ -110,6 +110,7 @@ TCS_MODEL_API const char *tcs_model_read(TcsReader *r,
       break;
     case TCS_T_ARRAY:
     case TCS_T_LIST:
+    case TCS_T_QUEUE:
       t->elem_kind = tcs_rd_u8(r);
       t->elem_type = tcs_rd_u16(r);
       break;
@@ -277,7 +278,7 @@ TCS_MODEL_API const char *tcs_model_layout(TcsType *ts, uint32_t n,
   for (uint32_t i = 0; i < n; i++) {
     TcsType *t = &ts[i];
     if (t->tkind != TCS_T_ARRAY && t->tkind != TCS_T_LIST &&
-        t->tkind != TCS_T_DICT)
+        t->tkind != TCS_T_QUEUE && t->tkind != TCS_T_DICT)
       continue;
     if (t->elem_kind == TCS_K_STRUCT) {
       if (t->elem_type >= n || ts[t->elem_type].tkind != TCS_T_STRUCT)

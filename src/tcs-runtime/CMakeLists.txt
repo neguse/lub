@@ -13,6 +13,7 @@ add_library(tcs-runtime STATIC ${TCS_RUNTIME_MATH}
   random/tcs_random.c
   sort/tcs_sort.c
   containers/tcs_list.c
+  containers/tcs_queue.c
   model/tcs_enum.c
   model/tcs_migrate.c
   model/tcs_model.c

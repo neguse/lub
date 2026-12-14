@@ -1168,11 +1168,103 @@ static TvmStatus switch_nomatch(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return tvm_fault(vm, TCS_FAULT_SWITCH_NO_MATCH);
 }
 
-/* Dequeue / Peek of an empty Queue (.NET's InvalidOperationException) */
-static TvmStatus queue_empty(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  (void)a;
+/* ---- Queue<T>. The compiler reads and writes an element through the List at
+   the start of the Queue, at the index that these give ---- */
+
+/* Enqueue: the index of the new last element, which the caller writes */
+static TvmStatus queue_enqueue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if (!tcs_queue_enqueue(&vm->containers, q, &at, &fault))
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(q); /* The grown storage, and the element to come */
+  r[0].i = q->items.length - 1;
+  return TVM_OK;
+}
+
+/* Peek, and the first half of Dequeue: the index of the first element */
+static TvmStatus queue_front(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if (!tcs_queue_front(q, &at, &fault))
+    return tvm_fault(vm, fault);
+  r[0].i = q->head;
+  return TVM_OK;
+}
+
+/* Dequeue, after the caller read the first element */
+static TvmStatus queue_dequeue(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  return tvm_fault(vm, TCS_FAULT_QUEUE_EMPTY);
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  TcsFault fault;
+  if (!tcs_queue_dequeue(q, &fault))
+    return tvm_fault(vm, fault);
+  return TVM_OK;
+}
+
+static TvmStatus queue_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  const TvmType *t = TVM_TYPE(q);
+  r[0].i = 0;
+  for (int32_t i = q->head; i < q->items.length; i++)
+    if (tvm_value_eq(vm, t->elem_kind, t->elem_type,
+                     tcs_list_item(&q->items, i), &a[1])) {
+      r[0].i = 1;
+      break;
+    }
+  return TVM_OK;
+}
+
+static TvmStatus queue_count(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  r[0].i = tcs_queue_count(q);
+  return TVM_OK;
+}
+
+static TvmStatus queue_clear(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsQueue *q = (TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  tcs_queue_clear(q);
+  return TVM_OK;
+}
+
+/* foreach: the version of the items, read at the start */
+static TvmStatus queue_version(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  r[0].i = (int32_t)q->items.version;
+  return TVM_OK;
+}
+
+/* foreach: before each step, the queue has the version and the count read at
+ * the start */
+static TvmStatus queue_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  TcsFault fault;
+  if (!tcs_queue_check(q, (uint32_t)a[1].i, a[2].i, &fault))
+    return tvm_fault(vm, fault);
+  return TVM_OK;
+}
+
+/* The index in the items of element a[1] counted from the first */
+static TvmStatus queue_at(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  const TcsQueue *q = (const TcsQueue *)a[0].p;
+  NONNULL_ARG(q);
+  void *at;
+  TcsFault fault;
+  if (!tcs_queue_at(q, a[1].i, &at, &fault))
+    return tvm_fault(vm, fault);
+  r[0].i = q->head + a[1].i;
+  return TVM_OK;
 }
 
 /* ---- Table ---- */

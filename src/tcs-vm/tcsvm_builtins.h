@@ -114,13 +114,15 @@
   X(HashSetCount, "", "", 0)                                                   \
   X(HashSetClear, "", "", 0)                                                   \
   X(HashSetToList, "", "", 0)                                                  \
-  X(QueueEnqueue, "", "", 0)                                                   \
-  X(QueueDequeue, "", "", 0)                                                   \
-  X(QueuePeek, "", "", 0)                                                      \
-  X(QueueContains, "", "", 0)                                                  \
-  X(QueueCount, "", "", 0)                                                     \
-  X(QueueClear, "", "", 0)                                                     \
-  X(QueueEmpty, "", "", queue_empty)                                           \
+  X(QueueEnqueue, "Q", "i", queue_enqueue)                                     \
+  X(QueueDequeue, "Q", "", queue_dequeue)                                      \
+  X(QueuePeek, "Q", "i", queue_front)                                          \
+  X(QueueContains, "Qe", "b", queue_contains)                                  \
+  X(QueueCount, "Q", "i", queue_count)                                         \
+  X(QueueClear, "Q", "", queue_clear)                                          \
+  X(QueueVersion, "Q", "i", queue_version)                                     \
+  X(QueueCheck, "Qii", "", queue_check)                                        \
+  X(QueueAt, "Qi", "i", queue_at)                                              \
   X(Utf8New, "", "", 0)                                                        \
   X(Utf8Default, "", "", 0)                                                    \
   X(Utf8At, "siii", "i", u8_at)                                                \

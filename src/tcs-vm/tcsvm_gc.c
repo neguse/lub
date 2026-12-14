@@ -83,7 +83,8 @@ void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
                    ARR_DATA(a), (uint32_t)a->len, fn, ctx);
     break;
   }
-  case TVM_T_LIST: {
+  case TVM_T_LIST:
+  case TVM_T_QUEUE: { /* A Queue is a List at its start */
     TcsList *l = (TcsList *)p;
     fn(ctx, &l->data);
     if (l->data)

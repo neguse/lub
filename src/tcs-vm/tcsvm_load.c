@@ -597,10 +597,12 @@ static bool spec_ok(Verify *v, uint32_t r, char spec, uint16_t arg0type,
   case 'o':
     return reg(v, r, TVM_K_REF) && (!out || v->f->regs[r].type != TVM_NO_TYPE);
   case 'L':
+  case 'Q':
   case 'A':
   case 'D':
   case 'F': {
     uint8_t tk = spec == 'L'   ? TVM_T_LIST
+                 : spec == 'Q' ? TVM_T_QUEUE
                  : spec == 'A' ? TVM_T_ARRAY
                  : spec == 'D' ? TVM_T_DICT
                                : TVM_T_FUNC;
@@ -647,6 +649,20 @@ static const TvmType *reg_type(Verify *v, uint32_t r, uint8_t tkind) {
   uint16_t t = v->f->regs[r].type;
   if (t >= v->vm->ntypes || v->vm->types[t].tkind != tkind) {
     vfail(v, "register r%u is not of the expected type kind %u", r, tkind);
+    return NULL;
+  }
+  return &v->vm->types[t];
+}
+
+/* The register of an instruction on the elements of a List: a List, or a
+ * Queue, whose elements are the List at its start */
+static const TvmType *items_reg(Verify *v, uint32_t r) {
+  if (!reg(v, r, TVM_K_REF))
+    return NULL;
+  uint16_t t = v->f->regs[r].type;
+  if (t >= v->vm->ntypes || (v->vm->types[t].tkind != TVM_T_LIST &&
+                             v->vm->types[t].tkind != TVM_T_QUEUE)) {
+    vfail(v, "register r%u is not a List or a Queue", r);
     return NULL;
   }
   return &v->vm->types[t];
@@ -996,7 +1012,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       bool load = op < first + 4;
       uint8_t kind = quad(op, load ? first : first + 4);
       uint32_t coll = load ? b : a, idx = load ? c : b, val = load ? a : c;
-      const TvmType *t = reg_type(&v, coll, list ? TVM_T_LIST : TVM_T_ARRAY);
+      const TvmType *t =
+          list ? items_reg(&v, coll) : reg_type(&v, coll, TVM_T_ARRAY);
       if (!t)
         return false;
       if (t->elem_kind != kind)
@@ -1037,7 +1054,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       break;
     }
     case TVM_OP_NEWLIST:
-      if (c >= vm->ntypes || vm->types[c].tkind != TVM_T_LIST)
+      if (c >= vm->ntypes || (vm->types[c].tkind != TVM_T_LIST &&
+                              vm->types[c].tkind != TVM_T_QUEUE))
         return vfail(&v, "NEWLIST of non-list type %u", c);
       if (!dest(&v, a, &(TvmRegInfo){TVM_K_REF, (uint16_t)c}))
         return false;
@@ -1151,7 +1169,8 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       bool load = op < first + 4;
       uint8_t kind = quad(op, load ? first : first + 4);
       uint32_t coll = load ? b : a, idx = load ? c : b, val = load ? a : c;
-      const TvmType *t = reg_type(&v, coll, dict ? TVM_T_DICT : TVM_T_LIST);
+      const TvmType *t =
+          dict ? reg_type(&v, coll, TVM_T_DICT) : items_reg(&v, coll);
       if (!t)
         return false;
       TvmRegInfo info;

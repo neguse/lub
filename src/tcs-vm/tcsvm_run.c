@@ -476,8 +476,11 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(NEWLIST) {
+    /* A List, or a Queue (the List at its start holds its elements) */
     SAFEPOINT();
-    TcsList *l = tvm_list_new(vm, &vm->types[OPC]);
+    const TvmType *lt = &vm->types[OPC];
+    void *l = lt->tkind == TVM_T_QUEUE ? (void *)tvm_queue_new(vm, lt)
+                                       : (void *)tvm_list_new(vm, lt);
     if (!l)
       FAULT(TCS_FAULT_ALLOCATION);
     RA.p = l;

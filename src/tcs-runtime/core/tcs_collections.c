@@ -90,13 +90,6 @@ static void tcs_list_check_or_fault(TcsList *list, uint32_t version,
     tcs_fault(fault);
 }
 
-/* foreach over a Queue: faults when its items changed or its count moved */
-static void tcs_list_check_version(TcsList *list, uint32_t version,
-                                   int32_t length, int32_t now) {
-  if (list->version != version || now != length)
-    tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);
-}
-
 static int32_t tcs_list_length(TcsList *list) {
   tcs_nonnull(list);
   return list->length;
@@ -146,87 +139,71 @@ static TcsArray *tcs_list_to_array(TcsList *list) {
   return array;
 }
 
-static const uint32_t tcs_layout_queue_offsets[1] = {offsetof(TcsQueue, items)};
-static const TcsLayout tcs_layout_queue = {sizeof(TcsQueue), 1,
-                                           tcs_layout_queue_offsets};
-
+/* A Queue is a List at the start of the object, so the GC walks it as one */
 static TcsQueue *tcs_queue_new(size_t element_size, const TcsLayout *layout) {
-  TcsQueue *queue =
-      tcs_gc_alloc(TCS_KIND_OBJECT, &tcs_layout_queue, sizeof(*queue));
-  queue->items = tcs_list_new(element_size, layout);
+  TcsQueue *queue = tcs_gc_alloc(TCS_KIND_LIST, layout, sizeof(*queue));
+  tcs_queue_init(queue, (uint32_t)element_size);
   return queue;
 }
 
-static void tcs_queue_enqueue(TcsQueue *queue, const void *value,
-                              size_t element_size, const TcsLayout *layout) {
-  TcsList *items;
-  (void)element_size;
+/* `queue.Enqueue(value)`. refs: the elements hold references */
+static void tcs_queue_enqueue_or_fault(TcsQueue *queue, const void *value,
+                                       bool refs) {
+  int32_t capacity;
+  void *at;
+  TcsFault fault;
   tcs_nonnull(queue);
-  items = queue->items;
-  /* When the buffer is full, compact if at least half of it is free space at
-   * the front (amortized O(1)) */
-  if (items->length == items->capacity && queue->head != 0 &&
-      queue->head * 2 >= (size_t)items->length) {
-    size_t rest = (size_t)items->length - queue->head;
-    memmove(items->data,
-            (unsigned char *)items->data + queue->head * items->element_size,
-            rest * items->element_size);
-    memset((unsigned char *)items->data + rest * items->element_size, 0,
-           queue->head * items->element_size);
-    items->length = (int32_t)rest;
-    queue->head = 0;
-  }
-  tcs_list_add_or_fault(items, value, layout != NULL);
+  capacity = queue->items.capacity;
+  if (!tcs_queue_enqueue(&tcs_heap, queue, &at, &fault))
+    tcs_fault(fault);
+  memcpy(at, value, queue->items.element_size);
+  /* The queue holds new storage, or a new reference */
+  if (refs || queue->items.capacity != capacity)
+    tcs_wb(queue);
 }
 
-static void *tcs_queue_front(TcsQueue *queue) {
+static void *tcs_queue_front_or_fault(TcsQueue *queue) {
+  void *at;
+  TcsFault fault;
   tcs_nonnull(queue);
-  if (queue->head == (size_t)queue->items->length)
-    tcs_fault(TCS_FAULT_QUEUE_EMPTY);
-  return tcs_list_item(queue->items, (int32_t)queue->head);
+  if (!tcs_queue_front(queue, &at, &fault))
+    tcs_fault(fault);
+  return at;
 }
 
-static void tcs_queue_drop(TcsQueue *queue) {
-  memset(tcs_queue_front(queue), 0, queue->items->element_size);
-  queue->items->version++;
-  if (++queue->head == (size_t)queue->items->length) {
-    queue->items->length = 0;
-    queue->head = 0;
-  }
-}
-
-static void tcs_queue_clear(TcsQueue *queue) {
+static void tcs_queue_dequeue_or_fault(TcsQueue *queue) {
+  TcsFault fault;
   tcs_nonnull(queue);
-  tcs_list_clear(queue->items);
-  queue->head = 0;
+  if (!tcs_queue_dequeue(queue, &fault))
+    tcs_fault(fault);
 }
 
-static int32_t tcs_queue_count(TcsQueue *queue) {
+static void tcs_queue_clear_or_fault(TcsQueue *queue) {
   tcs_nonnull(queue);
-  return (int32_t)((size_t)queue->items->length - queue->head);
+  tcs_queue_clear(queue);
 }
 
-/* foreach over a Queue walks its elements in place, from the front. Dequeue
-   and Clear move the version of items and Enqueue moves the count, so the loop
-   faults before it reads an element that moved */
-static void *tcs_queue_at(TcsQueue *queue, int32_t index) {
-  return tcs_list_at_or_fault(queue->items, (int32_t)queue->head + index);
-}
-
-static TcsList *tcs_queue_to_list(TcsQueue *queue) {
-  TcsList *items, *list;
-  int32_t count;
+static int32_t tcs_queue_count_or_fault(TcsQueue *queue) {
   tcs_nonnull(queue);
-  items = queue->items;
-  count = items->length - (int32_t)queue->head;
-  list = tcs_list_new(items->element_size, TCS_GC_HEADER(items)->layout);
-  if (count != 0) {
-    tcs_list_reserve_or_fault(list, count);
-    memcpy(list->data, tcs_list_item(items, (int32_t)queue->head),
-           (size_t)count * items->element_size);
-    list->length = count;
-  }
-  return list;
+  return tcs_queue_count(queue);
+}
+
+static void *tcs_queue_at_or_fault(TcsQueue *queue, int32_t index) {
+  void *at;
+  TcsFault fault;
+  tcs_nonnull(queue);
+  if (!tcs_queue_at(queue, index, &at, &fault))
+    tcs_fault(fault);
+  return at;
+}
+
+/* foreach over a Queue: faults when the queue changed since the version of its
+ * items and its count were read */
+static void tcs_queue_check_or_fault(TcsQueue *queue, uint32_t version,
+                                     int32_t count) {
+  TcsFault fault;
+  if (!tcs_queue_check(queue, version, count, &fault))
+    tcs_fault(fault);
 }
 
 static TcsDict *tcs_dict_new(int32_t key_kind, size_t value_size,

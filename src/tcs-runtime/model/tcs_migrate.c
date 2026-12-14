@@ -141,7 +141,7 @@ TCS_MODEL_API const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold,
                               nnew, (TcsInfo){n->key_kind, n->key_type})) {
       mt->mismatch = "has a different key";
     } else if (n->tkind == TCS_T_ARRAY || n->tkind == TCS_T_LIST ||
-               n->tkind == TCS_T_DICT) {
+               n->tkind == TCS_T_QUEUE || n->tkind == TCS_T_DICT) {
       if (!tcs_same_info(oldtypes, nold, oe, newtypes, nnew, ne))
         mt->mismatch = "has a different element";
       else if (n->elem_kind == TCS_K_STRUCT && n->elem_type < nnew &&
