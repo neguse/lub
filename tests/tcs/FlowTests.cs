@@ -399,12 +399,7 @@ public class FlowTests
 
     // ---- What control reaches ----
 
-    private static bool EndReachable(params BoundStat[] stats)
-    {
-        var flow = new Flow(new Diagnostics());
-        flow.Body(Block(stats), null);
-        return flow.EndReachable;
-    }
+    private static bool EndReachable(params BoundStat[] stats) => Reach.EndReachable(Block(stats), null);
 
     [Fact]
     public void End_IsReachedUnlessEveryPathJumps()
@@ -506,7 +501,7 @@ public class FlowTests
             flow.Body(Block(stats), [r]);
             var codes = new List<string>();
             foreach (var d in diags.Items) codes.Add(d.Code);
-            if (flow.EndReachable && !flow.AssignedAtEnd(r)) codes.Add("end");
+            if (Reach.EndReachable(Block(stats), null) && !flow.AssignedAtEnd(r)) codes.Add("end");
             return codes;
         }
         Assert.Equal(["CS0177"], Check(Return()));
@@ -526,7 +521,9 @@ public class FlowTests
     private static List<string> Codes(params BoundStat[] stats)
     {
         var diags = new Diagnostics();
-        new Flow(diags).Body(Block(stats), null);
+        var body = Block(stats);
+        new Flow(diags).Body(body, null);
+        Reach.EndReachable(body, diags);
         var codes = new List<string>();
         foreach (var d in diags.Items) codes.Add(d.Code);
         return codes;

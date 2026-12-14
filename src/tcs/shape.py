@@ -98,7 +98,7 @@ LAYERS = {
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
     "symbols": (compiler("Types.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
-    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs"), ["shared", "symbols"]),
+    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",

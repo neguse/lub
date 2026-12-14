@@ -797,14 +797,7 @@ public sealed class ExprBinder
 
     // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
     // A body with no bound tree counts as one whose end is reached
-    private bool EndReachable(BoundBlock block, int mark, bool refused)
-    {
-        if (!_b.Decls.BoundAsCSharp(mark) || refused) return true;
-        // What the flow reports is dropped here: the body is checked as part of the body it is in
-        var flow = new Flow(new Diagnostics());
-        flow.Body(block, null);
-        return flow.EndReachable;
-    }
+    private bool EndReachable(BoundBlock block, int mark, bool refused) => !_b.Decls.BoundAsCSharp(mark) || refused || Reach.EndReachable(block, null);
 
     // A jump target seen from a lambda body: control cannot leave the body
     private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
