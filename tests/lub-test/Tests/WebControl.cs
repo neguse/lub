@@ -52,6 +52,30 @@ public static class WebControl
         }
         """;
 
+    // Quits before any frame: lub ends while it starts
+    private const string QuitGame = """
+        using System;
+        using Lub;
+
+        public static class Game
+        {
+            public static void OnInit()
+            {
+                Console.WriteLine("init");
+                App.Quit(0);
+            }
+
+            public static void OnFrame(float dt)
+            {
+            }
+
+            public static void OnQuit()
+            {
+                Console.Write("bye");
+            }
+        }
+        """;
+
     private sealed record Transcript(List<string> Lines, Dictionary<string, byte[]> Captures);
 
     // settled(promise): how a send settled, or that it had not settled in 30 seconds
@@ -61,24 +85,46 @@ public static class WebControl
           new Promise((r) => setTimeout(() => r("not settled"), 30000))]);
         """;
 
+    // settledLines(promise): as settled, with the lines a rejection carries (JSON; "undefined" if it has none)
+    private const string SettledLines = """
+        const settledLines = (sent) => Promise.race([
+          sent.then(() => "answered", (e) => "rejected: " + e.message + " " + JSON.stringify(e.lines)),
+          new Promise((r) => setTimeout(() => r("not settled"), 30000))]);
+        """;
+
+    private static async Task<IPage> OpenPlayer(Run run, IBrowserContext context)
+    {
+        var page = await context.NewPageAsync();
+        page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+        return page;
+    }
+
+    private static Task GotoPlayer(Run run, IPage page) =>
+        page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+
     /// <summary>Sends that lub will never answer reject: to a player started without --control (sent before setFiles too), to one that did not start
-    /// (--control with --capture), and to one whose lub.js does not load.</summary>
+    /// (--control with --capture), and to one whose lub.js does not start lub: not found, a page of HTML in its place, a script that throws, one cut short,
+    /// and one that does nothing.</summary>
     private static async Task Refused(Run run, IBrowserContext context, string module)
     {
-        foreach (var (argv, noScript, why) in new[]
+        string[] control = ["control/Game.tcsb", "--control"];
+        foreach (var (name, argv, lubJs, why) in new (string, string[], (int Status, string Type, string Body)?, string)[]
         {
-            (new[] { "control/Game.tcsb", "--fixed-dt", "0.02" }, false, "the player was not started with --control"),
-            (new[] { "control/Game.tcsb", "--control", "--capture", "/x.png" }, false, "lub ended"),
-            (new[] { "control/Game.tcsb", "--control" }, true, "lub ended"),
+            ("no --control", ["control/Game.tcsb", "--fixed-dt", "0.02"], null, "the player was not started with --control"),
+            ("--control --capture", ["control/Game.tcsb", "--control", "--capture", "/x.png"], null, "lub ended"),
+            ("lub.js not found", control, (404, "text/plain", "not found"), "lub ended"),
+            ("lub.js is a page of HTML", control, (200, "text/html", "<!doctype html><html><body>not found</body></html>"), "lub ended"),
+            ("lub.js throws", control, (200, "text/javascript", "throw new Error('lub.js broke');"), "lub ended"),
+            ("lub.js is cut short", control, (200, "text/javascript", "var Module = typeof Module != 'undefined' ? Module : {}; function f( {"), "lub ended"),
+            ("lub.js does nothing", control, (200, "text/javascript", ""), "lub ended"),
         })
         {
-            var page = await context.NewPageAsync();
-            page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
-            if (noScript)
-                await page.RouteAsync("**/wasm/vm/lub.js", route => route.FulfillAsync(new() { Status = 404, Body = "not found" }));
+            var page = await OpenPlayer(run, context);
+            if (lubJs is var (status, type, body))
+                await page.RouteAsync("**/wasm/vm/lub.js", route => route.FulfillAsync(new() { Status = status, ContentType = type, Body = body }));
             try
             {
-                await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+                await GotoPlayer(run, page);
                 var got = await page.EvaluateAsync<string[]>("""
                     async ([module, argv]) => {
                     """ + Settled + """
@@ -89,7 +135,7 @@ public static class WebControl
                     }
                     """, new object[] { module, argv });
                 foreach (var g in got)
-                    run.Check(g == "rejected: " + why, string.Join(" ", argv) + (noScript ? " (lub.js not found)" : "") + ": a send was " + g + ", not rejected with " + why);
+                    run.Check(g == "rejected: " + why, name + ": a send was " + g + ", not rejected with " + why);
             }
             finally
             {
@@ -98,28 +144,102 @@ public static class WebControl
         }
     }
 
-    /// <summary>An error out of an iteration of lub's frame loop that does not go through abort (a wasm trap; here a GPU call that throws) stops lub:
-    /// the send it cut short and a later send reject.</summary>
-    private static async Task Stopped(Run run, IBrowserContext context, string module)
+    /// <summary>A game that quits in OnInit ends lub before any answer, as on native, where stdout gives the lines of OnInit and OnQuit and then ends:
+    /// the first send rejects with those lines, and the others with none.</summary>
+    private static async Task QuitInInit(Run run, IBrowserContext context, string module)
     {
-        var page = await context.NewPageAsync();
-        page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+        var page = await OpenPlayer(run, context);
         try
         {
-            await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+            await GotoPlayer(run, page);
+            var got = await page.EvaluateAsync<string[]>("""
+                async (module) => {
+                """ + SettledLines + """
+                  const sent = [settledLines(window.lubControl.send('{"cmd":"run","frames":1}'))];
+                  window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game", argv: ["control/Game.tcsb", "--control"], env: {} }, "*");
+                  for (let i = 0; i < 3; i++) sent.push(settledLines(window.lubControl.send('{"cmd":"run","frames":1}')));
+                  const out = [];
+                  for (const s of sent) out.push(await s);
+                  out.push(await settledLines(window.lubControl.send('{"cmd":"run","frames":1}')));
+                  return out;
+                }
+                """, module);
+            const string lines = """["{\"event\":\"log\",\"frame\":0,\"text\":\"init\"}","{\"event\":\"log\",\"frame\":0,\"text\":\"bye\"}"]""";
+            run.Check(got[0] == "rejected: lub ended " + lines, "the first send of a game that quits in OnInit: " + got[0]);
+            foreach (var g in got.Skip(1))
+                run.Check(g == "rejected: lub ended []", "a later send of a game that quits in OnInit: " + g);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    /// <summary>An error out of lub_control (as a wasm trap in it would be), here on the second of the lines the page held until lub started:
+    /// lub has ended, and every send settles, those the page had not given lub yet too.</summary>
+    private static async Task ControlThrows(Run run, IBrowserContext context, string module)
+    {
+        var page = await OpenPlayer(run, context);
+        // lub.js puts its exports on the page's Module: wrap _lub_control as it arrives
+        await page.AddInitScriptAsync("""
+            (() => {
+              let m;
+              Object.defineProperty(window, "Module", { configurable: true, get: () => m, set(v) {
+                m = v;
+                let f, calls = 0;
+                Object.defineProperty(v, "_lub_control", { configurable: true, set(x) { f = x; }, get: () => f && ((...a) => {
+                  if (++calls === 2) throw new WebAssembly.RuntimeError("unreachable");
+                  return f(...a);
+                }) });
+              } });
+            })();
+            """);
+        try
+        {
+            await GotoPlayer(run, page);
             var got = await page.EvaluateAsync<string[]>("""
                 async (module) => {
                 """ + Settled + """
+                  const sent = [];
+                  for (let i = 0; i < 5; i++) sent.push(settled(window.lubControl.send('{"cmd":"run","frames":1}')));
+                  window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game", argv: ["control/Game.tcsb", "--control"], env: {} }, "*");
+                  const out = [];
+                  for (const s of sent) out.push(await s);
+                  out.push(await settled(window.lubControl.send('{"cmd":"run","frames":1}')));
+                  return out;
+                }
+                """, module);
+            run.Check(got.All(g => g == "rejected: lub ended"), "the sends when lub_control throws: " + string.Join(", ", got));
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    /// <summary>An error out of an iteration of lub's frame loop that does not go through abort (a wasm trap; here a GPU call that throws) stops lub:
+    /// the send it cut short rejects with the lines lub wrote before the error, and a later send rejects.</summary>
+    private static async Task Stopped(Run run, IBrowserContext context, string module)
+    {
+        var page = await OpenPlayer(run, context);
+        try
+        {
+            await GotoPlayer(run, page);
+            var got = await page.EvaluateAsync<string[]>("""
+                async (module) => {
+                """ + Settled + SettledLines + """
                   window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
                     argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*");
                   const first = await settled(window.lubControl.send('{"cmd":"run","frames":1}'));
                   GPUQueue.prototype.submit = () => { throw new Error("submit failed"); };
-                  const cut = settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                  const cut = settledLines(window.lubControl.send('{"cmd":"run","frames":1}'));
                   return [first, await cut, await settled(window.lubControl.send('{"cmd":"run","frames":1}'))];
                 }
                 """, module);
             run.Check(got[0] == "answered", "the first run was " + got[0]);
-            run.Check(got[1] == "rejected: lub ended" && got[2] == "rejected: lub ended", "the sends after the frame loop stopped: " + got[1] + ", " + got[2]);
+            // The frame wrote its line before the GPU call threw: the line comes with the send the error cut short
+            run.Check(got[1] == """rejected: lub ended ["{\"event\":\"log\",\"frame\":2,\"text\":\"t=0.04\"}"]""" && got[2] == "rejected: lub ended",
+                "the sends after the frame loop stopped: " + got[1] + ", " + got[2]);
         }
         finally
         {
@@ -136,12 +256,19 @@ public static class WebControl
         var module = Path.Combine(dir, "Game.tcsb");
         await run.MustTcs(["vm", Path.Combine(dir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", module]);
         var bytes = Convert.ToBase64String(File.ReadAllBytes(module));
+        var quitDir = Path.Combine(run.Temp, "quit");
+        Directory.CreateDirectory(quitDir);
+        File.WriteAllText(Path.Combine(quitDir, "Game.cs"), QuitGame);
+        var quitModule = Path.Combine(quitDir, "Game.tcsb");
+        await run.MustTcs(["vm", Path.Combine(quitDir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", quitModule]);
         var context = await Web.Context(run);
 
         var first = await Script(run, context, bytes);
         var second = await Script(run, context, bytes);
         await Refused(run, context, bytes);
         await Stopped(run, context, bytes);
+        await QuitInInit(run, context, Convert.ToBase64String(File.ReadAllBytes(quitModule)));
+        await ControlThrows(run, context, bytes);
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, png) in first.Captures)
