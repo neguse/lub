@@ -356,9 +356,16 @@ static bool control_open_stdio(void) {
 #endif
 }
 
+// Called from SDL_AppInit, before SDL reads SDL_MAIN_CALLBACK_RATE
 bool control_start(LubContext *ctx, const ControlPlayer *player) {
   if (!control_open_stdio())
     return false;
+  // Only the commands pace the frames, so the frame loop keeps SDL's default
+  // pace whatever SDL_MAIN_CALLBACK_RATE says: with waitevent it would wait
+  // for an OS event before taking a line, and on the web the page takes lub as
+  // running only while it iterates once in each of the browser's frames
+  // (web/player/main.ts), which a timer of any rate breaks
+  SDL_SetHintWithPriority(SDL_HINT_MAIN_CALLBACK_RATE, "0", SDL_HINT_OVERRIDE);
   App *app = lub_api_app(ctx);
   g_ctl.on = true;
   g_ctl.ctx = ctx;

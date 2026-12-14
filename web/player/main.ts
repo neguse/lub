@@ -314,9 +314,11 @@ async function startLub() {
   handover.receive(instance, module);
 }
 
-// lub's frame loop runs one iteration in each animation frame (SDL runs it with requestAnimationFrame), and the page checks each frame after it:
+// lub's frame loop runs one iteration in each animation frame (SDL runs it with requestAnimationFrame, and under --control lub keeps it there
+// whatever SDL_MAIN_CALLBACK_RATE says: src/controller.c), and the page checks each frame after it:
 // main asked for lub's first frame before startLub resolved and the page asked for its own, and each keeps its place as both ask again every frame.
-// A frame with no iteration means the loop stopped, however it did (quit, App.Quit, a start that failed in main, abort, an error out of an iteration), so lub has ended.
+// A frame with no iteration means the loop stopped, however it did (quit, App.Quit, a start that failed in main, abort, an error out of an iteration,
+// a script that paused it with Module.pauseMainLoop), so lub has ended.
 let lubIterated = false;
 function watchLoop() {
   if (controlRefused) return;

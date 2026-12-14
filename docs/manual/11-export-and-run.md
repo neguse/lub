@@ -101,6 +101,7 @@ lub が書く行は UTF-8 で、文字列の中の UTF-8 でない byte (命令�
 
 lub は命令が言うときだけ frame を進め、reload を当てる。
 入力も命令だけから入り、OS の key、mouse、gamepad は届かない (窓を閉じることと大きさを変えることだけは届く)。
+frame loop の回り方も命令だけが決め、環境変数 `SDL_MAIN_CALLBACK_RATE` (SDL の hint) は効かない。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
 `--fixed-dt` のとき、ゲームが読む時計 (`Sys.Seconds`) は frame で進むので、命令の間に経った時間はゲームに見えない。
 それでも run ごとに変わるのは、seed を渡さない `new Random()` の列と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`) で、同じ画像にしたいゲームはこれらで絵を変えない。
@@ -212,8 +213,10 @@ const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"
 - lub が終わると、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。
   - 最初に reject される `send` の error は、lub が最後の答えの後に書いた行を `lines` (文字列の配列) に持つ。native で標準出力の終わりの前に読める行にあたる。たとえば `OnInit` で `App.Quit` を呼ぶゲームなら、`OnInit` と `OnQuit` が書いた行が入る。ほかの error の `lines` は空。
   - page が lub を動いているとみなすのは、lub が起動を終え (lub.js が lub の runtime を page に渡し、lub.wasm が読め、lub の `main` が戻る)、その後は browser の frame loop の 1 回ごとに lub の frame loop を 1 回終えている間だけ。そのため `quit`、ゲームの `App.Quit`、起動の失敗 (`--control` と `--capture` を組んだとき、WebGPU が使えない、lub.js か lub.wasm が読めないか lub のものでない)、wasm の abort や trap のどれでも、lub は終わる。
+  - page の script は lub の frame loop を止めない (emscripten の `Module.pauseMainLoop` を呼ばない)。止めると、page は lub が終わったとみなす。
 
 lub は browser の frame loop (`requestAnimationFrame`) の 1 回ごとに、命令が無ければ待ち、`run` なら 1 frame 進め、`wait` の `reload` なら 1 度 file を見る。
+`--control` の下では、`setFiles` の `env` に `SDL_MAIN_CALLBACK_RATE` があっても、lub の frame loop は browser の frame loop の 1 回ごとに回る。
 browser では GPU から画像を読むのを待って止まれないので、`capture` は画像が届いた後の回で答える。
 `send` が渡した行は次の回に取られ、答えは lub がその行を書いたときに `send` の結果になる。
 そのため page と lub の間で frame がずれることはなく、`--fixed-dt` と組めば同じ命令の列は同じ行と同じ画像を返す。
