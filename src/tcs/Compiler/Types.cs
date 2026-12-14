@@ -747,6 +747,8 @@ public sealed class Symbol
     public bool HasBody;
     // A positional member of a record: its property, and the constructor that takes them all
     public bool IsPositional;
+    // A member written private, or with no access modifier in a class or a struct (Declarer.MarkPrivate)
+    public bool IsPrivate;
     // A property declaration none of whose accessors has a body: it is its field
     public bool IsBodiless;
     // A property reached through its accessors: one of an interface, or one the program declares with an accessor that has a body / expression body
@@ -775,6 +777,7 @@ public sealed class Symbol
         Operator = from.Operator;
         HasBody = from.HasBody;
         IsPositional = from.IsPositional;
+        IsPrivate = from.IsPrivate;
         IsBodiless = from.IsBodiless;
         IsExpressionBodied = from.IsExpressionBodied;
         SetterFirst = from.SetterFirst;

@@ -169,8 +169,10 @@ public sealed class Declarer
         foreach (var t in _c.Types) DeclareHeader(t);
         CheckInterfaceCycles();
         foreach (var t in _c.Types) DeclareMembers(t);
+        foreach (var t in _c.Types) MarkPrivate(t);
         foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) AssignIlNames(t);
+        CheckHostNames();
         CheckStructCycles();
     }
 
@@ -1453,6 +1455,100 @@ public sealed class Declarer
         {
             if (m.Kind == SymKind.EnumMember) m.IlName = Names.HostConst(m.Name);
             else m.IlName = Names.HostMember(m.Name);
+        }
+    }
+
+    // ---- host names ----
+
+    // The host binds a --ref declaration by its host name: a type by its path (Names.HostPath), a field of a data class or a struct by its name in the layout,
+    // and a member the program reaches (one that is not private) by its name in its type; the C output binds such a host function or value by its C symbol (Names.CHost).
+    // None of these is injective (Gfx and GFX are gfx, DrawRect and draw_rect are draw_rect, a.b_c.d and a.b.c_d are tcs_host_a_b_c_d),
+    // so a declaration whose host name another --ref declaration already has is refused where it is declared.
+    // An enum has the path of what contains it and binds its members within itself. Overloads (one C# name) are refused where they are called (MethodOverload)
+    private void CheckHostNames()
+    {
+        var paths = new Dictionary<string, TypeDeclSym>();
+        var symbols = new Dictionary<string, Symbol>();
+        foreach (var t in _c.Types)
+        {
+            if (!t.IsRef) continue;
+            string path = Names.HostPath(t);
+            if (!t.IsEnum)
+            {
+                TypeDeclSym? same;
+                if (paths.TryGetValue(path, out same)) _c.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Decl);
+                else paths[path] = t;
+            }
+            var layout = new Dictionary<string, Symbol>();
+            var reached = new Dictionary<string, Symbol>();
+            foreach (var m in t.Members)
+            {
+                if (!m.IsDeclared) continue;
+                if (!m.IsStatic && !m.IsConst && (m.Kind == SymKind.Field || m.Kind == SymKind.Property && !m.IsCustomProperty))
+                {
+                    Claim(layout, Names.Member(m), m);
+                    continue;
+                }
+                if (m.IsPrivate) continue;
+                foreach (var text in ReachedTexts(m))
+                {
+                    if (!Claim(reached, text, m) || t.IsEnum) continue;
+                    // Of one path, the same C symbol is the same text, refused by Claim
+                    var symbol = Names.CHost(path + "." + text);
+                    Symbol? other;
+                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _c.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.Decl!);
+                    else symbols[symbol] = m;
+                }
+            }
+        }
+    }
+
+    // false: another member of the type has the text (refused unless the two are overloads)
+    private bool Claim(Dictionary<string, Symbol> texts, string text, Symbol m)
+    {
+        Symbol? other;
+        if (!texts.TryGetValue(text, out other))
+        {
+            texts[text] = m;
+            return true;
+        }
+        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _c.Refuse(HostNameCollision(text, MemberDisplay(other)), m.Decl!);
+        return false;
+    }
+
+    // The texts the host binds a member the program reaches by: its host name, or for a property reached through its accessors, theirs
+    private static List<string> ReachedTexts(Symbol m)
+    {
+        var texts = new List<string>();
+        if (m.IsCustomProperty)
+        {
+            if (m.HasGetter) texts.Add(Names.Getter(m));
+            if (m.HasSetter || m.IsInit) texts.Add(Names.Setter(m));
+        }
+        else if (m.Kind == SymKind.Method && m.Operator == "") texts.Add(Names.Method(m));
+        else if (m.Kind == SymKind.Field || m.Kind == SymKind.Property || m.Kind == SymKind.EnumMember) texts.Add(Names.Member(m));
+        return texts;
+    }
+
+    // Runtime: the host binds --ref declarations by their host names
+    private static Refusal HostNameCollision(string name, string other) => Refusal.Syntax("HostNameCollision(" + name + ", " + other + ")", Reason.Runtime);
+
+    // Runtime: the C output binds a host function or value by its C symbol (the tcs VM binds it by its host name)
+    private static Refusal HostCSymbolCollision(string symbol, string other) => Refusal.Syntax("HostCSymbolCollision(" + symbol + ", " + other + ")", Reason.Runtime, Outputs.C);
+
+    private static string MemberDisplay(Symbol m) => m.Owner!.SelfType().FullDisplay() + "." + m.Name;
+
+    // ---- access ----
+
+    // A member written private, or written with no access modifier in a class or a struct, is private.
+    // The members of an interface and of an enum, and the positional members of a record, are public
+    private static void MarkPrivate(TypeDeclSym t)
+    {
+        if (t.IsInterface || t.IsEnum) return;
+        foreach (var m in t.Members)
+        {
+            if (!m.IsDeclared || m.IsPositional) continue;
+            m.IsPrivate = (m.Modifiers & Mods.Private) != 0 || (m.Modifiers & (Mods.Public | Mods.Internal | Mods.Protected)) == 0;
         }
     }
 }

@@ -30,6 +30,7 @@ public static class Game
         // (T)T?
         float? quad = ring.R * 4;
         Console.WriteLine((int)(float)quad);
+        Console.WriteLine(Gfx.DrawRect(1) + " " + Gfx.Draw_Rect(2));
     }
 
     // Passes structs and out to the host as blocks in C layout

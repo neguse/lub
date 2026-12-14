@@ -524,7 +524,7 @@ PREDICATES = [
                   r"|RuntimeGlobal|ReservedClassKey", strings=True)),
 
     # lowering and IL
-    ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", False,
+    ("image-total", "IL を image にする段に、断る出口が無い (診断は binder までと assemble が出す)", True,
      lambda: find(layer("image"), r"\bnew\s+(Refusal|Diagnostic)\s*\(|\bDiagnostics\.Add\(|\.Error\(")),
     ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", True,
      lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
@@ -570,7 +570,7 @@ PREDICATES = [
      lambda: test_named("Reload_ContinuesWithANote_AndRestartsOnlyWhenItCannotContinue")),
     ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", True,
      lambda: find(files("tools/lub-gen", ".cs"), r"\"[^\"]*\b(Tcs_|tcs_m_|tcs_entry_|tcs_new_)|\"[^\"]*\bf_\"|__string", strings=True)
-     + test_named("CSymbols_DecodeToTheirIdentity")),
+     + test_named("CSymbols_DecodeToTheirIdentity") + test_named("CollidingHostNames_AreRefusedAtTheDeclaration")),
 ]
 
 

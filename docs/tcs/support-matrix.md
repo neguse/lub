@@ -388,7 +388,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 修飾子 | 状態 | 備考 |
 |--------|:----:|------|
 | `public` | **Y** | Roslyn 解決。実行時の区別は無い |
-| `private` | **Y** | Roslyn 解決。実行時の区別は無い |
+| `private` | **Y** | Roslyn 解決。実行時の区別は無い。`--ref` の型の private な member (`private` と書いたものと、class と struct の中で access の修飾子を書かないもの) を program から使うと、tcs も CS0122 (host は private な member を結ばない、§28) |
 | `protected` | **N/A** | TCS1001 `ProtectedMember` (継承は対象外、§8) |
 | `internal` | **Y** | Roslyn 解決。実行時の区別は無い |
 | `protected internal` | **N/A** | TCS1001 `ProtectedMember` |
@@ -972,7 +972,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 |------|:----:|------|
 | C# コンパイルエラー報告 | **Y** | ソース位置付き |
 | 未対応構文の診断 | **Y** | TCS1001 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有 (`struct` / `record struct` / `partial` 型 / `lock` / `nameof` など) |
-| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。tcs VM だけが持てない形 (List、Queue、HashSet、`Dictionary<K, bool>` への cast と型 test) は `tcs vm` だけを止める。analyzer は warning のまま (`.editorconfig` で上書き可能)。TCS1003 は予約した code で、出すものは無い (配列と Dictionary の値も .NET と同じく null を持つ) |
+| 未対応で build を止める | **Y** | TCS1001 / TCS1002 は error で、`tcs vm` / `tcs c` は出力を書かず exit 1 (`tcs vm --watch` と増分 session も最後に通った build を保つ)。error は止める出力 (VM、C、両方) を持ち、`tcs check` は全部を報告する。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、C の名前が同じになる 2 つの `--ref` の宣言、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs c` だけを止め、`tcs vm` は止めない。tcs VM だけが持てない形 (List、Queue、HashSet、`Dictionary<K, bool>` への cast と型 test) は `tcs vm` だけを止める。analyzer は warning のまま (`.editorconfig` で上書き可能)。TCS1003 は予約した code で、出すものは無い (配列と Dictionary の値も .NET と同じく null を持つ) |
 | 未対応 BCL API の診断 | **Y** | TCS1002 / analyzer と `tcs check` / `tcs vm` / `tcs c` で共有。core API allowlist は完全シグネチャ単位で、member 外に加えて名前だけ一致する未実装 overload も検出する。完全修飾型qualifierはmemberとして重複診断しない |
 | 複数ファイル入力 | **Y** | 共有 Compilation でクロスファイル参照 |
 | namespace 解決 | **Y** | namespace の中の型は修飾名 (§ namespace ブロック行)。entry class は `A.Color` / simple 名 (一意なら) で引ける (`tcs vm --entry` / `tcs c --entry` も C# の path `A.Color`) |
@@ -1053,4 +1053,5 @@ C# と tcs VM の意味論差のうち、正規化 (bool 表記) で吸収でき
 | BCL / TinySystem のメンバ (`List.Add`, `Math.Min`) | 組み込みの操作の表の行 | | source に宣言の無い symbol は名前を持たない |
 
 entity の C の名前は、種類ごとの prefix (`Tcs_`、`tcs_m_`、`tcs_entry_`、`tcs_new_`、`TCS_TYPE_` など、`Names.CPrefixes`) と display の符号化である。どの prefix もほかの prefix の始まりでなく、runtime と出力が自分で持つ名前はこれらの prefix の外にある (`TCS_TYPEID_STRING`、`TCS_TYPEFLAG_RECORD`、`tcs_gc_new_object` など)。
+host の名前と、C が host の関数と値を結ぶ名前 (`tcs_host_` と、host の名前の `.` を `_` にしたもの) は単射でない (`DrawRect` と `draw_rect` は `draw_rect`、`Gfx` と `GFX` は `gfx`、`a.b_c.d` と `a.b.c_d` は `tcs_host_a_b_c_d`)。host は `--ref` の宣言をこの名前で結ぶので、ほかの `--ref` の宣言と同じ名前になる宣言は、その宣言の位置で TCS1001 `HostNameCollision(draw_rect, A.F.DrawRect)` で止める (括弧の中は、同じ名前と、先にその名前を持つ宣言)。同じかを見るのは、型の path (enum を除く)、data class と struct の field の並び (private な field も含む)、型の中で program が届く member (method、static な field、accessor に本文のある property の `get_` と `set_`、enum の member) である。C の名前だけが同じもの (`a.b_c.d` と `a.b.c_d`) は TCS1001 `HostCSymbolCollision(tcs_host_a_b_c_d, A.B.C_d)` で `tcs c` だけを止める。enum は含む型か namespace の下に平らに置くが、host は enum の member を enum の中で結ぶので、別の enum の同じ名前の member (`E1.None` と `E2.None`) は止めない。field の並びの名前と host の関数の名前は結ぶ所が違うので、field の `Width` と method の `width()` も止めない。C# の名前が同じ method (overload) は、宣言でなく呼び出しを TCS1001 `MethodOverload` で止める。program は private な member に届かず (使うと CS0122)、host も field の並びの外ではそれを結ばないので、private な method、static な field、property は同じかを見ない。
 宣言の名前と local の名前に予約された綴りは無い。`--ref` の interface の実装は TCS1001 `RefInterfaceImplementation(IHostHook)` で `tcs c` だけを止める (interface 経由の呼び出しは host の名前 (`do_thing`)、実装は C# の名前 (`DoThing`) で届かない)。

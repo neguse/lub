@@ -406,7 +406,6 @@ public sealed class IlExporter
     private readonly Dictionary<string, int> _methodKeys = new Dictionary<string, int>();
     // The second and later uses of the same host method are not written out again (owner number and host name (IlName) → the first symbol seen)
     private readonly Dictionary<string, Symbol> _methodSeen = new Dictionary<string, Symbol>();
-    private readonly List<EntityId> _methodSignatures = new List<EntityId>();
     private readonly Dictionary<string, int> _valueKeys = new Dictionary<string, int>();
     private readonly Dictionary<string, int> _enumKeys = new Dictionary<string, int>();
     private readonly HashSet<int> _visited = new HashSet<int>();
@@ -432,10 +431,7 @@ public sealed class IlExporter
                 if (u.File == _c.Files[i]) uses.Add(u);
             }
             SortByPosition(uses);
-            foreach (var u in uses)
-            {
-                if (!UseForeign(u, result, enums)) return;
-            }
+            foreach (var u in uses) UseForeign(u, result, enums);
         }
         int k = 0;
         while (k < _pending.Count)
@@ -498,17 +494,18 @@ public sealed class IlExporter
         }
     }
 
-    // false: failure (a host overload with the same name); adds a diagnostic and aborts
-    private bool UseForeign(HostUse use, ExportResult result, List<ExEnum> enums)
+    // Two host methods of one host name do not reach here: Declarer refuses two declarations with one host name, a call of an overload is MethodOverload,
+    // and a use of a private member is CS0122
+    private void UseForeign(HostUse use, ExportResult result, List<ExEnum> enums)
     {
         // The type syntax of declarations (field and parameter types) also uses host types, and so does a name that is a host type
         if (use.Type != null)
         {
             ForeignType(use.Type, result, enums);
-            return true;
+            return;
         }
         var sym = use.Sym;
-        if (sym == null || sym.Owner == null || !sym.Owner.IsRef) return true;
+        if (sym == null || sym.Owner == null || !sym.Owner.IsRef) return;
         if (sym.Kind == SymKind.Field || sym.Kind == SymKind.EnumMember)
         {
             ForeignType(sym.Type, result, enums);
@@ -518,30 +515,24 @@ public sealed class IlExporter
                 AddValue(result, new ExForeignValue(key, IlTypes.Type(sym.Type)));
             }
             else ForeignType(sym.Owner.SelfType(), result, enums);
-            return true;
+            return;
         }
-        if (sym.Kind != SymKind.Method && sym.Kind != SymKind.Ctor) return true;
+        if (sym.Kind != SymKind.Method && sym.Kind != SymKind.Ctor) return;
         ForeignType(sym.Owner.SelfType(), result, enums);
         bool interfaceMethod = !sym.IsStatic && sym.Owner.DeclKind == DeclKinds.Interface;
-        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != DeclKinds.Class && !interfaceMethod) return true;
+        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != DeclKinds.Class && !interfaceMethod) return;
         // Second and later uses of a method already written out (its type is written out too)
         string seenKey = sym.Owner.Order + ":" + sym.IlName;
         Symbol? seen;
-        if (_methodSeen.TryGetValue(seenKey, out seen) && seen == sym) return true;
+        if (_methodSeen.TryGetValue(seenKey, out seen) && seen == sym) return;
         ForeignType(sym.Type, result, enums);
         if (sym.Params != null)
         {
             foreach (var p in sym.Params) ForeignType(p.Type, result, enums);
         }
         var methodKey = Names.HostPath(sym.Owner) + "." + sym.IlName;
-        var signature = sym.Id!;
         int at;
         if (!_methodKeys.TryGetValue(methodKey, out at)) at = -1;
-        if (at >= 0 && _methodSignatures[at] != signature)
-        {
-            result.Diagnostics.Add("C foreign overloads require distinct names: " + methodKey);
-            return false;
-        }
         var fm = new ExForeignMethod();
         fm.Name = methodKey;
         fm.ReturnType = IlTypes.Type(sym.Type);
@@ -566,11 +557,9 @@ public sealed class IlExporter
         else
         {
             _methodKeys[methodKey] = result.ForeignMethods.Count;
-            _methodSignatures.Add(signature);
             result.ForeignMethods.Add(fm);
         }
         if (!_methodSeen.ContainsKey(seenKey)) _methodSeen[seenKey] = sym;
-        return true;
     }
 
     private void AddValue(ExportResult result, ExForeignValue v)

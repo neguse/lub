@@ -4,7 +4,8 @@ namespace TinyCs.Tests;
 
 // A refusal names the outputs that cannot have the form it refuses. `tcs check` reports every refusal and `tcs c` stops on all of these,
 // while `tcs vm` stops only on the refusals that block the VM: the forms that only the C output cannot have (a user type that implements a
-// --ref interface, a type test or a cast to a --ref type, GC.Collect outside the entry, a call of a Main that collects) do not stop it
+// --ref interface, a type test or a cast to a --ref type, GC.Collect outside the entry, a call of a Main that collects,
+// two --ref declarations whose C symbols are one) do not stop it
 [Collection(ConsoleCollection.Name)]
 public class RefusalBlocksTests
 {
@@ -15,6 +16,8 @@ public class RefusalBlocksTests
             public interface IHook { void Run(int v); }
             public interface IPlain { int Get(); }
             public static class Host { public static object Any() => null; }
+            public static class Draw { public static void C_d() { } }
+            public static class Draw_c { public static void D() { } }
         }
         """;
 
@@ -46,6 +49,7 @@ public class RefusalBlocksTests
         "(11,17): error TCS1001: unsupported syntax: RefCast(Eng.Tex)",
         "(12,27): error TCS1001: unsupported syntax: RefInterfaceTypeTest(Eng.IPlain)",
         "(16,34): error TCS1001: unsupported syntax: CallToCollectingMain",
+        "(8,34): error TCS1001: unsupported syntax: HostCSymbolCollision(tcs_host_eng_draw_c_d, Eng.Draw.C_d)",
     ];
 
     // The same program with a form that no output has (a long)
@@ -60,6 +64,7 @@ public class RefusalBlocksTests
         "(12,27): error TCS1001: unsupported syntax: RefInterfaceTypeTest(Eng.IPlain)",
         "(13,9): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
         "(17,34): error TCS1001: unsupported syntax: CallToCollectingMain",
+        "(8,34): error TCS1001: unsupported syntax: HostCSymbolCollision(tcs_host_eng_draw_c_d, Eng.Draw.C_d)",
     ];
 
     [Fact]
@@ -102,13 +107,13 @@ public class RefusalBlocksTests
                 }
             }
             """;
-        Assert.Equal(["(7,20): error TCS1001: unsupported syntax: RefCast(Eng.Tex)", "(7,41): error TCS1001: unsupported syntax: as C"],
-            Run("check", source).Errors);
+        string[] all = ["(7,20): error TCS1001: unsupported syntax: RefCast(Eng.Tex)", "(7,41): error TCS1001: unsupported syntax: as C",
+            "(8,34): error TCS1001: unsupported syntax: HostCSymbolCollision(tcs_host_eng_draw_c_d, Eng.Draw.C_d)"];
+        Assert.Equal(all, Run("check", source).Errors);
         var vm = Run("vm", source);
         Assert.Equal(1, vm.ExitCode);
         Assert.Equal(["(7,41): error TCS1001: unsupported syntax: as C"], vm.Errors);
-        Assert.Equal(["(7,20): error TCS1001: unsupported syntax: RefCast(Eng.Tex)", "(7,41): error TCS1001: unsupported syntax: as C"],
-            Run("c", source).Errors);
+        Assert.Equal(all, Run("c", source).Errors);
     }
 
     // The positioned errors a command prints (without the path), its exit code, and whether it wrote its output

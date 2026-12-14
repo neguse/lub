@@ -315,6 +315,8 @@ public sealed class BinderState : TempSource
         if (sym != null)
         {
             if (sym.Owner == null || !sym.Owner.IsRef) return;
+            // The program is outside the --ref type, and the host binds none of its private members (Declarer.CheckHostNames)
+            if (sym.IsPrivate && !at.File.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
         }
         else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
         C.HostUses.Add(new HostUse(at.File, at.Pos, ExprDepth + deeper, sym, sym == null ? type : null));

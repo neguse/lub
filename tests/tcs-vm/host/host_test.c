@@ -134,6 +134,13 @@ static TvmStatus add(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   return TVM_OK;
 }
 
+/* DrawRect and Draw_Rect: one function, told apart by the number it adds */
+static TvmStatus draw(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
+  (void)vm;
+  r[0].i = a[0].i * 10 + *(int *)user;
+  return TVM_OK;
+}
+
 static TvmStatus len(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user) {
   (void)vm;
   (void)user;
@@ -430,7 +437,7 @@ int main(int argc, char **argv) {
     return 2;
   TvmConfig config = {0, 0, argc > 3 && strcmp(argv[3], "--gc-stress") == 0};
   TvmVm *vm = tvm_new(&config);
-  static int bias = 0;
+  static int bias = 0, one = 1, two = 2;
   if (!tvm_host(vm, "eng.gfx.begin", "o", "", begin, NULL) ||
       !tvm_host(vm, "eng.gfx.add", "ii", "i", add, &bias) ||
       !tvm_host(vm, "eng.gfx.len", "ff", "f", len, NULL) ||
@@ -445,6 +452,8 @@ int main(int argc, char **argv) {
       !tvm_host(vm, "eng.gfx.many", "i", "o", many, NULL) ||
       !tvm_host(vm, "eng.gfx.squares", "i", "o", squares, NULL) ||
       !tvm_host(vm, "eng.gfx.ring", "f", "o", ring, NULL) ||
+      !tvm_host(vm, "eng.gfx.draw_rect", "i", "i", draw, &one) ||
+      !tvm_host(vm, "eng.gfx.draw__rect", "i", "i", draw, &two) ||
       !tvm_host(vm, "eng.circle.area", "o", "f", area, NULL) ||
       !tvm_host(vm, "eng.phys.dot", "S{Eng.Vec2}S{Eng.Vec2}", "f", dot, NULL) ||
       !tvm_host(vm, "eng.phys.center", "S{Eng.Box2}", "S{Eng.Vec2}", center,
