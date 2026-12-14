@@ -158,26 +158,54 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   lub_tcs_shutdown();
 }
 #else
+// The value of the option at argv[*i], or NULL after an error line when it is
+// missing or empty, or when the option was given before (*seen): the same
+// errors as the tcs VM player (src/vm_args.c) and .NET execution give
+static const char *option_value(int argc, char **argv, int *i, const char *what,
+                                bool *seen) {
+  const char *option = argv[*i];
+  if (*i + 1 >= argc || !argv[*i + 1][0]) {
+    fprintf(stderr, "lub: %s needs %s\n", option, what);
+    return NULL;
+  }
+  if (*seen) {
+    fprintf(stderr, "lub: %s is given twice\n", option);
+    return NULL;
+  }
+  *seen = true;
+  return argv[++*i];
+}
+
 int main(int argc, char **argv) {
   LubHostOpts opts = {0};
+  bool backend = false, fixed_dt = false, capture = false,
+       capture_frame = false;
   for (int i = 1; i < argc; i++) {
+    const char *value;
     if (!strcmp(argv[i], "--digest"))
       opts.digest = true;
-    else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
-      opts.fixed_dt = strtof(argv[++i], NULL);
-    else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
-      opts.capture_frame = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--headless"))
       opts.headless = true;
-    else if (!strcmp(argv[i], "--backend") && i + 1 < argc && argv[i + 1][0]) {
-      const char *backend = argv[++i];
-      opts.backend = (LubStr){backend, (int32_t)strlen(backend)};
-    } else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
-      const char *path = argv[++i];
-      opts.capture_path = (LubStr){path, (int32_t)strlen(path)};
+    else if (!strcmp(argv[i], "--backend")) {
+      if (!(value =
+                option_value(argc, argv, &i, "<backend>[:<device>]", &backend)))
+        return 1;
+      opts.backend = (LubStr){value, (int32_t)strlen(value)};
+    } else if (!strcmp(argv[i], "--fixed-dt")) {
+      if (!(value = option_value(argc, argv, &i, "S", &fixed_dt)))
+        return 1;
+      opts.fixed_dt = strtof(value, NULL);
+    } else if (!strcmp(argv[i], "--capture-frame")) {
+      if (!(value = option_value(argc, argv, &i, "N", &capture_frame)))
+        return 1;
+      opts.capture_frame = atoi(value);
+    } else if (!strcmp(argv[i], "--capture")) {
+      if (!(value = option_value(argc, argv, &i, "PNG", &capture)))
+        return 1;
+      opts.capture_path = (LubStr){value, (int32_t)strlen(value)};
     } else {
-      fprintf(stderr, "Unknown argument: %s\n", argv[i]);
-      return 2;
+      fprintf(stderr, "lub: unknown argument %s\n", argv[i]);
+      return 1;
     }
   }
   tcs_lub_context = lub_host_create(&opts);

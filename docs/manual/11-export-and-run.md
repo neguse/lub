@@ -33,6 +33,9 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
+値を取るオプションに値が無いとき (空の値も含む)、同じオプションを 2 回書いたとき (`--extension` だけは何度でも書ける)、知らないオプションを書いたときは、lub は起動の時点で error で終わる (終了コードは 1)。
+tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプションについて同じ error を出す。
+
 ### 描く backend と device を選ぶ (`--backend`)
 
 `--backend <backend>[:<device>]` で、どのグラフィックスバックエンドで、どの device に描くかを選ぶ。
