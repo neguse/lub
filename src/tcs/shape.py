@@ -515,8 +515,8 @@ PREDICATES = [
     ("parse-pure", "parse は text だけの関数: file の役割を読まず、入力の source は書き換わらない", True,
      lambda: find(layer("ast"), r"\b(IsRef|IsLibrary)\b")
      + [f"SourceFile.{n} is not readonly" for n in FIELD.findall(class_body(COMPILER + "/Text.cs", "SourceFile"))]),
-    ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", False,
-     lambda: test_named("TriviaEdit_KeepsEverySyntaxHash")),
+    ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", True,
+     lambda: test_named("TriviaEdit_KeepsEverySyntaxHash") + test_named("TokenEdit_ChangesOnlyTheHashItIsIn")),
     ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", False,
      lambda: find(compiler("Session.cs"), r"\bQualifiedPrefixes\b")
      + test_named("EditingOneBody_KeepsTheSymbolTable")),

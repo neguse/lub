@@ -375,12 +375,25 @@ public sealed record PropertyPatternSyntax(int First, int Last, TypeSyntax? Type
 // `A: p`, `B.C: q` (Name is the dotted name)
 public sealed record SubpatternSyntax(int First, int Last, string Name, PatternSyntax Pattern) : Syntax;
 
-// One parsed file: its tokens and its tree. Parser.Parse makes it from the text of the source alone, and nothing writes to it afterwards
+// One parsed file: its tokens and its tree. Parser.Parse makes it from the text of the source alone, and nothing writes to it afterwards.
+//
+// Hashes. The signature of a declaration and each body have a hash of their tokens: of the kind and the text as written of each token, in order,
+// without trivia and without positions, so an edit of whitespace or comments changes none of them. Whitespace is not trivia between `>` and `>` or `>=`
+// and between `?` and `[`: the parser joins adjacent ones into one operator, so a `>` or a `?` that touches such a next token is hashed as joined.
+// The tokens of a declaration's signature (SigHash) are its tokens without those of its bodies and of the declarations inside it.
+// Constant initializers, default parameter values, enum member values, attribute arguments and a constructor's `: this(...)` are signature tokens.
+// The bodies are the bodies of methods, constructors, operators and accessors (BodySyntax), field and property initializers, and the top-level statements.
+// The hashes are computed when asked: hashing every token of a compile costs more than the parse.
 public sealed class SyntaxFile
 {
+    // The seed of the hashes: the version of what they hash. Change it when that changes
+    private const int HashFormat = 1;
+
     public readonly SourceFile Source;
     public readonly TokenList Tokens;
     public readonly CompilationUnitSyntax Root;
+    // Every declaration (MemberSyntax: namespaces, types, members, enum members) in pre-order: what a position of a declaration indexes
+    public readonly List<MemberSyntax> Decls = new List<MemberSyntax>();
     // Malformed text, and what the lexer's tables do not have (directives, the values of literals)
     public readonly List<Diagnostic> Diagnostics;
     // The forms the parser reads that the subset does not have. A --ref file is read for its declarations only, so the session reports none of them for one
@@ -393,6 +406,149 @@ public sealed class SyntaxFile
         Root = root;
         Diagnostics = diagnostics;
         Refused = refused;
+        AddDecls(root.Members);
+    }
+
+    private void AddDecls(List<MemberSyntax>? members)
+    {
+        if (members == null) return;
+        foreach (var m in members)
+        {
+            Decls.Add(m);
+            if (m is NamespaceSyntax n) AddDecls(n.Members);
+            else if (m is TypeDeclSyntax t) AddDecls(t.Members);
+        }
+    }
+
+    // The hash of the signature of a declaration
+    public Hash128 SigHash(MemberSyntax d)
+    {
+        var h = new Hasher(HashFormat);
+        HashRange(h, d.First, d.Last, Excluded(d));
+        return h.Finish();
+    }
+
+    // The hash of a body: a BodySyntax, or the initializer of a field or a property
+    public Hash128 BodyHash(Syntax body)
+    {
+        var h = new Hasher(HashFormat);
+        HashRange(h, body.First, body.Last, null);
+        return h.Finish();
+    }
+
+    // The hash of the top-level statements of the file, as one body
+    public Hash128 StatementsHash()
+    {
+        var h = new Hasher(HashFormat);
+        if (Root.Statements != null)
+        {
+            foreach (var st in Root.Statements) HashRange(h, st.First, st.Last, null);
+        }
+        return h.Finish();
+    }
+
+    // The hash of every signature of the file: the tokens outside every declaration and body (the using directives), then the signature of each declaration in Decls order
+    public Hash128 SignatureHash()
+    {
+        var h = new Hasher(HashFormat);
+        var outside = new List<Syntax>();
+        if (Root.Members != null)
+        {
+            foreach (var m in Root.Members) outside.Add(m);
+        }
+        if (Root.Statements != null)
+        {
+            foreach (var st in Root.Statements) outside.Add(st);
+        }
+        HashRange(h, Root.First, Root.Last, outside);
+        foreach (var d in Decls) h.Hash(SigHash(d));
+        return h.Finish();
+    }
+
+    // The bodies of a declaration: each is hashed by BodyHash, and its tokens are not in the declaration's signature
+    public List<Syntax> Bodies(MemberSyntax d)
+    {
+        var r = new List<Syntax>();
+        if (d is MethodSyntax m && m.Body != null) r.Add(m.Body);
+        else if (d is CtorSyntax c && c.Body != null) r.Add(c.Body);
+        else if (d is OperatorSyntax o && o.Body != null) r.Add(o.Body);
+        else if (d is PropertySyntax p)
+        {
+            if (p.Get != null && p.Get.Body != null) r.Add(p.Get.Body);
+            if (p.Set != null && p.Set.Body != null) r.Add(p.Set.Body);
+            if (p.Init != null) r.Add(p.Init);
+        }
+        else if (d is FieldSyntax f && (f.Mods & Mods.Const) == 0)
+        {
+            foreach (var v in f.Vars)
+            {
+                if (v.Init != null) r.Add(v.Init);
+            }
+        }
+        return r;
+    }
+
+    // The parts of a declaration that its signature leaves out, in source order: its bodies and the declarations inside it
+    private List<Syntax> Excluded(MemberSyntax d)
+    {
+        List<MemberSyntax>? inner = null;
+        if (d is NamespaceSyntax n) inner = n.Members;
+        else if (d is TypeDeclSyntax t) inner = t.Members;
+        var r = Bodies(d);
+        if (inner != null)
+        {
+            foreach (var m in inner) r.Add(m);
+        }
+        return r;
+    }
+
+    // Hashes the tokens first to last, without the tokens of the nodes of skip (which are inside the range and do not overlap)
+    private void HashRange(Hasher h, int first, int last, List<Syntax>? skip)
+    {
+        var sorted = new List<Syntax>();
+        if (skip != null)
+        {
+            foreach (var x in skip)
+            {
+                if (x.Last < x.First) continue;
+                int at = sorted.Count;
+                while (at > 0 && sorted[at - 1].First > x.First) at--;
+                sorted.Insert(at, x);
+            }
+        }
+        int k = 0;
+        int i = first;
+        while (i <= last)
+        {
+            if (k < sorted.Count && sorted[k].First == i)
+            {
+                i = sorted[k].Last + 1;
+                k++;
+                continue;
+            }
+            HashToken(h, i);
+            i++;
+        }
+    }
+
+    private void HashToken(Hasher h, int i)
+    {
+        h.Int((int)Tokens.Kind[i]);
+        int start = Tokens.Start[i];
+        int end = Tokens.End[i];
+        h.Int(end - start);
+        var b = Source.Bytes;
+        for (int p = start; p < end; p++) h.Byte(b[p]);
+        if (Joins(i)) h.Int(1);
+    }
+
+    // Whether token i is a `>` the parser joins with the `>` or `>=` right after it, or a `?` it joins with the `[` right after it
+    private bool Joins(int i)
+    {
+        int next = i + 1;
+        if (Tokens.Kind[i] != TokenKind.Punct || next >= Tokens.Count || Tokens.Kind[next] != TokenKind.Punct || Tokens.SpaceBefore(next)) return false;
+        if (Tokens.Text[i] == ">") return Tokens.Text[next] == ">" || Tokens.Text[next] == ">=";
+        return Tokens.Text[i] == "?" && Tokens.Text[next] == "[";
     }
 
     // `#nullable enable` is written in the file
