@@ -451,7 +451,8 @@ public sealed class SubsetChecks
 
     private static bool IsBoolType(TypeSym? t) => t != null && t.Kind == TypeKind.Bool;
 
-    // An interface check on a class is decided by its implementation list. Interfaces not in the list (host, generic) and inputs without a list (not reference types) are left out
+    // An interface check on a class is decided by the list of interfaces its runtime type implements. Inputs without a list (not reference types) and interfaces
+    // the list cannot answer for are left out
     private void CheckInterfaceTypeTest(TypeSym? input, TypeSym? type, Node at)
     {
         if (type == null || type.Kind != TypeKind.Interface) return;
@@ -460,7 +461,19 @@ public sealed class SubsetChecks
         bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
         // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
         if (refInput && !generic && type.Decl != null && type.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
-        else if (!refInput || generic || type.Decl == null) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
+        // Runtime: the list holds the closed interfaces of the program. A generic --ref interface is not in it, and .NET matches a variant interface also by
+        // the interfaces its variance converts to (a C : I<string> is an I<object> for `interface I<out T>`), which the list does not hold
+        else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
+    }
+
+    private static bool IsVariant(TypeDeclSym t)
+    {
+        if (t.Decl.List2 == null) return false;
+        foreach (var tp in t.Decl.List2)
+        {
+            if (tp.Has(Mods.In) || tp.Has(Mods.Out)) return true;
+        }
+        return false;
     }
 
     // Type tests and casts to --ref classes (and to non-generic --ref interfaces for casts), where the value is inspected at run time (a reference-type or
