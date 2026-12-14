@@ -142,7 +142,7 @@ public class NodeFamilyTests
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
     }
 
-    // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport):
+    // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport, with Session.VerifyStages):
     // a tree with a kind its stage does not have is an internal error of the export
     [Fact]
     public void EveryCorpusBody_PassesEveryStageVerifier()
@@ -158,7 +158,9 @@ public class NodeFamilyTests
                 inputs.SourceFile(f);
             }
         }
-        var result = TcsCompile.IlSession(inputs).Compile();
+        var session = TcsCompile.IlSession(inputs);
+        session.VerifyStages = true;
+        var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics.Take(5)));
         Assert.Empty(result.Export!.InternalErrors);
     }
