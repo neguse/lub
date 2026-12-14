@@ -46,6 +46,8 @@ public sealed class ExMethod
 public sealed class ExCtor
 {
     public List<string> Parameters = new List<string>();
+    // The positional constructor of a record: the field each parameter is stored in (empty for another constructor)
+    public List<string> ParameterFields = new List<string>();
     public List<IlType> ParameterTypes = new List<IlType>();
     public IlBlock? Body;
     public List<IlExpr> BaseArgs = new List<IlExpr>();
@@ -1289,21 +1291,31 @@ public sealed class IlExporter
         return type == IlType.Unknown ? null : type;
     }
 
+    private static Symbol PositionalCtor(TypeDeclSym t)
+    {
+        foreach (var c in t.Ctors)
+        {
+            if (c.IsPositional) return c;
+        }
+        return null!;
+    }
+
     private List<ExCtor> BuildCtors(TypeDeclSym t)
     {
         var r = new List<ExCtor>();
         var open = t.Open != null ? t.Open : t;
         if (t.IsRecord && open.RecordParams != null && open.RecordParams.Count > 0)
         {
-            // Positional constructor: assigns to fields in declaration order
+            // Positional constructor: assigns to fields in declaration order. The initializers of the instance members read its parameters by these names
             var ctor = new ExCtor();
             var body = new List<IlStat>();
+            ctor.Parameters = ParameterNames(PositionalCtor(open));
             for (int i = 0; i < open.RecordParams.Count; i++)
             {
                 string name = open.RecordParams[i].Name;
-                ctor.Parameters.Add(name);
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? IlTypes.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(name, ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                ctor.ParameterFields.Add(RecordFieldName(t, name));
+                body.Add(new IlAssign(new IlField(new IlVar("self", IlTypes.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);

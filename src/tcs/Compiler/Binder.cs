@@ -547,6 +547,38 @@ public sealed class Binder
         return m.ConstVal!;
     }
 
+    // The initializer of the field or property m: an instance one reads no instance member (CS0236, CS0027), and in a record it reads the parameters of
+    // the positional constructor, which C# puts in scope there
+    private void EnterInitializer(TypeDeclSym t, Symbol m)
+    {
+        EnterType(t, m, m.IsStatic);
+        _b.InstanceFieldInit = !m.IsStatic;
+        var positional = m.IsStatic ? null : PositionalParams(t);
+        if (positional == null) return;
+        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], t.Decl.A!.Item(i));
+    }
+
+    // The parameters of the positional constructor of a record (null for another type), one local each, made once: every initializer reads the same
+    // locals, and so the IL of an initializer names the parameters of the constructor that runs it
+    private List<LocalSym>? PositionalParams(TypeDeclSym t)
+    {
+        foreach (var c in t.Ctors)
+        {
+            if (!c.IsPositional || c.Params == null) continue;
+            if (_c.Bodies.Params.TryGetValue(c, out var made)) return made;
+            var locals = new List<LocalSym>();
+            foreach (var p in c.Params)
+            {
+                var l = new LocalSym(p.Name, p.Type);
+                l.IsParam = true;
+                locals.Add(l);
+            }
+            _c.Bodies.Params[c] = locals;
+            return locals;
+        }
+        return null;
+    }
+
     private void BindType(TypeDeclSym t)
     {
         foreach (var m in t.Members)
@@ -559,8 +591,7 @@ public sealed class Binder
                 case SymKind.Field:
                     if (decl.A != null && !m.IsConst)
                     {
-                        EnterType(t, m, m.IsStatic);
-                        _b.InstanceFieldInit = !m.IsStatic && !t.IsRecord;
+                        EnterInitializer(t, m);
                         ValueBody(decl, decl.A, m.Type, true, false);
                         _b.InstanceFieldInit = false;
                         _c.Bodies.Initials[m] = _valueBody!;
@@ -585,8 +616,7 @@ public sealed class Binder
                     }
                     if (decl.D != null)
                     {
-                        EnterType(t, m, m.IsStatic);
-                        _b.InstanceFieldInit = !m.IsStatic && !t.IsRecord;
+                        EnterInitializer(t, m);
                         mark = _c.Diags.Items.Count;
                         ValueBody(decl, decl.D, m.Type, true, false);
                         _b.InstanceFieldInit = false;
@@ -623,6 +653,8 @@ public sealed class Binder
             EnterType(t, ctor, false);
             int mark = _c.Diags.Items.Count;
             DeclareParams(decl, ctor);
+            // A record with a parameter list is made by its positional constructor, which every other constructor calls
+            if (t.RecordParams != null && decl.D == null) Error("CS8862", "A constructor declared in a type with parameter list must have 'this' constructor initializer.", decl);
             if (decl.D != null)
             {
                 if (decl.D.Text == "base") _c.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), decl.D);

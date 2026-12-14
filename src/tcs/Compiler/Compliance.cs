@@ -137,8 +137,6 @@ public sealed class Compliance
         if (isStruct && m.Kind == NodeKind.Ctor && !m.Has(Mods.Static) && m.Count == 0) Report(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), m);
         // Reject interface fields
         if (owner.Value == DeclKinds.Interface && m.Kind == NodeKind.Field) Report(Refusal.Syntax("InterfaceField", Reason.Semantic), m);
-        // A record class body may contain only methods, operators, static fields and auto properties, and types
-        if (owner.Value == DeclKinds.RecordClass && !IsRecordClassMember(m)) Report(Refusal.Syntax("member: " + RoslynMemberKind(m), Reason.Semantic), m);
         Attributes(m.D);
         switch (m.Kind)
         {
@@ -180,34 +178,6 @@ public sealed class Compliance
                 Body(m);
                 return;
         }
-    }
-
-    private static bool IsRecordClassMember(Node m)
-    {
-        switch (m.Kind)
-        {
-            case NodeKind.Method:
-                return true;
-            case NodeKind.OperatorDecl:
-                return IsSupportedOperator(m.Text, m.Count);
-            case NodeKind.Field:
-                return m.Has(Mods.Static) || m.Has(Mods.Const);
-            case NodeKind.Property:
-                return m.Has(Mods.Static) && IsAutoAccessor(m.B) && IsAutoAccessor(m.C);
-        }
-        return false;
-    }
-
-    private static string RoslynMemberKind(Node m)
-    {
-        switch (m.Kind)
-        {
-            case NodeKind.Field: return "FieldDeclaration";
-            case NodeKind.Property: return "PropertyDeclaration";
-            case NodeKind.Ctor: return "ConstructorDeclaration";
-            case NodeKind.OperatorDecl: return "OperatorDeclaration";
-        }
-        return "MemberDeclaration";
     }
 
     private static bool IsAutoAccessor(Node? acc) => acc == null || acc.A == null && acc.B == null;

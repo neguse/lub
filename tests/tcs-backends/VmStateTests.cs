@@ -248,6 +248,32 @@ public class VmStateTests
         Assert.Equal(expected, stdout);
     }
 
+    // Adding a field to a record whose initializer reads the parameters of the positional constructor: each live record gets the value the initializer
+    // gives from the parameters the record was made with (the fields the constructor stored them in)
+    [Fact]
+    public void AddedRecordField_ReadsTheParametersOfEachRecordLikeAReload()
+    {
+        if (!Backends.VmEnabled) return;
+        const string v1 = Header + """
+            public record Foe(int Hp, string Name) { public int Hits; }
+            public static class Game
+            {
+                static List<Foe> foes = new List<Foe>();
+                public static void Setup() { foes.Add(new Foe(3, "a")); foes.Add(new Foe(5, "b")); }
+                public static void Frame() { foreach (var f in foes) f.Hits++; }
+                public static void Report() { }
+            }
+            """;
+        var v2 = v1.Replace("public int Hits; }", "public int Hits; public int Max = Hp * 2; public Func<string> Tag = () => Name + Hp; }")
+            .Replace("public static void Report() { }", "public static void Report() { foreach (var f in foes) Console.WriteLine($\"{f.Hits} {f.Max} {f.Tag()}\"); }");
+        var reloaded = Backends.RunVmReload([v1], [v2], "Game", 2);
+        Assert.True(reloaded.ExitCode == 0, reloaded.Stderr);
+        var (_, code, stdout, stderr) = Backends.RunVmState([v1], [v2], "Game", 2, 2);
+        Assert.True(code == 0, stderr);
+        Assert.Equal(reloaded.Stdout, stdout);
+        Assert.Equal("2 6 a3\n2 10 b5", stdout);
+    }
+
     // A game whose struct sits in every kind of holder: a struct in a struct, `T?`, a tuple, a captured variable (a cell), a Dictionary value, statics
     private const string Deep = Header + """
         public struct Pt { public int X; public float Y; }
