@@ -55,8 +55,8 @@ tcs/
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
     Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
     Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。Bound.cs の record が木の定義で、各 kind が持てる stage (binder、instantiate、pattern、order、copy の出口) も record の前の行に書く。BoundNodes.cs (node の子の列挙、子が変わらなければ同じ node を返す書き換え、木の hash、stage ごとの検査) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
-    Reach.cs             bound tree の上で、制御が届くか (C# §13.2。文、break と continue、全体が定数の条件) を決める。body の終わり (CS0161、CS1643) と switch の section の終わり (CS0163)。binder (lambda の戻り値の型の推論) と flow の pass が読む
-    Flow.cs              bound tree の上の flow analysis。local が代入済みかを評価の順にたどり、代入されていない local と out parameter (CS0165、CS0269、CS0177) を決める
+    Reach.cs             bound tree の上で、制御が届くか (C# §13.2。文、break と continue、全体が定数の条件) を決める。body の終わりに届くかと、終わりに届く switch の section を返す。binder (lambda の戻り値の型の推論) と flow analysis が読む
+    Flow.cs              bound tree の上の flow analysis。1 つの bound body を受け取り、local が代入済みかを評価の順にたどって、代入されていない local と out parameter (CS0165、CS0269、CS0177) と body の終わりの事実を値で返す
     LowerPatterns.cs     bound tree の上で、pattern の判定 (is、switch 文、switch 式) を、比較と型の test、&&、||、if の連鎖、文の並びを持つ式にする。order の前に走る
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
     Places.cs            bound tree の place が実行の時に変数 (local、struct の this、object の field、static field、配列の要素、変数の中の struct の field) かどうか。Order.cs と Copy.cs が読む
@@ -138,10 +138,12 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
   - bind した body は `Bodies.cs` の表に、それが body である symbol で入る (method、getter と setter、初期値、parameter の default)。binder の後の段は syntax を読まず、symbol table とこの表を読む。宣言が言うこと (modifier、operator、body の有無、property の形) は symbol が持つ
   - local の IL での名前は、全部を bind した後に binder が付ける (`LocalNames.cs`)。C# の名前のままで、同じ member の同じ名前の pattern 変数だけを分ける
   - body の bind の終わりに、binder は local と lambda について書く (`LocalFacts.cs`): local の番号 (宣言する関数の中で、parameter が先)、宣言する lambda、lambda の番号 (書かれた関数の中で書かれた順)、式の途中で書かれるか (値の位置の代入と out 引数、struct を書きうる method、分解の先、pattern の変数)、宣言しない lambda が書くか、struct の `this` が式の途中で書かれるか。order の pass は木を探さずにこれを読み、読んだ後の operand が値を変えうる local の読みを一時の変数に置く。generic の body は開いたまま 1 度だけ見るので、型引数が struct なら書きうる呼び出し (制約ごしの呼び出し、`T` の値の `ToString()` と文字列) も書くものに数える
-- 制御が届くか (C# §13.2) を決めるのは `Reach.cs` だけである。文の終わりに届くかを、文の kind ごとに子の文の終わりと break、continue から決め、全体が定数の条件だけが道を閉じる。lambda の body は別の body で、Reach はその中に入らない。switch の section の終わりに届けば CS0163 を報告する
+- 制御が届くか (C# §13.2) を決めるのは `Reach.cs` だけである。文の終わりに届くかを、文の kind ごとに子の文の終わりと break、continue から決め、全体が定数の条件だけが道を閉じる。lambda の body は別の body で、Reach はその中に入らない。終わりに届く switch の section は呼んだ側に返し、報告はしない
 - flow analysis (`Flow.cs`) は、body の bound tree (binder が返す、lowering の前の木) の上で走る。状態は、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4) である。return、break、continue の後と、条件が取らない値の側では、どの local も代入済みとする。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
-  - 診断: 代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)。body の終わりに届くこと (値を返す member は CS0161、値を返す lambda は CS1643) は、flow の pass が Reach に聞いて報告する
-  - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後でその bound tree を flow に渡す。binder が C# の error を出した body と、binder が断った body は flow に渡らないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ bind して検査する
+  - flow analysis は 1 つの bound body の関数 (`Flow.Analyze`) である。木と、binder が local に書いた事実だけを読み、syntax、binder の状態、static な状態を読まず、木と symbol を書かず、見つけたものを `FlowResult` で返す
+  - 診断: 代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)。switch の section の終わりに届くこと (CS0163) と、値を返す lambda の body の終わりに届くこと (CS1643) は、Reach に聞いて報告する。診断は file を持たず、位置は body の先頭からの相対である
+  - body の終わりのこと (終わりに届くか、そこで代入されていない out parameter) は事実として返す。bound body は自分がどの member の body かを持たないので、呼んだ側 (binder) がそれを member の位置の CS0161 (値を返す member) と CS0177 にする
+  - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後でその body を flow に渡し、返った診断を body の file の位置に置く。binder が C# の error を出した body と、binder が断った body は flow に渡らないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ bind して検査する
   - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) は、binder が flow を呼ばずに、その block の bound tree を Reach に聞く。flow も、switch の section が常に走るかと定数の条件の判断を Reach から読む
   - 代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
 - 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、型を見る TCS1001) は Declarer と Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす

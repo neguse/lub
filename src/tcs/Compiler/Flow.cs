@@ -57,19 +57,41 @@ public sealed class FlowState
     }
 }
 
-// The flow analysis of one body, on the bound tree the builder gives (before any lowering): it follows control through the statements and the expressions
+// What the flow analysis found in one body: the diagnostics of its statements, and what C# decides at the end of the body.
+// The diagnostics have no file and a position relative to the anchor of the body (BoundPos.None for none): the caller places them in the file of the body.
+// What is said of the end is for the caller to report at the member the body is of, which a bound body does not know: a body that gives a value and whose
+// end control reaches (CS0161), and the out parameters it leaves unassigned there (CS0177).
+public sealed class FlowResult
+{
+    public readonly List<Diagnostic> Diagnostics;
+    // Whether control reaches the end of the body (Reach decides it)
+    public readonly bool EndReachable;
+    // The out parameters of the body that are not assigned where control reaches its end; empty when control does not reach it
+    public readonly List<LocalSym> UnassignedAtEnd;
+
+    public FlowResult(List<Diagnostic> diagnostics, bool endReachable, List<LocalSym> unassignedAtEnd)
+    {
+        Diagnostics = diagnostics;
+        EndReachable = endReachable;
+        UnassignedAtEnd = unassignedAtEnd;
+    }
+}
+
+// The flow analysis of one body, on the bound tree the binder gives (before any lowering): it follows control through the statements and the expressions
 // in the order they are evaluated, with a FlowState at each point, and reports what C# decides from that state.
 // - CS0165: a local that is not assigned where it is declared (LocalSym.Tracked: no initializer, the variable of a pattern, `out var`) is read at a point where it is not assigned.
 // - CS0269: an out parameter is read at a point where it is not assigned.
-// - CS0177: a return is reached at a point where an out parameter is not assigned. For the end of the body the binder reports it, from AssignedAtEnd.
-// - CS1643: control reaches the end of the body of a function value that gives a value (what control reaches is Reach's).
+// - CS0177: a return is reached at a point where an out parameter is not assigned. For the end of the body the result says which (FlowResult.UnassignedAtEnd).
+// - CS0163: control reaches the end of a switch section; CS1643: control reaches the end of the body of a function value that gives a value (what control reaches is Reach's).
 //
 // Each node kind has one transfer: what the state is after it, given the state before it. A condition has two states after it, one for true and one for false
 // (Cond): `&&`, `||`, `!` and a constant give different ones. A loop needs no iteration: its body only adds assignments, so the state where the body starts is
 // the state where the loop is entered. The body of a function value is checked with the state where the value is made, and nothing it does flows out.
+//
+// The analysis is a function of the body: it reads the tree and the facts the binder wrote on its locals, and writes nothing but the state of its own walk.
 public sealed class Flow
 {
-    private readonly Diagnostics _diags;
+    private readonly List<Diagnostic> _found = new List<Diagnostic>();
     private FlowState _s = new FlowState();
     // The two states after the condition Cond just walked
     private FlowState _whenTrue = new FlowState();
@@ -83,30 +105,43 @@ public sealed class Flow
     private List<bool> _isLoop = new List<bool>();
     // A local is reported once in a body
     private readonly HashSet<LocalSym> _reported = new HashSet<LocalSym>();
-    // The out parameters of the body being checked (null: none, and inside a function value)
+    // The out parameters of the body being walked (null: none, and inside a function value)
     private List<LocalSym>? _outs;
-    // The state at the end of the body Body checked last
-    private FlowState _end = new FlowState();
 
-    // Whether a tracked local is assigned at the end of the body Body checked last
-    public bool AssignedAtEnd(LocalSym local) => !local.Tracked || _end.Has(local);
-
-    public Flow(Diagnostics diags)
-    {
-        _diags = diags;
-    }
-
-    // Checks one body, of a member with these out parameters (null: none). The same Flow checks any number of bodies, one after another
-    public void Body(BoundBlock body, List<LocalSym>? outs)
+    private Flow(List<LocalSym>? outs)
     {
         _outs = outs;
-        _s = new FlowState();
-        _breaks.Clear();
-        _continues.Clear();
-        _isLoop.Clear();
-        _reported.Clear();
-        Block(body);
-        _end = _s;
+    }
+
+    /// <summary>bind した body (C# の error が無く、木のあるもの) の flow analysis。body の木と local の事実だけを読み、何も書かない。</summary>
+    public static FlowResult Analyze(BoundBody body)
+    {
+        var block = body.Block!;
+        var flow = new Flow(OutsOf(body));
+        flow.Block(block);
+        bool end = flow.EndReachable(block);
+        var unassigned = new List<LocalSym>();
+        if (end && flow._outs != null)
+        {
+            foreach (var o in flow._outs)
+            {
+                if (o.Tracked && !flow._s.Has(o)) unassigned.Add(o);
+            }
+        }
+        return new FlowResult(flow._found, end, unassigned);
+    }
+
+    // The out parameters among the parameters of the body (null: none)
+    private static List<LocalSym>? OutsOf(BoundBody body)
+    {
+        List<LocalSym>? outs = null;
+        foreach (var l in body.Locals)
+        {
+            if (!l.IsParam || !l.IsOut) continue;
+            if (outs == null) outs = new List<LocalSym>();
+            outs.Add(l);
+        }
+        return outs;
     }
 
     // ---- Statements ----
@@ -486,10 +521,22 @@ public sealed class Flow
         else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Pos);
     }
 
-    // A diagnostic has no file and the position of the node in its body (BoundPos.None for none): the binder places it in the file of the body
+    // Whether control reaches the end of a body (Reach decides it), with each switch section in it whose end control reaches reported (CS0163)
+    private bool EndReachable(BoundBlock body)
+    {
+        List<BoundSwitchSection>? fallThrough;
+        bool end = Reach.EndReachable(body, out fallThrough);
+        if (fallThrough != null)
+        {
+            foreach (var section in fallThrough) Report("CS0163", "Control cannot fall through from one case label to another", section.Pos);
+        }
+        return end;
+    }
+
+    // A diagnostic has no file and the position of the node in its body (BoundPos.None for none)
     private void Report(string code, string message, int at)
     {
-        _diags.Error(code, message, null, at);
+        _found.Add(new Diagnostic(code, message, null, at, true));
     }
 
     // The body of a function value: it starts with the state where the value is made, its jumps stay in it, and what it assigns is not assigned outside.
@@ -508,7 +555,7 @@ public sealed class Flow
         _s = outer.Copy();
         Block(made.Body);
         var gives = made.Type.Ret;
-        if (Reach.EndReachable(made.Body, _diags) && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
+        if (EndReachable(made.Body) && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
             Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Pos);
         _outs = outs;
         _breaks = breaks;

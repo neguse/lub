@@ -168,8 +168,6 @@ public sealed class BinderState : TempSource
     // Where a break (the innermost enclosing loop or switch) and a continue (the innermost enclosing loop) jump
     public JumpTarget BreakTarget;
     public JumpTarget ContinueTarget;
-    // The out parameters of the member being bound (null: none)
-    public List<LocalSym>? Outs;
     // The syntax of the member whose body is being bound (null outside one): what a numeric for looks through for a write to its limit
     public Syntax? MemberSyntax;
 
