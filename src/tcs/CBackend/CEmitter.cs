@@ -5252,6 +5252,15 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
+        // Console output hook. The handler receives the text that Console.Write and Console.WriteLine write (NULL: stdout)
+        Line("void");
+        Line("tcs_lib_on_write(void (*handler)(const char *text, size_t length))");
+        Line("{");
+        _indent++;
+        Line("tcs_write_handler = handler;");
+        _indent--;
+        Line("}");
+        Line();
         // Cleanup after an entry aborted by a fault: the C# stack is now empty, so reset the nesting depth and pass a boundary
         Line("void");
         Line("tcs_lib_unwind(void)");

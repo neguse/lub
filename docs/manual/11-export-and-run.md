@@ -166,7 +166,7 @@ key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定�
 
 - `{"event":"log","frame":N,"text":"..."}`: `Console.Write` と `Console.WriteLine` で書いた 1 行
 - `{"event":"digest","frame":N,"hash":"..."}`: `--digest` の値
-- `{"event":"error","frame":N,"in":"OnFrame","text":"..."}`: `in` の callback がエラー (C# の例外にあたるもの) で止まった。`text` は C# の stack trace を含む
+- `{"event":"error","frame":N,"in":"OnFrame","text":"..."}`: `in` の callback がエラー (C# の例外にあたるもの) で止まった。`text` はエラーの文で、tcs VM の player では C# の stack trace を含む
 
 標準入力が終わると、それまでに来た命令を終えてから `quit` と同じに終わる。最初の build の間でも、来た命令が無いまま標準入力が終わるか、signal を受けると、build を待たずに終わる。
 lub が終わるときは、`OnQuit` が書いた行を出してから、`quit` の答えか、終わることで途中で止まった命令 (ゲームが `App.Quit` を呼んだ、窓を閉じた、signal を受けた) の失敗の答えを出し、標準出力を閉じる。
@@ -179,6 +179,14 @@ lub が終わるときは、`OnQuit` が書いた行を出してから、`quit` 
 標準出力にはこの口の行だけが出る。
 lub 自身のログと、ほかに標準出力へ書かれたものは標準エラーに出る。
 `--capture` とは組めない (撮るのは `run` の `capture`)。
+
+`tcs c` で作った実行ファイル (`tcs C` モード) も `--control` を受け、同じ命令に同じ形の行で答える。同じゲームに同じ命令を送れば、tcs VM の player と同じ行と同じ画像を返す。
+違うのは次のところだけ。
+
+- `wait` の `reload` と `inspect` は失敗の答えを返し、何も変えない。tcs C の実行ファイルは reload せず、値の木は tcs VM の player だけが持つ。
+- エラーの文 (`error` event の `text`、`OnError` が受ける `message`) は fault の種類 (`divide-by-zero` など) だけで、stack trace を持たない。
+- static field の初期化子が失敗すると、module が読めない tcs VM の player と同じに、ゲームは始まらないまま命令に答える (`OnInit` も `OnQuit` も呼ばない)。答えの `"errors"` は fault の種類。reload しないので、終わるまで始まらない。
+- `WorldCallbacks` の callback (`Filter`、`PreSolve`、`Friction`、`Restitution`) は渡せない。渡すと、渡したゲームの callback (`OnFrame` など) がエラー (`lub-callback-field: WorldCallbacks.Filter` など) で止まる。
 
 ## 配布物の書き出し (`lub export`)
 

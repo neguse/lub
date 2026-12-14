@@ -2,9 +2,9 @@
 // The command processor of --control (docs/manual/11-export-and-run.md): turns
 // one line of the protocol (a JSON object) into a ControlCmd, and writes the
 // lines that go back. It reads and writes no stream and keeps no state (the
-// player keeps the virtual input devices), so a player can take the lines from
-// anywhere (stdin on native; a JS function on the web) and run the commands in
-// its frame loop (src/vm_player.c).
+// controller keeps the virtual input devices), so the lines can come from
+// anywhere (stdin on native; a JS function on the web), and src/controller.c
+// runs the commands in the frame loop of the player.
 #include "input.h"
 #include <stdarg.h>
 #include <stdbool.h>

@@ -6,6 +6,7 @@
 // frame that cannot be drawn, and the fake SDL_Delay prints the waited time
 // instead of waiting. frame_end prints failed frames. The Quit exit code
 // becomes the process exit code.
+#include "controller.h"
 #include <SDL3/SDL_timer.h>
 #include <lub/lub_host.h>
 #include <stdio.h>
@@ -78,3 +79,21 @@ int32_t lub_host_exit_code(LubContext *ctx) {
   return exit_code;
 }
 void lub_host_destroy(LubContext *ctx) { free(ctx); }
+
+// --control (src/controller.h) is never given here: the host only links it
+bool control_start(LubContext *ctx, const ControlPlayer *player) {
+  (void)ctx;
+  (void)player;
+  return false;
+}
+void control_write(void *user, const char *text, size_t len) {
+  (void)user;
+  (void)text;
+  (void)len;
+}
+void control_fault(const char *in, const char *text) {
+  (void)in;
+  (void)text;
+}
+void control_iterate(void) {}
+void control_end(void) {}

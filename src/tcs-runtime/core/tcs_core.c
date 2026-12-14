@@ -388,14 +388,26 @@ static TcsString *tcs_string_tostring(TcsString *value) {
   return value == NULL ? tcs_string_new(empty_text, 0) : value;
 }
 
-static void tcs_print_newline(void) { fputc('\n', stdout); }
+/* Receiver of Console output that the host installs (tcs_lib_on_write of
+   --lib), to take the lines of the program as its own; without one, they go to
+   stdout */
+static void (*tcs_write_handler)(const char *text, size_t length);
+
+static void tcs_write(const char *text, size_t length) {
+  if (tcs_write_handler != NULL)
+    tcs_write_handler(text, length);
+  else
+    fwrite(text, 1, length, stdout);
+}
+
+static void tcs_print_newline(void) { tcs_write("\n", 1); }
 
 /* Console.WriteLine of a value: the text of concatenation and a newline */
 static void tcs_print_value(int kind, const void *value) {
   char buffer[TCS_FORMAT_VALUE_MAX];
   size_t length = tcs_format_value(kind, value, buffer);
-  fwrite(buffer, 1, length, stdout);
-  fputc('\n', stdout);
+  tcs_write(buffer, length);
+  tcs_print_newline();
 }
 
 static void tcs_print_i32(int32_t value) {
@@ -413,8 +425,8 @@ static void tcs_print_bool(bool value) {
 static void tcs_print_string(TcsString *value) {
   /* A null string is an empty line */
   if (value != NULL && value->length != 0)
-    fwrite(value->data, 1, value->length, stdout);
-  fputc('\n', stdout);
+    tcs_write((const char *)value->data, value->length);
+  tcs_print_newline();
 }
 
 static float tcs_f32(uint32_t bits) {
