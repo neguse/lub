@@ -1,15 +1,24 @@
 #pragma once
 // The command processor of --control (docs/manual/11-export-and-run.md): turns
 // one line of the protocol (a JSON object) into a ControlCmd, and writes the
-// lines that go back. It reads and writes no stream, and keeps no state but
-// the virtual input devices, so a player can take the lines from anywhere
-// (stdin on native; a JS function on the web) and run the commands in its
-// frame loop (src/vm_player.c).
+// lines that go back. It reads and writes no stream and keeps no state (the
+// player keeps the virtual input devices), so a player can take the lines from
+// anywhere (stdin on native; a JS function on the web) and run the commands in
+// its frame loop (src/vm_player.c).
 #include "input.h"
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+// The input devices the program drives: what it holds, and where it put the
+// mouse. Input events take their modifier keys, characters (the fixed US
+// layout) and pointer position from here, never from the OS.
+typedef struct Control {
+  bool keys[SDL_SCANCODE_COUNT];
+  float mouse_x, mouse_y;
+  bool pads[LUB_GAMEPAD_SLOTS];
+} Control;
 
 typedef enum ControlCmdKind {
   CONTROL_RUN,         // advance frames, and capture the last one
@@ -33,25 +42,18 @@ typedef struct ControlCmd {
   // INSPECT
   char *path;
   int32_t offset, count;
-  // INPUT: in order
+  // INPUT: in order, and the devices after them
   InputEvent *events;
   int32_t nevents;
+  Control devices;
 } ControlCmd;
 
-// The input devices the program drives: what it holds, and where it put the
-// mouse. Input events take their modifier keys, characters (the fixed US
-// layout) and pointer position from here, never from the OS.
-typedef struct Control {
-  bool keys[SDL_SCANCODE_COUNT];
-  float mouse_x, mouse_y;
-  bool pads[LUB_GAMEPAD_SLOTS];
-} Control;
-
-// Parses one line. On success the devices move as the command says and out is
-// to be freed with control_cmd_free; otherwise error says why and nothing
-// changed.
-bool control_parse(Control *c, const char *line, size_t len, ControlCmd *out,
-                   char *error, size_t cap);
+// Parses one line against the devices as they are, and changes nothing: an
+// INPUT command carries the devices after its events, for the player to take
+// with the events once it accepts the command. On success out is to be freed
+// with control_cmd_free; otherwise error says why.
+bool control_parse(const Control *c, const char *line, size_t len,
+                   ControlCmd *out, char *error, size_t cap);
 void control_cmd_free(ControlCmd *cmd);
 
 // A line to send back, built in pieces. len 0 after a failed allocation (the
@@ -65,7 +67,7 @@ typedef struct ControlLine {
 void control_line_reset(ControlLine *l);
 void control_line_free(ControlLine *l);
 void control_line_printf(ControlLine *l, const char *fmt, ...);
-// A JSON string with the quotes
+// A JSON string with the quotes. Bytes that are not UTF-8 become U+FFFD.
 void control_line_string(ControlLine *l, const char *s, size_t len);
 // {"ok":false,"error":...,"frame":frame}
 void control_line_error(ControlLine *l, int64_t frame, const char *fmt, ...);

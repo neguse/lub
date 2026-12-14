@@ -47,6 +47,7 @@
 #include "control.h"
 #include "host_api.h"
 #include <SDL3/SDL.h>
+#include <errno.h>
 #include <lub/lub_host.h>
 #include <lub/lub_vm.h>
 #include <signal.h>
@@ -1457,7 +1458,8 @@ typedef struct Controller {
   size_t partial_len, partial_cap;
   ControlLine line;
 #ifndef __EMSCRIPTEN__
-  FILE *out;
+  // The stdout of the lines (-1 once it cannot be written)
+  int out;
   SDL_Mutex *lock;
   SDL_Condition *arrived;
   ControlPending *head, *tail;
@@ -1476,13 +1478,29 @@ static int64_t control_frame(void) {
   return (int64_t)app->frame_index + (g_ctl.stepping ? 1 : 0);
 }
 
+// Writes the line whole. A write that waits on a full pipe is cut short by a
+// signal (SDL's SIGINT and SIGTERM handlers do not restart it), and it goes on
+// with the rest, so that the line the program reads next is never lost or cut.
+// If stdout cannot be written, no program reads the answers, so lub ends.
 static void control_send(void) {
   ControlLine *l = &g_ctl.line;
 #ifndef __EMSCRIPTEN__
-  if (!l->failed && l->len) {
-    fwrite(l->p, 1, l->len, g_ctl.out);
-    fputc('\n', g_ctl.out);
-    fflush(g_ctl.out);
+  control_line_printf(l, "\n");
+  for (size_t done = 0; !l->failed && g_ctl.out >= 0 && done < l->len;) {
+#ifdef _WIN32
+    int n = _write(g_ctl.out, l->p + done, (unsigned)(l->len - done));
+#else
+    ssize_t n = write(g_ctl.out, l->p + done, l->len - done);
+    if (n < 0 && errno == EINTR)
+      continue;
+#endif
+    if (n <= 0) {
+      SDL_Log("lub: --control cannot write to stdout: %s", strerror(errno));
+      g_ctl.out = -1;
+      lub_app_quit(g_player.ctx, 1);
+      break;
+    }
+    done += (size_t)n;
   }
 #endif
   control_line_reset(l);
@@ -1592,6 +1610,9 @@ static int SDLCALL control_reader(void *data) {
     int n = _read(0, buf + len, 4096);
 #else
     int n = (int)read(0, buf + len, 4096);
+    // A signal is not the end of stdin
+    if (n < 0 && errno == EINTR)
+      continue;
 #endif
     if (n <= 0)
       break;
@@ -1655,15 +1676,13 @@ static bool control_start(Player *p) {
   fflush(stdout);
 #ifdef _WIN32
   _setmode(0, _O_BINARY);
-  int fd = _dup(_fileno(stdout));
-  if (fd >= 0)
-    _setmode(fd, _O_BINARY);
-  g_ctl.out = fd >= 0 ? _fdopen(fd, "wb") : NULL;
-  bool moved = g_ctl.out && _dup2(_fileno(stderr), _fileno(stdout)) == 0;
+  g_ctl.out = _dup(_fileno(stdout));
+  if (g_ctl.out >= 0)
+    _setmode(g_ctl.out, _O_BINARY);
+  bool moved = g_ctl.out >= 0 && _dup2(_fileno(stderr), _fileno(stdout)) == 0;
 #else
-  int fd = dup(fileno(stdout));
-  g_ctl.out = fd >= 0 ? fdopen(fd, "wb") : NULL;
-  bool moved = g_ctl.out && dup2(fileno(stderr), fileno(stdout)) >= 0;
+  g_ctl.out = dup(fileno(stdout));
+  bool moved = g_ctl.out >= 0 && dup2(fileno(stderr), fileno(stdout)) >= 0;
 #endif
   if (!moved) {
     SDL_Log("lub: --control cannot keep stdout for its lines");
@@ -1772,6 +1791,7 @@ static void control_queue(const ControlCmd *cmd) {
   memcpy(g_ctl.queue + g_ctl.nqueue, cmd->events,
          (size_t)cmd->nevents * sizeof(InputEvent));
   g_ctl.nqueue += cmd->nevents;
+  g_ctl.devices = cmd->devices;
   control_ok();
 }
 
