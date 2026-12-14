@@ -80,6 +80,47 @@ public sealed class LocalSym
     }
 }
 
+// One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
+// Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there.
+// The positions of its nodes are relative to Anchor, where the body starts in File (its block, its expression, its first statement)
+public sealed class BoundBody
+{
+    public BoundBlock? Block;
+    public int Temps;
+    public readonly SourceFile? File;
+    public readonly int Anchor;
+    // What the binder writes when the bind ends (LocalFacts): the locals of the body itself in the order of their numbers (the parameters first),
+    // every function value written in it, in the order they are written, and whether `this` of a struct is written inside an expression
+    public List<LocalSym> Locals = new List<LocalSym>();
+    public List<LambdaSym> Lambdas = new List<LambdaSym>();
+    public bool ThisWrittenInExpression;
+
+    // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
+    public ConstValue? Const;
+    public List<Symbol>? Reads;
+
+    public BoundBody(BoundBlock? block, int temps, SourceFile? file, int anchor)
+    {
+        Block = block;
+        Temps = temps;
+        File = file;
+        Anchor = anchor;
+    }
+
+    /// <summary>body の要約: assemble が木を読まずに読む、使う generic な entity と type parameter、entry を名指すか、GC.Collect を呼ぶか。
+    /// 木から必要なときに作り、毎回の compile では作らない。木の無い body は null。</summary>
+    public BodySummary? Summary() => Block != null ? BodySummary.Of(Block) : null;
+
+    /// <summary>木の hash (lowering の memo の key): node の kind、定数、local、位置 (body の先頭から)、型の identity、名指す symbol の identity と Sig。
+    /// 必要なときにだけ作る (毎回の compile では作らない)。</summary>
+    public Hash128 Bound()
+    {
+        var h = new BoundHash();
+        if (Block != null) h.Tree(Block);
+        return h.Finish();
+    }
+}
+
 // A function value written in a body (BoundLambda). With the identity of the body, its number is its identity
 public sealed class LambdaSym
 {
