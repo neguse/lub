@@ -25,7 +25,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--extension LIB` | ネイティブの VM 拡張ライブラリを読み込む |
 | `--capture PNG` | 指定フレームの描画結果を PNG に保存して終了する |
 | `--capture-frame N` | `--capture` で保存するフレーム番号 |
-| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用) |
+| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計 (`Sys.Seconds`、`Sys.ActualFps`) も壁時計を読まず、frame ごとに `S` 進む |
 | `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
@@ -102,6 +102,8 @@ lub が書く行は UTF-8 で、文字列の中の UTF-8 でない byte (命令�
 lub は命令が言うときだけ frame を進め、reload を当てる。
 入力も命令だけから入り、OS の key、mouse、gamepad は届かない (窓を閉じることと大きさを変えることだけは届く)。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
+`--fixed-dt` のとき、ゲームが読む時計 (`Sys.Seconds`) は frame で進むので、命令の間に経った時間はゲームに見えない。
+それでも run ごとに変わるのは、seed を渡さない `new Random()` の列と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`) で、同じ画像にしたいゲームはこれらで絵を変えない。
 `--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
 
 ```sh

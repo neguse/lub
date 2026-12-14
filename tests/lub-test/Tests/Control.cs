@@ -5,7 +5,7 @@ namespace LubTest.Tests;
 
 /// <summary>lub --control (docs/manual/11-export-and-run.md) on the template game (templates/game), as a program that checks a game drives it:
 /// input that changes a frame, captures, waiting for a reload (applied and with build errors), the lines the game writes and its errors, inspect and quit.
-/// The same commands run twice with --fixed-dt give the same lines and the same captures, byte for byte.
+/// The same commands run twice with --fixed-dt give the same lines and the same captures, byte for byte, a game that reads the clock (Sys.Seconds) too.
 /// The lider player (lider/build/player/lider_player, which links the same player) takes the same commands: keys and text open a file in lider, edit it and save it.
 /// A game made with tcs c (src/tcs_host.c) takes the same commands too, and gives the same lines and captures as the tcs VM player.</summary>
 public static class Control
@@ -14,6 +14,7 @@ public static class Control
     {
         yield return new Test("control.template", ["tools", "control", "process"], Template);
         yield return new Test("control.contract", ["tools", "control", "process"], Contract);
+        yield return new Test("control.clock", ["tools", "control", "process"], Clock);
         yield return new Test("control.lider", ["lider", "control"], Lider);
         // The C host is built with GCC and Clang flags (CMakeLists.txt), so not with MSVC
         if (!site.Windows) yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
@@ -116,6 +117,54 @@ public static class Control
             var still = await lub.Must("""{"cmd":"run","frames":1}""");
             run.Check(lub.Events.Last()["text"]?.GetValue<string>().StartsWith("t=", StringComparison.Ordinal) == true && Frame(still) == 18,
                 "the old code did not run after the broken save");
+            return await Quit(run, lub, dir);
+        }
+        finally
+        {
+            lub.Kill();
+        }
+    }
+
+    /// <summary>A game that reads the clock: it writes Sys.Seconds and turns the cube by it. Under --fixed-dt the clock is the sum of the dt of the frames,
+    /// so two runs of the same commands write the same lines and capture the same frames, and the clock in frame N is N * dt.</summary>
+    private static async Task Clock(Run run)
+    {
+        await Prepare.Lub(run);
+        var first = await ClockScript(run);
+        var second = await ClockScript(run);
+        run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands on a game that reads the clock wrote different lines:\n"
+            + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
+        foreach (var (name, bytes) in first.Captures)
+            run.Check(bytes.AsSpan().SequenceEqual(second.Captures[name]), "two runs of the same commands on a game that reads the clock captured different " + name);
+        var dt = float.Parse(FixedDt, CultureInfo.InvariantCulture);
+        foreach (var line in first.Lines.Select(l => JsonNode.Parse(l)!.AsObject()).Where(l => l["event"]?.GetValue<string>() == "log"))
+        {
+            var text = line["text"]!.GetValue<string>();
+            if (!text.StartsWith("seconds=", StringComparison.Ordinal)) continue;
+            var seconds = float.Parse(text["seconds=".Length..], CultureInfo.InvariantCulture);
+            run.Check(seconds == (float)(Frame(line) * (double)dt), $"the clock in frame {Frame(line)} is {seconds}");
+        }
+    }
+
+    private static async Task<Transcript> ClockScript(Run run)
+    {
+        var site = run.Site;
+        var dir = Path.Combine(run.Temp, "clock");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        CopyTree(site.Path_("templates", "game"), dir);
+        var source = Path.Combine(dir, "Game.cs");
+        File.WriteAllText(source, File.ReadAllText(source)
+            .Replace("t = t + dt;", "t = Sys.Seconds();\n        Console.WriteLine(\"seconds=\" + t);")
+            .Replace("App.Config(new ConfigOpts { Width = 1280, Height = 720 });", "App.Config(new ConfigOpts { Width = 1280, Height = 720 });\n        Console.WriteLine(\"seconds=\" + Sys.Seconds());"));
+        var env = await Prepare.TcsEnv(run);
+        env["LUB_CS_LIB"] = site.Path_("cs-lib");
+        var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
+        try
+        {
+            await lub.Must("""{"cmd":"run","frames":10,"capture":"ten.png"}""", TimeSpan.FromMinutes(5));
+            // Time between commands is not the game's time
+            await Task.Delay(200);
+            await lub.Must("""{"cmd":"run","frames":5,"capture":"fifteen.png"}""");
             return await Quit(run, lub, dir);
         }
         finally
