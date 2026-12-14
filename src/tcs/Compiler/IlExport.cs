@@ -976,7 +976,7 @@ public sealed class IlExporter
     // The interfaces a class implements: those of the program by the name of their entry, and those of the host by their name in the host
     private static void AddInterfaces(ExClass info, TypeDeclSym t)
     {
-        foreach (var i in IlTypes.AllInterfaces(t))
+        foreach (var i in t.AllInterfaces())
         {
             var type = IlTypes.Type(i);
             if (type.Kind == IlTypeKind.HostInterface) info.HostInterfaces.Add(type.Name);
@@ -1012,7 +1012,7 @@ public sealed class IlExporter
         info.DisplayName = Names.TypeDisplay(t.SelfType());
         var owners = new List<TypeDeclSym>();
         owners.Add(t);
-        foreach (var i in IlTypes.AllInterfaces(t))
+        foreach (var i in t.AllInterfaces())
         {
             if (i.Decl != null) owners.Add(i.Decl);
         }
@@ -1125,7 +1125,7 @@ public sealed class IlExporter
         {
             // Accessors already added are counted as "get_X" / "set_X" (the getter and setter may be required by different interfaces)
             var done = new List<string>();
-            foreach (var i in IlTypes.AllInterfaces(t))
+            foreach (var i in t.AllInterfaces())
             {
                 foreach (var p in i.Decl!.Members)
                 {

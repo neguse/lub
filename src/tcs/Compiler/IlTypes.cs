@@ -273,31 +273,6 @@ public static class IlTypes
         return r;
     }
 
-    // Same order as Roslyn's AllInterfaces (starting from the base type, collect base interfaces in post-order in reverse declaration order, then reverse at the end)
-    public static List<TypeSym> AllInterfaces(TypeDeclSym t)
-    {
-        var result = new List<TypeSym>();
-        var visited = new List<TypeDeclSym>();
-        TypeDeclSym? cur = t;
-        while (cur != null)
-        {
-            for (int i = cur.Interfaces.Count - 1; i >= 0; i--) AddAllInterfaces(cur.Interfaces[i], visited, result);
-            cur = cur.BaseClass;
-        }
-        var reversed = new List<TypeSym>();
-        for (int i = result.Count - 1; i >= 0; i--) reversed.Add(result[i]);
-        return reversed;
-    }
-
-    private static void AddAllInterfaces(TypeSym iface, List<TypeDeclSym> visited, List<TypeSym> result)
-    {
-        if (iface.Decl == null || visited.Contains(iface.Decl)) return;
-        visited.Add(iface.Decl);
-        var bases = iface.Decl.Interfaces;
-        for (int i = bases.Count - 1; i >= 0; i--) AddAllInterfaces(bases[i], visited, result);
-        result.Add(iface);
-    }
-
     // Whether the type declares ToString()
     public static bool HasToStringOverride(TypeSym t)
     {

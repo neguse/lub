@@ -73,11 +73,6 @@ public sealed class Compilation
     /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
     public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
 
-    /// <summary>
-    /// library の System.ValueTuple (TinySystem/ValueTuple.cs) の、要素の数 count の型の TypesByFullName の key。program は tuple を tuple の構文で書くので、
-    /// この key は名前では引けない (名前で書いた System.ValueTuple は ValueTupleName として断る)。
-    /// </summary>
-    public static string TupleKey(int count) => "(" + count + ")";
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
     // Extension methods of static classes (by name)
@@ -286,7 +281,7 @@ public sealed class Declarer
         {
             foreach (var tp in n.TypeParams) t.TypeParams.Add(tp.Name);
         }
-        string key = file.Source.IsLibrary && full == "System.ValueTuple" ? Compilation.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
+        string key = file.Source.IsLibrary && full == "System.ValueTuple" ? TypeTable.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
         if (_c.TypesByFullName.ContainsKey(key))
         {
             if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);

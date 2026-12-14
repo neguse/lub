@@ -722,7 +722,7 @@ public sealed class SubsetChecks
     // Whether the interface members are implemented (CS0535)
     private void CheckInterfaceMembers(TypeDeclSym t)
     {
-        foreach (var iface in IlTypes.AllInterfaces(t))
+        foreach (var iface in t.AllInterfaces())
         {
             var d = iface.Decl!;
             if (d.IsRef) continue;

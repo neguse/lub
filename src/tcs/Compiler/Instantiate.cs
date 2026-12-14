@@ -195,9 +195,7 @@ public sealed class Instances
     private TypeDeclSym? DeclOf(TypeSym t)
     {
         if (t.Kind != TypeKind.Tuple) return t.Decl;
-        TypeDeclSym? vt;
-        if (t.Args != null && _c.TypesByFullName.TryGetValue(Compilation.TupleKey(t.Args.Count), out vt)) return vt;
-        return null;
+        return t.Args != null ? _c.Interner.TupleDecl(t.Args.Count) : null;
     }
 
     // A type argument as the identity of an instance has it: closed, and without the `?` of a reference type at any depth
@@ -403,7 +401,7 @@ public sealed class Instances
         if (type.IsInterface || Error != "") return;
         var iface = declared.Owner!;
         bool implements = false;
-        foreach (var i in IlTypes.AllInterfaces(type))
+        foreach (var i in type.AllInterfaces())
         {
             if (i.Decl == iface) implements = true;
         }
@@ -422,7 +420,7 @@ public sealed class Instances
     private static Symbol InterfaceMethod(Symbol m)
     {
         if (m.IsStatic || m.Owner == null || m.Owner.IsInterface) return m;
-        foreach (var iface in IlTypes.AllInterfaces(m.Owner))
+        foreach (var iface in m.Owner.AllInterfaces())
         {
             foreach (var cand in iface.Decl!.Members)
             {
@@ -581,7 +579,7 @@ public sealed class Instantiator : TempSource
         if (s.Owner == d) return s;
         if (d.Open == s.Owner) return d.Members[s.Slot];
         Symbol? declared = null;
-        foreach (var i in IlTypes.AllInterfaces(d))
+        foreach (var i in d.AllInterfaces())
         {
             if (i.Decl == s.Owner) declared = s;
             else if (i.Decl != null && i.Decl.Open == s.Owner) declared = i.Decl.Members[s.Slot];
