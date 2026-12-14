@@ -50,7 +50,8 @@ public class IlRefTypeTests
     private static ExportResult Exported()
     {
         var result = IlExport.Export([Program], referenceSources: [Stub]);
-        Assert.DoesNotContain(result.Diagnostics, d => !VmAccepted.Is(d));
+        // The only error is one the VM does not stop on, so the IL is made
+        Assert.Equal(["(7,27): error TCS1001: unsupported syntax: RefInterfaceImplementation(Eng.ITool)"], result.Diagnostics);
         return result;
     }
 

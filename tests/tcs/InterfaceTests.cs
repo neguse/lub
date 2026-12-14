@@ -62,7 +62,7 @@ public class InterfaceTests
     [Fact]
     public void InheritanceCycle_StopsTheBuildOfTheIl()
     {
-        var job = Tcs.TcsCompile.Il();
+        var job = Tcs.TcsCompile.Il(Tcs.Outputs.C);
         job.Inputs.Source("", "public interface I<T> : I<I<T>> { } public class B : I<int> { } public static class P { public static bool F() => new B() != null; }");
         var result = job.Run();
 
@@ -72,7 +72,7 @@ public class InterfaceTests
     }
 
     // "line id" of each error, in line order
-    private static List<string> RoslynErrorLines(string source)
+    internal static List<string> RoslynErrorLines(string source)
     {
         var compilation = CSharpCompilation.Create("t", [CSharpSyntaxTree.ParseText(source)], TcsLibrary.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -82,7 +82,7 @@ public class InterfaceTests
             .Order()];
     }
 
-    private static List<string> TcsErrorLines(string source) =>
+    internal static List<string> TcsErrorLines(string source) =>
         [.. Checker.Check([source]).Errors
             .Select(e => e[1..e.IndexOf(',')] + " " + e.Split(' ')[2].TrimEnd(':'))
             .Order()];

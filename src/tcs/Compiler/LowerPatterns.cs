@@ -192,7 +192,7 @@ public sealed class LowerPatterns
     // The input as the value a variable of a reference type takes: the input itself when it is of that type, and else the object when it is one of that type (null when not)
     private static BoundExpr Taken(BoundExpr input, TypeSym type, IlPos? origin)
     {
-        if (Same(input.Type, type)) return input;
+        if (input.Type.Canon == type.Canon) return input;
         return new BoundConversion(BoundConversionKind.As, input, type, origin);
     }
 
@@ -259,7 +259,7 @@ public sealed class LowerPatterns
             subject = new BoundLocal(c.Local, c.Local.Type, origin);
         }
         else if (held) bound.Add(new BoundLocalDecl(c.Local!, null, c.Local!.Type, origin));
-        else if (c.Pattern is BoundPropertyPattern typed && typed.Target != null && !typed.Target.IsValueType && !Same(typed.Target, input.Type))
+        else if (c.Pattern is BoundPropertyPattern typed && typed.Target != null && !typed.Target.IsValueType && typed.Target.Canon != input.Type.Canon)
             subject = Temp(new BoundConversion(BoundConversionKind.As, input, typed.Target, origin), bound);
         var test = Test(subject, c.Pattern);
         if (held) test = Bound(test, c.Local!, subject, origin);
@@ -279,11 +279,11 @@ public sealed class LowerPatterns
         if (p is BoundOrPattern either) return Reads(either.Left, input) + Reads(either.Right, input);
         if (p is BoundAnyPattern) return 0;
         // A value is always of its own type: the test does not read it
-        if (p is BoundTypePattern type) return type.Target.IsValueType && type.Target.Kind != TypeKind.Nullable && Same(type.Target, input) ? 0 : 1;
+        if (p is BoundTypePattern type) return type.Target.IsValueType && type.Target.Kind != TypeKind.Nullable && type.Target.Canon == input.Canon ? 0 : 1;
         if (p is BoundPropertyPattern property)
         {
             // A property pattern with a type takes the input once, as an object of that type
-            if (property.Target != null && !property.Target.IsValueType && !Same(property.Target, input)) return 1;
+            if (property.Target != null && !property.Target.IsValueType && property.Target.Canon != input.Canon) return 1;
             // A member is read only when its pattern reads it (a member whose pattern always matches is not read: a get accessor is not called for it)
             int reads = input.IsValueType && !none ? 0 : 1;
             foreach (var m in property.Members)
@@ -332,8 +332,8 @@ public sealed class LowerPatterns
         {
             // `is T?` tests what `is T` tests: a `T?` that has no value is not one
             var target = test.Target.Kind == TypeKind.Nullable ? test.Target.Elem : test.Target;
-            if (target.IsValueType && Same(target, subject.Type)) return new BoundLiteral(ConstValue.OfBool(true), type, origin);
-            if (none && Same(target, subject.Type.Elem)) return new BoundUnary(BoundUnaryOp.HasValue, subject, type, origin);
+            if (target.IsValueType && target.Canon == subject.Type.Canon) return new BoundLiteral(ConstValue.OfBool(true), type, origin);
+            if (none && target.Canon == subject.Type.Elem.Canon) return new BoundUnary(BoundUnaryOp.HasValue, subject, type, origin);
             return new BoundTypeTest(subject, target, type, origin);
         }
         if (p is BoundNotPattern negated) return new BoundUnary(BoundUnaryOp.BoolNot, Test(subject, negated.Pattern), type, origin);
@@ -346,7 +346,7 @@ public sealed class LowerPatterns
     // The input as a value of the type a pattern that matched narrowed it to: the value a `T?` has, or the object as one of that type
     private static BoundExpr Narrowed(BoundExpr subject, TypeSym? narrowed, IlPos? origin)
     {
-        if (narrowed == null || Same(narrowed, subject.Type)) return subject;
+        if (narrowed == null || narrowed.Canon == subject.Type.Canon) return subject;
         if (subject.Type.Kind == TypeKind.Nullable) return new BoundConversion(BoundConversionKind.FromNullable, subject, narrowed, origin);
         return new BoundConversion(BoundConversionKind.As, subject, narrowed, origin);
     }
@@ -383,7 +383,7 @@ public sealed class LowerPatterns
         else if (p.Target == null) test = new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundLiteral(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
         else
         {
-            if (!Same(p.Target, subject.Type)) holder = Temp(new BoundConversion(BoundConversionKind.As, subject, p.Target, origin), before);
+            if (p.Target.Canon != subject.Type.Canon) holder = Temp(new BoundConversion(BoundConversionKind.As, subject, p.Target, origin), before);
             test = new BoundTypeTest(holder, p.Target, type, origin);
         }
         foreach (var m in p.Members)
@@ -403,11 +403,6 @@ public sealed class LowerPatterns
         }
         if (test == null) test = new BoundLiteral(ConstValue.OfBool(true), type, origin);
         return before.Count == 0 ? test : new BoundSequence(before, test, type, origin);
-    }
-
-    private static bool Same(TypeSym a, TypeSym b)
-    {
-        return TypeSym.Same(a.WithoutAnnotation(), b.WithoutAnnotation());
     }
 
     // ---- Temporaries ----

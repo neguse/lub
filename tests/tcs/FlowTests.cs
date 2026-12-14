@@ -9,6 +9,7 @@ public class FlowTests
 {
     private static readonly TypeSym Int = TypeSym.IntType;
     private static readonly TypeSym Bool = TypeSym.BoolType;
+    private readonly TypeTable types = new TypeTable(null);
 
     private static LocalSym Local(string name, TypeSym type, bool tracked)
     {
@@ -106,7 +107,7 @@ public class FlowTests
     [Fact]
     public void MultiAssign_EvaluatesTheOperandsOfItsTargetsFirst_AndWritesThemLast()
     {
-        var list = new BoundItems([], TypeSym.ListOf(Int), null);
+        var list = new BoundItems([], types.ListOf(Int), null);
         // (x, list[x]) = (1, 2): the index is read before x is written
         Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, null),
             new BoundMultiAssign([Read(x), new BoundElement(list, Read(x), Int, null)], Block(), [Lit(1), Lit(2)], null)));
@@ -132,7 +133,7 @@ public class FlowTests
     {
         var m = new Symbol(SymKind.Method, "M", Int);
         var f = new Symbol(SymKind.Field, "F", Int);
-        var list = TypeSym.ListOf(Int);
+        var list = types.ListOf(Int);
         BoundExpr[] nodes =
         [
             new BoundCall(null, m, [Set(x)], null, null, Int, null),
@@ -143,7 +144,7 @@ public class FlowTests
             new BoundConversion(BoundConversionKind.IntToFloat, Set(x), TypeSym.FloatType, null),
             new BoundElement(new BoundItems([], list, null), Set(x), Int, null),
             new BoundItems([Lit(1), Set(x)], list, null),
-            new BoundNewArray(Set(x), TypeSym.ArrayOf(Int), null),
+            new BoundNewArray(Set(x), types.ArrayOf(Int), null),
             new BoundTuple([Lit(1), Set(x)], TypeSym.ObjectType, null),
             new BoundInvoke(Read(n), [Set(x)], Int, null),
             new BoundField(new BoundSequence([Do(Set(x))], new BoundThis(TypeSym.ObjectType, null), TypeSym.ObjectType, null), f, Int, null),
@@ -284,7 +285,7 @@ public class FlowTests
     public void Foreach_MayNotRunItsBody()
     {
         var item = Local("item", Int, false);
-        var list = new BoundItems([], TypeSym.ListOf(Int), null);
+        var list = new BoundItems([], types.ListOf(Int), null);
         Assert.False(AssignedAfter(new BoundForeach(item, list, Block(Do(Set(x))), null)));
         Assert.False(AssignedAfter(new BoundForeach(item, list, Block(Do(Set(x)), new BoundBreak(null)), null)));
         Assert.True(AssignedAfter(new BoundForeach(item, new BoundSequence([Do(Set(x))], list, list.Type, null), Block(), null)));
@@ -371,7 +372,7 @@ public class FlowTests
         // A pattern that matches every input is never false: `n is var q`, `n is int q` on an int
         Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundAnyPattern(null), q, Bool, null)), Do(Read(q))));
         Assert.Empty(Unassigned(decl, Do(new BoundIs(Read(n), new BoundTypePattern(Int, null), q, Bool, null)), Do(Read(q))));
-        var maybe = Local("m", TypeSym.NullableOf(Int), false);
+        var maybe = Local("m", types.NullableOf(Int), false);
         Assert.Equal(["q"], Unassigned(decl, Do(new BoundIs(Read(maybe), new BoundTypePattern(Int, null), q, Bool, null)), Do(Read(q))));
     }
 
@@ -399,12 +400,7 @@ public class FlowTests
 
     // ---- What control reaches ----
 
-    private static bool EndReachable(params BoundStat[] stats)
-    {
-        var flow = new Flow(new Diagnostics());
-        flow.Body(Block(stats), null);
-        return flow.EndReachable;
-    }
+    private static bool EndReachable(params BoundStat[] stats) => Reach.EndReachable(Block(stats), null);
 
     [Fact]
     public void End_IsReachedUnlessEveryPathJumps()
@@ -447,7 +443,7 @@ public class FlowTests
         Assert.True(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(null))), Return()), Read(c), null)));
         Assert.False(EndReachable(new BoundDoWhile(Block(If(Read(c), Block(new BoundContinue(null))), Return()), Lit(true), null)));
         Assert.True(EndReachable(new BoundCount(Local("i", Int, false), Lit(0), Read(n), false, Block(Return()), null)));
-        Assert.True(EndReachable(new BoundForeach(Local("item", Int, false), new BoundItems([], TypeSym.ListOf(Int), null), Block(Return()), null)));
+        Assert.True(EndReachable(new BoundForeach(Local("item", Int, false), new BoundItems([], types.ListOf(Int), null), Block(Return()), null)));
     }
 
     [Fact]
@@ -506,7 +502,7 @@ public class FlowTests
             flow.Body(Block(stats), [r]);
             var codes = new List<string>();
             foreach (var d in diags.Items) codes.Add(d.Code);
-            if (flow.EndReachable && !flow.AssignedAtEnd(r)) codes.Add("end");
+            if (Reach.EndReachable(Block(stats), null) && !flow.AssignedAtEnd(r)) codes.Add("end");
             return codes;
         }
         Assert.Equal(["CS0177"], Check(Return()));
@@ -526,7 +522,9 @@ public class FlowTests
     private static List<string> Codes(params BoundStat[] stats)
     {
         var diags = new Diagnostics();
-        new Flow(diags).Body(Block(stats), null);
+        var body = Block(stats);
+        new Flow(diags).Body(body, null);
+        Reach.EndReachable(body, diags);
         var codes = new List<string>();
         foreach (var d in diags.Items) codes.Add(d.Code);
         return codes;
@@ -535,12 +533,8 @@ public class FlowTests
     [Fact]
     public void Lambda_ThatGivesAValue_MustNotReachItsEnd()
     {
-        var gives = new TypeSym(TypeKind.Delegate, "Func");
-        gives.Args = [];
-        gives.Ret = Int;
-        var givesNone = new TypeSym(TypeKind.Delegate, "Action");
-        givesNone.Args = [];
-        givesNone.Ret = TypeSym.VoidType;
+        var gives = types.Delegate([], Int);
+        var givesNone = types.Delegate([], TypeSym.VoidType);
         Assert.Equal(["CS1643"], Codes(Do(new BoundLambda([], Block(), gives, null))));
         Assert.Empty(Codes(Do(new BoundLambda([], Block(new BoundReturn(Lit(1), null)), gives, null))));
         Assert.Empty(Codes(Do(new BoundLambda([], Block(), givesNone, null))));

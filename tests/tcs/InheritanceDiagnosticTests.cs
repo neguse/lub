@@ -30,7 +30,6 @@ public class InheritanceDiagnosticTests
 
     private static readonly string[] Expected =
     [
-        "(1,1): error TCS1001: unsupported syntax: AbstractClass",
         "(3,5): error TCS1001: unsupported syntax: ProtectedMember",
         "(4,5): error TCS1001: unsupported syntax: VirtualMember",
         "(5,5): error TCS1001: unsupported syntax: AbstractMember",
@@ -103,6 +102,20 @@ public class InheritanceDiagnosticTests
         Assert.Empty(result.Errors);
         Assert.Empty(result.Warnings);
         Assert.Equal("13", TestHelper.CompileAndRunVm(source, "P.Test()"));
+    }
+
+    // An abstract class is a class that cannot be created: creating one is CS0144, and an abstract class that is also static or sealed is CS0418, where Roslyn reports them
+    [Theory]
+    [InlineData("public abstract class A { }\npublic static class P { public static object F() => new A(); }")]
+    [InlineData("public abstract class A { }\npublic static class P { public static A F() { A a = new(); return a; } }")]
+    [InlineData("public abstract record R(int X);\npublic static class P { public static R F() => new R(1); }")]
+    [InlineData("public class O { public abstract class A { } }\npublic static class P { public static object F() => new O.A(); }")]
+    [InlineData("public abstract static class A { }")]
+    [InlineData("public abstract sealed class A { }")]
+    [InlineData("public abstract class A { public static int N; }\npublic static class P { public static A[] F() { A.N = 1; return new A[2]; } }")]
+    public void AbstractClass_IsRejectedWhereRoslynRejectsIt(string source)
+    {
+        Assert.Equal(InterfaceTests.RoslynErrorLines(source), InterfaceTests.TcsErrorLines(source));
     }
 
     // --ref types are host declarations (lub's `sealed class LubHandleAttribute :

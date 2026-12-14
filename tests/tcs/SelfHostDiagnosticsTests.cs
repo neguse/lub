@@ -27,17 +27,15 @@ public class SelfHostDiagnosticsTests
     [InlineData("CS0150", "public static class P { public static int[] F(int n) => new int[n] { 1, 2 }; }")]
     [InlineData("CS0847", "public static class P { public static int[] F() => new int[3] { 1, 2 }; }")]
     [InlineData("CS1032", "public class C { }\n#define X\n")]
-    [InlineData("TCS1001", "public abstract class A { }")]
+    [InlineData("CS0144", "public abstract class A { } public static class P { public static object F() => new A(); }")]
+    [InlineData("CS0418", "public abstract sealed class A { }")]
     [InlineData("TCS1001", "public class Has_Underscore { }")]
     [InlineData("TCS1001", "public class C { private int __x; }")]
     [InlineData("TCS1001", "public class C { public C(int a) : this() { } public C() { } }")]
     [InlineData("TCS1001", "public class C { long x; }")]
-    [InlineData("TCS1001", "public static class P { public static int[] F() { int[] a = { 1, 2 }; return a; } }")]
     [InlineData("TCS1001", "public interface I<T> { } public interface J : I<string[,]> { }")]
     [InlineData("TCS1001", "public class C { [System.Diagnostics.Conditional(\"DEBUG\")] public static void M() { } }")]
-    [InlineData("TCS1001", "public record R(int X) { public int Y { get; init; } }")]
     [InlineData("TCS1002", "using System; public static class P { static Random r = new Random(); }")]
-    [InlineData("TCS1003", "public static class P { public static string[] F(int n) => new string[n]; }")]
     public void RejectsLikeReference(string id, string source)
     {
         var diagnostics = Errors(source);
@@ -61,6 +59,10 @@ public class SelfHostDiagnosticsTests
     [InlineData("namespace N1 { public static class A { public static int M() => 1; } } namespace N2 { using static N1.A; public static class C { public static int F() => M(); } }")]
     [InlineData("#define X\npublic static class P {\n#if X && !Y\npublic static int F() => 1;\n#else\n/* not closed\n#endif\n}")]
     [InlineData("public static class P { public static int[][] F() => new int[0][]; }")]
+    [InlineData("public abstract class A { }")]
+    [InlineData("public static class P { public static int[] F() { int[] a = { 1, 2 }; return a; } }")]
+    [InlineData("public record R(int X) { public int Y { get; init; } }")]
+    [InlineData("public static class P { public static string[] F(int n) => new string[n]; }")]
     public void AcceptsLikeReference(string source)
     {
         var diagnostics = Errors(source);

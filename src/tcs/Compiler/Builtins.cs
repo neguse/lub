@@ -6,46 +6,32 @@ namespace Tcs;
 // Type parameters are written as the receiver's type arguments (TypeParam Index), and method type arguments as TypeParam with IsMethodParam.
 public static class Builtins
 {
-    private static Dictionary<string, List<Symbol>>? _cache;
+    private static TypeSym R(TypeTable types, int i) => types.TypeParam(i == 0 ? "T" : "U", i, false, false);
 
-    private static TypeSym R(int i)
-    {
-        var t = new TypeSym(TypeKind.TypeParam, i == 0 ? "T" : "U");
-        t.Index = i;
-        return t;
-    }
-
-    private static TypeSym M(int i)
-    {
-        var t = new TypeSym(TypeKind.TypeParam, i == 0 ? "TResult" : "TKey");
-        t.Index = i;
-        t.IsMethodParam = true;
-        return t;
-    }
+    private static TypeSym M(TypeTable types, int i) => types.TypeParam(i == 0 ? "TResult" : "TKey", i, true, false);
 
     // Dictionary<K, V>.KeyCollection / ValueCollection
-    private static TypeSym Collection(TypeKind kind, TypeSym key, TypeSym value)
+    private static TypeSym Collection(TypeTable types, TypeKind kind, TypeSym key, TypeSym value)
     {
-        var t = new TypeSym(kind, kind == TypeKind.KeyCollection ? "KeyCollection" : "ValueCollection");
-        t.Args = new List<TypeSym>();
-        t.Args.Add(key);
-        t.Args.Add(value);
-        return t;
+        var args = new List<TypeSym>();
+        args.Add(key);
+        args.Add(value);
+        return types.Collection(kind, args);
     }
 
-    private static TypeSym Fn(TypeSym a, TypeSym ret)
+    private static TypeSym Fn(TypeTable types, TypeSym a, TypeSym ret)
     {
         var ps = new List<TypeSym>();
         ps.Add(a);
-        return TypeSym.Delegate(ps, ret);
+        return types.Delegate(ps, ret);
     }
 
-    private static TypeSym Fn2(TypeSym a, TypeSym b, TypeSym ret)
+    private static TypeSym Fn2(TypeTable types, TypeSym a, TypeSym b, TypeSym ret)
     {
         var ps = new List<TypeSym>();
         ps.Add(a);
         ps.Add(b);
-        return TypeSym.Delegate(ps, ret);
+        return types.Delegate(ps, ret);
     }
 
     private static Symbol Method(string name, string id, TypeSym ret, bool isStatic)
@@ -137,9 +123,10 @@ public static class Builtins
         Add(d, owner, Const("PI", "Math.PI", R, ConstValue.OfFloat(3.1415927f)));
     }
 
-    private static Dictionary<string, List<Symbol>> Table()
+    // The members of the built-in types, by owner key and name, made once per compile (their types are types of the compile)
+    private static Dictionary<string, List<Symbol>> Catalog(TypeTable types)
     {
-        if (_cache != null) return _cache;
+        if (types.Catalog != null) return types.Catalog;
         var d = new Dictionary<string, List<Symbol>>();
         var I = TypeSym.IntType;
         var F = TypeSym.FloatType;
@@ -151,34 +138,28 @@ public static class Builtins
 
         // List<T>
         Add(d, "List", Prop("Count", "List.Count", I, false));
-        Add(d, "List", P(Method("Add", "List.Add", V, false), "item", R(0)));
-        Add(d, "List", P(P(Method("Insert", "List.Insert", V, false), "index", I), "item", R(0)));
+        Add(d, "List", P(Method("Add", "List.Add", V, false), "item", R(types, 0)));
+        Add(d, "List", P(P(Method("Insert", "List.Insert", V, false), "index", I), "item", R(types, 0)));
         Add(d, "List", P(Method("RemoveAt", "List.RemoveAt", V, false), "index", I));
-        Add(d, "List", P(Method("Remove", "List.Remove", B, false), "item", R(0)));
-        Add(d, "List", P(Method("Contains", "List.Contains", B, false), "item", R(0)));
-        Add(d, "List", P(Method("IndexOf", "List.IndexOf", I, false), "item", R(0)));
+        Add(d, "List", P(Method("Remove", "List.Remove", B, false), "item", R(types, 0)));
+        Add(d, "List", P(Method("Contains", "List.Contains", B, false), "item", R(types, 0)));
+        Add(d, "List", P(Method("IndexOf", "List.IndexOf", I, false), "item", R(types, 0)));
         Add(d, "List", Method("Clear", "List.Clear", V, false));
         Add(d, "List", Method("Sort", "List.Sort", V, false));
-        Add(d, "List", P(Method("Sort", "List.Sort", V, false), "comparison", Fn2(R(0), R(0), I)));
-        Add(d, "List", P(Method("FindIndex", "List.FindIndex", I, false), "match", Fn(R(0), B)));
-        Add(d, "List", P(Method("RemoveAll", "List.RemoveAll", I, false), "match", Fn(R(0), B)));
-        Add(d, "List", P(P(Method("GetRange", "List.GetRange", TypeSym.ListOf(R(0)), false), "index", I), "count", I));
+        Add(d, "List", P(Method("Sort", "List.Sort", V, false), "comparison", Fn2(types, R(types, 0), R(types, 0), I)));
+        Add(d, "List", P(Method("FindIndex", "List.FindIndex", I, false), "match", Fn(types, R(types, 0), B)));
+        Add(d, "List", P(Method("RemoveAll", "List.RemoveAll", I, false), "match", Fn(types, R(types, 0), B)));
+        Add(d, "List", P(P(Method("GetRange", "List.GetRange", types.ListOf(R(types, 0)), false), "index", I), "count", I));
 
         // Dictionary<K, V>
         Add(d, "Dictionary", Prop("Count", "Dict.Count", I, false));
-        Add(d, "Dictionary", P(P(Method("Add", "Dict.Add", V, false), "key", R(0)), "value", R(1)));
-        Add(d, "Dictionary", P(Method("Remove", "Dict.Remove", B, false), "key", R(0)));
-        Add(d, "Dictionary", P(Method("ContainsKey", "Dict.ContainsKey", B, false), "key", R(0)));
-        Add(d, "Dictionary", POut(P(Method("TryGetValue", "Dict.TryGetValue", B, false), "key", R(0)), "value", R(1)));
+        Add(d, "Dictionary", P(P(Method("Add", "Dict.Add", V, false), "key", R(types, 0)), "value", R(types, 1)));
+        Add(d, "Dictionary", P(Method("Remove", "Dict.Remove", B, false), "key", R(types, 0)));
+        Add(d, "Dictionary", P(Method("ContainsKey", "Dict.ContainsKey", B, false), "key", R(types, 0)));
+        Add(d, "Dictionary", POut(P(Method("TryGetValue", "Dict.TryGetValue", B, false), "key", R(types, 0)), "value", R(types, 1)));
         Add(d, "Dictionary", Method("Clear", "Dict.Clear", V, false));
-        var keys = new TypeSym(TypeKind.KeyCollection, "KeyCollection");
-        keys.Args = new List<TypeSym>();
-        keys.Args.Add(R(0));
-        keys.Args.Add(R(1));
-        var values = new TypeSym(TypeKind.ValueCollection, "ValueCollection");
-        values.Args = new List<TypeSym>();
-        values.Args.Add(R(0));
-        values.Args.Add(R(1));
+        var keys = Collection(types, TypeKind.KeyCollection, R(types, 0), R(types, 1));
+        var values = Collection(types, TypeKind.ValueCollection, R(types, 0), R(types, 1));
         Add(d, "Dictionary", Prop("Keys", "Dict.Keys", keys, false));
         Add(d, "Dictionary", Prop("Values", "Dict.Values", values, false));
         Add(d, "KeyCollection", Prop("Count", "Array.Length", I, false));
@@ -186,22 +167,22 @@ public static class Builtins
 
         // HashSet<T>
         Add(d, "HashSet", Prop("Count", "HashSet.Count", I, false));
-        Add(d, "HashSet", P(Method("Add", "HashSet.Add", B, false), "item", R(0)));
-        Add(d, "HashSet", P(Method("Remove", "HashSet.Remove", B, false), "item", R(0)));
-        Add(d, "HashSet", P(Method("Contains", "HashSet.Contains", B, false), "item", R(0)));
+        Add(d, "HashSet", P(Method("Add", "HashSet.Add", B, false), "item", R(types, 0)));
+        Add(d, "HashSet", P(Method("Remove", "HashSet.Remove", B, false), "item", R(types, 0)));
+        Add(d, "HashSet", P(Method("Contains", "HashSet.Contains", B, false), "item", R(types, 0)));
         Add(d, "HashSet", Method("Clear", "HashSet.Clear", V, false));
 
         // Queue<T>
         Add(d, "Queue", Prop("Count", "Queue.Count", I, false));
-        Add(d, "Queue", P(Method("Enqueue", "Queue.Enqueue", V, false), "item", R(0)));
-        Add(d, "Queue", Method("Dequeue", "Queue.Dequeue", R(0), false));
-        Add(d, "Queue", Method("Peek", "Queue.Peek", R(0), false));
+        Add(d, "Queue", P(Method("Enqueue", "Queue.Enqueue", V, false), "item", R(types, 0)));
+        Add(d, "Queue", Method("Dequeue", "Queue.Dequeue", R(types, 0), false));
+        Add(d, "Queue", Method("Peek", "Queue.Peek", R(types, 0), false));
         Add(d, "Queue", Method("Clear", "Queue.Clear", V, false));
-        Add(d, "Queue", P(Method("Contains", "Queue.Contains", B, false), "item", R(0)));
+        Add(d, "Queue", P(Method("Contains", "Queue.Contains", B, false), "item", R(types, 0)));
 
         // KeyValuePair<K, V>
-        Add(d, "KeyValuePair", Prop("Key", "KVP.Key", R(0), false));
-        Add(d, "KeyValuePair", Prop("Value", "KVP.Value", R(1), false));
+        Add(d, "KeyValuePair", Prop("Key", "KVP.Key", R(types, 0), false));
+        Add(d, "KeyValuePair", Prop("Value", "KVP.Value", R(types, 1), false));
 
         // Arrays
         Add(d, "Array", Prop("Length", "Array.Length", I, false));
@@ -215,23 +196,23 @@ public static class Builtins
         Add(d, "string", P(Method("EndsWith", "String.EndsWithChar", B, false), "value", C));
         Add(d, "string", P(P(Method("Replace", "String.Replace", S, false), "oldValue", S), "newValue", S));
         Add(d, "string", P(P(Method("Replace", "String.ReplaceChar", S, false), "oldChar", C), "newChar", C));
-        Add(d, "string", P(Method("Split", "String.SplitChar", TypeSym.ArrayOf(S), false), "separator", C));
-        Add(d, "string", P(Method("Split", "String.Split", TypeSym.ArrayOf(S), false), "separator", S));
-        Add(d, "string", Method("Split", "String.SplitWhite", TypeSym.ArrayOf(S), false));
+        Add(d, "string", P(Method("Split", "String.SplitChar", types.ArrayOf(S), false), "separator", C));
+        Add(d, "string", P(Method("Split", "String.Split", types.ArrayOf(S), false), "separator", S));
+        Add(d, "string", Method("Split", "String.SplitWhite", types.ArrayOf(S), false));
         Add(d, "string", Method("Trim", "String.Trim", S, false));
         Add(d, "string", Method("ToUpper", "String.ToUpper", S, false));
         Add(d, "string", Method("ToLower", "String.ToLower", S, false));
         Add(d, "string", Method("ToString", "String.ToString", S, false));
-        Add(d, "string", Method("EnumerateRunes", "String.EnumerateRunes", TypeSym.ListOf(TypeSym.RuneType), false));
+        Add(d, "string", Method("EnumerateRunes", "String.EnumerateRunes", types.ListOf(TypeSym.RuneType), false));
         Add(d, "string", Method("RuneCount", "Runes.RuneCount", I, false));
         Add(d, "string", P(P(Method("RuneSubstring", "Runes.RuneSubstring", S, false), "start", I), "count", I));
-        Add(d, "string.static", P(P(Method("Join", "String.Join", S, true), "separator", S), "values", TypeSym.ListOf(S)));
-        Add(d, "string.static", P(P(Method("Join", "String.Join", S, true), "separator", S), "values", TypeSym.ArrayOf(S)));
-        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", TypeSym.ListOf(M(0))));
-        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", TypeSym.ArrayOf(M(0))));
+        Add(d, "string.static", P(P(Method("Join", "String.Join", S, true), "separator", S), "values", types.ListOf(S)));
+        Add(d, "string.static", P(P(Method("Join", "String.Join", S, true), "separator", S), "values", types.ArrayOf(S)));
+        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", types.ListOf(M(types, 0))));
+        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", types.ArrayOf(M(types, 0))));
         // Dictionary Keys / Values (.NET Join(string, IEnumerable<T>); IL passes the value copied into a List)
-        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", Collection(TypeKind.KeyCollection, M(0), M(1))));
-        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", Collection(TypeKind.ValueCollection, M(0), M(1))));
+        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", Collection(types, TypeKind.KeyCollection, M(types, 0), M(types, 1))));
+        Add(d, "string.static", P(P(Method("Join", "String.JoinAny", S, true), "separator", S), "values", Collection(types, TypeKind.ValueCollection, M(types, 0), M(types, 1))));
         var join3 = P(P(P(Method("Join", "String.JoinArgs", S, true), "separator", S), "a", S), "b", S);
         Add(d, "string.static", join3);
         var join4 = P(P(P(P(Method("Join", "String.JoinArgs", S, true), "separator", S), "a", S), "b", S), "c", S);
@@ -294,19 +275,19 @@ public static class Builtins
         AddMath(d, "TinySystem.Math", false);
 
         // TinySystem.List (static facade for List<T> operations)
-        Add(d, "TinySystem.List", P(Method("Sort", "List.SortStatic", V, true), "list", TypeSym.ListOf(M(0))));
-        Add(d, "TinySystem.List", P(P(Method("Add", "List.AddStatic", V, true), "list", TypeSym.ListOf(M(0))), "item", M(0)));
-        Add(d, "TinySystem.List", P(Method("Count", "List.CountStatic", I, true), "list", TypeSym.ListOf(M(0))));
-        Add(d, "TinySystem.List", P(P(Method("Contains", "List.ContainsStatic", B, true), "list", TypeSym.ListOf(M(0))), "item", M(0)));
-        Add(d, "TinySystem.List", P(P(Method("IndexOf", "List.IndexOfStatic", I, true), "list", TypeSym.ListOf(M(0))), "item", M(0)));
-        Add(d, "TinySystem.List", P(P(Method("Remove", "List.RemoveStatic", B, true), "list", TypeSym.ListOf(M(0))), "item", M(0)));
+        Add(d, "TinySystem.List", P(Method("Sort", "List.SortStatic", V, true), "list", types.ListOf(M(types, 0))));
+        Add(d, "TinySystem.List", P(P(Method("Add", "List.AddStatic", V, true), "list", types.ListOf(M(types, 0))), "item", M(types, 0)));
+        Add(d, "TinySystem.List", P(Method("Count", "List.CountStatic", I, true), "list", types.ListOf(M(types, 0))));
+        Add(d, "TinySystem.List", P(P(Method("Contains", "List.ContainsStatic", B, true), "list", types.ListOf(M(types, 0))), "item", M(types, 0)));
+        Add(d, "TinySystem.List", P(P(Method("IndexOf", "List.IndexOfStatic", I, true), "list", types.ListOf(M(types, 0))), "item", M(types, 0)));
+        Add(d, "TinySystem.List", P(P(Method("Remove", "List.RemoveStatic", B, true), "list", types.ListOf(M(types, 0))), "item", M(types, 0)));
 
         // TinySystem.String (static facade for string operations; TinySystem/RuntimeFacades.cs)
         var TS = "TinySystem.String";
         Add(d, TS, P(P(Method("Contains", "TinySystem.String.Contains", B, true), "str", S), "substr", S));
         Add(d, TS, P(Method("IsNullOrEmpty", "TinySystem.String.IsNullOrEmpty", B, true), "str", S));
-        Add(d, TS, P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "values", TypeSym.ListOf(S)));
-        Add(d, TS, P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "values", TypeSym.ArrayOf(S)));
+        Add(d, TS, P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "values", types.ListOf(S)));
+        Add(d, TS, P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "values", types.ArrayOf(S)));
         Add(d, TS, P(P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "a", S), "b", S));
         Add(d, TS, P(P(P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "a", S), "b", S), "c", S));
         Add(d, TS, P(P(P(P(P(Method("Join", "TinySystem.String.Join", S, true), "sep", S), "a", S), "b", S), "c", S), "d", S));
@@ -314,17 +295,17 @@ public static class Builtins
         Add(d, TS, P(P(Method("StartsWith", "TinySystem.String.StartsWith", B, true), "str", S), "prefix", S));
         Add(d, TS, P(P(Method("EndsWith", "TinySystem.String.EndsWith", B, true), "str", S), "suffix", S));
         Add(d, TS, P(Method("Trim", "TinySystem.String.Trim", S, true), "str", S));
-        Add(d, TS, P(P(Method("Split", "TinySystem.String.Split", TypeSym.ListOf(S), true), "str", S), "sep", S));
+        Add(d, TS, P(P(Method("Split", "TinySystem.String.Split", types.ListOf(S), true), "str", S), "sep", S));
 
         // TinySystem.Dict (static facade for Dictionary operations)
         var TD = "TinySystem.Dict";
-        var DT = TypeSym.DictOf(M(0), M(1));
-        Add(d, TD, P(P(P(Method("Add", "TinySystem.Dict.Add", V, true), "dict", DT), "key", M(0)), "value", M(1)));
-        Add(d, TD, P(P(Method("Remove", "TinySystem.Dict.Remove", B, true), "dict", DT), "key", M(0)));
-        Add(d, TD, P(P(Method("ContainsKey", "TinySystem.Dict.ContainsKey", B, true), "dict", DT), "key", M(0)));
+        var DT = types.DictOf(M(types, 0), M(types, 1));
+        Add(d, TD, P(P(P(Method("Add", "TinySystem.Dict.Add", V, true), "dict", DT), "key", M(types, 0)), "value", M(types, 1)));
+        Add(d, TD, P(P(Method("Remove", "TinySystem.Dict.Remove", B, true), "dict", DT), "key", M(types, 0)));
+        Add(d, TD, P(P(Method("ContainsKey", "TinySystem.Dict.ContainsKey", B, true), "dict", DT), "key", M(types, 0)));
         Add(d, TD, P(Method("Count", "TinySystem.Dict.Count", I, true), "dict", DT));
-        Add(d, TD, P(Method("Keys", "TinySystem.Dict.Keys", TypeSym.ListOf(M(0)), true), "dict", DT));
-        Add(d, TD, P(Method("Values", "TinySystem.Dict.Values", TypeSym.ListOf(M(1)), true), "dict", DT));
+        Add(d, TD, P(Method("Keys", "TinySystem.Dict.Keys", types.ListOf(M(types, 0)), true), "dict", DT));
+        Add(d, TD, P(Method("Values", "TinySystem.Dict.Values", types.ListOf(M(types, 1)), true), "dict", DT));
 
         // Console
         Add(d, "Console", Method("WriteLine", "Console.WriteLine", V, true));
@@ -338,16 +319,16 @@ public static class Builtins
 
         // Nullable<T>
         Add(d, "Nullable", Prop("HasValue", "Nullable.HasValue", B, false));
-        Add(d, "Nullable", Prop("Value", "Nullable.Value", R(0), false));
-        Add(d, "Nullable", Method("GetValueOrDefault", "Nullable.GetValueOrDefault", R(0), false));
+        Add(d, "Nullable", Prop("Value", "Nullable.Value", R(types, 0), false));
+        Add(d, "Nullable", Method("GetValueOrDefault", "Nullable.GetValueOrDefault", R(types, 0), false));
         Add(d, "Nullable", Method("ToString", "Nullable.ToString", S, false));
         Add(d, "TypeParam", Method("ToString", "TypeParam.ToString", S, false));
-        Add(d, "Nullable", P(Method("GetValueOrDefault", "Nullable.GetValueOrDefaultValue", R(0), false), "defaultValue", R(0)));
+        Add(d, "Nullable", P(Method("GetValueOrDefault", "Nullable.GetValueOrDefaultValue", R(types, 0), false), "defaultValue", R(types, 0)));
 
         // delegate
         Add(d, "Delegate", Method("Invoke", "Delegate.Invoke", V, false));
 
-        _cache = d;
+        types.Catalog = d;
         return d;
     }
 
@@ -426,78 +407,40 @@ public static class Builtins
         return null;
     }
 
-    // Whether a member of a BCL type (metadata name) is in the subset (used by editor completion to filter candidates).
-    // For types with a built-in table, whether the name is in the table; BCL types without a table (those in BclCatalog) have none; types outside the BCL are assumed to have it
-    public static bool IsSupportedBclMember(string metadataName, string member, bool isStatic)
-    {
-        var owners = new List<string>();
-        switch (metadataName)
-        {
-            case "System.Collections.Generic.List`1": owners.Add("List"); break;
-            case "System.Collections.Generic.Dictionary`2": owners.Add("Dictionary"); break;
-            case "System.Collections.Generic.HashSet`1": owners.Add("HashSet"); break;
-            case "System.Collections.Generic.Queue`1": owners.Add("Queue"); break;
-            case "System.Collections.Generic.KeyValuePair`2": owners.Add("KeyValuePair"); break;
-            case "System.Array": owners.Add("Array"); break;
-            case "System.String": owners.Add(isStatic ? "string.static" : "string"); break;
-            case "System.Int32": owners.Add(isStatic ? "int.static" : "int"); break;
-            case "System.Single": owners.Add(isStatic ? "float.static" : "float"); break;
-            case "System.Char": owners.Add(isStatic ? "char.static" : "char"); break;
-            case "System.Boolean": owners.Add("bool"); break;
-            case "System.Object": owners.Add("object"); break;
-            case "System.Enum": owners.Add("enum"); break;
-            case "System.Nullable`1": owners.Add("Nullable"); break;
-            case "System.Text.Rune": owners.Add("Rune"); break;
-            case "System.Random": owners.Add(isStatic ? "Random.static" : "Random"); break;
-            case "System.Math": owners.Add("Math"); break;
-            case "System.MathF": owners.Add("MathF"); break;
-            case "System.Console": owners.Add("Console"); break;
-            case "System.Environment": owners.Add("Environment"); break;
-            case "System.GC": owners.Add("GC"); break;
-        }
-        if (owners.Count == 0) return BclCatalog.TypeDisplay(metadataName) == null;
-        var table = Table();
-        foreach (var o in owners)
-        {
-            if (table.ContainsKey(o + "." + member)) return true;
-        }
-        return false;
-    }
-
-    public static List<Symbol>? Lookup(TypeSym recv, string name, bool isStatic)
+    public static List<Symbol>? Lookup(TypeTable types, TypeSym recv, string name, bool isStatic)
     {
         string? owner = OwnerKey(recv, isStatic);
         if (owner == null) return null;
-        var table = Table();
+        var table = Catalog(types);
         if (table.TryGetValue(owner + "." + name, out var list)) return list;
         return null;
     }
 
     // Built-in static types referenced by name alone (Math, Console, etc.)
-    public static TypeSym? StaticType(string name)
+    public static TypeSym? StaticType(TypeTable types, string name)
     {
         switch (name)
         {
             case "Math":
-                return new TypeSym(TypeKind.StaticRef, "Math");
+                return types.StaticRef("Math");
             case "MathF":
-                return new TypeSym(TypeKind.StaticRef, "MathF");
+                return types.StaticRef("MathF");
             case "Console":
-                return new TypeSym(TypeKind.StaticRef, "Console");
+                return types.StaticRef("Console");
             case "Environment":
-                return new TypeSym(TypeKind.StaticRef, "Environment");
+                return types.StaticRef("Environment");
             case "GC":
-                return new TypeSym(TypeKind.StaticRef, "GC");
+                return types.StaticRef("GC");
             case "Runes":
-                return new TypeSym(TypeKind.StaticRef, "Runes");
+                return types.StaticRef("Runes");
             case "Char":
-                return new TypeSym(TypeKind.StaticRef, "char.static");
+                return types.StaticRef("char.static");
             case "String":
-                return new TypeSym(TypeKind.StaticRef, "string.static");
+                return types.StaticRef("string.static");
             case "Int32":
-                return new TypeSym(TypeKind.StaticRef, "int.static");
+                return types.StaticRef("int.static");
             case "Single":
-                return new TypeSym(TypeKind.StaticRef, "float.static");
+                return types.StaticRef("float.static");
         }
         return null;
     }

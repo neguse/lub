@@ -392,6 +392,8 @@ public static class IlTypes
     // Whether the type declares ToString()
     public static bool HasToStringOverride(TypeSym t)
     {
+        // TinySystem.Text.Utf8Bytes overrides ToString with the text of its bytes (the runtime's Utf8.ToString)
+        if (t.Kind == TypeKind.Utf8Bytes) return true;
         if (t.Decl == null) return false;
         var cands = t.Decl.Lookup("ToString");
         if (cands == null) return false;

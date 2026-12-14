@@ -26,7 +26,7 @@ public sealed class AccessBinder
 
     private Operand No(string what, TypeSym type, IlPos origin, ConstValue? c)
     {
-        _b.Refuse(what);
+        _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, c);
     }
 
@@ -55,7 +55,7 @@ public sealed class AccessBinder
         }
         var s = f.Sym;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
-        if (!IsPlain(type)) _b.Refuse("name of type " + type.Name);
+        if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
         if (f.Kind == RefKind.Local) return new Operand(new BoundLocal(f.Local!, type, origin), type, f.Const);
         if (f.Kind == RefKind.EnumMember && s != null && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
@@ -192,7 +192,7 @@ public sealed class AccessBinder
         if (value.E is BoundMethods) return value;
         chain.Inner = value.E;
         chain.InnerType = value.Type;
-        return new Operand(chain, ExprBinder.Lift(value.Type), value.Const);
+        return new Operand(chain, ExprBinder.Lift(_c.Interner, value.Type), value.Const);
     }
 
     // The member found, read on the receiver on. chain: the chain the receiver is in (the methods found are named on it)
@@ -213,7 +213,7 @@ public sealed class AccessBinder
         var s = f.Sym;
         var recvNode = ma.A!;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
-        if (!IsPlain(type)) _b.Refuse("member of type " + type.Name);
+        if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
         if (s != null && s.Kind == SymKind.EnumMember && s.ConstVal != null) return new Operand(new BoundLiteral(ConstValue.OfInt(s.ConstVal.I), type, origin), type, f.Const);
         if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
         if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
@@ -229,7 +229,7 @@ public sealed class AccessBinder
         if (s.IsStatic) return new Operand(new BoundStaticField(s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
         if (!(IsObject(on.Type) && on.Type.Kind == TypeKind.Class || IsStruct(on.Type))) _b.Refuse("member receiver");
         var recv = _b.Val(on, recvNode);
-        if (!SameType(recv.Type, on.Type)) _b.Refuse("member receiver of " + recv.Type.Name);
+        if (recv.Type.Canon != on.Type.Canon) _b.Refuse("member receiver of " + recv.Type.Name);
         return new Operand(new BoundField(recv, s, type, origin), type, f.Const);
     }
 
@@ -259,13 +259,13 @@ public sealed class AccessBinder
         {
             if (!IsNullable(rt)) return NoMember(s, type, origin);
             var held = _b.Val(on, recvNode);
-            if (!SameType(held.Type, rt))
+            if (held.Type.Canon != rt.Canon)
             {
                 _b.Refuse("builtin member " + s.Builtin + " on " + held.Type.Name);
                 return new BoundBad(type, origin);
             }
             if (s.Builtin == "Nullable.HasValue") return type.Kind == TypeKind.Bool ? new BoundUnary(BoundUnaryOp.HasValue, held, type, origin) : NoMember(s, type, origin);
-            if (!SameType(type, rt.Elem)) return NoMember(s, type, origin);
+            if (type.Canon != rt.Elem.Canon) return NoMember(s, type, origin);
             return new BoundConversion(BoundConversionKind.FromNullable, held, type, origin);
         }
         // `d.Keys` and `d.Values`: a copy of the keys or of the values of a Dictionary, taken where it is evaluated
@@ -276,13 +276,13 @@ public sealed class AccessBinder
                 _b.Refuse("keys or values of a Dictionary");
                 return new BoundBad(type, origin);
             }
-            if (rt.Kind != TypeKind.Dict || !IsCollection(rt) || type.Args == null || type.Args.Count != 2 || !SameType(type.Arg(0), rt.Arg(0)) || !SameType(type.Arg(1), rt.Arg(1)))
+            if (rt.Kind != TypeKind.Dict || !IsCollection(rt) || type.Args == null || type.Args.Count != 2 || type.Arg(0).Canon != rt.Arg(0).Canon || type.Arg(1).Canon != rt.Arg(1).Canon)
             {
                 _b.Refuse("keys or values of " + rt.Name);
                 return new BoundBad(type, origin);
             }
             var dict = _b.Val(on, recvNode);
-            if (!SameType(dict.Type, rt))
+            if (dict.Type.Canon != rt.Canon)
             {
                 _b.Refuse("keys or values of " + dict.Type.Name);
                 return new BoundBad(type, origin);
@@ -294,7 +294,7 @@ public sealed class AccessBinder
         {
             if (!IsPlain(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
             var part = _b.Val(on, recvNode);
-            if (!SameType(part.Type, rt))
+            if (part.Type.Canon != rt.Canon)
             {
                 _b.Refuse("builtin member " + s.Builtin + " on " + part.Type.Name);
                 return new BoundBad(type, origin);
@@ -304,9 +304,9 @@ public sealed class AccessBinder
         // The Key and the Value of a pair of a Dictionary
         if (s.Builtin == "KVP.Key" || s.Builtin == "KVP.Value")
         {
-            if (rt.Kind != TypeKind.KeyValuePair || !IsPlain(rt) || !SameType(type, s.Builtin == "KVP.Key" ? rt.Arg(0) : rt.Arg(1))) return NoMember(s, type, origin);
+            if (rt.Kind != TypeKind.KeyValuePair || !IsPlain(rt) || type.Canon != (s.Builtin == "KVP.Key" ? rt.Arg(0) : rt.Arg(1)).Canon) return NoMember(s, type, origin);
             var pair = _b.Val(on, recvNode);
-            if (!SameType(pair.Type, rt))
+            if (pair.Type.Canon != rt.Canon)
             {
                 _b.Refuse("builtin member " + s.Builtin + " on " + pair.Type.Name);
                 return new BoundBad(type, origin);
@@ -342,7 +342,7 @@ public sealed class AccessBinder
             if (!rt.IsNullable && !rt.IsError) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
             if (rt.Kind == TypeKind.Nullable) rt = rt.Elem;
         }
-        if (e.Count != 1)
+        if (e.Count != 1 && !rt.IsError)
         {
             Error("CS0022", "Wrong number of indices inside []", e);
             return _b.Bad(TypeSym.ErrorType, origin);
@@ -366,7 +366,7 @@ public sealed class AccessBinder
                 type = TypeSym.ByteType;
                 break;
             case TypeKind.String:
-                Error("TCS1002", "unsupported API: string.this[]" + Lookup.StringApiHint("this[]"), e);
+                _c.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:
@@ -401,10 +401,10 @@ public sealed class AccessBinder
         var elem = bytes ? type : rt.Kind == TypeKind.Dict ? rt.Arg(1) : rt.Elem;
         if (bytes && type.Kind != TypeKind.Byte) return No("index of " + rt.Name, type, origin, null);
         var key = rt.Kind == TypeKind.Dict ? rt.Arg(0) : TypeSym.IntType;
-        if (!SameType(type, elem)) return No("index of " + rt.Name, type, origin, null);
+        if (type.Canon != elem.Canon) return No("index of " + rt.Name, type, origin, null);
         var recv = _b.Val(on, ea.A!);
         var at = _b.Val(index, ea.Item(0));
-        if (!SameType(at.Type, key)) return No("index of type " + at.Type.Name, type, origin, null);
+        if (at.Type.Canon != key.Canon) return No("index of type " + at.Type.Name, type, origin, null);
         return new Operand(new BoundElement(recv, at, type, origin), type, null);
     }
 }

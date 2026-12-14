@@ -9,9 +9,10 @@ analyzer (`src/tcs-analyzers`) の診断を確かめる project。
 
 - `TCS1001` x5: `StructMember`、`LocalFunctionStatement`、`TryStatement`、`ThrowStatement`、`ListPattern`
 - `TCS1002` x1: `System.IO.File.ReadAllText`
-- `TCS1003` x1: `List<T>` への null の保存
 
-`TCS1001`、`TCS1002`、`TCS1003` の既定は warning で、この project は warning で build を止めないので、build は warning だけで終わる。
+`TCS1003` は予約した code で、出すものは無い (tcs は配列と Dictionary の値にも .NET と同じく null を持つ)。
+
+`TCS1001`、`TCS1002` の既定は warning で、この project は warning で build を止めないので、build は warning だけで終わる。
 テストのランナー (`tests/lub-test` の `tcs.analyzer-demo`) がこの数を確かめる。
 
 ## JetBrains InspectCode

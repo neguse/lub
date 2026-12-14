@@ -20,6 +20,8 @@ public class CastsDifferentialTests
             static C AsC<T>(T x) where T : class { return (C)(object)x; }
             static I AsI<T>(T x) { return (I)(object)x; }
             static J ToJ<T>(T x) where T : I { return (J)x; }
+            static bool Is<T>(object o) { return o is Bx<T>; }
+            static Bx<T> Get<T>(object o) { return (Bx<T>)o; }
             public static void Main()
             {
 
@@ -85,19 +87,14 @@ public class CastsDifferentialTests
     }
 
     [CTheory]
-    [InlineData("var x = (List<int>)O(new List<int>());", "UnverifiableCast(System.Collections.Generic.List<int>)")]
-    [InlineData("var x = (Dictionary<int, int>)O(null);", "UnverifiableCast(System.Collections.Generic.Dictionary<int, int>)")]
-    [InlineData("var x = (Queue<int>)O(null);", "UnverifiableCast(System.Collections.Generic.Queue<int>)")]
     [InlineData("var x = (int[])O(null);", "UnverifiableCast(int[])")]
+    [InlineData("var x = (object[])O(new string[1]);", "UnverifiableCast(object[])")]
     [InlineData("var x = (Action)O(null);", "UnverifiableCast(System.Action)")]
-    [InlineData("var x = (Bx<int>)O(null);", "UnverifiableCast(Bx<int>)")]
     [InlineData("var x = (E)O(1);", "UnverifiableCast(E)")]
     [InlineData("var x = (char)O(1);", "UnverifiableCast(char)")]
     [InlineData("var x = (byte)O(1);", "UnverifiableCast(byte)")]
     [InlineData("var x = (int?)O(1);", "UnverifiableCast(int?)")]
-    [InlineData("var x = O(1) is List<int>;", "UnverifiableTypeTest(System.Collections.Generic.List<int>)")]
     [InlineData("var x = O(1) is int[];", "UnverifiableTypeTest(int[])")]
-    [InlineData("var x = O(1) is Bx<int>;", "UnverifiableTypeTest(Bx<int>)")]
     [InlineData("var x = O(1) is E;", "UnverifiableTypeTest(E)")]
     [InlineData("var x = O(1) is char;", "UnverifiableTypeTest(char)")]
     [InlineData("object x = 'a';", "ValueBoxing(char)")]
@@ -116,6 +113,77 @@ public class CastsDifferentialTests
             var ex = Assert.Throws<InvalidOperationException>(run);
             Assert.Contains($"error TCS1001: unsupported syntax: {syntaxName}", ex.Message);
         }
+    }
+
+    // A closed generic class and a Dictionary carry their type arguments at run time: a cast checks them, and a type test compares them,
+    // also where a type parameter is closed by the generic method's instance
+    [CFact]
+    public void Casts_GenericClassesAndDictionaries()
+    {
+        var output = Backends.AssertParity(CastProgram("""
+            object a = new Bx<int> { V = 3 };
+            object b = new Bx<string> { V = "s" };
+            object d = new Dictionary<string, int> { { "k", 4 } };
+            Console.WriteLine(((Bx<int>)a).V + ((Bx<string>)b).V + ((Dictionary<string, int>)d)["k"]);
+            Console.WriteLine((a is Bx<int>) + " " + (a is Bx<string>) + " " + (b is Bx<int>) + " " + (d is Dictionary<string, int>) + " " + (d is Dictionary<int, int>));
+            Console.WriteLine(Is<int>(a) + " " + Is<string>(a) + " " + Is<string>(b) + " " + Get<int>(a).V + Get<string>(b).V);
+            Console.WriteLine(a is Bx<int> { V: 3 } ? "pat" : "no");
+            Console.WriteLine(d switch { Dictionary<int, int> => "ints", Dictionary<string, int> m => "strings" + m.Count, _ => "other" });
+            I i = new A();
+            Console.WriteLine((i is Bx<int>) + " " + ((Bx<int>)O(null) == null) + " " + ((Dictionary<int, int>)O(null) == null) + " " + (O(null) is Bx<int>));
+            """), "P");
+        Assert.Equal("3s4\nTrue False False True False\nTrue False True 3s\npat\nstrings1\nFalse True True False", output);
+    }
+
+    [CTheory]
+    [InlineData("var x = (Bx<int>)O(new Bx<string>());")]
+    [InlineData("var x = (Bx<string>)O(new C());")]
+    [InlineData("I i = new A(); var x = (Bx<int>)i;")]
+    [InlineData("var x = Get<string>(O(new Bx<int>()));")]
+    [InlineData("var x = (Dictionary<int, int>)O(new Dictionary<int, string>());")]
+    [InlineData("var x = (Dictionary<int, int>)O(new Bx<int>());")]
+    public void Casts_GenericClassesAndDictionaries_MismatchFaults(string body)
+    {
+        Backends.AssertFaultParity(CastProgram(body + "\nConsole.WriteLine(\"after\");"), "P");
+    }
+
+    // A List, Queue, HashSet and Dictionary<K, bool> carry their type arguments in C, which casts and tests them as .NET does. The VM keeps a Queue<T>
+    // as a List<T> and a HashSet<T> as a Dictionary<T, bool>, so it cannot tell these types apart and refuses the cast and the test (only the VM stops)
+    private const string SharedCollections = """
+        object l = new List<int> { 1, 2 };
+        object q = new Queue<string>();
+        object h = new HashSet<int> { 7 };
+        object f = new Dictionary<int, bool> { { 1, true } };
+        Console.WriteLine(((List<int>)l).Count + " " + ((Queue<string>)q).Count + " " + ((HashSet<int>)h).Count + " " + ((Dictionary<int, bool>)f)[1]);
+        Console.WriteLine((l is List<int>) + " " + (l is List<string>) + " " + (q is List<string>) + " " + (q is Queue<string>) + " " + (h is HashSet<int>) + " " + (h is Dictionary<int, bool>) + " " + (f is HashSet<int>));
+        Console.WriteLine(IsList<int>(l) + " " + IsList<float>(l) + " " + (l switch { List<string> => "strings", List<int> x => "ints" + x.Count, _ => "other" }));
+        """;
+
+    [CFact]
+    public void Casts_CollectionsTheVmSharesARuntimeTypeFor_COnly()
+    {
+        var program = CastProgram(SharedCollections).Replace("static object O(object x) { return x; }",
+            "static object O(object x) { return x; } static bool IsList<T>(object o) { return o is List<T>; }");
+        Assert.Equal("2 0 1 True\nTrue False False True True False False\nTrue False ints2", Backends.AssertCParity(program, "P"));
+        var vm = Assert.Throws<InvalidOperationException>(() => Backends.EmitVm([program], "P"));
+        foreach (var name in new[] { "UnverifiableCast(System.Collections.Generic.List<int>)", "UnverifiableCast(System.Collections.Generic.Queue<string>)",
+                     "UnverifiableCast(System.Collections.Generic.HashSet<int>)", "UnverifiableCast(System.Collections.Generic.Dictionary<int, bool>)",
+                     "UnverifiableTypeTest(System.Collections.Generic.List<string>)", "UnverifiableTypeTest(System.Collections.Generic.HashSet<int>)",
+                     "UnverifiableTypeTest(System.Collections.Generic.List<T>)" })
+            Assert.Contains("error TCS1001: unsupported syntax: " + name, vm.Message);
+    }
+
+    [CTheory]
+    [InlineData("var x = (List<int>)O(new List<string>());")]
+    [InlineData("var x = (List<string>)O(new List<int>());")]
+    [InlineData("var x = (List<I>)O(new List<A>());")]
+    [InlineData("var x = (List<int>)O(new Queue<int>());")]
+    [InlineData("var x = (Queue<int>)O(new List<int>());")]
+    [InlineData("var x = (HashSet<int>)O(new Dictionary<int, bool>());")]
+    [InlineData("var x = (Dictionary<int, bool>)O(new HashSet<int>());")]
+    public void Casts_CollectionsTheVmSharesARuntimeTypeFor_MismatchFaultsInC(string body)
+    {
+        Backends.AssertCFaultParity(CastProgram(body + "\nConsole.WriteLine(\"after\");"), "P");
     }
 
     [CFact]

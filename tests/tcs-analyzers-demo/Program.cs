@@ -23,11 +23,6 @@ public class Demo
         }
     }
 
-    public static Dictionary<string, string?> Values()
-    {
-        return new Dictionary<string, string?> { ["a"] = null };
-    }
-
     public static bool MatchesPair(int[] values)
     {
         return values is [1, 2];

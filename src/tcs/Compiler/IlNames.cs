@@ -208,7 +208,7 @@ public static class IlNames
             bool seen = false;
             foreach (var x in into)
             {
-                if (TypeSym.Same(x, i)) seen = true;
+                if (x.Canon == i.Canon) seen = true;
             }
             if (seen) continue;
             into.Add(i);
@@ -222,7 +222,7 @@ public static class IlNames
         for (int i = 0; i < impl.ParamCount; i++)
         {
             var it = iface.Params![i].Type.Subst(ifaceType.Args, null);
-            if (!TypeSym.Same(impl.Params![i].Type, it)) return false;
+            if (impl.Params![i].Type.Canon != it.Canon) return false;
         }
         return true;
     }

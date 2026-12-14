@@ -9,8 +9,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace TinyCs.Analyzers;
 
 /// <summary>
-/// TinyC# compliance diagnostics. TCS1001 to 1003 come from running the tcs compiler (Compiler, the same implementation as `tcs check`)
-/// on the compilation's sources. The rules live in one place in the compiler, and the analyzer only maps positions to Roslyn Locations.
+/// TinyC# compliance diagnostics. TCS1001 and TCS1002 come from running the tcs compiler (Compiler, the same implementation as `tcs check`)
+/// on the compilation's sources. TCS1003 (a null stored in a collection) has no producer: tcs VM and C store null in arrays and Dictionary values as .NET does.
+/// Its descriptor stays, so that configuration naming the code (`#pragma warning disable TCS1003`, .editorconfig severities) stays valid. The rules live in one place in the compiler, and the analyzer only maps positions to Roslyn Locations.
 /// TCS1004 (System.Math transcendental functions running on the .NET implementation) only matters when running on .NET, so the analyzer checks it with Roslyn.
 /// `--ref` stubs (declarations of the host API) are passed as AdditionalFiles or Compile items with `TinyCsRef="true"`
 /// (`<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TinyCsRef" />`; for Compile, Include="Compile" is also needed).
@@ -44,7 +45,7 @@ public sealed class TinyCsComplianceAnalyzer : DiagnosticAnalyzer
         "TinyCSharp",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Reports null values stored where the TinyC# subset does not allow them (arrays and Dictionary values).");
+        description: "Reserved: TinyC# stores null in arrays and Dictionary values as .NET does, so nothing reports this.");
 
     private static readonly DiagnosticDescriptor DotnetMathRule = new(
         TinyCsDiagnosticIds.DotnetMath,
@@ -184,7 +185,6 @@ public sealed class TinyCsComplianceAnalyzer : DiagnosticAnalyzer
             {
                 TinyCsDiagnosticIds.UnsupportedSyntax => UnsupportedSyntaxRule,
                 TinyCsDiagnosticIds.UnsupportedApi => UnsupportedApiRule,
-                TinyCsDiagnosticIds.UnsupportedCollectionNull => UnsupportedCollectionNullRule,
                 _ => null,
             };
             if (rule == null) continue;
@@ -200,12 +200,7 @@ public sealed class TinyCsComplianceAnalyzer : DiagnosticAnalyzer
     // The part of the compiler message (`unsupported syntax: X`) that goes into the hole of the analyzer message
     private static string Detail(string code, string message)
     {
-        var prefix = code switch
-        {
-            TinyCsDiagnosticIds.UnsupportedSyntax => "unsupported syntax: ",
-            TinyCsDiagnosticIds.UnsupportedApi => "unsupported API: ",
-            _ => "unsupported collection null: ",
-        };
+        var prefix = code == TinyCsDiagnosticIds.UnsupportedSyntax ? "unsupported syntax: " : "unsupported API: ";
         return message.StartsWith(prefix, StringComparison.Ordinal) ? message.Substring(prefix.Length) : message;
     }
 

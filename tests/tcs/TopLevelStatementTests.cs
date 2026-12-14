@@ -72,7 +72,6 @@ public class TopLevelStatementTests
     [InlineData("interface X {}")]
     [InlineData("enum X { A }")]
     [InlineData("record X;")]
-    [InlineData("delegate void X();")]
     [InlineData("[System.Obsolete] class X {}")]
     [InlineData("namespace N { class X {} }")]
     public void TopLevelStatement_AfterNamespaceOrTypeDeclaration_IsCS8803(string declaration)
@@ -80,6 +79,15 @@ public class TopLevelStatementTests
         var result = Checker.Check([declaration + "\nSystem.Console.WriteLine(1);"]);
 
         Assert.Equal(["(2,1): " + CS8803], result.Errors);
+    }
+
+    // A delegate declaration is refused, and the statement after it is still C#'s error
+    [Fact]
+    public void TopLevelStatement_AfterDelegateDeclaration_IsCS8803()
+    {
+        var result = Checker.Check(["delegate void X();\nSystem.Console.WriteLine(1);"]);
+
+        Assert.Equal(["(1,1): error TCS1001: unsupported syntax: DelegateDeclaration", "(2,1): " + CS8803], result.Errors);
     }
 
     // C# reports only the first statement that follows a declaration, even when a later declaration is followed by more statements

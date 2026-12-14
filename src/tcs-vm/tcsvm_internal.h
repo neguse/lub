@@ -504,7 +504,8 @@ TcsFunc *tvm_funcs_describe(const TvmVm *vm);
    each class instance in vm->reload_roots whose type is RELAYOUT in map (the
    new types of map are the types of vm), every field that is not RETAINED. The
    initializer of a field is the function `Type.<init>field` (no arguments,
-   returns the field value); a field without one keeps the zero value. A fault
+   or the object for a record, returns the field value); a field without one
+   keeps the zero value. A fault
    is appended to warnings (size bytes) and leaves that field at the zero value
  */
 void tvm_init_migrated_fields(TvmVm *vm, const TcsMap *map, char *warnings,
