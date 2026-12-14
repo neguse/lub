@@ -89,9 +89,19 @@ public static class Prepare
         return module;
     }
 
-    /// <summary>Configures and builds a lub build directory in Release (what scripts/build-release.sh does), with extra -D options.</summary>
+    /// <summary>Configures and builds a lub build directory in Release (what scripts/build-release.sh does), with extra -D options.
+    /// The third-party libraries start from those of the lub build of the run (its deps/), which lub's configure keeps when their key matches (cmake/LubDeps.cmake):
+    /// building them again would need the system headers that only building SDL needs.</summary>
     public static async Task BuildLub(Run run, string build, params string[] defines)
     {
+        var deps = Path.Combine(run.Site.Build, "deps");
+        if (Directory.Exists(deps) && !Directory.Exists(Path.Combine(build, "deps")))
+        {
+            foreach (var dir in Directory.GetDirectories(deps, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Path.Combine(build, "deps", Path.GetRelativePath(deps, dir)));
+            foreach (var file in Directory.GetFiles(deps, "*", SearchOption.AllDirectories))
+                File.Copy(file, Path.Combine(build, "deps", Path.GetRelativePath(deps, file)));
+        }
         string[] generator = Site.Which("ninja") != null ? ["-G", "Ninja"] : [];
         await run.Must("cmake", ["-S", run.Site.Root, "-B", build, "-DCMAKE_BUILD_TYPE=Release", .. defines, .. generator], timeout: TimeSpan.FromHours(1));
         await run.Must("cmake", ["--build", build, "--target", "lub", "--parallel"], timeout: TimeSpan.FromHours(1));
