@@ -7,7 +7,8 @@
 // all of the stub).
 //
 //   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--fixed-dt S]
-//   [--capture PNG] [--capture-frame N] [--digest] lub_vm <Entry>.csproj [...]
+//   [--capture PNG] [--capture-frame N] [--digest] [--headless]
+//   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), runs tcs vm
 // --watch in the background, and applies the diff on every save. After applying
@@ -1385,6 +1386,8 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
       opts->digest = true;
     else if (!strcmp(argv[i], "--readback-fixed-latency"))
       opts->readback_fixed_latency = true;
+    else if (!strcmp(argv[i], "--headless"))
+      opts->headless = true;
     else if (!strcmp(argv[i], "--fixed-dt") && i + 1 < argc)
       opts->fixed_dt = strtof(argv[++i], NULL);
     else if (!strcmp(argv[i], "--capture-frame") && i + 1 < argc)
@@ -1412,7 +1415,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   if (!module) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
             "[--fixed-dt S] "
-            "[--capture PNG] [--capture-frame N] [--digest]");
+            "[--capture PNG] [--capture-frame N] [--digest] [--headless]");
     return false;
   }
   if (is_csproj(module)) {

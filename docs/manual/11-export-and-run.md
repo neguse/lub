@@ -27,6 +27,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用) |
 | `--readback-fixed-latency` | `Gfx.ReadTexture` の完了を常に 2 フレーム後に固定する |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
+| `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_BACKEND` | グラフィックスバックエンドと、描く device の組 (`<backend>[:<device>]`。下を参照) |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
@@ -41,6 +42,18 @@ device を付けると、その device で描く。
 
 ICD を選ぶと、lub は自分のプロセスの Vulkan loader にその ICD だけを読ませる。
 見つからない device や、backend に合わない device (`metal:warp` など) を渡すと、lub は起動の時点で error で終わる。
+
+### 窓を出さずに動かす (`--headless`)
+
+`--headless` を付けると、lub は窓を出さず、音の device を開かず、OS の入力 (キーボード・マウス・ゲームパッド) を読まない。
+それでも毎フレームが進み、描かれる。
+display の無い機械 (CI など) でも、`DISPLAY` や `WAYLAND_DISPLAY` が無くても動く。
+
+- どの backend も、メインパスは lub が持つ画像 (メイン画像) に描く。窓があるときは、その画像を毎フレーム窓へ写して見せる。
+- `--headless` か `--capture` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
+- `--capture` と `--capture-frame` は、窓の有無によらずメイン画像を読む。
+- `Input.Focused()` は常に true を返す。
+- `LUB_BACKEND` の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
 
 ## 配布物の書き出し (`lub export`)
 

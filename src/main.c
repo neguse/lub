@@ -112,6 +112,8 @@ static void print_usage(void) {
           "(0 < S <= 0.25, tests/replay)\n"
           "  --readback-fixed-latency   deliver Gfx.ReadTexture on frame N+2\n"
           "  --digest                   print per-frame API call digests\n"
+          "  --headless                 show no window, open no audio device, "
+          "read no OS input\n"
           "  -h, --help                 show this help\n"
           "\n"
           "env:\n"

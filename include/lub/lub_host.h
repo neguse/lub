@@ -33,6 +33,10 @@ typedef struct LubHostOpts {
   // Default for the mode that guarantees the frame in which readbacks arrive
   // (ReadbackFixedLatency in the game's Config wins if specified).
   bool readback_fixed_latency;
+  // Shows no window, opens no audio device and reads no OS input; every frame
+  // still runs and draws, at Width / Height from the game's Config. Neither a
+  // display nor a GPU is needed when the backend's device does not need them.
+  bool headless;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

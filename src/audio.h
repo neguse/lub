@@ -34,8 +34,9 @@ typedef struct AudioInfo {
 
 // All APIs are for the game thread only.
 // AudioState lazily initializes its internals on the first call (including
-// starting the device). App owns create/destroy.
-AudioState *audio_state_create(void);
+// starting the device). App owns create/destroy. null_device: mix without
+// opening an audio device.
+AudioState *audio_state_create(bool null_device);
 void audio_state_destroy(AudioState *st);
 
 // Call at the end of the frame: moves declared voices that were not declared

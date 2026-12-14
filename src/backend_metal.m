@@ -2,15 +2,18 @@
 //
 // Implements the RenderBackend vtable directly on Metal; all Metal-specific
 // concepts stay inside this file. Window creation uses SDL_WINDOW_METAL |
-// SDL_WINDOW_HIGH_PIXEL_DENSITY and renders into SDL_Metal_CreateView's
-// CAMetalLayer (BGRA8Unorm; fullscreen on iOS).
+// SDL_WINDOW_HIGH_PIXEL_DENSITY and presents through SDL_Metal_CreateView's
+// CAMetalLayer (BGRA8Unorm; fullscreen on iOS). Without a window
+// (--headless) there is no view or layer.
 //
 //   * Frame model: one command buffer carries the whole frame
-//     (begin_frame: commandBuffer -> nextDrawable, begin_pass:
-//     renderCommandEncoder, end_pass: endEncoding, end_frame:
-//     presentDrawable -> commit), so passes, compute dispatches, and blits run
-//     in recorded order. If the window is hidden and nextDrawable is nil,
-//     swapchain pass draws are dropped.
+//     (begin_frame: commandBuffer, begin_pass: renderCommandEncoder,
+//     end_pass: endEncoding, end_frame: nextDrawable -> blit of the main
+//     image -> presentDrawable -> commit), so passes, compute dispatches, and
+//     blits run in recorded order. The main pass draws into the process's
+//     main image (BGRA8, the layer's format, so that the blit copies it as it
+//     is). If the window is hidden and nextDrawable is nil, nothing is
+//     presented.
 //   * Shaders (SHADER_TARGET_METAL): Slang compiles VS and FS separately to
 //     MSL source (compiled at runtime with newLibraryWithSource; inter-stage
 //     varyings match by [[user(...)]]). Reflection slots are per-stage
@@ -30,21 +33,17 @@
 //     draws until the next set_scissor.
 //   * High pixel density & safe area: rendering uses physical pixels and mouse
 //     coordinates are scaled via lub_host_pixel_density. On notched devices,
-//     the main target is restricted to the safe area (lub_host_main_rect);
-//     swapchain passes clear the full drawable while viewport, scissor,
-//     Gfx.Size, and input origin use the safe area.
-//   * Readback & capture: readback blits to a CPU-readable buffer on the frame
+//     the main image has the size of the safe area (lub_host_main_rect);
+//     end_frame clears the drawable to black and copies the main image to
+//     the safe area.
+//   * Readback: readback blits to a CPU-readable buffer on the frame
 //     command buffer and polls its completion (waiting only at frame N+2 in
 //     fixed-latency mode; outside a frame commits and waits immediately).
-//     Capture commits and waits synchronously after the blit and opens a new
-//     command buffer for the rest of the frame
-//     (capture_before_end_frame = true).
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
 #include "host_api.h"
-#include "stb_image_write.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <stdint.h>
@@ -54,9 +53,9 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
-// D24 does not exist on Apple GPUs and lub has no stencil operations, so both
-// the default depth buffer and DEPTH24_STENCIL8 images are Depth32Float.
-#define MT_DEFAULT_DEPTH_FORMAT MTLPixelFormatDepth32Float
+// D24 does not exist on Apple GPUs and lub has no stencil operations, so
+// DEPTH24_STENCIL8 images are Depth32Float.
+#define MT_DEPTH24_FORMAT MTLPixelFormatDepth32Float
 
 // setVertexBytes and friends take single-use data smaller than 4 KB.
 #define MT_INLINE_UNIFORM_MAX 4096
@@ -156,21 +155,23 @@ static id<MTLDevice> g_device;
 static id<MTLCommandQueue> g_queue;
 static SDL_MetalView g_view;
 static CAMetalLayer *g_layer;
-static id<MTLCommandBuffer> g_cmd;     // current frame
-static id<CAMetalDrawable> g_drawable; // current frame; nil while occluded
-static id<MTLTexture> g_depth;         // drawable-sized default depth
+static id<MTLCommandBuffer> g_cmd; // current frame
+// The command buffers of the last frames. begin_frame waits on the oldest, so
+// that the CPU stays at most MT_FRAMES_IN_FLIGHT frames ahead of the GPU:
+// without a window no drawable holds it back.
+#define MT_FRAMES_IN_FLIGHT 2
+static id<MTLCommandBuffer> g_frame_cmds[MT_FRAMES_IN_FLIGHT];
+static int g_frame_slot;
 
-// The part of the drawable the game draws to (lub_host_main_rect): the safe
-// area on a notched device, everything otherwise. Swapchain passes clear (or,
-// with load = LOAD, keep) the whole drawable and set their viewport to this
-// rect.
-static int g_main_x, g_main_y, g_main_w, g_main_h;
+// Where in the drawable end_frame puts the main image (lub_host_main_rect):
+// the safe area on a notched device, everything otherwise.
+static int g_main_x, g_main_y;
 
-// Render pass state is per begin/end-pass pair. g_pass_x/y/w/h is the
-// viewport, which scissor rects are relative to. The index buffer of the
-// most recent apply_bindings decides between indexed and non-indexed draws.
+// Render pass state is per begin/end-pass pair. g_pass_w/h is the size of the
+// targets, which scissor rects are clamped to. The index buffer of the most
+// recent apply_bindings decides between indexed and non-indexed draws.
 static id<MTLRenderCommandEncoder> g_pass;
-static int g_pass_x, g_pass_y, g_pass_w, g_pass_h;
+static int g_pass_w, g_pass_h;
 static MtPipeline *g_pip;
 static id<MTLBuffer> g_ibuf;
 static size_t g_ibuf_offset;
@@ -226,7 +227,7 @@ static MTLPixelFormat mt_pixel_format(SglPixelFormat fmt) {
     return MTLPixelFormatDepth16Unorm;
   case SGL_PF_DEPTH32F:
   case SGL_PF_DEPTH24_STENCIL8:
-    return MT_DEFAULT_DEPTH_FORMAT;
+    return MT_DEPTH24_FORMAT;
   case SGL_PF_BGRA8:
     return MTLPixelFormatBGRA8Unorm;
   case SGL_PF_RGBA8:
@@ -260,27 +261,6 @@ static bool mt_is_depth_format(SglPixelFormat fmt) {
 static void mt_ensure_command_buffer(void) {
   if (!g_cmd)
     g_cmd = [g_queue commandBuffer];
-}
-
-static void mt_ensure_depth(int w, int h) {
-  if (g_depth && (int)g_depth.width == w && (int)g_depth.height == h)
-    return;
-  if (g_depth)
-    gpu_stats_destroy(GPU_STAT_TEXTURE,
-                      gpu_stats_image_bytes(SGL_PF_DEPTH24_STENCIL8,
-                                            (int)g_depth.width,
-                                            (int)g_depth.height));
-  MTLTextureDescriptor *td = [MTLTextureDescriptor
-      texture2DDescriptorWithPixelFormat:MT_DEFAULT_DEPTH_FORMAT
-                                   width:(NSUInteger)w
-                                  height:(NSUInteger)h
-                               mipmapped:NO];
-  td.usage = MTLTextureUsageRenderTarget;
-  td.storageMode = MTLStorageModePrivate;
-  g_depth = [g_device newTextureWithDescriptor:td];
-  if (g_depth)
-    gpu_stats_create(GPU_STAT_TEXTURE,
-                     gpu_stats_image_bytes(SGL_PF_DEPTH24_STENCIL8, w, h));
 }
 
 // --- backend lifecycle ----------------------------------------------------
@@ -476,23 +456,20 @@ static bool mt_init(Process *proc) {
       return false;
     }
     g_queue = [g_device newCommandQueue];
-    g_view = SDL_Metal_CreateView(proc->window);
-    if (!g_view) {
-      SDL_Log("metal: SDL_Metal_CreateView failed: %s", SDL_GetError());
-      g_queue = nil;
-      g_device = nil;
-      return false;
-    }
-    g_layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(g_view);
-    g_layer.device = g_device;
-    g_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    // capture copies the drawable back, which a framebuffer-only one refuses.
-    g_layer.framebufferOnly = NO;
-    // A capture run draws at the requested size, not at what the window got:
-    // the drawable is ours to size, and the layer scales it for display.
-    if (proc->capture.pending) {
-      proc->fixed_w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
-      proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
+    if (proc->window) {
+      g_view = SDL_Metal_CreateView(proc->window);
+      if (!g_view) {
+        SDL_Log("metal: SDL_Metal_CreateView failed: %s", SDL_GetError());
+        g_queue = nil;
+        g_device = nil;
+        return false;
+      }
+      g_layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(g_view);
+      g_layer.device = g_device;
+      g_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+      // end_frame blits into the drawable, which a framebuffer-only one
+      // refuses.
+      g_layer.framebufferOnly = NO;
     }
     mt_ts_init();
     SDL_Log("metal: device: %s%s", g_device.name.UTF8String,
@@ -532,11 +509,6 @@ static void mt_shutdown(Process *proc) {
       [g_cmd waitUntilCompleted];
     }
     mt_ts_shutdown();
-    if (g_depth)
-      gpu_stats_destroy(GPU_STAT_TEXTURE,
-                        gpu_stats_image_bytes(SGL_PF_DEPTH24_STENCIL8,
-                                              (int)g_depth.width,
-                                              (int)g_depth.height));
     mt_destroy_image(g_dummy_tex);
     mt_destroy_buffer(g_dummy_sbuf);
     g_dummy_tex = 0;
@@ -545,8 +517,8 @@ static void mt_shutdown(Process *proc) {
     g_pip = nil;
     g_ibuf = nil;
     g_cmd = nil;
-    g_drawable = nil;
-    g_depth = nil;
+    for (int i = 0; i < MT_FRAMES_IN_FLIGHT; ++i)
+      g_frame_cmds[i] = nil;
     g_layer = nil;
     g_frame_chunks = nil;
     g_uniform_chunk = nil;
@@ -561,39 +533,37 @@ static void mt_shutdown(Process *proc) {
   }
 }
 
+// The drawable is ours to size, and the layer scales it to the window: the
+// window's pixels, or the fixed size (Process.fixed_w). The main image is its
+// safe area.
 static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
   @autoreleasepool {
+    [g_frame_cmds[g_frame_slot] waitUntilCompleted];
+    g_frame_cmds[g_frame_slot] = nil;
     mt_ts_begin_frame(proc);
+    proc->pending_resize = false;
+    g_cmd = [g_queue commandBuffer];
+    if (!g_layer)
+      return;
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(proc->window, &w, &h);
     if (proc->fixed_w > 0 && proc->fixed_h > 0) {
       w = proc->fixed_w;
       h = proc->fixed_h;
     }
-    if (w > 0 && h > 0) {
-      CGSize size = g_layer.drawableSize;
-      if ((int)size.width != w || (int)size.height != h)
-        g_layer.drawableSize = CGSizeMake(w, h);
-    }
-    proc->pending_resize = false;
-    g_cmd = [g_queue commandBuffer];
-    g_drawable = [g_layer nextDrawable];
-    w = h = 0;
-    if (g_drawable) {
-      w = (int)g_drawable.texture.width;
-      h = (int)g_drawable.texture.height;
-      mt_ensure_depth(w, h);
-      g_main_x = g_main_y = 0;
-      g_main_w = w;
-      g_main_h = h;
-      int mx = 0, my = 0, mw = 0, mh = 0;
-      lub_host_main_rect(proc, &mx, &my, &mw, &mh);
-      if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
-        g_main_x = mx;
-        g_main_y = my;
-        w = g_main_w = mw;
-        h = g_main_h = mh;
-      }
+    if (w <= 0 || h <= 0)
+      return;
+    CGSize size = g_layer.drawableSize;
+    if ((int)size.width != w || (int)size.height != h)
+      g_layer.drawableSize = CGSizeMake(w, h);
+    g_main_x = g_main_y = 0;
+    int mx = 0, my = 0, mw = 0, mh = 0;
+    lub_host_main_rect(proc, &mx, &my, &mw, &mh);
+    if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
+      g_main_x = mx;
+      g_main_y = my;
+      w = mw;
+      h = mh;
     }
     if (out_w)
       *out_w = w;
@@ -602,12 +572,47 @@ static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
   }
 }
 
+// Copies the main image into the next drawable and presents it. Outside the
+// safe area the drawable is black.
+static void mt_present(MtImage *main) {
+  if (!g_layer || !main || !main->tex)
+    return;
+  id<CAMetalDrawable> drawable = [g_layer nextDrawable];
+  if (!drawable)
+    return;
+  id<MTLTexture> dst = drawable.texture;
+  NSUInteger w = main->tex.width, h = main->tex.height;
+  NSUInteger x = (NSUInteger)g_main_x, y = (NSUInteger)g_main_y;
+  // A resize between begin_frame and here
+  if (x + w > dst.width || y + h > dst.height)
+    return;
+  if (x != 0 || y != 0 || w != dst.width || h != dst.height) {
+    MTLRenderPassDescriptor *rp =
+        [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = dst;
+    rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+    [[g_cmd renderCommandEncoderWithDescriptor:rp] endEncoding];
+  }
+  id<MTLBlitCommandEncoder> blit = [g_cmd blitCommandEncoder];
+  [blit copyFromTexture:main->tex
+            sourceSlice:0
+            sourceLevel:0
+           sourceOrigin:MTLOriginMake(0, 0, 0)
+             sourceSize:MTLSizeMake(w, h, 1)
+              toTexture:dst
+       destinationSlice:0
+       destinationLevel:0
+      destinationOrigin:MTLOriginMake(x, y, 0)];
+  [blit endEncoding];
+  [g_cmd presentDrawable:drawable];
+}
+
 static void mt_end_frame(Process *proc) {
-  (void)proc;
   @autoreleasepool {
     if (g_cmd) {
-      if (g_drawable)
-        [g_cmd presentDrawable:g_drawable];
+      mt_present(MT_OBJ(MtImage, proc->main_color));
       mt_ts_end_frame();
       if (g_frame_chunks.count > 0) {
         NSArray<MtChunk *> *used = g_frame_chunks;
@@ -623,9 +628,10 @@ static void mt_end_frame(Process *proc) {
         }];
       }
       [g_cmd commit];
+      g_frame_cmds[g_frame_slot] = g_cmd;
+      g_frame_slot = (g_frame_slot + 1) % MT_FRAMES_IN_FLIGHT;
     }
     g_cmd = nil;
-    g_drawable = nil;
   }
 }
 
@@ -642,65 +648,44 @@ static void mt_begin_pass(Process *proc, const PassBeginDesc *d) {
         (d->load == SGL_LOAD_LOAD) ? MTLLoadActionLoad : MTLLoadActionClear;
     MTLRenderPassDescriptor *rp =
         [MTLRenderPassDescriptor renderPassDescriptor];
-    if (d->n_color_targets == 1 && d->targets[0] == 0 && !d->depth_target) {
-      // swapchain target (single) with the default depth buffer
-      if (!g_drawable || !g_depth)
+    // Color targets and/or depth only. targets[0] == 0 (an XR eye) does not
+    // occur: this backend has no XR.
+    int nct = d->n_color_targets > 0 ? d->n_color_targets : 0;
+    if (nct > SGL_MAX_COLOR_TARGETS)
+      nct = SGL_MAX_COLOR_TARGETS;
+    id<MTLTexture> first = nil;
+    for (int i = 0; i < nct; ++i) {
+      MtImage *im = MT_OBJ(MtImage, d->targets[i]);
+      if (!im || !im->tex)
         return;
-      rp.colorAttachments[0].texture = g_drawable.texture;
-      rp.colorAttachments[0].loadAction = load;
-      rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-      rp.colorAttachments[0].clearColor = MTLClearColorMake(
-          d->clear[0][0], d->clear[0][1], d->clear[0][2], d->clear[0][3]);
-      rp.depthAttachment.texture = g_depth;
-      rp.depthAttachment.loadAction = load;
-      // Store so a later swapchain pass with load = LOAD sees valid depth.
-      rp.depthAttachment.storeAction = MTLStoreActionStore;
-      rp.depthAttachment.clearDepth = 1.0;
-      g_pass_x = g_main_x;
-      g_pass_y = g_main_y;
-      g_pass_w = g_main_w;
-      g_pass_h = g_main_h;
-    } else {
-      int nct = d->n_color_targets > 0 ? d->n_color_targets : 0;
-      if (nct > SGL_MAX_COLOR_TARGETS)
-        nct = SGL_MAX_COLOR_TARGETS;
-      id<MTLTexture> first = nil;
-      for (int i = 0; i < nct; ++i) {
-        MtImage *im = MT_OBJ(MtImage, d->targets[i]);
-        if (!im || !im->tex)
-          return;
-        rp.colorAttachments[i].texture = im->tex;
-        rp.colorAttachments[i].loadAction = load;
-        rp.colorAttachments[i].storeAction = MTLStoreActionStore;
-        rp.colorAttachments[i].clearColor = MTLClearColorMake(
-            d->clear[i][0], d->clear[i][1], d->clear[i][2], d->clear[i][3]);
-        if (!first)
-          first = im->tex;
-      }
-      if (d->depth_target) {
-        MtImage *di = MT_OBJ(MtImage, d->depth_target);
-        if (!di || !di->tex)
-          return;
-        rp.depthAttachment.texture = di->tex;
-        rp.depthAttachment.loadAction = load;
-        rp.depthAttachment.storeAction = MTLStoreActionStore;
-        rp.depthAttachment.clearDepth = d->clear_depth;
-        if (!first)
-          first = di->tex;
-      }
+      rp.colorAttachments[i].texture = im->tex;
+      rp.colorAttachments[i].loadAction = load;
+      rp.colorAttachments[i].storeAction = MTLStoreActionStore;
+      rp.colorAttachments[i].clearColor = MTLClearColorMake(
+          d->clear[i][0], d->clear[i][1], d->clear[i][2], d->clear[i][3]);
       if (!first)
-        return;
-      g_pass_x = g_pass_y = 0;
-      g_pass_w = (int)first.width;
-      g_pass_h = (int)first.height;
+        first = im->tex;
     }
+    if (d->depth_target) {
+      MtImage *di = MT_OBJ(MtImage, d->depth_target);
+      if (!di || !di->tex)
+        return;
+      rp.depthAttachment.texture = di->tex;
+      rp.depthAttachment.loadAction = load;
+      rp.depthAttachment.storeAction = MTLStoreActionStore;
+      rp.depthAttachment.clearDepth = d->clear_depth;
+      if (!first)
+        first = di->tex;
+    }
+    if (!first)
+      return;
+    g_pass_w = (int)first.width;
+    g_pass_h = (int)first.height;
     mt_ts_attach(d->timed, rp);
     g_pass = [g_cmd renderCommandEncoderWithDescriptor:rp];
-    [g_pass setViewport:(MTLViewport){g_pass_x, g_pass_y, g_pass_w, g_pass_h,
-                                      0.0, 1.0}];
-    [g_pass setScissorRect:(MTLScissorRect){
-                               (NSUInteger)g_pass_x, (NSUInteger)g_pass_y,
-                               (NSUInteger)g_pass_w, (NSUInteger)g_pass_h}];
+    [g_pass setViewport:(MTLViewport){0, 0, g_pass_w, g_pass_h, 0.0, 1.0}];
+    [g_pass setScissorRect:(MTLScissorRect){0, 0, (NSUInteger)g_pass_w,
+                                            (NSUInteger)g_pass_h}];
     // Clockwise front faces in every backend: the D3D convention, used with
     // the left-handed Mat4 (docs/manual/04-coordinates.md).
     [g_pass setFrontFacingWinding:MTLWindingClockwise];
@@ -1323,7 +1308,6 @@ static void mt_draw(int base, int count, int instance_count) {
 }
 
 // Metal rejects a scissor rect that leaves the render target or is empty.
-// x / y are relative to the pass viewport.
 static void mt_set_scissor(int x, int y, int w, int h) {
   if (!g_pass)
     return;
@@ -1334,8 +1318,7 @@ static void mt_set_scissor(int x, int y, int w, int h) {
   g_scissor_empty = x1 <= x0 || y1 <= y0;
   if (g_scissor_empty)
     return;
-  [g_pass setScissorRect:(MTLScissorRect){(NSUInteger)(g_pass_x + x0),
-                                          (NSUInteger)(g_pass_y + y0),
+  [g_pass setScissorRect:(MTLScissorRect){(NSUInteger)x0, (NSUInteger)y0,
                                           (NSUInteger)(x1 - x0),
                                           (NSUInteger)(y1 - y0)}];
 }
@@ -1566,31 +1549,6 @@ static void mt_destroy_readback(BackendReadback h) {
     MT_RELEASE(h);
 }
 
-static bool mt_capture(Process *proc, const char *path) {
-  (void)proc;
-  if (!g_device || !g_drawable || !path)
-    return false;
-  @autoreleasepool {
-    id<MTLTexture> tex = g_drawable.texture;
-    int w = (int)tex.width, h = (int)tex.height;
-    ReadbackResult rb = {0};
-    id<MTLBuffer> buf = mt_encode_read(tex, w, h, SGL_PF_BGRA8);
-    if (!buf || !mt_flush_and_wait() ||
-        !mt_convert(buf, w, h, SGL_PF_BGRA8, &rb))
-      return false;
-    int ok = stbi_write_png(path, rb.w, rb.h, 4, rb.data, rb.stride);
-    free(rb.data);
-    if (!ok)
-      SDL_Log("mt_capture: stbi_write_png failed");
-    return ok != 0;
-  }
-}
-
-static SglPixelFormat mt_swapchain_color_format(Process *proc) {
-  (void)proc;
-  return SGL_PF_BGRA8;
-}
-
 const RenderBackend g_backend_metal = {
     .name = "metal",
     .init = mt_init,
@@ -1619,8 +1577,6 @@ const RenderBackend g_backend_metal = {
     .request_readback_image = mt_request_readback_image,
     .poll_readback = mt_poll_readback,
     .destroy_readback = mt_destroy_readback,
-    .capture = mt_capture,
-    .capture_before_end_frame = true,
-    .swapchain_color_format = mt_swapchain_color_format,
+    .main_format = SGL_PF_BGRA8,
     .timestamp = mt_timestamp,
 };

@@ -28,7 +28,8 @@ public static class Smoke
         // On Windows the DLLs of the smoke tests are put next to lub.exe by the build of lub
         await Prepare.Lub(run);
         await Prepare.Target(run, target);
-        var output = await run.Headless(run.Site.Exe(target), []);
+        // Those that open a window put it on SDL's offscreen video driver themselves
+        var output = await run.Exec(run.Site.Exe(target), [], new Dictionary<string, string?> { ["SDL_ASSERT"] = "abort" });
         run.Check(output.Ok, target + " exited with " + output.ExitCode);
     });
 }

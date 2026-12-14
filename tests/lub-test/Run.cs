@@ -166,17 +166,25 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return output;
     }
 
-    /// <summary>Runs a program that opens a window where there may be no display, drawing with the backend and device pair given (as LUB_BACKEND takes it),
-    /// else with the first pair of Site.Backends, so that what it draws does not depend on the machine (Site.Headless).</summary>
-    public async Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
-        string? cwd = null, TimeSpan? timeout = null)
+    /// <summary>Runs a lub game with --headless (no window, no audio device, no OS input), drawing with the backend and device pair given (as LUB_BACKEND takes it),
+    /// else with the one LUB_BACKEND names, else with the first pair of Site.Backends, so that what it draws does not depend on the machine.
+    /// exe is anything that takes the arguments of lub: lub, the lider player, a .NET or tcs C game.</summary>
+    public Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
+        string? cwd = null, TimeSpan? timeout = null) =>
+        Game(exe, [.. args, "--headless"], backend, env, cwd, timeout);
+
+    /// <summary>Runs a lub game as Headless does, but in a window, which needs a display.</summary>
+    public Task<Output> Windowed(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
+        string? cwd = null, TimeSpan? timeout = null) =>
+        Game(exe, args, backend, env, cwd, timeout);
+
+    private async Task<Output> Game(string exe, IEnumerable<string> args, string? backend, IDictionary<string, string?>? env, string? cwd, TimeSpan? timeout)
     {
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
         if (backend != null) all["LUB_BACKEND"] = backend;
+        else if (!all.ContainsKey("LUB_BACKEND") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LUB_BACKEND"))) all["LUB_BACKEND"] = Site.Backend;
         // A failed SDL assertion would otherwise sit in a message box nobody clicks
         if (!all.ContainsKey("SDL_ASSERT") && Environment.GetEnvironmentVariable("SDL_ASSERT") == null) all["SDL_ASSERT"] = "abort";
-        timeout ??= TimeSpan.FromMinutes(10);
-        var (program, arguments) = Site.Headless(exe, [.. args], all);
-        return await Exec(program, arguments, all, cwd, timeout);
+        return await Exec(exe, args, all, cwd, timeout ?? TimeSpan.FromMinutes(10));
     }
 }

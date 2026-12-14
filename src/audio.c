@@ -74,6 +74,7 @@ struct AudioState {
   Declared declared[AUDIO_MAX_VOICES];
   uint64_t frame;
 
+  bool null_device; // Mix without opening a device (no sound comes out)
   bool device_tried;
   bool device_ok;
   ma_context context;
@@ -216,27 +217,30 @@ static void audio_ensure_device(AudioState *st) {
   cfg.pUserData = st;
 
   ma_result res = MA_ERROR;
+  if (!st->null_device) {
 #ifdef SDL_PLATFORM_IOS
-  // miniaudio defaults to the playback category, which plays even when the mute
-  // switch is on. Game audio uses ambient (follows mute and mixes with other
-  // apps' audio). The native rate before the audio session is decided is
-  // unreliable, so request 48 kHz.
-  cfg.sampleRate = 48000;
-  ma_context_config ctx_cfg = ma_context_config_init();
-  ctx_cfg.coreaudio.sessionCategory = ma_ios_session_category_ambient;
-  if (ma_context_init(NULL, 0, &ctx_cfg, &st->context) == MA_SUCCESS) {
-    st->context_inited = true;
-    res = ma_device_init(&st->context, &cfg, &st->device);
-    if (res != MA_SUCCESS) {
-      ma_context_uninit(&st->context);
-      st->context_inited = false;
+    // miniaudio defaults to the playback category, which plays even when the
+    // mute switch is on. Game audio uses ambient (follows mute and mixes with
+    // other apps' audio). The native rate before the audio session is decided
+    // is unreliable, so request 48 kHz.
+    cfg.sampleRate = 48000;
+    ma_context_config ctx_cfg = ma_context_config_init();
+    ctx_cfg.coreaudio.sessionCategory = ma_ios_session_category_ambient;
+    if (ma_context_init(NULL, 0, &ctx_cfg, &st->context) == MA_SUCCESS) {
+      st->context_inited = true;
+      res = ma_device_init(&st->context, &cfg, &st->device);
+      if (res != MA_SUCCESS) {
+        ma_context_uninit(&st->context);
+        st->context_inited = false;
+      }
     }
-  }
 #else
-  res = ma_device_init(NULL, &cfg, &st->device);
+    res = ma_device_init(NULL, &cfg, &st->device);
 #endif
+  }
   if (res != MA_SUCCESS) {
-    // headless / CI: fall back to the null backend and keep the mixer running
+    // No device (CI), or none asked for: the null backend keeps the mixer
+    // running
     ma_backend null_backend = ma_backend_null;
     if (ma_context_init(&null_backend, 1, NULL, &st->context) == MA_SUCCESS) {
       st->context_inited = true;
@@ -506,10 +510,11 @@ void audio_state_info(AudioState *st, AudioInfo *out) {
       out->snds++;
 }
 
-AudioState *audio_state_create(void) {
+AudioState *audio_state_create(bool null_device) {
   AudioState *st = (AudioState *)calloc(1, sizeof(AudioState));
   if (!st)
     return NULL;
+  st->null_device = null_device;
   SDL_SetAtomicU32(&st->master, f2b(1.0f));
   // Default values so the coefficients are not zero even before the device
   // starts (equivalent to 48kHz)

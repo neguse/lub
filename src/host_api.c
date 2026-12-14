@@ -111,10 +111,38 @@ static float pad_axis(SDL_Gamepad *pad, int axis) {
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
+// Maps a point in window coordinates to main image pixels: main = window * s -
+// o. SDL reports the mouse in window coordinates, which on a high pixel
+// density window are points.
+typedef struct WindowToMain {
+  float sx, sy, ox, oy;
+} WindowToMain;
+
+static WindowToMain window_to_main(Process *proc) {
+  float density = lub_host_pixel_density(proc);
+  WindowToMain m = {density, density, 0.0f, 0.0f};
+  int ww = 0, wh = 0;
+  if (proc->fixed_w > 0 && proc->fixed_h > 0 && proc->window &&
+      SDL_GetWindowSizeInPixels(proc->window, &ww, &wh) && ww > 0 && wh > 0) {
+    // A main image of fixed size is stretched over the whole window
+    m.sx *= (float)proc->fixed_w / (float)ww;
+    m.sy *= (float)proc->fixed_h / (float)wh;
+    return m;
+  }
+  int x = 0, y = 0, w = 0, h = 0;
+  lub_host_main_rect(proc, &x, &y, &w, &h);
+  m.ox = (float)x;
+  m.oy = (float)y;
+  return m;
+}
+
 // Copy what is currently held (keys, mouse buttons and position, gamepads) from
 // SDL's state. Press / release edges and motion totals are accumulated by
 // events.
 static void input_sample(App *app) {
+  // Without a window (--headless) OS input is not read
+  if (!app->proc->window)
+    return;
   InputState *in = &app->input;
   int n = 0;
   const bool *keys = SDL_GetKeyboardState(&n);
@@ -124,11 +152,9 @@ static void input_sample(App *app) {
            (size_t)(n < SDL_SCANCODE_COUNT ? n : SDL_SCANCODE_COUNT));
   float px = 0.0f, py = 0.0f;
   in->mouse_buttons = SDL_GetMouseState(&px, &py);
-  float density = lub_host_pixel_density(app->proc);
-  int main_x = 0, main_y = 0, main_w = 0, main_h = 0;
-  lub_host_main_rect(app->proc, &main_x, &main_y, &main_w, &main_h);
-  in->mouse_x = px * density - (float)main_x;
-  in->mouse_y = py * density - (float)main_y;
+  WindowToMain m = window_to_main(app->proc);
+  in->mouse_x = px * m.sx - m.ox;
+  in->mouse_y = py * m.sy - m.oy;
   for (int i = 0; i < LUB_GAMEPAD_SLOTS; ++i) {
     SDL_Gamepad *pad = app->proc->gamepads[i];
     in->pad_connected[i] = pad != NULL;
@@ -177,12 +203,15 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   if (!android_prepare())
     return NULL;
 #endif
+  bool headless = opts && opts->headless;
 #ifndef __EMSCRIPTEN__
-  // Export does not use a display (the window only has a size).
-  // The SDL_VIDEO_DRIVER environment variable takes precedence.
-  if (export_active())
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+  // Export draws nothing, so it needs no window either
+  headless = headless || export_active();
 #endif
+  // SDL's video subsystem stays up (SDL_GPU loads Vulkan through it) but uses
+  // no display. The SDL_VIDEO_DRIVER environment variable takes precedence.
+  if (headless)
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return NULL;
@@ -192,7 +221,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   LubStr backend = {0};
   if (opts)
     backend = opts->backend;
-  if (!proc || !app || !process_init(proc, backend)) {
+  if (!proc || !app || !process_init(proc, backend, headless)) {
     free(app);
     free(proc);
     SDL_Quit();
@@ -224,14 +253,23 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
       }
     }
   }
-  gamepads_init(proc);
+  if (proc->window)
+    gamepads_init(proc);
   return lub_api_ctx(app);
 }
 
 LubStatus lub_host_start(LubContext *ctx) {
   App *app = lub_api_app(ctx);
-  if (app->proc->cfg_w > 0 && app->proc->cfg_h > 0)
-    SDL_SetWindowSize(app->proc->window, app->proc->cfg_w, app->proc->cfg_h);
+  Process *proc = app->proc;
+  if (proc->window && proc->cfg_w > 0 && proc->cfg_h > 0)
+    SDL_SetWindowSize(proc->window, proc->cfg_w, proc->cfg_h);
+#ifndef __EMSCRIPTEN__
+  // The page decides the size of the canvas on the web
+  if (!proc->window || proc->capture.pending) {
+    proc->fixed_w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
+    proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
+  }
+#endif
   if (!app_backend_init(app))
     return lub_api_fail(app, "backend init failed");
   return LUB_OK;
@@ -247,11 +285,14 @@ float lub_host_pixel_density(Process *proc) {
 
 void lub_host_main_rect(Process *proc, int *x, int *y, int *w, int *h) {
   *x = *y = *w = *h = 0;
-  if (!proc->window)
-    return;
   if (proc->fixed_w > 0 && proc->fixed_h > 0) {
     *w = proc->fixed_w;
     *h = proc->fixed_h;
+    return;
+  }
+  if (!proc->window) {
+    *w = proc->cfg_w > 0 ? proc->cfg_w : LUB_DEFAULT_WINDOW_W;
+    *h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
     return;
   }
   SDL_GetWindowSizeInPixels(proc->window, w, h);
@@ -289,9 +330,7 @@ static int32_t event_char(SDL_Scancode scancode, SDL_Keymod mod) {
 static bool translate_event(App *app, const SDL_Event *e, LubEventData *out) {
   memset(out, 0, sizeof(*out));
   out->mods = event_mods(SDL_GetModState());
-  float density = lub_host_pixel_density(app->proc);
-  int main_x = 0, main_y = 0, main_w = 0, main_h = 0;
-  lub_host_main_rect(app->proc, &main_x, &main_y, &main_w, &main_h);
+  WindowToMain m = window_to_main(app->proc);
   switch (e->type) {
   case SDL_EVENT_QUIT:
     app->proc->quit_requested = true;
@@ -325,24 +364,24 @@ static bool translate_event(App *app, const SDL_Event *e, LubEventData *out) {
     app->input.mouse_pressed_mask |= input_mouse_bit(e->button.button);
     out->kind = LUB_EVENT_KIND_MOUSE_BUTTON_DOWN;
     out->button = e->button.button;
-    out->x = e->button.x * density - (float)main_x;
-    out->y = e->button.y * density - (float)main_y;
+    out->x = e->button.x * m.sx - m.ox;
+    out->y = e->button.y * m.sy - m.oy;
     return true;
   case SDL_EVENT_MOUSE_BUTTON_UP:
     app->input.mouse_released_mask |= input_mouse_bit(e->button.button);
     out->kind = LUB_EVENT_KIND_MOUSE_BUTTON_UP;
     out->button = e->button.button;
-    out->x = e->button.x * density - (float)main_x;
-    out->y = e->button.y * density - (float)main_y;
+    out->x = e->button.x * m.sx - m.ox;
+    out->y = e->button.y * m.sy - m.oy;
     return true;
   case SDL_EVENT_MOUSE_MOTION:
-    app->input.mouse_rel_x += e->motion.xrel * density;
-    app->input.mouse_rel_y += e->motion.yrel * density;
+    app->input.mouse_rel_x += e->motion.xrel * m.sx;
+    app->input.mouse_rel_y += e->motion.yrel * m.sy;
     out->kind = LUB_EVENT_KIND_MOUSE_MOTION;
-    out->x = e->motion.x * density - (float)main_x;
-    out->y = e->motion.y * density - (float)main_y;
-    out->dx = e->motion.xrel * density;
-    out->dy = e->motion.yrel * density;
+    out->x = e->motion.x * m.sx - m.ox;
+    out->y = e->motion.y * m.sy - m.oy;
+    out->dx = e->motion.xrel * m.sx;
+    out->dy = e->motion.yrel * m.sy;
     return true;
   case SDL_EVENT_GAMEPAD_ADDED:
     gamepad_add(app->proc, e->gdevice.which);
@@ -397,9 +436,11 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
     return false;
 #endif
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(app->proc->window, &w, &h);
-  if (w == 0 || h == 0)
-    return false;
+  if (app->proc->window) {
+    SDL_GetWindowSizeInPixels(app->proc->window, &w, &h);
+    if (w == 0 || h == 0)
+      return false;
+  }
   if (process_frame_waits_for_gpu(app->proc) || app_frame_waits_for_gpu(app))
     return false;
   uint64_t now = SDL_GetPerformanceCounter();
@@ -417,6 +458,11 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
   profile_frame_begin(&app->profile, app->frame_index);
   profile_begin_scope(&app->profile, "runtime.begin_frame");
   process_frame_begin(app->proc, &w, &h);
+  app->main_color = app->proc->main_color;
+  app->main_depth = app->proc->main_depth;
+  app->main_fmt = g_backend->main_format;
+  app->main_w = w;
+  app->main_h = h;
 #if defined(LUB_HAS_OPENXR)
   if (xr)
     app->proc->frame_dt = lubxr_frame_dt();

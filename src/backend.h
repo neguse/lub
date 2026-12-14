@@ -66,21 +66,20 @@ typedef struct PipelineDesc {
 
 typedef struct PassBeginDesc {
   int n_color_targets; // 0..SGL_MAX_COLOR_TARGETS; 0 = depth-only
-  BackendImage
-      targets[SGL_MAX_COLOR_TARGETS]; // targets[0] == 0 (with n_color_targets
-                                      // == 1) => swapchain
+  // targets[0] == 0 (with n_color_targets == 1) => the XR eye xr_eye, whose
+  // image and depth belong to the XR runtime.
+  BackendImage targets[SGL_MAX_COLOR_TARGETS];
   SglPixelFormat color_fmts[SGL_MAX_COLOR_TARGETS]; // per-target color format
-  int target_w, target_h; // offscreen target size (ignored for swapchain)
+  int target_w, target_h; // target size (ignored for an XR eye)
   float clear[SGL_MAX_COLOR_TARGETS][4];
-  BackendImage
-      depth_target; // 0 = swapchain/default depth or no offscreen depth
+  BackendImage depth_target; // 0 = an XR eye's depth or no depth
   SglPixelFormat depth_fmt;
   float clear_depth;
   bool has_depth;
   // Applies to all attachments (color + depth). 0 (unset) behaves as
   // SGL_LOAD_CLEAR; SGL_LOAD_LOAD preserves the previous contents.
   SglLoadAction load;
-  // Swapchain passes only: -1 = the window, 0 / 1 = that XR eye's image.
+  // 0 / 1 = that XR eye's image (targets[0] == 0), -1 otherwise.
   int xr_eye;
   // Write GPU timestamps around this pass (gpu_time_wants_pass, gpu_time.h).
   bool timed;
@@ -115,6 +114,12 @@ typedef struct ReadbackResult {
   uint8_t *data;      // malloc'd; caller takes ownership
   size_t data_bytes;
 } ReadbackResult;
+
+typedef enum XrCapture {
+  XR_CAPTURE_NONE = 0,
+  XR_CAPTURE_STARTED = 1,
+  XR_CAPTURE_LATER = 2,
+} XrCapture;
 
 typedef enum ReadbackPollStatus {
   READBACK_POLL_PENDING = 0,
@@ -168,9 +173,14 @@ typedef struct RenderBackend {
   bool (*init)(struct Process *proc);
   void (*shutdown)(struct Process *proc);
 
-  // When begin_frame gets no swapchain image (none returned in time, window
-  // hidden), the frame still runs once (OnFrame, offscreen passes, compute);
-  // swapchain passes and the present are skipped.
+  // Every frame draws its main pass into the process's main image
+  // (Process.main_color), never into the window. begin_frame returns the size
+  // of the window's drawable, which the main image takes unless its size is
+  // fixed (Process.fixed_w), and leaves *out_w / *out_h untouched without a
+  // window (--headless). end_frame submits the frame and, with a window,
+  // copies the main image to the drawable and presents it. When the window
+  // has no image to give (none returned in time, window hidden), only the
+  // present is skipped.
   void (*begin_frame)(struct Process *proc, int *out_w, int *out_h);
   void (*end_frame)(struct Process *proc);
 
@@ -226,22 +236,22 @@ typedef struct RenderBackend {
                                       ReadbackResult *out);
   void (*destroy_readback)(BackendReadback req);
 
-  bool (*capture)(struct Process *proc, const char *path);
-  bool capture_before_end_frame;
-
-  // Pipeline cache uses this as part of its key — every backend must
-  // return the swapchain's color format for the current frame.
-  SglPixelFormat (*swapchain_color_format)(struct Process *proc);
+  // The format of the main image: one the window's drawable can be copied
+  // from as it is.
+  SglPixelFormat main_format;
+  // The capture of a frame while XR draws the eyes instead of the main image:
+  // a readback of the eyes side by side, made like request_readback_image.
+  // XR_CAPTURE_NONE when XR is not drawing this frame (the capture reads the
+  // main image), XR_CAPTURE_LATER when the frame cannot be captured (an eye
+  // was not drawn) and the capture moves to the next frame. NULL for backends
+  // without XR.
+  XrCapture (*request_xr_capture)(struct Process *proc, BackendReadback *out);
 
   // The backend cannot block on GPU work (webgpu: a buffer map completes only
   // after control returns to the browser), so poll_readback ignores wait.
   // GPU results a frame needs are waited for at the frame boundary instead:
   // the host does not begin the frame while app_frame_waits_for_gpu is true.
   bool cannot_block_on_gpu;
-  // Set instead of capture by a backend that cannot_block_on_gpu: copies the
-  // swapchain into a readback, and capture.c writes the PNG once
-  // poll_readback is READY.
-  bool (*request_capture)(struct Process *proc, BackendReadback *out);
   // The backend binds only whole buffers, so a buffer's capacity is what the
   // shader sees and must equal the declared size.
   bool binds_whole_buffers;

@@ -345,9 +345,8 @@ static BindingsDesc rebind(const PickDraw *d, const ShaderReflection *refl) {
 
 static bool target_size(App *app, int target, int *w, int *h) {
   if (target < 0) {
-    // The main of an opened app is the target passed by App.Step
-    *w = app->opened_by ? app->main_w : app->proc->last_w;
-    *h = app->opened_by ? app->main_h : app->proc->last_h;
+    *w = app->main_w;
+    *h = app->main_h;
     return *w > 0 && *h > 0;
   }
 #if defined(LUB_HAS_OPENXR)

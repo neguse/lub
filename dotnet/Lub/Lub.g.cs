@@ -3480,7 +3480,7 @@ public static unsafe partial class Input
         }
     }
 
-    /// <summary>window が入力のフォーカスを持っているか。</summary>
+    /// <summary>window が入力のフォーカスを持っているか。 window の無い --headless では常に true。</summary>
     public static bool Focused()
     {
         var a = LubRuntime.Arena.Begin();
