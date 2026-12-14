@@ -64,8 +64,6 @@ public sealed class TypeSym
     public List<string>? Names;
     // Nullable annotation of a reference type (`string?`). It does not change meaning and appears only in the type notation for the C backend (IlTypes.Display)
     public bool Annotated;
-    // A type without a nullable context (type syntax inserted by monomorphization). Does not annotate var locals
-    public bool Oblivious;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
     public IlType? Il;
     // The type with every generic type in it closed (Instances.Close) when that is another type, made on the first use, and the Instances that made it
@@ -98,7 +96,6 @@ public sealed class TypeSym
         t.IsMethodParam = IsMethodParam;
         t.IsStructParam = IsStructParam;
         t.Names = Names;
-        t.Oblivious = Oblivious;
         t.Annotated = true;
         return t;
     }

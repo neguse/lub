@@ -329,7 +329,7 @@ public sealed class StatementBinder
         bool isVar = decl.A != null && decl.A.Kind == NodeKind.TypeName && decl.A.Text == "var" && decl.A.A == null && decl.A.List == null;
         if (!isVar) return t;
         // A var in a disabled context has no annotation (the annotation of the initializer's type is dropped too)
-        if (!decl.File.NullableEnabled || t.Oblivious) return t.WithoutAnnotation();
+        if (!decl.File.NullableEnabled) return t.WithoutAnnotation();
         if (t.Annotated) return t;
         if (t.IsValueType && !(t.Kind == TypeKind.TypeParam && !t.IsStructParam) || t.IsError || t.Kind == TypeKind.Null) return t;
         return t.WithAnnotation();

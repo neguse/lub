@@ -168,7 +168,6 @@ public sealed class Instances
         r.IsStructParam = t.IsStructParam;
         r.Names = t.Names;
         r.Annotated = t.Annotated;
-        r.Oblivious = t.Oblivious;
         return r;
     }
 
