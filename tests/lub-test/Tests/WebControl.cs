@@ -54,6 +54,47 @@ public static class WebControl
 
     private sealed record Transcript(List<string> Lines, Dictionary<string, byte[]> Captures);
 
+    // settled(promise): how a send settled, or that it had not settled in 30 seconds
+    private const string Settled = """
+        const settled = (sent) => Promise.race([
+          sent.then(() => "answered", (e) => "rejected: " + e.message),
+          new Promise((r) => setTimeout(() => r("not settled"), 30000))]);
+        """;
+
+    /// <summary>Sends that lub will never answer reject: to a player started without --control (sent before setFiles too), and to one that did not start
+    /// (--control with --capture).</summary>
+    private static async Task Refused(Run run, IBrowserContext context, string module)
+    {
+        foreach (var (argv, why) in new[]
+        {
+            (new[] { "control/Game.tcsb", "--fixed-dt", "0.02" }, "the player was not started with --control"),
+            (new[] { "control/Game.tcsb", "--control", "--capture", "/x.png" }, "lub ended"),
+        })
+        {
+            var page = await context.NewPageAsync();
+            page.Console += (_, m) => run.Log($"[{m.Type}] {m.Text}");
+            try
+            {
+                await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
+                var got = await page.EvaluateAsync<string[]>("""
+                    async ([module, argv]) => {
+                    """ + Settled + """
+                      const before = settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                      window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game", argv, env: {} }, "*");
+                      const same = settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                      return [await before, await same];
+                    }
+                    """, new object[] { module, argv });
+                foreach (var g in got)
+                    run.Check(g == "rejected: " + why, string.Join(" ", argv) + ": a send was " + g + ", not rejected with " + why);
+            }
+            finally
+            {
+                await page.CloseAsync();
+            }
+        }
+    }
+
     private static async Task Control(Run run)
     {
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
@@ -67,6 +108,7 @@ public static class WebControl
 
         var first = await Script(run, context, bytes);
         var second = await Script(run, context, bytes);
+        await Refused(run, context, bytes);
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, png) in first.Captures)
@@ -87,16 +129,21 @@ public static class WebControl
         try
         {
             await page.GotoAsync(run.Site.WebUrl!.TrimEnd('/') + "/player.html?w=64&h=64", new() { WaitUntil = WaitUntilState.Load });
-            await page.EvaluateAsync("""
-                (module) => window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
-                  argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*")
-                """, module);
 
-            // One command: its line, then the lines lub wrote up to its answer, which is the last
+            // One command: its line, then the lines lub wrote up to its answer, which is the last.
+            // The first is sent in the same task as setFiles, which starts the player: the page holds it until lub can take it
+            var started = false;
             async Task<List<JsonObject>> Send(string line)
             {
                 run.Log("> " + line);
-                var got = await page.EvaluateAsync<string[]>("(line) => window.lubControl.send(line)", line);
+                var got = await page.EvaluateAsync<string[]>("""
+                    ([line, module]) => {
+                      if (module) window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": module }, entry: "Game",
+                        argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*");
+                      return window.lubControl.send(line);
+                    }
+                    """, new[] { line, started ? null : module });
+                started = true;
                 foreach (var l in got) run.Log("< " + l);
                 lines.AddRange(got);
                 var parsed = got.Select(l => JsonNode.Parse(l) as JsonObject ?? throw new TestFailed("not a JSON object: " + l)).ToList();
@@ -135,6 +182,10 @@ public static class WebControl
             run.Check(!wrong[^1]["ok"]!.GetValue<bool>() && Frame(wrong[^1]) == 13, "releasing a key not held: " + wrong[^1].ToJsonString());
             var noReload = await Send("""{"cmd":"wait","for":"reload","timeout":0.5}""");
             run.Check(!noReload[^1]["ok"]!.GetValue<bool>() && Frame(noReload[^1]) == 13, "a reload ended with no change: " + noReload[^1].ToJsonString());
+            // A U+0000 reaches lub as a byte of the line, as on stdin: the object ends before it, and the text after it fails the command
+            var nul = await Send("{\"cmd\":\"run\",\"frames\":1}\u0000garbage");
+            run.Check(nul[^1]["error"]?.GetValue<string>()?.Contains("text after the object", StringComparison.Ordinal) == true && Frame(nul[^1]) == 13,
+                "a line with U+0000 after the object: " + nul[^1].ToJsonString());
 
             var captures = new Dictionary<string, byte[]>();
             foreach (var name in new[] { "/ten.png", "/held.png" })
@@ -144,9 +195,22 @@ public static class WebControl
             foreach (var (name, png) in captures)
                 run.Check(png.Length > 8 && png[1] == (byte)'P' && png[2] == (byte)'N' && png[3] == (byte)'G', name + " is not a PNG");
 
-            // The answer to quit is the last line, after what OnQuit wrote
-            var quit = await Must("""{"cmd":"quit"}""");
-            run.Check(quit.Count == 2 && Text(quit[0]) == "bye" && Frame(quit[0]) == 13, "the lines of quit: " + string.Join(" ", quit.Select(l => l.ToJsonString())));
+            // The answer to quit is the last line, after what OnQuit wrote. Then lub has ended: the line sent after quit and a later send reject
+            var ended = await page.EvaluateAsync<string[]>("""
+                async () => {
+                """ + Settled + """
+                  const quit = window.lubControl.send('{"cmd":"quit"}');
+                  const after = settled(window.lubControl.send('{"cmd":"run","frames":1}'));
+                  const lines = await quit;
+                  return [...lines, await after, await settled(window.lubControl.send('{"cmd":"run","frames":1}'))];
+                }
+                """);
+            foreach (var l in ended) run.Log("< " + l);
+            lines.AddRange(ended.Take(ended.Length - 2));
+            var quit = ended.Take(ended.Length - 2).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+            run.Check(quit.Count == 2 && Text(quit[0]) == "bye" && Frame(quit[0]) == 13 && quit[1]["ok"]!.GetValue<bool>(),
+                "the lines of quit: " + string.Join(" ", ended));
+            run.Check(ended[^2] == "rejected: lub ended" && ended[^1] == "rejected: lub ended", "the sends after quit: " + ended[^2] + ", " + ended[^1]);
             lock (errors) run.Check(errors.Count == 0, "page errors: " + string.Join("; ", errors));
             return new Transcript(lines, captures);
         }

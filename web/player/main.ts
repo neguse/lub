@@ -223,6 +223,7 @@ async function startWasm() {
     device = await initWebGPU();
   } catch (e: any) {
     console.error("WebGPU init failed:", e.message);
+    controlRefuse("lub ended");
     return;
   }
   const _seenErrors = new Set<string>();
@@ -251,6 +252,8 @@ async function startWasm() {
     preRun: [],
     arguments: pendingArgv ?? [pendingEntry || "01_triangle"],
     onControlLine: controlLine,
+    onControlEnd: () => controlRefuse("lub ended"),
+    onAbort: () => controlRefuse("lub ended"),
     onRuntimeInitialized: () => {
       controlReady = true;
       controlFlush();
@@ -308,34 +311,55 @@ async function startWasm() {
 // the events of the frames it ran, then the answer. Lines lub writes before the first answer (OnInit) come with the first command.
 // One answer comes per line, in order, so the page matches answers to commands by order.
 // lub takes the next command in a later iteration of the browser's frame loop, so a run of N frames is answered after N animation frames at least.
+// send may be called at any time: lines sent before setFiles, or before the runtime is up, wait here until lub can take them.
+// Once lub ended (Module.onControlEnd, as the end of stdout on native), sends without an answer and later sends reject.
+type ControlWaiter = {
+  resolve: (lines: string[]) => void;
+  reject: (error: Error) => void;
+};
 const controlLines: string[] = [];
-const controlWaiting: ((lines: string[]) => void)[] = [];
+const controlWaiting: ControlWaiter[] = [];
 const controlQueued: string[] = [];
 // lub takes lines once its runtime is up (lines before main wait in lub for --control to start)
 let controlReady = false;
+// Why sends reject: the player was started without --control, or lub ended
+let controlRefused: Error | null = null;
 
 function controlLine(line: string) {
   controlLines.push(line);
   if (!line.startsWith('{"ok":')) return;
-  controlWaiting.shift()?.(controlLines.splice(0));
+  controlWaiting.shift()?.resolve(controlLines.splice(0));
 }
 
+function controlRefuse(why: string) {
+  if (controlRefused) return;
+  controlRefused = new Error(why);
+  controlQueued.length = 0;
+  for (const waiter of controlWaiting.splice(0)) waiter.reject(controlRefused);
+}
+
+// Each line goes as its UTF-8 bytes with their length, so a U+0000 in it reaches lub as on stdin
 function controlFlush() {
   if (!controlReady) return;
-  for (const line of controlQueued.splice(0))
-    window.Module.ccall("lub_control", null, ["string"], [line + "\n"]);
+  const encoder = new TextEncoder();
+  for (const line of controlQueued.splice(0)) {
+    const bytes = encoder.encode(line);
+    window.Module.ccall(
+      "lub_control",
+      null,
+      ["array", "number"],
+      [bytes, bytes.length],
+    );
+  }
 }
 
 window.lubControl = {
   send(line: string): Promise<string[]> {
-    if (!pendingArgv?.includes("--control"))
-      return Promise.reject(
-        new Error("the player was not started with --control"),
-      );
     if (line.includes("\n"))
       return Promise.reject(new Error("a command is one line"));
-    const answered = new Promise<string[]>((resolve) =>
-      controlWaiting.push(resolve),
+    if (controlRefused) return Promise.reject(controlRefused);
+    const answered = new Promise<string[]>((resolve, reject) =>
+      controlWaiting.push({ resolve, reject }),
     );
     controlQueued.push(line);
     controlFlush();
@@ -356,6 +380,8 @@ window.addEventListener("message", (e: MessageEvent) => {
     pendingEntry = d.entry || null;
     pendingArgv = d.argv ?? null;
     pendingEnv = d.env ?? {};
+    if (!pendingArgv?.includes("--control"))
+      controlRefuse("the player was not started with --control");
     startWasm();
   } else if (d.type === "syncFiles") {
     const FS = window.FS;

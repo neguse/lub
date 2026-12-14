@@ -222,27 +222,21 @@ static void control_arrive(const char *text, size_t len) {
   queue_unlock();
 }
 
-// Every line of text, as stdin gives them: one command per line, and text
-// after the last newline is a line too
-static void control_arrive_lines(const char *text, size_t len) {
-  size_t start = 0;
-  for (size_t i = 0; i < len; i++) {
-    if (text[i] != '\n')
-      continue;
-    control_arrive(text + start, i - start);
-    start = i + 1;
-  }
-  if (start < len)
-    control_arrive(text + start, len - start);
+#ifdef __EMSCRIPTEN__
+// The page's end of the protocol (web/player/main.ts): queues one command line
+// of len bytes (UTF-8, no newline; a NUL is a byte of it, as on stdin), which
+// runs as the frame loop takes it. Lines that come before --control started
+// wait for it.
+EMSCRIPTEN_KEEPALIVE void lub_control(const char *text, size_t len) {
+  control_arrive(text, len);
 }
 
-#ifdef __EMSCRIPTEN__
-// The page's end of the protocol (web/player/main.ts): queues the command
-// lines of text (UTF-8), which run as the frame loop takes them. Lines that
-// come before --control started wait for it.
-EMSCRIPTEN_KEEPALIVE void lub_control(const char *text) {
-  control_arrive_lines(text, strlen(text));
-}
+// clang-format off
+EM_JS(void, control_close, (void), {
+  if (Module["onControlEnd"])
+    Module["onControlEnd"]();
+})
+// clang-format on
 #else
 // Reads stdin into lines for the frame loop. Every line is answered, a blank
 // one too: a program that waits for one answer per line would hang on a line
@@ -282,8 +276,9 @@ static int SDLCALL control_reader(void *data) {
     memmove(buf, buf + start, len - start);
     len -= start;
   }
+  // Text after the last newline is a line too
   if (len)
-    control_arrive_lines(buf, len);
+    control_arrive(buf, len);
   SDL_free(buf);
   SDL_LockMutex(g_ctl.lock);
   g_ctl.eof = true;
