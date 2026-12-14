@@ -96,7 +96,6 @@ public sealed class Compliance
         else if (n.Text == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), n);
         else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report(Refusal.Syntax("RuntimeGlobalIdentifier(" + n.Text + ")", Reason.Runtime), n);
         if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);
-        if (n.Has(Mods.Abstract) && (n.Value == DeclKinds.Class || n.Value == DeclKinds.RecordClass)) Report(Refusal.Syntax("AbstractClass", Reason.Semantic), n);
         // Parameters of delegate declarations (out can only be written in method declarations)
         if (n.Has(Mods.Delegate))
         {

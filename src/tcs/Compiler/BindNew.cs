@@ -93,7 +93,7 @@ public sealed class NewBinder
                 {
                     var decl = t.Decl!;
                     if (decl.IsStatic) Error("CS0712", "Cannot create an instance of the static class '" + decl.Name + "'", e);
-                    if (decl.IsInterface) Error("CS0144", "Cannot create an instance of the abstract type or interface '" + decl.Name + "'", e);
+                    if (decl.IsInterface || decl.Decl.Has(Mods.Abstract)) Error("CS0144", "Cannot create an instance of the abstract type or interface '" + decl.Name + "'", e);
                     kind = t.Kind == TypeKind.Struct ? KindStruct : KindClass;
                     if (decl.Ctors.Count == 0)
                     {

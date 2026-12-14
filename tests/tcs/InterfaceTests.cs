@@ -72,7 +72,7 @@ public class InterfaceTests
     }
 
     // "line id" of each error, in line order
-    private static List<string> RoslynErrorLines(string source)
+    internal static List<string> RoslynErrorLines(string source)
     {
         var compilation = CSharpCompilation.Create("t", [CSharpSyntaxTree.ParseText(source)], TcsLibrary.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -82,7 +82,7 @@ public class InterfaceTests
             .Order()];
     }
 
-    private static List<string> TcsErrorLines(string source) =>
+    internal static List<string> TcsErrorLines(string source) =>
         [.. Checker.Check([source]).Errors
             .Select(e => e[1..e.IndexOf(',')] + " " + e.Split(' ')[2].TrimEnd(':'))
             .Order()];

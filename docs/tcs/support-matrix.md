@@ -400,7 +400,7 @@ TinyC# の実装判断は「C# 14 の全機能対応」ではなく、次の bas
 | 修飾子 | 状態 | 備考 |
 |--------|:----:|------|
 | `static` | **Y** | static メソッド/フィールド |
-| `abstract` | **N/A** | TCS1001 `AbstractClass` / `AbstractMember` (継承は対象外、§8) |
+| `abstract` | **P** | `abstract class` / `abstract record` は可 (§8)。member の `abstract` は TCS1001 `AbstractMember` (継承は対象外、§8) |
 | `virtual` | **N/A** | TCS1001 `VirtualMember` |
 | `override` | **P** | `override string ToString()` だけ (class / record / struct / record struct)。呼び出し、連結、補間、`Console.WriteLine` は静的に解決して直接呼ぶ。null の値と、ToString が返した null は連結と補間では空文字列 (C# と同じ)。struct の連結と補間は copy の上で呼ぶ。型引数の値も呼ぶ。`string.Join` の要素と `S?` の連結 / 補間 / `Console.WriteLine` は TCS1001 (`?.ToString()` は書ける)。他の override は TCS1001 `OverrideMember` (`sealed override` も) |
 | `sealed` | **P** | `sealed class` は可 (意味は変わらない)。member の `sealed` は TCS1001 `SealedMember` |
@@ -459,7 +459,7 @@ class / record の継承は対象外。多態は interface の実装と型によ
 | `base(...)` コンストラクタ | **N/A** | TCS1001 `BaseConstructorInitializer` |
 | `base.Method()` | **N/A** | TCS1001 `BaseMemberAccess` |
 | 多重インターフェース実装 | **Y** | class / record / struct の `: IFoo, IBar`。interface 同士の継承も可 |
-| 抽象クラス | **N/A** | TCS1001 `AbstractClass` |
+| 抽象クラス | **Y** | 作れない class。継承が無いので、使えるのは static member、入れ子の型、型 (変数は null を持つ)。作ると CS0144、`static` か `sealed` を併せると CS0418 |
 | 共変戻り値型 (C# 9) | **N/A** | |
 
 ---
