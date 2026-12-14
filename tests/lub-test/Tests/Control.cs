@@ -121,9 +121,9 @@ public static class Control
         }
     }
 
-    /// <summary>What a program that drives lub in lockstep relies on: one answer per line, a failed command changes nothing (not even the frame),
-    /// a reload that cannot be applied live is answered as restarted or failed, the end of stdin ends lub even while it waits for a reload,
-    /// and the answer to quit is the last line, after what OnQuit wrote.</summary>
+    /// <summary>What a program that drives lub in lockstep relies on: one answer per line, a failed command changes nothing (not even the frame or the devices),
+    /// every line is JSON in UTF-8, a reload that cannot be applied live is answered as restarted or failed, the end of stdin ends lub even while it waits for a reload,
+    /// the answer to quit is the last line, after what OnQuit wrote, and a signal while stdout is full loses no line.</summary>
     private static async Task Contract(Run run)
     {
         await Prepare.Lub(run);
@@ -132,7 +132,9 @@ public static class Control
         CopyTree(site.Path_("templates", "game"), dir);
         var source = Path.Combine(dir, "Game.cs");
         var original = File.ReadAllText(source)
-            .Replace("public static void OnInit()", "public static void OnQuit()\n    {\n        Console.WriteLine(\"bye\");\n    }\n\n    public static void OnInit()");
+            .Replace("public static void OnInit()", "public static void OnQuit()\n    {\n        Console.WriteLine(\"bye\");\n    }\n\n"
+                + "    public static void OnEvent(EventData e)\n    {\n        if (e.Kind == EventKind.MouseMotion) Console.WriteLine(\"move \" + e.Dx + \",\" + e.Dy);\n    }\n\n"
+                + "    public static void OnInit()");
         File.WriteAllText(source, original);
         var env = await Prepare.TcsEnv(run);
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
@@ -150,15 +152,39 @@ public static class Control
                 run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, $"the blank line \"{blank}\": " + answer.ToJsonString());
             }
 
+            // A failed input command moves no device: the commands after it find the devices as they were
+            foreach (var bad in new[]
+            {
+                """{"cmd":"key","key":"a","down":true,"oops":1}""",
+                """{"cmd":"pad","slot":0,"connected":true,"oops":1}""",
+                """{"cmd":"mouse","x":100,"y":50,"oops":1}""",
+            })
+            {
+                var answer = await lub.Send(bad, limit);
+                run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, bad + ": " + answer.ToJsonString());
+            }
+            run.Check((await lub.Send("""{"cmd":"key","key":"a","down":false}""", limit))["ok"]!.GetValue<bool>() == false, "the failed key command left the key held");
+            await lub.Must("""{"cmd":"pad","slot":0,"connected":true}""", limit);
+            await lub.Must("""{"cmd":"mouse","x":10,"y":20}""", limit);
+            var moved = lub.Events.Count;
+            run.Check(Frame(await lub.Must("""{"cmd":"run","frames":1}""", limit)) == 2, "the frame after the input");
+            var moves = lub.Events.Skip(moved).Select(e => e["text"]?.GetValue<string>()).Where(t => t?.StartsWith("move ", StringComparison.Ordinal) == true);
+            run.Check(moves.SequenceEqual(["move 10,20"]), "the mouse moves after the failed move: " + string.Join(" ", moves));
+
+            // Every line is JSON in UTF-8: bytes of a command that are not UTF-8 come back as U+FFFD
+            var invalid = await lub.Send([.. "{\"cmd\":\"x"u8, 0xFF, .. "\"}"u8], limit);
+            run.Check(invalid["ok"]!.GetValue<bool>() == false && invalid["error"]!.GetValue<string>().Contains("x\uFFFD", StringComparison.Ordinal) && Frame(invalid) == 2,
+                "a command that is not UTF-8: " + invalid.ToJsonString());
+
             // A capture that cannot be written fails before any frame runs
             var missing = await lub.Send("""{"cmd":"run","frames":1,"capture":"missing/x.png"}""", limit);
-            run.Check(missing["ok"]!.GetValue<bool>() == false && Frame(missing) == 1, "a capture into a missing directory: " + missing.ToJsonString());
+            run.Check(missing["ok"]!.GetValue<bool>() == false && Frame(missing) == 2, "a capture into a missing directory: " + missing.ToJsonString());
             run.Check(!Directory.Exists(Path.Combine(dir, "missing")), "the failed capture made its directory");
-            run.Check(Frame(await lub.Must("""{"cmd":"run","frames":1,"capture":"x.png"}""")) == 2, "the frames after the failed capture");
+            run.Check(Frame(await lub.Must("""{"cmd":"run","frames":1,"capture":"x.png"}""")) == 3, "the frames after the failed capture");
 
             // wait log that sees no such line ran its frames, and says so without a text
             var none = await lub.Must("""{"cmd":"wait","for":"log","text":"never written","frames":3}""", limit);
-            run.Check(Frame(none) == 5 && !none.ContainsKey("text"), "wait log without the line: " + none.ToJsonString());
+            run.Check(Frame(none) == 6 && !none.ContainsKey("text"), "wait log without the line: " + none.ToJsonString());
 
             // inspect fails on a path that cannot be followed, and a value with no children has none
             run.Check((await lub.Send("""{"cmd":"inspect","path":"Game.nothing"}""", limit))["ok"]!.GetValue<bool>() == false, "inspect followed Game.nothing");
@@ -170,7 +196,7 @@ public static class Control
             File.WriteAllText(source, original.Replace("static int score = 0;", "static int score;"));
             var events = lub.Events.Count;
             var restarted = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
-            run.Check(restarted["reload"]?.GetValue<string>() == "restarted" && Frame(restarted) == 5, "the reload that needs a restart: " + restarted.ToJsonString());
+            run.Check(restarted["reload"]?.GetValue<string>() == "restarted" && Frame(restarted) == 6, "the reload that needs a restart: " + restarted.ToJsonString());
             run.Check(lub.Events.Skip(events).Any(e => e["text"]?.GetValue<string>() == "bye"), "OnQuit did not run before the restart");
 
             // The answer to quit is the last line, after the lines of OnQuit
@@ -186,15 +212,44 @@ public static class Control
             lub.Kill();
         }
 
-        // The .tcsb that lub built, run as it is: a rewrite that does not load fails the reload
+        // The .tcsb that lub built, run as it is (no build to wait for)
         var module = Path.Combine(dir, ".lub", "Game.tcsb");
+
+        // A signal while lub is blocked writing into a full stdout: the line is written whole, and lub ends as it does on quit.
+        // Every frame writes a digest, so a lost line is a frame missing before the answer
+        if (!OperatingSystem.IsWindows())
+        {
+            lub = run.Control(site.Lub, [module, "--fixed-dt", FixedDt, "--digest"], env, dir);
+            try
+            {
+                await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+                var lines = lub.Lines.Count;
+                await lub.Write("""{"cmd":"run","frames":1000000}""");
+                await lub.Blocked(TimeSpan.FromMinutes(2));
+                lub.Signal("INT");
+                await lub.Exit(TimeSpan.FromMinutes(1));
+                var rest = lub.Lines.Skip(lines).Select(l => JsonNode.Parse(l) as JsonObject ?? throw new TestFailed("not a JSON object on stdout: " + l)).ToList();
+                var digests = rest.Where(e => e["event"]?.GetValue<string>() == "digest").Select(Frame).ToList();
+                var answer = rest[^1];
+                run.Check(answer["ok"]?.GetValue<bool>() == false && digests.SequenceEqual(Enumerable.Range(2, (int)Frame(answer) - 1).Select(f => (long)f)),
+                    $"the lines after the signal: digests of frames {string.Join(",", digests.Take(3))} .. {string.Join(",", digests.TakeLast(3))} ({digests.Count}), then {answer.ToJsonString()}");
+            }
+            finally
+            {
+                lub.Kill();
+            }
+        }
+
+        // A rewrite that does not load fails the reload, after OnQuit of the code that ran
         lub = run.Control(site.Lub, [module, "--fixed-dt", FixedDt], env, dir);
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
             File.WriteAllText(module, "not a module");
+            var events = lub.Events.Count;
             var failed = await lub.Must("""{"cmd":"wait","for":"reload","timeout":60}""", TimeSpan.FromMinutes(2));
             run.Check(failed["reload"]?.GetValue<string>() == "failed" && failed["errors"] != null, "the reload of a broken module: " + failed.ToJsonString());
+            run.Check(lub.Events.Skip(events).Any(e => e["text"]?.GetValue<string>() == "bye"), "OnQuit did not run before the failed reload");
 
             // The end of stdin ends a wait for a reload with no timeout: it is answered, and lub ends
             var lines = lub.Lines.Count;
