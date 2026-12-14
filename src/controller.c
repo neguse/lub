@@ -234,12 +234,6 @@ EMSCRIPTEN_KEEPALIVE bool lub_control(const char *text, size_t len) {
   return control_arrive(text, len);
 }
 
-// clang-format off
-EM_JS(void, control_close, (void), {
-  if (Module["onControlEnd"])
-    Module["onControlEnd"]();
-})
-// clang-format on
 #else
 // Reads stdin into lines for the frame loop. Every line is answered, a blank
 // one too: a program that waits for one answer per line would hang on a line

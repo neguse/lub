@@ -1725,21 +1725,19 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 
 #ifdef __EMSCRIPTEN__
 // Called by the page before removing the player (same as lub_tcs_shutdown in
-// src/tcs_host.c), and by lub_vm_app_quit when lub ends. However lub ends, even
-// before it started, the page learns that no more --control lines come.
+// src/tcs_host.c), and by lub_vm_app_quit when lub ends
 EMSCRIPTEN_KEEPALIVE void lub_vm_shutdown(void) {
   Player *p = &g_player;
-  if (p->ctx && !p->shutting_down) {
-    p->shutting_down = true;
-    emscripten_cancel_main_loop();
-    call_quit(p);
-    control_end();
-    free_vm(p);
-    lub_host_destroy(p->ctx);
-    p->ctx = NULL;
-    p->lub.ctx = NULL;
-  }
-  control_close();
+  if (!p->ctx || p->shutting_down)
+    return;
+  p->shutting_down = true;
+  emscripten_cancel_main_loop();
+  call_quit(p);
+  control_end();
+  free_vm(p);
+  lub_host_destroy(p->ctx);
+  p->ctx = NULL;
+  p->lub.ctx = NULL;
 }
 
 EMSCRIPTEN_KEEPALIVE void lub_vm_volume(float volume) {

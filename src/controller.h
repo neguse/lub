@@ -59,9 +59,3 @@ void control_iterate(void);
 // When lub ends, after OnQuit: answers quit, or the command that the end cut
 // short
 void control_end(void);
-#ifdef __EMSCRIPTEN__
-// lub ended, however it ended (also when it did not start): tells the page
-// that no more lines come (Module.onControlEnd), as the end of stdout tells a
-// program on native
-void control_close(void);
-#endif

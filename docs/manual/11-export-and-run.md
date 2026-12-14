@@ -209,10 +209,9 @@ const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"
 - `capture` の path と reload で見る file は、page の file system (MEMFS) の path。撮った PNG は `window.FS.readFile(path)` で読む。
 - page は命令を順に受け、答えも順に返すので、答えを待たずに次の命令を送ってもよい。
 - 標準入力の終わりにあたるものは無い。終えるときは `quit` を送る。
-- lub が終わると、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。終わるのは次のとき。
-  - `quit` や、ゲームの `App.Quit`
-  - 起動の失敗 (`--control` と `--capture` を組んだときなど)、lub.js が読めない、WebGPU が使えない
-  - wasm の abort、または trap などの error が lub の `main` か frame loop の 1 回から出て、frame loop が止まった
+- lub が終わると、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。
+  - 最初に reject される `send` の error は、lub が最後の答えの後に書いた行を `lines` (文字列の配列) に持つ。native で標準出力の終わりの前に読める行にあたる。たとえば `OnInit` で `App.Quit` を呼ぶゲームなら、`OnInit` と `OnQuit` が書いた行が入る。ほかの error の `lines` は空。
+  - page が lub を動いているとみなすのは、lub が起動を終え (lub.js が lub の runtime を page に渡し、lub.wasm が読め、lub の `main` が戻る)、その後は browser の frame loop の 1 回ごとに lub の frame loop を 1 回終えている間だけ。そのため `quit`、ゲームの `App.Quit`、起動の失敗 (`--control` と `--capture` を組んだとき、WebGPU が使えない、lub.js か lub.wasm が読めないか lub のものでない)、wasm の abort や trap のどれでも、lub は終わる。
 
 lub は browser の frame loop (`requestAnimationFrame`) の 1 回ごとに、命令が無ければ待ち、`run` なら 1 frame 進め、`wait` の `reload` なら 1 度 file を見る。
 browser では GPU から画像を読むのを待って止まれないので、`capture` は画像が届いた後の回で答える。

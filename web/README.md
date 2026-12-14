@@ -42,7 +42,7 @@ shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slan
 エラーは `'\x02' + msg` 形式で Slang diagnostic として err_buf に届く。
 
 runtime の `Io` は MEMFS にあるファイルだけを読み、自分では取りに行かない。
-page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (置き終わるまで run dependency で main() を待たせる)。
+page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (page が lub.wasm を lub の runtime に渡すのを、取り終わるまで待つ)。
 サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/**` の data と `.cs`、`samples/data/**`、entry class) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
 C 側は次フレームの `stat()` で mtime 違いを検知して reload する (native と同じ hot-reload コード)。
 
