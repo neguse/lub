@@ -170,7 +170,7 @@ public static class Bindings
     }
 
     // A tcs C game reads --backend as the tcs VM player and .NET execution do
-    private static async Task HostArgs(Run run) => await Backends.BadArgs(run, await HostProgram(run, "tests/c/tcs_event.cs"), []);
+    private static async Task HostArgs(Run run) => await Backends.BadArgs(run, await HostProgram(run, "tests/c/tcs_event.cs"), [], Backends.HostValues);
 
     // src/tcs_host.c passes polled events to the OnEvent of the entry. After Quit, the remaining events are not passed, and that frame is not run.
     // The game keeps the received EventData in a List across frames. On an iteration where a frame cannot be started (the fake frame_begin returns false once), it waits 16ms

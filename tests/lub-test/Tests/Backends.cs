@@ -36,7 +36,8 @@ public static class Backends
         {
             await Prepare.Lub(run);
             await Prepare.CsTests(run);
-            await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestBitMask", "--headless"]);
+            await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestBitMask", "--headless"],
+                [("--entry", "CLASS"), .. HostValues, ("--extension", "LIB")]);
         });
         // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
         if (site.Linux)
@@ -44,7 +45,8 @@ public static class Backends
             yield return new Test("backend.args.dotnet", Labels, async run =>
             {
                 await Prepare.DotnetCsTests(run);
-                await BadArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestBitMask", "--headless"], Prepare.NativeLib(run.Site));
+                await BadArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestBitMask", "--headless"], [("--entry", "CLASS"), .. HostValues],
+                    Prepare.NativeLib(run.Site));
             });
         }
         // lub looks for the entry among the arguments as the player reads them, so the value of --backend before a sample name is not taken for the entry.
@@ -71,9 +73,36 @@ public static class Backends
             var noDisplay = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
             await run.Must(site.Lub, ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestIndexedDraw", "-o", snapshot], noDisplay);
             var png = Path.Combine(run.Temp, "capture.png");
-            var output = await run.Exec(CopyPlayer(site, snapshot), ["--backend", site.Backend, "--headless", "--capture", png, "--capture-frame", "3", "--fixed-dt", CsRuntime.FixedDt],
+            var player = CopyPlayer(site, snapshot);
+            var output = await run.Exec(player, ["--backend", site.Backend, "--headless", "--capture", png, "--capture-frame", "3", "--fixed-dt", CsRuntime.FixedDt],
                 noDisplay, run.Temp, TimeSpan.FromMinutes(10));
             DrewWith(run, output, site.Backend, png);
+            // A script whose variable is unset passes `--backend $B --headless` as `--backend --headless`
+            var bad = await run.Exec(player, ["--backend", "--headless"], noDisplay, run.Temp, TimeSpan.FromMinutes(10));
+            run.Check(bad.ExitCode == 1 && bad.Text.Contains("lub: --backend needs <backend>[:<device>]", StringComparison.Ordinal),
+                $"--backend --headless: expected exit code 1 and `lub: --backend needs <backend>[:<device>]`, got {bad.ExitCode}");
+        });
+        // lub export draws nothing (OnExport runs in place of the first frame), so a --backend it would not use is refused rather than ignored
+        yield return new Test("backend.export", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            var noDisplay = new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null };
+            string[] export = ["export", site.Os, Prepare.AllTcsb(site), "--entry", "TestIndexedDraw"];
+            var snapshot = Path.Combine(run.Temp, "snapshot");
+            foreach (var (bad, error) in new[]
+            {
+                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing, so it takes no --backend"),
+                (new[] { "--backend", "-o", snapshot }, "lub: --backend needs <backend>[:<device>]"),
+                ([], "usage: lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>"),
+            })
+            {
+                var output = await run.Exec(site.Lub, [.. export, .. bad], noDisplay, timeout: TimeSpan.FromMinutes(10));
+                var shown = string.Join(" ", bad);
+                run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
+                run.Check(output.Text.Contains(error, StringComparison.Ordinal), $"{shown}: expected `{error}`");
+                run.Check(!Directory.Exists(snapshot), $"{shown}: wrote {snapshot}");
+            }
         });
         // An XR headset and a browser page are where these draw, so with --headless they stop at startup
         yield return new Test("backend.headless-refused", Labels, async run =>
@@ -141,19 +170,28 @@ public static class Backends
         return player;
     }
 
-    /// <summary>Every host (the tcs VM player, .NET execution, a tcs C game) refuses at startup, with exit code 1 and an error that says why, a --backend without its value
-    /// and a --backend given twice, rather than choosing one of the two. args are what the host needs to start a game that ends by itself, without --backend.</summary>
-    internal static async Task BadArgs(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    /// <summary>The options with a value that every host (the tcs VM player, .NET execution, a tcs C game) takes, and what each needs.</summary>
+    internal static readonly (string Option, string Needs)[] HostValues =
+        [("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N")];
+
+    /// <summary>Every host refuses at startup, with exit code 1 and an error that says why, an option without its value and a --backend given twice, rather than choosing one of the two.
+    /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).
+    /// args are what the host needs to start a game that ends by itself, without --backend. values are the options with a value that the host takes.</summary>
+    internal static async Task BadArgs(Run run, string exe, string[] args, (string Option, string Needs)[] values, IDictionary<string, string?>? env = null)
     {
         const string needs = "lub: --backend needs <backend>[:<device>]";
-        foreach (var (bad, error) in new[]
+        var cases = new List<(string[] Args, string Error)>
         {
-            (new[] { "--backend" }, needs),
-            (new[] { "--backend", "" }, needs),
-            (new[] { "--backend", "nosuch", "--backend", run.Site.Backend }, "lub: --backend is given twice"),
-        })
+            ([.. args, "--backend"], needs),
+            ([.. args, "--backend", ""], needs),
+            ([.. args, "--backend", "-o"], needs),
+            ([.. args, "--backend", "nosuch", "--backend", run.Site.Backend], "lub: --backend is given twice"),
+        };
+        // Before args, where lub looks for the entry after the option
+        foreach (var (option, what) in values) cases.Add(([option, "--digest", .. args], $"lub: {option} needs {what}"));
+        foreach (var (bad, error) in cases)
         {
-            var output = await run.Exec(exe, [.. args, .. bad], env, timeout: TimeSpan.FromMinutes(10));
+            var output = await run.Exec(exe, bad, env, run.Temp, TimeSpan.FromMinutes(10));
             var shown = string.Join(" ", bad.Select(a => a.Length == 0 ? "''" : a));
             run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
             run.Check(output.Text.Contains(error, StringComparison.Ordinal), $"{shown}: expected `{error}`");
