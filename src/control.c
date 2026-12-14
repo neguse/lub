@@ -4,6 +4,34 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The length of the UTF-8 sequence at p, with its code point, or 0 if the bytes
+// there are not one (an overlong form, a surrogate, past U+10FFFF, cut short)
+static int utf8_next(const unsigned char *p, const unsigned char *end,
+                     uint32_t *out) {
+  unsigned char b = *p;
+  if (b < 0x80) {
+    *out = b;
+    return 1;
+  }
+  int n = (b & 0xE0) == 0xC0   ? 2
+          : (b & 0xF0) == 0xE0 ? 3
+          : (b & 0xF8) == 0xF0 ? 4
+                               : 0;
+  if (!n || end - p < n)
+    return 0;
+  uint32_t c = b & (0x7Fu >> n);
+  for (int i = 1; i < n; i++) {
+    if ((p[i] & 0xC0) != 0x80)
+      return 0;
+    c = (c << 6) | (p[i] & 0x3Fu);
+  }
+  static const uint32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
+  if (c < least[n] || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+    return 0;
+  *out = c;
+  return n;
+}
+
 // ---- Reading a line: one flat JSON object ----
 
 typedef enum { J_STRING, J_NUMBER, J_BOOL, J_NULL } JType;
@@ -397,20 +425,6 @@ static bool key_event(Reader *r, Events *ev, Control *c, SDL_Scancode key,
   return true;
 }
 
-static bool next_utf8(const unsigned char **p, const unsigned char *end,
-                      uint32_t *out) {
-  unsigned char b = **p;
-  int n = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : 4;
-  if (end - *p < n)
-    return false;
-  uint32_t c = n == 1 ? b : n == 2 ? b & 0x1Fu : n == 3 ? b & 0x0Fu : b & 0x07u;
-  for (int i = 1; i < n; i++)
-    c = (c << 6) | ((*p)[i] & 0x3Fu);
-  *p += n;
-  *out = c;
-  return true;
-}
-
 static bool cmd_key(Reader *r, JObj *o, Control *c, Events *ev) {
   JField *name;
   bool down;
@@ -436,8 +450,10 @@ static bool cmd_text(Reader *r, JObj *o, Control *c, Events *ev) {
   const unsigned char *end = p + text->slen;
   while (p < end) {
     uint32_t ch = 0;
-    if (!next_utf8(&p, end, &ch))
+    int n = utf8_next(p, end, &ch);
+    if (!n)
       return fail(r, "the text is not UTF-8");
+    p += n;
     SDL_Scancode key;
     bool shift = false;
     if (ch == '\n')
@@ -581,7 +597,7 @@ static char *take(JField *f) {
   return s;
 }
 
-static bool parse_cmd(Reader *r, JObj *o, Control *c, ControlCmd *out) {
+static bool parse_cmd(Reader *r, JObj *o, const Control *c, ControlCmd *out) {
   JField *cmd;
   if (!get_string(r, o, "cmd", true, &cmd))
     return false;
@@ -600,21 +616,15 @@ static bool parse_cmd(Reader *r, JObj *o, Control *c, ControlCmd *out) {
   if (!strcmp(cmd->s, "key") || !strcmp(cmd->s, "text") ||
       !strcmp(cmd->s, "mouse") || !strcmp(cmd->s, "pad")) {
     out->kind = CONTROL_INPUT;
-    // The devices change only if the whole command is valid
-    Control after = *c;
+    out->devices = *c;
     Events ev = {0};
-    bool ok = !strcmp(cmd->s, "key")     ? cmd_key(r, o, &after, &ev)
-              : !strcmp(cmd->s, "text")  ? cmd_text(r, o, &after, &ev)
-              : !strcmp(cmd->s, "mouse") ? cmd_mouse(r, o, &after, &ev)
-                                         : cmd_pad(r, o, &after, &ev);
-    if (!ok) {
-      free(ev.v);
-      return false;
-    }
-    *c = after;
+    bool ok = !strcmp(cmd->s, "key")     ? cmd_key(r, o, &out->devices, &ev)
+              : !strcmp(cmd->s, "text")  ? cmd_text(r, o, &out->devices, &ev)
+              : !strcmp(cmd->s, "mouse") ? cmd_mouse(r, o, &out->devices, &ev)
+                                         : cmd_pad(r, o, &out->devices, &ev);
     out->events = ev.v;
     out->nevents = ev.n;
-    return true;
+    return ok;
   }
   if (!strcmp(cmd->s, "wait")) {
     JField *what;
@@ -657,8 +667,8 @@ static bool parse_cmd(Reader *r, JObj *o, Control *c, ControlCmd *out) {
   return fail(r, "no command is named \"%s\"", cmd->s);
 }
 
-bool control_parse(Control *c, const char *line, size_t len, ControlCmd *out,
-                   char *error, size_t cap) {
+bool control_parse(const Control *c, const char *line, size_t len,
+                   ControlCmd *out, char *error, size_t cap) {
   memset(out, 0, sizeof(*out));
   Reader r = {line, line + len, error, cap};
   JObj o;
@@ -731,16 +741,28 @@ void control_line_printf(ControlLine *l, const char *fmt, ...) {
   va_end(ap);
 }
 
+// Bytes that are not UTF-8 become U+FFFD, so that every line is JSON whatever
+// the text came from (a command, the game, the OS)
 void control_line_string(ControlLine *l, const char *s, size_t len) {
-  // Every byte takes at most 6 ("\u00XX")
+  // Every byte takes at most 6 ("\u00XX", "\ufffd")
   reserve(l, len * 6 + 2);
   if (l->failed)
     return;
+  const unsigned char *p = (const unsigned char *)s, *end = p + len;
   char *o = l->p + l->len;
   *o++ = '"';
   for (size_t i = 0; i < len; i++) {
-    unsigned char ch = (unsigned char)s[i];
-    if (ch == '"' || ch == '\\') {
+    unsigned char ch = p[i];
+    uint32_t cp;
+    int n = ch < 0x80 ? 1 : utf8_next(p + i, end, &cp);
+    if (n > 1) {
+      memcpy(o, p + i, (size_t)n);
+      o += n;
+      i += (size_t)n - 1;
+    } else if (!n) {
+      memcpy(o, "\\ufffd", 6);
+      o += 6;
+    } else if (ch == '"' || ch == '\\') {
       *o++ = '\\';
       *o++ = (char)ch;
     } else if (ch == '\n') {
