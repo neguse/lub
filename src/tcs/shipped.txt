@@ -29,6 +29,7 @@ runtime/sort/tcs_sort.c src/tcs-runtime/sort/tcs_sort.c
 runtime/containers/tcs_containers.h src/tcs-runtime/containers/tcs_containers.h
 runtime/containers/tcs_list.c src/tcs-runtime/containers/tcs_list.c
 runtime/containers/tcs_queue.c src/tcs-runtime/containers/tcs_queue.c
+runtime/containers/tcs_dict.c src/tcs-runtime/containers/tcs_dict.c
 runtime/random/tcs_random.h src/tcs-runtime/random/tcs_random.h
 runtime/random/tcs_random.c src/tcs-runtime/random/tcs_random.c
 runtime/core/tcs_prelude.h src/tcs-runtime/core/tcs_prelude.h

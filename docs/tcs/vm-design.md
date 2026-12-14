@@ -113,7 +113,7 @@ compiler は register を種類ごとに割り当て、1 つの register に別�
 | string | byte 長 + UTF-8 の octet 列 + 終端の `\0` (不変。il-spec §11) |
 | `T[]` | 長さ + inline 要素 |
 | `List<T>` / `Queue<T>` | `runtime/containers` の `TcsList` (長さ、容量、要素の大きさ、版、別確保の要素 buffer) と `TcsQueue` (先頭の `TcsList` と先頭の添字)。C の出力と同じ形と操作 |
-| `Dictionary<K,V>` / `HashSet<T>` | 足した順の entry の列 (列挙は挿入順) と、entry の番号を引く open addressing の表。HashSet は Dictionary と同じ object |
+| `Dictionary<K,V>` / `HashSet<T>` | `runtime/containers` の `TcsDict`: 足した順の entry の列 (列挙は挿入順) と、entry の番号を引く open addressing の表。HashSet は値の無い `TcsDict`。C の出力と同じ形と操作 |
 | closure | 関数 (§8.4) + 捕捉の slot の列 |
 | box | 1 つの値 (`object` 型に入った値型) |
 
@@ -202,7 +202,7 @@ field の参照 (`@Particle.Vel.X`) は bytecode では型の葉の番号で、�
 | closure | `CLOSURE`, `LDCAP` | il-spec §7 |
 | 記録 | `TRACE` (文の頭), `TVAL` (代入の後の値)。`tcs vm --trace` の関数にだけ入る | §14 |
 
-Queue の演算 (要素は runtime が返す添字で、Queue の先頭の List を通して `LIST_LD_*` / `LIST_ST_*` が読み書きする)、Dictionary と HashSet の残りの演算、String / Math / Random / TinySystem.Text / 数値の文字列化の残りは `CALLR` で C の runtime 関数を呼ぶ。頻度の高い読み書きと長さだけを専用命令にする。
+Queue の演算 (要素は runtime が返す添字で、Queue の先頭の List を通して `LIST_LD_*` / `LIST_ST_*` が読み書きする)、HashSet の演算、Dictionary の残りの演算 (Keys / Values は compiler が作った空の List に runtime が順に足す)、String / Math / Random / TinySystem.Text / 数値の文字列化の残りは `CALLR` で C の runtime 関数を呼ぶ。頻度の高い読み書きと長さだけを専用命令にする。
 
 ### 7.3 IL の形の読み替え
 
@@ -528,7 +528,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 - 入力は C backend と同じ `IlExport` の結果で、generic は閉じた instance になっている
 - 式の静的型は VmEmitter が IL から求める (`FunctionCompiler.TypeOf`)。C backend と `TcsC` の部品 (`ContractFacts`、型記述子の表 `TypeTable`、誤りの記録 `CFail`) を共有する
-- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と版の間の移行の規則、enum の値から名前を引く表 (`runtime/model`)。Dictionary (列挙は挿入順) は VM と C がそれぞれの実装で持つ。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
+- runtime の algorithm は `runtime/` の C を C backend と共有する: List.Sort の introsort (`runtime/sort`。.NET と同じ比較の呼び出し列)、Random (`runtime/random`。xoshiro256**。同じ seed なら同じ列)、数値の書式と読み取り (`runtime/fmt`)、数学関数 (`runtime/math`)、UTF-8 (`runtime/utf8`)、型記述子と walker と版の間の移行の規則、enum の値から名前を引く表 (`runtime/model`)、List / Queue / HashSet / Dictionary の形と操作 (`runtime/containers`。列挙は挿入順)。hot-reload §10 の規則 4 (runtime を片側だけに持たない) の通り
 
 ### 15.2 register 割り当て
 

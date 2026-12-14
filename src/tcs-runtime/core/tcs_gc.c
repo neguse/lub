@@ -171,19 +171,17 @@ static void tcs_gc_trace(TcsGcHeader *hdr) {
   }
   case TCS_KIND_DICT: {
     TcsDict *dict = payload;
+    int32_t at;
     tcs_gc_mark_ptr(dict->buckets);
-    for (i = 0; i < dict->bucket_count; i++)
-      tcs_gc_mark_ptr(dict->buckets[i]);
-    tcs_gc_mark_ptr(dict->order);
-    for (i = 0; i < dict->order_len; i++)
-      tcs_gc_mark_ptr(dict->order[i]);
-    break;
-  }
-  case TCS_KIND_DICT_NODE: {
-    TcsDictNode *node = payload;
-    tcs_gc_mark_ptr(node->next);
-    tcs_gc_mark_ptr(node->key_s);
-    tcs_gc_mark_value(node->value, hdr->layout);
+    tcs_gc_mark_ptr(dict->entries);
+    for (at = 0; at < dict->used; at++) {
+      TcsDictEntry *entry = tcs_dict_entry(dict, at);
+      if (!entry->live)
+        continue;
+      if (dict->key_kind != TCS_KEY_INT)
+        tcs_gc_mark_ptr(entry->key.p);
+      tcs_gc_mark_value(tcs_dict_value(dict, at), hdr->layout);
+    }
     break;
   }
   case TCS_KIND_CLOSURE: {
@@ -432,19 +430,17 @@ static void tcs_gc_forward_object(TcsGcHeader *hdr) {
   }
   case TCS_KIND_DICT: {
     TcsDict *dict = payload;
+    int32_t at;
     dict->buckets = tcs_gc_promote(dict->buckets);
-    for (i = 0; i < dict->bucket_count; i++)
-      tcs_gc_forward_slot(&dict->buckets[i]);
-    dict->order = tcs_gc_promote(dict->order);
-    for (i = 0; i < dict->order_len; i++)
-      tcs_gc_forward_slot(&dict->order[i]);
-    break;
-  }
-  case TCS_KIND_DICT_NODE: {
-    TcsDictNode *node = payload;
-    tcs_gc_forward_slot(&node->next);
-    tcs_gc_forward_slot(&node->key_s);
-    tcs_gc_forward_value(node->value, hdr->layout);
+    dict->entries = tcs_gc_promote(dict->entries);
+    for (at = 0; at < dict->used; at++) {
+      TcsDictEntry *entry = tcs_dict_entry(dict, at);
+      if (!entry->live)
+        continue;
+      if (dict->key_kind != TCS_KEY_INT)
+        tcs_gc_forward_slot(&entry->key.p);
+      tcs_gc_forward_value(tcs_dict_value(dict, at), hdr->layout);
+    }
     break;
   }
   case TCS_KIND_CLOSURE: {

@@ -8,13 +8,12 @@ typedef struct TcsLayout {
 } TcsLayout;
 
 enum {
-  TCS_KIND_RAW = 0,   /* contains no pointers (string / buffer) */
-  TCS_KIND_OBJECT,    /* value of one layout (class instance / cell) */
-  TCS_KIND_ARRAY,     /* TcsArray + inline elements (layout = element) */
-  TCS_KIND_LIST,      /* TcsList (layout = element) */
-  TCS_KIND_DICT,      /* TcsDict (layout = value) */
-  TCS_KIND_DICT_NODE, /* TcsDictNode (layout = value) */
-  TCS_KIND_CLOSURE,   /* TcsClosure (cells are OBJECT) */
+  TCS_KIND_RAW = 0, /* contains no pointers (string / buffer) */
+  TCS_KIND_OBJECT,  /* value of one layout (class instance / cell) */
+  TCS_KIND_ARRAY,   /* TcsArray + inline elements (layout = element) */
+  TCS_KIND_LIST,    /* TcsList (layout = element) */
+  TCS_KIND_DICT,    /* TcsDict, of a Dictionary or a HashSet (layout = value) */
+  TCS_KIND_CLOSURE, /* TcsClosure (cells are OBJECT) */
   /* tcs VM object (docs/tcs/object-model.md §10.2). The layout is in the VM's
      type descriptor, and the reference locations are traced by
      tcs_gc_foreign_refs (a VM function) */
@@ -62,25 +61,6 @@ typedef struct TcsArray {
   _Alignas(max_align_t) unsigned char data[];
 } TcsArray;
 
-/* HashSet: same structure as .NET's HashSet, with the same enumeration order.
-   items holds the element per slot, buckets maps hash → slot + 1 (0 = empty),
-   nexts is the chain (0 or more = next slot, -1 = end, -2 or less = free slot,
-   holding the free chain as -3 - next). key_kind is the element kind (0 = i32,
-   1 = string, 2 = host handle, 3 = class identity); the hash for 3 is the
-   address, so if a GC boundary is crossed with young objects inside, buckets
-   are rebuilt */
-typedef struct TcsHashSet {
-  TcsList *items;
-  int32_t *buckets;
-  int32_t *nexts;
-  size_t bucket_count;
-  int32_t key_kind;
-  int32_t free_head;
-  int32_t free_count;
-  bool has_young;
-  size_t frame;
-} TcsHashSet;
-
 static uint32_t tcs_digest;
 
 /* Nullable<T> (il-spec §13): has = has a value */
@@ -103,43 +83,6 @@ typedef struct TcsClosure {
   void *fn;
   void *cells[];
 } TcsClosure;
-
-/* Dictionary: chained hash (the bucket count doubles with count).
-   key_kind is the kind of the key, the same as HashSet (0 = i32 in key_i, 1 =
-   string, 2 = host handle, 3 = class identity; 1 to 3 place the pointer in
-   key_s).
-   2 is an external data class whose identity is host_value (an object whose
-   host_value is 0 uses pointer identity).
-   The hash of 3 is the address, so buckets are rebuilt when a GC boundary is
-   crossed while a young key is held.
-   The value is value_size bytes at the end of the node (struct values allowed).
-   Enumeration is in insertion order (support-matrix §18): nodes are lined up in
-   the order they were added to order, removed nodes become NULL holes, and
-   holes are compacted when growing.
-   version increases on a new key or Clear, making additions during foreach a
-   fault. */
-typedef struct TcsDictNode {
-  struct TcsDictNode *next;
-  int32_t key_i;
-  TcsString *key_s;
-  size_t order_index;
-  _Alignas(max_align_t) unsigned char value[];
-} TcsDictNode;
-
-typedef struct TcsDict {
-  struct TcsDictNode **buckets; /* RAW heap buffer */
-  size_t bucket_count;
-  int32_t count;
-  int32_t key_kind;
-  size_t value_size;
-  struct TcsDictNode *
-      *order; /* RAW heap buffer (insertion order; holes are NULL) */
-  size_t order_len;
-  size_t order_cap;
-  uint32_t version;
-  bool has_young; /* key_kind 3: a young key was inserted during the frame */
-  size_t frame;
-} TcsDict;
 
 static _Noreturn void tcs_fault(TcsFault kind);
 static void *tcs_nonnull(void *object);

@@ -640,6 +640,7 @@ static void put_object(TvmVm *vm, Buf *b, void *p, int depth) {
     puts_(b, "]");
     return;
   case TVM_T_DICT:
+  case TVM_T_SET:
     puts_(b, "{\xE2\x80\xA6}");
     return;
   case TVM_T_BOX: {
@@ -1070,10 +1071,12 @@ static void children_of(TvmVm *vm, const Loc *l, uint32_t from, uint32_t count,
     }
     return;
   }
-  case TVM_T_DICT: {
-    TvmDict *d = (TvmDict *)p;
+  case TVM_T_DICT:
+  case TVM_T_SET: {
+    /* A HashSet shows its elements as keys with no value */
+    TcsDict *d = (TcsDict *)p;
     for (int32_t i = 0; i < d->used; i++) {
-      TvmDictEntry *e = DICT_ENTRY(d, i);
+      TcsDictEntry *e = tcs_dict_entry(d, i);
       if (!e->live)
         continue;
       Child *c = child_add(out);
@@ -1093,8 +1096,14 @@ static void children_of(TvmVm *vm, const Loc *l, uint32_t from, uint32_t count,
         snprintf(c->name, sizeof c->name, "[%s]", e->key.i ? "true" : "false");
       else
         snprintf(c->name, sizeof c->name, "[#%d]", (int)i);
-      Loc v = {t->elem_kind, t->elem_type, DICT_VALUE(e), false};
-      c->loc = v;
+      if (t->tkind == TVM_T_DICT) {
+        Loc v = {t->elem_kind, t->elem_type, (const char *)tcs_dict_value(d, i),
+                 false};
+        c->loc = v;
+      } else {
+        Loc k = {t->key_kind, t->key_type, (const char *)&e->key, false};
+        c->loc = k;
+      }
     }
     qsort(out->v, out->n, sizeof(Child), cmp_child);
     return;

@@ -66,215 +66,30 @@ TcsQueue *tvm_queue_new(TvmVm *vm, const TvmType *type) {
   return q;
 }
 
-/* ---- Dictionary: a list of entries in insertion order and an open addressing
-   table that looks up indices ---- Enumeration is in insertion order (.NET's
-   Dictionary is also in insertion order if nothing is removed). il-spec §11
-   leaves the enumeration order unspecified */
+/* ---- Dictionary and HashSet ---- */
 
-/* Key hash and equality (same as EqualityComparer<T>.Default): int / bool by
-   value, float by Equals (two NaNs are equal, -0 and 0 are equal), string by
-   contents, other refs by identity */
-static bool key_is_string(const TvmVm *vm, const TvmDict *d) {
-  return TVM_TYPE(d)->key_kind == TVM_K_REF &&
-         TVM_TYPE(d)->key_type == vm->string_type;
+/* How the keys of a Dictionary type (the elements of a HashSet type) hash and
+ * compare */
+static uint8_t key_kind(const TvmVm *vm, const TvmType *t) {
+  if (t->key_kind != TVM_K_REF)
+    return TCS_KEY_INT;
+  if (t->key_type == vm->string_type)
+    return TCS_KEY_STRING;
+  if (t->key_type < vm->ntypes &&
+      (vm->types[t->key_type].flags & TCS_TYPEFLAG_HOST_VALUE))
+    return TCS_KEY_HANDLE;
+  return TCS_KEY_IDENTITY;
 }
 
-static uint32_t key_hash(const TvmVm *vm, const TvmDict *d, TvmSlot key) {
-  uint32_t h;
-  switch (TVM_TYPE(d)->key_kind) {
-  case TVM_K_I32:
-  case TVM_K_BOOL:
-    h = (uint32_t)key.i * 2654435761u;
-    break;
-  case TVM_K_F32: {
-    float f = key.f;
-    if (f == 0.0f)
-      f = 0.0f;
-    uint32_t bits;
-    if (f != f)
-      bits = 0x7FC00000u;
-    else
-      memcpy(&bits, &f, 4);
-    h = bits * 2654435761u;
-    break;
-  }
-  default:
-    if (key_is_string(vm, d)) {
-      const TvmString *s = (const TvmString *)key.p;
-      h = 2166136261u;
-      if (s)
-        for (int32_t i = 0; i < s->len; i++)
-          h = (h ^ (uint8_t)STR_DATA(s)[i]) * 16777619u;
-    } else {
-      /* Widens to 64 bits before folding. On targets where uintptr_t is 32 bits
-       * (wasm32), a shift by the full width is undefined */
-      uint64_t p = (uint64_t)(uintptr_t)key.p;
-      h = (uint32_t)(p ^ (p >> 32)) * 2654435761u;
-    }
-    break;
-  }
-  return h ? h : 1;
-}
-
-static bool key_eq(const TvmVm *vm, const TvmDict *d, TvmSlot a, TvmSlot b) {
-  switch (TVM_TYPE(d)->key_kind) {
-  case TVM_K_I32:
-  case TVM_K_BOOL:
-    return a.i == b.i;
-  case TVM_K_F32:
-    return a.f == b.f || (a.f != a.f && b.f != b.f);
-  default:
-    if (key_is_string(vm, d))
-      return tvm_str_eq((const TvmString *)a.p, (const TvmString *)b.p);
-    return a.p == b.p;
-  }
-}
-
-TvmDict *tvm_dict_new(TvmVm *vm, const TvmType *type) {
-  TvmDict *d = (TvmDict *)tvm_alloc(vm, sizeof(TvmDict));
-  if (d)
+TcsDict *tvm_dict_new(TvmVm *vm, const TvmType *type) {
+  TcsDict *d = (TcsDict *)tvm_alloc(vm, sizeof(TcsDict));
+  if (d) {
     TVM_TYPE(d) = type;
+    tcs_dict_init(d, key_kind(vm, type),
+                  type->tkind == TVM_T_SET ? 0 : type->elem_size,
+                  type->tkind == TVM_T_SET);
+  }
   return d;
-}
-
-/* Bucket position for the key (where it was found, or where to insert it) */
-static int32_t probe(const TvmVm *vm, const TvmDict *d, TvmSlot key, uint32_t h,
-                     bool *found) {
-  uint32_t mask = (uint32_t)d->nbuckets - 1;
-  int32_t tomb = -1;
-  for (uint32_t i = h & mask;; i = (i + 1) & mask) {
-    int32_t b = d->buckets[i];
-    if (b == 0) {
-      *found = false;
-      return tomb >= 0 ? tomb : (int32_t)i;
-    }
-    if (b < 0) {
-      if (tomb < 0)
-        tomb = (int32_t)i;
-      continue;
-    }
-    TvmDictEntry *e = DICT_ENTRY(d, b - 1);
-    if (e->hash == h && key_eq(vm, d, e->key, key)) {
-      *found = true;
-      return (int32_t)i;
-    }
-  }
-}
-
-/* A key compared by identity hashes by its address. A heap that moves objects
-   (vm->heap) counts the times it may have moved them; when that count has
-   changed, the hashes are taken again and the table is rebuilt. The entries
-   stay where they are, so the enumeration order does not change */
-static void dict_refresh(const TvmVm *vm, const TvmDict *dict) {
-  TvmDict *d = (TvmDict *)dict;
-  if (vm->own_heap || TVM_TYPE(d)->key_kind != TVM_K_REF ||
-      key_is_string(vm, d))
-    return;
-  uint32_t now = vm->heap->epoch();
-  if (d->epoch == now)
-    return;
-  d->epoch = now;
-  if (!d->nbuckets)
-    return;
-  memset(d->buckets, 0, (size_t)d->nbuckets * sizeof(int32_t));
-  uint32_t mask = (uint32_t)d->nbuckets - 1;
-  for (int32_t k = 0; k < d->used; k++) {
-    TvmDictEntry *e = DICT_ENTRY(d, k);
-    if (!e->live)
-      continue;
-    e->hash = key_hash(vm, d, e->key);
-    uint32_t i = e->hash & mask;
-    while (d->buckets[i])
-      i = (i + 1) & mask;
-    d->buckets[i] = k + 1;
-  }
-}
-
-int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d, TvmSlot key) {
-  dict_refresh(vm, d);
-  if (!d->nbuckets)
-    return -1;
-  bool found;
-  int32_t i = probe(vm, d, key, key_hash(vm, d, key), &found);
-  return found ? d->buckets[i] - 1 : -1;
-}
-
-/* Compacts the entry list (dropping removed entries) and rebuilds the table */
-static bool dict_rebuild(TvmVm *vm, TvmDict *d, int32_t cap) {
-  uint32_t es = TVM_TYPE(d)->dict_entry;
-  char *entries = (char *)tvm_alloc_blob(vm, (size_t)cap * es);
-  int32_t nb = 8;
-  while (nb < cap * 2)
-    nb *= 2;
-  int32_t *buckets =
-      (int32_t *)tvm_alloc_blob(vm, (size_t)nb * sizeof(int32_t));
-  if (!entries || !buckets)
-    return false;
-  int32_t n = 0;
-  for (int32_t i = 0; i < d->used; i++) {
-    TvmDictEntry *e = DICT_ENTRY(d, i);
-    if (!e->live)
-      continue;
-    memcpy(entries + (size_t)n * es, e, es);
-    n++;
-  }
-  d->entries = entries;
-  d->buckets = buckets;
-  d->cap = cap;
-  d->nbuckets = nb;
-  d->used = n;
-  uint32_t mask = (uint32_t)nb - 1;
-  for (int32_t k = 0; k < n; k++) {
-    uint32_t i = DICT_ENTRY(d, k)->hash & mask;
-    while (buckets[i])
-      i = (i + 1) & mask;
-    buckets[i] = k + 1;
-  }
-  return true;
-}
-
-int32_t tvm_dict_insert(TvmVm *vm, TvmDict *d, TvmSlot key) {
-  int32_t at = tvm_dict_find(vm, d, key);
-  if (at >= 0)
-    return at;
-  if (d->used == d->cap) {
-    /* When the end is full, compacts the holes of removed entries (keeping the
-     * order) and grows */
-    int32_t cap = d->count * 2 > 4 ? d->count * 2 : 4;
-    if (cap <= d->count || !dict_rebuild(vm, d, cap))
-      return -1;
-  }
-  uint32_t h = key_hash(vm, d, key);
-  bool found;
-  int32_t slot = probe(vm, d, key, h, &found);
-  at = d->used++; /* Insertion order: slots of removed entries are not reused;
-                     new entries are pushed at the end */
-  d->version++;
-  TvmDictEntry *e = DICT_ENTRY(d, at);
-  memset(e, 0, TVM_TYPE(d)->dict_entry);
-  e->hash = h;
-  e->live = 1;
-  e->key = key;
-  d->buckets[slot] = at + 1;
-  d->count++;
-  return at;
-}
-
-bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key) {
-  dict_refresh(vm, d);
-  if (!d->nbuckets)
-    return false;
-  bool found;
-  int32_t slot = probe(vm, d, key, key_hash(vm, d, key), &found);
-  if (!found)
-    return false;
-  int32_t at = d->buckets[slot] - 1;
-  TvmDictEntry *e = DICT_ENTRY(d, at);
-  memset(e, 0, TVM_TYPE(d)->dict_entry); /* Hole (live = 0). So that the GC does
-                                            not walk its references */
-  d->buckets[slot] = -1;
-  d->count--;
-  return true;
 }
 
 /* ---- Value equality (il-spec §10: structs and records field by field; same as

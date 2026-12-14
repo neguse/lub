@@ -95,38 +95,6 @@ _Static_assert(sizeof(TvmString) == sizeof(size_t),
 
 #define STR_DATA(s) ((char *)(s) + sizeof(TvmString))
 
-/* Dictionary: the list of entries in insertion order (enumeration is in
-   insertion order, support-matrix §18; removed entries are holes with live = 0,
-   compacted on growth) and an open addressing table that looks up entry
-   indices. An entry is { hash, live, key, value (sequence of the type's leaves)
-   } */
-typedef struct TvmDictEntry {
-  uint32_t hash;
-  uint32_t live;
-  TvmSlot key;
-  /* Followed by the value (type->elem_size bytes, aligned to 8) */
-} TvmDictEntry;
-
-#define DICT_VALUE(e) ((char *)(e) + sizeof(TvmDictEntry))
-
-typedef struct TvmDict {
-  int32_t count; /* Live entries */
-  int32_t used;  /* Pushed entries (including removed ones) */
-  int32_t cap;   /* Capacity of the entry list */
-  int32_t nbuckets;
-  int32_t version;  /* Incremented each time a new key is added or Clear is
-                       called (foreach faults on additions during enumeration) */
-  char *entries;    /* blob */
-  int32_t *buckets; /* blob: entry index + 1. 0 is empty, -1 is removed */
-  /* For keys compared by identity: the heap's epoch when the table was last
-     built. The hash of such a key is its address, so when objects may have
-     moved the table is built again (dict_refresh) */
-  uint32_t epoch;
-} TvmDict;
-
-#define DICT_ENTRY(d, i)                                                       \
-  ((TvmDictEntry *)((d)->entries + (size_t)(i) * TVM_TYPE(d)->dict_entry))
-
 typedef struct TvmBox {
   TvmSlot value;
 } TvmBox;
@@ -302,6 +270,8 @@ typedef struct TvmGcHeader {
 /* Object that is never collected (string constants; same value as
  * TCS_GC_STATIC) */
 #define TVM_GC_STATIC 2u
+/* An object in the old generation of the heap (same value as TCS_GC_OLD) */
+#define TVM_GC_OLD 4u
 /* Old object recreated by the reload migration (a bit that does not overlap
  * with the tcs flags) */
 #define TVM_GC_RELOADED 0x100u
@@ -536,12 +506,28 @@ bool tvm_str_eq(const TvmString *a, const TvmString *b);
 /* An empty List / Queue of the type */
 TcsList *tvm_list_new(TvmVm *vm, const TvmType *type);
 TcsQueue *tvm_queue_new(TvmVm *vm, const TvmType *type);
-TvmDict *tvm_dict_new(TvmVm *vm, const TvmType *type);
-int32_t tvm_dict_find(const TvmVm *vm, const TvmDict *d,
-                      TvmSlot key); /* -1 if missing */
-int32_t tvm_dict_insert(TvmVm *vm, TvmDict *d,
-                        TvmSlot key); /* -1 if allocation fails */
-bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key);
+/* An empty Dictionary / HashSet of the type */
+TcsDict *tvm_dict_new(TvmVm *vm, const TvmType *type);
+/* A key of a Dictionary (an element of a HashSet) between a register and the
+ * dictionary */
+static inline TcsKey tvm_key(const TcsDict *d, TvmSlot s) {
+  TcsKey k;
+  k.p = NULL;
+  if (d->key_kind == TCS_KEY_INT)
+    k.i = s.i;
+  else
+    k.p = s.p;
+  return k;
+}
+static inline TvmSlot tvm_key_slot(const TcsDict *d, TcsKey k) {
+  TvmSlot s;
+  s.u = 0;
+  if (d->key_kind == TCS_KEY_INT)
+    s.i = k.i;
+  else
+    s.p = k.p;
+  return s;
+}
 bool tvm_value_eq(TvmVm *vm, uint8_t kind, uint16_t type, const void *a,
                   const void *b);
 bool tvm_record_eq(TvmVm *vm, const TvmObject *a, const TvmObject *b);
@@ -567,9 +553,9 @@ const TvmType *tvm_type_of(TvmVm *vm, const void *o);
 
 /* Runtime functions (CALLR). params / rets are kind strings:
    i int, f float, b bool, s string, o any ref, L List, Q Queue, A array, D
-   Dictionary, F closure, e element of arg0 (List / Queue / array) (1 leaf), k
-   key of arg0
-   (Dictionary), r same type as arg0. Strings of host functions (tvm_host) use
+   Dictionary, H HashSet, F closure, e element of arg0 (List / Queue / array)
+   (1 leaf), k key of arg0 (Dictionary) or element of arg0 (HashSet), r same
+   type as arg0. Strings of host functions (tvm_host) use
    the tcsvm.h notation (i f b s o, S{type}, & prefix for out) */
 typedef TvmStatus (*TvmIntrinsicFn)(TvmVm *vm, TvmSlot *args, TvmSlot *rets);
 struct TvmIntrinsic {

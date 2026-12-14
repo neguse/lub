@@ -294,23 +294,14 @@ static void migrate_object(Reload *rl, void *p) {
     break;
   }
   case TVM_T_DICT: {
-    /* Entry indices do not change (the buckets can be used as is) */
-    TvmDict *d = (TvmDict *)p;
-    if (d->entries) {
-      uint32_t oe = ot->dict_entry, ne = nt->dict_entry;
-      char *entries = (char *)xalloc(tvm_alloc_blob(vm, (size_t)d->cap * ne));
-      for (int32_t i = 0; i < d->used; i++) {
-        TvmDictEntry *from = (TvmDictEntry *)(d->entries + (size_t)i * oe);
-        TvmDictEntry *to = (TvmDictEntry *)(entries + (size_t)i * ne);
-        *to = *from;
-        if (from->live)
-          tcs_migrate_value(&rl->map, &vm->types[ot->elem_type],
-                            DICT_VALUE(from), &nv->types[nt->elem_type],
-                            DICT_VALUE(to));
-      }
-      d->entries = entries;
-    }
-    TVM_TYPE(d) = nt;
+    /* The Dictionary object stays the same, and its values are laid out again
+     * in the new shape (the entry indexes stay, so the table stays) */
+    ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
+    TcsFault fault;
+    if (!tcs_dict_relayout(&vm->containers, (TcsDict *)p, nt->elem_size,
+                           move_elem, &move, &fault))
+      abort(); /* The apply stage has no failure path */
+    TVM_TYPE(((TvmObject *)p)) = nt;
     break;
   }
   default:

@@ -187,7 +187,7 @@ public sealed record BuiltinRow(BuiltinOp Op, string Name, BuiltinParam[] Params
 public static class BuiltinTable
 {
     /// <summary>表の hash (FNV-1a、32 bit)。module の header に入り、VM は自分の表の hash と違う module を読まない。</summary>
-    public const int Hash = -1308799396;
+    public const int Hash = -1729204168;
 
     private static List<BuiltinRow>? _rows;
 

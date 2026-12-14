@@ -797,9 +797,9 @@ C と tcs VM は同じ実装 (`runtime/containers`) で、連続 buffer と先�
 
 ## 17c. HashSet\<T\> メンバー
 
-要素は int / enum / char / string / class (同一性) / null。.NET の HashSet と同じ構造で、列挙の順は slot の順 (Remove した slot は次の Add が最後に空いたものから使う) なので 3 経路で同じ順になる。
+要素は int / enum / char / string / class (同一性) / null。C と tcs VM は値の無い Dictionary と同じ実装 (`runtime/containers`) で、列挙の順は挿入順 (§18。Remove した要素をもう一度足すと末尾に付く) なので 3 経路で同じ順になる。
 要素になれるのは整数の型 (int / uint / char / byte / enum など)、bool、string、record でない class、interface。値で比べる要素 (struct / record struct / record class)、`T?` (`int?` も)、float と double、delegate、object は Dictionary の key と同じく対応外で、型を書いた地点 (field、引数、local、`new`、ほかの型の型引数) が TCS1001 `UnsupportedHashSetElement(T)` になる。要素の型が型 parameter の HashSet は、generic を閉じた instance ごとに同じ検査をする (Dictionary の key と同じ)。
-C backend の class の要素の hash は address で、若い object を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す。
+class の要素の hash は address で、object を動かす heap (C の出力と、C の module と混ぜて動かす tcs VM) では、若い object を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す。
 
 | メンバー | 状態 | 備考 |
 |---------|:----:|------|
@@ -835,14 +835,14 @@ HashSet の float の要素 (`UnsupportedHashSetElement(float)`) と同じく、
 key 型が型 parameter の dict (generic method の中で作るもの) は、閉じた instance の key が対応外なら、その generic の中の型の地点を同じ診断にする。
 
 user の class の key は参照で比べる (.NET の `EqualityComparer<K>.Default` と同じ。class は Equals / GetHashCode を override できない)。
-C backend の class の key の hash は address で、若い key を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す (HashSet の class の要素と同じ)。
+class の key の hash は address で、object を動かす heap では、若い key を入れたまま GC の境界を跨ぐと次の操作で 1 回作り直す (HashSet の class の要素と同じ)。
 
 値で比べる key (struct / record struct / struct の `T?` / record class) の Dictionary は対応外。
 .NET (`EqualityComparer<K>.Default`) は等しい値の key を同じ key とみなす。
 型を書いた地点を TCS1001 `ValueEqualityDictionaryKey(K)` とし、`tcs vm` / `tcs c` は build を止める (analyzer は warning)。
 key 型が型 parameter の dict は、閉じた instance ごとに同じ検査をする。
 
-C backend の `Dictionary<string, V>` のハッシュは seed を持たない FNV-1a で、chain の長さに上限が無い。
+`Dictionary<string, V>` のハッシュは C と tcs VM で同じ seed を持たない FNV-1a で、表を引く長さに上限が無い。
 列挙の順はハッシュに依らず挿入順 (上の規則)。
 ハッシュに seed が無いので、同じハッシュ値の文字列を作るのは容易で、host が外から受け取った信頼できない文字列を key にすると、N 回の操作に N の 2 乗に比例する時間がかかりうる。
 

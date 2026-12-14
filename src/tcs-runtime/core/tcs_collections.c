@@ -33,7 +33,16 @@ static void *tcs_heap_storage(TcsHeap *heap, size_t size) {
   (void)heap;
   return tcs_alloc(size);
 }
-static TcsHeap tcs_heap = {tcs_heap_storage};
+/* A young object moves when it is promoted at the next frame boundary */
+static bool tcs_heap_moves(TcsHeap *heap, const void *object) {
+  (void)heap;
+  return !(TCS_GC_HEADER(object)->flags & (TCS_GC_OLD | TCS_GC_STATIC));
+}
+static uint32_t tcs_heap_epoch(TcsHeap *heap) {
+  (void)heap;
+  return (uint32_t)tcs_gc_frames;
+}
+static TcsHeap tcs_heap = {tcs_heap_storage, tcs_heap_moves, tcs_heap_epoch};
 
 static TcsList *tcs_list_new(size_t element_size, const TcsLayout *layout) {
   TcsList *list = tcs_gc_alloc(TCS_KIND_LIST, layout, sizeof(*list));
@@ -41,9 +50,10 @@ static TcsList *tcs_list_new(size_t element_size, const TcsLayout *layout) {
   return list;
 }
 
-static void tcs_list_reserve_or_fault(TcsList *list, int32_t capacity) {
+/* Sets the length; new elements are zero. The list may hold new storage */
+static void tcs_list_resize_or_fault(TcsList *list, int32_t length) {
   TcsFault fault;
-  if (!tcs_list_reserve(&tcs_heap, list, capacity, &fault))
+  if (!tcs_list_resize(&tcs_heap, list, length, &fault))
     tcs_fault(fault);
   tcs_wb(list);
 }
@@ -206,248 +216,161 @@ static void tcs_queue_check_or_fault(TcsQueue *queue, uint32_t version,
     tcs_fault(fault);
 }
 
+/* A Dictionary of the generated C. The GC walks the key (when it is a
+ * reference) and the value (layout) of each live entry */
 static TcsDict *tcs_dict_new(int32_t key_kind, size_t value_size,
                              const TcsLayout *layout) {
   TcsDict *dict = tcs_gc_alloc(TCS_KIND_DICT, layout, sizeof(*dict));
-  dict->key_kind = key_kind;
-  dict->value_size = value_size;
-  dict->frame = tcs_gc_frames;
+  tcs_dict_init(dict, (uint8_t)key_kind, (uint32_t)value_size, false);
   return dict;
 }
 
-/* Head of an external data class (the host handle follows type_id) */
-typedef struct TcsHandleObject {
-  uint32_t type_id;
-  uint64_t host_value;
-} TcsHandleObject;
-#define TCS_HANDLE_VALUE(ptr)                                                  \
-  (((const TcsHandleObject *)(const void *)(ptr))->host_value)
-
-static uint32_t tcs_dict_hash(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  uint32_t h = 2166136261u;
-  if (dict->key_kind == 2 || dict->key_kind == 3) {
-    uint64_t value = dict->key_kind == 2 ? TCS_HANDLE_VALUE(key_s)
-                                         : (uint64_t)(uintptr_t)key_s;
-    int i;
-    for (i = 0; i < 8; i++)
-      h = (h ^ (uint32_t)((value >> (8 * i)) & 0xFF)) * 16777619u;
-  } else if (dict->key_kind == 1) {
-    size_t i;
-    for (i = 0; i < key_s->length; i++)
-      h = (h ^ (unsigned char)key_s->data[i]) * 16777619u;
-  } else {
-    int i;
-    for (i = 0; i < 4; i++)
-      h = (h ^ (((uint32_t)key_i >> (8 * i)) & 0xFF)) * 16777619u;
-  }
-  return h;
+/* A HashSet: a TcsDict with no value */
+static TcsDict *tcs_hashset_new(int32_t key_kind) {
+  TcsDict *set = tcs_gc_alloc(TCS_KIND_DICT, NULL, sizeof(*set));
+  tcs_dict_init(set, (uint8_t)key_kind, 0, true);
+  return set;
 }
 
-static bool tcs_dict_key_equal(TcsDict *dict, TcsDictNode *node, int32_t key_i,
-                               TcsString *key_s) {
-  switch (dict->key_kind) {
-  case 0:
-    return node->key_i == key_i;
-  case 1:
-    return tcs_string_equal(node->key_s, key_s);
-  case 2:
-    return node->key_s == key_s ||
-           (TCS_HANDLE_VALUE(key_s) != 0 &&
-            TCS_HANDLE_VALUE(node->key_s) == TCS_HANDLE_VALUE(key_s));
-  default:
-    return node->key_s == key_s;
-  }
+/* The key of an int-like key (an int, an enum, a char, a bool) and of a
+ * reference */
+static TcsKey tcs_key_i(int32_t value) {
+  TcsKey key;
+  key.p = NULL;
+  key.i = value;
+  return key;
 }
 
-/* The hash of key_kind 3 is the address, and a young key changes address when
-   promoted at a boundary.
-   On the first operation after the frame that inserted a young key, buckets
-   are rebuilt with the current addresses.
-   All nodes and keys of a dict that crossed a boundary are promoted, so only
-   old nodes are linked together and no barrier is needed */
-static void tcs_dict_refresh(TcsDict *dict) {
-  size_t i;
-  if (!dict->has_young || dict->frame == tcs_gc_frames)
-    return;
-  memset(dict->buckets, 0, dict->bucket_count * sizeof(*dict->buckets));
-  for (i = 0; i < dict->order_len; i++) {
-    TcsDictNode *node = dict->order[i];
-    size_t bucket;
-    if (node == NULL)
-      continue;
-    bucket = tcs_dict_hash(dict, node->key_i, node->key_s) % dict->bucket_count;
-    node->next = dict->buckets[bucket];
-    dict->buckets[bucket] = node;
-  }
-  dict->has_young = false;
-  dict->frame = tcs_gc_frames;
+static TcsKey tcs_key_p(const void *value) {
+  TcsKey key;
+  key.p = (void *)value;
+  return key;
 }
 
-static TcsDictNode *tcs_dict_find(TcsDict *dict, int32_t key_i,
-                                  TcsString *key_s) {
-  TcsDictNode *node;
+/* `dict[key] = value`: the place of the value, which the caller writes. The
+ * dictionary may hold new storage, a new key or the value to come */
+static void *tcs_dict_put_or_fault(TcsDict *dict, TcsKey key) {
+  int32_t at;
+  bool added;
+  TcsFault fault;
   tcs_nonnull(dict);
-  if (dict->key_kind != 0)
-    tcs_nonnull(key_s);
-  if (dict->bucket_count == 0)
-    return NULL;
-  tcs_dict_refresh(dict);
-  node = dict->buckets[tcs_dict_hash(dict, key_i, key_s) % dict->bucket_count];
-  for (; node != NULL; node = node->next)
-    if (tcs_dict_key_equal(dict, node, key_i, key_s))
-      return node;
-  return NULL;
-}
-
-static void tcs_dict_grow(TcsDict *dict) {
-  size_t count = dict->bucket_count == 0 ? 16 : dict->bucket_count * 2;
-  TcsDictNode **buckets;
-  size_t i;
-  if (count > SIZE_MAX / sizeof(*buckets))
-    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
-  buckets = tcs_alloc(count * sizeof(*buckets));
-  for (i = 0; i < dict->bucket_count; i++) {
-    TcsDictNode *node = dict->buckets[i];
-    while (node != NULL) {
-      TcsDictNode *next = node->next;
-      size_t bucket = tcs_dict_hash(dict, node->key_i, node->key_s) % count;
-      node->next = buckets[bucket];
-      /* The next of an old node can point to a young node */
-      tcs_wb(node);
-      buckets[bucket] = node;
-      node = next;
-    }
-  }
-  dict->buckets = buckets;
-  dict->bucket_count = count;
+  if (!tcs_dict_put(&tcs_heap, dict, key, &at, &added, &fault))
+    tcs_fault(fault);
   tcs_wb(dict);
+  return tcs_dict_value(dict, at);
 }
 
-/* When order is full, compact the holes (keeping the order) and grow */
-static void tcs_dict_order_grow(TcsDict *dict) {
-  size_t cap = (size_t)dict->count * 2 > 8 ? (size_t)dict->count * 2 : 8;
-  size_t i;
-  size_t n = 0;
-  TcsDictNode **order;
-  if (cap > SIZE_MAX / sizeof(*order))
-    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
-  order = tcs_alloc(cap * sizeof(*order));
-  for (i = 0; i < dict->order_len; i++) {
-    if (dict->order[i] == NULL)
-      continue;
-    dict->order[i]->order_index = n;
-    order[n++] = dict->order[i];
-  }
-  dict->order = order;
-  dict->order_len = n;
-  dict->order_cap = cap;
-  tcs_wb(dict);
-}
-
-/* Adds a node for a key that is not in dict and returns its value slot */
-static void *tcs_dict_insert(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode *node;
-  size_t bucket;
-  if ((size_t)dict->count + 1 > dict->bucket_count * 2)
-    tcs_dict_grow(dict);
-  node = tcs_gc_alloc(TCS_KIND_DICT_NODE, TCS_GC_HEADER(dict)->layout,
-                      sizeof(*node) + dict->value_size);
-  node->key_i = key_i;
-  node->key_s = key_s;
-  if (dict->key_kind == 3 &&
-      !(TCS_GC_HEADER(key_s)->flags & (TCS_GC_OLD | TCS_GC_STATIC))) {
-    dict->has_young = true;
-    dict->frame = tcs_gc_frames;
-  }
-  bucket = tcs_dict_hash(dict, key_i, key_s) % dict->bucket_count;
-  node->next = dict->buckets[bucket];
-  dict->buckets[bucket] = node;
-  if (dict->order_len == dict->order_cap)
-    tcs_dict_order_grow(dict);
-  node->order_index = dict->order_len;
-  dict->order[dict->order_len++] = node;
-  dict->version++;
-  dict->count++;
-  tcs_wb(dict);
-  return node->value;
-}
-
-/* `dict[key] = value`: the value slot of the key, added when it is missing */
-static void *tcs_dict_put(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
-  /* The caller writes to the returned value slot: an existing node is
-   * registered as owner */
-  if (node != NULL) {
-    tcs_wb(node);
-    return node->value;
-  }
-  return tcs_dict_insert(dict, key_i, key_s);
-}
-
-/* `dict.Add(key, value)`: the value slot of a new key. A key that is already
- * there faults (.NET throws ArgumentException) */
-static void *tcs_dict_add(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  if (tcs_dict_find(dict, key_i, key_s) != NULL)
-    tcs_fault(TCS_FAULT_DUPLICATE_KEY);
-  return tcs_dict_insert(dict, key_i, key_s);
-}
-
-static void *tcs_dict_at(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
-  if (node == NULL)
-    tcs_fault(TCS_FAULT_KEY_NOT_FOUND);
-  return node->value;
-}
-
-static bool tcs_dict_contains(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  return tcs_dict_find(dict, key_i, key_s) != NULL;
-}
-
-static bool tcs_dict_tryget(TcsDict *dict, int32_t key_i, TcsString *key_s,
-                            void *out_value, const void *fallback) {
-  TcsDictNode *node = tcs_dict_find(dict, key_i, key_s);
-  memcpy(out_value, node != NULL ? node->value : fallback, dict->value_size);
-  return node != NULL;
-}
-
-/* No barrier is needed for relinking: put adds young nodes at the head of the
-   chain, and grow marks all nodes dirty. Behind a non-dirty old node there are
-   only old nodes, so old→young references do not increase (keep this premise
-   when changing put / grow) */
-static bool tcs_dict_remove(TcsDict *dict, int32_t key_i, TcsString *key_s) {
-  TcsDictNode **link;
+/* `dict.Add(key, value)`: the place of the value, which the caller writes */
+static void *tcs_dict_add_or_fault(TcsDict *dict, TcsKey key) {
+  int32_t at;
+  TcsFault fault;
   tcs_nonnull(dict);
-  if (dict->key_kind != 0)
-    tcs_nonnull(key_s);
-  if (dict->bucket_count == 0)
-    return false;
-  tcs_dict_refresh(dict);
-  link = &dict->buckets[tcs_dict_hash(dict, key_i, key_s) % dict->bucket_count];
-  for (; *link != NULL; link = &(*link)->next) {
-    if (tcs_dict_key_equal(dict, *link, key_i, key_s)) {
-      dict->order[(*link)->order_index] = NULL;
-      *link = (*link)->next;
-      dict->count--;
-      return true;
-    }
-  }
-  return false;
+  if (!tcs_dict_add(&tcs_heap, dict, key, &at, &fault))
+    tcs_fault(fault);
+  tcs_wb(dict);
+  return tcs_dict_value(dict, at);
 }
 
-/* Copy of a node (key and value). Detaches the foreach
-   KeyValuePair captured by a closure from changes to the original Dictionary */
-static TcsDictNode *tcs_dict_node_copy(TcsDict *dict, TcsDictNode *node) {
-  TcsDictNode *copy =
-      tcs_gc_alloc(TCS_KIND_DICT_NODE, TCS_GC_HEADER(dict)->layout,
-                   sizeof(*copy) + dict->value_size);
-  copy->next = NULL;
-  copy->key_i = node->key_i;
-  copy->key_s = node->key_s;
-  memcpy(copy->value, node->value, dict->value_size);
+static void *tcs_dict_at_or_fault(TcsDict *dict, TcsKey key) {
+  int32_t at;
+  TcsFault fault;
+  tcs_nonnull(dict);
+  if (!tcs_dict_at(&tcs_heap, dict, key, &at, &fault))
+    tcs_fault(fault);
+  return tcs_dict_value(dict, at);
+}
+
+static bool tcs_dict_contains_or_fault(TcsDict *dict, TcsKey key) {
+  int32_t at;
+  TcsFault fault;
+  tcs_nonnull(dict);
+  if (!tcs_dict_find(&tcs_heap, dict, key, &at, &fault))
+    tcs_fault(fault);
+  return at >= 0;
+}
+
+/* `dict.TryGetValue(key, out value)`: a missing key gives fallback */
+static bool tcs_dict_tryget_or_fault(TcsDict *dict, TcsKey key, void *out_value,
+                                     const void *fallback) {
+  int32_t at;
+  TcsFault fault;
+  tcs_nonnull(dict);
+  if (!tcs_dict_find(&tcs_heap, dict, key, &at, &fault))
+    tcs_fault(fault);
+  memcpy(out_value, at >= 0 ? tcs_dict_value(dict, at) : fallback,
+         dict->value_size);
+  return at >= 0;
+}
+
+static bool tcs_dict_remove_or_fault(TcsDict *dict, TcsKey key) {
+  bool removed;
+  TcsFault fault;
+  tcs_nonnull(dict);
+  if (!tcs_dict_remove(&tcs_heap, dict, key, &removed, &fault))
+    tcs_fault(fault);
+  return removed;
+}
+
+static void tcs_dict_clear_or_fault(TcsDict *dict) {
+  tcs_nonnull(dict);
+  tcs_dict_clear(dict);
+}
+
+static int32_t tcs_dict_count_or_fault(TcsDict *dict) {
+  tcs_nonnull(dict);
+  return dict->count;
+}
+
+/* foreach over a Dictionary: faults when a key was added or the dictionary
+ * cleared since version was read */
+static void tcs_dict_check_or_fault(TcsDict *dict, uint32_t version) {
+  TcsFault fault;
+  if (!tcs_dict_check(dict, version, &fault))
+    tcs_fault(fault);
+}
+
+/* A KeyValuePair of a foreach that a closure captures: its entry alone, so
+ * that later changes to the Dictionary do not reach it */
+static TcsDict *tcs_dict_entry_copy_or_fault(TcsDict *dict, int32_t index) {
+  TcsDict *copy =
+      tcs_gc_alloc(TCS_KIND_DICT, TCS_GC_HEADER(dict)->layout, sizeof(*copy));
+  TcsFault fault;
+  if (!tcs_dict_copy_entry(&tcs_heap, dict, index, copy, &fault))
+    tcs_fault(fault);
   return copy;
 }
 
-static int32_t tcs_dict_count(TcsDict *dict) {
+/* `dict.Keys` and the elements of a HashSet: a List of elements of
+ * element_size bytes (layout) */
+static TcsList *tcs_dict_keys_or_fault(TcsDict *dict, size_t element_size,
+                                       const TcsLayout *layout) {
+  TcsList *keys;
+  TcsFault fault;
   tcs_nonnull(dict);
-  return dict->count;
+  keys = tcs_list_new(element_size, layout);
+  if (!tcs_dict_keys(&tcs_heap, dict, keys, &fault))
+    tcs_fault(fault);
+  return keys;
+}
+
+static TcsList *tcs_dict_values_or_fault(TcsDict *dict) {
+  TcsList *values;
+  TcsFault fault;
+  tcs_nonnull(dict);
+  values = tcs_list_new(dict->value_size, TCS_GC_HEADER(dict)->layout);
+  if (!tcs_dict_values(&tcs_heap, dict, values, &fault))
+    tcs_fault(fault);
+  return values;
+}
+
+/* `set.Add(item)`: whether the item was added */
+static bool tcs_hashset_add_or_fault(TcsDict *set, TcsKey key) {
+  int32_t at;
+  bool added;
+  TcsFault fault;
+  tcs_nonnull(set);
+  if (!tcs_dict_put(&tcs_heap, set, key, &at, &added, &fault))
+    tcs_fault(fault);
+  tcs_wb(set);
+  return added;
 }

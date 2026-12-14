@@ -104,16 +104,16 @@
   X(DictTryGet, "", "", 0)                                                     \
   X(DictCount, "", "", 0)                                                      \
   X(DictClear, "D", "", dict_clear)                                            \
-  X(DictKeys, "", "", 0)                                                       \
-  X(DictValues, "", "", 0)                                                     \
+  X(DictKeys, "LD", "", dict_keys)                                             \
+  X(DictValues, "LD", "", dict_values)                                         \
   X(DictVersion, "D", "i", dict_version)                                       \
   X(DictCheck, "Di", "", dict_check)                                           \
-  X(HashSetAdd, "Dk", "b", set_add)                                            \
-  X(HashSetRemove, "Dk", "b", set_remove)                                      \
-  X(HashSetContains, "Dk", "b", set_contains)                                  \
+  X(HashSetAdd, "Hk", "b", hashset_add)                                        \
+  X(HashSetRemove, "Hk", "b", hashset_remove)                                  \
+  X(HashSetContains, "Hk", "b", hashset_contains)                              \
   X(HashSetCount, "", "", 0)                                                   \
-  X(HashSetClear, "", "", 0)                                                   \
-  X(HashSetToList, "", "", 0)                                                  \
+  X(HashSetClear, "H", "", dict_clear)                                         \
+  X(HashSetToList, "LH", "", dict_keys)                                        \
   X(QueueEnqueue, "Q", "i", queue_enqueue)                                     \
   X(QueueDequeue, "Q", "", queue_dequeue)                                      \
   X(QueuePeek, "Q", "i", queue_front)                                          \

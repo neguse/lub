@@ -14,6 +14,7 @@ add_library(tcs-runtime STATIC ${TCS_RUNTIME_MATH}
   sort/tcs_sort.c
   containers/tcs_list.c
   containers/tcs_queue.c
+  containers/tcs_dict.c
   model/tcs_enum.c
   model/tcs_migrate.c
   model/tcs_model.c

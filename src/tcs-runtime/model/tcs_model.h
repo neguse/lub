@@ -40,6 +40,7 @@ enum {
   TCS_T_BOX = 10,
   TCS_T_ENUM = 11, /* flags are TCS_ENUM_* */
   TCS_T_QUEUE = 12,
+  TCS_T_SET = 13, /* HashSet: its element is the key */
 };
 
 /* flags */
@@ -93,11 +94,9 @@ typedef struct TcsType {
   uint8_t elem_kind;
   uint16_t elem_type;
   uint32_t elem_size;
-  /* Dictionary key */
+  /* Dictionary key, HashSet element */
   uint8_t key_kind;
   uint16_t key_type;
-  uint32_t dict_entry; /* size of a Dictionary entry (decided and set by the
-                          implementation) */
   /* function types */
   uint16_t nparams, nrets;
   TcsInfo *params, *rets;

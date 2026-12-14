@@ -483,12 +483,11 @@ static bool layout(TvmVm *vm) {
         if (!info_ok(vm, &info))
           goto bad;
       }
-    if (t->tkind == TVM_T_DICT) {
-      t->dict_entry =
-          (uint32_t)sizeof(TvmDictEntry) + align_up(t->elem_size, 8);
-      /* key is a 1-leaf value (int / float / bool / ref) */
+    if (t->tkind == TVM_T_DICT || t->tkind == TVM_T_SET) {
+      /* key is a 1-leaf value (int / bool / ref; runtime/containers has no
+       * float key) */
       TvmRegInfo key = {t->key_kind, t->key_type};
-      if (!info_ok(vm, &key))
+      if (t->key_kind == TVM_K_F32 || !info_ok(vm, &key))
         goto bad;
     }
   }
@@ -600,11 +599,13 @@ static bool spec_ok(Verify *v, uint32_t r, char spec, uint16_t arg0type,
   case 'Q':
   case 'A':
   case 'D':
+  case 'H':
   case 'F': {
     uint8_t tk = spec == 'L'   ? TVM_T_LIST
                  : spec == 'Q' ? TVM_T_QUEUE
                  : spec == 'A' ? TVM_T_ARRAY
                  : spec == 'D' ? TVM_T_DICT
+                 : spec == 'H' ? TVM_T_SET
                                : TVM_T_FUNC;
     return reg_type(v, r, tk) != NULL;
   }
@@ -612,7 +613,8 @@ static bool spec_ok(Verify *v, uint32_t r, char spec, uint16_t arg0type,
     return out ? dest(v, r, &(TvmRegInfo){TVM_K_REF, arg0type})
                : ref_type(v, r, arg0type);
   case 'k': {
-    if (!type_of_kind(vm, arg0type, TVM_T_DICT))
+    if (!type_of_kind(vm, arg0type, TVM_T_DICT) &&
+        !type_of_kind(vm, arg0type, TVM_T_SET))
       return vfail(v, "key of a non-dictionary");
     const TvmType *t = &vm->types[arg0type];
     TvmRegInfo info = {t->key_kind, t->key_type};
@@ -652,6 +654,13 @@ static const TvmType *reg_type(Verify *v, uint32_t r, uint8_t tkind) {
     return NULL;
   }
   return &v->vm->types[t];
+}
+
+/* Whether register r holds a type of the kind (no failure if not) */
+static bool reg_type_quiet(Verify *v, uint32_t r, uint8_t tkind) {
+  return r < v->f->nregs && v->f->regs[r].kind == TVM_K_REF &&
+         v->f->regs[r].type < v->vm->ntypes &&
+         v->vm->types[v->f->regs[r].type].tkind == tkind;
 }
 
 /* The register of an instruction on the elements of a List: a List, or a
@@ -1105,13 +1114,16 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       break;
     }
     case TVM_OP_NEWDICT:
-      if (c >= vm->ntypes || vm->types[c].tkind != TVM_T_DICT)
+      if (c >= vm->ntypes ||
+          (vm->types[c].tkind != TVM_T_DICT && vm->types[c].tkind != TVM_T_SET))
         return vfail(&v, "NEWDICT of non-dict type %u", c);
       if (!dest(&v, a, &(TvmRegInfo){TVM_K_REF, (uint16_t)c}))
         return false;
       break;
     case TVM_OP_DICT_LEN:
-      if (!reg(&v, a, TVM_K_I32) || !reg_type(&v, b, TVM_T_DICT))
+      /* The count of a Dictionary or a HashSet (both are a TcsDict) */
+      if (!reg(&v, a, TVM_K_I32) ||
+          (!reg_type_quiet(&v, b, TVM_T_SET) && !reg_type(&v, b, TVM_T_DICT)))
         return false;
       break;
     case TVM_OP_DICT_HAS:

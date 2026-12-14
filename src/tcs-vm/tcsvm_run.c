@@ -657,63 +657,58 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(NEWDICT) {
+    /* A Dictionary, or a HashSet */
     SAFEPOINT();
-    TvmDict *d = tvm_dict_new(vm, &vm->types[OPC]);
+    TcsDict *d = tvm_dict_new(vm, &vm->types[OPC]);
     if (!d)
       FAULT(TCS_FAULT_ALLOCATION);
     RA.p = d;
     NEXT;
   }
   CASE(DICT_LEN) {
-    TvmDict *d = (TvmDict *)RB.p;
+    /* A Dictionary or a HashSet */
+    TcsDict *d = (TcsDict *)RB.p;
     NONNULL(d);
     RA.i = d->count;
     NEXT;
   }
-#define DKEY(dv, keyv)                                                         \
-  TvmDict *d = (TvmDict *)(dv);                                                \
+/* An operation on dict dv with key keyv that gives the entry at (or fails) */
+#define DOP(call, dv, keyv)                                                    \
+  TcsDict *d = (TcsDict *)(dv);                                                \
   NONNULL(d);                                                                  \
-  TvmSlot key = (keyv);                                                        \
-  if (TVM_TYPE(d)->key_kind == TVM_K_REF && !key.p)                            \
-    FAULT(TCS_FAULT_NULL);
+  int32_t at;                                                                  \
+  TcsFault df;                                                                 \
+  if (!(call))                                                                 \
+    FAULT(df);
+#define DKEY(keyv) tvm_key(d, (keyv))
   CASE(DICT_FIND) {
-    DKEY(RB.p, RC)
-    int32_t at = tvm_dict_find(vm, d, key);
-    if (at < 0)
-      FAULT(TCS_FAULT_KEY_NOT_FOUND);
+    DOP(tcs_dict_at(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
     RA.i = at;
     NEXT;
   }
   CASE(DICT_INS) {
     SAFEPOINT();
-    DKEY(RB.p, RC)
-    int32_t at = tvm_dict_insert(vm, d, key);
-    if (at < 0)
-      FAULT(TCS_FAULT_ALLOCATION);
-    WB(d); /* The key and the rebuilt entry list */
+    bool added;
+    DOP(tcs_dict_put(&vm->containers, d, DKEY(RC), &at, &added, &df), RB.p, RC)
+    WB(d); /* The key and the grown entries */
     RA.i = at;
     NEXT;
   }
   CASE(DICT_ADD) {
     SAFEPOINT();
-    DKEY(RB.p, RC)
-    if (tvm_dict_find(vm, d, key) >= 0)
-      FAULT(TCS_FAULT_DUPLICATE_KEY);
-    int32_t at = tvm_dict_insert(vm, d, key);
-    if (at < 0)
-      FAULT(TCS_FAULT_ALLOCATION);
-    WB(d); /* The key and the rebuilt entry list */
+    DOP(tcs_dict_add(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
+    WB(d); /* The key and the grown entries */
     RA.i = at;
     NEXT;
   }
+/* The place of the value of entry idxv of dict dv (e), plus the leaf offset */
 #define DENTRY(dv, idxv)                                                       \
-  TvmDict *d = (TvmDict *)(dv);                                                \
+  TcsDict *d = (TcsDict *)(dv);                                                \
   NONNULL(d);                                                                  \
   uint32_t idx = (uint32_t)(idxv);                                             \
   if (idx >= (uint32_t)d->used)                                                \
     FAULT(TCS_FAULT_BOUNDS);                                                   \
-  TvmDictEntry *en = DICT_ENTRY(d, idx);                                       \
-  char *e = DICT_VALUE(en) + OPX;
+  char *e = (char *)tcs_dict_value(d, (int32_t)idx) + OPX;
   CASE(DICT_LDV_I32) {
     DENTRY(RB.p, RC.i) RA.i = *(int32_t *)e;
     NEXT;
@@ -750,11 +745,11 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(DICT_LDK) {
     DENTRY(RB.p, RC.i)
     (void)e;
-    RA = en->key;
+    RA = tvm_key_slot(d, tcs_dict_entry(d, (int32_t)idx)->key);
     NEXT;
   }
   CASE(DICT_USED) {
-    TvmDict *d = (TvmDict *)RB.p;
+    TcsDict *d = (TcsDict *)RB.p;
     NONNULL(d);
     RA.i = d->used;
     NEXT;
@@ -762,17 +757,19 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   CASE(DICT_LIVE) {
     DENTRY(RB.p, RC.i)
     (void)e;
-    RA.i = en->live != 0;
+    RA.i = tcs_dict_entry(d, (int32_t)idx)->live != 0;
     NEXT;
   }
   CASE(DICT_HAS) {
-    DKEY(RB.p, RC)
-    RA.i = tvm_dict_find(vm, d, key) >= 0;
+    DOP(tcs_dict_find(&vm->containers, d, DKEY(RC), &at, &df), RB.p, RC)
+    RA.i = at >= 0;
     NEXT;
   }
   CASE(DICT_REMOVE) {
-    DKEY(RB.p, RC)
-    RA.i = tvm_dict_remove(vm, d, key);
+    bool removed;
+    DOP(tcs_dict_remove(&vm->containers, d, DKEY(RC), &removed, &df), RB.p,
+        RC)(void) at;
+    RA.i = removed;
     NEXT;
   }
   CASE(ISTYPE) {

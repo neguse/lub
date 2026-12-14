@@ -64,7 +64,7 @@ typedef struct TcsField {
 } TcsField;
 
 typedef struct TcsType {
-  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX / ENUM / QUEUE */
+  uint8_t tkind;          /* CLASS / STRUCT / ARRAY / STRING / LIST / DICT / FUNC / IFACE / OBJECT / BOX / ENUM / QUEUE / SET */
   const char *name;       /* IL の型の名前。版を跨いで型を同じものと見る鍵 */
   uint32_t layout_hash;   /* IlExport の LayoutHash (field の名前と型、struct は展開)。変化の検出の高速化 */
   uint8_t flags;          /* RECORD、HAS_ON_RELOAD (instance の OnReload がある) */
@@ -94,6 +94,7 @@ u32 型の数
   CLASS: u16 interface の数と型の番号、u16 itable の数と (selector、関数) — VM だけが使う (tcs2c は 0 を書く)
   ARRAY / LIST / QUEUE: 要素の (kind、型)
   DICT: key の (kind、型)、値の (kind、型)
+  SET: 要素 (key) の (kind、型)
   FUNC: 引数の葉の数と (kind、型)、戻り値の葉の数と (kind、型)
   BOX: 中の kind
   ENUM: u32 member の数、member ごとに: u32 名前、i32 値 (flags は FLAGS / UNSIGNED)
@@ -204,7 +205,7 @@ void tcs_walk_elems(const TcsType *types, uint8_t kind, uint16_t type, uint32_t 
                     TcsRefFn fn, void *ctx);
 ```
 
-容器 (配列 / List / Dictionary) の並べ方は M-4 までは実装が持ち、中の値をこの walker に渡す。VM は
+配列の並べ方は実装が持ち、List / Queue / Dictionary / HashSet の並べ方は `runtime/containers` が持つ (§10.6)。どちらも中の値をこの walker に渡す。VM は
 `tvm_object_refs` (object 1 つの参照の場所を順に sink に渡す) を GC の mark と reload の張り替えで共有する。
 
 - 1 つの walker を 3 つの使い方が共有する: VM の §12.2 の移行 (layout の変わった型の object を作り直して
@@ -227,7 +228,7 @@ void tcs_walk_elems(const TcsType *types, uint8_t kind, uint16_t type, uint32_t 
 | M-1 | 型記述子の byte 列の C# の writer と C の parser / layout (§4、§5) を `src/tcs/CBackend/` (`TypeTable`) と `src/tcs-runtime/model/` に置き、VM がそれを使う。VM の layout を C の規則にする | VM の差分テストが通る (済み。VM の loader が往復の検査を兼ねる) |
 | M-2 | tcs2c が同じ byte 列を生成 C に置き、offset の一致を検査する | tests/tcs-backends が検査付きで通る (済み: `tcs_type_table` と `TCS_VERIFY_TYPES` の `tcs_verify_types`。tests/tcs-backends は全部の program をこの検査付きで build する) |
 | M-3 | walker (§7) と移行の規則 (§6)。VM の `tvm_apply` (vm-design V4) をこの上に作る | hot reload の semantic テストと T235 が VM で通る (済み: `tests/tcs-backends` の `VmReloadTests` が T235 の scenario 20 本を C# の driver で VM に当て、reload の不変量 (retained の保持、added の initializer、identity、method の差し替え、static、OnReload 1 回) を GC stress でも確かめる。relayout は class、List / 配列 / Dictionary の struct 値、struct の static まで) |
-| M-4 | header (§3) と GC を共有し、VM の object を tcs2c と同じ形にする | VM の object を tcs2c の生成 C の関数が読める (mixed-mode の最小の test。1 段目は済み: class の payload と field の offset が同じになり、`tcsvm/tests/mixed` で tcs2c の生成 C の関数が VM の class の object の int / float / bool / 参照の field を読み書きする。残り: header の struct を 1 つにする、type_id の番号、string / List / Dictionary / closure の容器の形、GC と write barrier) |
+| M-4 | header (§3) と GC を共有し、VM の object を tcs2c と同じ形にする | VM の object を tcs2c の生成 C の関数が読める (mixed-mode の最小の test。1 段目は済み: class の payload と field の offset が同じになり、`tcsvm/tests/mixed` で tcs2c の生成 C の関数が VM の class の object の int / float / bool / 参照の field を読み書きする。残り: header の struct を 1 つにする、type_id の番号、closure の形、GC と write barrier) |
 | M-5 | (§10 で置き換え) tcs2c の copy migration と snapshot を walker の上に作る | release の reload (hot-reload の D6) は採らない方針。tcs2c 側の walker は §10 の X-3 (C の module の root が VM の reload に参加する) と S (snapshot) で使う |
 
 ## 10. module 単位の混在 (2026-11-01)
@@ -239,7 +240,7 @@ reload の計画、walker、class の payload の形) はこのための土台�
 | 段階 | 内容 | 状態 |
 |---|---|---|
 | X-1 | 境界の自動化: C の module の公開 static method を VM の host 関数として登録する glue を tcs2c が生成し (`tcs2c --lib --vm-host` の `tcs_vm_register`)、VM の module はその source を `--ref` に取って呼ぶ | 済み (`tcsvm/tests/modules`) |
-| X-2 | heap と GC を 1 つにする | 済み (`tcsvm/tests/modules`、§10.4): VM の GC header は tcs2c と同じ形で、shared heap では VM の object (kind FOREIGN) を tcs2c の GC (nursery と旧世代、write barrier) が辿る。C の module は VM の object を static に持て、class を返せ、VM の object に参照を書ける。残り: 容器 (string / List / Dictionary / closure) の形を 1 つに (今は境界で string を写す)、type_id の番号 |
+| X-2 | heap と GC を 1 つにする | 済み (`tcsvm/tests/modules`、§10.4): VM の GC header は tcs2c と同じ形で、shared heap では VM の object (kind FOREIGN) を tcs2c の GC (nursery と旧世代、write barrier) が辿る。C の module は VM の object を static に持て、class を返せ、VM の object に参照を書ける。残り: closure の形を 1 つに、type_id の番号 |
 | X-3 | VM の reload が C の module の持つ参照も張り替える | 済み: C が `tvm_hold` で持つ object と、shared heap では C の module の static・hold・object が持つ参照も張り替わる (`Editor.Keep(object)` で持った content の object が reload の後も同じ object を指す) |
 | X-4 | 境界を越える呼び出し: C が VM の delegate を呼ぶ、VM の class が C の module の interface を実装し C から呼ぶ | 済み (`tcsvm/tests/modules`、§10.5) |
 
@@ -261,8 +262,7 @@ reload の計画、walker、class の payload の形) はこのための土台�
   VM と tcs2c が同じ C を link する (hot-reload §10 の規則 4)。VM の `tcsvm_rt.c` / `tcsvm_gc.c` の容器と GC はこれに置き換える
 - header は §3 の `TcsHeader` 1 つ (型記述子、size、kind、flags、type_id)。type_id は型記述子の表の添字に揃え、tcs2c の
   DFS の範囲の `is` は型記述子の継承の情報 (表に足す) で引く
-- 容器は tcs2c の形 (TcsString は `{ size_t length; data[] }`、List は `{ length, capacity, element_size, data }` など) に揃える。
-  Dictionary の列挙の順は .NET の順 (VM が持つ free list の規則) を tcs2c 側にも入れる
+- string は tcs2c の形 (`{ size_t length; data[] }`) に揃える。List、Queue、HashSet、Dictionary は `runtime/containers` の 1 つの形と操作にする (§10.6)
 - GC は tcs2c の T252 (フレーム同期の世代別、nursery は動かす)。VM の register と frame は root の表として GC に渡し、
   nursery の移動で書き換えてもらう。VM の確保の地点での回収は、VM だけで動くときに限る (C の frame の pointer は辿れない)
 - write barrier: VM の参照の store 命令 (STF_REF など) も tcs2c と同じ barrier を通る
@@ -325,14 +325,9 @@ reload の計画、walker、class の payload の形) はこのための土台�
   C の module の interface の判定 (`tcs_is_*`) は、VM の object なら `tvm_implements` で VM の型の表を引く。VM の
   型の test は、C の object なら glue が `tvm_host_iface` で登録した C の判定を呼ぶ
 - `--ref` の generic でない class / interface への型 test と cast (TCS1001 の `RefTypeTest`、`RefCast`、`RefInterfaceTypeTest`) は `tcs check` と `tcs c` では止めるが、`tcs vm` は型の表で判定するので止めない (`tcsvm/tests/host` が、host が作った object への `is` と cast を host の上で確かめる。`as` は `tcs vm` も変換で止まる)
-- List / Dictionary / closure は両側で形が違い、境界では渡せない (§10.5)
-- List を渡す案 (未着手): VM の List を shared heap では tcs2c の List そのもの (kind LIST、`TcsList` の形、header に
-  要素の参照の layout) として作り、VM の List の型は header の type_id から引く (VM の型なら `TVM_TYPE_ID_VM` + 番号で
-  直に引き、C の module の List の型は glue が `tvm_host_type` で名前と番号を登録する)。こうすると C の runtime と GC は
-  VM の List をそのまま扱える。分かっている障害: (1) `tcs_list_add` などは header の layout を書き換えるので、VM の
-  object (header に VM の型記述子) をそのまま C に渡すことはできない。(2) VM の List の命令と runtime の関数は
-  header の型記述子を読む (70 か所ほど) ので、type_id から引く形に変える。(3) reload は VM の object を kind FOREIGN で
-  見分けているので、kind LIST の VM の List (struct の要素の layout が変わるもの) を type_id で見分けて移す。
-  (4) C の runtime が作る List (Keys / ToList など) は type_id を付けない所があり、VM に来ると型が分からない
-- Dictionary は両側で構造が違う (VM は挿入順の entry の列と open addressing の表、tcs2c は bucket の鎖と順の buffer)。
-  どちらかに寄せるまでは境界で渡さない
+- List、Queue、HashSet、Dictionary: 形と操作は `runtime/containers` (`tcs_containers.h`) の 1 つで、tcs2c は生成 C に埋め込み、VM は link する。
+  - 形: `TcsList` (長さ、容量、要素の大きさ、版、要素の buffer)、`TcsQueue` (先頭の `TcsList` と先頭の添字)、`TcsDict` (挿入順の entry の列と entry の番号を引く open addressing の表。HashSet は値の無い `TcsDict`)。伸ばし方、長さの上限、どの操作が版を進めるか、key の hash と比べ方、列挙の順 (消した entry の穴は使い回さず、伸ばすときに詰める)、fault の種類、foreach の変更の検査は、ここに 1 つずつある
+  - 容器は自分の GC header を読まない。操作が要るもの (要素の大きさ、key の種類) は容器が持つ。要素の中の参照の場所は header を作った側が知る: tcs2c の容器は header に要素 (値) の `TcsLayout` を持ち (kind LIST / DICT。Queue は先頭の List として辿る)、VM の容器は header に VM の型記述子を持つ (kind FOREIGN、`tvm_object_refs`)。どちらの GC も、容器が生きているとする範囲 (List の長さまでの要素、Dictionary の live な entry の参照の key と値) を辿る
+  - 容器の buffer は呼ぶ側の渡す `TcsHeap` から取る (tcs2c は nursery、VM は自分の blob)。key を address で hash する Dictionary は、heap が object を動かしうるときだけ (`TcsHeap.moves`) 次の境界の後に hash を取り直す
+  - 操作は失敗を fault の種類で返す (`bool` と `TcsFault *`)。tcs2c は戻らない `tcs_fault` に、VM は呼び出しの fault の状態にする
+- 容器と closure は、両側で header の持ち方 (`TcsLayout` と VM の型記述子) が違い、境界では渡せない (§10.5)

@@ -3534,23 +3534,20 @@ public sealed class FunctionCompiler
             StorePlace(Place.Make(at0.Value!, "dict", 0, null, addDict, addAt, 0, null), addValue);
             return new Val(VType.Void, new List<int>());
         }
-        // A HashSet is a Dictionary here: it is cleared by the function of DictClear
         if (op == BuiltinOp.HashSetClear || op == BuiltinOp.DictClear)
         {
             var hr = Expr(c.Args[0]).Reg;
-            Emit(Op.CALLR, hr, 0, _m.Builtin(BuiltinOp.DictClear));
+            Emit(Op.CALLR, hr, 0, _m.Builtin(op));
             return new Val(VType.Void, new List<int>());
         }
-        if (op == BuiltinOp.HashSetToList)
-            return Library(new IlCall(BuiltinOp.DictKeys, P4Lists.Exprs1(c.Args[0]), c.Ty, null), dest);
         if (op == BuiltinOp.HashSetAdd || op == BuiltinOp.HashSetRemove || op == BuiltinOp.HashSetContains)
         {
             var st = TypeOf(c.Args[0]);
-            if (st.Tag == VT.Dict)
+            if (st.Tag == VT.Set)
             {
-                var b = Block(P4Lists.Types2(st, st.Key!));
+                var b = Block(P4Lists.Types2(st, st.Elem!));
                 ExprAs(c.Args[0], st, new Val(st, P4Lists.Reg(b)));
-                ExprAs(c.Args[1], st.Key!, new Val(st.Key!, P4Lists.Reg(b + 1)));
+                ExprAs(c.Args[1], st.Elem!, new Val(st.Elem!, P4Lists.Reg(b + 1)));
                 var d = dest ?? Temp(VType.Bool);
                 Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
                 return d;
@@ -3609,37 +3606,19 @@ public sealed class FunctionCompiler
                 return d;
             }
         }
-        if (op == BuiltinOp.DictKeys || op == BuiltinOp.DictValues)
+        // Keys and Values of a Dictionary, the elements of a HashSet: a new List that the runtime fills in order
+        if (op == BuiltinOp.DictKeys || op == BuiltinOp.DictValues || op == BuiltinOp.HashSetToList)
         {
             var dt = TypeOf(c.Args[0]);
-            if (dt.Tag == VT.Dict)
+            if (dt.Tag == VT.Dict || dt.Tag == VT.Set)
             {
-                // A new List of keys / values in insertion order
-                var keys = op == BuiltinOp.DictKeys;
-                var lt = VType.OfList(keys ? dt.Key! : dt.Value!);
-                var dict = Expr(c.Args[0]);
+                var lt = VType.OfList(dt.Tag == VT.Set ? dt.Elem! : op == BuiltinOp.DictKeys ? dt.Key! : dt.Value!);
+                var b = Block(P4Lists.Types2(lt, dt));
+                ExprAs(c.Args[0], dt, new Val(dt, P4Lists.Reg(b + 1)));
+                Emit(Op.NEWLIST, b, 0, _m.TypeIndex(lt));
+                Emit(Op.CALLR, b, 0, _m.Builtin(op));
                 var d = dest ?? Temp(lt);
-                Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(lt));
-                var i = Temp(VType.Int);
-                var n = Temp(VType.Int);
-                var live = Temp(VType.Bool);
-                EmitImm(Op.LDK, i.Reg, 0);
-                var top = new Label();
-                var next = new Label();
-                var exit = new Label();
-                Mark(top);
-                Emit(Op.DICT_USED, n.Reg, dict.Reg);
-                Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-                Emit(Op.DICT_LIVE, live.Reg, dict.Reg, i.Reg);
-                Jump(Op.JF, next, live.Reg);
-                var item = Temp(lt.Elem!);
-                if (keys) Emit(Op.DICT_LDK, item.Reg, dict.Reg, i.Reg);
-                else LoadPlace(Place.Make(dt.Value!, "dict", 0, null, dict, i, 0, null), item);
-                ListAdd(d, lt, item);
-                Mark(next);
-                Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-                Jump(Op.JMP, top);
-                Mark(exit);
+                Emit(Op.MOV, d.Reg, b);
                 return d;
             }
         }

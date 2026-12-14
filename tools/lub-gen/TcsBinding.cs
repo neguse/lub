@@ -911,16 +911,14 @@ internal sealed class TcsBindingGen
         }
         static TcsList *tcs_lub_list(TcsList *list, const void *data, int32_t count, size_t size) {
           if (!list) list = tcs_list_new(size, NULL);
-          tcs_list_reserve_or_fault(list, count);
+          tcs_list_resize_or_fault(list, count);
           if (count) memcpy(list->data, data, (size_t)count * size);
-          list->length = count;
           return list;
         }
         static TcsList *tcs_lub_string_list(TcsList *list, const LubStr *data, int32_t count) {
-          if (!list) list = tcs_list_new(sizeof(TcsString *), NULL);
-          tcs_list_reserve_or_fault(list, count);
+          if (!list) list = tcs_list_new(sizeof(TcsString *), &tcs_layout_ptr);
+          tcs_list_resize_or_fault(list, count);
           for (int32_t i = 0; i < count; i++) ((TcsString **)list->data)[i] = tcs_lub_string(data[i]);
-          list->length = count;
           return list;
         }
         """;

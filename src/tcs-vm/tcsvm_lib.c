@@ -992,30 +992,53 @@ static TvmStatus obj_tostring(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 /* Version for foreach (Dictionary): read at the start and checked to be
  * unchanged on each iteration (additions during enumeration fault) */
 static TvmStatus dict_version(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  const TvmDict *d = (const TvmDict *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = d->version;
+  r[0].i = (int32_t)d->version;
   return TVM_OK;
 }
 
 static TvmStatus dict_check(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  const TvmDict *d = (const TvmDict *)a[0].p;
-  if (d->version != a[1].i)
-    return tvm_fault(vm, TCS_FAULT_COLLECTION_MODIFIED);
+  const TcsDict *d = (const TcsDict *)a[0].p;
+  TcsFault fault;
+  if (!tcs_dict_check(d, (uint32_t)a[1].i, &fault))
+    return tvm_fault(vm, fault);
   return TVM_OK;
 }
 
+/* Clear of a Dictionary and of a HashSet */
 static TvmStatus dict_clear(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   (void)r;
-  TvmDict *d = (TvmDict *)a[0].p;
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  if (d->entries)
-    memset(d->entries, 0, (size_t)d->cap * TVM_TYPE(d)->dict_entry);
-  if (d->buckets)
-    memset(d->buckets, 0, (size_t)d->nbuckets * sizeof(int32_t));
-  d->count = d->used = 0;
-  d->version++;
+  tcs_dict_clear(d);
+  return TVM_OK;
+}
+
+/* Keys / Values of a Dictionary, and the elements of a HashSet: added to a[0],
+ * the empty List the caller made, in order */
+static TvmStatus dict_keys(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsList *l = (TcsList *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[1].p;
+  NONNULL_ARG(d);
+  TcsFault fault;
+  if (!tcs_dict_keys(&vm->containers, d, l, &fault))
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(l);
+  return TVM_OK;
+}
+
+static TvmStatus dict_values(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  (void)r;
+  TcsList *l = (TcsList *)a[0].p;
+  const TcsDict *d = (const TcsDict *)a[1].p;
+  NONNULL_ARG(d);
+  TcsFault fault;
+  if (!tcs_dict_values(&vm->containers, d, l, &fault))
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(l);
   return TVM_OK;
 }
 
@@ -1128,33 +1151,40 @@ static TvmStatus random_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return TVM_OK;
 }
 
-/* ---- HashSet<T> (on top of Dictionary<T, bool>. Like .NET's HashSet, it
- * accepts null, and the enumeration order reuses removed slots) ---- */
+/* ---- HashSet<T>: a TcsDict with no value (runtime/containers) ---- */
 
-static TvmStatus set_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_add(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  if (tvm_dict_find(vm, d, a[1]) >= 0) {
-    r[0].i = 0;
-    return TVM_OK;
-  }
-  if (tvm_dict_insert(vm, d, a[1]) < 0)
-    return oom(vm);
-  r[0].i = 1;
+  int32_t at;
+  bool added;
+  TcsFault fault;
+  if (!tcs_dict_put(&vm->containers, d, tvm_key(d, a[1]), &at, &added, &fault))
+    return tvm_fault(vm, fault);
+  vm->heap->barrier(d);
+  r[0].i = added;
   return TVM_OK;
 }
 
-static TvmStatus set_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = tvm_dict_find(vm, d, a[1]) >= 0;
+  int32_t at;
+  TcsFault fault;
+  if (!tcs_dict_find(&vm->containers, d, tvm_key(d, a[1]), &at, &fault))
+    return tvm_fault(vm, fault);
+  r[0].i = at >= 0;
   return TVM_OK;
 }
 
-static TvmStatus set_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
-  TvmDict *d = (TvmDict *)a[0].p;
+static TvmStatus hashset_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  TcsDict *d = (TcsDict *)a[0].p;
   NONNULL_ARG(d);
-  r[0].i = tvm_dict_remove(vm, d, a[1]);
+  bool removed;
+  TcsFault fault;
+  if (!tcs_dict_remove(&vm->containers, d, tvm_key(d, a[1]), &removed, &fault))
+    return tvm_fault(vm, fault);
+  r[0].i = removed;
   return TVM_OK;
 }
 

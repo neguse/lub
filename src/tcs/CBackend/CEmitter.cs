@@ -799,14 +799,14 @@ public sealed class CEmitter
                     {
                         var dictType = TypeOf(index.Recv); var slotType = dictType.Element!;
                         // Evaluate the receiver, the key and the value before taking the storage location (C# order; C's `=` does not define the evaluation order of its sides).
-                        // tcs_dict_put checks for a null receiver
+                        // tcs_dict_put_or_fault checks for a null receiver
                         var dictTemp = Temp("dict");
                         var key = Temp("key");
                         var dictValue = Temp("stored");
                         Line("TcsDict *" + dictTemp + " = " + RenderExpr(index.Recv) + ";");
                         Line(dictType.KeyType!.CName + " " + key + " = " + RenderExpr(index.Idx) + ";");
                         Line(slotType.CName + " " + dictValue + " = " + value + ";");
-                        Line("*(" + slotType.CName + " *)tcs_dict_put(" + dictTemp + ", " + DictKeyArgs(dictType.KeyType!, key) + ") = " + dictValue + ";");
+                        Line("*(" + slotType.CName + " *)tcs_dict_put_or_fault(" + dictTemp + ", " + DictKey(dictType.KeyType!, key) + ") = " + dictValue + ";");
                         return;
                     }
                     var sequenceType = RequireSequence(index);
@@ -1024,7 +1024,7 @@ public sealed class CEmitter
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
     private string RuntimeSort() => EmbedRuntime("sort", "TCS_SORT_STATIC", "tcs_sort.h tcs_sort.c");
     // The shapes and operations of the containers, shared with the tcs VM (docs/tcs/object-model.md §10.6)
-    private string RuntimeContainers() => EmbedRuntime("containers", "TCS_CONTAINERS_STATIC", "tcs_containers.h tcs_list.c tcs_queue.c");
+    private string RuntimeContainers() => EmbedRuntime("containers", "TCS_CONTAINERS_STATIC", "tcs_containers.h tcs_list.c tcs_queue.c tcs_dict.c");
     private string RuntimeRandom() => EmbedRuntime("random", "TCS_RANDOM_STATIC", "tcs_random.h tcs_random.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
@@ -1048,7 +1048,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
         foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
-        foreach (var n in "tcs_containers.h tcs_list.c tcs_queue.c".Split(' ')) list.Add("containers/" + n);
+        foreach (var n in "tcs_containers.h tcs_list.c tcs_queue.c tcs_dict.c".Split(' ')) list.Add("containers/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c tcs_vmheap.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
@@ -1389,14 +1389,18 @@ public sealed class CEmitter
         var receiver = TypeOf(field.Recv);
         if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
         {
-            var node = Resolve(kvpVar.Name).CName;
+            // The KeyValuePair of a foreach is a copy of the entry: its key and value in two locals, or, when a closure captures it, a
+            // Dictionary that holds the entry alone (Snapshot)
+            var pair = Resolve(kvpVar.Name);
+            var key = pair.Snapshot ? "tcs_dict_entry(" + pair.CName + ", 0)->key" : pair.CName + "_key";
+            var value = pair.Snapshot ? "tcs_dict_value(" + pair.CName + ", 0)" : "&" + pair.CName + "_value";
             if (field.Field.Name == "Key")
             {
-                if (receiver.KeyType!.Kind == CTypeKind.String) return node + "->key_s";
-                if (receiver.KeyType.Kind == CTypeKind.Ref) return "((" + receiver.KeyType.CName + ")" + node + "->key_s)";
-                return node + "->key_i";
+                if (receiver.KeyType!.Kind == CTypeKind.String || receiver.KeyType.Kind == CTypeKind.Ref)
+                    return "((" + receiver.KeyType.CName + ")" + key + ".p)";
+                return "((" + receiver.KeyType.CName + ")" + key + ".i)";
             }
-            if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + node + "->value)";
+            if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + value + ")";
             Fail.Internal("unknown KeyValuePair member: " + field.Field.Name);
             return "";
         }
@@ -1450,8 +1454,8 @@ public sealed class CEmitter
             if (dictType.KeyType == null) return "";
             var dictTemp = Temp("dict");
             return "({ TcsDict *" + dictTemp + " = " + RenderExpr(index.Recv) + "; " +
-                "*(" + valueType.CName + " *)tcs_dict_at(" + dictTemp + ", " +
-                DictKeyArgs(dictType.KeyType!, index.Idx) + "); })";
+                "*(" + valueType.CName + " *)tcs_dict_at_or_fault(" + dictTemp + ", " +
+                DictKey(dictType.KeyType!, index.Idx) + "); })";
         }
         var sequenceType = RequireSequence(index);
         var sequence = Temp("index_sequence");
@@ -1686,11 +1690,11 @@ public sealed class CEmitter
                     return RenderArgumentsCall("tcs_write_string", CType.Void, values);
                 }
             case BuiltinOp.IntToString: return RenderToString(call.Args[0]);
-            case BuiltinOp.DictContainsKey: return RenderDictSimple(call, "tcs_dict_contains");
-            case BuiltinOp.DictRemove: return RenderDictSimple(call, "tcs_dict_remove");
+            case BuiltinOp.DictContainsKey: return RenderDictSimple(call, "tcs_dict_contains_or_fault");
+            case BuiltinOp.DictRemove: return RenderDictSimple(call, "tcs_dict_remove_or_fault");
             case BuiltinOp.ListClear: return "tcs_list_clear_or_fault(" + RenderExpr(call.Args[0]) + ")";
-            case BuiltinOp.DictClear: return "tcs_dict_clear(" + RenderExpr(call.Args[0]) + ")";
-            case BuiltinOp.DictCount: return "tcs_dict_count(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.DictClear: return "tcs_dict_clear_or_fault(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.DictCount: return "tcs_dict_count_or_fault(" + RenderExpr(call.Args[0]) + ")";
             // Stringification of f32 and bool maps to the C to-string (shortest round-trip for f32)
             case BuiltinOp.FloatToString:
             case BuiltinOp.BoolToString:
@@ -1949,8 +1953,16 @@ public sealed class CEmitter
         {
             foreach (var v in scope.Values)
             {
-                // A captured local is a pointer to its cell, and the KeyValuePair of a foreach is a pointer to the node
-                var layout = v.Boxed || v.Snapshot || v.Type.Kind == CTypeKind.Kvp ? "&tcs_layout_ptr" : LayoutRef(v.Type);
+                // A captured local is a pointer to its cell, and a captured KeyValuePair of a foreach a pointer to its Dictionary
+                if (v.Type.Kind == CTypeKind.Kvp && !v.Snapshot)
+                {
+                    // A KeyValuePair of a foreach: the key and the value in two locals
+                    if (HasRefs(v.Type.KeyType!) == "true") locals.Add($"{{ &{v.CName}_key.p, &tcs_layout_ptr }}");
+                    var valueLayout = LayoutRef(v.Type.Element!);
+                    if (valueLayout != "NULL") locals.Add($"{{ &{v.CName}_value, {valueLayout} }}");
+                    continue;
+                }
+                var layout = v.Boxed || v.Snapshot ? "&tcs_layout_ptr" : LayoutRef(v.Type);
                 if (Fail.Failed) return "";
                 if (layout != "NULL") locals.Add($"{{ &{v.CName}, {layout} }}");
             }
@@ -2078,53 +2090,52 @@ public sealed class CEmitter
         Line(target == null ? "continue;" : "goto " + target + ";");
     }
 
-    // foreach over a Dictionary. Iteration order is insertion order (support-matrix §18).
-    // It is a nested for over buckets and nodes, so break exits with a goto to after the outer for
+    // foreach over a Dictionary. Iteration order is insertion order (support-matrix §18): the live entries in order, holes skipped.
+    // Adding a key midway faults before the next entry
     private void EmitForeachDict(IlForeachDict loop)
     {
         var dictType = TypeOf(loop.Coll); var valueType = dictType.Element!;
         var dictTemp = Temp("dict");
-        var bucketTemp = Temp("bucket");
-        var nodeTemp = Temp("node");
-        var breakLabel = Temp("dict_break");
+        var entryTemp = Temp("entry");
         Line("{");
         _indent++;
         PushScope();
         Line("TcsDict *" + dictTemp + " = ({ TcsDict *d = " +
             RenderExpr(loop.Coll) + "; (TcsDict *)tcs_nonnull(d); });");
         _gcHidden.Add(dictTemp);
-        // Insertion order (support-matrix §18): walk order from the front. Holes from removed nodes are skipped, and adding a key midway faults
         var versionTemp = Temp("version");
         Line("uint32_t " + versionTemp + " = " + dictTemp + "->version;");
-        Line("for (size_t " + bucketTemp + " = 0; " + bucketTemp + " < " + dictTemp + "->order_len; " + bucketTemp + "++)");
+        Line("for (int32_t " + entryTemp + " = 0; " + entryTemp + " < " + dictTemp + "->used; " + entryTemp + "++)");
         Line("{");
         _indent++;
-        Line("if (" + dictTemp + "->version != " + versionTemp + ") tcs_fault(TCS_FAULT_COLLECTION_MODIFIED);");
-        Line("TcsDictNode *" + nodeTemp + " = " + dictTemp + "->order[" + bucketTemp + "];");
-        Line("if (" + nodeTemp + " == NULL) continue;");
+        Line("tcs_dict_check_or_fault(" + dictTemp + ", " + versionTemp + ");");
+        Line("if (!tcs_dict_entry(" + dictTemp + ", " + entryTemp + ")->live) continue;");
         PushScope();
         var pairType = CType.Kvp(dictType.KeyType!, valueType);
+        var pairName = "kv_" + Names.C(loop.Var) + "_" + _serial;
+        _serial++;
+        var pair = new Variable(pairName, pairType);
         if (_capturedNames.Contains(loop.Var))
         {
-            // A KeyValuePair captured by a closure is a value: copy the node so that changes to the Dictionary after the iteration
-            // are not reflected
-            var copyName = "c_" + Names.C(loop.Var) + "_" + _serial;
-            _serial++;
-            var copy = new Variable(copyName, pairType);
-            copy.Snapshot = true;
-            Line("TcsDictNode *" + copy.CName + " = tcs_dict_node_copy(" + dictTemp + ", " + nodeTemp + ");");
-            AddVariable(loop.Var, copy);
+            // A KeyValuePair captured by a closure is a value: a Dictionary of its entry alone, so that changes to the Dictionary after
+            // the iteration are not reflected
+            pair.Snapshot = true;
+            Line("TcsDict *" + pairName + " = tcs_dict_entry_copy_or_fault(" + dictTemp + ", " + entryTemp + ");");
         }
-        else AddVariable(loop.Var, new Variable(nodeTemp, pairType));
+        else
+        {
+            Line("TcsKey " + pairName + "_key = tcs_dict_entry(" + dictTemp + ", " + entryTemp + ")->key;");
+            Line(valueType.CName + " " + pairName + "_value = *(" + valueType.CName + " *)tcs_dict_value(" + dictTemp + ", " + entryTemp + ");");
+        }
+        AddVariable(loop.Var, pair);
         _continueTargets.Add(null);
-        _breakTargets.Add(breakLabel);
+        _breakTargets.Add(null);
         EmitStats(loop.Body.Stats);
         _continueTargets.RemoveAt(_continueTargets.Count - 1);
         _breakTargets.RemoveAt(_breakTargets.Count - 1);
         PopScope();
         _indent--;
         Line("}");
-        if (_usedBreakLabels.Contains(breakLabel)) Line(breakLabel + ": ;");
         _gcHidden.RemoveAt(_gcHidden.Count - 1);
         PopScope();
         _indent--;
@@ -2227,22 +2238,22 @@ public sealed class CEmitter
         var recv = RenderExpr(call.Args[0]);
         switch (op)
         {
-            case BuiltinOp.HashSetClear: return $"tcs_hashset_clear({recv})";
-            case BuiltinOp.HashSetCount: return $"tcs_hashset_count({recv})";
-            case BuiltinOp.HashSetToList: return $"tcs_hashset_to_list({recv})";
+            case BuiltinOp.HashSetClear: return $"tcs_dict_clear_or_fault({recv})";
+            case BuiltinOp.HashSetCount: return $"tcs_dict_count_or_fault({recv})";
+            case BuiltinOp.HashSetToList: return $"tcs_dict_keys_or_fault({recv}, sizeof({elem.CName}), {LayoutRef(elem)})";
         }
         var s = Temp("set");
         var v = Temp("set_value");
-        var head = $"TcsHashSet *{s} = {recv}; {elem.CName} {v} = {RenderAt(call.Args[1], elem)}; ";
-        var key = DictKeyArgs(elem, v);
+        var head = $"TcsDict *{s} = {recv}; {elem.CName} {v} = {RenderAt(call.Args[1], elem)}; ";
+        var key = DictKey(elem, v);
         switch (op)
         {
             case BuiltinOp.HashSetAdd:
-                return $"({{ {head}tcs_hashset_add({s}, {key}, &{v}, {LayoutRef(elem)}); }})";
+                return $"({{ {head}tcs_hashset_add_or_fault({s}, {key}); }})";
             case BuiltinOp.HashSetRemove:
-                return $"({{ {head}tcs_hashset_remove({s}, {key}); }})";
+                return $"({{ {head}tcs_dict_remove_or_fault({s}, {key}); }})";
             case BuiltinOp.HashSetContains:
-                return $"({{ {head}tcs_hashset_find({s}, {key}) >= 0; }})";
+                return $"({{ {head}tcs_dict_contains_or_fault({s}, {key}); }})";
         }
         Fail.Internal($"unsupported HashSet operation: {BuiltinTable.Row(op).Name}");
         return "";
@@ -2468,16 +2479,14 @@ public sealed class CEmitter
 
     // ==== CEmitter.Dict.cs ====
 
-    // Render a dict key as the C argument pair (key_i, key_s)
-    private string DictKeyArgs(CType keyType, IlExpr key) =>
-        DictKeyArgs(keyType, RenderExpr(key));
+    // Render a dict key as a TcsKey (runtime/containers): a string or a class as a reference, any other as an int
+    private string DictKey(CType keyType, IlExpr key) =>
+        DictKey(keyType, RenderExpr(key));
 
-    private static string DictKeyArgs(CType keyType, string rendered)
+    private static string DictKey(CType keyType, string rendered)
     {
-        if (keyType.Kind == CTypeKind.String) return $"0, {rendered}";
-        // class key: the pointer is carried in the key_s slot (traced by the GC)
-        if (keyType.Kind == CTypeKind.Ref) return $"0, (TcsString *)(void *){rendered}";
-        return $"{rendered}, NULL";
+        if (keyType.Kind == CTypeKind.String || keyType.Kind == CTypeKind.Ref) return $"tcs_key_p({rendered})";
+        return $"tcs_key_i({rendered})";
     }
 
     private string RenderNewDict(IlNewDict table)
@@ -2503,8 +2512,8 @@ public sealed class CEmitter
             sb.Add($"{type.Element!.CName} {valueTemp} = " +
                 $"{RenderAt(entry.Value, type.Element!)}; ");
             // A pair of an initializer is an Add: the same key twice faults
-            sb.Add($"*({type.Element!.CName} *)tcs_dict_add({dictTemp}, " +
-                $"{DictKeyArgs(type.KeyType!, keyTemp)}) = {valueTemp}; ");
+            sb.Add($"*({type.Element!.CName} *)tcs_dict_add_or_fault({dictTemp}, " +
+                $"{DictKey(type.KeyType!, keyTemp)}) = {valueTemp}; ");
         }
         return $"({{ {JoinParts(sb)}{dictTemp}; }})";
     }
@@ -2515,7 +2524,7 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         var dictTemp = Temp("dict");
         return $"({{ TcsDict *{dictTemp} = {RenderExpr(call.Args[0])}; " +
-            $"{function}({dictTemp}, {DictKeyArgs(dictType.KeyType!, call.Args[1])}); }})";
+            $"{function}({dictTemp}, {DictKey(dictType.KeyType!, call.Args[1])}); }})";
     }
 
     // Built-in operations of the (found, value) form: DictTryGet / IntTryParse / FloatTryParse
@@ -2566,8 +2575,8 @@ public sealed class CEmitter
         Line($"TcsDict *{dictTemp} = {RenderExpr(tryGet.Args[0])};");
         Line($"{valueType.CName} {fallbackTemp} = " +
             $"{RenderAt(tryGet.Args[2], valueType)};");
-        Line($"{found.CName} = tcs_dict_tryget({dictTemp}, " +
-            $"{DictKeyArgs(dictType.KeyType!, tryGet.Args[1])}, " +
+        Line($"{found.CName} = tcs_dict_tryget_or_fault({dictTemp}, " +
+            $"{DictKey(dictType.KeyType!, tryGet.Args[1])}, " +
             $"&{value.CName}, &{fallbackTemp});");
     }
 
@@ -2761,19 +2770,22 @@ public sealed class CEmitter
                         $"tcs_list_remove_at_or_fault({list}, {at}); {removed}; }})";
                 }
             case BuiltinOp.DictKeys:
-                return $"tcs_dict_keys({RenderExpr(args[0])})";
+                {
+                    var keyType = TypeOf(args[0]).KeyType!;
+                    return $"tcs_dict_keys_or_fault({RenderExpr(args[0])}, sizeof({keyType.CName}), {LayoutRef(keyType)})";
+                }
             case BuiltinOp.DictValues:
-                return $"tcs_dict_values({RenderExpr(args[0])})";
+                return $"tcs_dict_values_or_fault({RenderExpr(args[0])})";
             case BuiltinOp.DictAdd:
                 {
-                    // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add checks for a null receiver
+                    // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add_or_fault checks for a null receiver
                     var addDict = TypeOf(args[0]); var slotType = addDict.Element!;
                     var addTemp = Temp("dict");
                     var addKey = Temp("key");
                     var addValue = Temp("stored");
                     return $"({{ TcsDict *{addTemp} = {RenderExpr(args[0])}; {addDict.KeyType!.CName} {addKey} = {RenderExpr(args[1])}; " +
                         $"{slotType.CName} {addValue} = {RenderAt(args[2], slotType)}; " +
-                        $"*({slotType.CName} *)tcs_dict_add({addTemp}, {DictKeyArgs(addDict.KeyType!, addKey)}) = {addValue}; }})";
+                        $"*({slotType.CName} *)tcs_dict_add_or_fault({addTemp}, {DictKey(addDict.KeyType!, addKey)}) = {addValue}; }})";
                 }
             case BuiltinOp.FormatEnum:
             case BuiltinOp.StringAlign:
@@ -3251,7 +3263,7 @@ public sealed class CEmitter
             var cellVar = new Variable($"cell_{Names.C(name)}", outer.Type);
             cellVar.Boxed = outer.Boxed;
             cellVar.Snapshot = outer.Snapshot;
-            var pointer = outer.Snapshot ? "TcsDictNode *" : $"{outer.Type.CName} *";
+            var pointer = outer.Snapshot ? "TcsDict *" : $"{outer.Type.CName} *";
             Line($"{pointer}{cellVar.CName} = ({pointer})cells[{i}];");
             AddVariable(name, cellVar);
         }
@@ -3786,8 +3798,8 @@ public sealed class CEmitter
         {
             // struct value in a Dictionary (read only — C# rejects writes with CS1612)
             var dictType = TypeOf(dictIndex.Recv); var valueType = dictType.Element!;
-            return "(*(" + valueType.CName + " *)tcs_dict_at(" +
-                RenderExpr(dictIndex.Recv) + ", " + DictKeyArgs(dictType.KeyType!, dictIndex.Idx) + "))";
+            return "(*(" + valueType.CName + " *)tcs_dict_at_or_fault(" +
+                RenderExpr(dictIndex.Recv) + ", " + DictKey(dictType.KeyType!, dictIndex.Idx) + "))";
         }
         if (expr is IlIndex index)
         {
@@ -4779,8 +4791,7 @@ public sealed class CEmitter
     {
         var type = TypeOf(set);
         if (type.Element == null) return "";
-        return $"tcs_typed(tcs_hashset_new({_facts.KeyKind(type.Element!)}, sizeof({type.Element!.CName}), " +
-            $"{LayoutRef(type.Element!)}), {RuntimeTypeId(type)})";
+        return $"tcs_typed(tcs_hashset_new({_facts.KeyKind(type.Element!)}), {RuntimeTypeId(type)})";
     }
 
     private string RenderNewArray(IlNewArray array)
@@ -6383,6 +6394,7 @@ public static class TypeTable
     public const int Box = 10;
     public const int Enum = 11;
     public const int Queue = 12;
+    public const int Set = 13;
     // Flags of an Enum entry (TCS_ENUM_* in runtime/model/tcs_enum.h)
     public const int EnumFlags = 1;
     public const int EnumUnsigned = 2;
@@ -6477,6 +6489,10 @@ public static class TypeTable
             {
                 WriteInfo(w, t.Key);
                 WriteInfo(w, t.Element);
+            }
+            else if (t.TKind == Set)
+            {
+                WriteInfo(w, t.Key);
             }
             else if (t.TKind == Func)
             {

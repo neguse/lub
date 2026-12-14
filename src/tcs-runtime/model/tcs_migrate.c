@@ -135,7 +135,7 @@ TCS_MODEL_API const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold,
         mt->change = TCS_MAP_RELAYOUT;
         err = map_fields(m, mt, j);
       }
-    } else if (n->tkind == TCS_T_DICT &&
+    } else if ((n->tkind == TCS_T_DICT || n->tkind == TCS_T_SET) &&
                !tcs_same_info(oldtypes, nold,
                               (TcsInfo){o->key_kind, o->key_type}, newtypes,
                               nnew, (TcsInfo){n->key_kind, n->key_type})) {

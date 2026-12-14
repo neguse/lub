@@ -114,6 +114,10 @@ TCS_MODEL_API const char *tcs_model_read(TcsReader *r,
       t->elem_kind = tcs_rd_u8(r);
       t->elem_type = tcs_rd_u16(r);
       break;
+    case TCS_T_SET:
+      t->key_kind = tcs_rd_u8(r);
+      t->key_type = tcs_rd_u16(r);
+      break;
     case TCS_T_DICT:
       t->key_kind = tcs_rd_u8(r);
       t->key_type = tcs_rd_u16(r);
