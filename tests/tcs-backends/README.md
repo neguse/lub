@@ -184,9 +184,9 @@ strict f32 build では `-ffp-contract=off`、`-fwrapv`、
 - **static field の初期化順**: 定数でない initializer を持つ class は C# と
   同じく最初のアクセスで初期化する (`tcs_sinit_<Class>`、accessor
   `tcs_sp_<Class>_<field>()` 経由。前方参照 / 循環は初期化中の値 = default
-  を読む)。定数だけの class は `tcs_init_statics` の先頭で一括 (遅延 class
+  を読む)。定数だけの class は `tcs_statics_init` の先頭で一括 (遅延 class
   の initializer が accessor なしで直接読むため、宣言順に関係なく先に埋める)。
-  `tcs_init_statics` は遅延 class を宣言順に触る
+  `tcs_statics_init` は遅延 class を宣言順に触る
 - **object**: `CType.Object` = `void *`。参照型はそのまま、`int` / `float` /
   `bool` は `TcsBox` に box。cast / unbox は GC header の `type_id` で検査
   (class は `tcs_init_<Class>`、string は `tcs_string_new`、box は
@@ -223,8 +223,8 @@ strict f32 build では `-ffp-contract=off`、`-fwrapv`、
 - 外部データ class (`IsExternal`) は `type_id` の直後に GC が見ない
   `uint64_t host_value` を持つ (host 側 handle)。`new Options { X = ... }` は
   `tcs_new_Options()` + field 代入
-- `--lib` は構造型 id を `TCS_TYPE_ARRAY_F32` / `TCS_TYPE_ARRAY_I32` /
-  `TCS_TYPE_LIST_F32` / `TCS_TYPE_LIST_I32` / `TCS_TYPE_DICT_STRING_OBJECT`
+- `--lib` は構造型 id を `TCS_TYPEID_ARRAY_F32` / `TCS_TYPEID_ARRAY_I32` /
+  `TCS_TYPEID_LIST_F32` / `TCS_TYPEID_LIST_I32` / `TCS_TYPEID_DICT_STRING_OBJECT`
   として出す (値は入力ごとに変わる)。host は `object` で受けた値を
   `TCS_GC_HEADER(p)->type_id` で見分け、自分で作る値には `tcs_typed` で付ける
 - host が entry の外で tcs の pointer を持つなら `tcs_lib_hold(void **)`

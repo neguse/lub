@@ -25,7 +25,7 @@ public class RefNamespaceTests
         var exported = IlExport.Export([source],
             referenceSources: [stub]);
         Assert.Empty(exported.Diagnostics);
-        Assert.Equal(["A_Opts", "B_Opts"], exported.Classes.Where(c => c.IsExternal)
+        Assert.Equal(["A.Opts", "B.Opts"], exported.Classes.Where(c => c.IsExternal)
             .Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal));
         var c = SelfHostC.Emit([source], "G", referenceSources: [stub]);
         // The host reads the structs of the generated C in the same translation unit

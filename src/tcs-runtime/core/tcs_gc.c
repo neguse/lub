@@ -530,15 +530,15 @@ static void *tcs_alloc(size_t size) {
   return tcs_gc_alloc(TCS_KIND_RAW, NULL, size);
 }
 
-static void *tcs_new_object(const TcsLayout *layout) {
+static void *tcs_gc_new_object(const TcsLayout *layout) {
   return tcs_gc_alloc(TCS_KIND_OBJECT, layout, layout->size);
 }
 
-static void *tcs_new_cell(size_t size, const TcsLayout *layout) {
+static void *tcs_gc_new_cell(size_t size, const TcsLayout *layout) {
   return tcs_gc_alloc(TCS_KIND_OBJECT, layout, size);
 }
 
-static TcsClosure *tcs_new_closure(void *fn, size_t cells) {
+static TcsClosure *tcs_gc_new_closure(void *fn, size_t cells) {
   TcsClosure *closure = tcs_gc_alloc(TCS_KIND_CLOSURE, NULL,
                                      sizeof(*closure) + cells * sizeof(void *));
   closure->fn = fn;

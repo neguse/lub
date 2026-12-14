@@ -302,7 +302,7 @@ static void save_object(Save *sv, void *p) {
     for (uint32_t k = 0; k < t->nfields; k++)
       save_value(sv, b, t->fields[k].kind, t->fields[k].type,
                  (const char *)p + t->fields[k].offset);
-    if (t->flags & TCS_TYPE_HOST_VALUE)
+    if (t->flags & TCS_TYPEFLAG_HOST_VALUE)
       put_u64(b, TVM_HOST_VALUE(p));
     break;
   case TVM_T_ARRAY: {
@@ -365,7 +365,7 @@ static void save_type_shape(Save *sv, uint32_t i) {
   switch (t->tkind) {
   case TVM_T_CLASS:
   case TVM_T_STRUCT:
-    put_u8(b, t->flags & TCS_TYPE_HOST_VALUE ? 1 : 0);
+    put_u8(b, t->flags & TCS_TYPEFLAG_HOST_VALUE ? 1 : 0);
     put_u32(b, t->nfields);
     for (uint32_t k = 0; k < t->nfields; k++) {
       put_str(b, t->fields[k].name);
@@ -647,7 +647,7 @@ static bool load_types(Load *ld) {
           (TcsField *)calloc(nfields ? nfields : 1, sizeof(TcsField));
       if (!fields)
         return lfail(ld, "%s", "out of memory");
-      ld->types[i].flags = host ? TCS_TYPE_HOST_VALUE : 0;
+      ld->types[i].flags = host ? TCS_TYPEFLAG_HOST_VALUE : 0;
       ld->types[i].fields = fields;
       ld->types[i].nfields = (uint16_t)nfields;
       for (uint32_t k = 0; k < nfields; k++) {
@@ -978,7 +978,7 @@ static bool load_bodies(Load *ld) {
     case TVM_T_CLASS:
       if (!load_fields(ld, ld->obj_types[i], (char *)p))
         return false;
-      if (t->flags & TCS_TYPE_HOST_VALUE)
+      if (t->flags & TCS_TYPEFLAG_HOST_VALUE)
         TVM_HOST_VALUE(p) = rd_u64(&ld->r);
       break;
     case TVM_T_ARRAY:

@@ -1494,7 +1494,7 @@ public class BoundTreeTests
         var body = Body(Structs, "Fresh");
         Assert.Contains("IlLocal(\"a\", IlStaticCall(\"V\", \"ctor(int)\", [IlLit(Int, 1)]), \"V\")", body);
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"h\")), \"Val\"), IlNewObj(\"V\", [], \"new\"))", body);
-        Assert.Contains("IlStaticCall(\"ValueTuple_of_V_int\", \"ctor(V,int)\", [IlStructCopy(IlVar(\"a\"), False), IlLit(Int, 2)])", body);
+        Assert.Contains("IlStaticCall(\"System.ValueTuple<V,int>\", \"ctor(V,int)\", [IlStructCopy(IlVar(\"a\"), False), IlLit(Int, 2)])", body);
     }
 
     // A field of a struct in a variable is a place. The object the struct is in is checked before the value, and an element of an array it is in is read before the value
@@ -1588,9 +1588,9 @@ public class BoundTreeTests
     public void ACallOfAGeneric_IsACallOfItsClosedInstance()
     {
         var body = GenericBody("P", "Closed");
-        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Id<int>(int)\", [IlLit(Int, 2)]), \"int\"); IlLocal(\"b\", IlStaticCall(\"Box_of_int\", \"Of(int:!0)\", [IlVar(\"__tcs_t0\")]), \"Box_of_int\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Pick<int>(List<int>,int)\", [IlVar(\"l\"), IlLit(Int, 0)]), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"Value\"), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new(int)\"), \"Value\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
+        Assert.Equal("{ IlTemp(\"__tcs_t0\", IlStaticCall(\"P\", \"Id<int>(int)\", [IlLit(Int, 2)]), \"int\"); IlLocal(\"b\", IlStaticCall(\"Box<int>\", \"Of(int:!0)\", [IlVar(\"__tcs_t0\")]), \"Box<int>\"); IlTemp(\"__tcs_t1\", IlStaticCall(\"P\", \"Pick<int>(List<int>,int)\", [IlVar(\"l\"), IlLit(Int, 0)]), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"__tcs_t1\")); IlTemp(\"__tcs_t2\", IlField(IlNonNull(IlVar(\"b\")), \"Value\"), \"int\"); IlTemp(\"__tcs_t3\", IlField(IlNewObj(\"Box<int>\", [IlLit(Int, 3)], \"new(int)\"), \"Value\"), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"__tcs_t2\"), IlVar(\"__tcs_t3\"))) }", body);
         Assert.Contains("IlStaticCall(\"P\", \"Pick<int>(List<int>,int)\", [IlVar(\"l\"), IlLit(Int, 0)])", body);
-        Assert.Contains("IlNewObj(\"Box_of_int\", [IlLit(Int, 3)], \"new(int)\")", body);
+        Assert.Contains("IlNewObj(\"Box<int>\", [IlLit(Int, 3)], \"new(int)\")", body);
     }
 
     // In a closed body a default value, a new value and the text of a value of a type parameter are those of the type argument
@@ -1605,12 +1605,12 @@ public class BoundTreeTests
             }
             """);
         Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make").Body));
-        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store<int>(Box_of_int,int[],int)").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
+        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store<int>(Box<int>,int[],int)").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
             "IlAssign(IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), IlVar(\"v\"))",
             "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Int, 0))");
-        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box_of_string,string[],string)").Body));
-        Assert.Contains("IlCall(\"IntToString\", [IlField(IlVar(\"self\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box_of_int", "Show").Body));
-        Assert.Contains("IlBin(Coalesce, IlField(IlVar(\"self\"), \"Value\"), IlLit(String, \"\"))", IlNodes.Dump(MethodOf(export, "Box_of_string", "Show").Body));
+        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box<string>,string[],string)").Body));
+        Assert.Contains("IlCall(\"IntToString\", [IlField(IlVar(\"self\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box<int>", "Show").Body));
+        Assert.Contains("IlBin(Coalesce, IlField(IlVar(\"self\"), \"Value\"), IlLit(String, \"\"))", IlNodes.Dump(MethodOf(export, "Box<string>", "Show").Body));
     }
 
     // The same closed type is one type however the program names it, and a generic that nothing closes has no IL
@@ -1632,8 +1632,8 @@ public class BoundTreeTests
         var names = new List<string>();
         foreach (var c in export.Classes) names.Add(c.Name);
         foreach (var st in export.Structs) names.Add(st.Name);
-        Assert.Equal(1, names.Count(n => n == "Box_of_int"));
-        Assert.Contains("ValueTuple_of_int_Box_of_int", names);
+        Assert.Equal(1, names.Count(n => n == "Box<int>"));
+        Assert.Contains("System.ValueTuple<int,Box<int>>", names);
         Assert.DoesNotContain(names, n => n.StartsWith("Unused") || n == "Box");
     }
 

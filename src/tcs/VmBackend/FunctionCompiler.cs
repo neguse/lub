@@ -196,7 +196,7 @@ public sealed class FunctionCompiler
         {
             int slot = _m.Static(_className, field.Name, out VType type);
             _scopes.Add(new Dictionary<string, Var>());
-            _body = _className + "." + field.Name;
+            _body = Names.Display(_className, field.Name);
             var v = InitValue(field.Init!, type, null);
             _body = "";
             for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], slot + k);
@@ -752,7 +752,7 @@ public sealed class FunctionCompiler
             if (v.Name.StartsWith("__tcs") || v.Name == "self") return "";
             return v.Name;
         }
-        if (e is IlStaticField own) return own.Field.Owner == _className ? own.Field.Name : own.Field.Owner + "." + own.Field.Name;
+        if (e is IlStaticField own) return own.Field.Owner == _className ? own.Field.Name : Names.Display(own.Field.Owner, own.Field.Name);
         if (e is IlField f)
         {
             if (f.Recv is IlVar owner && owner.Name == "self") return f.Field.Name;
@@ -1253,8 +1253,8 @@ public sealed class FunctionCompiler
     private void EnsureStaticInit(string owner)
     {
         var owner0 = owner;
-        if (!_m.IsLazyStatic(owner0) || _f.Name == owner0 + ".<static>") return;
-        var index = _m.FindFunction(owner0 + ".<static>");
+        if (!_m.IsLazyStatic(owner0) || _f.Name == Names.StaticInit(owner0)) return;
+        var index = _m.FindFunction(Names.StaticInit(owner0));
         if (index < 0)
         {
             _m.Fail.Internal($"{_f.Name}: no static initializer of {owner0}");
@@ -1398,7 +1398,7 @@ public sealed class FunctionCompiler
     private string StaticMethod(string cls, string name, out ExMethod method)
     {
         method = new ExMethod();
-        string callee = cls + "." + name;
+        string callee = Names.Display(cls, name);
         if (!_m.Classes.TryGetValue(cls, out ExClass? info))
         {
             _m.Fail.Internal($"{_f.Name}: call '{callee}' is not in the VM yet");
@@ -2540,7 +2540,7 @@ public sealed class FunctionCompiler
         {
             if (!f.IsStatic && f.Init != null) inits.Add(f);
         }
-        var index = _m.Request(st + "." + ctor.Name, def => new FunctionCompiler(_m, def, st).CompileStructCtor(ctor, inits));
+        var index = _m.Request(Names.Display(st, ctor.Name), def => new FunctionCompiler(_m, def, st).CompileStructCtor(ctor, inits));
         var types = new List<VType>();
         foreach (var p in ctor.ParameterTypes) types.Add(_m.Map(p));
         var selfT = VType.OfStruct(st);
@@ -2555,7 +2555,7 @@ public sealed class FunctionCompiler
     private int RequestImpl(string cls, ExMethod method, VType ft)
     {
         if (VType.Same(_m.SelectorType(method), ft)) return RequestMethod(cls, method);
-        return _m.Request(cls + "." + method.Name + "<adapter>", def => new FunctionCompiler(_m, def, cls).CompileAdapter(method, ft));
+        return _m.Request(Names.Adapter(cls, method.Name), def => new FunctionCompiler(_m, def, cls).CompileAdapter(method, ft));
     }
 
     /// <summary>Receives with the type of the interface selector and calls the implementing method (arguments are unboxed / cast, the return value is boxed / widened).</summary>
@@ -2593,7 +2593,7 @@ public sealed class FunctionCompiler
 
     private int RequestMethod(string cls, ExMethod method)
     {
-        return _m.Request(cls + "." + method.Name, def => new FunctionCompiler(_m, def, cls).CompileMethod(method));
+        return _m.Request(Names.Display(cls, method.Name), def => new FunctionCompiler(_m, def, cls).CompileMethod(method));
     }
 
     /// <summary>Writes the arguments directly into the block and emits CALL. recv is the self of an instance method (the first argument).</summary>
@@ -2911,7 +2911,7 @@ public sealed class FunctionCompiler
             string st = memberStruct;
             ExMethod sm = memberMethod;
             method = sm;
-            index = _m.Request(st + "." + sm.Name,
+            index = _m.Request(Names.Display(st, sm.Name),
                 def => new FunctionCompiler(_m, def, st).CompileStructMethod(sm));
         }
         else
@@ -3053,7 +3053,7 @@ public sealed class FunctionCompiler
         var block = Block(LeafTypes(withObj));
         Fill(n.Args, paramTypes, block + 1);
         Emit(Op.NEW, block, 0, _m.TypeIndex(type));
-        var ctorName = ctName + "." + (ctor != null ? ctor.Name : "new");
+        var ctorName = Names.Display(ctName, ctor != null ? ctor.Name : Names.New);
         var index = _m.Request(ctorName, def => new FunctionCompiler(_m, def, ctName).CompileCtor(ctor, inits));
         Emit(Op.CALL, block, 0, index);
         Store(d, new Val(type, P3Regs.Range(block, 1)));
@@ -3163,7 +3163,7 @@ public sealed class FunctionCompiler
     // `self.field = initial value`, in a scope of its own
     private void InitField(ExField field)
     {
-        _body = _className + "." + field.Name;
+        _body = Names.Display(_className, field.Name);
         _scopes.Add(new Dictionary<string, Var>());
         var place = PlaceOf(new IlField(new IlVar("self", null, null), IlNames.Named(IlRefKind.Field, _className, field.Name), field.Type, null));
         StorePlace(place, InitValue(field.Init!, place.Type, null));
@@ -4198,7 +4198,7 @@ public sealed class FunctionCompiler
     /// write the returned self back to recv's location (when recv is a variable, field, or element). extraRets is for the outs.</summary>
     private Val StructCall(IlStaticCall call, string st, ExMethod method, List<VType>? extraRets = null, Val? dest = null)
     {
-        var index = _m.Request(st + "." + method.Name, def => new FunctionCompiler(_m, def, st).CompileStructMethod(method));
+        var index = _m.Request(Names.Display(st, method.Name), def => new FunctionCompiler(_m, def, st).CompileStructMethod(method));
         var types = new List<VType>();
         foreach (var pt in method.ParameterTypes) types.Add(_m.Map(pt));
         var inTypes = new List<VType>();

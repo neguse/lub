@@ -332,18 +332,13 @@ public sealed class CEmitter
             .Replace(ClosureDeclMarker, string.Join("\n", _closureDecls))
             .Replace(LiteralsMarker, string.Join("\n", _literalDecls))
             .Replace(TypeTableMarker, TypeTableBytes());
-        // The names and the types of the program are checked before they are written, so this is a type or a name the emitter made itself
+        // The types of the program are checked before they are written, so this is a type the emitter made itself
         if (text.Contains(CFail.Unsupported))
         {
-            Fail.Internal("the C has a type or a name that C does not have");
+            Fail.Internal("the C has a type that C does not have");
             return "";
         }
         return text;
-    }
-
-    private void RequireId(string name)
-    {
-        if (Names.Id(name) == CFail.Unsupported) Fail.Internal("identifier is not supported by the C backend: " + name);
     }
 
     private void ValidateProgram()
@@ -356,17 +351,14 @@ public sealed class CEmitter
         ValidateStructs();
         foreach (var cls in _program.Classes)
         {
-            RequireId(cls.Name);
             foreach (var field in cls.Fields)
             {
-                RequireId(field.Name);
                 var fact = _facts.Field(cls.Name, field.Name);
                 EnsureSupportedStorageType(fact.Type, "field " + cls.Name + "." + field.Name, false);
             }
             var methodNames = new HashSet<string>();
             foreach (var method in cls.Methods)
             {
-                RequireId(method.Name);
                 if (methodNames.Contains(method.Name))
                 {
                     Fail.Internal("method overloads are not supported: " + cls.Name + "." + method.Name);
@@ -451,7 +443,7 @@ public sealed class CEmitter
     {
         // Emit forward typedefs for classes first (so struct fields can hold class references)
         foreach (var cls in _program.Classes)
-            Line("typedef struct " + Names.Class(cls.Name) + " " + Names.Class(cls.Name) + ";");
+            Line("typedef struct " + Names.CType(cls.Name) + " " + Names.CType(cls.Name) + ";");
         Line();
         EmitStructTypedefs();
         Line("typedef struct TcsObjectHeader {");
@@ -465,15 +457,15 @@ public sealed class CEmitter
         foreach (var cls in _program.Classes)
         {
             var range = _typeRange[cls.Name];
-            Line(Names.TypeId(cls.Name) + " = " + range.First + ",");
-            Line(Names.TypeIdMax(cls.Name) + " = " + range.Last + ",");
+            Line(Names.CTypeId(cls.Name) + " = " + range.First + ",");
+            Line(Names.CTypeIdMax(cls.Name) + " = " + range.Last + ",");
         }
         _indent--;
         Line("};");
         Line();
         foreach (var cls in _program.Classes)
         {
-            Line("struct " + Names.Class(cls.Name) + " {");
+            Line("struct " + Names.CType(cls.Name) + " {");
             _indent++;
             Line("uint32_t type_id;");
             var chain = ChainRootFirst(cls.Name);
@@ -491,7 +483,7 @@ public sealed class CEmitter
                 {
                     if (field.IsStatic) continue;
                     var fact = _facts.Field(link.Name, field.Name);
-                    Line(fact.Type.CName + " " + Names.Field(field.Name) + ";");
+                    Line(fact.Type.CName + " " + Names.CField(field.Name) + ";");
                 }
             }
             _indent--;
@@ -510,7 +502,7 @@ public sealed class CEmitter
             {
                 if (!field.IsStatic) continue;
                 var fact = _facts.Field(cls.Name, field.Name);
-                Line("static " + fact.Type.CName + " " + Names.StaticField(cls.Name, field.Name) + ";");
+                Line("static " + fact.Type.CName + " " + Names.CStaticField(cls.Name, field.Name) + ";");
             }
         }
         Line();
@@ -518,13 +510,13 @@ public sealed class CEmitter
         foreach (var cls in StaticOwners)
         {
             if (!cls.LazyStatics) continue;
-            Line("static void " + Names.StaticInit(cls.Name) + "(void);");
+            Line("static void " + Names.CStaticInit(cls.Name) + "(void);");
             foreach (var field in cls.Fields)
             {
                 if (!field.IsStatic) continue;
                 var fact = _facts.Field(cls.Name, field.Name);
-                Line("static inline " + fact.Type.CName + " *" + Names.StaticPlace(cls.Name, field.Name) + "(void) "
-                    + "{ " + Names.StaticInit(cls.Name) + "(); return &" + Names.StaticField(cls.Name, field.Name) + "; }");
+                Line("static inline " + fact.Type.CName + " *" + Names.CStaticPlace(cls.Name, field.Name) + "(void) "
+                    + "{ " + Names.CStaticInit(cls.Name) + "(); return &" + Names.CStaticField(cls.Name, field.Name) + "; }");
             }
         }
         Line();
@@ -533,8 +525,8 @@ public sealed class CEmitter
     // Place expression for a static field (for a lazy class, an accessor that guarantees initialization)
     private string StaticFieldPlace(ExClass cls, string field)
     {
-        if (cls.LazyStatics) return "(*" + Names.StaticPlace(cls.Name, field) + "())";
-        return Names.StaticField(cls.Name, field);
+        if (cls.LazyStatics) return "(*" + Names.CStaticPlace(cls.Name, field) + "())";
+        return Names.CStaticField(cls.Name, field);
     }
 
     private void EmitMethodPrototypes()
@@ -549,11 +541,11 @@ public sealed class CEmitter
                 foreach (var p in protoParams) types.Add(p.Type.CName);
                 string signature = protoParams.Count == 0 ? "void" : string.Join(", ", types);
                 var symbol = CtorSymbol(cls, ctor);
-                Line("static " + Names.Class(cls.Name) + " *" + Names.New(symbol) + "(" + signature + ");");
+                Line("static " + Names.CType(cls.Name) + " *" + Names.CNew(symbol) + "(" + signature + ");");
                 var initTypes = new List<string>();
-                initTypes.Add(Names.Class(cls.Name) + " *");
+                initTypes.Add(Names.CType(cls.Name) + " *");
                 foreach (var p in protoParams) initTypes.Add(p.Type.CName);
-                Line("static void " + Names.Init(symbol) + "(" + string.Join(", ", initTypes) + ");");
+                Line("static void " + Names.CInit(symbol) + "(" + string.Join(", ", initTypes) + ");");
             }
         }
         foreach (var cls in _program.Classes)
@@ -561,7 +553,7 @@ public sealed class CEmitter
             foreach (var method in cls.Methods)
             {
                 var fact = _facts.Method(cls.Name, method.Name);
-                Line("static " + fact.ReturnType.CName + " " + Names.Method(cls.Name, method.Name) + "(" + ParameterList(fact) + ");");
+                Line("static " + fact.ReturnType.CName + " " + Names.CMethod(cls.Name, method.Name) + "(" + ParameterList(fact) + ");");
             }
         }
         Line();
@@ -577,10 +569,10 @@ public sealed class CEmitter
                 if (!IsPolymorphic(cls.Name, method.Name)) continue;
                 var fact = _facts.Method(cls.Name, method.Name);
                 var parameters = new List<string>();
-                parameters.Add(Names.Class(cls.Name) + " *");
+                parameters.Add(Names.CType(cls.Name) + " *");
                 foreach (var p in fact.Parameters) parameters.Add(p.Type.CName);
                 foreach (var p in fact.OutParameters) parameters.Add(p.Type.CName + " *");
-                Line("static " + fact.ReturnType.CName + " " + Names.Dispatch(cls.Name, method.Name) + "(" + string.Join(", ", parameters) + ");");
+                Line("static " + fact.ReturnType.CName + " " + Names.CDispatch(cls.Name, method.Name) + "(" + string.Join(", ", parameters) + ");");
             }
         }
         EmitStructMemberPrototypes();
@@ -608,7 +600,7 @@ public sealed class CEmitter
         for (int i = 0; i < method.Parameters.Count; i++)
         {
             var p = method.Parameters[i];
-            parameters.Add(p.Type.CName + " v_" + Names.Id(p.Name) + "_" + i);
+            parameters.Add(p.Type.CName + " v_" + Names.C(p.Name) + "_" + i);
         }
         for (int i = 0; i < method.OutParameters.Count; i++) parameters.Add(OutPointerParameter(method.OutParameters[i], i));
         return parameters.Count == 0 ? "void" : string.Join(", ", parameters);
@@ -626,7 +618,7 @@ public sealed class CEmitter
     {
         _currentMethod = method;
         _currentMethodFact = fact;
-        BeginBody(Names.Method(fact.ClassName, method.Name));
+        BeginBody(Names.CMethod(fact.ClassName, method.Name));
         _scopes.Clear();
         _scopeOrder.Clear();
         _continueTargets.Clear();
@@ -637,11 +629,11 @@ public sealed class CEmitter
         for (int i = 0; i < _currentMethodFact.Parameters.Count; i++)
         {
             var parameter = _currentMethodFact.Parameters[i];
-            AddVariable(parameter.Name, new Variable("v_" + Names.Id(parameter.Name) + "_" + i, parameter.Type));
+            AddVariable(parameter.Name, new Variable("v_" + Names.C(parameter.Name) + "_" + i, parameter.Type));
         }
 
         Line("static " + _currentMethodFact.ReturnType.CName);
-        Line(Names.Method(fact.ClassName, method.Name) + "(" + ParameterList(_currentMethodFact) + ")");
+        Line(Names.CMethod(fact.ClassName, method.Name) + "(" + ParameterList(_currentMethodFact) + ")");
         Line("{");
         _indent++;
         BoxCapturedParameters();
@@ -735,14 +727,14 @@ public sealed class CEmitter
     {
         if (_capturedNames.Contains(name))
         {
-            var cell = new Variable("c_" + Names.Id(name) + "_" + _serial++, type);
+            var cell = new Variable("c_" + Names.C(name) + "_" + _serial++, type);
             cell.Boxed = true;
             AddVariable(name, cell);
-            Line(type.CName + " *" + cell.CName + " = tcs_new_cell(sizeof(*" + cell.CName + "), " + LayoutRef(type) + ");");
+            Line(type.CName + " *" + cell.CName + " = tcs_gc_new_cell(sizeof(*" + cell.CName + "), " + LayoutRef(type) + ");");
             Line("*" + cell.CName + " = " + value + ";");
             return;
         }
-        var variable = new Variable("v_" + Names.Id(name) + "_" + _serial++, type);
+        var variable = new Variable("v_" + Names.C(name) + "_" + _serial++, type);
         AddVariable(name, variable);
         Line(type.CName + " " + variable.CName + " = " + value + ";");
     }
@@ -772,7 +764,7 @@ public sealed class CEmitter
                     {
                         var setup = new List<string>();
                         var place = RenderOwnedStructPlace(field.Recv, setup, out string? owner);
-                        var member = place + "." + Names.Field(field.Field.Name);
+                        var member = place + "." + Names.CField(field.Field.Name);
                         if (setup.Count > 0)
                         {
                             // Evaluate the receiver and index before the value (C# order; C's `=` does not define the evaluation order of its sides)
@@ -796,7 +788,7 @@ public sealed class CEmitter
                     var fieldValue = Temp("stored");
                     Line(receiverType.CName + " " + temp + " = " + RenderExpr(field.Recv) + ";");
                     Line(targetType.CName + " " + fieldValue + " = " + value + ";");
-                    Line(temp + "->" + Names.Field(field.Field.Name) + " = " + fieldValue + ";");
+                    Line(temp + "->" + Names.CField(field.Field.Name) + " = " + fieldValue + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + temp + ");");
                     return;
                 }
@@ -885,9 +877,9 @@ public sealed class CEmitter
         foreach (var cls in StaticOwners)
         {
             if (!cls.LazyStatics) continue;
-            BeginBody(Names.StaticInit(cls.Name));
+            BeginBody(Names.CStaticInit(cls.Name));
             Line("static void");
-            Line(Names.StaticInit(cls.Name) + "(void)");
+            Line(Names.CStaticInit(cls.Name) + "(void)");
             Line("{");
             _indent++;
             Line("static bool initialized;");
@@ -899,9 +891,9 @@ public sealed class CEmitter
             Line();
             FlushPendingClosures();
         }
-        BeginBody("tcs_init_statics");
+        BeginBody("tcs_statics_init");
         Line("static void");
-        Line("tcs_init_statics(void)");
+        Line("tcs_statics_init(void)");
         Line("{");
         _indent++;
         // The type descriptors come first: a static initializer may already stringify an enum
@@ -916,7 +908,7 @@ public sealed class CEmitter
         }
         foreach (var cls in StaticOwners)
         {
-            if (cls.LazyStatics) Line(Names.StaticInit(cls.Name) + "();");
+            if (cls.LazyStatics) Line(Names.CStaticInit(cls.Name) + "();");
         }
         _indent--;
         Line("}");
@@ -929,7 +921,7 @@ public sealed class CEmitter
     {
         // The body of the initial value is the body its closures are written in
         var function = _body;
-        _body = _body + "_" + Names.Id(field);
+        _body = _body + "_" + Names.C(field);
         EmitInitIn(place, init, type);
         _body = function;
     }
@@ -968,7 +960,7 @@ public sealed class CEmitter
             if (!field.IsStatic) continue;
             var fact = _facts.Field(cls.Name, field.Name);
             if (fact.Init == null) continue;
-            EmitInit(Names.StaticField(cls.Name, field.Name), field.Name, fact.Init, fact.Type);
+            EmitInit(Names.CStaticField(cls.Name, field.Name), field.Name, fact.Init, fact.Type);
         }
         PopScope();
     }
@@ -1062,7 +1054,7 @@ public sealed class CEmitter
     private string RenderCast(IlCast cast)
     {
         var type = TypeOf(cast);
-        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.TypeId(cast.Type.Owner) + ", " + Names.TypeIdMax(cast.Type.Owner) + "))";
+        return "((" + type.CName + ")tcs_cast(" + RenderExpr(cast.E) + ", " + Names.CTypeId(cast.Type.Owner) + ", " + Names.CTypeIdMax(cast.Type.Owner) + "))";
     }
 
     private string RenderNumericConvert(IlNumericConvert convert)
@@ -1099,9 +1091,9 @@ public sealed class CEmitter
         }
         if (CType.Same(target, CType.Bool)) return RenderUnbox(cast.Value, target);
         if (target.Kind == CTypeKind.Ref && IsInterface(target.Name!))
-            return "((" + target.CName + ")tcs_interface_cast(" + value + ", " + Names.InterfaceCheck(target.Name!) + "))";
+            return "((" + target.CName + ")tcs_interface_cast(" + value + ", " + Names.CInterfaceCheck(target.Name!) + "))";
         if (target.Kind == CTypeKind.Ref)
-            return "((" + target.CName + ")tcs_cast(" + value + ", " + Names.TypeId(target.Name!) + ", " + Names.TypeIdMax(target.Name!) + "))";
+            return "((" + target.CName + ")tcs_cast(" + value + ", " + Names.CTypeId(target.Name!) + ", " + Names.CTypeIdMax(target.Name!) + "))";
         var id = RuntimeTypeId(target);
         return "((" + target.CName + ")tcs_cast(" + value + ", " + id + ", " + id + "))";
     }
@@ -1111,10 +1103,10 @@ public sealed class CEmitter
         var value = RenderExpr(typeTest.E);
         string target = typeTest.Target.Name;
         bool collection = typeTest.Target.IsTypedCollection;
-        if (!collection && IsInterface(target)) return Names.InterfaceCheck(target) + "(" + value + ")";
+        if (!collection && IsInterface(target)) return Names.CInterfaceCheck(target) + "(" + value + ")";
         // A class is the range of its type ids; a collection is the one id of its type arguments
-        string low = collection ? RuntimeTypeId(_facts.Map(typeTest.Target)) : Names.TypeId(target);
-        string high = collection ? low : Names.TypeIdMax(target);
+        string low = collection ? RuntimeTypeId(_facts.Map(typeTest.Target)) : Names.CTypeId(target);
+        string high = collection ? low : Names.CTypeIdMax(target);
         // C names the operand twice (null, then the type): one that does something is evaluated once, into a variable
         if (!IsInert(typeTest.E))
         {
@@ -1214,11 +1206,11 @@ public sealed class CEmitter
         string match;
         switch (test.Type)
         {
-            case IlPrimType.Number: match = "(" + id + " == TCS_TYPE_BOX_I32 || " + id + " == TCS_TYPE_BOX_F32)"; break;
-            case IlPrimType.Int: match = id + " == TCS_TYPE_BOX_I32"; break;
-            case IlPrimType.Float: match = id + " == TCS_TYPE_BOX_F32"; break;
-            case IlPrimType.Bool: match = id + " == TCS_TYPE_BOX_BOOL"; break;
-            default: match = id + " == TCS_TYPE_STRING"; break;
+            case IlPrimType.Number: match = "(" + id + " == TCS_TYPEID_BOX_I32 || " + id + " == TCS_TYPEID_BOX_F32)"; break;
+            case IlPrimType.Int: match = id + " == TCS_TYPEID_BOX_I32"; break;
+            case IlPrimType.Float: match = id + " == TCS_TYPEID_BOX_F32"; break;
+            case IlPrimType.Bool: match = id + " == TCS_TYPEID_BOX_BOOL"; break;
+            default: match = id + " == TCS_TYPEID_STRING"; break;
         }
         return "({ void *" + temp + " = " + rendered + "; " + temp + " != NULL && " + match + "; })";
     }
@@ -1229,7 +1221,7 @@ public sealed class CEmitter
         var target = TypeOf(narrowed);
         var temp = Temp("as_object");
         if (target.Kind == CTypeKind.String)
-            return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + temp + " != NULL && TCS_GC_HEADER(" + temp + ")->type_id == TCS_TYPE_STRING ? (" + target.CName + ")" + temp + " : NULL; })";
+            return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + temp + " != NULL && TCS_GC_HEADER(" + temp + ")->type_id == TCS_TYPEID_STRING ? (" + target.CName + ")" + temp + " : NULL; })";
         string test;
         // A collection is the one type id of its type arguments
         if (narrowed.Ty != null && narrowed.Ty.IsTypedCollection) test = RangeTest(temp, RuntimeTypeId(target), RuntimeTypeId(target));
@@ -1238,8 +1230,8 @@ public sealed class CEmitter
             Fail.Internal("IlAs to " + target.Display());
             return "";
         }
-        else if (IsInterface(target.Name!)) test = Names.InterfaceCheck(target.Name!) + "(" + temp + ")";
-        else test = RangeTest(temp, Names.TypeId(target.Name!), Names.TypeIdMax(target.Name!));
+        else if (IsInterface(target.Name!)) test = Names.CInterfaceCheck(target.Name!) + "(" + temp + ")";
+        else test = RangeTest(temp, Names.CTypeId(target.Name!), Names.CTypeIdMax(target.Name!));
         return "({ void *" + temp + " = " + RenderExpr(narrowed.E) + "; " + test + " ? (" + target.CName + ")" + temp + " : NULL; })";
     }
 
@@ -1405,14 +1397,14 @@ public sealed class CEmitter
             return "";
         }
         if (receiver.Kind == CTypeKind.StructVal)
-            return RenderStructPlace(field.Recv) + "." + Names.Field(field.Field.Name);
+            return RenderStructPlace(field.Recv) + "." + Names.CField(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
         {
             Fail.Internal("field receiver is not a class reference");
             return "";
         }
         FieldInChain(receiver.Name!, field.Field.Name);
-        return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
+        return "(" + RenderExpr(field.Recv) + ")->" + Names.CField(field.Field.Name);
     }
 
     // The C place of a static field of the program and its type
@@ -1520,7 +1512,7 @@ public sealed class CEmitter
             {
                 var recordC = CType.Ref(recordType).CName;
                 var negate = binary.Op == IlBinOp.Ne ? "!" : "";
-                return "(" + negate + Names.RecordEq(recordType) + "((" + recordC + ")" + left + ", (" + recordC + ")" + right + "))";
+                return "(" + negate + Names.CRecordEq(recordType) + "((" + recordC + ")" + left + ", (" + recordC + ")" + right + "))";
             }
         }
 
@@ -1863,7 +1855,7 @@ public sealed class CEmitter
                 RenderAt(complete[i], fact.Parameters[i].Type)));
         string target;
         if (function != null) target = function;
-        else target = Names.Method(fact.ClassName, fact.Name);
+        else target = Names.CMethod(fact.ClassName, fact.Name);
         return RenderArgumentsCall(target, fact.ReturnType, values, outArguments);
     }
 
@@ -1917,7 +1909,7 @@ public sealed class CEmitter
     {
         var start = Temp("for_start");
         var limit = Temp("for_limit");
-        var variableName = "v_" + Names.Id(loop.Var) + "_" + _serial;
+        var variableName = "v_" + Names.C(loop.Var) + "_" + _serial;
         _serial++;
         var variable = new Variable(variableName, CType.I32);
         Line("{");
@@ -2111,7 +2103,7 @@ public sealed class CEmitter
         {
             // A KeyValuePair captured by a closure is a value: copy the node so that changes to the Dictionary after the iteration
             // are not reflected
-            var copyName = "c_" + Names.Id(loop.Var) + "_" + _serial;
+            var copyName = "c_" + Names.C(loop.Var) + "_" + _serial;
             _serial++;
             var copy = new Variable(copyName, pairType);
             copy.Snapshot = true;
@@ -2183,7 +2175,7 @@ public sealed class CEmitter
         if (kind == CTypeKind.F32) return $"tcs_float_equals({left}, {right})";
         if (kind == CTypeKind.String) return $"tcs_string_equal({left}, {right})";
         if (kind == CTypeKind.Ref && IsRecordClass(type.Name!))
-            return $"{Names.RecordEq(type.Name!)}({left}, {right})";
+            return $"{Names.CRecordEq(type.Name!)}({left}, {right})";
         if (kind == CTypeKind.Ref || kind == CTypeKind.Array || kind == CTypeKind.List || kind == CTypeKind.Queue
             || kind == CTypeKind.HashSet || kind == CTypeKind.Dict || kind == CTypeKind.Closure
             || kind == CTypeKind.Random)
@@ -2192,7 +2184,7 @@ public sealed class CEmitter
         // Struct values compare memberwise (C# ValueType.Equals / record struct ==)
         if (kind == CTypeKind.StructVal)
             return $"({{ {type.CName} eq_l = {left}; {type.CName} eq_r = {right}; " +
-                $"{Names.StructEq(type.Name!)}(&eq_l, &eq_r); }})";
+                $"{Names.CStructEq(type.Name!)}(&eq_l, &eq_r); }})";
         Fail.Internal($"equality is not supported for {type.Display()}");
         return "";
     }
@@ -2578,11 +2570,11 @@ public sealed class CEmitter
     {
         var outs = _currentMethodFact.OutParameters;
         for (var i = 0; i < outs.Count; i++)
-            Line($"*o_{Names.Id(outs[i].Name)}_{i} = {Resolve(outs[i].Name).CName};");
+            Line($"*o_{Names.C(outs[i].Name)}_{i} = {Resolve(outs[i].Name).CName};");
     }
 
     private static string OutPointerParameter(ParameterFact parameter, int index) =>
-        $"{parameter.Type.CName} *o_{Names.Id(parameter.Name)}_{index}";
+        $"{parameter.Type.CName} *o_{Names.C(parameter.Name)}_{index}";
 
     private List<string> _pendingOutArguments = new List<string>();
 
@@ -2936,9 +2928,9 @@ public sealed class CEmitter
     {
         var op = call.Op;
         var bytes = CType.Utf8Bytes.CName;
-        var fieldText = Names.Field("Text");
-        var fieldStart = Names.Field("Start");
-        var fieldLength = Names.Field("Length");
+        var fieldText = Names.CField("Text");
+        var fieldStart = Names.CField("Start");
+        var fieldLength = Names.CField("Length");
         switch (op)
         {
             case BuiltinOp.Utf8Default:
@@ -3154,7 +3146,7 @@ public sealed class CEmitter
             var cell = new Variable($"c_{old.CName}", old.Type);
             cell.Boxed = true;
             Line($"{old.Type.CName} *{cell.CName} = " +
-                $"tcs_new_cell(sizeof(*{cell.CName}), {LayoutRef(old.Type)});");
+                $"tcs_gc_new_cell(sizeof(*{cell.CName}), {LayoutRef(old.Type)});");
             Line($"*{cell.CName} = {old.CName};");
             scope[key] = cell;
         }
@@ -3237,7 +3229,7 @@ public sealed class CEmitter
         var paramParts = new List<string>();
         paramParts.Add("void **cells");
         for (var i = 0; i < closure.Params.Count; i++)
-            paramParts.Add($"{targetParams[i].CName} v_{Names.Id(closure.Params[i])}_{i}");
+            paramParts.Add($"{targetParams[i].CName} v_{Names.C(closure.Params[i])}_{i}");
         var paramList = string.Join(", ", paramParts);
         Line($"{fnName}({paramList})");
         Line("{");
@@ -3245,13 +3237,13 @@ public sealed class CEmitter
         PushScope();
         for (var i = 0; i < closure.Params.Count; i++)
             AddVariable(closure.Params[i],
-                new Variable($"v_{Names.Id(closure.Params[i])}_{i}",
+                new Variable($"v_{Names.C(closure.Params[i])}_{i}",
                     targetParams[i]));
         for (var i = 0; i < capturedNames.Count; i++)
         {
             var name = capturedNames[i];
             var outer = capturedCells[i];
-            var cellVar = new Variable($"cell_{Names.Id(name)}", outer.Type);
+            var cellVar = new Variable($"cell_{Names.C(name)}", outer.Type);
             cellVar.Boxed = outer.Boxed;
             cellVar.Snapshot = outer.Snapshot;
             var pointer = outer.Snapshot ? "TcsDictNode *" : $"{outer.Type.CName} *";
@@ -3299,7 +3291,7 @@ public sealed class CEmitter
 
         var make = new List<string>();
         var closTemp = Temp("closure");
-        make.Add($"TcsClosure *{closTemp} = tcs_new_closure(" +
+        make.Add($"TcsClosure *{closTemp} = tcs_gc_new_closure(" +
             $"(void *){fnName}, {capturedNames.Count}); ");
         for (var i = 0; i < capturedCells.Count; i++)
             make.Add($"{closTemp}->cells[{i}] = (void *){capturedCells[i].CName}; ");
@@ -3324,7 +3316,7 @@ public sealed class CEmitter
         if (_groupThunks.TryGetValue(key, out found)) fnName = found!;
         else
         {
-            fnName = $"tcs_thunk_{Names.Id(cls)}_{Names.Id(method)}";
+            fnName = Names.CThunk(cls, method);
             _groupThunks[key] = fnName;
             var declParts = new List<string>();
             declParts.Add("void **");
@@ -3339,7 +3331,7 @@ public sealed class CEmitter
             var argParts = new List<string>();
             for (var i = 0; i < fact.Parameters.Count; i++) argParts.Add($"a{i}");
             var args = string.Join(", ", argParts);
-            var call = $"{Names.Method(cls, method)}({args})";
+            var call = $"{Names.CMethod(cls, method)}({args})";
             var body = CType.Same(fact.ReturnType, CType.Void)
                 ? $"(void)cells; {call};" : $"(void)cells; return {call};";
             _pendingClosures.Add(
@@ -3347,7 +3339,7 @@ public sealed class CEmitter
                 "{\n    " + body + "\n}\n\n");
         }
         var closTemp = Temp("closure");
-        return $"({{ TcsClosure *{closTemp} = tcs_new_closure(" +
+        return $"({{ TcsClosure *{closTemp} = tcs_gc_new_closure(" +
             $"(void *){fnName}, 0); {closTemp}; }})";
     }
 
@@ -3570,12 +3562,12 @@ public sealed class CEmitter
     // Runtime type tag. For a class, the start of its DFS range; structural types are interned within the program
     private string RuntimeTypeId(CType type)
     {
-        if (CType.Same(type, CType.String)) return "TCS_TYPE_STRING";
-        if (CType.Same(type, CType.I32)) return "TCS_TYPE_BOX_I32";
-        if (CType.Same(type, CType.F32)) return "TCS_TYPE_BOX_F32";
-        if (CType.Same(type, CType.Bool)) return "TCS_TYPE_BOX_BOOL";
+        if (CType.Same(type, CType.String)) return "TCS_TYPEID_STRING";
+        if (CType.Same(type, CType.I32)) return "TCS_TYPEID_BOX_I32";
+        if (CType.Same(type, CType.F32)) return "TCS_TYPEID_BOX_F32";
+        if (CType.Same(type, CType.Bool)) return "TCS_TYPEID_BOX_BOOL";
         if (type.Kind == CTypeKind.Nullable) return RuntimeTypeId(type.Element!);
-        if (type.Kind == CTypeKind.Ref) return Names.TypeId(type.Name!);
+        if (type.Kind == CTypeKind.Ref) return Names.CTypeId(type.Name!);
         var key = TypeKey(type);
         int id;
         if (!_runtimeTypeIds.TryGetValue(key, out id))
@@ -3644,14 +3636,14 @@ public sealed class CEmitter
         foreach (var iface in _program.Classes)
         {
             if (!iface.IsInterface) continue;
-            Line($"static bool {Names.InterfaceCheck(iface.Name)}(void *object)");
+            Line($"static bool {Names.CInterfaceCheck(iface.Name)}(void *object)");
             Line("{");
             _indent++;
             Line("if (object == NULL) return false;");
             Line("switch (TCS_GC_HEADER(object)->type_id) {");
             foreach (var cls in _program.Classes)
                 if (!cls.IsInterface && IsAncestorOrSame(iface.Name, cls.Name))
-                    Line($"case {Names.TypeId(cls.Name)}: return true;");
+                    Line($"case {Names.CTypeId(cls.Name)}: return true;");
             // --vm-host: VM classes can also implement this interface (looked up in the VM type table; object-model §10.6)
             Line(VmHostSurface == null ? "default: return false;"
                 : $"default: return TCS_GC_HEADER(object)->kind == TCS_KIND_FOREIGN && tvm_implements(tcs_vmh_vm, object, \"{iface.Name}\");");
@@ -3706,10 +3698,10 @@ public sealed class CEmitter
             _indent++;
             foreach (var field in next.Fields)
                 Line(_facts.Map(field.Type).CName + " " +
-                    Names.Field(field.Name) + ";");
+                    Names.CField(field.Name) + ";");
             _indent--;
-            Line("} Tcs_" + Names.Id(next.Name) + ";");
-            Line("typedef struct { bool has; Tcs_" + Names.Id(next.Name) + " v; } " +
+            Line("} " + Names.CType(next.Name) + ";");
+            Line("typedef struct { bool has; " + Names.CType(next.Name) + " v; } " +
                 CType.Nullable(CType.Struct(next.Name)).CName + ";");
             Line();
         }
@@ -3748,7 +3740,7 @@ public sealed class CEmitter
             {
                 var inner = RenderOwnedStructPlace(field.Recv, setup, out string? innerOwner);
                 owner = innerOwner;
-                return inner + "." + Names.Field(field.Field.Name);
+                return inner + "." + Names.CField(field.Field.Name);
             }
             if (receiverType.Kind == CTypeKind.Ref)
             {
@@ -3756,7 +3748,7 @@ public sealed class CEmitter
                 var fieldOwner = Temp("owner");
                 setup.Add(classType.CName + " " + fieldOwner + " = " + RenderExpr(field.Recv) + "; ");
                 owner = fieldOwner;
-                return fieldOwner + "->" + Names.Field(field.Field.Name);
+                return fieldOwner + "->" + Names.CField(field.Field.Name);
             }
         }
         if (expr is IlIndex index && index.PlusOne)
@@ -3806,9 +3798,9 @@ public sealed class CEmitter
             var receiverType = TypeOf(field.Recv);
             if (receiverType.Kind == CTypeKind.StructVal)
                 return RenderStructPlace(field.Recv) + "." +
-                    Names.Field(field.Field.Name);
+                    Names.CField(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Ref)
-                return "(" + RenderExpr(field.Recv) + ")->" + Names.Field(field.Field.Name);
+                return "(" + RenderExpr(field.Recv) + ")->" + Names.CField(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Kvp)
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
                 // with CS1612, and IsStructPlace sends mutating methods to a copy)
@@ -3898,22 +3890,18 @@ public sealed class CEmitter
     {
         foreach (var st in StructInfos)
         {
-            RequireId(st.Name);
             foreach (var field in st.Fields)
             {
-                RequireId(field.Name);
                 EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"field {st.Name}.{field.Name}");
             }
             foreach (var field in st.StaticFields)
             {
-                RequireId(field.Name);
                 EnsureSupportedStorageType(_facts.Map(field.Type),
                     $"static field {st.Name}.{field.Name}");
             }
             foreach (var method in st.Methods)
             {
-                RequireId(method.Name);
                 if (method.Body == null)
                 {
                     Fail.Internal(
@@ -3942,7 +3930,7 @@ public sealed class CEmitter
         st.Ctors;
 
     private static string StructCtorFunction(ExStruct st, ExCtor ctor) =>
-        Names.StructCtor(ctor.Name == "ctor" ? st.Name : st.Name + "_" + ctor.Name);
+        Names.CStructCtor(ctor.Name == Names.StructCtor ? st.Name : Names.Display(st.Name, ctor.Name));
 
     private List<ParameterFact> StructCtorParamFacts(ExStruct st, ExCtor ctor)
     {
@@ -3977,7 +3965,7 @@ public sealed class CEmitter
             {
                 var fact = _facts.Method(st.Name, method.Name);
                 Line("static " + fact.ReturnType.CName + " " +
-                    Names.Method(st.Name, method.Name) + "(" + ParameterList(fact) + ");");
+                    Names.CMethod(st.Name, method.Name) + "(" + ParameterList(fact) + ");");
             }
         }
     }
@@ -4035,7 +4023,7 @@ public sealed class CEmitter
         PushScope();
         for (int i = 0; i < parameters.Count; i++)
             AddVariable(parameters[i].Name,
-                new Variable($"v_{Names.Id(parameters[i].Name)}_{i}",
+                new Variable($"v_{Names.C(parameters[i].Name)}_{i}",
                     parameters[i].Type));
         var selfVariable = new Variable("v_self", type);
         selfVariable.Boxed = true;
@@ -4044,7 +4032,7 @@ public sealed class CEmitter
         Line($"static {type.CName}");
         var declared = new List<string>();
         for (int i = 0; i < parameters.Count; i++)
-            declared.Add($"{parameters[i].Type.CName} v_{Names.Id(parameters[i].Name)}_{i}");
+            declared.Add($"{parameters[i].Type.CName} v_{Names.C(parameters[i].Name)}_{i}");
         Line(StructCtorFunction(st, ctor) + "(" +
             (parameters.Count == 0 ? "void"
                 : string.Join(", ", declared)) + ")");
@@ -4059,7 +4047,7 @@ public sealed class CEmitter
         {
             if (field.Init == null) continue;
             var fieldType = _facts.Map(field.Type);
-            EmitInit($"(*v_self).{Names.Field(field.Name)}", field.Name, field.Init, fieldType);
+            EmitInit($"(*v_self).{Names.CField(field.Name)}", field.Name, field.Init, fieldType);
         }
         _ctorReturnValue = "(*v_self)";
         EmitStats(ctorBody.Stats);
@@ -4109,7 +4097,7 @@ public sealed class CEmitter
             var right = Temp("eq_r");
             return "({ " + type.CName + " " + left + " = " + RenderExpr(args[0]) + "; " +
                 type.CName + " " + right + " = " + RenderExpr(args[1]) + "; " +
-                Names.StructEq(st.Name) + "(&" + left + ", &" + right + "); })";
+                Names.CStructEq(st.Name) + "(&" + left + ", &" + right + "); })";
         }
         var fact = _facts.Method(st.Name, member);
         if (fact.IsStatic) return RenderMethodCall(fact, null, args);
@@ -4146,7 +4134,7 @@ public sealed class CEmitter
             rendered.Add(temp);
         }
         foreach (var o in outArguments) rendered.Add(o);
-        sb.Add(Names.Method(st.Name, member) + "(" + string.Join(", ", rendered) + "); ");
+        sb.Add(Names.CMethod(st.Name, member) + "(" + string.Join(", ", rendered) + "); ");
         return "({ " + string.Join("", sb) + "})";
     }
 
@@ -4176,7 +4164,7 @@ public sealed class CEmitter
         foreach (var o in with.Overrides)
         {
             var fieldType = _facts.StructField(type.Name!, o.Member.Name);
-            sb.Add($"{copy}.{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            sb.Add($"{copy}.{Names.CField(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4208,14 +4196,14 @@ public sealed class CEmitter
         foreach (var info in _program.Structs)
         {
             var st = info.Name;
-            Line($"static bool {Names.StructEq(st)}(const {Names.Class(st)} *a, " +
-                $"const {Names.Class(st)} *b);");
+            Line($"static bool {Names.CStructEq(st)}(const {Names.CType(st)} *a, " +
+                $"const {Names.CType(st)} *b);");
         }
         foreach (var cls in _program.Classes)
         {
             if (!cls.IsRecord) continue;
-            Line($"static bool {Names.RecordEq(cls.Name)}({Names.Class(cls.Name)} *a, " +
-                $"{Names.Class(cls.Name)} *b);");
+            Line($"static bool {Names.CRecordEq(cls.Name)}({Names.CType(cls.Name)} *a, " +
+                $"{Names.CType(cls.Name)} *b);");
         }
     }
 
@@ -4226,8 +4214,8 @@ public sealed class CEmitter
         if (type.Kind == CTypeKind.F32) return $"tcs_float_equals({left}, {right})";
         if (type.Kind == CTypeKind.String) return $"tcs_string_equal({left}, {right})";
         if (type.Kind == CTypeKind.Ref && IsRecordClass(type.Name!))
-            return $"{Names.RecordEq(type.Name!)}({left}, {right})";
-        if (type.Kind == CTypeKind.StructVal) return $"{Names.StructEq(type.Name!)}(&{left}, &{right})";
+            return $"{Names.CRecordEq(type.Name!)}({left}, {right})";
+        if (type.Kind == CTypeKind.StructVal) return $"{Names.CStructEq(type.Name!)}(&{left}, &{right})";
         if (type.Kind == CTypeKind.Nullable) return NullableEqualExpr(type, left, right, true);
         // object and interface fields are compared by runtime type (value equality if the inner value is a record)
         if (IsRuntimeEqualityType(type)) return $"{ObjectEqualName}({left}, {right})";
@@ -4275,15 +4263,15 @@ public sealed class CEmitter
         Line("type_id = TCS_GC_HEADER(a)->type_id;");
         Line("if (type_id != TCS_GC_HEADER(b)->type_id) return false;");
         Line("switch (type_id) {");
-        Line("case TCS_TYPE_STRING: return tcs_string_equal((TcsString *)a, (TcsString *)b);");
-        Line("case TCS_TYPE_BOX_I32: return ((TcsBox *)a)->value.i == ((TcsBox *)b)->value.i;");
-        Line("case TCS_TYPE_BOX_F32: return tcs_float_equals(((TcsBox *)a)->value.f, ((TcsBox *)b)->value.f);");
-        Line("case TCS_TYPE_BOX_BOOL: return ((TcsBox *)a)->value.b == ((TcsBox *)b)->value.b;");
+        Line("case TCS_TYPEID_STRING: return tcs_string_equal((TcsString *)a, (TcsString *)b);");
+        Line("case TCS_TYPEID_BOX_I32: return ((TcsBox *)a)->value.i == ((TcsBox *)b)->value.i;");
+        Line("case TCS_TYPEID_BOX_F32: return tcs_float_equals(((TcsBox *)a)->value.f, ((TcsBox *)b)->value.f);");
+        Line("case TCS_TYPEID_BOX_BOOL: return ((TcsBox *)a)->value.b == ((TcsBox *)b)->value.b;");
         foreach (var cls in _program.Classes)
         {
             if (!cls.IsRecord || cls.IsInterface) continue;
-            Line($"case {Names.TypeId(cls.Name)}: return {Names.RecordEq(cls.Name)}(" +
-                $"({Names.Class(cls.Name)} *)a, ({Names.Class(cls.Name)} *)b);");
+            Line($"case {Names.CTypeId(cls.Name)}: return {Names.CRecordEq(cls.Name)}(" +
+                $"({Names.CType(cls.Name)} *)a, ({Names.CType(cls.Name)} *)b);");
         }
         Line("default: return false;");
         Line("}");
@@ -4298,15 +4286,15 @@ public sealed class CEmitter
         // Data structs compare memberwise (same as C# ValueType.Equals)
         foreach (var st in _program.Structs)
         {
-            var cName = Names.Class(st.Name);
+            var cName = Names.CType(st.Name);
             Line("static bool");
-            Line($"{Names.StructEq(st.Name)}(const {cName} *a, const {cName} *b)");
+            Line($"{Names.CStructEq(st.Name)}(const {cName} *a, const {cName} *b)");
             Line("{");
             _indent++;
             var parts = new List<string>();
             foreach (var f in st.Fields)
                 parts.Add(FieldEqualExpr(_facts.Map(f.Type),
-                    $"a->{Names.Field(f.Name)}", $"b->{Names.Field(f.Name)}"));
+                    $"a->{Names.CField(f.Name)}", $"b->{Names.CField(f.Name)}"));
             Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
             _indent--;
             Line("}");
@@ -4315,9 +4303,9 @@ public sealed class CEmitter
         foreach (var cls in _program.Classes)
         {
             if (!cls.IsRecord) continue;
-            var cName = Names.Class(cls.Name);
+            var cName = Names.CType(cls.Name);
             Line("static bool");
-            Line($"{Names.RecordEq(cls.Name)}({cName} *a, {cName} *b)");
+            Line($"{Names.CRecordEq(cls.Name)}({cName} *a, {cName} *b)");
             Line("{");
             _indent++;
             Line("if (a == b) return true;");
@@ -4333,8 +4321,8 @@ public sealed class CEmitter
             {
                 Line("switch (a->type_id) {");
                 foreach (var d in derived)
-                    Line($"case {Names.TypeId(d.Name)}: return {Names.RecordEq(d.Name)}(" +
-                        $"({Names.Class(d.Name)} *)a, ({Names.Class(d.Name)} *)b);");
+                    Line($"case {Names.CTypeId(d.Name)}: return {Names.CRecordEq(d.Name)}(" +
+                        $"({Names.CType(d.Name)} *)a, ({Names.CType(d.Name)} *)b);");
                 Line("default: break;");
                 Line("}");
             }
@@ -4344,7 +4332,7 @@ public sealed class CEmitter
                 {
                     if (field.IsStatic) continue;
                     parts.Add(FieldEqualExpr(_facts.Field(link.Name, field.Name).Type,
-                        $"a->{Names.Field(field.Name)}", $"b->{Names.Field(field.Name)}"));
+                        $"a->{Names.CField(field.Name)}", $"b->{Names.CField(field.Name)}"));
                 }
             Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
             _indent--;
@@ -4365,13 +4353,13 @@ public sealed class CEmitter
         var sb = new List<string>();
         sb.Add($"{type.CName} {src} = {RenderExpr(with.Src)}; ");
         sb.Add($"TcsGcHeader *{header} = TCS_GC_HEADER({src}); ");
-        sb.Add($"{type.CName} {copy} = tcs_new_object({header}->layout); ");
+        sb.Add($"{type.CName} {copy} = tcs_gc_new_object({header}->layout); ");
         sb.Add($"memcpy({copy}, {src}, {header}->layout->size); ");
         sb.Add($"TCS_GC_HEADER({copy})->type_id = {header}->type_id; ");
         foreach (var o in with.Overrides)
         {
             var fieldType = FieldInChain(type.Name!, o.Member.Name).Type;
-            sb.Add($"{copy}->{Names.Field(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
+            sb.Add($"{copy}->{Names.CField(o.Member.Name)} = " + RenderAt(o.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", sb) + copy + "; })";
     }
@@ -4390,7 +4378,7 @@ public sealed class CEmitter
             if (cls.IsInterface) continue;
             foreach (var ctor in CtorsOrDefault(cls))
             {
-                var cType = Names.Class(cls.Name);
+                var cType = Names.CType(cls.Name);
                 var symbol = CtorSymbol(cls, ctor);
                 _currentClass = cls;
                 _scopes.Clear();
@@ -4401,16 +4389,16 @@ public sealed class CEmitter
                 var paramFacts = CtorParamFacts(ctor);
                 for (int i = 0; i < paramFacts.Count; i++)
                     AddVariable(paramFacts[i].Name,
-                        new Variable($"v_{Names.Id(paramFacts[i].Name)}_{i}",
+                        new Variable($"v_{Names.C(paramFacts[i].Name)}_{i}",
                             paramFacts[i].Type));
                 var parameterParts = new List<string>();
                 parameterParts.Add($"{cType} *object");
                 for (int i = 0; i < paramFacts.Count; i++)
-                    parameterParts.Add($"{paramFacts[i].Type.CName} v_{Names.Id(paramFacts[i].Name)}_{i}");
+                    parameterParts.Add($"{paramFacts[i].Type.CName} v_{Names.C(paramFacts[i].Name)}_{i}");
                 var parameters = string.Join(", ", parameterParts);
-                BeginBody(Names.Init(symbol));
+                BeginBody(Names.CInit(symbol));
                 Line("static void");
-                Line($"{Names.Init(symbol)}({parameters})");
+                Line($"{Names.CInit(symbol)}({parameters})");
                 Line("{");
                 _indent++;
                 // this and the arguments captured by closures in the ctor (base arguments / field initializers / body)
@@ -4434,7 +4422,7 @@ public sealed class CEmitter
                     var baseParams = CtorParamFacts(CtorsOrDefault(_classes[baseName])[0]);
                     var baseArgs = ctor != null ? ctor.BaseArgs : new List<IlExpr>();
                     var rendered = new List<string>();
-                    rendered.Add($"({Names.Class(baseName)} *)object");
+                    rendered.Add($"({Names.CType(baseName)} *)object");
                     for (int i = 0; i < baseArgs.Count; i++)
                     {
                         var temp = Temp("base_arg");
@@ -4442,15 +4430,15 @@ public sealed class CEmitter
                             RenderAt(baseArgs[i], baseParams[i].Type) + ";");
                         rendered.Add(temp);
                     }
-                    Line($"{Names.Init(baseName)}(" + string.Join(", ", rendered) + ");");
+                    Line($"{Names.CInit(baseName)}(" + string.Join(", ", rendered) + ");");
                 }
-                Line($"object->type_id = {Names.TypeId(cls.Name)};");
-                Line($"TCS_GC_HEADER(object)->type_id = {Names.TypeId(cls.Name)};");
+                Line($"object->type_id = {Names.CTypeId(cls.Name)};");
+                Line($"TCS_GC_HEADER(object)->type_id = {Names.CTypeId(cls.Name)};");
                 foreach (var field in cls.Fields)
                 {
                     if (field.IsStatic) continue;
                     var fact = _facts.Field(cls.Name, field.Name);
-                    if (fact.Init != null) EmitInit($"object->{Names.Field(field.Name)}", field.Name, fact.Init, fact.Type);
+                    if (fact.Init != null) EmitInit($"object->{Names.CField(field.Name)}", field.Name, fact.Init, fact.Type);
                 }
                 if (ctor != null && ctor.Body != null)
                     EmitStats(ctor.Body.Stats);
@@ -4465,21 +4453,21 @@ public sealed class CEmitter
 
                 var newParamParts = new List<string>();
                 for (int i = 0; i < paramFacts.Count; i++)
-                    newParamParts.Add($"{paramFacts[i].Type.CName} v_{Names.Id(paramFacts[i].Name)}_{i}");
+                    newParamParts.Add($"{paramFacts[i].Type.CName} v_{Names.C(paramFacts[i].Name)}_{i}");
                 var newParams = paramFacts.Count == 0
                     ? "void"
                     : string.Join(", ", newParamParts);
                 var initArgParts = new List<string>();
                 initArgParts.Add("object");
                 for (int i = 0; i < paramFacts.Count; i++)
-                    initArgParts.Add($"v_{Names.Id(paramFacts[i].Name)}_{i}");
+                    initArgParts.Add($"v_{Names.C(paramFacts[i].Name)}_{i}");
                 var initArgs = string.Join(", ", initArgParts);
                 Line($"static {cType} *");
-                Line($"{Names.New(symbol)}({newParams})");
+                Line($"{Names.CNew(symbol)}({newParams})");
                 Line("{");
                 _indent++;
-                Line($"{cType} *object = tcs_new_object(&{Names.ClassLayout(cls.Name)});");
-                Line($"{Names.Init(symbol)}({initArgs});");
+                Line($"{cType} *object = tcs_gc_new_object(&{Names.CClassLayout(cls.Name)});");
+                Line($"{Names.CInit(symbol)}({initArgs});");
                 Line("return object;");
                 _indent--;
                 Line("}");
@@ -4503,7 +4491,7 @@ public sealed class CEmitter
 
     // Names of tcs_new_ / tcs_init_. Only constructors tagged with parameter types get a suffix after the type name
     private static string CtorSymbol(ExClass cls, ExCtor? ctor) =>
-        ctor == null || ctor.Name == "new" ? cls.Name : cls.Name + "_" + ctor.Name;
+        ctor == null || ctor.Name == Names.New ? cls.Name : Names.Display(cls.Name, ctor.Name);
 
     private List<ParameterFact> CtorParamFacts(ExCtor? ctor)
     {
@@ -4580,7 +4568,7 @@ public sealed class CEmitter
             }
             var rootFact = _facts.Method(root, fact.Name);
             return RenderMethodCall(rootFact, invoke.Recv, invoke.Args,
-                Names.Dispatch(root, fact.Name));
+                Names.CDispatch(root, fact.Name));
         }
         return RenderMethodCall(fact, invoke.Recv, invoke.Args);
     }
@@ -4600,14 +4588,14 @@ public sealed class CEmitter
                 if (!IsPolymorphic(cls.Name, method.Name)) continue;
                 var fact = _facts.Method(cls.Name, method.Name);
                 var parameterParts = new List<string>();
-                parameterParts.Add($"{Names.Class(cls.Name)} *v_self");
+                parameterParts.Add($"{Names.CType(cls.Name)} *v_self");
                 for (int i = 0; i < fact.Parameters.Count; i++)
-                    parameterParts.Add($"{fact.Parameters[i].Type.CName} v_{Names.Id(fact.Parameters[i].Name)}_{i}");
+                    parameterParts.Add($"{fact.Parameters[i].Type.CName} v_{Names.C(fact.Parameters[i].Name)}_{i}");
                 for (int i = 0; i < fact.OutParameters.Count; i++)
                     parameterParts.Add(OutPointerParameter(fact.OutParameters[i], i));
                 var parameters = string.Join(", ", parameterParts);
                 Line($"static {fact.ReturnType.CName}");
-                Line($"{Names.Dispatch(cls.Name, method.Name)}({parameters})");
+                Line($"{Names.CDispatch(cls.Name, method.Name)}({parameters})");
                 Line("{");
                 _indent++;
                 Line("switch (((TcsObjectHeader *)v_self)->type_id) {");
@@ -4629,14 +4617,14 @@ public sealed class CEmitter
                     }
                     if (impl == null) continue;
                     var callArgs = new List<string>();
-                    callArgs.Add($"({Names.Class(impl)} *)v_self");
+                    callArgs.Add($"({Names.CType(impl)} *)v_self");
                     for (int i = 0; i < fact.Parameters.Count; i++)
-                        callArgs.Add($"v_{Names.Id(fact.Parameters[i].Name)}_{i}");
+                        callArgs.Add($"v_{Names.C(fact.Parameters[i].Name)}_{i}");
                     for (int i = 0; i < fact.OutParameters.Count; i++)
-                        callArgs.Add($"o_{Names.Id(fact.OutParameters[i].Name)}_{i}");
-                    var call = Names.Method(impl, method.Name) + "(" +
+                        callArgs.Add($"o_{Names.C(fact.OutParameters[i].Name)}_{i}");
+                    var call = Names.CMethod(impl, method.Name) + "(" +
                         string.Join(", ", callArgs) + ")";
-                    Line($"case {Names.TypeId(target.Name)}: " +
+                    Line($"case {Names.CTypeId(target.Name)}: " +
                         (CType.Same(fact.ReturnType, CType.Void)
                             ? call + "; return;" : "return " + call + ";"));
                 }
@@ -4699,19 +4687,19 @@ public sealed class CEmitter
         ExCtor? ctor = null;
         foreach (var c in CtorsOrDefault(cls))
         {
-            string ctorName = c != null ? c.Name : "new";
+            string ctorName = c != null ? c.Name : Names.New;
             if (ctorName == creation.Ctor.Name)
             {
                 ctor = c;
                 break;
             }
         }
-        if (ctor == null && !(creation.Ctor.Name == "new" && cls.Ctors.Count == 0))
+        if (ctor == null && !(creation.Ctor.Name == Names.New && cls.Ctors.Count == 0))
         {
             Fail.Internal($"unknown constructor: {cls.Name}.{creation.Ctor.Name}");
             return "";
         }
-        var function = Names.New(CtorSymbol(cls, ctor));
+        var function = Names.CNew(CtorSymbol(cls, ctor));
         var paramFacts = CtorParamFacts(ctor);
         var args = creation.Args;
         if (args.Count == 0) return $"{function}()";
@@ -4812,9 +4800,7 @@ public sealed class CEmitter
 
     private static string HostName(string name)
     {
-        var parts = new List<string>();
-        foreach (var part in name.Split('.')) parts.Add(Names.Id(part));
-        return "tcs_host_" + string.Join("_", parts);
+        return Names.CHost(name);
     }
 
     private ExForeignMethod? ForeignMethod(string name)
@@ -4897,7 +4883,7 @@ public sealed class CEmitter
     private string ForeignDispatcherSignature(ExForeignMethod method)
     {
         string head = "static " + _facts.Map(method.ReturnType).CName + " "
-            + Names.Dispatch(method.Receiver!, ShortName(method)) + "(";
+            + Names.CDispatch(method.Receiver!, ShortName(method)) + "(";
         var parts = new List<string>();
         parts.Add(CType.Ref(method.Receiver!).CName + " v_self");
         var parameters = ForeignParameters(method);
@@ -4920,8 +4906,8 @@ public sealed class CEmitter
             Line("switch (((TcsObjectHeader *)v_self)->type_id) {");
             foreach (var o in overriders)
             {
-                Line("case " + Names.TypeId(o.Target) + ": " + ForeignDispatchReturn(isVoid, ForeignDispatchCall(
-                    Names.Method(o.Impl, o.Method), "(" + Names.Class(o.Impl) + " *)v_self", args)));
+                Line("case " + Names.CTypeId(o.Target) + ": " + ForeignDispatchReturn(isVoid, ForeignDispatchCall(
+                    Names.CMethod(o.Impl, o.Method), "(" + Names.CType(o.Impl) + " *)v_self", args)));
             }
             Line("default: " + ForeignDispatchReturn(isVoid, ForeignDispatchCall(HostName(method.Name), "v_self", args)));
             Line("}");
@@ -5035,7 +5021,7 @@ public sealed class CEmitter
         for (int i = 0; i < args.Count && i < parameters.Count; i++)
             values.Add(new TypedValue(parameters[i].Type, RenderAt(args[i], parameters[i].Type)));
         string callee = receiver != null && dispatch && ForeignOverriders(method).Count > 0
-            ? Names.Dispatch(method.Receiver!, ShortName(method)) : HostName(method.Name);
+            ? Names.CDispatch(method.Receiver!, ShortName(method)) : HostName(method.Name);
         return RenderArgumentsCall(callee, result, values);
     }
 
@@ -5063,12 +5049,12 @@ public sealed class CEmitter
         }
         var name = Temp("object");
         var text = new List<string>();
-        text.Add(type.CName + " " + name + " = " + Names.New(cls.Name) + "(); ");
+        text.Add(type.CName + " " + name + " = " + Names.CNew(cls.Name) + "(); ");
         foreach (var entry in table.Members)
         {
             string key = entry.Member.Name;
             var field = FieldInChain(cls.Name, key);
-            text.Add(name + "->" + Names.Field(key) + " = " + RenderAt(entry.Value, field.Type) + "; ");
+            text.Add(name + "->" + Names.CField(key) + " = " + RenderAt(entry.Value, field.Type) + "; ");
         }
         return "({ " + string.Join("", text) + name + "; })";
     }
@@ -5083,7 +5069,7 @@ public sealed class CEmitter
         {
             string key = entry.Member.Name;
             var fieldType = _facts.StructField(type.Name!, key);
-            text.Add(name + "." + Names.Field(key) + " = " + RenderAt(entry.Value, fieldType) + "; ");
+            text.Add(name + "." + Names.CField(key) + " = " + RenderAt(entry.Value, fieldType) + "; ");
         }
         return "({ " + string.Join("", text) + name + "; })";
     }
@@ -5187,18 +5173,18 @@ public sealed class CEmitter
     {
         // Type tags the host uses to check the element types of array / List / Dict foreign arguments and to create values
         // of the same type
-        Line("#define TCS_TYPE_ARRAY_F32 " + RuntimeTypeId(CType.Array(CType.F32)));
-        Line("#define TCS_TYPE_ARRAY_I32 " + RuntimeTypeId(CType.Array(CType.I32)));
-        Line("#define TCS_TYPE_LIST_F32 " + RuntimeTypeId(CType.List(CType.F32)));
-        Line("#define TCS_TYPE_LIST_I32 " + RuntimeTypeId(CType.List(CType.I32)));
-        Line("#define TCS_TYPE_DICT_STRING_OBJECT "
+        Line("#define TCS_TYPEID_ARRAY_F32 " + RuntimeTypeId(CType.Array(CType.F32)));
+        Line("#define TCS_TYPEID_ARRAY_I32 " + RuntimeTypeId(CType.Array(CType.I32)));
+        Line("#define TCS_TYPEID_LIST_F32 " + RuntimeTypeId(CType.List(CType.F32)));
+        Line("#define TCS_TYPEID_LIST_I32 " + RuntimeTypeId(CType.List(CType.I32)));
+        Line("#define TCS_TYPEID_DICT_STRING_OBJECT "
             + RuntimeTypeId(CType.Dict(CType.String, CType.Object)));
         Line("void");
         Line("tcs_lib_init(void)");
         Line("{");
         _indent++;
         Line("tcs_gc_call_depth++;");
-        Line("tcs_init_statics();");
+        Line("tcs_statics_init();");
         Line("if (--tcs_gc_call_depth == 0) tcs_gc_frame();");
         _indent--;
         Line("}");
@@ -5295,13 +5281,13 @@ public sealed class CEmitter
                 {
                     if (other.CsName == method.CsName) named++;
                 }
-                Line("tcs_entry_" + Names.Id(cls.Name) + "_" + Names.Id(named == 1 ? method.CsName : method.Name) + "(" + ParameterList(fact) + ")");
+                Line(Names.CEntry(cls.Name, named == 1 ? method.CsName : method.Name) + "(" + ParameterList(fact) + ")");
                 Line("{");
                 _indent++;
                 Line("tcs_gc_call_depth++;");
                 var argList = new List<string>();
-                for (int i = 0; i < fact.Parameters.Count; i++) argList.Add("v_" + Names.Id(fact.Parameters[i].Name) + "_" + i);
-                string call = Names.Method(cls.Name, method.Name) + "(" + string.Join(", ", argList) + ");";
+                for (int i = 0; i < fact.Parameters.Count; i++) argList.Add("v_" + Names.C(fact.Parameters[i].Name) + "_" + i);
+                string call = Names.CMethod(cls.Name, method.Name) + "(" + string.Join(", ", argList) + ");";
                 // The result is a number, so it stays valid across the boundary
                 Line(returns ? fact.ReturnType.CName + " result = " + call : call);
                 Line("if (--tcs_gc_call_depth == 0) tcs_gc_frame();");
@@ -5343,10 +5329,10 @@ public sealed class CEmitter
         Line("{");
         _indent++;
         // In the executable form, all of Main is one frame (there is no boundary, so the GC does not run)
-        Line("tcs_init_statics();");
+        Line("tcs_statics_init();");
         if (_digestF32) Line("tcs_digest = UINT32_C(2166136261);");
         if (entry != null)
-            Line(Names.Method(entry.Class.Name, entry.Method.Name) + "();");
+            Line(Names.CMethod(entry.Class.Name, entry.Method.Name) + "();");
         if (_digestF32)
             Line("printf(\"%08\" PRIx32 \"\\n\", tcs_digest);");
         Line("return 0;");
@@ -5481,8 +5467,8 @@ public sealed class CEmitter
             Line("tcs_gc_call_depth++;");
             string args = string.Join(", ", argParts);
             string call = iface
-                ? Names.Dispatch(cls.Name, text) + "((" + Names.Class(cls.Name) + " *)tcs_nonnull(a[0].p)" + (args != "" ? ", " + args : "") + ")"
-                : Names.Method(cls.Name, text) + "(" + args + ")";
+                ? Names.CDispatch(cls.Name, text) + "((" + Names.CType(cls.Name) + " *)tcs_nonnull(a[0].p)" + (args != "" ? ", " + args : "") + ")"
+                : Names.CMethod(cls.Name, text) + "(" + args + ")";
             // A returned string is copied to a VM string before the frame boundary (where the nursery moves)
             switch (fact.ReturnType.Kind)
             {
@@ -5526,8 +5512,8 @@ public sealed class CEmitter
         foreach (var cls in _program.Classes)
         {
             Line(cls.IsInterface
-                ? "tvm_host_iface(vm, \"" + cls.Name + "\", " + Names.InterfaceCheck(cls.Name) + ");"
-                : "tvm_host_type(vm, \"" + cls.Name + "\", " + Names.TypeId(cls.Name) + ");");
+                ? "tvm_host_iface(vm, \"" + cls.Name + "\", " + Names.CInterfaceCheck(cls.Name) + ");"
+                : "tvm_host_type(vm, \"" + cls.Name + "\", " + Names.CTypeId(cls.Name) + ");");
         }
         foreach (var inv in _vmhInvokers)
             Line("tvm_host_delegate(vm, \"" + inv.Sig + "\", " + inv.Fn + ");");
@@ -5554,7 +5540,7 @@ public sealed class CEmitter
             {
                 if (!field.IsStatic) continue;
                 var fact = _facts.Field(cls.Name, field.Name);
-                var name = Names.StaticField(cls.Name, field.Name);
+                var name = Names.CStaticField(cls.Name, field.Name);
                 if (IsPointerType(fact.Type))
                     Line("fn((void **)&" + name + ");");
                 else if (fact.Type.Kind == CTypeKind.StructVal
@@ -5663,7 +5649,7 @@ public sealed class CEmitter
         sb.Add("if (TCS_GC_HEADER(v_self)->kind == TCS_KIND_FOREIGN) { ");
         sb.Add("TvmSlot a[" + (n > 1 ? n : 1) + "], r[1]; ");
         for (int i = 0; i < n; i++)
-            sb.Add(VmhToSlot(fact.Parameters[i].Type, "v_" + Names.Id(fact.Parameters[i].Name) + "_" + i, "a[" + i + "]") + " ");
+            sb.Add(VmhToSlot(fact.Parameters[i].Type, "v_" + Names.C(fact.Parameters[i].Name) + "_" + i, "a[" + i + "]") + " ");
         bool hasRet = !CType.Same(fact.ReturnType, CType.Void);
         sb.Add("if (tvm_invoke_method(tcs_vmh_vm, v_self, \"" + method + "\", a, " + n + ", r, " + (hasRet ? "1" : "0") + ") != TVM_OK) ");
         sb.Add("{ fprintf(stderr, \"%s\\n\", tvm_error(tcs_vmh_vm)); tcs_fault(TCS_FAULT_VM_METHOD); } ");
@@ -5743,7 +5729,7 @@ public sealed class CEmitter
         _indent++;
         Line("TcsClosure *c;");
         Line("if (closure == NULL) return NULL;");
-        Line("c = tcs_new_closure((void *)tcs_vmh_tramp_" + n + ", 1);");
+        Line("c = tcs_gc_new_closure((void *)tcs_vmh_tramp_" + n + ", 1);");
         Line("c->cells[0] = closure;");
         Line("return c;");
         _indent--;
@@ -5851,10 +5837,10 @@ public sealed class CEmitter
             case CTypeKind.Object:
                 return "&tcs_layout_ptr";
             case CTypeKind.StructVal:
-                return "&" + Names.StructLayout(type.Name!);
+                return "&" + Names.CStructLayout(type.Name!);
             case CTypeKind.Nullable:
                 return type.Element!.Kind == CTypeKind.StructVal
-                    ? "&" + Names.NullableLayout(type.Element.Name!) : "NULL";
+                    ? "&" + Names.CNullableLayout(type.Element.Name!) : "NULL";
         }
         Fail.Internal("type has no storage layout: " + type.Display());
         return "";
@@ -5873,11 +5859,11 @@ public sealed class CEmitter
     {
         var result = new List<string>();
         var st = _facts.Structs[structName];
-        var cName = Names.Class(structName);
+        var cName = Names.CType(structName);
         foreach (var field in st.Fields)
         {
             var type = _facts.Map(field.Type);
-            var at = "offsetof(" + cName + ", " + Names.Field(field.Name) + ")";
+            var at = "offsetof(" + cName + ", " + Names.CField(field.Name) + ")";
             if (IsPointerType(type))
                 result.Add(at);
             else if (type.Kind == CTypeKind.StructVal)
@@ -5897,14 +5883,14 @@ public sealed class CEmitter
     private List<string> ClassPointerSlots(string className)
     {
         var result = new List<string>();
-        var cName = Names.Class(className);
+        var cName = Names.CType(className);
         foreach (var link in ChainRootFirst(className))
         {
             foreach (var field in link.Fields)
             {
                 if (field.IsStatic) continue;
                 var type = _facts.Field(link.Name, field.Name).Type;
-                var at = "offsetof(" + cName + ", " + Names.Field(field.Name) + ")";
+                var at = "offsetof(" + cName + ", " + Names.CField(field.Name) + ")";
                 if (IsPointerType(type))
                     result.Add(at);
                 else if (type.Kind == CTypeKind.StructVal)
@@ -5922,20 +5908,20 @@ public sealed class CEmitter
         return result;
     }
 
-    private void EmitLayout(string layoutName, string cName, List<string> slots)
+    private void EmitLayout(string layoutName, string offsetsName, string cName, List<string> slots)
     {
         if (slots.Count == 0)
         {
             Line("static const TcsLayout " + layoutName + " = { sizeof(" + cName + "), 0, NULL };");
             return;
         }
-        Line("static const uint32_t " + layoutName + "_offsets[] = {");
+        Line("static const uint32_t " + offsetsName + "[] = {");
         _indent++;
         foreach (var slot in slots) Line(slot + ",");
         _indent--;
         Line("};");
         Line("static const TcsLayout " + layoutName + " = "
-            + "{ sizeof(" + cName + "), " + slots.Count + ", " + layoutName + "_offsets };");
+            + "{ sizeof(" + cName + "), " + slots.Count + ", " + offsetsName + " };");
     }
 
     // Called after the struct typedefs (EmitStructTypedefs) and class definitions
@@ -5943,15 +5929,15 @@ public sealed class CEmitter
     {
         foreach (var st in _program.Structs)
         {
-            EmitLayout(Names.StructLayout(st.Name), Names.Class(st.Name), StructPointerSlots(st.Name));
+            EmitLayout(Names.CStructLayout(st.Name), Names.CStructOffsets(st.Name), Names.CType(st.Name), StructPointerSlots(st.Name));
             var option = CType.Nullable(CType.Struct(st.Name));
             var optionSlots = new List<string>();
             foreach (var inner in StructPointerSlots(st.Name))
                 optionSlots.Add("offsetof(" + option.CName + ", v) + " + inner);
-            EmitLayout(Names.NullableLayout(st.Name), option.CName, optionSlots);
+            EmitLayout(Names.CNullableLayout(st.Name), Names.CNullableOffsets(st.Name), option.CName, optionSlots);
         }
         foreach (var cls in _program.Classes)
-            EmitLayout(Names.ClassLayout(cls.Name), Names.Class(cls.Name), ClassPointerSlots(cls.Name));
+            EmitLayout(Names.CClassLayout(cls.Name), Names.CClassOffsets(cls.Name), Names.CType(cls.Name), ClassPointerSlots(cls.Name));
         Line();
     }
 
@@ -5978,7 +5964,7 @@ public sealed class CEmitter
             {
                 if (!field.IsStatic) continue;
                 var fact = _facts.Field(cls.Name, field.Name);
-                var name = Names.StaticField(cls.Name, field.Name);
+                var name = Names.CStaticField(cls.Name, field.Name);
                 if (IsPointerType(fact.Type))
                     Line(name + " = tcs_gc_promote(" + name + ");");
                 else if (fact.Type.Kind == CTypeKind.StructVal
@@ -5999,7 +5985,7 @@ public sealed class CEmitter
             {
                 if (!field.IsStatic) continue;
                 var fact = _facts.Field(cls.Name, field.Name);
-                var name = Names.StaticField(cls.Name, field.Name);
+                var name = Names.CStaticField(cls.Name, field.Name);
                 if (IsPointerType(fact.Type))
                     Line("tcs_gc_mark_ptr(" + name + ");");
                 else if (fact.Type.Kind == CTypeKind.StructVal
@@ -6029,7 +6015,7 @@ public sealed class CEmitter
             "static const struct { TcsGcHeader h; size_t length; "
             + "unsigned char data[" + (length + 1) + "]; } " + name + " = "
             + "{ { NULL, NULL, sizeof(size_t) + " + length + ", TCS_KIND_RAW, "
-            + "TCS_GC_STATIC, TCS_TYPE_STRING }, " + length + ", \"" + string.Join("", escaped) + "\" };");
+            + "TCS_GC_STATIC, TCS_TYPEID_STRING }, " + length + ", \"" + string.Join("", escaped) + "\" };");
         var reference = "((TcsString *)&" + name + ".length)";
         _literals[key] = reference;
         return reference;
@@ -6180,7 +6166,7 @@ public sealed class CEmitter
                 if (f.IsStatic) continue;
                 fieldNames.Add(f.Name);
                 fieldTypes.Add(_facts.Map(f.Type));
-                fieldMembers.Add(Names.Field(f.Name));
+                fieldMembers.Add(Names.CField(f.Name));
             }
         }
         var entryFields = new List<TypeTableField>();
@@ -6217,7 +6203,7 @@ public sealed class CEmitter
         b.Entries.Add(entry);
         b.Index["class:" + cls.Name] = i;
         for (int k = 0; k < fields.Count; k++)
-            b.Checks.Add(new TypeTableCheck(i, k, "struct " + Names.Class(cls.Name), Names.Field(fields[k].Name)));
+            b.Checks.Add(new TypeTableCheck(i, k, "struct " + Names.CType(cls.Name), Names.CField(fields[k].Name)));
     }
 }
 

@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// A type inside a namespace always gets the namespace-qualified IL name (`A_Color`); a type that does not belong
+// A type inside a namespace always gets the namespace-qualified IL name (`A.Color`); a type that does not belong
 // to a namespace gets the simple name. The IL name of a type does not depend on whether other types
 // exist. Declarations, references, IlExport, and hot reload type matching use the same name.
 public class NamespaceTypeNameTests
@@ -35,7 +35,7 @@ public class NamespaceTypeNameTests
             namespace Game.Gfx { public class Color { public int V = 3; } }
             public static class P { public static int Test() => new Game.Gfx.Color().V; }
             """;
-        Assert.Equal(["Game_Gfx_Color", "P"], ClassNames(source));
+        Assert.Equal(["Game.Gfx.Color", "P"], ClassNames(source));
         Assert.Equal("3", TestHelper.CompileAndRunVm(source, "P.Test()"));
     }
 
@@ -47,7 +47,7 @@ public class NamespaceTypeNameTests
             namespace A { public class Color { public int V = 2; } }
             public static class P { public static int Test() => new Color().V * 10 + new A.Color().V; }
             """;
-        Assert.Equal(["A_Color", "Color", "P"], ClassNames(source));
+        Assert.Equal(["A.Color", "Color", "P"], ClassNames(source));
         Assert.Equal("12", TestHelper.CompileAndRunVm(source, "P.Test()"));
     }
 
@@ -63,7 +63,7 @@ public class NamespaceTypeNameTests
             }
             """;
         Assert.Equal("34", TestHelper.CompileAndRunVm(source, "P.Test()"));
-        Assert.Equal(["Game_Gfx_Color", "P", "Ui_Color"], ClassNames(source));
+        Assert.Equal(["Game.Gfx.Color", "P", "Ui.Color"], ClassNames(source));
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public class NamespaceTypeNameTests
         var result = IlExport.Export([TwoColors]);
         Assert.Empty(result.Diagnostics);
         var names = result.Classes.Select(c => c.Name).OrderBy(n => n).ToArray();
-        Assert.Equal(["A_Color", "B_Color", "NsRepro"], names);
-        var a = result.Classes.Single(c => c.Name == "A_Color");
+        Assert.Equal(["A.Color", "B.Color", "NsRepro"], names);
+        var a = result.Classes.Single(c => c.Name == "A.Color");
         Assert.Equal("A.Color", a.DisplayName);
         Assert.Equal("NsRepro",
             result.Classes.Single(c => c.Name == "NsRepro").DisplayName);
@@ -164,22 +164,22 @@ public class NamespaceTypeNameTests
         var after = IlExport.Export([a, "namespace B { public class Color { public int V = 2; } }"]);
         Assert.Empty(before.Diagnostics);
         Assert.Empty(after.Diagnostics);
-        Assert.Contains(before.Classes, c => c.Name == "A_Color");
-        Assert.Contains(after.Classes, c => c.Name == "A_Color");
-        Assert.Contains(after.Classes, c => c.Name == "B_Color");
+        Assert.Contains(before.Classes, c => c.Name == "A.Color");
+        Assert.Contains(after.Classes, c => c.Name == "A.Color");
+        Assert.Contains(after.Classes, c => c.Name == "B.Color");
         var reasons = TcsVm.ReloadRules.RestartReasons(TcsVm.ReloadRules.TypesOf(before), TcsVm.ReloadRules.TypesOf(after));
-        Assert.DoesNotContain(reasons, r => r.Contains("A_Color"));
+        Assert.DoesNotContain(reasons, r => r.Contains("A.Color"));
     }
 
-    // A namespace whose C# keyword is escaped with `@` is qualified with the name without the `@`.
+    // A namespace spelled like a C# keyword is written with `@`, as C# writes it.
     [Fact]
-    public void VerbatimKeywordNamespace_QualifiesWithoutAt()
+    public void VerbatimKeywordNamespace_QualifiesWithAt()
     {
         const string source = """
             namespace @event { public class C { public static int F() { return 7; } } }
             public static class Game { public static int Run() { return @event.C.F(); } }
             """;
-        Assert.Contains("event_C", ClassNames(source));
+        Assert.Contains("@event.C", ClassNames(source));
         Assert.Equal("7", TestHelper.CompileAndRunVm(source, "Game.Run()"));
     }
 }

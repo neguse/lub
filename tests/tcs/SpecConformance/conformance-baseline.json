@@ -709,13 +709,13 @@
     "category": "CsErr"
   },
   "conversions.md:BoxingConversions1": {
-    "category": "Diag"
+    "category": "InCompile"
   },
   "conversions.md:BoxingConversions2": {
     "category": "InRun"
   },
   "conversions.md:BoxingConversions2B": {
-    "category": "Diag"
+    "category": "InRun"
   },
   "conversions.md:BoxingConversions3": {
     "category": "Diag"

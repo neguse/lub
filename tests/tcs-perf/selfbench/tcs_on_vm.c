@@ -182,10 +182,10 @@ int main(int argc, char **argv) {
   }
   if (tvm_load(vm, bytes, size) != TVM_OK)
     return fail(vm, "load");
-  int32_t arg = tvm_find(vm, "Tcs_Cli.Arg");
-  int32_t step = tvm_find(vm, "Tcs_Cli.Step");
+  int32_t arg = tvm_find(vm, "Tcs.Cli.Arg");
+  int32_t step = tvm_find(vm, "Tcs.Cli.Step");
   if (arg < 0 || step < 0) {
-    fputs("tcs_on_vm: the module has no Tcs_Cli.Arg or Tcs_Cli.Step\n", stderr);
+    fputs("tcs_on_vm: the module has no Tcs.Cli.Arg or Tcs.Cli.Step\n", stderr);
     return 2;
   }
   for (int i = 2; i < argc; i++) {

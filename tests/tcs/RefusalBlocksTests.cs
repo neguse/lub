@@ -4,7 +4,7 @@ namespace TinyCs.Tests;
 
 // A refusal names the outputs that cannot have the form it refuses. `tcs check` reports every refusal and `tcs c` stops on all of these,
 // while `tcs vm` stops only on the refusals that block the VM: the forms that only the C output cannot have (a user type that implements a
-// --ref interface, a type test or a cast to a --ref type, a non-ASCII name, GC.Collect outside the entry, a call of a Main that collects) do not stop it
+// --ref interface, a type test or a cast to a --ref type, GC.Collect outside the entry, a call of a Main that collects) do not stop it
 [Collection(ConsoleCollection.Name)]
 public class RefusalBlocksTests
 {
@@ -42,7 +42,6 @@ public class RefusalBlocksTests
     [
         "(3,21): error TCS1001: unsupported syntax: RefInterfaceImplementation(Eng.IHook)",
         "(6,26): error TCS1001: unsupported syntax: GcCollectOutsideMain",
-        "(10,14): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)",
         "(10,28): error TCS1001: unsupported syntax: RefTypeTest(Eng.Tex)",
         "(11,17): error TCS1001: unsupported syntax: RefCast(Eng.Tex)",
         "(12,27): error TCS1001: unsupported syntax: RefInterfaceTypeTest(Eng.IPlain)",
@@ -56,7 +55,6 @@ public class RefusalBlocksTests
     [
         "(3,21): error TCS1001: unsupported syntax: RefInterfaceImplementation(Eng.IHook)",
         "(6,26): error TCS1001: unsupported syntax: GcCollectOutsideMain",
-        "(10,14): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)",
         "(10,28): error TCS1001: unsupported syntax: RefTypeTest(Eng.Tex)",
         "(11,17): error TCS1001: unsupported syntax: RefCast(Eng.Tex)",
         "(12,27): error TCS1001: unsupported syntax: RefInterfaceTypeTest(Eng.IPlain)",
@@ -100,16 +98,16 @@ public class RefusalBlocksTests
                 public static void Main()
                 {
                     object o = new C();
-                    C 速度 = o as C;
+                    object t = (Eng.Tex)o != null ? o as C : null;
                 }
             }
             """;
-        Assert.Equal(["(7,11): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)", "(7,20): error TCS1001: unsupported syntax: as C"],
+        Assert.Equal(["(7,20): error TCS1001: unsupported syntax: RefCast(Eng.Tex)", "(7,41): error TCS1001: unsupported syntax: as C"],
             Run("check", source).Errors);
         var vm = Run("vm", source);
         Assert.Equal(1, vm.ExitCode);
-        Assert.Equal(["(7,20): error TCS1001: unsupported syntax: as C"], vm.Errors);
-        Assert.Equal(["(7,11): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)", "(7,20): error TCS1001: unsupported syntax: as C"],
+        Assert.Equal(["(7,41): error TCS1001: unsupported syntax: as C"], vm.Errors);
+        Assert.Equal(["(7,20): error TCS1001: unsupported syntax: RefCast(Eng.Tex)", "(7,41): error TCS1001: unsupported syntax: as C"],
             Run("c", source).Errors);
     }
 

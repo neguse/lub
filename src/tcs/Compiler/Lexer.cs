@@ -53,7 +53,6 @@ public sealed class Lexer
     private readonly Diagnostics _diags;
     private int _pos;
     private readonly int _end;
-    private static HashSet<string>? _keywords;
 
     public Lexer(SourceFile file, Diagnostics diags, int start, int end)
     {
@@ -62,18 +61,6 @@ public sealed class Lexer
         _diags = diags;
         _pos = start;
         _end = end;
-    }
-
-    public static bool IsKeyword(string s)
-    {
-        if (_keywords == null)
-        {
-            var k = new HashSet<string>();
-            string all = "abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while";
-            foreach (var w in all.Split(' ')) k.Add(w);
-            _keywords = k;
-        }
-        return _keywords.Contains(s);
     }
 
     public int Position => _pos;
@@ -511,19 +498,9 @@ public sealed class Lexer
         if (_pos > run) parts.Add(_file.Slice(run, _pos));
         string text = string.Join("", parts);
         var t = new Token(TokenKind.Ident, start, _pos, text);
-        t.IsKeyword = !verbatim && !escaped && IsKeyword(text);
+        t.IsKeyword = !verbatim && !escaped && Strings.IsKeyword(text);
         t.Verbatim = verbatim;
         _file.Identifiers.Add(text);
-        var bytes = new Utf8Bytes(text);
-        for (int i = 0; i < bytes.Length; i++)
-        {
-            if (bytes[i] >= 0x80)
-            {
-                // Runtime: the C output writes identifiers into C identifiers, which are ASCII. The VM keeps names as UTF-8 text
-                _diags.Refuse(Refusal.Syntax("NonAsciiIdentifier(" + text + ")", Reason.Runtime, Outputs.C), _file, start);
-                break;
-            }
-        }
         return t;
     }
 

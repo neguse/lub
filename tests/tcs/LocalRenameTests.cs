@@ -252,7 +252,6 @@ public class LocalRenameTests
             QualifiedOperatorSource, "Runner.One()"));
     }
 
-    // Mapping A_V to A_V_ would collide with the parameter A_V_ in the same body, so another _ is added.
     [Fact]
     public void QualifiedAliasParameters_ReceiveDistinctReplacementNames()
     {
@@ -260,14 +259,15 @@ public class LocalRenameTests
             QualifiedOperatorSource, "Runner.Parameters()"));
     }
 
+    // A type is named by its C# path (`A.V`), which no local can spell, so the parameters keep their names
     [Fact]
-    public void QualifiedOperatorOwnerNames_AreReservedInIlExport()
+    public void QualifiedOperatorOwnerNames_LeaveParameterNames()
     {
         var result = IlExport.Export([QualifiedOperatorSource]);
         Assert.Empty(result.Diagnostics);
-        var owner = result.Classes.Single(c => c.Name == "A_V");
+        var owner = result.Classes.Single(c => c.Name == "A.V");
         var parameters = owner.Methods.Single(m => m.CsName == "SumParameters");
-        Assert.Equal("A_V__", parameters.Parameters[1]);
+        Assert.Equal("A_V", parameters.Parameters[1]);
         Assert.Equal("A_V_", parameters.Parameters[2]);
     }
 

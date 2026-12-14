@@ -42,7 +42,7 @@ float tcs_host_api_read(Tcs_Options *options, int32_t mode, TcsOptI32 version) {
   if (mode != 3 || version.has || !options->f_version.has ||
       options->f_version.v != 2)
     tcs_fault_host("foreign-options");
-  if (TCS_GC_HEADER(options->f_data)->type_id != TCS_TYPE_ARRAY_F32)
+  if (TCS_GC_HEADER(options->f_data)->type_id != TCS_TYPEID_ARRAY_F32)
     tcs_fault_host("foreign-array-type");
   return ((float *)options->f_data->data)[1];
 }

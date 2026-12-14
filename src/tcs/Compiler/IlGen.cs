@@ -1012,7 +1012,7 @@ public sealed class IlGen
 
     private static IlExpr? FormatEnum(TypeSym t, IlExpr value, string format)
     {
-        var type = IlNames.EnumTypeRef(IlTypes.UnwrapNullable(t));
+        var type = IlTypes.EnumTypeRef(IlTypes.UnwrapNullable(t));
         if (type == null) return null;
         var args = new List<IlExpr>();
         args.Add(value);
@@ -1026,7 +1026,7 @@ public sealed class IlGen
     {
         if (args.Count != 2 || values == null) return new IlCall(BuiltinOp.JoinArgs, args, null, null);
         var elem = Builtins.JoinElement(values);
-        var enumType = elem != null ? IlNames.EnumTypeRef(elem) : null;
+        var enumType = elem != null ? IlTypes.EnumTypeRef(elem) : null;
         if (enumType != null) return new IlCall(BuiltinOp.JoinEnum, Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);
         var row = elem != null ? Builtins.JoinRow(elem) : null;
         if (row != null) return new IlCall(row.Op, args, null, null);

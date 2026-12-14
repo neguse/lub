@@ -164,7 +164,7 @@ public class ForeachCaptureDifferentialTests
             """;
         Assert.Equal("3:2:1:2", Backends.AssertParity(source, "P"));
         var c = Backends.EmitC([source], "P");
-        Assert.Equal(3, c.Split("= tcs_new_cell(sizeof").Length - 1);
+        Assert.Equal(3, c.Split("= tcs_gc_new_cell(sizeof").Length - 1);
     }
 
     [CFact]

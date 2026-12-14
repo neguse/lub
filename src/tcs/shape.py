@@ -96,7 +96,7 @@ def compiler(*names):
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "Identity.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
@@ -568,7 +568,7 @@ PREDICATES = [
                   r"vm_batch|restart_required|\.batch\b|tvm_apply_batch|\bPlan\b|\"batch\"", strings=True)),
     ("reload-continues", "利用者が結果を理解できる reload は止めずに続け、何が起きたかを note に出す。作り直すのは VM が続けようの無いときだけ", False,
      lambda: test_named("Reload_ContinuesWithANote_AndRestartsOnlyWhenItCannotContinue")),
-    ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", False,
+    ("one-naming-module", "名前の text (C# の表示、host の名前、C の識別子) は identity から作る単射の関数で、1 つの module にある", True,
      lambda: find(files("tools/lub-gen", ".cs"), r"\"[^\"]*\b(Tcs_|tcs_m_|tcs_entry_|tcs_new_)|\"[^\"]*\bf_\"|__string", strings=True)
      + test_named("CSymbols_DecodeToTheirIdentity")),
 ]

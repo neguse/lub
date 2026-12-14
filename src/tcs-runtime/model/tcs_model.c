@@ -193,7 +193,7 @@ static const char *layout_one(TcsType *ts, uint32_t n, uint32_t i,
   if (t->tkind == TCS_T_CLASS || t->tkind == TCS_T_STRUCT) {
     uint32_t off = t->tkind == TCS_T_CLASS ? class_prefix : 0, align = 1,
              nleaves = 0;
-    if (t->tkind == TCS_T_CLASS && (t->flags & TCS_TYPE_HOST_VALUE)) {
+    if (t->tkind == TCS_T_CLASS && (t->flags & TCS_TYPEFLAG_HOST_VALUE)) {
       off = align_up(off, 8) + 8;
       align = 8;
     }

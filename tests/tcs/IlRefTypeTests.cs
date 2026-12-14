@@ -57,7 +57,7 @@ public class IlRefTypeTests
 
     private static IlType LocalType(ExportResult result, string name)
     {
-        var main = result.Classes.Single(c => c.Name == "App_P").Methods.Single(m => m.CsName == "Main");
+        var main = result.Classes.Single(c => c.Name == "App.P").Methods.Single(m => m.CsName == "Main");
         return main.Body!.Stats.OfType<IlLocal>().Single(l => l.Name == name).Type!;
     }
 
@@ -94,12 +94,12 @@ public class IlRefTypeTests
     {
         var result = Exported();
 
-        var hammer = result.Classes.Single(c => c.Name == "App_Hammer");
-        Assert.Equal(["App_IRun"], hammer.Interfaces);
+        var hammer = result.Classes.Single(c => c.Name == "App.Hammer");
+        Assert.Equal(["App.IRun"], hammer.Interfaces);
         Assert.Equal(["Eng.ITool"], hammer.HostInterfaces);
-        Assert.Contains(result.Classes, c => c.Name == "App_IRun" && c.IsInterface);
+        Assert.Contains(result.Classes, c => c.Name == "App.IRun" && c.IsInterface);
 
-        var point = result.Classes.Single(c => c.Name == "App_Point");
+        var point = result.Classes.Single(c => c.Name == "App.Point");
         Assert.Empty(point.Interfaces);
         Assert.Empty(point.HostInterfaces);
     }

@@ -829,7 +829,7 @@ public sealed class TypeDeclSym
     // Name with the namespace and outer types joined by .
     public string FullName;
     public string Namespace;
-    // IL type name (A.B.C → A_B_C; the host path for --ref types)
+    // The name of the type in IL and in the export: its C# path (Names.TypePath, Names.ClosedType)
     public string IlName;
     // The references IL nodes hold to this type (IlNames makes each once): the type, the constructor it has without declaring one (of a new object, of a struct), its equality
     public IlRef? Ref;
@@ -876,7 +876,7 @@ public sealed class TypeDeclSym
         Name = name;
         FullName = fullName;
         Namespace = ns;
-        IlName = fullName.Replace(".", "_");
+        IlName = Names.TypePath(fullName);
         DeclKind = declKind;
         Decl = decl;
     }

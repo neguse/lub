@@ -1,7 +1,7 @@
 namespace TinyCs.Tests;
 
 // Identifiers of user declarations become IL names with their C# spelling. Spellings that collide with
-// reserved names of generated code (starting with `__`, non-ASCII, the IL constructor names
+// reserved names of generated code (starting with `__`, the IL constructor names
 // `new` / `ctor`, `_` in type and namespace names) are build-stopping TCS1001, and
 // check exits 1. --ref types are out of scope
 [Collection(ConsoleCollection.Name)]
@@ -29,11 +29,7 @@ public class IdentifierDiagnosticTests
 
     private static readonly string[] Expected =
     [
-        "(1,1): error TCS1001: unsupported syntax: UnderscoreNamespaceName(B_C)",
-        "(2,1): error TCS1001: unsupported syntax: UnderscoreTypeName(My_Type)",
-        "(3,1): error TCS1001: unsupported syntax: UnderscoreTypeName(E_num)",
         "(6,16): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__hp)",
-        "(7,16): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)",
         "(8,5): error TCS1001: unsupported syntax: ReservedClassKey(new)",
         "(9,5): error TCS1001: unsupported syntax: ReservedClassKey(ctor)",
         "(10,25): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__a)",

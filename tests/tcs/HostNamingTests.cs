@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// Naming rules (HostNames). Members of user types stay as C# identifiers,
+// Naming rules (Names). Members of user types stay as C# identifiers,
 // and reference-only types (--ref, host) are mapped to snake_case / UPPER_SNAKE and referenced by lowercase paths (the source of IL foreign names and C host function names).
 public class HostNamingTests
 {
@@ -19,7 +19,7 @@ public class HostNamingTests
     [InlineData("Rgba32f", "rgba32f")]
     public void HostMember_MapsToSnakeCase(string csharp, string host)
     {
-        Assert.Equal(host, Tcs.HostNames.HostMember(csharp));
+        Assert.Equal(host, Tcs.Names.HostMember(csharp));
     }
 
     [Theory]
@@ -31,7 +31,7 @@ public class HostNamingTests
     [InlineData("End", "END")]
     public void HostConst_MapsToUpperSnake(string csharp, string host)
     {
-        Assert.Equal(host, Tcs.HostNames.HostConst(csharp));
+        Assert.Equal(host, Tcs.Names.HostConst(csharp));
     }
 
     [Fact]

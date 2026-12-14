@@ -18,8 +18,8 @@ public class NestedTypeTests
             """;
         var export = IlExport.Export([source]);
         Assert.Empty(export.Diagnostics);
-        Assert.Contains(export.Classes, c => c.Name == "Game_Outer_Inner_Deep");
-        Assert.Contains(export.EnumTypes, e => e.Name == "Game_Outer_Kind");
+        Assert.Contains(export.Classes, c => c.Name == "Game.Outer.Inner.Deep");
+        Assert.Contains(export.EnumTypes, e => e.Name == "Game.Outer.Kind");
         Assert.Equal("3:2", TestHelper.CompileAndRunVm(source, "Game.Outer.Inner.Deep.V + \":\" + (int)Game.Outer.Kind.A"));
     }
 
@@ -36,7 +36,6 @@ public class NestedTypeTests
     }
 
     [Theory]
-    [InlineData("public class O { public class A_B { } }", "UnderscoreTypeName(A_B)")]
     [InlineData("public class O { public partial class P { } }", "PartialTypeDeclaration")]
     [InlineData("public class O { public class B { } public class D : B { } }", "ClassInheritance")]
     [InlineData("public class O { public delegate void D(); }", "DelegateDeclaration")]

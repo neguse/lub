@@ -2,7 +2,7 @@ namespace TinyCs.Backends.Tests;
 
 // User identifiers become names in both backends with their C# spelling. Spellings
 // that collide with names reserved by the generated code stop on both backends with the same shared facts diagnostic before
-// IL is produced. A non-ASCII name stops only C, whose identifiers are ASCII
+// IL is produced
 public class IdentifiersDifferentialTests
 {
     private const string IdentifierProgram = """
@@ -30,23 +30,20 @@ public class IdentifiersDifferentialTests
                  })
         {
             var ex = Assert.Throws<InvalidOperationException>(run);
-            Assert.Contains("(2,1): error TCS1001: unsupported syntax: UnderscoreNamespaceName(Game_Core)", ex.Message);
-            Assert.Contains("(3,1): error TCS1001: unsupported syntax: UnderscoreTypeName(My_Type)", ex.Message);
             Assert.Contains("(3,35): error TCS1001: unsupported syntax: DoubleUnderscoreIdentifier(__hp)", ex.Message);
             Assert.Contains("(6,5): error TCS1001: unsupported syntax: ReservedClassKey(new)", ex.Message);
         }
-        Assert.Contains("(9,13): error TCS1001: unsupported syntax: NonAsciiIdentifier(速度)",
-            Assert.Throws<InvalidOperationException>(() => Backends.EmitC([IdentifierProgram], "P")).Message);
     }
 
-    // The VM keeps names as UTF-8 text, so non-ASCII names of types, members, enum members, record parameters, locals and lambdas run as on .NET
-    [Fact]
-    public void NonAsciiIdentifiers_RunOnTheVmLikeDotnet()
+    // Non-ASCII names of namespaces, types, members, enum members, record parameters, locals and lambdas run as on .NET:
+    // the VM keeps names as UTF-8 text, and C writes each byte of them as an escape (Names.C)
+    [CFact]
+    public void NonAsciiIdentifiers_RunLikeDotnet()
     {
-        if (!Backends.VmEnabled) return;
         const string program = """
             using System;
             using System.Collections.Generic;
+            namespace 名前空間 { public static class 道具 { public static int 倍(int x) => x * 2; } }
             public enum 色 { 赤, 青 }
             public record 点(int 横, int 縦);
             public class 敵
@@ -67,13 +64,75 @@ public class IdentifiersDifferentialTests
                     Console.WriteLine(p.横 * p.縦 + " " + 色.青 + " " + p.縦);
                     Func<int, int> 二倍 = x => x * 2;
                     Console.WriteLine(合計(new List<int> { 1, 2, 二倍(3) }));
+                    Console.WriteLine(e.攻撃(-2) + 名前空間.道具.倍(4));
                 }
             }
             """;
-        var dotnet = Backends.RunDotnet(program, "P");
-        Assert.Equal("8:スライム\n6 青 3\n9", dotnet);
-        Assert.Equal(dotnet, Backends.RunVm([program], "P"));
-        Assert.Contains("NonAsciiIdentifier(色)", Assert.Throws<InvalidOperationException>(() => Backends.EmitC([program], "P")).Message);
+        Assert.Equal("8:スライム\n6 青 3\n9\n17", Backends.AssertParity(program, "P"));
+    }
+
+    // `_` in namespace and type names: each type is named by its C# path, so `A.B_C`, `A.B.C` and `A_B.C` are three types on every output
+    [CFact]
+    public void UnderscoresInNamespaceAndTypeNames_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            namespace A { public static class B_C { public static int V = 1; public static int Get() => V; } }
+            namespace A.B { public static class C { public static int V = 2; public static int Get() => V; } }
+            namespace A_B { public static class C { public static int V = 3; public static int Get() => V; } }
+            namespace Game_Core { public class X { public int Y = 4; } }
+            public class My_Type { public int Z = 5; public class In_ner { public int W = 6; } }
+            public class Box_<T> { public T Item; public Box_(T t) { Item = t; } }
+            public struct S_t { public int Q; public S_t(int q) { Q = q; } }
+            public enum E_num { A_a, B_b }
+            public static class P
+            {
+                public static void Main()
+                {
+                    A.B_C.V += 10;
+                    Console.WriteLine(A.B_C.Get() + " " + A.B.C.Get() + " " + A_B.C.Get());
+                    Console.WriteLine(new Game_Core.X().Y + new My_Type().Z + new My_Type.In_ner().W);
+                    Console.WriteLine(new Box_<int>(7).Item + new Box_<string>("s").Item);
+                    object o = new My_Type();
+                    Console.WriteLine(o is My_Type);
+                    Console.WriteLine(new S_t(9).Q + " " + E_num.B_b);
+                }
+            }
+            """;
+        Assert.Equal("11 2 3\n15\n7s\nTrue\n9 B_b", Backends.AssertParity(program, "P"));
+    }
+
+    // A generic type in a namespace is closed in its namespace (`N.Box<int>`), apart from one of the same name in another namespace
+    [CFact]
+    public void GenericTypesInNamespaces_RunLikeDotnet()
+    {
+        const string program = """
+            using System;
+            using System.Collections.Generic;
+            namespace N
+            {
+                public class Box<T> { public T V; public Box(T v) { V = v; } public T Get() => V; }
+                public struct Pair<A, B> { public A X; public B Y; public Pair(A x, B y) { X = x; Y = y; } }
+                public static class Util { public static T Id<T>(T x) => x; }
+            }
+            namespace M { public class Box<T> { public T W; public Box(T w) { W = w; } } }
+            public class Box<T> { public T U; public Box(T u) { U = u; } }
+            public static class P
+            {
+                public static void Main()
+                {
+                    var b = new N.Box<int>(3);
+                    var c = new M.Box<int>(4);
+                    var d = new Box<int>(5);
+                    var p = new N.Pair<int, string>(1, "x");
+                    Console.WriteLine(b.Get() + c.W + d.U + " " + p.Y + N.Util.Id(7));
+                    var l = new List<N.Box<string>> { new N.Box<string>("s") };
+                    object o = l[0];
+                    Console.WriteLine(l[0].V + (o is N.Box<string>));
+                }
+            }
+            """;
+        Assert.Equal("12 x7\nsTrue", Backends.AssertParity(program, "P"));
     }
 
     // The C entry name (`tcs_entry_<Class>_<Method>`) and the C names of members also use the C# spelling

@@ -450,7 +450,7 @@ static bool layout(TvmVm *vm) {
      docs/tcs/object-model.md §3) */
   for (uint32_t i = 0; i < vm->ntypes; i++)
     if (vm->types[i].tkind == TVM_T_CLASS && vm->type_ids[i] < TVM_TYPE_ID_VM)
-      vm->types[i].flags &= (uint8_t)~TCS_TYPE_HOST_VALUE;
+      vm->types[i].flags &= (uint8_t)~TCS_TYPEFLAG_HOST_VALUE;
   const char *err =
       tcs_model_layout(vm->types, vm->ntypes, (uint32_t)sizeof(TvmObject),
                        (uint32_t)sizeof(void *));

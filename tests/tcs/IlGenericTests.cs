@@ -71,10 +71,10 @@ public class IlGenericTests
                 public static T Id<T>(T x) => x;
             }
             """);
-        Assert.Contains("Box_of_int", names);
-        Assert.Contains("Box_of_string", names);
-        Assert.Contains("Pair_of_int_Box_of_string", names);
-        Assert.Contains("ValueTuple_of_int_float", names);
+        Assert.Contains("Box<int>", names);
+        Assert.Contains("Box<string>", names);
+        Assert.Contains("Pair<int,Box<string>>", names);
+        Assert.Contains("System.ValueTuple<int,float>", names);
         Assert.Contains("Use.Id<int[]>(int[])", names);
     }
 
@@ -93,16 +93,18 @@ public class IlGenericTests
         Assert.All(before, name => Assert.Contains(name, after));
     }
 
-    // Two closed types whose names would be the same stop the compile
+    // A closed type is named in C# notation (`Box<A>`), which a declared type cannot spell
     [Fact]
-    public void ClosedNamesThatCollideAreAnError()
+    public void ClosedNamesAreNotTheNamesOfDeclaredTypes()
     {
         var program = IlExport.Export(["""
             public class A { }
             public class Box_of_A { }
             public class Box<T> { public T Value; }
-            public class Use { public static Box<A> X = new Box<A>(); }
+            public class Use { public static Box<A> X = new Box<A>(); public static Box_of_A Y = new Box_of_A(); }
             """]);
-        Assert.Contains(program.Diagnostics, d => d.Contains("Box_of_A"));
+        Assert.Empty(program.Diagnostics);
+        Assert.Contains(program.Classes, c => c.Name == "Box<A>");
+        Assert.Contains(program.Classes, c => c.Name == "Box_of_A");
     }
 }

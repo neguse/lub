@@ -93,11 +93,11 @@ public class IlStaticRefTests
         """;
 
     [Theory]
-    [InlineData("int", "Game.Tools.Twice(3)", "Game_Tools", "Twice(int)", 1)]
-    [InlineData("int", "Game.Tools.Stored", "Game_Tools", "get_Stored", 0)]
-    [InlineData("int", "new Game.Point(1).Plus(2)", "Game_Point", "Plus(int)", 2)]
-    [InlineData("int", "new Game.Point(1).Size", "Game_Point", "get_Size", 1)]
-    [InlineData("Game.Point", "new Game.Point(1)", "Game_Point", "ctor(int)", 1)]
+    [InlineData("int", "Game.Tools.Twice(3)", "Game.Tools", "Twice(int)", 1)]
+    [InlineData("int", "Game.Tools.Stored", "Game.Tools", "get_Stored", 0)]
+    [InlineData("int", "new Game.Point(1).Plus(2)", "Game.Point", "Plus(int)", 2)]
+    [InlineData("int", "new Game.Point(1).Size", "Game.Point", "get_Size", 1)]
+    [InlineData("Game.Point", "new Game.Point(1)", "Game.Point", "ctor(int)", 1)]
     // A user type named like a built-in owner is still the user's
     [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit(int)", 1)]
     public void CallOfAFunctionOfTheProgramNamesItsOwnerAndMethod(string type, string expr, string owner, string method, int args)
@@ -111,7 +111,7 @@ public class IlStaticRefTests
     }
 
     [Theory]
-    [InlineData("Game_Tools", "Both", "Game_Tools", "Twice(int)")]
+    [InlineData("Game.Tools", "Both", "Game.Tools", "Twice(int)")]
     [InlineData("Char", "Own", "Char", "IsDigit(int)")]
     public void CallWithoutTheTypeNameIsTheSameNode(string cls, string from, string owner, string method)
     {
@@ -139,9 +139,9 @@ public class IlStaticRefTests
         """;
 
     [Theory]
-    [InlineData("int", "Game.Counter.Count", "Game_Counter", "Count", "int")]
-    [InlineData("int", "Game.Counter.Auto", "Game_Counter", "Auto", "int")]
-    [InlineData("float", "Game.Origin.X", "Game_Origin", "X", "float")]
+    [InlineData("int", "Game.Counter.Count", "Game.Counter", "Count", "int")]
+    [InlineData("int", "Game.Counter.Auto", "Game.Counter", "Auto", "int")]
+    [InlineData("float", "Game.Origin.X", "Game.Origin", "X", "float")]
     public void StaticFieldNamesItsOwnerAndHasItsType(string type, string expr, string owner, string name, string ty)
     {
         var field = Assert.IsType<IlStaticField>(Returned(Program(type, expr, Fields)));
@@ -154,10 +154,10 @@ public class IlStaticRefTests
     public void StaticFieldWithoutTheTypeNameIsTheSameNodeAsReadAndAsTarget()
     {
         var program = Program("int", "0", Fields);
-        var body = program.Classes.Single(c => c.Name == "Game_Counter").Methods.Single(m => m.CsName == "Own").Body!;
+        var body = program.Classes.Single(c => c.Name == "Game.Counter").Methods.Single(m => m.CsName == "Own").Body!;
         var assign = body.Stats.OfType<IlAssign>().Single();
         Assert.Equal("Count", Assert.IsType<IlStaticField>(assign.Target).Field.Name);
-        Assert.Equal("Game_Counter", Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Field.Owner);
+        Assert.Equal("Game.Counter", Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Field.Owner);
     }
 
     [Fact]

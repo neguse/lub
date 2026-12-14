@@ -81,14 +81,14 @@ public class IlTypeTests
         """;
 
     [Theory]
-    [InlineData("Game.Player", "Class:Game_Player")]
-    [InlineData("Game.Point", "Struct:Game_Point")]
-    [InlineData("Game.IThing", "Interface:Game_IThing")]
-    [InlineData("Game.Color", "Enum:Game_Color")]
-    [InlineData("List<Game.Player>", "List(Class:Game_Player)")]
-    [InlineData("Game.Point?", "Nullable(Struct:Game_Point)")]
+    [InlineData("Game.Player", "Class:Game.Player")]
+    [InlineData("Game.Point", "Struct:Game.Point")]
+    [InlineData("Game.IThing", "Interface:Game.IThing")]
+    [InlineData("Game.Color", "Enum:Game.Color")]
+    [InlineData("List<Game.Player>", "List(Class:Game.Player)")]
+    [InlineData("Game.Point?", "Nullable(Struct:Game.Point)")]
     // A user type whose name is spelled like a built-in type is still the user type
-    [InlineData("Game.@float", "Class:Game_float")]
+    [InlineData("Game.@float", "Class:Game.@float")]
     [InlineData("global::Random", "Class:Random")]
     public void DeclaredTypesCarryTheNameOfTheirExport(string type, string shape)
     {
@@ -141,12 +141,12 @@ public class IlTypeTests
     {
         var t = FieldType("Box<int>", "public class Box<T> { public T Value = default!; }");
         Assert.Equal("Class", t.Kind.ToString());
-        Assert.Equal("Box_of_int", t.Name);
+        Assert.Equal("Box<int>", t.Name);
     }
 
     [Fact]
     public void TupleIsTheClosedValueTupleStruct()
     {
-        Assert.Equal("Struct:ValueTuple_of_int_float", Shape(FieldType("(int, float)")));
+        Assert.Equal("Struct:System.ValueTuple<int,float>", Shape(FieldType("(int, float)")));
     }
 }

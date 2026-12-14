@@ -174,11 +174,11 @@ public static class Subset
     // Overloads get a separate key by appending the parameter types to the name. A declaration whose resulting name has the same spelling as another member of the same type is left out
     public static bool IsCollidingOverload(TypeDeclSym t, Symbol m)
     {
-        var name = IlNames.MethodName(m);
+        var name = Names.Method(m);
         foreach (var other in t.Members)
         {
             if (other == m) continue;
-            var otherName = other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" ? IlNames.MethodName(other) : other.Name;
+            var otherName = other.Kind == SymKind.Method && other.IsDeclared && other.Operator == "" ? Names.Method(other) : other.Name;
             if (otherName == name) return true;
         }
         return false;

@@ -395,7 +395,7 @@ public static class Control
             await lider.Must("""{"cmd":"run","frames":5}""");
             var tabs = await lider.Must("""{"cmd":"inspect","path":"Lider.shownFocus.Content.Tabs"}""");
             var nodes = tabs["nodes"]!.AsArray();
-            run.Check(nodes.Count == 1 && nodes[0]!["type"]!.GetValue<string>() == "LiderCore_Document", "the focused window has no open file: " + tabs.ToJsonString());
+            run.Check(nodes.Count == 1 && nodes[0]!["type"]!.GetValue<string>() == "LiderCore.Document", "the focused window has no open file: " + tabs.ToJsonString());
             await lider.Must("""{"cmd":"text","text":"// typed\n"}""");
             await lider.Must("""{"cmd":"run","frames":2}""");
             await Chord(lider, "s");

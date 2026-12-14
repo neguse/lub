@@ -77,11 +77,6 @@ public sealed class Compliance
                 Report(Refusal.Syntax(common, Reason.Runtime), n);
                 return;
             }
-            if (part.Contains("_"))
-            {
-                Report(Refusal.Syntax("UnderscoreNamespaceName(" + part + ")", Reason.Runtime), n);
-                return;
-            }
         }
     }
 
@@ -91,8 +86,7 @@ public sealed class Compliance
         bool isInterface = n.Value == DeclKinds.Interface;
         string common = IdentifierRule(n.Text);
         if (common != "") Report(Refusal.Syntax(common, Reason.Runtime), n);
-        // Runtime: an IL type name joins its namespaces and outer types with `_`, and IL names the receiver `self`
-        else if (n.Text.Contains("_")) Report(Refusal.Syntax("UnderscoreTypeName(" + n.Text + ")", Reason.Runtime), n);
+        // Runtime: IL names the receiver `self`
         else if (n.Text == "self") Report(Refusal.Syntax("ReservedIdentifier(self)", Reason.Runtime), n);
         else if (!isInterface && RuntimeGlobals.Contains(n.Text)) Report(Refusal.Syntax("RuntimeGlobalIdentifier(" + n.Text + ")", Reason.Runtime), n);
         if (inGeneric) Report(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), n);

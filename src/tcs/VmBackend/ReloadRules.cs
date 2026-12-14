@@ -86,7 +86,7 @@ public static class ReloadRules
         {
             ReloadStatic? os;
             if (oldStatics.TryGetValue(s.Name, out os) && os.Type == s.Type && os.InitHash != null && s.InitHash == null)
-                reasons.Add("static initializer removed: " + t.Name + "." + s.Name);
+                reasons.Add("static initializer removed: " + Names.Display(t.Name, s.Name));
         }
     }
 
@@ -155,7 +155,7 @@ public static class ReloadRules
             {
                 ReloadStatic? of;
                 if (oldFields.TryGetValue(f.Name, out of) && of.Type == f.Type && of.InitHash != f.InitHash)
-                    notes.Add("instance field initializer changed: " + t.Name + "." + f.Name);
+                    notes.Add("instance field initializer changed: " + Names.Display(t.Name, f.Name));
             }
         }
         return notes;
@@ -170,7 +170,7 @@ public static class ReloadRules
         {
             int v;
             if (!members.TryGetValue(old.EnumMemberNames[i], out v) || v != old.EnumMemberValues[i])
-                reasons.Add("enum member removed or renumbered: " + t.Name + "." + old.EnumMemberNames[i]);
+                reasons.Add("enum member removed or renumbered: " + Names.Display(t.Name, old.EnumMemberNames[i]));
         }
     }
 

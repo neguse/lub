@@ -669,7 +669,7 @@ public sealed class Conversions
             return new BoundBad(TypeSym.StringType, origin);
         }
         var held = IlTypes.UnwrapNullable(t);
-        bool named = held.Kind == TypeKind.Enum && IlNames.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
+        bool named = held.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
         if (!named && Builtins.NumberFormatSpec(t, format) == null)
         {
             _b.Refuse(what + " " + format + " of " + t.Name);
@@ -710,8 +710,8 @@ public sealed class Conversions
             // Its ToString(): the text of its bytes
             case TypeKind.Utf8Bytes: return new BoundBuiltinCall(value, Builtins.Lookup(types, t, "ToString", false)![0], new List<BoundExpr>(), null, TypeSym.StringType, origin);
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
-            case TypeKind.Enum: kind = IlNames.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
-            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlNames.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
+            case TypeKind.Enum: kind = IlTypes.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
+            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
             case TypeKind.Object:
             case TypeKind.TypeParam:
                 kind = BoundConversionKind.HeldToText;

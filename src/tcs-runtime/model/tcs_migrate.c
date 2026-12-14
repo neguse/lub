@@ -129,7 +129,7 @@ TCS_MODEL_API const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold,
     if (o->tkind != n->tkind) {
       mt->mismatch = "is a different kind of type";
     } else if (n->tkind == TCS_T_CLASS || n->tkind == TCS_T_STRUCT) {
-      if ((o->flags ^ n->flags) & TCS_TYPE_HOST_VALUE) {
+      if ((o->flags ^ n->flags) & TCS_TYPEFLAG_HOST_VALUE) {
         mt->mismatch = "has a different host value";
       } else if (changed(m, state, j)) {
         mt->change = TCS_MAP_RELAYOUT;

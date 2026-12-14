@@ -40,10 +40,7 @@ public partial class TinyCsComplianceAnalyzerTests
 
         Assert.Equal(
         [
-            "1:TinyC# does not support syntax 'UnderscoreNamespaceName(B_C)'",
-            "2:TinyC# does not support syntax 'UnderscoreTypeName(My_Type)'",
             "5:TinyC# does not support syntax 'DoubleUnderscoreIdentifier(__hp)'",
-            "6:TinyC# does not support syntax 'NonAsciiIdentifier(速度)'",
             "7:TinyC# does not support syntax 'ReservedClassKey(new)'",
             "8:TinyC# does not support syntax 'ReservedClassKey(ctor)'",
             "9:TinyC# does not support syntax 'DoubleUnderscoreIdentifier(__a)'",
@@ -51,31 +48,16 @@ public partial class TinyCsComplianceAnalyzerTests
         ], names);
     }
 
+    // `_` in namespace and type names is accepted: the C name of an entity escapes it (Names.C)
     [Fact]
-    public async Task FileScopedNamespaceWithUnderscore_Reports()
+    public async Task FileScopedNamespaceWithUnderscore_IsAccepted()
     {
         var diagnostics = await AnalyzeAsync("""
             namespace Game_Core;
-            public class X { }
+            public class X_Y { }
             """);
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Contains("UnderscoreNamespaceName(Game_Core)", diagnostic.GetMessage());
-    }
-
-    // Delegate type names follow the same rule (DelegateDeclaration itself is TCS1001 too, but the identifier
-    // rule hits first)
-    [Fact]
-    public async Task DelegateWithUnderscore_Reports()
-    {
-        var diagnostics = await AnalyzeAsync("""
-            public delegate void My_Del(int v);
-            """);
-
-        // Delegate declarations are also outside TinyC# (same as the tcs compiler)
-        Assert.Equal(2, diagnostics.Count);
-        Assert.Contains(diagnostics, d => d.GetMessage().Contains("UnderscoreTypeName(My_Del)"));
-        Assert.Contains(diagnostics, d => d.GetMessage().Contains("DelegateDeclaration"));
+        Assert.Empty(diagnostics);
     }
 
     // Implementations of host interfaces (`--ref` stubs; passed to the analyzer as TinyCsRef in AdditionalFiles).

@@ -1449,122 +1449,13 @@ public sealed class Declarer
         if (t.IsRef) AssignHostNames(t);
     }
 
-    // Names of --ref types (host) are mapped by the host rules:
-    // types join the namespace and nested types in all lowercase with . (Lub.Gfx → lub.gfx). Enums are placed flat under their containing type or namespace.
-    // members are snake_case (BeginPass → begin_pass), and enum members are UPPER_SNAKE (Rgba8 → RGBA8)
+    // The members of --ref types (host) have their host names (Names.HostMember, Names.HostConst)
     private static void AssignHostNames(TypeDeclSym t)
     {
-        t.IlName = HostPath(t);
         foreach (var m in t.Members)
         {
-            if (m.Kind == SymKind.EnumMember) m.IlName = HostNames.HostConst(m.Name);
-            else m.IlName = HostNames.HostMember(m.Name);
+            if (m.Kind == SymKind.EnumMember) m.IlName = Names.HostConst(m.Name);
+            else m.IlName = Names.HostMember(m.Name);
         }
-    }
-
-    private static string HostPath(TypeDeclSym t)
-    {
-        var parts = new List<string>();
-        TypeDeclSym? cur = t.IsEnum ? t.Outer : t;
-        if (t.IsEnum && cur == null)
-        {
-            // An enum directly under a namespace is placed under the namespace
-            if (t.Namespace == "") return "";
-        }
-        while (cur != null)
-        {
-            parts.Insert(0, HostNames.HostPathSegment(cur.Name));
-            cur = cur.Outer;
-        }
-        if (t.Namespace != "")
-        {
-            var ns = t.Namespace.Split('.');
-            for (int i = ns.Length - 1; i >= 0; i--) parts.Insert(0, HostNames.HostPathSegment(ns[i]));
-        }
-        return string.Join(".", parts);
-    }
-
-    public static string Signature(Symbol m)
-    {
-        var parts = new List<string>();
-        if (m.Params != null)
-        {
-            foreach (var p in m.Params) parts.Add(SigName(p.Type));
-        }
-        if (parts.Count == 0) return "0";
-        return string.Join("__", parts);
-    }
-
-    private static string SigName(TypeSym t)
-    {
-        switch (t.Kind)
-        {
-            case TypeKind.Array: return SigName(t.Elem) + "Array";
-            case TypeKind.Nullable: return SigName(t.Elem) + "N";
-            case TypeKind.Delegate:
-                {
-                    var parts = new List<string>();
-                    parts.Add(t.Ret!.Kind == TypeKind.Void ? "Action" : "Func");
-                    foreach (var a in t.Args!) parts.Add(SigName(a));
-                    if (t.Ret.Kind != TypeKind.Void) parts.Add(SigName(t.Ret));
-                    return string.Join("_", parts);
-                }
-        }
-        string name = t.Decl != null ? t.Decl.IlName : t.Name;
-        if (t.Args != null && t.Args.Count > 0)
-        {
-            var parts = new List<string>();
-            parts.Add(name);
-            foreach (var a in t.Args) parts.Add(SigName(a));
-            return string.Join("_", parts);
-        }
-        return name;
-    }
-}
-
-public static class HostNames
-{
-    // ---- host (--ref) names (lub-gen maps them with the same function) ----
-
-    public static string HostMember(string name) => ToSnake(name);
-
-    public static string HostConst(string name) => ToSnake(name).ToUpper();
-
-    public static string HostPathSegment(string name) => name.ToLower();
-
-    // A name with no lowercase letters (CLEAR / DEPTH24_STENCIL8) is treated as already all-uppercase snake_case and lowercased.
-    // Otherwise, keep a leading _, insert _ before each uppercase letter from the second character on, and lowercase
-    private static string ToSnake(string name)
-    {
-        var b = new Utf8Bytes(name);
-        bool anyLower = false;
-        for (int i = 0; i < b.Length; i++)
-        {
-            if (b[i] >= 'a' && b[i] <= 'z') anyLower = true;
-        }
-        if (!anyLower) return name.ToLower();
-        var parts = new List<string>();
-        int k = 0;
-        while (k < b.Length && b[k] == '_')
-        {
-            parts.Add("_");
-            k++;
-        }
-        bool first = true;
-        int run = k;
-        for (; k < b.Length; k++)
-        {
-            int c = b[k];
-            if (c >= 'A' && c <= 'Z')
-            {
-                if (k > run) parts.Add(b.Slice(run, k - run).ToString());
-                if (!first) parts.Add("_");
-                parts.Add(b.Slice(k, 1).ToString().ToLower());
-                run = k + 1;
-            }
-            first = false;
-        }
-        if (k > run) parts.Add(b.Slice(run, k - run).ToString());
-        return string.Join("", parts);
     }
 }
