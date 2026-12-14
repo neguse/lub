@@ -1023,8 +1023,8 @@ public sealed class Instantiator : TempSource
             // string.Join of a List or an array of a type parameter: the elements of this instance must be of a type that has a text (the check of the generic body could not tell)
             if ((builtin.Method.Builtin == "String.Join" || builtin.Method.Builtin == "String.JoinAny") && args.Count == 2 && builtin.Args[1].Type.ContainsTypeParam())
             {
-                var elem = IlBuiltins.JoinElement(args[1].Type);
-                if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && IlBuiltins.JoinKind(elem) == null)
+                var elem = Builtins.JoinElement(args[1].Type);
+                if (elem != null && elem.Kind != TypeKind.TypeParam && IlNames.EnumTypeRef(elem) == null && Builtins.JoinRow(elem) == null)
                     No(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), builtin.Origin);
             }
             return recv == builtin.Recv && args == builtin.Args && t == builtin.Type ? e : new BoundBuiltinCall(recv, builtin.Method, args, builtin.Facade, t, builtin.Origin);

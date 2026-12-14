@@ -14,7 +14,12 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 8u
+#define TVM_VERSION 9u
+
+/* Kind of an entry of a module's table of the functions CALLR calls: a runtime
+   operation by its number (tcsvm_builtins.h), or a host function by name */
+#define TVM_CALL_BUILTIN 0u
+#define TVM_CALL_HOST 1u
 
 /* Limit on the depth of nested entries from the runtime into the interpreter
    (such as a List.Sort comparison calling Sort). VM frames are counted in

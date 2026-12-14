@@ -19,6 +19,22 @@ public static class TcsVm
             var name = Path.GetFileNameWithoutExtension(source);
             yield return Program(name, [source], name, run => Task.FromResult(File.ReadAllText(Path.Combine(dir, "expected", name + ".txt"))));
         }
+        // The VM binds the runtime operations a module calls by their number: it refuses a module whose hash of the table of operations is not its own
+        yield return new Test("tcs.vm.runtime-table", ["tcs", "tcs-scripts"], async run =>
+        {
+            await Prepare.TcsVm(run);
+            var module = Path.Combine(run.Temp, "Strings.tcsb");
+            await run.MustTcs(["vm", "--entry", "Strings", Path.Combine(dir, "Strings.cs"), "-o", module]);
+            var loaded = await run.Exec(Tcsvm(site), [module]);
+            run.Check(loaded.Ok, "the module does not run: " + loaded.Text);
+            var bytes = File.ReadAllBytes(module);
+            // The header is the magic, the version, the hash of the instructions, and then the hash of the table of runtime operations
+            bytes[12] ^= 1;
+            var other = Path.Combine(run.Temp, "other.tcsb");
+            File.WriteAllBytes(other, bytes);
+            var refused = await run.Exec(Tcsvm(site), [other]);
+            run.Check(!refused.Ok && refused.Text.Contains("runtime operation table mismatch"), "a module of another table of operations is not refused: " + refused.Text);
+        });
         // host_test.c registers the surface of stub.cs as host functions and calls the entries of Game.
         // With the Reject.cs module, loading is rejected when the registration does not match the structs of the module
         yield return new Test("tcs.vm.host", ["tcs", "tcs-scripts"], async run =>

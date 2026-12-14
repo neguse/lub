@@ -67,7 +67,7 @@ public class IlStaticRefTests
     {
         var e = Returned(Program("TinySystem.Random", expr, usings));
         var call = Assert.IsType<IlCall>(e);
-        Assert.Equal("TinySystem.Random.Shared", call.Callee);
+        Assert.Equal(BuiltinOp.RandomShared, call.Op);
         Assert.Empty(call.Args);
         Assert.Equal(IlTypeKind.Random, call.Ty!.Kind);
     }
@@ -218,13 +218,13 @@ public class IlStaticRefTests
 
     // A collection call on struct elements carries only the values: the equality and the copy of the element follow from its type
     [Theory]
-    [InlineData("bool", "Data.list.Contains(new S())", "List.Contains", 2)]
-    [InlineData("int", "Data.list.IndexOf(new S())", "List.IndexOf", 2)]
-    [InlineData("bool", "Data.list.Remove(new S())", "List.Remove", 2)]
-    [InlineData("bool", "Data.queue.Contains(new S())", "TcsQueue.Contains", 2)]
-    [InlineData("System.Collections.Generic.List<S>", "Data.list.GetRange(0, 1)", "List.GetRange", 3)]
-    [InlineData("System.Collections.Generic.List<S>", "new System.Collections.Generic.List<S>(Data.list)", "List.Copy", 1)]
-    public void CollectionCallOnStructElementsTakesOnlyValues(string type, string expr, string callee, int count)
+    [InlineData("bool", "Data.list.Contains(new S())", BuiltinOp.ListContains, 2)]
+    [InlineData("int", "Data.list.IndexOf(new S())", BuiltinOp.ListIndexOf, 2)]
+    [InlineData("bool", "Data.list.Remove(new S())", BuiltinOp.ListRemove, 2)]
+    [InlineData("bool", "Data.queue.Contains(new S())", BuiltinOp.QueueContains, 2)]
+    [InlineData("System.Collections.Generic.List<S>", "Data.list.GetRange(0, 1)", BuiltinOp.ListGetRange, 3)]
+    [InlineData("System.Collections.Generic.List<S>", "new System.Collections.Generic.List<S>(Data.list)", BuiltinOp.ListCopy, 1)]
+    public void CollectionCallOnStructElementsTakesOnlyValues(string type, string expr, BuiltinOp op, int count)
     {
         var program = Program(type, expr, """
             public struct S { public int X; }
@@ -235,7 +235,7 @@ public class IlStaticRefTests
             }
             """);
         var call = Assert.IsType<IlCall>(Returned(program));
-        Assert.Equal(callee, call.Callee);
+        Assert.Equal(op, call.Op);
         Assert.Equal(count, call.Args.Count);
     }
 

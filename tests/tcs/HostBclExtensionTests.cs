@@ -1,8 +1,8 @@
 namespace TinyCs.Tests;
 
 // Adds BCL APIs that also work on real .NET to the allowlist. In IL:
-//   Environment.GetEnvironmentVariable → __tcs_getenv
-//   int.Parse / float.Parse            → __tcs_iparse / __tcs_fparse
+//   Environment.GetEnvironmentVariable → GetEnv
+//   int.Parse / float.Parse            → IntParse / FloatParse
 //   foreach (var r in s.EnumerateRunes()) + r.Value → IlForeachRunes
 public class HostBclExtensionTests
 {

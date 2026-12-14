@@ -94,7 +94,7 @@ def compiler(*names):
 # source → AST → symbol table → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
-    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs"), []),
+    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs"), ["shared"]),
     "symbols": (compiler("Types.cs", "Identity.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
@@ -109,7 +109,7 @@ LAYERS = {
     "lowering": (compiler("Instantiate.cs", "LowerPatterns.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
-                    "IlBuiltins.cs", "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
+                    "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
     "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
     "c": (files("src/tcs/CBackend", ".cs"), ["shared", "image", "il"]),
@@ -534,9 +534,9 @@ PREDICATES = [
      lambda: il_kinds(r"Il(While|Do|NumericFor|Foreach\w*|As|With|Switch\w*)")),
     ("il-ops-at-roots", "IL の操作 (call、allocation、store、check) は文の根にしか置けず、fault しうる場所としない場所の区別を IL の型で表す", False,
      il_ops_are_roots),
-    ("builtins-by-number", "組み込みの操作は 1 つの表にあり、IL は表の操作を指し、VM と C は番号で結ぶ", False,
+    ("builtins-by-number", "組み込みの操作は 1 つの表にあり、IL は表の操作を指し、VM と C は番号で結ぶ", True,
      lambda: find(layer("il"), r"\brecord\s+IlCall\s*\(\s*string\b") + find(EMITTERS, r"\bnew\s+LibCall\s*\(\s*\"", strings=True)
-     + find(["src/tcs-vm/tcsvm_load.c"], r"tvm_intrinsics\[\w+\]\.name")),
+     + find(["src/tcs-vm/tcsvm_load.c"], r"tvm_intrinsics\[\w+\]\.name") + find(ALL_CS, r"\bIlBuiltins\b|\b(Intrinsic|IntrinsicNames|IntrinsicPrefixes)\(")),
     ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", False,
      lambda: il_expressions_holding(r"\b(IlBlock|IlStat|IlStmt)\b")
      + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")),

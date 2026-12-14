@@ -164,6 +164,13 @@ static uint64_t rd_u64(Reader *r) {
   return lo | (hi << 32);
 }
 
+/* FNV-1a over the bytes of text, from h */
+static uint32_t fnv(uint32_t h, const char *text) {
+  for (const char *s = text; *s; s++)
+    h = (h ^ (uint8_t)*s) * 16777619u;
+  return h;
+}
+
 static uint32_t op_abi_hash(void) {
   static const char *const names[] = {
 #define TVM_OP_NAME(name) #name,
@@ -172,9 +179,24 @@ static uint32_t op_abi_hash(void) {
   };
   uint32_t h = 2166136261u;
   for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-    for (const char *s = names[i]; *s; s++)
-      h = (h ^ (uint8_t)*s) * 16777619u;
-    h = (h ^ (uint8_t)',') * 16777619u;
+    h = fnv(h, names[i]);
+    h = fnv(h, ",");
+  }
+  return h;
+}
+
+/* The hash of the runtime operations (tcsvm_builtins.h), as BuiltinTable.Hash
+   computes it: per row "name:params:rets:", + or - for a function, then "," */
+static uint32_t builtin_abi_hash(void) {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < tvm_nintrinsics; i++) {
+    const TvmIntrinsic *in = &tvm_intrinsics[i];
+    h = fnv(h, in->name);
+    h = fnv(h, ":");
+    h = fnv(h, in->params);
+    h = fnv(h, ":");
+    h = fnv(h, in->rets);
+    h = fnv(h, in->fn ? ":+," : ":-,");
   }
   return h;
 }
@@ -207,6 +229,11 @@ static bool parse(TvmVm *vm, Reader *r) {
   if (rd_u32(r) != op_abi_hash()) {
     tvm_set_error(vm,
                   ".tcsb op table mismatch (rebuild tcs and tcsvm together)");
+    return false;
+  }
+  if (rd_u32(r) != builtin_abi_hash()) {
+    tvm_set_error(vm, ".tcsb runtime operation table mismatch (rebuild tcs "
+                      "and tcsvm together)");
     return false;
   }
 
@@ -284,33 +311,34 @@ static bool parse(TvmVm *vm, Reader *r) {
     vm->selectors[i].functype = rd_u16(r);
   }
 
-  /* Runtime functions are looked up by name (names the VM does not have are a
-   * load error) */
+  /* The functions CALLR calls: a runtime operation by its number (one the VM
+   * has a function for), or a host function by name */
   n = rd_u32(r);
-  if (!count_ok(r, n, 4))
+  if (!count_ok(r, n, 5))
     goto bad;
   vm->intrinsics =
       (const TvmIntrinsic **)calloc(n ? n : 1, sizeof(TvmIntrinsic *));
   vm->nintrinsics = n;
   for (uint32_t i = 0; i < n && !r->bad; i++) {
-    const char *name = str_at(vm, rd_u32(r));
+    uint8_t kind = rd_u8(r);
+    uint32_t x = rd_u32(r);
+    if (kind == TVM_CALL_BUILTIN) {
+      if (x >= tvm_nintrinsics || !tvm_intrinsics[x].fn) {
+        tvm_set_error(vm, "runtime operation %u has no function", x);
+        return false;
+      }
+      vm->intrinsics[i] = &tvm_intrinsics[x];
+      continue;
+    }
+    const char *name = str_at(vm, x);
     size_t k = 0;
-    while (k < tvm_nintrinsics && strcmp(tvm_intrinsics[k].name, name) != 0)
-      k++;
-    if (k < tvm_nintrinsics) {
-      vm->intrinsics[i] = &tvm_intrinsics[k];
-      continue;
-    }
-    for (k = 0; k < vm->nhosts && strcmp(vm->hosts[k].name, name) != 0; k++)
+    for (; k < vm->nhosts && strcmp(vm->hosts[k].name, name) != 0; k++)
       ;
-    if (k < vm->nhosts) {
-      vm->intrinsics[i] = &vm->hosts[k];
-      continue;
-    }
-    {
-      tvm_set_error(vm, "unknown runtime function %s", name);
+    if (kind != TVM_CALL_HOST || k == vm->nhosts) {
+      tvm_set_error(vm, "unknown host function %s", name);
       return false;
     }
+    vm->intrinsics[i] = &vm->hosts[k];
   }
 
   n = rd_u32(r);

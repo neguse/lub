@@ -386,7 +386,7 @@ public class OperatorOverloadTests
     }
 
     // Even when the operator's result type is int / an argument is string, the operator is called instead of
-    // turning into the built-in integer division (__tcs_idiv) or string concatenation (..).
+    // turning into the built-in integer division (IntDiv) or string concatenation (..).
     [Fact]
     public void Operators_WithPrimitiveResultOrOperand_CallOperator()
     {

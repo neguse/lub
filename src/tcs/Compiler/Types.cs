@@ -720,6 +720,8 @@ public sealed class Symbol
     public string Builtin = "";
     // Owner key of a built-in member (the owner in the Builtins table)
     public string BuiltinOwner = "";
+    // The runtime operation a call of a built-in member is (a row of BuiltinTable). Null for any other member
+    public BuiltinRow? Row;
     public bool IsExtension;
     // Constraints of the method's type arguments (same order as TypeParams)
     public List<List<TypeSym>>? TypeParamConstraints;
