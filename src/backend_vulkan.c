@@ -38,12 +38,14 @@
 //     resume it with LOAD ops (D3D12 allows these mid-pass, Vulkan doesn't).
 //   * D3D-style clip conventions via negative viewport height; front face
 //     stays clockwise to match the d3d12 backend.
+//   * The main pass draws into the process's main image. With a window,
+//     end_frame acquires a swapchain image, blits the main image into it and
+//     presents it; without one (--headless) there is no surface or swapchain.
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
 #include "spirv_layout.h"
-#include "stb_image_write.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
 #endif
@@ -81,12 +83,10 @@ static PFN_vkWaitSemaphores vkb_WaitSemaphores;
 #define KDESC_POOL_SETS 4096
 #define KSET_MAX_BINDINGS 16
 #define KSET_CACHE_MIN 256 // Power of 2
-// How long begin_frame waits for a swapchain image. Longer than any refresh
+// How long end_frame waits for a swapchain image. Longer than any refresh
 // interval, so FIFO pacing never hits it; a compositor that stops returning
 // images (window not shown, display off) then costs one wait per frame instead
 // of stalling the main loop, which keeps processing events such as quit.
-// A frame that is to be captured waits without limit instead, so the capture
-// is of that frame and not of a later one.
 #define KACQUIRE_TIMEOUT_NS 100000000ull
 
 // --- upload arena -----------------------------------------------------------
@@ -259,34 +259,26 @@ typedef struct VkbState {
   FrameCtx frames[KFRAMES_IN_FLIGHT];
   int slot;
 
+  // The window's swapchain (none without a window, or with XR). XR uses
+  // sc_format and sw_w / sw_h for its eye images.
   VkSwapchainKHR swapchain;
   VkFormat sc_format;
-  SglPixelFormat sc_fmt_sgl;
   VkImage sc_images[KMAX_SWAPCHAIN_IMAGES];
-  VkImageView sc_views[KMAX_SWAPCHAIN_IMAGES];
-  VkImageLayout sc_layouts[KMAX_SWAPCHAIN_IMAGES];
   VkSemaphore render_done_sems[KMAX_SWAPCHAIN_IMAGES];
   uint32_t sc_count;
   uint32_t bb_index;
   int sw_w, sw_h;
   bool need_recreate;
 
-  // Default depth buffer for swapchain passes. pass.c reports
-  // SGL_PF_DEPTH24_STENCIL8 as the swapchain pass depth format (pipeline
-  // cache key); depth24_fmt is what that maps to on this device.
+  // What SGL_PF_DEPTH24_STENCIL8 maps to on this device.
   VkFormat depth24_fmt;
-  VkImage depth_img;
-  VkDeviceMemory depth_mem;
-  VkImageView depth_view;
-  VkImageLayout depth_layout;
-  int depth_w, depth_h;
 
   VkCommandPool oneshot_pool;
 
   bool recording;
+  // A swapchain image was acquired for this frame's present
   bool have_acquired;
   bool acquire_waited;
-  bool submitted_before_present;
 
   // Current pass state (for suspend/resume around mid-pass barriers/copies).
   bool in_pass;
@@ -1044,83 +1036,11 @@ static void vkb_transition(VkbImage *im, VkImageLayout to) {
   // frame-recording case: leave the pass suspended, caller resumes once.
 }
 
-// --- swapchain / default depth
+// --- swapchain
 // ---------------------------------------------------
 
-static void vkb_destroy_default_depth(void) {
-  if (g.depth_view)
-    vkDestroyImageView(g.device, g.depth_view, NULL);
-  if (g.depth_img)
-    vkDestroyImage(g.device, g.depth_img, NULL);
-  if (g.depth_mem)
-    vkFreeMemory(g.device, g.depth_mem, NULL);
-  g.depth_view = VK_NULL_HANDLE;
-  g.depth_img = VK_NULL_HANDLE;
-  g.depth_mem = VK_NULL_HANDLE;
-  g.depth_w = g.depth_h = 0;
-}
-
-static bool vkb_ensure_default_depth(int w, int h) {
-  if (g.depth_img && g.depth_w == w && g.depth_h == h)
-    return true;
-  vkb_destroy_default_depth();
-
-  VkImageCreateInfo ii = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-      .imageType = VK_IMAGE_TYPE_2D,
-      .format = g.depth24_fmt,
-      .extent = {(uint32_t)w, (uint32_t)h, 1},
-      .mipLevels = 1,
-      .arrayLayers = 1,
-      .samples = VK_SAMPLE_COUNT_1_BIT,
-      .tiling = VK_IMAGE_TILING_OPTIMAL,
-      .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-      .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-  };
-  if (vkCreateImage(g.device, &ii, NULL, &g.depth_img) != VK_SUCCESS) {
-    SDL_Log("vk: default depth create failed (%dx%d)", w, h);
-    return false;
-  }
-  VkMemoryRequirements mr;
-  vkGetImageMemoryRequirements(g.device, g.depth_img, &mr);
-  uint32_t idx;
-  if (!vkb_find_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                         &idx)) {
-    SDL_Log("vk: default depth: no memory type");
-    return false;
-  }
-  VkMemoryAllocateInfo ai = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = mr.size,
-      .memoryTypeIndex = idx,
-  };
-  if (vkAllocateMemory(g.device, &ai, NULL, &g.depth_mem) != VK_SUCCESS ||
-      vkBindImageMemory(g.device, g.depth_img, g.depth_mem, 0) != VK_SUCCESS) {
-    SDL_Log("vk: default depth: alloc/bind failed");
-    return false;
-  }
-  VkImageViewCreateInfo vi = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-      .image = g.depth_img,
-      .viewType = VK_IMAGE_VIEW_TYPE_2D,
-      .format = g.depth24_fmt,
-      .subresourceRange = {vkb_aspect(g.depth24_fmt, false), 0, 1, 0, 1},
-  };
-  if (vkCreateImageView(g.device, &vi, NULL, &g.depth_view) != VK_SUCCESS) {
-    SDL_Log("vk: default depth: view create failed");
-    return false;
-  }
-  g.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-  g.depth_w = w;
-  g.depth_h = h;
-  return true;
-}
-
-static void vkb_destroy_swapchain_views(void) {
+static void vkb_destroy_swapchain_sems(void) {
   for (uint32_t i = 0; i < g.sc_count; ++i) {
-    if (g.sc_views[i])
-      vkDestroyImageView(g.device, g.sc_views[i], NULL);
-    g.sc_views[i] = VK_NULL_HANDLE;
     if (g.render_done_sems[i])
       vkDestroySemaphore(g.device, g.render_done_sems[i], NULL);
     g.render_done_sems[i] = VK_NULL_HANDLE;
@@ -1145,8 +1065,8 @@ static bool vkb_create_swapchain(void) {
   if (extent.width == 0 || extent.height == 0)
     return false; // minimized; retry next frame
 
-  // Pick a format: prefer RGBA8 (matches the other backends' goldens),
-  // else BGRA8, else whatever the surface offers first. Only SRGB_NONLINEAR
+  // Pick a format: prefer RGBA8, else BGRA8 (both take the main image's bytes
+  // as they are), else whatever the surface offers first. Only SRGB_NONLINEAR
   // colorspace entries qualify — anything else needs
   // VK_EXT_swapchain_colorspace, which we don't enable.
   uint32_t nfmt = 0;
@@ -1171,16 +1091,13 @@ static bool vkb_create_swapchain(void) {
       chosen = fmts[i];
   }
   g.sc_format = chosen.format;
-  g.sc_fmt_sgl =
-      (chosen.format == VK_FORMAT_B8G8R8A8_UNORM) ? SGL_PF_BGRA8 : SGL_PF_RGBA8;
 
   uint32_t count = caps.minImageCount + 1;
   if (caps.maxImageCount > 0 && count > caps.maxImageCount)
     count = caps.maxImageCount;
 
-  VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-  if (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
-    usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // --capture reads it back
+  // end_frame blits the main image into it
+  VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
   VkSwapchainKHR old = g.swapchain;
   VkSwapchainCreateInfoKHR sci = {
@@ -1204,7 +1121,7 @@ static bool vkb_create_swapchain(void) {
     SDL_Log("vk: vkCreateSwapchainKHR failed");
     return false;
   }
-  vkb_destroy_swapchain_views();
+  vkb_destroy_swapchain_sems();
   if (old)
     vkDestroySwapchainKHR(g.device, old, NULL);
   g.swapchain = sc;
@@ -1218,18 +1135,6 @@ static bool vkb_create_swapchain(void) {
   vkGetSwapchainImagesKHR(g.device, g.swapchain, &n, g.sc_images);
   g.sc_count = n;
   for (uint32_t i = 0; i < n; ++i) {
-    VkImageViewCreateInfo vi = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = g.sc_images[i],
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = g.sc_format,
-        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
-    };
-    if (vkCreateImageView(g.device, &vi, NULL, &g.sc_views[i]) != VK_SUCCESS) {
-      SDL_Log("vk: swapchain view create failed");
-      return false;
-    }
-    g.sc_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
     VkSemaphoreCreateInfo si = {.sType =
                                     VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(g.device, &si, NULL, &g.render_done_sems[i]) !=
@@ -1240,7 +1145,7 @@ static bool vkb_create_swapchain(void) {
   }
   g.sw_w = (int)extent.width;
   g.sw_h = (int)extent.height;
-  return vkb_ensure_default_depth(g.sw_w, g.sw_h);
+  return true;
 }
 
 static bool vkb_recreate_swapchain(void) {
@@ -1404,7 +1309,7 @@ static bool vkb_pick_device(void) {
     if (!vkb_device_support(devs[i], props.apiVersion, exts, &n_exts, &dynamic))
       continue;
 
-    // Need one family with graphics + present.
+    // Need one family with graphics (+ present with a window).
     uint32_t nq = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nq, NULL);
     VkQueueFamilyProperties qs[32];
@@ -1415,8 +1320,8 @@ static bool vkb_pick_device(void) {
     for (uint32_t q = 0; q < nq; ++q) {
       if (!(qs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT))
         continue;
-      VkBool32 present = g.xr;
-      if (!g.xr)
+      VkBool32 present = !g.surface;
+      if (g.surface)
         vkGetPhysicalDeviceSurfaceSupportKHR(devs[i], q, g.surface, &present);
       if (present) {
         fam = (int)q;
@@ -1515,10 +1420,12 @@ static bool vkb_init(Process *proc) {
     }
   }
 
+  // The window's surface; neither with XR nor without a window
+  bool window = !g.xr && proc->window;
   Uint32 n_sdl_ext = 0;
   const char *const *sdl_exts =
-      g.xr ? NULL : SDL_Vulkan_GetInstanceExtensions(&n_sdl_ext);
-  if (!g.xr && !sdl_exts) {
+      window ? SDL_Vulkan_GetInstanceExtensions(&n_sdl_ext) : NULL;
+  if (window && !sdl_exts) {
     SDL_Log("vk: SDL_Vulkan_GetInstanceExtensions failed: %s", SDL_GetError());
     return false;
   }
@@ -1571,7 +1478,7 @@ static bool vkb_init(Process *proc) {
     }
   }
 
-  if (!g.xr &&
+  if (window &&
       !SDL_Vulkan_CreateSurface(proc->window, g.instance, NULL, &g.surface)) {
     SDL_Log("vk: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
     return false;
@@ -1619,7 +1526,7 @@ static bool vkb_init(Process *proc) {
   uint32_t n_dev_exts = 0;
   for (uint32_t i = 0; i < g.n_device_exts; ++i)
     dev_exts[n_dev_exts++] = g.device_exts[i];
-  if (!g.xr)
+  if (window)
     dev_exts[n_dev_exts++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
   VkDeviceCreateInfo dci = {
       .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -1728,7 +1635,6 @@ static bool vkb_init(Process *proc) {
       return false;
     lubxr_size(&g.sw_w, &g.sw_h);
     g.sc_format = VK_FORMAT_R8G8B8A8_SRGB;
-    g.sc_fmt_sgl = SGL_PF_RGBA8_SRGB;
     ImageDesc depth = {.fmt = SGL_PF_DEPTH24_STENCIL8,
                        .w = g.sw_w,
                        .h = g.sw_h,
@@ -1740,13 +1646,16 @@ static bool vkb_init(Process *proc) {
     }
   } else
 #endif
-      if (!vkb_create_swapchain())
+      if (window && !vkb_create_swapchain())
     return false;
   if (!vkb_make_dummies())
     return false;
 
-  SDL_Log("vk: initialized (%dx%d, %d frames in flight, %s)", g.sw_w, g.sw_h,
-          KFRAMES_IN_FLIGHT, g.sc_fmt_sgl == SGL_PF_BGRA8 ? "bgra8" : "rgba8");
+  SDL_Log("vk: initialized (%s, %d frames in flight)",
+          g.xr     ? "XR"
+          : window ? "window"
+                   : "no window",
+          KFRAMES_IN_FLIGHT);
   return true;
 }
 
@@ -1831,8 +1740,7 @@ static void vkb_shutdown(Process *proc) {
     vkDestroyCommandPool(g.device, g.oneshot_pool, NULL);
   for (int i = 0; i < g.n_render_passes; ++i)
     vkDestroyRenderPass(g.device, g.render_passes[i].pass, NULL);
-  vkb_destroy_default_depth();
-  vkb_destroy_swapchain_views();
+  vkb_destroy_swapchain_sems();
   if (g.swapchain)
     vkDestroySwapchainKHR(g.device, g.swapchain, NULL);
   if (g.timeline)
@@ -1908,7 +1816,7 @@ static bool vkb_timestamp(Process *proc, uint32_t index) {
 }
 
 static void vkb_begin_frame(Process *proc, int *out_w, int *out_h) {
-  if (!g.xr && (proc->pending_resize || g.need_recreate)) {
+  if (g.surface && (proc->pending_resize || g.need_recreate)) {
     proc->pending_resize = false;
     g.need_recreate = false;
     if (!vkb_recreate_swapchain())
@@ -1944,7 +1852,6 @@ static void vkb_begin_frame(Process *proc, int *out_w, int *out_h) {
                         GPU_TIME_STAMPS);
   g.acquire_waited = false;
   g.have_acquired = false;
-  g.submitted_before_present = false;
   g_current_pip = NULL;
   memset(&g_bound, 0, sizeof(g_bound));
   g_uniforms_dirty[0] = g_uniforms_dirty[1] = true;
@@ -1952,58 +1859,66 @@ static void vkb_begin_frame(Process *proc, int *out_w, int *out_h) {
   // callers re-apply uniforms every draw, so just invalidate.
   memset(g_uniforms, 0, sizeof(g_uniforms));
 
-  if (g.swapchain && !g.need_recreate) {
-    uint64_t timeout = capture_state_due(&proc->capture, proc->frame_index)
-                           ? UINT64_MAX
-                           : KACQUIRE_TIMEOUT_NS;
-    VkResult r =
-        vkAcquireNextImageKHR(g.device, g.swapchain, timeout, f->acquire_sem,
-                              VK_NULL_HANDLE, &g.bb_index);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
-      if (vkb_recreate_swapchain())
-        r = vkAcquireNextImageKHR(g.device, g.swapchain, timeout,
-                                  f->acquire_sem, VK_NULL_HANDLE, &g.bb_index);
-    }
-    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
-      g.have_acquired = true;
-      // Present leaves the contents undefined; the frame's first swapchain
-      // pass starts from UNDEFINED, so a LOAD there reads undefined contents.
-      g.sc_layouts[g.bb_index] = VK_IMAGE_LAYOUT_UNDEFINED;
-      if (r == VK_SUBOPTIMAL_KHR)
-        g.need_recreate = true;
-    } else if (r != VK_TIMEOUT && r != VK_NOT_READY) {
-      SDL_Log("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
-    }
-    // No image: the frame still runs and submits its offscreen work; only
-    // the swapchain pass and the present are skipped.
-  }
-
 #if defined(LUB_HAS_OPENXR)
   if (g.xr && !lubxr_begin_frame())
     proc->quit_requested = true;
 #endif
-  if (out_w)
-    *out_w = g.sw_w;
-  if (out_h)
-    *out_h = g.sw_h;
+  if (g.swapchain || g.xr) {
+    if (out_w)
+      *out_w = g.sw_w;
+    if (out_h)
+      *out_h = g.sw_h;
+  }
+}
+
+// Acquires a swapchain image and records the blit of the main image into it.
+// false when there is none to present this frame.
+static bool vkb_blit_to_swapchain(VkCommandBuffer cmd, VkbImage *main) {
+  if (!g.swapchain || g.need_recreate || !main)
+    return false;
+  VkResult r = vkAcquireNextImageKHR(g.device, g.swapchain, KACQUIRE_TIMEOUT_NS,
+                                     g.frames[g.slot].acquire_sem,
+                                     VK_NULL_HANDLE, &g.bb_index);
+  if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR)
+    g.need_recreate = true;
+  if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+    if (r != VK_TIMEOUT && r != VK_NOT_READY && r != VK_ERROR_OUT_OF_DATE_KHR)
+      SDL_Log("vk: vkAcquireNextImageKHR failed (%d)", (int)r);
+    return false;
+  }
+  VkImage sc = g.sc_images[g.bb_index];
+  vkb_image_barrier(cmd, main->img, VK_IMAGE_ASPECT_COLOR_BIT, main->layout,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  main->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  // Present leaves the contents undefined, and the blit writes all of it
+  vkb_image_barrier(cmd, sc, VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  // The extents differ only while the window is being resized, or when the
+  // main image has a fixed size (Process.fixed_w)
+  VkImageBlit blit = {
+      .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+      .srcOffsets = {{0, 0, 0}, {main->w, main->h, 1}},
+      .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+      .dstOffsets = {{0, 0, 0}, {g.sw_w, g.sw_h, 1}},
+  };
+  vkCmdBlitImage(cmd, main->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sc,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
+                 VK_FILTER_LINEAR);
+  vkb_image_barrier(cmd, sc, VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+  return true;
 }
 
 static void vkb_end_frame(Process *proc) {
-  (void)proc;
-  if (g.recording) {
-    if (g.have_acquired) {
-      vkb_image_barrier(g.frames[g.slot].cmd, g.sc_images[g.bb_index],
-                        VK_IMAGE_ASPECT_COLOR_BIT, g.sc_layouts[g.bb_index],
-                        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-      g.sc_layouts[g.bb_index] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    }
-    vkEndCommandBuffer(g.frames[g.slot].cmd);
-    vkb_submit_cmd(g.frames[g.slot].cmd, /*signal_present=*/g.have_acquired);
-    g.recording = false;
-  } else if (!g.submitted_before_present) {
+  if (!g.recording)
     return;
-  }
-  g.submitted_before_present = false;
+  VkCommandBuffer cmd = g.frames[g.slot].cmd;
+  g.have_acquired = vkb_blit_to_swapchain(cmd, (VkbImage *)proc->main_color);
+  vkEndCommandBuffer(cmd);
+  vkb_submit_cmd(cmd, /*signal_present=*/g.have_acquired);
+  g.recording = false;
   if (g_skipped_draws || g_skipped_dispatches) {
     SDL_Log("vk: skipped %d draws and %d dispatches this frame: descriptor "
             "sets or uniforms could not be allocated (last error %d)",
@@ -2066,52 +1981,27 @@ static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
   g.pass_n_targets = 0;
 
   if (nct == 1 && d->targets[0] == 0 && !d->depth_target) {
-    // Swapchain pass.
-    VkImageView color_view = VK_NULL_HANDLE;
-    VkImageView depth_view = g.depth_view;
-    g.pass_depth_fmt = g.depth24_fmt;
+    // An XR eye.
 #if defined(LUB_HAS_OPENXR)
-    if (g.xr) {
-      XrEyeImage image;
-      if (d->xr_eye < 0 || !lubxr_eye_image(d->xr_eye, &image))
-        return;
-      color_view = image.view;
-      VkbImage *depth = g.xr_depth[image.eye];
-      depth_view = depth->attach_view;
-      g.pass_depth_fmt = depth->vkfmt;
-      vkb_memory_barrier(cmd);
-      vkb_image_barrier(cmd, depth->img, vkb_aspect(depth->vkfmt, false),
-                        depth->layout,
-                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-      depth->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-      if (image.first_pass) {
-        vkb_image_barrier(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                          VK_IMAGE_LAYOUT_UNDEFINED,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        load_op = VK_ATTACHMENT_LOAD_OP_CLEAR;
-      }
-      lubxr_mark_rendered(image.eye);
-    } else
-#endif
-    {
-      if (!g.have_acquired)
-        return;
-      vkb_image_barrier(cmd, g.sc_images[g.bb_index], VK_IMAGE_ASPECT_COLOR_BIT,
-                        g.sc_layouts[g.bb_index],
+    XrEyeImage image;
+    if (!g.xr || d->xr_eye < 0 || !lubxr_eye_image(d->xr_eye, &image))
+      return;
+    VkbImage *depth = g.xr_depth[image.eye];
+    vkb_memory_barrier(cmd);
+    vkb_image_barrier(cmd, depth->img, vkb_aspect(depth->vkfmt, false),
+                      depth->layout,
+                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    depth->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    if (image.first_pass) {
+      vkb_image_barrier(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-      g.sc_layouts[g.bb_index] = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-      color_view = g.sc_views[g.bb_index];
+      load_op = VK_ATTACHMENT_LOAD_OP_CLEAR;
     }
-    if (!g.xr &&
-        g.depth_layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
-      vkb_image_barrier(cmd, g.depth_img, vkb_aspect(g.depth24_fmt, false),
-                        g.depth_layout,
-                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-      g.depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    }
+    lubxr_mark_rendered(image.eye);
     g.pass_colors[0] = (VkRenderingAttachmentInfo){
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = color_view,
+        .imageView = image.view,
         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = load_op,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
@@ -2122,15 +2012,19 @@ static void vkb_begin_pass(Process *proc, const PassBeginDesc *d) {
     g.pass_n_colors = 1;
     g.pass_depth = (VkRenderingAttachmentInfo){
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = depth_view,
+        .imageView = depth->attach_view,
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         .loadOp = load_op,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
     };
     g.pass_depth.clearValue.depthStencil.depth = 1.0f;
+    g.pass_depth_fmt = depth->vkfmt;
     g.pass_has_depth = true;
     w = g.sw_w;
     h = g.sw_h;
+#else
+    return;
+#endif
   } else {
     // Offscreen pass (color targets and/or depth-only).
     for (int i = 0; i < nct; ++i) {
@@ -3829,155 +3723,104 @@ static void vkb_destroy_readback(BackendReadback h) {
 // --- capture
 // -----------------------------------------------------------------------
 
-// Copy the current backbuffer (XR: both eyes side by side) to a host buffer,
-// submit the frame command buffer (without presenting) and wait, then write
-// the PNG. end_frame sees submitted_before_present and only presents.
-static bool vkb_capture(Process *proc, const char *path) {
-  (void)proc;
-  VkImage images[2];
-  int count = 1;
-  VkImageLayout from, to;
 #if defined(LUB_HAS_OPENXR)
-  if (g.xr) {
-    // A frame missing an eye never reaches the headset, so the capture slips
-    // past it.
-    if (!g.recording || !lubxr_rendered())
-      return false;
-    for (int eye = 0; eye < 2; ++eye) {
-      XrEyeImage image;
-      if (!lubxr_eye_image(eye, &image))
-        return false;
-      images[eye] = image.image;
-    }
-    count = 2;
-    from = to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  } else
-#endif
-  {
-    if (!g.recording || !g.have_acquired) {
-      SDL_Log("vk: capture: no open frame");
-      return false;
-    }
-    images[0] = g.sc_images[g.bb_index];
-    from = g.sc_layouts[g.bb_index];
-    to = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-  }
-  int w = g.sw_w * count, h = g.sw_h;
-  size_t pitch = (size_t)w * 4;
-  VkBuffer rb = VK_NULL_HANDLE;
-  VkDeviceMemory rb_mem = VK_NULL_HANDLE;
-  if (!vkb_alloc_buffer(pitch * h, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+// The eyes side by side, copied into one readback like
+// vkb_request_readback_image does with an image.
+static XrCapture vkb_request_xr_capture(Process *proc, BackendReadback *out) {
+  (void)proc;
+  *out = 0;
+  if (!g.xr)
+    return XR_CAPTURE_NONE;
+  XrEyeImage eyes[2];
+  if (!g.recording || !lubxr_rendered() || !lubxr_eye_image(0, &eyes[0]) ||
+      !lubxr_eye_image(1, &eyes[1]))
+    return XR_CAPTURE_LATER;
+  int w = g.sw_w, h = g.sw_h;
+  VkbReadbackRequest *req =
+      (VkbReadbackRequest *)calloc(1, sizeof(VkbReadbackRequest));
+  if (!req)
+    return XR_CAPTURE_LATER;
+  req->w = w * 2;
+  req->h = h;
+  req->src_fmt = SGL_PF_RGBA8;
+  if (!vkb_alloc_buffer((VkDeviceSize)req->w * 4 * h,
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                        &rb, &rb_mem)) {
-    SDL_Log("vk: capture: readback alloc failed");
-    return false;
+                        &req->buf, &req->mem)) {
+    SDL_Log("vk: XR capture: readback alloc failed");
+    free(req);
+    return XR_CAPTURE_LATER;
   }
-
   VkCommandBuffer cmd = g.frames[g.slot].cmd;
-  for (int i = 0; i < count; ++i) {
-    vkb_image_barrier(cmd, images[i], VK_IMAGE_ASPECT_COLOR_BIT, from,
+  for (int eye = 0; eye < 2; ++eye) {
+    vkb_image_barrier(cmd, eyes[eye].image, VK_IMAGE_ASPECT_COLOR_BIT,
+                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy region = {
-        .bufferOffset = (VkDeviceSize)i * g.sw_w * 4,
-        .bufferRowLength = (uint32_t)w,
+        .bufferOffset = (VkDeviceSize)eye * w * 4,
+        .bufferRowLength = (uint32_t)req->w,
         .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .imageExtent = {(uint32_t)g.sw_w, (uint32_t)h, 1},
+        .imageExtent = {(uint32_t)w, (uint32_t)h, 1},
     };
-    vkCmdCopyImageToBuffer(cmd, images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           rb, 1, &region);
-    vkb_image_barrier(cmd, images[i], VK_IMAGE_ASPECT_COLOR_BIT,
-                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to);
+    vkCmdCopyImageToBuffer(cmd, eyes[eye].image,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, req->buf, 1,
+                           &region);
+    vkb_image_barrier(cmd, eyes[eye].image, VK_IMAGE_ASPECT_COLOR_BIT,
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   }
-  if (!g.xr)
-    g.sc_layouts[g.bb_index] = to;
-
-  vkEndCommandBuffer(cmd);
-  vkb_submit_cmd(cmd, /*signal_present=*/g.have_acquired);
-  g.recording = false;
-  g.submitted_before_present = true;
-  vkb_wait_idle();
-
-  uint8_t *mapped = NULL;
-  if (vkMapMemory(g.device, rb_mem, 0, VK_WHOLE_SIZE, 0, (void **)&mapped) !=
-      VK_SUCCESS) {
-    SDL_Log("vk: capture: map failed");
-    vkDestroyBuffer(g.device, rb, NULL);
-    vkFreeMemory(g.device, rb_mem, NULL);
-    return false;
-  }
-  uint8_t *rgba = (uint8_t *)malloc(pitch * h);
-  if (!rgba) {
-    vkUnmapMemory(g.device, rb_mem);
-    vkDestroyBuffer(g.device, rb, NULL);
-    vkFreeMemory(g.device, rb_mem, NULL);
-    return false;
-  }
-  if (g.sc_fmt_sgl == SGL_PF_BGRA8) {
-    for (int y = 0; y < h; ++y) {
-      const uint8_t *srow = mapped + pitch * y;
-      uint8_t *drow = rgba + pitch * y;
-      for (int x = 0; x < w; ++x) {
-        drow[x * 4 + 0] = srow[x * 4 + 2];
-        drow[x * 4 + 1] = srow[x * 4 + 1];
-        drow[x * 4 + 2] = srow[x * 4 + 0];
-        drow[x * 4 + 3] = srow[x * 4 + 3];
-      }
-    }
-  } else {
-    memcpy(rgba, mapped, pitch * h);
-  }
-  vkUnmapMemory(g.device, rb_mem);
-  vkDestroyBuffer(g.device, rb, NULL);
-  vkFreeMemory(g.device, rb_mem, NULL);
-
-  int ok = stbi_write_png(path, w, h, 4, rgba, (int)pitch);
-  free(rgba);
-  if (!ok) {
-    SDL_Log("vk: capture: stbi_write_png failed");
-    return false;
-  }
-  return true;
+  VkMemoryBarrier2 host = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+      .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+      .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
+      .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+  };
+  VkDependencyInfo di = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+      .memoryBarrierCount = 1,
+      .pMemoryBarriers = &host,
+  };
+  vkCmdPipelineBarrier2(cmd, &di);
+  req->next = g_frame_readbacks;
+  g_frame_readbacks = req;
+  *out = (BackendReadback)req;
+  return XR_CAPTURE_STARTED;
 }
-
-static SglPixelFormat vkb_swapchain_color_format(Process *proc) {
-  (void)proc;
-  return g.sc_fmt_sgl ? g.sc_fmt_sgl : SGL_PF_RGBA8;
-}
+#endif
 
 const RenderBackend g_backend_vulkan = {
-    "vulkan",
-    vkb_init,
-    vkb_shutdown,
-    vkb_begin_frame,
-    vkb_end_frame,
-    vkb_make_buffer,
-    vkb_make_image,
-    vkb_make_shader,
-    vkb_make_pipeline,
-    vkb_destroy_buffer,
-    vkb_destroy_image,
-    vkb_destroy_shader,
-    vkb_destroy_pipeline,
-    vkb_update_buffer,
-    vkb_update_image,
-    vkb_frame_buffer,
-    vkb_begin_pass,
-    vkb_end_pass,
-    vkb_apply_pipeline,
-    vkb_apply_bindings,
-    vkb_apply_uniforms,
-    vkb_draw,
-    vkb_set_scissor,
-    vkb_dispatch,
-    vkb_request_readback_image,
-    vkb_poll_readback,
-    vkb_destroy_readback,
-    vkb_capture,
-    /*capture_before_end_frame=*/true,
-    vkb_swapchain_color_format,
-    /*cannot_block_on_gpu=*/false,
-    /*request_capture=*/NULL,
-    /*binds_whole_buffers=*/false,
-    vkb_timestamp,
+    .name = "vulkan",
+    .init = vkb_init,
+    .shutdown = vkb_shutdown,
+    .begin_frame = vkb_begin_frame,
+    .end_frame = vkb_end_frame,
+    .make_buffer = vkb_make_buffer,
+    .make_image = vkb_make_image,
+    .make_shader = vkb_make_shader,
+    .make_pipeline = vkb_make_pipeline,
+    .destroy_buffer = vkb_destroy_buffer,
+    .destroy_image = vkb_destroy_image,
+    .destroy_shader = vkb_destroy_shader,
+    .destroy_pipeline = vkb_destroy_pipeline,
+    .update_buffer = vkb_update_buffer,
+    .update_image = vkb_update_image,
+    .frame_buffer = vkb_frame_buffer,
+    .begin_pass = vkb_begin_pass,
+    .end_pass = vkb_end_pass,
+    .apply_pipeline = vkb_apply_pipeline,
+    .apply_bindings = vkb_apply_bindings,
+    .apply_uniforms = vkb_apply_uniforms,
+    .draw = vkb_draw,
+    .set_scissor = vkb_set_scissor,
+    .dispatch = vkb_dispatch,
+    .request_readback_image = vkb_request_readback_image,
+    .poll_readback = vkb_poll_readback,
+    .destroy_readback = vkb_destroy_readback,
+    .main_format = SGL_PF_RGBA8,
+#if defined(LUB_HAS_OPENXR)
+    .request_xr_capture = vkb_request_xr_capture,
+#endif
+    .timestamp = vkb_timestamp,
 };

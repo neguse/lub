@@ -203,9 +203,11 @@ void lub_input_mouse_delta(LubContext *ctx, float *dx, float *dy) {
     *dy = in->mouse_rel_y;
 }
 
+// Without a window (--headless), what drives the game is where input comes
+// from, so it is always focused
 bool lub_input_focused(LubContext *ctx) {
   App *app = lub_api_app(ctx);
-  return app->proc->window &&
+  return !app->proc->window ||
          (SDL_GetWindowFlags(app->proc->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 

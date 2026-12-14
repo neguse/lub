@@ -3482,7 +3482,8 @@ LUB_API void lub_input_mouse_pos(LubContext *ctx, float *x, float *y);
 // 値。
 LUB_API void lub_input_mouse_delta(LubContext *ctx, float *dx, float *dy);
 
-// window が入力のフォーカスを持っているか。
+// window が入力のフォーカスを持っているか。 window の無い --headless では常に
+// true。
 LUB_API bool lub_input_focused(LubContext *ctx);
 
 // マウスを window に閉じ込めて相対移動だけを読む (MouseDelta) か、解除する

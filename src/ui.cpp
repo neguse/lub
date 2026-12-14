@@ -173,11 +173,12 @@ extern "C" void ui_new_frame(App *app, float dt, int fb_w, int fb_h) {
   io.DeltaTime = dt > 0 ? dt : 1.0f / 60.0f;
 
   // Mouse: window coordinates → framebuffer px (hidpi / canvas scale
-  // correction)
+  // correction). Without a window OS input is not read.
   float mx = 0, my = 0;
-  Uint32 buttons = SDL_GetMouseState(&mx, &my);
+  Uint32 buttons = app->proc->window ? SDL_GetMouseState(&mx, &my) : 0;
   int ww = 0, wh = 0;
-  SDL_GetWindowSize(app->proc->window, &ww, &wh);
+  if (app->proc->window)
+    SDL_GetWindowSize(app->proc->window, &ww, &wh);
   float sx = ww > 0 ? (float)w / (float)ww : 1.0f;
   float sy = wh > 0 ? (float)h / (float)wh : 1.0f;
   io.AddMousePosEvent(mx * sx, my * sy);

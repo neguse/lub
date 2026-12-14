@@ -1,14 +1,14 @@
 // SDL3 GPU backend.
 //
 // Sequence per frame:
-//   begin_frame: AcquireGPUCommandBuffer -> AcquireGPUSwapchainTexture
+//   begin_frame: AcquireGPUCommandBuffer
 //   begin_pass : BeginGPURenderPass with LOADOP_CLEAR or LOADOP_LOAD
 //   end_pass   : EndGPURenderPass
-//   end_frame  : SubmitGPUCommandBuffer
+//   end_frame  : (with a window) AcquireGPUSwapchainTexture -> BlitGPUTexture
+//                of the main image -> SubmitGPUCommandBuffer
 #include "app.h"
 #include "backend.h"
 #include "gpu_stats.h"
-#include "stb_image_write.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <stdint.h>
@@ -22,11 +22,8 @@ static SDL_GPURenderPass *g_render_pass = NULL;
 // The GPU device and the per-frame objects. The backend is one per process,
 // like the window it presents to.
 static SDL_GPUDevice *g_device;
-static SDL_GPUTexture *g_swapchain_tex; // swapchain of the current frame
-static SDL_GPUCommandBuffer *g_cmd;     // current frame
-static SDL_GPUTexture *g_depth_tex;     // swapchain-sized depth/stencil target
-static int g_depth_w;
-static int g_depth_h;
+static SDL_GPUCommandBuffer *g_cmd; // current frame
+// What SGL_PF_DEPTH24_STENCIL8 maps to on this device
 static SDL_GPUTextureFormat g_depth_fmt;
 
 // Pipeline of the last apply_pipeline in the current pass; cleared at
@@ -38,21 +35,6 @@ static struct SgPipeline *g_current_pip = NULL;
 // branches on this between SDL_DrawGPUIndexedPrimitives and
 // SDL_DrawGPUPrimitives.
 static bool g_last_indexed = false;
-
-static SglPixelFormat sg_swapchain_color_format(Process *proc);
-
-static void sg_release_depth_texture(Process *proc) {
-  if (g_device && g_depth_tex) {
-    SDL_ReleaseGPUTexture(g_device, g_depth_tex);
-    gpu_stats_destroy(
-        GPU_STAT_TEXTURE,
-        gpu_stats_image_bytes(SGL_PF_DEPTH24_STENCIL8, g_depth_w, g_depth_h));
-  }
-  g_depth_tex = NULL;
-  g_depth_w = 0;
-  g_depth_h = 0;
-  g_depth_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
-}
 
 static SDL_GPUTextureFormat sg_choose_depth_format(SDL_GPUDevice *dev) {
   const SDL_GPUTextureFormat candidates[] = {
@@ -93,7 +75,8 @@ static SDL_GPUTextureFormat sgl_to_sdl_texture_format(SglPixelFormat fmt) {
   case SGL_PF_DEPTH32F:
     return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
   case SGL_PF_DEPTH24_STENCIL8:
-    return SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+    // The first of the depth-stencil formats the device has
+    return g_depth_fmt;
   case SGL_PF_BGRA8:
     return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
   case SGL_PF_RGBA8:
@@ -107,49 +90,7 @@ static bool sgl_is_depth_format(SglPixelFormat fmt) {
          fmt == SGL_PF_DEPTH32F;
 }
 
-static bool sg_ensure_depth_texture(Process *proc, Uint32 w, Uint32 h) {
-  if (!proc || !g_device || w == 0 || h == 0)
-    return false;
-  if (g_depth_tex && g_depth_w == (int)w && g_depth_h == (int)h) {
-    return true;
-  }
-
-  sg_release_depth_texture(proc);
-
-  SDL_GPUTextureFormat fmt = sg_choose_depth_format(g_device);
-  if (fmt == SDL_GPU_TEXTUREFORMAT_INVALID) {
-    SDL_Log("sg_ensure_depth_texture: no supported depth format");
-    return false;
-  }
-
-  g_depth_tex = SDL_CreateGPUTexture(
-      g_device, &(SDL_GPUTextureCreateInfo){
-                    .type = SDL_GPU_TEXTURETYPE_2D,
-                    .format = fmt,
-                    .usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-                    .width = w,
-                    .height = h,
-                    .layer_count_or_depth = 1,
-                    .num_levels = 1,
-                    .sample_count = SDL_GPU_SAMPLECOUNT_1,
-                });
-  if (!g_depth_tex) {
-    SDL_Log("sg_ensure_depth_texture: SDL_CreateGPUTexture failed: %s",
-            SDL_GetError());
-    g_depth_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
-    return false;
-  }
-
-  g_depth_w = (int)w;
-  g_depth_h = (int)h;
-  g_depth_fmt = fmt;
-  gpu_stats_create(
-      GPU_STAT_TEXTURE,
-      gpu_stats_image_bytes(SGL_PF_DEPTH24_STENCIL8, (int)w, (int)h));
-  return true;
-}
-
-static bool sg_acquire_command_buffer(Process *proc, const char *context) {
+static bool sg_acquire_command_buffer(const char *context) {
   if (g_cmd)
     return true;
   g_cmd = SDL_AcquireGPUCommandBuffer(g_device);
@@ -159,25 +100,6 @@ static bool sg_acquire_command_buffer(Process *proc, const char *context) {
     return false;
   }
   return true;
-}
-
-static bool sg_acquire_swapchain_texture(Process *proc, const char *context) {
-  if (g_swapchain_tex)
-    return true;
-  if (!sg_acquire_command_buffer(proc, context))
-    return false;
-  Uint32 sw = 0, sh = 0;
-  if (!SDL_AcquireGPUSwapchainTexture(g_cmd, proc->window, &g_swapchain_tex,
-                                      &sw, &sh)) {
-    SDL_Log("%s: SDL_AcquireGPUSwapchainTexture failed: %s", context,
-            SDL_GetError());
-    g_swapchain_tex = NULL;
-    return false;
-  }
-  if (g_swapchain_tex && sw > 0 && sh > 0) {
-    (void)sg_ensure_depth_texture(proc, sw, sh);
-  }
-  return g_swapchain_tex != NULL;
 }
 
 // --- per-resource backend objects ----------------------------------------
@@ -268,7 +190,8 @@ static bool sg_init(Process *proc) {
           SDL_GetStringProperty(SDL_GetGPUDeviceProperties(g_device),
                                 SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"),
           SDL_GetGPUDeviceDriver(g_device));
-  if (!SDL_ClaimWindowForGPUDevice(g_device, proc->window)) {
+  g_depth_fmt = sg_choose_depth_format(g_device);
+  if (proc->window && !SDL_ClaimWindowForGPUDevice(g_device, proc->window)) {
     SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
     SDL_DestroyGPUDevice(g_device);
     g_device = NULL;
@@ -277,7 +200,8 @@ static bool sg_init(Process *proc) {
   if (!sg_make_dummies()) {
     SDL_Log("sdlgpu: dummy resource creation failed");
     sg_destroy_dummies();
-    SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
+    if (proc->window)
+      SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
     SDL_DestroyGPUDevice(g_device);
     g_device = NULL;
     return false;
@@ -287,12 +211,16 @@ static bool sg_init(Process *proc) {
 
 static void sg_release_frame_bufs(void);
 
+static void sg_release_frame_fences(void);
+
 static void sg_shutdown(Process *proc) {
   if (g_device) {
+    SDL_WaitForGPUIdle(g_device);
+    sg_release_frame_fences();
     sg_release_frame_bufs();
     sg_destroy_dummies();
-    sg_release_depth_texture(proc);
-    SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
+    if (proc->window)
+      SDL_ReleaseWindowFromGPUDevice(g_device, proc->window);
     SDL_DestroyGPUDevice(g_device);
     g_device = NULL;
   }
@@ -330,41 +258,44 @@ static bool sg_frame_buffer(SglBufferType type, const void *data, size_t bytes,
   return true;
 }
 
+static void sg_wait_frames_in_flight(void);
+
 static void sg_begin_frame(Process *proc, int *out_w, int *out_h) {
+  sg_wait_frames_in_flight();
   sg_release_frame_bufs();
-  g_cmd = SDL_AcquireGPUCommandBuffer(g_device);
-  if (!g_cmd) {
-    SDL_Log("SDL_AcquireGPUCommandBuffer failed: %s", SDL_GetError());
-    if (out_w)
-      *out_w = 0;
-    if (out_h)
-      *out_h = 0;
-    return;
-  }
-  Uint32 sw = 0, sh = 0;
-  g_swapchain_tex = NULL;
-  if (!SDL_AcquireGPUSwapchainTexture(g_cmd, proc->window, &g_swapchain_tex,
-                                      &sw, &sh)) {
-    SDL_Log("SDL_AcquireGPUSwapchainTexture failed: %s", SDL_GetError());
-  }
-  if (g_swapchain_tex && sw > 0 && sh > 0) {
-    if (!sg_ensure_depth_texture(proc, sw, sh)) {
-      SDL_Log("sg_begin_frame: depth texture unavailable; swapchain pass will "
-              "be skipped");
-    }
-  }
-  if (out_w)
-    *out_w = (int)sw;
-  if (out_h)
-    *out_h = (int)sh;
+  (void)sg_acquire_command_buffer("sg_begin_frame");
+  // SDL sizes the swapchain to the window's pixels
+  if (proc->window)
+    SDL_GetWindowSizeInPixels(proc->window, out_w, out_h);
 }
 
-static bool sg_submit_frame(Process *proc, bool wait);
+static bool sg_submit_frame(bool wait, bool end_of_frame);
 
-static void sg_end_frame(Process *proc) { (void)sg_submit_frame(proc, false); }
+// The swapchain texture is NULL when the window has none to give (too many
+// frames in flight, window hidden): only the present is skipped
+static void sg_end_frame(Process *proc) {
+  SgImage *main = (SgImage *)proc->main_color;
+  SDL_GPUTexture *sc = NULL;
+  Uint32 sw = 0, sh = 0;
+  if (proc->window && g_cmd && main &&
+      !SDL_AcquireGPUSwapchainTexture(g_cmd, proc->window, &sc, &sw, &sh))
+    SDL_Log("SDL_AcquireGPUSwapchainTexture failed: %s", SDL_GetError());
+  if (sc)
+    SDL_BlitGPUTexture(g_cmd,
+                       &(SDL_GPUBlitInfo){
+                           .source = {.texture = main->tex,
+                                      .w = (Uint32)main->w,
+                                      .h = (Uint32)main->h},
+                           .destination = {.texture = sc, .w = sw, .h = sh},
+                           .load_op = SDL_GPU_LOADOP_DONT_CARE,
+                           .filter = SDL_GPU_FILTER_LINEAR,
+                       });
+  (void)sg_submit_frame(false, true);
+}
 
 static void sg_begin_pass(Process *proc, const PassBeginDesc *d) {
-  if (!sg_acquire_command_buffer(proc, "sg_begin_pass")) {
+  (void)proc;
+  if (!sg_acquire_command_buffer("sg_begin_pass")) {
     g_render_pass = NULL;
     return;
   }
@@ -374,44 +305,6 @@ static void sg_begin_pass(Process *proc, const PassBeginDesc *d) {
   if (nct > SGL_MAX_COLOR_TARGETS)
     nct = SGL_MAX_COLOR_TARGETS;
   SDL_GPUColorTargetInfo targets[SGL_MAX_COLOR_TARGETS] = {0};
-  if (d->n_color_targets == 1 && d->targets[0] == 0 && !d->depth_target) {
-    // swapchain target (single)
-    if (!sg_acquire_swapchain_texture(proc, "sg_begin_pass")) {
-      g_render_pass = NULL;
-      return;
-    }
-    SDL_GPUTexture *tex = g_swapchain_tex;
-    if (!tex) {
-      g_render_pass = NULL;
-      return;
-    }
-    targets[0].texture = tex;
-    targets[0].clear_color = (SDL_FColor){d->clear[0][0], d->clear[0][1],
-                                          d->clear[0][2], d->clear[0][3]};
-    targets[0].load_op = load_op;
-    targets[0].store_op = SDL_GPU_STOREOP_STORE;
-    if (!g_depth_tex && proc->last_w > 0 && proc->last_h > 0) {
-      (void)sg_ensure_depth_texture(proc, (Uint32)proc->last_w,
-                                    (Uint32)proc->last_h);
-    }
-    if (!g_depth_tex) {
-      SDL_Log("sg_begin_pass: no depth texture for swapchain pass");
-      g_render_pass = NULL;
-      return;
-    }
-    SDL_GPUDepthStencilTargetInfo depth = {
-        .texture = g_depth_tex,
-        .clear_depth = 1.0f,
-        .load_op = load_op,
-        // STORE so a later swapchain pass with load = LOAD sees valid depth
-        // (matches the vk / webgpu backends).
-        .store_op = SDL_GPU_STOREOP_STORE,
-        .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
-        .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
-    };
-    g_render_pass = SDL_BeginGPURenderPass(g_cmd, targets, 1, &depth);
-    return;
-  }
   for (int i = 0; i < nct; ++i) {
     SgImage *im = (SgImage *)d->targets[i];
     if (!im || !im->tex) {
@@ -968,16 +861,7 @@ static BackendPipeline sg_make_pipeline(const PipelineDesc *d) {
 
   SDL_GPUTextureFormat depth_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
   if (d->has_depth) {
-    if (d->depth_fmt == SGL_PF_DEPTH24_STENCIL8) {
-      depth_fmt = g_depth_fmt;
-    }
-    if (depth_fmt == SDL_GPU_TEXTUREFORMAT_INVALID &&
-        d->depth_fmt != SGL_PF_DEPTH24_STENCIL8) {
-      depth_fmt = sgl_to_sdl_texture_format(d->depth_fmt);
-    }
-    if (depth_fmt == SDL_GPU_TEXTUREFORMAT_INVALID) {
-      depth_fmt = sg_choose_depth_format(g_device);
-    }
+    depth_fmt = sgl_to_sdl_texture_format(d->depth_fmt);
     if (depth_fmt == SDL_GPU_TEXTUREFORMAT_INVALID) {
       SDL_Log("sg_make_pipeline: no supported depth format");
       free(p);
@@ -1201,9 +1085,10 @@ static void sg_set_scissor(int x, int y, int w, int h) {
 }
 
 static void sg_dispatch(Process *proc, const ComputeDispatchDesc *d) {
+  (void)proc;
   if (!d || !d->pipeline || !d->refl)
     return;
-  if (!sg_acquire_command_buffer(proc, "sg_dispatch"))
+  if (!sg_acquire_command_buffer("sg_dispatch"))
     return;
   SgPipeline *p = (SgPipeline *)d->pipeline;
   if (!p->is_compute || !p->compute_gpu) {
@@ -1413,6 +1298,30 @@ static void sg_frame_fence_unref(SgFrameFence *f) {
   free(f);
 }
 
+// The fences of the last frames. begin_frame waits on the oldest, so that the
+// CPU stays at most SG_FRAMES_IN_FLIGHT frames ahead of the GPU: without a
+// window no swapchain holds it back.
+#define SG_FRAMES_IN_FLIGHT 2
+static SgFrameFence *g_frame_fences[SG_FRAMES_IN_FLIGHT];
+static int g_frame_fence_slot;
+
+static void sg_wait_frames_in_flight(void) {
+  SgFrameFence *f = g_frame_fences[g_frame_fence_slot];
+  if (!f)
+    return;
+  if (!SDL_WaitForGPUFences(g_device, true, &f->fence, 1))
+    SDL_Log("sg_begin_frame: SDL_WaitForGPUFences failed: %s", SDL_GetError());
+  sg_frame_fence_unref(f);
+  g_frame_fences[g_frame_fence_slot] = NULL;
+}
+
+static void sg_release_frame_fences(void) {
+  for (int i = 0; i < SG_FRAMES_IN_FLIGHT; ++i) {
+    sg_frame_fence_unref(g_frame_fences[i]);
+    g_frame_fences[i] = NULL;
+  }
+}
+
 static void sg_readback_release_fence(SgReadbackRequest *req) {
   sg_frame_fence_unref(req->fence);
   req->fence = NULL;
@@ -1456,15 +1365,15 @@ static void sg_readback_finish(SgReadbackRequest *req, bool ok) {
 }
 
 // Submits the frame command buffer, which presents the swapchain texture it
-// holds. The readbacks recorded into it get its fence; with `wait` set, the
-// GPU is waited for and they are resolved right away.
-static bool sg_submit_frame(Process *proc, bool wait) {
+// holds (if any). The readbacks recorded into it get its fence; with `wait`
+// set, the GPU is waited for and they are resolved right away. The submit at
+// the end of a frame keeps its fence for sg_wait_frames_in_flight.
+static bool sg_submit_frame(bool wait, bool end_of_frame) {
   SDL_GPUCommandBuffer *cmd = g_cmd;
   g_cmd = NULL;
-  g_swapchain_tex = NULL;
   bool ok = true;
   SgFrameFence *frame_fence = NULL;
-  if (cmd && (wait || g_frame_readbacks)) {
+  if (cmd && (wait || end_of_frame || g_frame_readbacks)) {
     SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     if (!fence) {
       SDL_Log("sg_submit_frame: SubmitAndAcquireFence failed: %s",
@@ -1491,6 +1400,11 @@ static bool sg_submit_frame(Process *proc, bool wait) {
   } else if (cmd && !SDL_SubmitGPUCommandBuffer(cmd)) {
     SDL_Log("SDL_SubmitGPUCommandBuffer failed: %s", SDL_GetError());
     ok = false;
+  }
+  if (ok && frame_fence && end_of_frame && !wait) {
+    frame_fence->refs++;
+    g_frame_fences[g_frame_fence_slot] = frame_fence;
+    g_frame_fence_slot = (g_frame_fence_slot + 1) % SG_FRAMES_IN_FLIGHT;
   }
   while (g_frame_readbacks) {
     SgReadbackRequest *req = g_frame_readbacks;
@@ -1546,7 +1460,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
   // Outside a frame (e.g. OnQuit) no frame submit follows, so the readback
   // gets its own command buffer, submitted and waited for right away.
   bool outside_frame = g_cmd == NULL;
-  if (!sg_acquire_command_buffer(proc, "sg_request_readback_image")) {
+  if (!sg_acquire_command_buffer("sg_request_readback_image")) {
     sg_readback_release_tb(req);
     free(req);
     return false;
@@ -1556,7 +1470,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
     SDL_Log("sg_request_readback_image: SDL_BeginGPUCopyPass failed: %s",
             SDL_GetError());
     if (outside_frame)
-      (void)sg_submit_frame(proc, false);
+      (void)sg_submit_frame(false, false);
     sg_readback_release_tb(req);
     free(req);
     return false;
@@ -1579,7 +1493,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
   req->next = g_frame_readbacks;
   g_frame_readbacks = req;
   if (outside_frame)
-    (void)sg_submit_frame(proc, true);
+    (void)sg_submit_frame(true, false);
   *out = (BackendReadback)req;
   return true;
 }
@@ -1632,112 +1546,6 @@ static void sg_destroy_readback(BackendReadback h) {
   free(req);
 }
 
-static bool sg_capture(Process *proc, const char *path) {
-  if (!proc || !g_device || !g_cmd || !g_swapchain_tex || !path) {
-    return false;
-  }
-  int w = proc->last_w;
-  int h = proc->last_h;
-  if (w <= 0 || h <= 0) {
-    SDL_Log("sg_capture: zero extent");
-    return false;
-  }
-
-  SglPixelFormat src_fmt = sg_swapchain_color_format(proc);
-  int bpp = sg_readback_src_bpp(src_fmt);
-  if (bpp == 0) {
-    SDL_Log("sg_capture: unsupported swapchain format %d", (int)src_fmt);
-    return false;
-  }
-
-  Uint32 src_stride = (Uint32)w * (Uint32)bpp;
-  Uint32 src_bytes = src_stride * (Uint32)h;
-  Uint32 dst_stride = (Uint32)w * 4;
-  Uint32 dst_bytes = dst_stride * (Uint32)h;
-  SDL_GPUTransferBuffer *tb = SDL_CreateGPUTransferBuffer(
-      g_device, &(SDL_GPUTransferBufferCreateInfo){
-                    .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
-                    .size = src_bytes,
-                });
-  if (!tb) {
-    SDL_Log("sg_capture: SDL_CreateGPUTransferBuffer failed: %s",
-            SDL_GetError());
-    return false;
-  }
-  gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-
-  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(g_cmd);
-  if (!cp) {
-    SDL_Log("sg_capture: SDL_BeginGPUCopyPass failed: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(g_device, tb);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-    return false;
-  }
-  SDL_DownloadFromGPUTexture(cp,
-                             &(SDL_GPUTextureRegion){
-                                 .texture = g_swapchain_tex,
-                                 .w = (Uint32)w,
-                                 .h = (Uint32)h,
-                                 .d = 1,
-                             },
-                             &(SDL_GPUTextureTransferInfo){
-                                 .transfer_buffer = tb,
-                                 .offset = 0,
-                                 .pixels_per_row = (Uint32)w,
-                                 .rows_per_layer = (Uint32)h,
-                             });
-  SDL_EndGPUCopyPass(cp);
-
-  if (!sg_submit_frame(proc, /*wait=*/true)) {
-    SDL_ReleaseGPUTransferBuffer(g_device, tb);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-    return false;
-  }
-
-  void *src = SDL_MapGPUTransferBuffer(g_device, tb, false);
-  if (!src) {
-    SDL_Log("sg_capture: SDL_MapGPUTransferBuffer failed: %s", SDL_GetError());
-    SDL_ReleaseGPUTransferBuffer(g_device, tb);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-    return false;
-  }
-  uint8_t *rgba = (uint8_t *)malloc(dst_bytes);
-  if (!rgba) {
-    SDL_Log("sg_capture: out of memory (%u bytes)", dst_bytes);
-    SDL_UnmapGPUTransferBuffer(g_device, tb);
-    SDL_ReleaseGPUTransferBuffer(g_device, tb);
-    gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-    return false;
-  }
-  sg_convert_readback_to_rgba8(src_fmt, (const uint8_t *)src, rgba, w, h);
-  SDL_UnmapGPUTransferBuffer(g_device, tb);
-  SDL_ReleaseGPUTransferBuffer(g_device, tb);
-  gpu_stats_destroy(GPU_STAT_TRANSFER_BUFFER, src_bytes);
-
-  int ok = stbi_write_png(path, w, h, 4, rgba, (int)dst_stride);
-  free(rgba);
-  if (!ok) {
-    SDL_Log("sg_capture: stbi_write_png failed");
-    return false;
-  }
-  return true;
-}
-
-static SglPixelFormat sg_swapchain_color_format(Process *proc) {
-  SDL_GPUTextureFormat fmt =
-      SDL_GetGPUSwapchainTextureFormat(g_device, proc->window);
-  switch (fmt) {
-  case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
-  case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB:
-    return SGL_PF_RGBA8;
-  case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
-  case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
-    return SGL_PF_BGRA8;
-  default:
-    return SGL_PF_BGRA8;
-  }
-}
-
 const RenderBackend g_backend_sdlgpu = {
     .name = "sdlgpu",
     .init = sg_init,
@@ -1766,8 +1574,6 @@ const RenderBackend g_backend_sdlgpu = {
     .request_readback_image = sg_request_readback_image,
     .poll_readback = sg_poll_readback,
     .destroy_readback = sg_destroy_readback,
-    .capture = sg_capture,
-    .capture_before_end_frame = true,
-    .swapchain_color_format = sg_swapchain_color_format,
+    .main_format = SGL_PF_RGBA8,
     .binds_whole_buffers = true,
 };

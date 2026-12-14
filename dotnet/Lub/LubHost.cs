@@ -20,6 +20,7 @@ internal static unsafe partial class LubNative
         public int capture_frame;
         public bool digest;
         public bool readback_fixed_latency;
+        public bool headless;
     }
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
@@ -52,7 +53,7 @@ public static unsafe partial class App
     /// <summary>Runs the runtime with the static methods of the entry class (a static class).
     /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
     /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
-    /// --readback-fixed-latency).
+    /// --readback-fixed-latency, --headless).
     /// Returns the exit code given to Quit.
     /// </summary>
     public static int Run(Type entry, string[]? args = null)
@@ -135,6 +136,9 @@ public static unsafe partial class App
                         break;
                     case "--readback-fixed-latency":
                         opts.readback_fixed_latency = true;
+                        break;
+                    case "--headless":
+                        opts.headless = true;
                         break;
                     default:
                         Console.Error.WriteLine($"lub: unknown argument {args[i]}");

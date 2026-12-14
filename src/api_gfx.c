@@ -17,7 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Special handle that refers to the swapchain (returned by lub_gfx_main_tex()).
+// Special handle that refers to the main image (returned by
+// lub_gfx_main_tex()).
 #define LUB_GFX_MAIN_TEX ((LubHandle) - 1)
 #define LUB_GFX_MAX_COLOR_TARGETS SGL_MAX_COLOR_TARGETS
 
@@ -263,7 +264,7 @@ void lub_gfx_size(LubContext *ctx, int32_t *out_w, int32_t *out_h) {
     // The main of an opened app is the App.Step target
     w = app->main_w;
     h = app->main_h;
-  } else if (app && app->proc->window) {
+  } else if (app) {
     lub_host_main_rect(app->proc, &x, &y, &w, &h);
   }
   if (w <= 0)
@@ -1189,21 +1190,28 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
     return lub_api_fail(app, "begin_pass: too many targets (%d > %d)",
                         d->n_targets, SGL_MAX_COLOR_TARGETS);
 
-  // swapchain pass (main_tex, or one XR eye)
+  // main_tex, or one XR eye
   int xr_eye = d->n_targets == 1 ? lub_gfx_xr_eye_of(d->targets[0]) : -1;
   if (d->n_targets == 1 && (d->targets[0] == LUB_GFX_MAIN_TEX || xr_eye >= 0)) {
     const char *what = xr_eye >= 0 ? "an XR eye target" : "main_tex";
-    // An opened app also draws to the XR eyes the same way as an app that draws
-    // to the window (the pass below)
-    if (app->opened_by && xr_eye < 0) {
-      // The main of an opened app is a pass to the target and depth passed by
-      // App.Step
-      if (depth_image)
-        return lub_api_fail(app, "begin_pass: an opened app draws to main_tex "
-                                 "with the default depth buffer");
+    if (depth_image)
+      return lub_api_fail(app,
+                          "begin_pass: %s uses its own depth buffer; "
+                          "depth_target is only for passes to textures",
+                          what);
+    // An opened app draws to the XR eyes the same way as the app that draws
+    // to the window, and to main_tex whether or not XR is active
+    bool xr_active = lub_xr_active(ctx);
+    if (xr_eye >= 0 && !xr_active)
+      return lub_api_fail(app, "begin_pass: XR eye target is unavailable; "
+                               "XR is not active");
+    if (xr_eye < 0 && xr_active && !app->opened_by)
+      return lub_api_fail(app, "begin_pass: main_tex is unavailable while XR "
+                               "is active; draw into Xr.View().Target");
+    if (xr_eye < 0) {
       if (!app->main_color)
-        return lub_api_fail(app, "begin_pass: main_tex of an opened app is "
-                                 "only available inside OnFrame");
+        return lub_api_fail(app, "begin_pass: main_tex is only available "
+                                 "inside OnFrame");
       uintptr_t color[1] = {app->main_color};
       SglPixelFormat fmt[1] = {app->main_fmt};
       pick_begin_pass(app, -1);
@@ -1213,12 +1221,7 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
                           SGL_PF_DEPTH24_STENCIL8, 1.0f, load);
       return LUB_OK;
     }
-    if (depth_image)
-      return lub_api_fail(app,
-                          "begin_pass: %s uses the default depth buffer; "
-                          "depth_target is only for offscreen passes",
-                          what);
-    if (xr_eye >= 0 && app->xr_given) {
+    if (app->xr_given) {
       // Eyes provided by the opener: a pass to that render target and depth.
       // If it is the same render target as main, Gfx.Pick treats it as the main
       // pass
@@ -1232,19 +1235,9 @@ LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOpts *opts) {
                           load);
       return LUB_OK;
     }
-    bool xr_active = lub_xr_active(ctx);
-    if (xr_eye >= 0 && !xr_active)
-      return lub_api_fail(app, "begin_pass: XR eye target is unavailable; "
-                               "XR is not active");
-    if (xr_eye < 0 && xr_active)
-      return lub_api_fail(app, "begin_pass: main_tex is unavailable while XR "
-                               "is active; draw into Xr.View().Target");
-    const float *c = d->clear_color[0];
-    pick_begin_pass(app, xr_eye >= 0 ? xr_eye : -1);
-    pass_state_label(&app->pass,
-                     xr_eye < 0 ? "main" : (xr_eye == 0 ? "xr0" : "xr1"));
-    pass_state_begin(&app->pass, 0, SGL_PF_RGBA8, 0, 0, c[0], c[1], c[2], c[3],
-                     load, xr_eye);
+    pick_begin_pass(app, xr_eye);
+    pass_state_label(&app->pass, xr_eye == 0 ? "xr0" : "xr1");
+    pass_state_begin_xr(&app->pass, xr_eye, d->clear_color[0], load);
     return LUB_OK;
   }
 

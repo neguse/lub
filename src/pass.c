@@ -22,28 +22,23 @@ bool pass_state_in_pass(const PassState *p) { return p->in_pass; }
 
 void pass_state_label(PassState *p, const char *label) { p->label = label; }
 
-void pass_state_begin(PassState *p, uintptr_t target_image, SglPixelFormat fmt,
-                      int target_w, int target_h, float r, float g, float b,
-                      float a, SglLoadAction load, int xr_eye) {
+// The eye images of both XR runtimes (OpenXR, WebXR) are RGBA8 sRGB.
+void pass_state_begin_xr(PassState *p, int xr_eye, const float clear[4],
+                         SglLoadAction load) {
   if (p->in_pass) {
     SDL_Log("begin_pass called while already in pass (nested passes not "
             "supported)");
     return;
   }
-  SglPixelFormat use_fmt =
-      target_image ? fmt : g_backend->swapchain_color_format(p->app->proc);
   PassBeginDesc d = {
       .n_color_targets = 1,
-      .targets = {target_image},
-      .color_fmts = {use_fmt},
-      .target_w = target_w,
-      .target_h = target_h,
-      .clear = {{r, g, b, a}},
+      .color_fmts = {SGL_PF_RGBA8_SRGB},
+      .clear = {{clear[0], clear[1], clear[2], clear[3]}},
       .clear_depth = 1.0f,
-      .has_depth = (target_image == 0),
+      .has_depth = true,
       .depth_fmt = SGL_PF_DEPTH24_STENCIL8,
       .load = load,
-      .xr_eye = target_image ? -1 : xr_eye,
+      .xr_eye = xr_eye,
       .timed = gpu_time_wants_pass(p->app),
   };
   g_backend->begin_pass(p->app->proc, &d);
@@ -51,10 +46,8 @@ void pass_state_begin(PassState *p, uintptr_t target_image, SglPixelFormat fmt,
   p->label = NULL;
   p->in_pass = true;
   p->current_n_color_targets = 1;
-  p->current_color_fmts[0] = use_fmt;
-  // Swapchain passes use the default depth/stencil attachment; offscreen
-  // render-target passes need an explicit depth target.
-  p->current_has_depth = (target_image == 0);
+  p->current_color_fmts[0] = SGL_PF_RGBA8_SRGB;
+  p->current_has_depth = true;
   p->current_depth_fmt = SGL_PF_DEPTH24_STENCIL8;
 }
 
