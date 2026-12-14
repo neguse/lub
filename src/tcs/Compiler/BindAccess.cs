@@ -24,7 +24,7 @@ public sealed class AccessBinder
     public Found Last;
     public Operand LastRecv;
 
-    private Operand No(string what, TypeSym type, IlPos origin, ConstValue? c)
+    private Operand No(string what, TypeSym type, int origin, ConstValue? c)
     {
         _b.Refuse(what, type);
         return new Operand(new BoundBad(type, origin), type, c);
@@ -32,14 +32,14 @@ public sealed class AccessBinder
 
     // ---- Names ----
 
-    public Operand Name(Node e, IlPos origin)
+    public Operand Name(Node e, int origin)
     {
         var f = _b.Lookup.Name(e);
         Last = f;
         return NameValue(e, f, origin);
     }
 
-    private Operand NameValue(Node id, Found f, IlPos origin)
+    private Operand NameValue(Node id, Found f, int origin)
     {
         var type = f.Type;
         switch (f.Kind)
@@ -75,7 +75,7 @@ public sealed class AccessBinder
     }
 
     // A const field is its value: an int, a float, a bool or a string
-    private BoundExpr Constant(Symbol s, TypeSym type, IlPos origin)
+    private BoundExpr Constant(Symbol s, TypeSym type, int origin)
     {
         var c = s.ConstVal!;
         if (s.Type.Kind == type.Kind)
@@ -94,7 +94,7 @@ public sealed class AccessBinder
 
     // ---- Members ----
 
-    public Operand Member(Node e, IlPos origin)
+    public Operand Member(Node e, int origin)
     {
         int diagMark = _c.Diags.Items.Count;
         var recv = _b.Exprs.BindOpen(e.A!, null);
@@ -102,7 +102,7 @@ public sealed class AccessBinder
     }
 
     // The member access e on its receiver, which is bound. recvFresh: the diagnostics from diagMark on are those of binding the receiver
-    public Operand MemberOn(Node e, Operand recv, bool recvFresh, int diagMark, IlPos origin)
+    public Operand MemberOn(Node e, Operand recv, bool recvFresh, int diagMark, int origin)
     {
         var recvNode = e.A!;
         string name = e.Text;
@@ -126,7 +126,7 @@ public sealed class AccessBinder
         if (recvNode.Kind == NodeKind.Name && !(recv.E is BoundTypeName) && rt.Decl != null && rt.Decl.Name == recvNode.Text && Lookup.IsStaticMemberOf(rt.Decl, name))
         {
             // Color Color rule (C# §12.8.7.2): for a value whose type has the same name as the value, static members of the type are looked up from the type
-            recv = new Operand(new BoundTypeName(rt, recv.E.Origin), rt, null);
+            recv = new Operand(new BoundTypeName(rt, recv.E.Pos), rt, null);
             // The diagnostic for referring to an instance member in a static context (CS0120) is withdrawn, since it is read as the type
             if (recvFresh) _c.Diags.Truncate(diagMark);
         }
@@ -142,7 +142,7 @@ public sealed class AccessBinder
     }
 
     // a?.b: null if the receiver is null. A value-type member becomes T?
-    private Operand ConditionalMember(Node e, Operand recv, IlPos origin)
+    private Operand ConditionalMember(Node e, Operand recv, int origin)
     {
         var rt = recv.Type;
         if (rt.IsError)
@@ -155,7 +155,7 @@ public sealed class AccessBinder
         var found = _b.Lookup.Member(e, recv.Type, inner, e.Text, false);
         var chain = BinderState.Chain(recv.E);
         var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
-        if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainOrigin);
+        if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainPos);
         var held = Hold(chain, receiver);
         var on = new Operand(held, held.Type, null);
         Last = found;
@@ -196,7 +196,7 @@ public sealed class AccessBinder
     }
 
     // The member found, read on the receiver on. chain: the chain the receiver is in (the methods found are named on it)
-    private Operand MemberValue(Node ma, Found f, Operand on, bool isStatic, BoundChain? chain, IlPos origin)
+    private Operand MemberValue(Node ma, Found f, Operand on, bool isStatic, BoundChain? chain, int origin)
     {
         var type = f.Type;
         switch (f.Kind)
@@ -233,14 +233,14 @@ public sealed class AccessBinder
         return new Operand(new BoundField(recv, s, type, origin), type, f.Const);
     }
 
-    private BoundExpr NoMember(Symbol s, TypeSym type, IlPos origin)
+    private BoundExpr NoMember(Symbol s, TypeSym type, int origin)
     {
         _b.Refuse("builtin member " + s.Builtin);
         return new BoundBad(type, origin);
     }
 
     // The Count of a collection, the Length of an array and of a Utf8Bytes, and the other values a built-in type gives for one of its values
-    private BoundExpr BuiltinMember(Node ma, Found f, Symbol s, Operand on, bool isStatic, IlPos origin)
+    private BoundExpr BuiltinMember(Node ma, Found f, Symbol s, Operand on, bool isStatic, int origin)
     {
         var type = f.Type;
         var recvNode = ma.A!;
@@ -332,7 +332,7 @@ public sealed class AccessBinder
     // ---- Indexers ----
 
     // `recv[index]` of an array, a List, a Dictionary or a Utf8Bytes
-    public Operand Index(Node e, IlPos origin)
+    public Operand Index(Node e, int origin)
     {
         var recv = _b.Exprs.BindOpen(e.A!, null);
         var chain = BinderState.Chain(recv.E);
@@ -382,7 +382,7 @@ public sealed class AccessBinder
         if (e.Value == 1)
         {
             var receiver = chain != null ? chain.Inner : _b.Val(recv, e.A!);
-            if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainOrigin);
+            if (chain == null) chain = new BoundChain(receiver, receiver.Type, _b.ChainPos);
             var held = Hold(chain, receiver);
             on = new Operand(held, held.Type, null);
         }
@@ -392,7 +392,7 @@ public sealed class AccessBinder
         return chain != null ? Continue(chain, value) : value;
     }
 
-    private Operand Element(Node ea, Operand on, Operand index, TypeSym type, IlPos origin)
+    private Operand Element(Node ea, Operand on, Operand index, TypeSym type, int origin)
     {
         var rt = on.Type;
         bool bytes = IlTypes.IsUtf8Bytes(rt);

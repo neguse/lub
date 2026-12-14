@@ -59,7 +59,7 @@ public sealed class Copy : BoundRewriter
             var locals = new List<LocalSym>();
             locals.Add(each.Local);
             var collection = Expr(each.Collection);
-            var body = Entered(locals, Block(each.Body), each.Origin);
+            var body = Entered(locals, Block(each.Body), each.Pos);
             if (collection == each.Collection && body.Stats == each.Body.Stats) return each;
             return each with { Collection = collection, Body = body };
         }
@@ -74,7 +74,7 @@ public sealed class Copy : BoundRewriter
 
     // The body of a function value or of a foreach, with each of these locals that holds a mutable struct copied first:
     // the local has the value as the runtime passed it, which is the element itself
-    private static BoundBlock Entered(List<LocalSym> locals, BoundBlock body, IlPos? origin)
+    private static BoundBlock Entered(List<LocalSym> locals, BoundBlock body, int origin)
     {
         var stats = new List<BoundStat>();
         foreach (var local in locals)
@@ -107,7 +107,7 @@ public sealed class Copy : BoundRewriter
         if (e is BoundLocal || e is BoundLiteral || e is BoundThis) return e;
         if (e is BoundLambda function)
         {
-            var body = Entered(function.Params, Block(function.Body), function.Origin);
+            var body = Entered(function.Params, Block(function.Body), function.Pos);
             return body.Stats == function.Body.Stats ? function : function with { Body = body };
         }
         if (e is BoundAssign assign) return Assign(assign);
@@ -169,7 +169,7 @@ public sealed class Copy : BoundRewriter
         if (mapped is BoundWith copied)
         {
             var src = copied.Src;
-            if (IlTypes.IsMutableStruct(src.Type) && !(src is BoundCopy)) src = new BoundCopy(src, src.Type, src.Origin);
+            if (IlTypes.IsMutableStruct(src.Type) && !(src is BoundCopy)) src = new BoundCopy(src, src.Type, src.Pos);
             return copied with { Src = src, Values = Passed(copied.Values) };
         }
         return mapped;
@@ -206,7 +206,7 @@ public sealed class Copy : BoundRewriter
         if (!IlTypes.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || IsFresh(value)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
         if (value is BoundConversion wrap && wrap.Kind == BoundConversionKind.ToNullable) return wrap with { E = Copied(wrap.E) };
-        return new BoundCopy(value, t, value.Origin);
+        return new BoundCopy(value, t, value.Pos);
     }
 
     /// <summary>e の値が、ほかのどこからも読まれない新しい値か。</summary>

@@ -124,7 +124,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.4 束縛と検査
 
-- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は `IlPos` で持つ
+- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は body の先頭からの byte 数 (`int Pos`) で持ち、IL を作るときに file、行、列にする
   - 部品はそれぞれ 1 つの入口を持つ: lookup (`Lookup.cs`。名前が指しうる候補を全部返す)、overload 解決 (`Overloads.cs`。候補から 1 つを選ぶ。最良が 1 つに決まらなければ CS0121)、変換 (`Conversions.cs`)、代入の先 (`Lvalues.cs`)、constant folding (`Constants.cs`)、式の束縛 (`BindExpressions.cs` の `Synthesize` と `Check`)
   - 式は 2 つの向きで bind する。`Synthesize` は式が自分で持つ型を得る。`Check` は場所の型を渡し、その型へ暗黙に変換する (lambda、`null`、`default`、`new()` はその型から型を得る)。結果は bound の式、binder から見た型、定数ならその値である。定数の値は木の横に持ち、木は書かれた形のままである
   - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たない。binder は body の文ごとに最初に断った形を、その位置と文と一緒に覚え、全部を bind した後に報告する。その文にどの出力も止める error (C# の error か、構文、宣言、検査の段が同じ形を断ったもの) があれば、それが理由なので報告しない。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる

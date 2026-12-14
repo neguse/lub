@@ -36,13 +36,13 @@ public sealed class Lvalues
         if (x.Kind != NodeKind.Name && x.Kind != NodeKind.Member && x.Kind != NodeKind.Index)
         {
             _b.Refuse("assignment target " + x.Kind, x);
-            return new BoundBad(target.Type, target.E.Origin);
+            return new BoundBad(target.Type, target.E.Pos);
         }
         var place = _b.Val(target, x);
         if (!(place is BoundLocal || place is BoundField || place is BoundStaticField || place is BoundElement || place is BoundProperty) || place is BoundElement element && IlTypes.IsUtf8Bytes(element.Recv.Type))
         {
             _b.Refuse("assignment target", x);
-            return new BoundBad(target.Type, target.E.Origin);
+            return new BoundBad(target.Type, target.E.Pos);
         }
         return place;
     }

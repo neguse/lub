@@ -239,7 +239,7 @@ public static class BoundTypes
     }
 
     /// <summary>型の default の値。この builder が扱わない型なら null。</summary>
-    public static BoundExpr? DefaultFor(TypeSym type, IlPos? origin)
+    public static BoundExpr? DefaultFor(TypeSym type, int origin)
     {
         if (!IsPlain(type)) return null;
         switch (type.Kind)
@@ -271,8 +271,8 @@ public static class BoundTypes
     {
         if (t == null) return false;
         if (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char) return true;
-        var underlying = t.Kind == TypeKind.Enum ? IlTypes.EnumUnderlying(t) : null;
-        return underlying != null && underlying.Kind == TypeKind.Int;
+        if (t.Kind != TypeKind.Enum || t.Decl == null) return false;
+        return t.Decl.EnumBase == null || t.Decl.EnumBase.Kind == TypeKind.Int;
     }
 
     // Types whose IL value is an int (int, char, enum; T? is not included)

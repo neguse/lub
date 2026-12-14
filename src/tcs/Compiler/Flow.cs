@@ -78,7 +78,7 @@ public sealed class Flow
     private List<FlowState?> _breaks = new List<FlowState?>();
     private List<FlowState?> _continues = new List<FlowState?>();
     // The labeled statements the walk is inside, and for each the state where a leave of it left (null when none has)
-    private List<IlLabel> _labels = new List<IlLabel>();
+    private List<BoundLabel> _labels = new List<BoundLabel>();
     private List<FlowState?> _left = new List<FlowState?>();
     private List<bool> _isLoop = new List<bool>();
     // A local is reported once in a body
@@ -145,7 +145,7 @@ public sealed class Flow
             {
                 foreach (var o in _outs)
                 {
-                    if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Origin);
+                    if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Pos);
                 }
             }
             _s = FlowState.None();
@@ -482,13 +482,14 @@ public sealed class Flow
         var local = read.Local;
         if (!local.Tracked || _s.Has(local) || _reported.Contains(local)) return;
         _reported.Add(local);
-        if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Origin);
-        else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
+        if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Pos);
+        else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Pos);
     }
 
-    private void Report(string code, string message, IlPos? at)
+    // A diagnostic has no file and the position of the node in its body (BoundPos.None for none): the binder places it in the file of the body
+    private void Report(string code, string message, int at)
     {
-        _diags.Error(code, message, at != null ? at.Source : null, at != null ? at.Pos : 0);
+        _diags.Error(code, message, null, at);
     }
 
     // The body of a function value: it starts with the state where the value is made, its jumps stay in it, and what it assigns is not assigned outside.
@@ -508,7 +509,7 @@ public sealed class Flow
         Block(made.Body);
         var gives = made.Type.Ret;
         if (Reach.EndReachable(made.Body, _diags) && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
-            Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Origin);
+            Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Pos);
         _outs = outs;
         _breaks = breaks;
         _continues = continues;
