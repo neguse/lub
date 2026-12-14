@@ -35,17 +35,14 @@ public class NodeFamilyTests
 
     private static BoundBlock Body(Compilation c, string name) => c.Bodies.Body(Method(c, name))!.Block!;
 
-    // The anchor of a body: where its first statement starts
-    private static int Anchor(Compilation c, string name) => ((BoundStat)Body(c, name).Stats[0]).Origin!.Pos;
-
-    private static Hash128 HashOf(BoundBlock body, int anchor)
+    private static Hash128 HashOf(BoundBlock body)
     {
-        var h = new BoundHash(anchor);
+        var h = new BoundHash();
         h.Tree(body);
         return h.Finish();
     }
 
-    private static Hash128 HashOf(Compilation c, string name) => HashOf(Body(c, name), Anchor(c, name));
+    private static Hash128 HashOf(Compilation c, string name) => HashOf(Body(c, name));
 
     [Fact]
     public void TheSameBodyAtAnotherPlace_HasTheSameHash()
@@ -70,7 +67,7 @@ public class NodeFamilyTests
     {
         var c = Bound(Program);
         var body = Body(c, "F");
-        var walked = new BoundHash(Anchor(c, "F"));
+        var walked = new BoundHash();
         void Walk(object node)
         {
             walked.Members(node);
@@ -114,21 +111,21 @@ public class NodeFamilyTests
         Assert.Same(body.Stats[0], changed.Stats[0]);
         Assert.Same(body.Stats[2], changed.Stats[2]);
         Assert.NotSame(body.Stats[1], changed.Stats[1]);
-        Assert.Equal(HashOf(c, "Constant"), HashOf(changed, Anchor(c, "F")));
+        Assert.Equal(HashOf(c, "Constant"), HashOf(changed));
     }
 
     private static readonly TypeSym Int = TypeSym.IntType;
 
-    private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, null);
+    private static BoundExpr Lit(int v) => new BoundLiteral(ConstValue.OfInt(v), Int, BoundPos.None);
 
     [Fact]
     public void AKindThatAPassRemoves_IsNotInATreeOfTheStageAfterIt()
     {
         var x = new LocalSym("x", Int);
-        var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new BoundLocal(x, Int, null), Lit(1), null, false, Int, null), null);
+        var compound = new BoundExprStat(new BoundCompoundAssign(BoundBinaryOp.IntAdd, new BoundLocal(x, Int, BoundPos.None), Lit(1), null, false, Int, BoundPos.None), BoundPos.None);
         // Inside a function value too
-        var lambda = new BoundExprStat(new BoundLambda([], new BoundBlock([compound]), Int, null), null);
-        var tree = new BoundBlock([new BoundLocalDecl(x, Lit(0), Int, null), lambda]);
+        var lambda = new BoundExprStat(new BoundLambda([], new BoundBlock([compound]), Int, BoundPos.None), BoundPos.None);
+        var tree = new BoundBlock([new BoundLocalDecl(x, Lit(0), Int, BoundPos.None), lambda]);
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Bound, tree));
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
         Assert.Equal("BoundCompoundAssign is not in a tree of the stage Ordered", BoundVerifier.Violation(BoundStage.Ordered, tree));
@@ -137,7 +134,7 @@ public class NodeFamilyTests
     [Fact]
     public void AKindThatAPassAdds_IsNotInATreeOfTheStageBeforeIt()
     {
-        var tree = new BoundBlock([new BoundLabeled(new IlLabel(), new BoundBlock([new BoundLeave(new IlLabel(), null)]), null)]);
+        var tree = new BoundBlock([new BoundLabeled(new BoundLabel(), new BoundBlock([new BoundLeave(new BoundLabel(), BoundPos.None)]), BoundPos.None)]);
         Assert.Equal("BoundLabeled is not in a tree of the stage Bound", BoundVerifier.Violation(BoundStage.Bound, tree));
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
     }

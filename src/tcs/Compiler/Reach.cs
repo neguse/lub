@@ -8,7 +8,7 @@ namespace Tcs;
 // This is the one place that decides what control reaches: the binder asks it for a lambda body whose return type it infers, and the flow pass for every body.
 public sealed class Reach
 {
-    // Where the end of a switch section control reaches is reported (CS0163); null: not reported
+    // Where the end of a switch section control reaches is reported (CS0163), with no file and the position of the section in its body; null: not reported
     private readonly Diagnostics? _diags;
     // For each loop or switch the walk is inside: whether a break to it is reached, and (a loop) whether a continue to it is reached
     private readonly List<bool> _broke = new List<bool>();
@@ -101,8 +101,7 @@ public sealed class Reach
             // Control must not reach the end of a section, so only the breaks in it lead out of the switch
             if (reached && Block(section.Body) && _diags != null)
             {
-                var at = section.Origin;
-                _diags.Error("CS0163", "Control cannot fall through from one case label to another", at != null ? at.Source : null, at != null ? at.Pos : 0);
+                _diags.Error("CS0163", "Control cannot fall through from one case label to another", null, section.Pos);
             }
         }
         return Pop() || !always;

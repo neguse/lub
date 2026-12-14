@@ -145,7 +145,7 @@ public sealed class Order
                 // The writes run after the operands of every target are evaluated: a local one target writes and another reads to find its place is not stable
                 foreach (var target in multi.Targets)
                 {
-                    Written(new BoundAssign(target, target, target.Type, target.Origin), true, own);
+                    Written(new BoundAssign(target, target, target.Type, target.Pos), true, own);
                     UnstableInside(target);
                 }
                 Unstable(multi.Before.Stats, own);
@@ -275,9 +275,9 @@ public sealed class Order
                 return;
             }
             // The statements of the condition run before every test: `while (true) { statements; if (!cond) break; body }`
-            if (cond != null) test.Add(LeaveUnless(cond, null, loop.Origin));
+            if (cond != null) test.Add(LeaveUnless(cond, null, loop.Pos));
             foreach (var b in body.Stats) test.Add(b);
-            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, loop.Cond.Origin), Body = new BoundBlock(test), Step = step });
+            acc.Add(loop with { Cond = new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, loop.Cond.Pos), Body = new BoundBlock(test), Step = step });
         }
         else if (s is BoundDoWhile repeat)
         {
@@ -285,8 +285,8 @@ public sealed class Order
             var body = Block(repeat.Body);
             var after = new List<BoundStat>();
             var cond = Condition(repeat.Cond, null, after);
-            if (cond != null) after.Add(LeaveUnless(cond, null, repeat.Cond.Origin));
-            acc.Add(new BoundWhile(new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, repeat.Cond.Origin), body, new BoundBlock(after), repeat.Origin));
+            if (cond != null) after.Add(LeaveUnless(cond, null, repeat.Cond.Pos));
+            acc.Add(new BoundWhile(new BoundLiteral(ConstValue.OfBool(true), TypeSym.BoolType, repeat.Cond.Pos), body, new BoundBlock(after), repeat.Pos));
         }
         else if (s is BoundCount count)
         {
@@ -322,23 +322,23 @@ public sealed class Order
             acc.Add(branch with { Cond = cond, Then = Block(branch.Then), Else = branch.Else != null ? Block(branch.Else) : null });
             return;
         }
-        var otherwise = new IlLabel();
+        var otherwise = new BoundLabel();
         var inner = new List<BoundStat>();
         var last = Condition(branch.Cond, otherwise, inner);
-        if (last != null) inner.Add(LeaveUnless(last, otherwise, branch.Cond.Origin));
+        if (last != null) inner.Add(LeaveUnless(last, otherwise, branch.Cond.Pos));
         var then = Block(branch.Then);
-        inner.Add(new BoundScope(then, branch.Origin));
+        inner.Add(new BoundScope(then, branch.Pos));
         if (branch.Else == null)
         {
-            acc.Add(new BoundLabeled(otherwise, new BoundBlock(inner), branch.Origin));
+            acc.Add(new BoundLabeled(otherwise, new BoundBlock(inner), branch.Pos));
             return;
         }
-        var end = new IlLabel();
-        if (!Ends(then)) inner.Add(new BoundLeave(end, branch.Origin));
+        var end = new BoundLabel();
+        if (!Ends(then)) inner.Add(new BoundLeave(end, branch.Pos));
         var outer = new List<BoundStat>();
-        outer.Add(new BoundLabeled(otherwise, new BoundBlock(inner), branch.Origin));
-        outer.Add(new BoundScope(Block(branch.Else), branch.Origin));
-        acc.Add(new BoundLabeled(end, new BoundBlock(outer), branch.Origin));
+        outer.Add(new BoundLabeled(otherwise, new BoundBlock(inner), branch.Pos));
+        outer.Add(new BoundScope(Block(branch.Else), branch.Pos));
+        acc.Add(new BoundLabeled(end, new BoundBlock(outer), branch.Pos));
     }
 
     // Whether control never reaches the end of the block from its last statement
@@ -359,7 +359,7 @@ public sealed class Order
 
     // The statements that test cond and leave `target` when it is false (target null: the loop the condition is of, by a break), up to its last test:
     // returns the expression of the last test, which the caller tests (null when the statements have tested everything)
-    private BoundExpr? Condition(BoundExpr cond, IlLabel? target, List<BoundStat> acc)
+    private BoundExpr? Condition(BoundExpr cond, BoundLabel? target, List<BoundStat> acc)
     {
         if (!Jumps(cond)) return Pure(cond, acc);
         Jump(cond, false, target, acc);
@@ -367,7 +367,7 @@ public sealed class Order
     }
 
     // The statements that leave `target` when cond is `when`, and go on otherwise
-    private void Jump(BoundExpr cond, bool when, IlLabel? target, List<BoundStat> acc)
+    private void Jump(BoundExpr cond, bool when, BoundLabel? target, List<BoundStat> acc)
     {
         if (cond is BoundUnary not && not.Op == BoundUnaryOp.BoolNot && Jumps(not.E))
         {
@@ -384,23 +384,23 @@ public sealed class Order
                 return;
             }
             // Otherwise the left operand decides the other way: it skips the right one
-            var skip = new IlLabel();
+            var skip = new BoundLabel();
             var inner = new List<BoundStat>();
             Jump(bin.L, !when, skip, inner);
             Jump(bin.R, when, target, inner);
-            acc.Add(new BoundLabeled(skip, new BoundBlock(inner), cond.Origin));
+            acc.Add(new BoundLabeled(skip, new BoundBlock(inner), cond.Pos));
             return;
         }
         var test = Pure(cond, acc);
-        acc.Add(when ? LeaveIf(test, target, cond.Origin) : LeaveUnless(test, target, cond.Origin));
+        acc.Add(when ? LeaveIf(test, target, cond.Pos) : LeaveUnless(test, target, cond.Pos));
     }
 
-    private static BoundStat LeaveUnless(BoundExpr cond, IlLabel? target, IlPos? origin)
+    private static BoundStat LeaveUnless(BoundExpr cond, BoundLabel? target, int origin)
     {
-        return LeaveIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, TypeSym.BoolType, cond.Origin), target, origin);
+        return LeaveIf(new BoundUnary(BoundUnaryOp.BoolNot, cond, TypeSym.BoolType, cond.Pos), target, origin);
     }
 
-    private static BoundStat LeaveIf(BoundExpr cond, IlLabel? target, IlPos? origin)
+    private static BoundStat LeaveIf(BoundExpr cond, BoundLabel? target, int origin)
     {
         var leave = new List<BoundStat>();
         if (target == null) leave.Add(new BoundBreak(origin));
@@ -424,7 +424,7 @@ public sealed class Order
             // An element of an array that is a target, or that a target is inside, is found here, before the right side:
             // a null array and an index out of range fault before the right side is evaluated (C# takes the place of the element first)
             var element = place is BoundElement whole && whole.Recv.Type.Kind == TypeKind.Array ? whole : InnerElement(place, false);
-            if (element != null) acc.Add(new BoundExprStat(new BoundAssign(new BoundDiscard(element.Type, element.Origin), element, element.Type, element.Origin), element.Origin));
+            if (element != null) acc.Add(new BoundExprStat(new BoundAssign(new BoundDiscard(element.Type, element.Pos), element, element.Type, element.Pos), element.Pos));
             places.Add(place);
         }
         foreach (var b in multi.Before.Stats) Stat(b, acc);
@@ -432,7 +432,7 @@ public sealed class Order
         {
             if (places[i] is BoundDiscard) continue;
             var value = Stored(places[i], Value(multi.Values[i], acc), acc);
-            acc.Add(new BoundExprStat(new BoundAssign(places[i], value, places[i].Type, multi.Origin), multi.Origin));
+            acc.Add(new BoundExprStat(new BoundAssign(places[i], value, places[i].Type, multi.Pos), multi.Pos));
         }
     }
 
@@ -451,7 +451,7 @@ public sealed class Order
                 if (_places.IsVariable(field.Recv)) PlaceOperands(field.Recv, true, r);
                 else r.Add(field.Recv);
             }
-            else r.Add(inside && MayNeedCheck(field.Recv) ? new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Origin) : field.Recv);
+            else r.Add(inside && MayNeedCheck(field.Recv) ? new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Pos) : field.Recv);
         }
         else if (place is BoundProperty property)
         {
@@ -539,7 +539,7 @@ public sealed class Order
         if (acts)
         {
             var element = InnerElement(ordered, inside)!;
-            acc.Add(new BoundExprStat(new BoundAssign(new BoundDiscard(element.Type, element.Origin), element, element.Type, element.Origin), element.Origin));
+            acc.Add(new BoundExprStat(new BoundAssign(new BoundDiscard(element.Type, element.Pos), element, element.Type, element.Pos), element.Pos));
         }
         foreach (var st in scratch) acc.Add(st);
         return then;
@@ -577,7 +577,7 @@ public sealed class Order
         var ordered = Assign(assign, acc);
         var value = ordered.Value;
         if (!IsStable(value) || value is BoundLiteral lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
-        acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Origin));
+        acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Pos));
         return value;
     }
 
@@ -595,10 +595,10 @@ public sealed class Order
         read = ops[0];
         BoundExpr written;
         // An operator the program declares is a call of its method; on a `T?` the operator of T is lifted
-        if (compound.Operator != null) written = new BoundCall(null, compound.Operator, ops, null, null, compound.Type, compound.Origin);
-        else if (compound.Type.Kind == TypeKind.Nullable) written = new BoundLifted(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
-        else written = new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Origin);
-        return new BoundAssign(target, Stored(target, written, acc), compound.Type, compound.Origin);
+        if (compound.Operator != null) written = new BoundCall(null, compound.Operator, ops, null, null, compound.Type, compound.Pos);
+        else if (compound.Type.Kind == TypeKind.Nullable) written = new BoundLifted(compound.Op, ops[0], ops[1], compound.Type, compound.Pos);
+        else written = new BoundBinary(compound.Op, ops[0], ops[1], compound.Type, compound.Pos);
+        return new BoundAssign(target, Stored(target, written, acc), compound.Type, compound.Pos);
     }
 
     // A place that is evaluated twice (read, then written): its operands are evaluated once, into temporaries unless they are stable
@@ -621,12 +621,12 @@ public sealed class Order
         var opened = Compound(compound, acc, compound.ValueIsOld, out BoundExpr read);
         if (compound.ValueIsOld)
         {
-            acc.Add(new BoundExprStat(opened, compound.Origin));
+            acc.Add(new BoundExprStat(opened, compound.Pos));
             return read;
         }
         var written = opened.Value;
         if (!IsStable(written)) written = Pin(written, acc);
-        acc.Add(new BoundExprStat(opened with { Value = written }, compound.Origin));
+        acc.Add(new BoundExprStat(opened with { Value = written }, compound.Pos));
         return written;
     }
 
@@ -637,7 +637,7 @@ public sealed class Order
         var target = Twice(compound.Target, acc);
         // The test reads the target: a read that is an operation goes to a temporary
         BoundExpr held = used || Acts(target) ? Pin(target, acc) : target;
-        var origin = compound.Origin;
+        var origin = compound.Pos;
         BoundExpr none;
         if (compound.Type.Kind == TypeKind.Nullable) none = new BoundUnary(BoundUnaryOp.BoolNot, new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, origin), TypeSym.BoolType, origin);
         else none = new BoundBinary(compound.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, held, new BoundLiteral(new ConstValue(ConstKind.Null), compound.Type, origin), TypeSym.BoolType, origin);
@@ -675,8 +675,8 @@ public sealed class Order
         for (int i = 0; i < copied.Members.Count; i++)
         {
             var value = copied.Values[i];
-            var write = new BoundAssign(new BoundField(copy, copied.Members[i], value.Type, value.Origin), value, value.Type, value.Origin);
-            acc.Add(new BoundExprStat(Assign(write, acc), value.Origin));
+            var write = new BoundAssign(new BoundField(copy, copied.Members[i], value.Type, value.Pos), value, value.Type, value.Pos);
+            acc.Add(new BoundExprStat(Assign(write, acc), value.Pos));
         }
         return copy;
     }
@@ -687,20 +687,20 @@ public sealed class Order
     {
         var ordered = Value(call.Call, acc);
         var places = new List<BoundExpr>();
-        foreach (var place in call.Outs) places.Add((place is BoundDiscard) ? Declare(place.Type, place.Origin, acc) : place);
+        foreach (var place in call.Outs) places.Add((place is BoundDiscard) ? Declare(place.Type, place.Pos, acc) : place);
         var written = call with { Call = ordered, Outs = places };
         if (call.Type.Kind == TypeKind.Void)
         {
-            acc.Add(new BoundExprStat(written, call.Origin));
+            acc.Add(new BoundExprStat(written, call.Pos));
             return null;
         }
-        var result = Declare(call.Type, call.Origin, acc);
-        acc.Add(new BoundExprStat(new BoundAssign(result, written, call.Type, call.Origin), call.Origin));
+        var result = Declare(call.Type, call.Pos, acc);
+        acc.Add(new BoundExprStat(new BoundAssign(result, written, call.Type, call.Pos), call.Pos));
         return result;
     }
 
     // A temporary with no value yet
-    private BoundExpr Declare(TypeSym type, IlPos? origin, List<BoundStat> acc)
+    private BoundExpr Declare(TypeSym type, int origin, List<BoundStat> acc)
     {
         var temp = new LocalSym(Names.Temp("t" + _temps), type);
         _temps++;
@@ -829,13 +829,13 @@ public sealed class Order
         {
             if (items.Type.Kind != TypeKind.HashSet) return items with { Items = Operands(items.Items, acc) };
             // A HashSet takes each element as Add does, one after another: the set goes to a temporary, and each element is a call of Add on it
-            var set = Pin(new BoundNewCollection(items.Type, items.Origin), acc);
+            var set = Pin(new BoundNewCollection(items.Type, items.Pos), acc);
             var add = Builtins.Lookup(items.Type.Table!, items.Type, "Add", false)![0];
             foreach (var item in items.Items)
             {
                 var given = new List<BoundExpr>();
                 given.Add(Pure(item, acc));
-                acc.Add(new BoundExprStat(new BoundBuiltinCall(set, add, given, null, TypeSym.BoolType, item.Origin), item.Origin));
+                acc.Add(new BoundExprStat(new BoundBuiltinCall(set, add, given, null, TypeSym.BoolType, item.Pos), item.Pos));
             }
             return set;
         }
@@ -863,21 +863,21 @@ public sealed class Order
         if (bin.Op == BoundBinaryOp.Coalesce && left.Type.Kind == TypeKind.Nullable)
         {
             var held = IsStable(left) ? left : Pin(left, acc);
-            var given = Declare(bin.Type, bin.Origin, acc);
-            BoundExpr has = bin.Type.Kind == TypeKind.Nullable ? held : new BoundConversion(BoundConversionKind.FromNullable, held, bin.Type, bin.Origin);
+            var given = Declare(bin.Type, bin.Pos, acc);
+            BoundExpr has = bin.Type.Kind == TypeKind.Nullable ? held : new BoundConversion(BoundConversionKind.FromNullable, held, bin.Type, bin.Pos);
             var take = new List<BoundStat>();
-            take.Add(new BoundExprStat(new BoundAssign(given, has, bin.Type, bin.Origin), bin.Origin));
-            inner.Add(new BoundExprStat(new BoundAssign(given, right, bin.Type, bin.Origin), bin.Origin));
-            acc.Add(new BoundIf(new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, bin.Origin), new BoundBlock(take), new BoundBlock(inner), bin.Origin));
+            take.Add(new BoundExprStat(new BoundAssign(given, has, bin.Type, bin.Pos), bin.Pos));
+            inner.Add(new BoundExprStat(new BoundAssign(given, right, bin.Type, bin.Pos), bin.Pos));
+            acc.Add(new BoundIf(new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, bin.Pos), new BoundBlock(take), new BoundBlock(inner), bin.Pos));
             return given;
         }
         var result = Pin(left, acc);
-        inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Origin), bin.Origin));
+        inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Pos), bin.Pos));
         BoundExpr test = result;
-        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Origin);
+        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Pos);
         else if (bin.Op == BoundBinaryOp.Coalesce)
-            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundLiteral(new ConstValue(ConstKind.Null), bin.Type, bin.Origin), TypeSym.BoolType, bin.Origin);
-        acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Origin));
+            test = new BoundBinary(bin.Type.Kind == TypeKind.String ? BoundBinaryOp.StringEq : BoundBinaryOp.RefEq, result, new BoundLiteral(new ConstValue(ConstKind.Null), bin.Type, bin.Pos), TypeSym.BoolType, bin.Pos);
+        acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Pos));
         return result;
     }
 
@@ -886,12 +886,12 @@ public sealed class Order
     {
         if (!Acts(choice.WhenTrue) && !Acts(choice.WhenFalse))
             return choice with { Cond = Pure(choice.Cond, acc), WhenTrue = Value(choice.WhenTrue, acc), WhenFalse = Value(choice.WhenFalse, acc) };
-        var result = Declare(choice.Type, choice.Origin, acc);
+        var result = Declare(choice.Type, choice.Pos, acc);
         var whenTrue = new List<BoundStat>();
         var whenFalse = new List<BoundStat>();
-        whenTrue.Add(new BoundExprStat(new BoundAssign(result, choice.WhenTrue, choice.Type, choice.Origin), choice.Origin));
-        whenFalse.Add(new BoundExprStat(new BoundAssign(result, choice.WhenFalse, choice.Type, choice.Origin), choice.Origin));
-        If(new BoundIf(choice.Cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Origin), acc);
+        whenTrue.Add(new BoundExprStat(new BoundAssign(result, choice.WhenTrue, choice.Type, choice.Pos), choice.Pos));
+        whenFalse.Add(new BoundExprStat(new BoundAssign(result, choice.WhenFalse, choice.Type, choice.Pos), choice.Pos));
+        If(new BoundIf(choice.Cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Pos), acc);
         return result;
     }
 
@@ -967,8 +967,8 @@ public sealed class Order
         var temp = new LocalSym(Names.Temp("t" + _temps), e.Type);
         temp.IsTemp = true;
         _temps++;
-        acc.Add(new BoundLocalDecl(temp, e, e.Type, e.Origin));
-        return new BoundLocal(temp, e.Type, e.Origin);
+        acc.Add(new BoundLocalDecl(temp, e, e.Type, e.Pos));
+        return new BoundLocal(temp, e.Type, e.Pos);
     }
 
     // ---- The properties of an ordered expression ----
@@ -987,7 +987,7 @@ public sealed class Order
 
     private static BoundExpr Checked(BoundExpr recv)
     {
-        return NeedsCheck(recv) ? new BoundNonNull(recv, recv.Type, recv.Origin) : recv;
+        return NeedsCheck(recv) ? new BoundNonNull(recv, recv.Type, recv.Pos) : recv;
     }
 
     // An operation that can fault

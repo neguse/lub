@@ -6,14 +6,14 @@ namespace Tcs;
 // for a body that gives a value the name CS0161 shows for it ("" for a body that gives none), and the out parameters it assigns before it returns
 sealed class FlowBody
 {
-    public BoundBlock Block;
+    public BoundBody Body;
     public Node Member;
     public string Giving;
     public List<LocalSym>? Outs;
 
-    public FlowBody(BoundBlock block, Node member, string giving, List<LocalSym>? outs)
+    public FlowBody(BoundBody body, Node member, string giving, List<LocalSym>? outs)
     {
-        Block = block;
+        Body = body;
         Member = member;
         Giving = giving;
         Outs = outs;
@@ -32,7 +32,9 @@ sealed class OuterBody
     public List<LocalSym> Temps = new List<LocalSym>();
     public List<BoundStat>? Declared;
     public Node? MemberSyntax;
-    public IlPos? ChainOrigin;
+    public int ChainPos;
+    public int Anchor;
+    public SourceFile? BodyFile;
 }
 
 // The binder: syntax and symbol table → the bound tree of every body of the program (Compilation.Bodies), and the diagnostics of binding.
@@ -104,7 +106,7 @@ public sealed class Binder
     public BinderState Enter(Symbol m)
     {
         EnterType(m.Owner!, m, m.IsStatic);
-        BeginBody(m.Decl);
+        BeginBody(m.Decl, m.Decl);
         _b.ReturnType = m.Type;
         var decl = m.Decl;
         if (decl != null && decl.List != null && m.Params != null && (m.Kind == SymKind.Method || m.Kind == SymKind.Ctor))
@@ -122,8 +124,9 @@ public sealed class Binder
 
     // ---- Bodies ----
 
-    // Starts a body: member is the syntax of the member it is of
-    private void BeginBody(Node? member)
+    // Starts a body: member is the syntax of the member it is of, and anchor the syntax the body starts with (the block, the expression, the first statement),
+    // which the positions of its nodes are relative to
+    private void BeginBody(Node? member, Node? anchor)
     {
         _b.Refused = null;
         _b.Statement = null;
@@ -133,7 +136,9 @@ public sealed class Binder
         _b.Temps.Clear();
         _b.Declared = null;
         _b.MemberSyntax = member;
-        _b.ChainOrigin = null;
+        _b.ChainPos = BoundPos.None;
+        _b.Anchor = anchor != null ? anchor.Pos : 0;
+        _b.BodyFile = anchor != null ? anchor.File : null;
         _b.Exprs.Reset();
     }
 
@@ -144,7 +149,7 @@ public sealed class Binder
         {
             foreach (var r in _b.Refused) _refused.Add(r);
         }
-        return new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count);
+        return new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyFile, _b.Anchor);
     }
 
     // A refusal of the binder says that its statement has no bound node, so no output can have it. It is reported unless the statement has another error
@@ -169,9 +174,9 @@ public sealed class Binder
     }
 
     // The statements of a body. Each statement of the body is bound, also after one was refused: every statement that has no bound tree is reported
-    private BoundBody StatementsBody(Node member, List<Node>? statements)
+    private BoundBody StatementsBody(Node member, Node anchor, List<Node>? statements)
     {
-        BeginBody(member);
+        BeginBody(member, anchor);
         var stats = new List<BoundStat>();
         if (statements != null)
         {
@@ -190,7 +195,7 @@ public sealed class Binder
     private BoundBody BlockBody(Node member, Node block)
     {
         _b.PushScope();
-        var body = StatementsBody(member, block.List);
+        var body = StatementsBody(member, block, block.List);
         _b.PopScope();
         return body;
     }
@@ -198,10 +203,10 @@ public sealed class Binder
     // The body of a member written as one expression (`=> e`): the return of its value (converted to the type ret), or for a member that gives none the expression as a statement
     private BoundBody ExpressionBody(Node member, Node expr, TypeSym ret)
     {
-        BeginBody(member);
+        BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
-        var origin = BinderState.Origin(expr);
+        var origin = _b.Pos(expr);
         var stats = new List<BoundStat>();
         if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(expr, origin, stats);
         else
@@ -227,7 +232,7 @@ public sealed class Binder
     // initializer: `{ a, b }` is the initial value of an array. quiet: what the subset leaves out of it is not looked for
     private Operand ValueBody(Node member, Node expr, TypeSym type, bool initializer, bool quiet)
     {
-        BeginBody(member);
+        BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
         var outerReads = _b.Reads;
@@ -249,7 +254,7 @@ public sealed class Binder
         // A local declared by an expression that is not in a body has no body to be a local of
         if (_b.Declared != null) _b.Refuse("declaration outside a body", expr);
         var stats = new List<BoundStat>();
-        stats.Add(new BoundReturn(given, given.Origin));
+        stats.Add(new BoundReturn(given, given.Pos));
         var body = EndBody(new BoundBlock(stats));
         body.Const = value.Const;
         body.Reads = _b.Reads;
@@ -265,11 +270,15 @@ public sealed class Binder
     // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
     private void CheckFlow()
     {
-        var flow = new Flow(_c.Diags);
+        var found = new Diagnostics();
+        var flow = new Flow(found);
         foreach (var body in _flows)
         {
-            flow.Body(body.Block, body.Outs);
-            if (!Reach.EndReachable(body.Block, _c.Diags)) continue;
+            var block = body.Body.Block!;
+            flow.Body(block, body.Outs);
+            bool end = Reach.EndReachable(block, found);
+            InFile(found, body.Body);
+            if (!end) continue;
             if (body.Giving != "") Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
             if (body.Outs != null)
             {
@@ -282,6 +291,17 @@ public sealed class Binder
         _flows.Clear();
     }
 
+    // Flow and Reach say where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
+    private void InFile(Diagnostics found, BoundBody body)
+    {
+        foreach (var d in found.Items)
+        {
+            if (d.Pos != BoundPos.None && body.File != null) _c.Diags.Error(d.Code, d.Message, body.File, body.Anchor + d.Pos);
+            else _c.Diags.Error(d.Code, d.Message, null, 0);
+        }
+        found.Truncate(0);
+    }
+
     /// <summary>診断の mark 番目から後に、C# の error が出ていないか (body を C# と同じに bind できた)。</summary>
     public bool BoundAsCSharp(int mark) => !_c.Diags.CSharpErrorSince(mark);
 
@@ -290,7 +310,7 @@ public sealed class Binder
     private void KeepFlow(Node member, BoundBody body, int mark, string giving, bool outs)
     {
         if (body.Block == null || !BoundAsCSharp(mark)) return;
-        _flows.Add(new FlowBody(body.Block, member, giving, outs ? _b.Outs : null));
+        _flows.Add(new FlowBody(body, member, giving, outs ? _b.Outs : null));
     }
 
     // ---- Declarations ----
@@ -366,7 +386,7 @@ public sealed class Binder
         // If a top-level return returns a value, the entry point returns int (C# rule)
         _b.ReturnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         int mark = _c.Diags.Items.Count;
-        var body = StatementsBody(unit, unit.List2);
+        var body = StatementsBody(unit, unit.List2!.Count > 0 ? unit.List2[0] : unit, unit.List2);
         if (unit.List2!.Count > 0)
         {
             _c.Bodies.TopLevel = body;
@@ -441,7 +461,7 @@ public sealed class Binder
         {
             m.ConstState = 1;
             var outer = Outer();
-            BeginBody(em);
+            BeginBody(em, em.A);
             var value = _b.Exprs.Check(em.A, m.Owner!.EnumBase!);
             Restore(outer);
             if (value.Const != null && value.Const.Kind == ConstKind.Int)
@@ -479,7 +499,9 @@ public sealed class Binder
         _b.Temps = temps;
         outer.Declared = _b.Declared;
         outer.MemberSyntax = _b.MemberSyntax;
-        outer.ChainOrigin = _b.ChainOrigin;
+        outer.ChainPos = _b.ChainPos;
+        outer.Anchor = _b.Anchor;
+        outer.BodyFile = _b.BodyFile;
         return outer;
     }
 
@@ -494,7 +516,9 @@ public sealed class Binder
         _b.Temps = outer.Temps;
         _b.Declared = outer.Declared;
         _b.MemberSyntax = outer.MemberSyntax;
-        _b.ChainOrigin = outer.ChainOrigin;
+        _b.ChainPos = outer.ChainPos;
+        _b.Anchor = outer.Anchor;
+        _b.BodyFile = outer.BodyFile;
     }
 
     // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
@@ -660,7 +684,7 @@ public sealed class Binder
                 else
                 {
                     // `: this(args)` is bound for what it reports
-                    BeginBody(decl);
+                    BeginBody(decl, decl.D);
                     _b.Calls.Resolve(t.Ctors, new ArgList(decl.D, null), null, decl.D, null);
                 }
             }
@@ -744,8 +768,10 @@ public sealed class Binder
     }
 
     /// <summary>method m の parameter p の default の値。引数を省いた呼び出しが、その場に書いた引数と同じに bind する。</summary>
-    public Operand ParameterDefault(Symbol? m, ParamSym p)
+    public Operand ParameterDefault(Symbol? m, ParamSym p, int at)
     {
+        var saveFixed = _b.Fixed;
+        _b.Fixed = at;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
         var saveStatic = _b.Static;
@@ -775,6 +801,7 @@ public sealed class Binder
         _b.ContinueTarget = saveContinue;
         _b.Depth = saveDepth;
         _b.InstanceFieldInit = saveInit;
+        _b.Fixed = saveFixed;
         return value;
     }
 
@@ -818,7 +845,7 @@ public sealed class Binder
         if (fn.B != null) _b.Stmts.Block(fn.B);
         else if (fn.C != null)
         {
-            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.C, null, stats);
+            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.C, BoundPos.None, stats);
             else _b.Exprs.Check(fn.C, ret);
         }
         _b.Locals = saveLocals;

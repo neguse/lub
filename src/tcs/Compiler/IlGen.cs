@@ -10,6 +10,34 @@ public sealed class IlGen
 {
     // The labeled statements made so far: each gets the next number
     private int _labels;
+    // The label of the IL that stands for each label of the tree
+    private readonly Dictionary<BoundLabel, IlLabel> _ilLabels = new Dictionary<BoundLabel, IlLabel>();
+    // The file of the body and the anchor its positions are relative to, and the IL position made for each position of the tree
+    private readonly SourceFile? _file;
+    private readonly int _anchor;
+    private readonly Dictionary<int, IlPos> _positions = new Dictionary<int, IlPos>();
+
+    public IlGen(SourceFile? file, int anchor)
+    {
+        _file = file;
+        _anchor = anchor;
+    }
+
+    // The IL position of a position of the tree: the file, the line and the column of the C# there (null for none).
+    // The nodes made from one position share one IlPos: --trace takes the statements of one position for the parts of one statement
+    private IlPos? At(int pos)
+    {
+        if (pos == BoundPos.None || _file == null) return null;
+        IlPos? p;
+        if (_positions.TryGetValue(pos, out p)) return p;
+        int offset = _anchor + pos;
+        p = new IlPos(_file.Path, _file.LineOf(offset));
+        p.Col = _file.ColumnOf(offset);
+        p.Source = _file;
+        p.Pos = offset;
+        _positions[pos] = p;
+        return p;
+    }
 
     public IlBlock Block(BoundBlock block)
     {
@@ -48,53 +76,56 @@ public sealed class IlGen
         {
             // A double is computed as a float: a temporary that holds one is a float (no local is declared as a double; il-spec §3)
             var type = decl.DeclaredType.Kind == TypeKind.Double ? IlType.Float : IlTypes.Type(decl.DeclaredType);
-            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, decl.Origin);
+            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, At(decl.Pos));
         }
         if (s is BoundExprStat stat)
         {
-            if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, stat.Origin);
+            if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, At(stat.Pos));
             if (stat.E is BoundAssign assign)
             {
-                if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, stat.Origin);
+                if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, At(stat.Pos));
                 // An assignment to a property is a call of its set accessor
-                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), stat.Origin);
+                if (assign.Target is BoundProperty set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), At(stat.Pos));
                 // A value that is evaluated and dropped
-                if (assign.Target is BoundDiscard) return new IlLocal("_", Expr(assign.Value), null, stat.Origin);
-                return new IlAssign(Expr(assign.Target), Expr(assign.Value), stat.Origin);
+                if (assign.Target is BoundDiscard) return new IlLocal("_", Expr(assign.Value), null, At(stat.Pos));
+                return new IlAssign(Expr(assign.Target), Expr(assign.Value), At(stat.Pos));
             }
-            return new IlCallStat(Expr(stat.E), stat.Origin);
+            return new IlCallStat(Expr(stat.E), At(stat.Pos));
         }
         if (s is BoundIf branch) return If(branch);
-        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, loop.Origin);
-        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), count.Origin);
-        if (s is BoundScope scope) return new IlDo(Block(scope.Body), scope.Origin);
+        if (s is BoundWhile loop) return new IlWhile(Expr(loop.Cond), Block(loop.Body), loop.Step != null ? Block(loop.Step) : null, At(loop.Pos));
+        if (s is BoundCount count) return new IlNumericFor(count.Local.IlName, Expr(count.Start), Expr(count.Limit), count.Inclusive, Block(count.Body), At(count.Pos));
+        if (s is BoundScope scope) return new IlDo(Block(scope.Body), At(scope.Pos));
         if (s is BoundLabeled labeled)
         {
-            labeled.Label.Number = _labels;
+            var label = new IlLabel();
+            label.Number = _labels;
             _labels++;
-            return new IlLabeled(labeled.Label, Block(labeled.Body), labeled.Origin);
+            _ilLabels[labeled.Label] = label;
+            return new IlLabeled(label, Block(labeled.Body), At(labeled.Pos));
         }
-        if (s is BoundLeave leave) return new IlLeave(leave.Label, leave.Origin);
+        // A leave is inside the labeled statement it leaves, which is made first
+        if (s is BoundLeave leave) return new IlLeave(_ilLabels[leave.Label], At(leave.Pos));
         if (s is BoundNoMatch) return new IlCallStat(new IlCall(BuiltinOp.NoMatch, new List<IlExpr>(), IlType.Void, null), null);
         if (s is BoundForeach each)
         {
             var collection = Expr(each.Collection);
-            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), each.Origin);
-            if (each.Collection.Type.Kind == TypeKind.String) return new IlForeachRunes(each.Local.IlName, collection, Block(each.Body), each.Origin);
+            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
+            if (each.Collection.Type.Kind == TypeKind.String) return new IlForeachRunes(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
             if (each.Collection.Type.Kind == TypeKind.HashSet)
             {
                 // The loop goes over the elements the set has when it starts: making their List is an operation, a statement of its own before the loop
                 var elements = HashSetElements(collection);
                 var looped = new List<IlStat>();
-                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, each.Origin));
-                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), each.Origin));
-                return new IlDo(new IlBlock(looped), each.Origin);
+                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, At(each.Pos)));
+                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), At(each.Pos)));
+                return new IlDo(new IlBlock(looped), At(each.Pos));
             }
-            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), each.Origin);
+            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
         }
-        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, ret.Origin);
-        if (s is BoundBreak) return new IlBreak(s.Origin);
-        return new IlContinue(s.Origin);
+        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, At(ret.Pos));
+        if (s is BoundBreak) return new IlBreak(At(s.Pos));
+        return new IlContinue(At(s.Pos));
     }
 
     // A call that also writes places: the targets are the place of the value of the call (when it gives one), then the places of the out arguments
@@ -115,7 +146,7 @@ public sealed class IlGen
         while (true)
         {
             var cond = Expr(current.Cond);
-            arms.Add(new IlArm(current == first ? cond : IlTyped.WithOrigin(cond, current.Cond.Origin), Block(current.Then)));
+            arms.Add(new IlArm(current == first ? cond : IlTyped.WithOrigin(cond, At(current.Cond.Pos)), Block(current.Then)));
             if (current.Else == null) break;
             if (current.Else.Stats.Count == 1 && current.Else.Stats[0] is BoundIf next)
             {
@@ -125,7 +156,7 @@ public sealed class IlGen
             otherwise = Block(current.Else);
             break;
         }
-        return new IlIf(arms, otherwise, first.Origin);
+        return new IlIf(arms, otherwise, At(first.Pos));
     }
 
     // A closure has its body as an expression when the body is one: the return of a value, or one call whose value is dropped.

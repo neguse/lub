@@ -69,7 +69,7 @@ public sealed class PatternBinder
     // `input is pattern`. The variable of the pattern is declared before the statement
     public Operand Is(Node e)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         var input = _b.Exprs.Synthesize(e.A!);
         var it = input.Type;
         var p = Pattern(e.B!, it, e.Value == 1, false);
@@ -96,7 +96,7 @@ public sealed class PatternBinder
     // A switch expression: each arm is a case and the value it gives, of the type of the expression
     public Operand SwitchValue(Node e, TypeSym? expected)
     {
-        var origin = BinderState.Origin(e);
+        var origin = _b.Pos(e);
         var input = _b.Exprs.Synthesize(e.A!);
         var it = input.Type;
         var inputType = DecisionInput(input, e.A!);
@@ -210,7 +210,7 @@ public sealed class PatternBinder
         int temps = _b.Temps.Count;
         _b.Quiet++;
         var operand = _b.Exprs.Bind(cast.B!, input);
-        var underlying = _b.Conv.Cast(cast, operand, cast.B!, input.Elem, BinderState.Origin(cast));
+        var underlying = _b.Conv.Cast(cast, operand, cast.B!, input.Elem, _b.Pos(cast));
         _b.Quiet--;
         _b.DropTemps(temps);
         _c.Diags.Truncate(save);
@@ -463,13 +463,13 @@ public sealed class PatternBinder
     private BoundCase NoCase(string what, Node at)
     {
         _b.Refuse(what, at);
-        return new BoundCase(new BoundAnyPattern(null), null, null);
+        return new BoundCase(new BoundAnyPattern(BoundPos.None), null, null);
     }
 
     private BoundPattern NoPattern(string what, Node at)
     {
         _b.Refuse(what, at);
-        return new BoundAnyPattern(null);
+        return new BoundAnyPattern(BoundPos.None);
     }
 
     /// <summary>根の位置の pattern (is の右、case、arm) と、その `when`。根の pattern は変数を持てる。input は入力の型。</summary>
@@ -483,7 +483,7 @@ public sealed class PatternBinder
         if (p.Kind == NodeKind.PatDecl)
         {
             if (!IsTested(input, p.Type)) return NoCase("pattern " + p.Type.Name + " on " + input.Name, syntax);
-            pattern = new BoundTypePattern(p.Type, BinderState.Origin(syntax));
+            pattern = new BoundTypePattern(p.Type, _b.Pos(syntax));
             if (named)
             {
                 if (p.Local!.Type.Canon != p.Type.Canon) return NoCase("pattern variable", syntax);
@@ -496,7 +496,7 @@ public sealed class PatternBinder
         // `var x` takes the input as it is
         else if (p.Kind == NodeKind.PatVar)
         {
-            pattern = new BoundAnyPattern(BinderState.Origin(syntax));
+            pattern = new BoundAnyPattern(_b.Pos(syntax));
             if (named)
             {
                 if (p.Local!.Type.Canon != input.Canon) return NoCase("pattern variable", syntax);
@@ -530,7 +530,7 @@ public sealed class PatternBinder
     private BoundPattern Bound(Pat p, TypeSym input)
     {
         var syntax = p.Syntax;
-        var origin = BinderState.Origin(syntax);
+        var origin = _b.Pos(syntax);
         switch (p.Kind)
         {
             case NodeKind.PatDiscard:
@@ -594,7 +594,7 @@ public sealed class PatternBinder
     private BoundLiteral? PatternConstant(Pat p, TypeSym input)
     {
         var value = p.ValueSyntax!;
-        var origin = BinderState.Origin(value);
+        var origin = _b.Pos(value);
         var c = p.Value.IsBound ? p.Value.Const : null;
         var x = value;
         while ((x.Kind == NodeKind.Paren || x.Kind == NodeKind.Cast) && (x.Kind == NodeKind.Cast ? x.B : x.A) != null) x = x.Kind == NodeKind.Cast ? x.B! : x.A!;
@@ -635,7 +635,7 @@ public sealed class PatternBinder
     private BoundPattern Property(Pat p, TypeSym input)
     {
         var syntax = p.Syntax;
-        var origin = BinderState.Origin(syntax);
+        var origin = _b.Pos(syntax);
         TypeSym? target = p.Typed ? p.Type : null;
         var holder = target != null ? target : IsNullable(input) ? input.Elem : input;
         // A member of a built-in type is one the runtime reads (the Count of a List, the Length of an array)

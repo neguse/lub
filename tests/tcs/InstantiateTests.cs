@@ -214,13 +214,13 @@ public class InstantiateTests
 
     private static BoundExpr Closed(Compilation c, BoundExpr open, TypeSym argument)
     {
-        var closing = new Instantiator(new Instances(c), null, Args(argument), 0);
+        var closing = new Instantiator(new Instances(c), null, Args(argument), 0, null, 0);
         var closed = closing.Value(open);
         Assert.Empty(closing.Refused);
         return closed;
     }
 
-    private static BoundExpr Value(TypeSym type) => new BoundLocal(new LocalSym("x", type), type, null);
+    private static BoundExpr Value(TypeSym type) => new BoundLocal(new LocalSym("x", type), type, BoundPos.None);
 
     [Fact]
     public void ABodyThatNamesNoGeneric_IsTheSameTree()
@@ -228,18 +228,18 @@ public class InstantiateTests
         var c = Bound(Program);
         var x = new LocalSym("x", TypeSym.IntType);
         var body = new BoundBlock([
-            new BoundLocalDecl(x, new BoundLiteral(ConstValue.OfInt(1), TypeSym.IntType, null), TypeSym.IntType, null),
-            new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new BoundLocal(x, TypeSym.IntType, null), new BoundLiteral(ConstValue.OfInt(2), TypeSym.IntType, null), TypeSym.IntType, null), null),
+            new BoundLocalDecl(x, new BoundLiteral(ConstValue.OfInt(1), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None),
+            new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new BoundLocal(x, TypeSym.IntType, BoundPos.None), new BoundLiteral(ConstValue.OfInt(2), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None), BoundPos.None),
         ]);
-        Assert.Same(body, new Instantiator(new Instances(c), null, null, 0).Body(body));
-        Assert.Same(body, new Instantiator(new Instances(c), null, Args(TypeSym.StringType), 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c), null, null, 0, null, 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c), null, Args(TypeSym.StringType), 0, null, 0).Body(body));
     }
 
     [Fact]
     public void TheDefaultValueOfATypeParameter_IsTheOneOfItsArgument()
     {
         var c = Bound(Program);
-        var zero = new BoundDefault(T(c), null);
+        var zero = new BoundDefault(T(c), BoundPos.None);
         Assert.Equal(0, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.IntType)).Value.I);
         Assert.Equal(ConstKind.Float, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.FloatType)).Value.Kind);
         Assert.Equal(ConstKind.Bool, Assert.IsType<BoundLiteral>(Closed(c, zero, TypeSym.BoolType)).Value.Kind);
@@ -252,7 +252,7 @@ public class InstantiateTests
     public void ANewValueOfATypeParameter_IsMadeByTheArgument()
     {
         var c = Bound(Program);
-        var made = new BoundNew(null, [], T(c), null);
+        var made = new BoundNew(null, [], T(c), BoundPos.None);
         var thing = Assert.IsType<BoundNew>(Closed(c, made, TypeOf(c, "Thing").SelfType()));
         Assert.Same(TypeOf(c, "Thing").Ctors[0], thing.Ctor);
         Assert.IsType<BoundDefault>(Closed(c, made, TypeOf(c, "V").SelfType()));
@@ -263,7 +263,7 @@ public class InstantiateTests
     public void TheTextOfAValueOfATypeParameter_IsTheTextOfItsArgument()
     {
         var c = Bound(Program);
-        BoundExpr Text(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.HeldToText, Value(T(c)), TypeSym.StringType, null), argument);
+        BoundExpr Text(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.HeldToText, Value(T(c)), TypeSym.StringType, BoundPos.None), argument);
         Assert.Equal(BoundConversionKind.IntToText, Assert.IsType<BoundConversion>(Text(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.FloatToText, Assert.IsType<BoundConversion>(Text(TypeSym.FloatType)).Kind);
         Assert.Equal(BoundConversionKind.BoolToText, Assert.IsType<BoundConversion>(Text(TypeSym.BoolType)).Kind);
@@ -280,11 +280,11 @@ public class InstantiateTests
     public void AConversionOfAValueOfATypeParameter_IsTheOneOfItsArgument()
     {
         var c = Bound(Program);
-        BoundExpr Wide(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Reference, Value(T(c)), TypeSym.ObjectType, null), argument);
+        BoundExpr Wide(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Reference, Value(T(c)), TypeSym.ObjectType, BoundPos.None), argument);
         Assert.Equal(BoundConversionKind.Box, Assert.IsType<BoundConversion>(Wide(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Reference, Assert.IsType<BoundConversion>(Wide(TypeSym.StringType)).Kind);
         Assert.IsType<BoundLocal>(Wide(TypeSym.ObjectType));
-        BoundExpr Narrow(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Cast, Value(TypeSym.ObjectType), T(c), null), argument);
+        BoundExpr Narrow(TypeSym argument) => Closed(c, new BoundConversion(BoundConversionKind.Cast, Value(TypeSym.ObjectType), T(c), BoundPos.None), argument);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.IntType)).Kind);
         Assert.Equal(BoundConversionKind.Unbox, Assert.IsType<BoundConversion>(Narrow(TypeSym.FloatType)).Kind);
         Assert.Equal(BoundConversionKind.Cast, Assert.IsType<BoundConversion>(Narrow(TypeSym.StringType)).Kind);
@@ -295,13 +295,13 @@ public class InstantiateTests
     public void AComparisonOfAValueOfATypeParameterWithNull_IsNeverTrueForAValue()
     {
         var c = Bound(Program);
-        var none = new BoundLiteral(new ConstValue(ConstKind.Null), T(c), null);
-        var test = new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), none, TypeSym.BoolType, null);
+        var none = new BoundLiteral(new ConstValue(ConstKind.Null), T(c), BoundPos.None);
+        var test = new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), none, TypeSym.BoolType, BoundPos.None);
         Assert.Equal(BoundBinaryOp.RefEq, Assert.IsType<BoundBinary>(Closed(c, test, TypeSym.StringType)).Op);
         var lifted = Assert.IsType<BoundLifted>(Closed(c, test, TypeSym.IntType));
         Assert.Equal(TypeKind.Nullable, lifted.L.Type.Kind);
         // Two values of a type parameter are compared as objects
-        var same = Assert.IsType<BoundBinary>(Closed(c, new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), Value(T(c)), TypeSym.BoolType, null), TypeOf(c, "Thing").SelfType()));
+        var same = Assert.IsType<BoundBinary>(Closed(c, new BoundBinary(BoundBinaryOp.RefEq, Value(T(c)), Value(T(c)), TypeSym.BoolType, BoundPos.None), TypeOf(c, "Thing").SelfType()));
         Assert.Equal(TypeKind.Object, same.L.Type.Kind);
         Assert.Equal(TypeKind.Object, same.R.Type.Kind);
     }

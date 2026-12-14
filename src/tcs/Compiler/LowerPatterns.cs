@@ -54,20 +54,20 @@ public sealed class LowerPatterns : BoundRewriter
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
-        IlLabel? end = null;
+        BoundLabel? end = null;
         foreach (var section in choice.Sections)
         {
             BoundExpr? cond = null;
             foreach (var c in section.Cases)
             {
                 var one = Case(c, input, stats);
-                cond = cond == null ? one : new BoundBinary(BoundBinaryOp.BoolOr, cond, one, TypeSym.BoolType, one.Origin);
+                cond = cond == null ? one : new BoundBinary(BoundBinaryOp.BoolOr, cond, one, TypeSym.BoolType, one.Pos);
             }
             // The break that ends a section leaves the chain of ifs by reaching the end of its branch
             var body = Block(WithoutLastBreak(section.Body));
             if (LeavesByBreak(body))
             {
-                if (end == null) end = new IlLabel();
+                if (end == null) end = new BoundLabel();
                 body = Leaving(body, end);
             }
             if (section.Default) otherwise = body;
@@ -75,14 +75,14 @@ public sealed class LowerPatterns : BoundRewriter
             conds.Add(cond);
             bodies.Add(body);
         }
-        if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Origin));
-        else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Origin));
+        if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Pos));
+        else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Pos));
         if (end != null)
         {
             // The temporaries and the variables of the cases are those of the switch
             var scope = new List<BoundStat>();
-            scope.Add(new BoundScope(new BoundBlock(stats), choice.Origin));
-            acc.Add(new BoundLabeled(end, new BoundBlock(scope), choice.Origin));
+            scope.Add(new BoundScope(new BoundBlock(stats), choice.Pos));
+            acc.Add(new BoundLabeled(end, new BoundBlock(scope), choice.Pos));
         }
         else
         {
@@ -91,7 +91,7 @@ public sealed class LowerPatterns : BoundRewriter
     }
 
     // `if (conds[0]) bodies[0] else if (conds[1]) bodies[1] ... else otherwise`
-    private static BoundStat Chain(List<BoundExpr> conds, List<BoundBlock> bodies, BoundBlock? otherwise, IlPos? origin)
+    private static BoundStat Chain(List<BoundExpr> conds, List<BoundBlock> bodies, BoundBlock? otherwise, int origin)
     {
         var rest = otherwise;
         for (int i = conds.Count - 1; i > 0; i--)
@@ -126,13 +126,13 @@ public sealed class LowerPatterns : BoundRewriter
     }
 
     // The block with each break that leaves it made a leave of `end`
-    private static BoundBlock Leaving(BoundBlock block, IlLabel end)
+    private static BoundBlock Leaving(BoundBlock block, BoundLabel end)
     {
         if (!LeavesByBreak(block)) return block;
         var stats = new List<BoundStat>();
         foreach (var s in block.Stats)
         {
-            if (s is BoundBreak) stats.Add(new BoundLeave(end, s.Origin));
+            if (s is BoundBreak) stats.Add(new BoundLeave(end, s.Pos));
             else if (s is BoundIf branch) stats.Add(branch with { Then = Leaving(branch.Then, end), Else = branch.Else != null ? Leaving(branch.Else, end) : null });
             else if (s is BoundScope scope) stats.Add(scope with { Body = Leaving(scope.Body, end) });
             else if (s is BoundLabeled labeled) stats.Add(labeled with { Body = Leaving(labeled.Body, end) });
@@ -165,26 +165,26 @@ public sealed class LowerPatterns : BoundRewriter
         BoundExpr subject;
         if (test.Local != null && !test.Local.Type.IsValueType)
         {
-            subject = new BoundLocal(test.Local, test.Local.Type, test.Origin);
-            before.Add(new BoundExprStat(new BoundAssign(subject, Taken(input, test.Local.Type, test.Origin), test.Local.Type, test.Origin), test.Origin));
+            subject = new BoundLocal(test.Local, test.Local.Type, test.Pos);
+            before.Add(new BoundExprStat(new BoundAssign(subject, Taken(input, test.Local.Type, test.Pos), test.Local.Type, test.Pos), test.Pos));
         }
         // An input the test does not read is still evaluated
         else if (test.Local != null || Reads(test.Pattern, input.Type) != 1) subject = simple ? input : Temp(input, before);
         else subject = input;
         var value = Test(subject, test.Pattern);
-        if (test.Local != null && test.Local.Type.IsValueType) value = Bound(value, test.Local, subject, test.Origin);
-        return before.Count == 0 ? value : new BoundSequence(before, value, test.Type, test.Origin);
+        if (test.Local != null && test.Local.Type.IsValueType) value = Bound(value, test.Local, subject, test.Pos);
+        return before.Count == 0 ? value : new BoundSequence(before, value, test.Type, test.Pos);
     }
 
     // The input as the value a variable of a reference type takes: the input itself when it is of that type, and else the object when it is one of that type (null when not)
-    private static BoundExpr Taken(BoundExpr input, TypeSym type, IlPos? origin)
+    private static BoundExpr Taken(BoundExpr input, TypeSym type, int origin)
     {
         if (input.Type.Canon == type.Canon) return input;
         return new BoundConversion(BoundConversionKind.As, input, type, origin);
     }
 
     // matched, and then the variable of a value type takes the value of the input (of a `T?`: the value it has)
-    private static BoundExpr Bound(BoundExpr matched, LocalSym local, BoundExpr subject, IlPos? origin)
+    private static BoundExpr Bound(BoundExpr matched, LocalSym local, BoundExpr subject, int origin)
     {
         BoundExpr value = subject.Type.Kind == TypeKind.Nullable ? new BoundConversion(BoundConversionKind.FromNullable, subject, local.Type, origin) : subject;
         var write = new List<BoundStat>();
@@ -200,7 +200,7 @@ public sealed class LowerPatterns : BoundRewriter
     {
         var before = new List<BoundStat>();
         var input = Temp(Expr(choice.Input), before);
-        var result = new BoundLocal(NewLocal(choice.Type), choice.Type, choice.Origin);
+        var result = new BoundLocal(NewLocal(choice.Type), choice.Type, choice.Pos);
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
@@ -208,7 +208,7 @@ public sealed class LowerPatterns : BoundRewriter
         {
             var c = arm.Case;
             var write = new List<BoundStat>();
-            write.Add(new BoundExprStat(new BoundAssign(result, Expr(arm.Value), choice.Type, arm.Value.Origin), arm.Value.Origin));
+            write.Add(new BoundExprStat(new BoundAssign(result, Expr(arm.Value), choice.Type, arm.Value.Pos), arm.Value.Pos));
             if (c.Pattern is BoundAnyPattern && c.Local == null && c.When == null)
             {
                 // The arms after one that matches everything are never chosen
@@ -221,16 +221,16 @@ public sealed class LowerPatterns : BoundRewriter
         if (otherwise == null)
         {
             var fault = new List<BoundStat>();
-            fault.Add(new BoundNoMatch(choice.Origin));
+            fault.Add(new BoundNoMatch(choice.Pos));
             otherwise = new BoundBlock(fault);
         }
-        before.Add(new BoundLocalDecl(result.Local, null, choice.Type, choice.Origin));
-        if (conds.Count > 0) before.Add(Chain(conds, bodies, otherwise, choice.Origin));
+        before.Add(new BoundLocalDecl(result.Local, null, choice.Type, choice.Pos));
+        if (conds.Count > 0) before.Add(Chain(conds, bodies, otherwise, choice.Pos));
         else
         {
             foreach (var s in otherwise.Stats) before.Add(s);
         }
-        return new BoundSequence(before, result, choice.Type, choice.Origin);
+        return new BoundSequence(before, result, choice.Type, choice.Pos);
     }
 
     // The test of one case on the input of its switch. A variable of a reference type, and the temporary a property pattern with a type tests,
@@ -238,7 +238,7 @@ public sealed class LowerPatterns : BoundRewriter
     private BoundExpr Case(BoundCase c, BoundExpr input, List<BoundStat> bound)
     {
         var subject = input;
-        var origin = c.Pattern.Origin;
+        var origin = c.Pattern.Pos;
         bool held = c.Local != null && c.Local.Type.IsValueType;
         if (c.Local != null && !held)
         {
@@ -285,7 +285,7 @@ public sealed class LowerPatterns : BoundRewriter
     // The test of a pattern on subject, an expression that can be read any number of times with nothing to evaluate (a local, a literal), or once
     private BoundExpr Test(BoundExpr subject, BoundPattern p)
     {
-        var origin = p.Origin;
+        var origin = p.Pos;
         var type = TypeSym.BoolType;
         bool none = subject.Type.Kind == TypeKind.Nullable;
         if (p is BoundConstantPattern constant)
@@ -331,7 +331,7 @@ public sealed class LowerPatterns : BoundRewriter
     }
 
     // The input as a value of the type a pattern that matched narrowed it to: the value a `T?` has, or the object as one of that type
-    private static BoundExpr Narrowed(BoundExpr subject, TypeSym? narrowed, IlPos? origin)
+    private static BoundExpr Narrowed(BoundExpr subject, TypeSym? narrowed, int origin)
     {
         if (narrowed == null || narrowed.Canon == subject.Type.Canon) return subject;
         if (subject.Type.Kind == TypeKind.Nullable) return new BoundConversion(BoundConversionKind.FromNullable, subject, narrowed, origin);
@@ -356,7 +356,7 @@ public sealed class LowerPatterns : BoundRewriter
     // A struct is never null. A member is read once: into a temporary when its pattern reads it more than once
     private BoundExpr Property(BoundExpr subject, BoundPropertyPattern p)
     {
-        var origin = p.Origin;
+        var origin = p.Pos;
         var type = TypeSym.BoolType;
         var before = new List<BoundStat>();
         var holder = subject;
@@ -405,7 +405,7 @@ public sealed class LowerPatterns : BoundRewriter
     private BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
         var local = NewLocal(value.Type);
-        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Origin));
-        return new BoundLocal(local, value.Type, value.Origin);
+        acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
+        return new BoundLocal(local, value.Type, value.Pos);
     }
 }
