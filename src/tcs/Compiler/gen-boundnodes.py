@@ -326,7 +326,7 @@ FORMAT = zlib.crc32(form.encode('utf-8')) & 0x7fffffff
 
 w('/// <summary>')
 w('/// bound tree の hash。node ごとに record の番号と member を入れ、子は Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
-w('/// 型は identity (TypeSym.Id)、symbol は entity の identity (組み込みの member は catalog の名前)、local と label は body の中で初めて現れた順の番号 (local は名前、型、parameter か out かも)、')
+w('/// 型は identity (TypeSym.Id)、symbol は entity の identity と宣言の行の hash (Signatures。組み込みの member は catalog の名前)、local と label は body の中で初めて現れた順の番号 (local は名前、型、parameter か out かも)、')
 w('/// 位置は node が持つとおり (body の anchor からの byte 数) に入れる。位置を入れるのは、この hash を key に残す結果 (flow の診断、IL) が body の中の位置を持つから。')
 w('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (Each の順に歩くなら Tree と同じ hash になる)。')
 w('/// </summary>')
@@ -337,6 +337,8 @@ w(f'    public const int Format = {FORMAT};')
 w('    private readonly Hasher _h = new Hasher(Format);')
 w('    private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();')
 w('    private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();')
+w('    // The Sig of each symbol hashed so far')
+w('    private readonly Dictionary<Symbol, Hash128> _sigs = new Dictionary<Symbol, Hash128>();')
 w('')
 
 w('    public Hash128 Finish() => _h.Finish();')
@@ -411,13 +413,20 @@ w('''
         foreach (var t in ts) _h.Hash(t.Id);
     }
 
-    // A member the program declares is its entity; a member of a built-in type is the row of its catalog
+    // A member the program declares is its entity and the row of its declaration (Signatures: what the tree depends on of it); a member of a built-in type is the row of its catalog
     private void Sym(Symbol s)
     {
         if (s.Id != null)
         {
             _h.Int(1);
             _h.Hash(s.Id.Hash);
+            Hash128 sig;
+            if (!_sigs.TryGetValue(s, out sig))
+            {
+                sig = Signatures.Of(s);
+                _sigs[s] = sig;
+            }
+            _h.Hash(sig);
             return;
         }
         _h.Int(2);
