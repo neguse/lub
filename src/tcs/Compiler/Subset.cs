@@ -59,14 +59,14 @@ public static class Subset
         if (target == null || src == null) return false;
         if (!(src.IsNumeric || src.Kind == TypeKind.Enum) || !(target.IsNumeric || target.Kind == TypeKind.Enum)) return false;
         // A cast that is an implicit (widening) conversion does not overflow
-        if (TypeSym.Same(src, target) || IsWideningNumeric(src.Kind, target.Kind)) return false;
+        if (src.Canon == target.Canon || IsWideningNumeric(src.Kind, target.Kind)) return false;
         return !((src.Kind == TypeKind.Float || src.Kind == TypeKind.Double) && target.Kind == TypeKind.Int);
     }
 
     // Implicit reference conversions (same type, base class, implemented interface)
     public static bool ImplicitReference(TypeSym from, TypeSym to)
     {
-        if (TypeSym.Same(from, to)) return true;
+        if (from.Canon == to.Canon) return true;
         TypeDeclSym? cur = from.Decl;
         while (cur != null)
         {
@@ -190,7 +190,7 @@ public static class Subset
         if (impl.ParamCount != iface.ParamCount) return false;
         for (int i = 0; i < impl.ParamCount; i++)
         {
-            if (!TypeSym.Same(impl.Params![i].Type, iface.Params![i].Type.Subst(ifaceType.Args, null))) return false;
+            if (impl.Params![i].Type.Canon != iface.Params![i].Type.Subst(ifaceType.Args, null).Canon) return false;
         }
         return true;
     }

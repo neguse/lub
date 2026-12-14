@@ -215,11 +215,6 @@ public static class BoundTypes
         return s.Owner != null;
     }
 
-    public static bool SameType(TypeSym a, TypeSym b)
-    {
-        return TypeSym.Same(a.WithoutAnnotation(), b.WithoutAnnotation());
-    }
-
     // Whether an input of this type has a test in the IL for being of the type target (what IlGen gives one for):
     // a class or an interface (whatever the input: a backend says which inputs it tests); a value type, for an input of that type or a `T?` of it;
     // a string, a bool, a number or an enum, for an object that may hold one; a collection, for an input of that same type (it is one when it is not null)
@@ -229,18 +224,18 @@ public static class BoundTypes
         if (IsObject(target)) return true;
         // `is T?` tests what `is T` tests
         if (IsNullable(target)) target = target.Elem;
-        if (target.IsValueType && (SameType(input, target) || IsNullable(input) && SameType(input.Elem, target))) return true;
+        if (target.IsValueType && (input.Canon == target.Canon || IsNullable(input) && input.Elem.Canon == target.Canon)) return true;
         // A char has no test: the IL does not tell a char in a box from another number
         if (target.Kind == TypeKind.String || target.Kind == TypeKind.Bool || target.Kind == TypeKind.Enum || IsInteger(target) && target.Kind != TypeKind.Char || IsFloat(target)) return true;
         if (IsTypedCollection(target)) return true;
-        if (IsCollection(target)) return SameType(input, target);
+        if (IsCollection(target)) return input.Canon == target.Canon;
         return false;
     }
 
     /// <summary>型 type の pattern の変数が、型 input の入力から値を受け取れるか。値型の変数は、その型か、その型の `T?` の入力からだけ受け取る (IL は object から値を取り出せない)。</summary>
     public static bool TakesValue(TypeSym input, TypeSym type)
     {
-        return !type.IsValueType || SameType(input, type) || IsNullable(input) && SameType(input.Elem, type);
+        return !type.IsValueType || input.Canon == type.Canon || IsNullable(input) && input.Elem.Canon == type.Canon;
     }
 
     /// <summary>型の default の値。この builder が扱わない型なら null。</summary>

@@ -62,7 +62,7 @@ public sealed class Compilation
     public Diagnostics Diags = new Diagnostics();
     public List<TypeDeclSym> Types = new List<TypeDeclSym>();
     // Every type of the compile is made once, here
-    public readonly TypeTable Interner = new TypeTable();
+    public readonly TypeTable Interner;
     public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
@@ -74,6 +74,11 @@ public sealed class Compilation
     public Bodies Bodies = new Bodies();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
+
+    public Compilation()
+    {
+        Interner = new TypeTable(TypesByFullName);
+    }
 
     public void Error(string code, string message, Node at)
     {
@@ -1371,7 +1376,7 @@ public sealed class Declarer
         if (ta != tb) return false;
         for (int i = 0; i < na; i++)
         {
-            if (!TypeSym.Same(a.Params![i].Type, b.Params![i].Type)) return false;
+            if (a.Params![i].Type.Canon != b.Params![i].Type.Canon) return false;
             if (a.Params[i].IsOut != b.Params[i].IsOut || a.Params[i].IsByRef != b.Params[i].IsByRef) return false;
         }
         return true;

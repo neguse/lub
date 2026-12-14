@@ -9,7 +9,7 @@ public class FlowTests
 {
     private static readonly TypeSym Int = TypeSym.IntType;
     private static readonly TypeSym Bool = TypeSym.BoolType;
-    private readonly TypeTable types = new TypeTable();
+    private readonly TypeTable types = new TypeTable(null);
 
     private static LocalSym Local(string name, TypeSym type, bool tracked)
     {

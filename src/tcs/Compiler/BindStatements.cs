@@ -972,7 +972,7 @@ public sealed class StatementBinder
             {
                 vt = _d.ResolveType(s.A, _b.Scope!);
                 if (!_b.Conv.IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
-                else if (!TypeSym.Same(elem, vt) && !elem.IsError && !vt.IsError)
+                else if (elem.Canon != vt.Canon && !elem.IsError && !vt.IsError)
                 {
                     // The value of the variable: a cast that explicitly converts the element to its type (the same conversion as C#'s foreach; checked with the same rules as a cast).
                     // The element is an unnamed local, a temporary of the body
@@ -984,7 +984,7 @@ public sealed class StatementBinder
                     var element = new Node(NodeKind.Name, s.File, s.Pos);
                     var read = new Operand(new BoundLocal(item, elem, BinderState.Origin(element)), elem, null);
                     converted = _b.Conv.Cast(s, read, element, vt, BinderState.Origin(s));
-                    if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && !TypeSym.Same(elem, vt));
+                    if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
                 }
             }
             local = new LocalSym(s.Text, vt);
@@ -1038,12 +1038,12 @@ public sealed class StatementBinder
                 return;
             }
             collection = _b.Val(coll, s.B!);
-            if (!SameType(collection.Type, ct))
+            if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
                 return;
             }
-            if (local == null || local.IsConst || !SameType(local.Type, ct.Kind == TypeKind.KeyCollection ? ct.Arg(0) : ct.Arg(1)))
+            if (local == null || local.IsConst || local.Type.Canon != (ct.Kind == TypeKind.KeyCollection ? ct.Arg(0) : ct.Arg(1)).Canon)
             {
                 _b.Refuse("foreach variable");
                 return;
@@ -1066,7 +1066,7 @@ public sealed class StatementBinder
                     return;
                 }
                 element = local.Type;
-                if (!SameType(element.Arg(0), ct.Arg(0)) || !SameType(element.Arg(1), ct.Arg(1)))
+                if (element.Arg(0).Canon != ct.Arg(0).Canon || element.Arg(1).Canon != ct.Arg(1).Canon)
                 {
                     _b.Refuse("foreach variable");
                     return;
@@ -1078,13 +1078,13 @@ public sealed class StatementBinder
                 _b.Refuse(what);
                 return;
             }
-            if (local == null || local.IsConst || !SameType(local.Type, element))
+            if (local == null || local.IsConst || local.Type.Canon != element.Canon)
             {
                 _b.Refuse("foreach variable");
                 return;
             }
             collection = _b.Val(coll, s.B!);
-            if (!SameType(collection.Type, ct))
+            if (collection.Type.Canon != ct.Canon)
             {
                 _b.Refuse("foreach over " + collection.Type.Name);
                 return;
@@ -1105,19 +1105,19 @@ public sealed class StatementBinder
             return;
         }
         var element = ct.Kind == TypeKind.ValueCollection ? ct.Arg(1) : ct.Elem;
-        if (!SameType(item.Type, element))
+        if (item.Type.Canon != element.Canon)
         {
             _b.Refuse("foreach with a conversion");
             return;
         }
         var collection = _b.Val(coll, f.B!);
-        if (!SameType(collection.Type, ct))
+        if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
             return;
         }
         var value = _b.Val(converted, f);
-        if (!SameType(value.Type, local.Type))
+        if (value.Type.Canon != local.Type.Canon)
         {
             _b.Refuse("foreach conversion of " + value.Type.Name + " for " + local.Type.Name);
             return;
@@ -1138,7 +1138,7 @@ public sealed class StatementBinder
             return;
         }
         var collection = _b.Val(coll, f.B!);
-        if (!SameType(collection.Type, ct))
+        if (collection.Type.Canon != ct.Canon)
         {
             _b.Refuse("foreach over " + collection.Type.Name);
             return;

@@ -236,7 +236,7 @@ public sealed class ExprBinder
             BoundExpr none = new BoundLiteral(new ConstValue(ConstKind.Null), value.Type, origin);
             value = new BoundSequence(chain.Befores[i], new BoundConditional(chain.Tests[i], value, none, value.Type, origin), value.Type, origin);
         }
-        if (ok && !SameType(value.Type, whole))
+        if (ok && value.Type.Canon != whole.Canon)
         {
             _b.Refuse("conditional access of " + value.Type.Name + " for " + whole.Name);
             ok = false;
@@ -370,7 +370,7 @@ public sealed class ExprBinder
         if (!_b.C.TypesByFullName.ContainsKey("System.ValueTuple" + items.Count)) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
         for (int i = 0; i < items.Count; i++)
         {
-            if (!SameType(items[i].Type, type.Args![i])) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);
+            if (items[i].Type.Canon != type.Args![i].Canon) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);
         }
         return new Operand(new BoundTuple(items, type, origin), type, null);
     }
@@ -585,7 +585,7 @@ public sealed class ExprBinder
         var ct = c.Type;
         TypeSym? result = null;
         bool targetTyped = false;
-        if (TypeSym.Same(bt, ct)) result = bt;
+        if (bt.Canon == ct.Canon) result = bt;
         else if (bt.Kind == TypeKind.Null && ct.IsNullable) result = ct;
         else if (ct.Kind == TypeKind.Null && bt.IsNullable) result = bt;
         // A pair of null and a value type has no natural type, so use the target type if there is one (target-typed; each arm is converted to the target)
@@ -623,7 +623,7 @@ public sealed class ExprBinder
         if (!IsPlain(type)) return new Operand(_b.Refused1("conditional of type " + type.Name, type, origin).E, type, value);
         var t = _b.Val(whenTrue, e.B!);
         var f = _b.Val(whenFalse, e.C!);
-        if (!SameType(t.Type, type) || !SameType(f.Type, type)) return new Operand(_b.Refused1("conditional arms", type, origin).E, type, value);
+        if (t.Type.Canon != type.Canon || f.Type.Canon != type.Canon) return new Operand(_b.Refused1("conditional arms", type, origin).E, type, value);
         return new Operand(new BoundConditional(cond, t, f, type, origin), type, value);
     }
 
@@ -638,7 +638,7 @@ public sealed class ExprBinder
         // A uint operand of a cast to int or to an enum is read as its bits
         if ((to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && Subset.IsUInt(operand.Type)) _b.Checks.WithdrawUIntRange(found);
         var result = _b.Conv.Cast(e, operand, e.B!, to, origin);
-        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && !TypeSym.Same(operand.Type, to));
+        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && operand.Type.Canon != to.Canon);
         return result;
     }
 
@@ -678,7 +678,7 @@ public sealed class ExprBinder
         if (parameters == null || parameters.Count != del.Args!.Count) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
         for (int i = 0; i < parameters.Count; i++)
         {
-            if (!SameType(parameters[i].Type, del.Args[i])) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
+            if (parameters[i].Type.Canon != del.Args[i].Canon) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
         }
         if (stats == null) return new Operand(_b.Refused1("lambda body", del, origin).E, del, null);
         return new Operand(new BoundLambda(parameters, new BoundBlock(stats), del, origin), del, null);
@@ -720,7 +720,7 @@ public sealed class ExprBinder
             if (p.A != null)
             {
                 var declared = _d.ResolveParamType(p.A, _b.Scope!);
-                if (!TypeSym.Same(declared, pt) && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
+                if (declared.Canon != pt.Canon && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }
             var l = new LocalSym(p.Text, pt);
@@ -750,7 +750,7 @@ public sealed class ExprBinder
             {
                 var value = Check(e.A, del.Ret);
                 var given = _b.Val(value, e.A);
-                if (!SameType(given.Type, del.Ret)) _b.Refuse("value of " + given.Type.Name + " for " + del.Ret.Name, e.A);
+                if (given.Type.Canon != del.Ret.Canon) _b.Refuse("value of " + given.Type.Name + " for " + del.Ret.Name, e.A);
                 stats.Add(new BoundReturn(given, origin));
             }
             if (_b.Declared != null)

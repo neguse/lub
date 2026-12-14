@@ -431,7 +431,7 @@ public sealed class Instances
             bool same = true;
             for (int i = 0; i < m.ParamCount; i++)
             {
-                if (!TypeSym.Same(m.Params![i].Type, declared.Params![i].Type)) same = false;
+                if (m.Params![i].Type.Canon != declared.Params![i].Type.Canon) same = false;
             }
             if (same) found = m;
         }

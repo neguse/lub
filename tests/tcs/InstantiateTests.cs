@@ -86,9 +86,9 @@ public class InstantiateTests
         Assert.Same(closed, instances.Close(unnamed));
         Assert.Equal("int", closed.Decl.Lookup("Item1")![0].Type.Name);
         // The closed type is the type the tuple names
-        Assert.True(TypeSym.Same(named, closed));
-        Assert.True(TypeSym.Same(closed, unnamed));
-        Assert.False(TypeSym.Same(closed, c.Interner.Tuple(Args(TypeSym.IntType, TypeSym.IntType), null)));
+        Assert.Same(named.Canon, closed.Canon);
+        Assert.Same(closed.Canon, unnamed.Canon);
+        Assert.NotSame(closed.Canon, c.Interner.Tuple(Args(TypeSym.IntType, TypeSym.IntType), null).Canon);
     }
 
     [Fact]

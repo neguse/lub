@@ -77,6 +77,8 @@ public sealed class TypeSym
     private readonly bool _hasError;
     // The next type of the same key hash in the table
     public TypeSym? NextInBucket;
+    // The canonical type (Canon), made on the first use
+    private TypeSym? _canon;
     // The annotated form of a shared type (the table keeps those of its own types)
     private TypeSym? _annotated;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
@@ -124,6 +126,16 @@ public sealed class TypeSym
     // The type with the `?` annotation removed
     public TypeSym WithoutAnnotation() => _plain != null ? _plain : this;
 
+    // What the type is, whatever is written of it: two types are the same type exactly when their Canon is the same object (TypeTable.Canonical says which)
+    public TypeSym Canon
+    {
+        get
+        {
+            if (_canon == null) _canon = Table!.Canonical(this);
+            return _canon;
+        }
+    }
+
     // The type with the `?` annotation added
     public TypeSym WithAnnotation()
     {
@@ -135,12 +147,17 @@ public sealed class TypeSym
     private static int _shared;
 
     // A built-in type every compile shares, with its annotated form
-    private static TypeSym Shared(TypeKind kind, string name)
+    private static TypeSym Shared(TypeKind kind, string name) => SharedAs(kind, name, null);
+
+    // A shared type whose identity is canon (itself when null)
+    private static TypeSym SharedAs(TypeKind kind, string name, TypeSym? canon)
     {
         _shared++;
         var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null);
+        t._canon = canon != null ? canon : t;
         _shared++;
         t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t);
+        t._annotated._canon = t._canon;
         return t;
     }
 
@@ -158,9 +175,10 @@ public sealed class TypeSym
     public static readonly TypeSym ByteType = Shared(TypeKind.Byte, "byte");
     public static readonly TypeSym UIntType = Shared(TypeKind.UInt, "uint");
     public static readonly TypeSym ShortType = Shared(TypeKind.Short, "short");
-    // sbyte and ushort have the same Kind as short, and the name tells the width and sign apart (IntegerBits, IsUnsignedInteger)
-    public static readonly TypeSym SByteType = Shared(TypeKind.Short, "sbyte");
-    public static readonly TypeSym UShortType = Shared(TypeKind.Short, "ushort");
+    // sbyte and ushort have the same Kind as short, and the name tells the width and sign apart (IntegerBits, IsUnsignedInteger).
+    // Their identity is short's: tcs has compared types by Kind, under which the three are one type
+    public static readonly TypeSym SByteType = SharedAs(TypeKind.Short, "sbyte", ShortType);
+    public static readonly TypeSym UShortType = SharedAs(TypeKind.Short, "ushort", ShortType);
     public static readonly TypeSym ObjectType = Shared(TypeKind.Object, "object");
     public static readonly TypeSym DoubleType = Shared(TypeKind.Double, "double");
     public static readonly TypeSym LongType = Shared(TypeKind.Long, "long");
@@ -169,6 +187,8 @@ public sealed class TypeSym
     public static readonly TypeSym RandomType = Shared(TypeKind.Random, "Random");
     public static readonly TypeSym LambdaType = Shared(TypeKind.Lambda, "lambda");
     public static readonly TypeSym MethodGroupType = Shared(TypeKind.MethodGroup, "method group");
+    // What every type name that is not a value (TypeTable.StaticRef) is as a type
+    public static readonly TypeSym StaticRefType = Shared(TypeKind.StaticRef, "static");
 
     public TypeSym Arg(int i) => Args![i];
 
@@ -221,51 +241,6 @@ public sealed class TypeSym
     // Types a const can have: the simple numeric types, char, bool, string, enums, and reference types (whose only constant is null).
     // Nullable value types, structs, tuples and type parameters cannot be const (CS0283)
     public bool CanBeConst => IsReferenceLike || IsNumeric || Kind == TypeKind.Bool || Kind == TypeKind.Enum;
-
-    public static bool Same(TypeSym a, TypeSym b)
-    {
-        if (a == b) return true;
-        // A closed instance of a generic type (Instantiate.cs) is the type the generic and its type arguments name
-        if (a.Decl != null && a.Decl.Open != null) return b.Decl == a.Decl || (b.Decl == null || b.Decl.Open == null) && Closes(a.Decl, b);
-        if (b.Decl != null && b.Decl.Open != null) return Closes(b.Decl, a);
-        if (a.Kind != b.Kind) return false;
-        switch (a.Kind)
-        {
-            case TypeKind.Class:
-            case TypeKind.Struct:
-            case TypeKind.Interface:
-            case TypeKind.Enum:
-                if (a.Decl != b.Decl) return false;
-                return SameArgs(a.Args, b.Args);
-            case TypeKind.TypeParam:
-                return a.Index == b.Index && a.IsMethodParam == b.IsMethodParam && a.Name == b.Name;
-            case TypeKind.Delegate:
-                if (!SameArgs(a.Args, b.Args)) return false;
-                return Same(a.Ret!, b.Ret!);
-            case TypeKind.Error:
-                return true;
-        }
-        return SameArgs(a.Args, b.Args);
-    }
-
-    private static bool Closes(TypeDeclSym closed, TypeSym named)
-    {
-        if (named.Args == null) return false;
-        if (named.Kind == TypeKind.Tuple ? !(closed.Open!.Decl.File.IsLibrary && closed.Open.FullName.StartsWith("System.ValueTuple")) : named.Decl != closed.Open) return false;
-        return SameArgs(named.Args, closed.OpenArgs);
-    }
-
-    private static bool SameArgs(List<TypeSym>? a, List<TypeSym>? b)
-    {
-        int na = a == null ? 0 : a.Count;
-        int nb = b == null ? 0 : b.Count;
-        if (na != nb) return false;
-        for (int i = 0; i < na; i++)
-        {
-            if (!Same(a![i], b![i])) return false;
-        }
-        return true;
-    }
 
     public string Display()
     {
@@ -408,8 +383,64 @@ public sealed class TypeTable
     // A number for each declaration that goes into a key hash
     private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
     private int _serial = TypeSym.SharedCount;
+    // The types the program declares, by full name (where the library's System.ValueTupleN is)
+    private readonly Dictionary<string, TypeDeclSym>? _declared;
     // The members of the built-in types (Builtins.Catalog), made on the first lookup
     public Dictionary<string, List<Symbol>>? Catalog;
+
+    public TypeTable(Dictionary<string, TypeDeclSym>? declared)
+    {
+        _declared = declared;
+    }
+
+    /// <summary>
+    /// この表の型 t の canonical な型 (TypeSym.Canon)。型の同一性はここで決まる: `?` の注釈、tuple の要素名、struct 制約の印は型を変えない。
+    /// closed な instance (Instantiate.cs) は generic と type argument の型、tuple は library の System.ValueTupleN の instance、error 型はどれも 1 つの error 型、
+    /// 値でない型の名前はどれも 1 つの型である。type parameter は位置と名前で決まる。
+    /// </summary>
+    public TypeSym Canonical(TypeSym t)
+    {
+        if (t.Annotated) return t.WithoutAnnotation().Canon;
+        switch (t.Kind)
+        {
+            case TypeKind.Error:
+                return TypeSym.ErrorType;
+            case TypeKind.StaticRef:
+                return TypeSym.StaticRefType;
+            case TypeKind.TypeParam:
+                return t.IsStructParam ? TypeParam(t.Name, t.Index, t.IsMethodParam, false) : t;
+            case TypeKind.Tuple:
+                {
+                    TypeDeclSym? vt = null;
+                    if (_declared != null) _declared.TryGetValue("System.ValueTuple" + t.Args!.Count, out vt);
+                    if (vt != null) return OfDecl(vt, t.Args).Canon;
+                    break;
+                }
+            case TypeKind.Class:
+            case TypeKind.Struct:
+            case TypeKind.Interface:
+            case TypeKind.Enum:
+                if (t.Decl != null && t.Decl.Open != null) return OfDecl(t.Decl.Open, t.Decl.OpenArgs).Canon;
+                if (t.Args != null && t.Args.Count == 0) return Make(t.Kind, t.Name, t.Decl, null, null, 0, false, false, null).Canon;
+                break;
+        }
+        List<TypeSym>? args = t.Args;
+        if (t.Args != null)
+        {
+            foreach (var a in t.Args)
+            {
+                if (a.Canon != a) args = null;
+            }
+            if (args == null)
+            {
+                args = new List<TypeSym>();
+                foreach (var a in t.Args) args.Add(a.Canon);
+            }
+        }
+        var ret = t.Ret != null ? t.Ret.Canon : null;
+        if (args == t.Args && ret == t.Ret && t.Names == null) return t;
+        return Make(t.Kind, t.Name, t.Decl, args, ret, t.Index, t.IsMethodParam, false, null);
+    }
 
     public TypeSym OfDecl(TypeDeclSym decl, List<TypeSym>? args)
     {

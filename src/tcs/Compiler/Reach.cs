@@ -170,8 +170,8 @@ public sealed class Reach
     {
         if (pattern is BoundAnyPattern) return true;
         bool value = input.IsValueType && !input.IsNullable;
-        if (pattern is BoundTypePattern type) return value && TypeSym.Same(type.Target, input);
-        if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || TypeSym.Same(property.Target, input));
+        if (pattern is BoundTypePattern type) return value && type.Target.Canon == input.Canon;
+        if (pattern is BoundPropertyPattern property) return value && property.Members.Count == 0 && (property.Target == null || property.Target.Canon == input.Canon);
         return false;
     }
 
