@@ -99,6 +99,26 @@ static float pad_axis(int axis, int value) {
   return (float)value / (value < 0 ? 32768.0f : 32767.0f);
 }
 
+// SDL takes the first value it reads from an axis as the axis at rest and
+// sends no event for it (a trigger or a stick already away from the center, or
+// one the browser reports only after it moves). Such values are folded in from
+// SDL's axis state before the frame.
+static void gamepad_axes_settle(App *app) {
+  for (int slot = 0; slot < LUB_GAMEPAD_SLOTS; ++slot) {
+    SDL_Gamepad *pad = app->proc->gamepads[slot];
+    if (!pad || !app->input.pad_connected[slot])
+      continue;
+    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a) {
+      float value = pad_axis(a, SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)a));
+      if (value == app->input.pad_axes[slot][a])
+        continue;
+      InputEvent moved = {.kind = INPUT_PAD_AXIS, .slot = slot, .code = a};
+      moved.x = value;
+      input_fold(&app->input, &moved);
+    }
+  }
+}
+
 // Keep the runtime running even if gamepads are unavailable (even if subsystem
 // init fails).
 // The pads that are there at startup are folded in as connected.
@@ -293,6 +313,9 @@ static bool os_input_event(App *app, const SDL_Event *e, InputEvent *out) {
     out->dy = e->wheel.y;
     return true;
   case SDL_EVENT_GAMEPAD_ADDED:
+    // SDL also sends this for the pads gamepads_init already folded in
+    if (gamepad_slot(app->proc, e->gdevice.which) >= 0)
+      return false;
     out->kind = INPUT_PAD_ADDED;
     out->slot = gamepad_add(app->proc, e->gdevice.which);
     return out->slot >= 0;
@@ -385,6 +408,8 @@ bool lub_host_frame_begin(LubContext *ctx, float *dt) {
     return false;
   if (process_frame_waits_for_gpu(app->proc) || app_frame_waits_for_gpu(app))
     return false;
+  if (!app->proc->controlled)
+    gamepad_axes_settle(app);
   uint64_t now = SDL_GetPerformanceCounter();
   if (app->proc->fixed_frame_dt > 0.0) {
     app->proc->frame_dt = app->proc->fixed_frame_dt;
