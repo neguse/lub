@@ -98,10 +98,10 @@ LAYERS = {
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
     "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
-    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
+    "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
-                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "BodySummary.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
+                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
                         "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
@@ -390,6 +390,18 @@ def record_has(paths, name, wanted):
     return [f"no {name}"]
 
 
+def flow_is_a_function():
+    """Flow.Analyze takes one bound body and gives what it found. The analysis (and Reach, which it asks) has no sink of diagnostics,
+    names no file, has no static state, and writes no field but the state of its own walk (a field whose name starts with _)."""
+    paths = layer("flow") + [COMPILER + "/Reach.cs"]
+    entry = find(layer("flow"), r"\bpublic\s+static\s+FlowResult\s+Analyze\s*\(\s*BoundBody\s+\w+\s*\)")
+    return (([] if entry else ["no Flow.Analyze(BoundBody) that gives a FlowResult"])
+            + find(paths, r"\b(Diagnostics|SourceFile)\??\s+\w+\s*[;,)=]|\bnew\s+Diagnostics\s*\(")
+            + find(paths, r"\bstatic\s+(readonly\s+)?[\w<>?,\[\]]+\s+\w+\s*(;|=(?![=>]))")
+            + find(paths, r"\.(?!_)\w+\s*(=(?![=>])|\+\+|--|\+=|-=)")
+            + test_named("FlowAnalysis_IsAFunctionOfOneBoundBody"))
+
+
 ALL_CS = files(COMPILER, ".cs") + EMITTERS + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs")
 VM_C = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
 MIGRATE = ["src/tcs-runtime/model/tcs_migrate.c", "src/tcs-runtime/model/tcs_migrate.h"]
@@ -496,6 +508,9 @@ PREDICATES = [
      lambda: names_outside("binder")),
     ("layer-flow", "flow analysis は bound tree と symbol table だけを名指す", True,
      lambda: names_outside("flow")),
+    ("flow-pure", "flow analysis は 1 つの bound body の関数: body を受け取り、診断 (body の先頭からの位置) と body の終わりの事実を値で返す。"
+     "syntax、binder の状態、static な状態を読まず、木と symbol を書かない", True,
+     flow_is_a_function),
     ("layer-assemble", "assemble は symbol table、bound tree、binder の表だけを名指す", True,
      lambda: names_outside("assemble")),
     ("layer-lowering", "lowering は symbol table、bound tree、binder の表、assemble、IL だけを名指し、AST を読まない", False,

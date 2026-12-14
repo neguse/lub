@@ -3,22 +3,20 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // A body whose flow is analysed when everything is bound: the body, the syntax of the member it is of and the file it is written in (where a diagnostic about the whole body is reported),
-// for a body that gives a value the name CS0161 shows for it ("" for a body that gives none), and the out parameters it assigns before it returns
+// and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
 sealed class FlowBody
 {
     public BoundBody Body;
     public SyntaxFile File;
     public Syntax Member;
     public string Giving;
-    public List<LocalSym>? Outs;
 
-    public FlowBody(BoundBody body, SyntaxFile file, Syntax member, string giving, List<LocalSym>? outs)
+    public FlowBody(BoundBody body, SyntaxFile file, Syntax member, string giving)
     {
         Body = body;
         File = file;
         Member = member;
         Giving = giving;
-        Outs = outs;
     }
 }
 
@@ -288,36 +286,24 @@ public sealed class Binder
     // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
     private void CheckFlow()
     {
-        var found = new Diagnostics();
-        var flow = new Flow(found);
         foreach (var body in _flows)
         {
-            var block = body.Body.Block!;
-            flow.Body(block, body.Outs);
-            bool end = Reach.EndReachable(block, found);
-            InFile(found, body.Body);
-            if (!end) continue;
-            if (body.Giving != "") _c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
-            if (body.Outs != null)
-            {
-                foreach (var o in body.Outs)
-                {
-                    if (!flow.AssignedAtEnd(o)) _c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
-                }
-            }
+            var flow = Flow.Analyze(body.Body);
+            InFile(flow.Diagnostics, body.Body);
+            if (flow.EndReachable && body.Giving != "") _c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
+            foreach (var o in flow.UnassignedAtEnd) _c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
         }
         _flows.Clear();
     }
 
-    // Flow and Reach say where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
-    private void InFile(Diagnostics found, BoundBody body)
+    // The flow analysis says where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
+    private void InFile(List<Diagnostic> found, BoundBody body)
     {
-        foreach (var d in found.Items)
+        foreach (var d in found)
         {
             if (d.Pos != BoundPos.None && body.File != null) _c.Diags.Error(d.Code, d.Message, body.File, body.Anchor + d.Pos);
             else _c.Diags.Error(d.Code, d.Message, null, 0);
         }
-        found.Truncate(0);
     }
 
     /// <summary>診断の mark 番目から後に、C# の error が出ていないか (body を C# と同じに bind できた)。</summary>
@@ -325,10 +311,10 @@ public sealed class Binder
 
     // The flow of the body is analysed when it was bound with no C# error since mark (the number of diagnostics before it was bound).
     // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
-    private void KeepFlow(Syntax member, BoundBody body, int mark, string giving, bool outs)
+    private void KeepFlow(Syntax member, BoundBody body, int mark, string giving)
     {
         if (body.Block == null || !BoundAsCSharp(mark)) return;
-        _flows.Add(new FlowBody(body, _b.File!, member, giving, outs ? _b.Outs : null));
+        _flows.Add(new FlowBody(body, _b.File!, member, giving));
     }
 
     // ---- Declarations ----
@@ -400,7 +386,6 @@ public sealed class Binder
         _b.Member = null;
         _b.Static = true;
         _b.Locals = new LocalScope(null);
-        _b.Outs = null;
         _b.Lambda = null;
         _b.Depth = 0;
         _b.BreakTarget = JumpTarget.None;
@@ -413,7 +398,7 @@ public sealed class Binder
         _c.Bodies.TopLevel = body;
         _c.Bodies.TopLevelReturn = _b.ReturnType;
         _c.Bodies.TopLevelFile = file.Source;
-        KeepFlow(unit, body, mark, "", true);
+        KeepFlow(unit, body, mark, "");
     }
 
     // Whether there is a return with a value anywhere in the statement list (excluding inside lambdas)
@@ -447,7 +432,6 @@ public sealed class Binder
         _b.Member = member;
         _b.Static = isStatic;
         _b.Locals = new LocalScope(null);
-        _b.Outs = null;
         _b.Lambda = null;
         _b.Depth = 0;
         _b.BreakTarget = JumpTarget.None;
@@ -648,7 +632,7 @@ public sealed class Binder
                         ValueBody(decl, field.Init, m.Type, true, false, positional);
                         _b.InstanceFieldInit = false;
                         _c.Bodies.Initials[m] = _valueBody!;
-                        KeepFlow(decl, _valueBody!, mark, "", false);
+                        KeepFlow(decl, _valueBody!, mark, "");
                     }
                     else if (m.IsConst) ConstOfField(m);
                     break;
@@ -677,7 +661,7 @@ public sealed class Binder
                             ValueBody(decl, property.Init, m.Type, true, false, positional);
                             _b.InstanceFieldInit = false;
                             _c.Bodies.Initials[m] = _valueBody!;
-                            KeepFlow(decl, _valueBody!, mark, "", false);
+                            KeepFlow(decl, _valueBody!, mark, "");
                         }
                         break;
                     }
@@ -729,7 +713,7 @@ public sealed class Binder
                 _b.ReturnType = TypeSym.VoidType;
                 var body = decl.Body.Block != null ? BlockBody(decl, decl.Body.Block, ParamsOf(ctor)) : ExpressionBody(decl, decl.Body.Arrow!, TypeSym.VoidType, ParamsOf(ctor));
                 _c.Bodies.Of[ctor] = body;
-                KeepFlow(decl, body, mark, "", true);
+                KeepFlow(decl, body, mark, "");
             }
             else RequireBody(decl, decl.Mods, ctor, t.Name);
         }
@@ -749,12 +733,12 @@ public sealed class Binder
         if (acc.Body != null && acc.Body.Block != null)
         {
             body = BlockBody(acc, acc.Body.Block, Value(value));
-            KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "", true);
+            KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "");
         }
         else if (acc.Body != null && acc.Body.Arrow != null)
         {
             body = ExpressionBody(acc, acc.Body.Arrow, ret, Value(value));
-            KeepFlow(acc, body, mark, "", true);
+            KeepFlow(acc, body, mark, "");
         }
         _b.PopScope();
         _b.InInitAccessor = false;
@@ -787,13 +771,8 @@ public sealed class Binder
             locals.Add(ls);
             ls.IsParam = true;
             ls.IsOut = m.Params[i].IsOut;
-            if (ls.IsOut)
-            {
-                // An out parameter is not assigned where the body starts, and the body assigns it before it returns
-                BinderState.Track(ls);
-                if (_b.Outs == null) _b.Outs = new List<LocalSym>();
-                _b.Outs.Add(ls);
-            }
+            // An out parameter is not assigned where the body starts, and the body assigns it before it returns
+            if (ls.IsOut) BinderState.Track(ls);
             _b.Declare(p, ls);
             if (p.Default != null)
             {
@@ -818,14 +797,12 @@ public sealed class Binder
         var saveLambda = _b.Lambda;
         var saveBreak = _b.BreakTarget;
         var saveContinue = _b.ContinueTarget;
-        var saveOuts = _b.Outs;
         var saveDepth = _b.Depth;
         var saveInit = _b.InstanceFieldInit;
         int mark = _c.Diags.Items.Count;
         if (m != null && m.Owner != null) EnterType(m.Owner, m, true);
         // The value is written in the declaration of the parameter, which may be in another file than the call
         _b.File = p.DefaultFile;
-        _b.Outs = saveOuts;
         _b.InstanceFieldInit = false;
         _b.Quiet++;
         var value = _b.Exprs.Check(p.Default!, p.Type);
@@ -924,13 +901,13 @@ public sealed class Binder
         {
             var body = BlockBody(decl, written.Block, ParamsOf(m));
             _c.Bodies.Of[m] = body;
-            KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "", true);
+            KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "");
         }
         else if (written != null && written.Arrow != null)
         {
             var body = ExpressionBody(decl, written.Arrow, ret, ParamsOf(m));
             _c.Bodies.Of[m] = body;
-            KeepFlow(decl, body, mark, "", true);
+            KeepFlow(decl, body, mark, "");
         }
         else if (!_b.Type!.IsInterface) RequireBody(decl, mods, m, name);
     }

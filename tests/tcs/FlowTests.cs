@@ -39,13 +39,19 @@ public class FlowTests
     private static BoundStat If(BoundExpr cond, BoundBlock then, BoundBlock? otherwise = null) => new BoundIf(cond, then, otherwise, BoundPos.None);
     private static BoundStat Return() => new BoundReturn(null, BoundPos.None);
 
+    // A body of these statements, of a member whose parameters are params
+    private static BoundBody Body(BoundStat[] stats, params LocalSym[] parameters)
+    {
+        var body = new BoundBody(Block(stats), 0, null, 0);
+        body.Locals = [.. parameters];
+        return body;
+    }
+
     // The locals of `locals` that a body of these statements reads where they are not assigned
     private static List<string> Unassigned(params BoundStat[] stats)
     {
-        var diags = new Diagnostics();
-        new Flow(diags).Body(Block(stats), null);
         var names = new List<string>();
-        foreach (var d in diags.Items)
+        foreach (var d in Flow.Analyze(Body(stats)).Diagnostics)
         {
             Assert.Equal("CS0165", d.Code);
             names.Add(d.Message.Split('\'')[1]);
@@ -400,7 +406,7 @@ public class FlowTests
 
     // ---- What control reaches ----
 
-    private static bool EndReachable(params BoundStat[] stats) => Reach.EndReachable(Block(stats), null);
+    private static bool EndReachable(params BoundStat[] stats) => Reach.EndReachable(Block(stats));
 
     [Fact]
     public void End_IsReachedUnlessEveryPathJumps()
@@ -497,12 +503,10 @@ public class FlowTests
         r.IsOut = true;
         List<string> Check(params BoundStat[] stats)
         {
-            var diags = new Diagnostics();
-            var flow = new Flow(diags);
-            flow.Body(Block(stats), [r]);
+            var flow = Flow.Analyze(Body(stats, r));
             var codes = new List<string>();
-            foreach (var d in diags.Items) codes.Add(d.Code);
-            if (Reach.EndReachable(Block(stats), null) && !flow.AssignedAtEnd(r)) codes.Add("end");
+            foreach (var d in flow.Diagnostics) codes.Add(d.Code);
+            if (flow.UnassignedAtEnd.Contains(r)) codes.Add("end");
             return codes;
         }
         Assert.Equal(["CS0177"], Check(Return()));
@@ -521,12 +525,8 @@ public class FlowTests
 
     private static List<string> Codes(params BoundStat[] stats)
     {
-        var diags = new Diagnostics();
-        var body = Block(stats);
-        new Flow(diags).Body(body, null);
-        Reach.EndReachable(body, diags);
         var codes = new List<string>();
-        foreach (var d in diags.Items) codes.Add(d.Code);
+        foreach (var d in Flow.Analyze(Body(stats)).Diagnostics) codes.Add(d.Code);
         return codes;
     }
 
@@ -555,5 +555,98 @@ public class FlowTests
         Assert.False(AssignedAfter(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Do(Set(x))), fn, BoundPos.None))));
         // A return and a break in the body stay in it
         Assert.True(AssignedAfter(new BoundWhile(Lit(true), Block(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Return()), fn, BoundPos.None)), Do(Set(x)), new BoundBreak(BoundPos.None)), null, BoundPos.None)));
+    }
+
+    // ---- A function of one bound body ----
+
+    // A body of each member says one thing the flow analysis decides
+    private const string Program = """
+        using System;
+        public static class P
+        {
+            static bool Flag;
+            public static int Gives(bool c) { if (c) return 1; }
+            public static int G { get { if (Flag) return 1; } }
+            public static void Reads(bool c) { int x; if (c) x = 1; Console.WriteLine(x); }
+            public static void Early(bool c, out int r) { if (c) return; r = 1; }
+            public static void Never(bool c, out int r) { if (c) r = 1; }
+            public static void ReadOut(out int r) { int v = r; r = v; }
+            public static void Falls(int k) { switch (k) { case 1: Console.WriteLine(k); case 2: break; } }
+            public static void Lambda() { Func<int> f = () => { }; }
+            public static void Main() { }
+        }
+        """;
+
+    private static (List<Diagnostic> Reported, Compilation Declarations) Compiled(string source)
+    {
+        var inputs = new TcsInputs();
+        inputs.Source("p.cs", source);
+        var session = new Session("") { KeepDeclarations = true };
+        inputs.AddTo(session);
+        var reported = session.Compile().Diagnostics;
+        return (reported, session.Declarations!);
+    }
+
+    private static BoundBody BodyOf(Compilation c, string member)
+    {
+        var m = c.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
+        return (member == "G" ? c.Bodies.Getter(m) : c.Bodies.Body(m))!;
+    }
+
+    // What the analysis of a body gives: the code of each diagnostic (with its position in the body and its message when detailed),
+    // whether control reaches the end, and the out parameters unassigned there
+    private static string Says(BoundBody body, bool detailed = false)
+    {
+        var flow = Flow.Analyze(body);
+        var said = flow.Diagnostics.Select(d => detailed ? d.Code + "@" + d.Pos + " " + d.Message : d.Code).ToList();
+        if (flow.EndReachable) said.Add("end");
+        said.AddRange(flow.UnassignedAtEnd.Select(l => "unassigned " + l.Name));
+        return string.Join(" | ", said);
+    }
+
+    [Fact]
+    public void FlowAnalysis_IsAFunctionOfOneBoundBody()
+    {
+        var (reported, c) = Compiled(Program);
+        var expected = new (string Member, string Says)[]
+        {
+            ("Gives", "end"),
+            ("G", "end"),
+            ("Reads", "CS0165 | end"),
+            ("Early", "CS0177 | end"),
+            ("Never", "end | unassigned r"),
+            ("ReadOut", "CS0269 | end"),
+            ("Falls", "CS0163 | end"),
+            ("Lambda", "CS1643 | end"),
+        };
+        // After the compile, when nothing of the binder is left, and in the reverse order: each body says what it says, every time, and stays as it was
+        foreach (var (member, says) in expected.Reverse())
+        {
+            var body = BodyOf(c, member);
+            var tree = body.Bound();
+            Assert.Equal(says, Says(body));
+            Assert.Equal(says, Says(body));
+            Assert.Equal(tree, body.Bound());
+        }
+        // The compile reports what the analysis gives, at the position in the body it gives
+        foreach (var (member, _) in expected)
+        {
+            var body = BodyOf(c, member);
+            foreach (var d in Flow.Analyze(body).Diagnostics)
+            {
+                Assert.Contains(reported, r => r.Code == d.Code && r.File == body.File && r.Pos == body.Anchor + d.Pos);
+            }
+        }
+        Assert.Equal(2, reported.Count(r => r.Code == "CS0161"));
+        Assert.Equal(2, reported.Count(r => r.Code == "CS0177"));
+        // The same bodies further down the file, bound by another compile: an equal tree gives an equal answer, positions in the body included
+        var (_, moved) = Compiled("// The same program, three lines down\n\n\n" + Program);
+        foreach (var (member, _) in expected)
+        {
+            BoundBody a = BodyOf(c, member), b = BodyOf(moved, member);
+            Assert.NotEqual(a.Anchor, b.Anchor);
+            Assert.Equal(a.Bound(), b.Bound());
+            Assert.Equal(Says(a, true), Says(b, true));
+        }
     }
 }
