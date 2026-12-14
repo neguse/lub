@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TinySystem.Text;
 
 namespace Tcs;
 
@@ -77,8 +78,10 @@ public sealed class TypeSym
     private readonly bool _hasError;
     // The next type of the same key hash in the table
     public TypeSym? NextInBucket;
-    // The canonical type (Canon), made on the first use
+    // The canonical type (Canon) and its identity (Id), made on the first use
     private TypeSym? _canon;
+    private bool _hasId;
+    private Hash128 _id;
     // The annotated form of a shared type (the table keeps those of its own types)
     private TypeSym? _annotated;
     // The IL form of this type (IlTypes.Type), made on the first use. IL is built after binding, when the type no longer changes
@@ -136,6 +139,23 @@ public sealed class TypeSym
         }
     }
 
+    // The identity of the type, a hash of what it is (TypeTable.IdOf): two types have the same Id exactly when their Canon is the same object.
+    // Within a compile, types are compared by Canon; Id is how they are compared across compiles and how an entity's identity names them
+    public Hash128 Id
+    {
+        get
+        {
+            var c = Canon;
+            if (c != this) return c.Id;
+            if (!_hasId)
+            {
+                _id = TypeTable.IdOf(this);
+                _hasId = true;
+            }
+            return _id;
+        }
+    }
+
     // The type with the `?` annotation added
     public TypeSym WithAnnotation()
     {
@@ -155,6 +175,9 @@ public sealed class TypeSym
         _shared++;
         var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null);
         t._canon = canon != null ? canon : t;
+        // Made here, once: compiles on other threads read the shared types
+        t._id = canon != null ? canon.Id : TypeTable.IdOf(t);
+        t._hasId = true;
         _shared++;
         t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t);
         t._annotated._canon = t._canon;
@@ -393,6 +416,62 @@ public sealed class TypeTable
         _declared = declared;
     }
 
+    // The format of the encoding IdOf hashes: change it when the encoding changes
+    private const int IdFormat = 1;
+
+    /// <summary>
+    /// canonical な型 t の identity。組み込み型は kind、type parameter は持ち主の method か型か、位置と名前、宣言した型は宣言の EntityId と引数の Id、
+    /// delegate は parameter と返り値の型の Id、組み込みの generic な型 (List など) と配列と Nullable は kind と引数の Id で決まる。
+    /// </summary>
+    public static Hash128 IdOf(TypeSym t)
+    {
+        var h = new Hasher(IdFormat);
+        if (t.Table == null)
+        {
+            h.Int(1);
+            h.Int((int)t.Kind);
+            return h.Finish();
+        }
+        switch (t.Kind)
+        {
+            case TypeKind.TypeParam:
+                {
+                    h.Int(2);
+                    h.Int(t.IsMethodParam ? 1 : 0);
+                    h.Int(t.Index);
+                    var name = new Utf8Bytes(t.Name);
+                    h.Int(name.Length);
+                    h.Bytes(name);
+                    return h.Finish();
+                }
+            case TypeKind.Class:
+            case TypeKind.Struct:
+            case TypeKind.Interface:
+            case TypeKind.Enum:
+                if (t.Decl == null) break;
+                h.Int(3);
+                h.Hash(t.Decl.Id.Hash);
+                ArgIds(h, t.Args);
+                return h.Finish();
+            case TypeKind.Delegate:
+                h.Int(4);
+                ArgIds(h, t.Args);
+                h.Hash(t.Ret!.Id);
+                return h.Finish();
+        }
+        h.Int(5);
+        h.Int((int)t.Kind);
+        ArgIds(h, t.Args);
+        return h.Finish();
+    }
+
+    private static void ArgIds(Hasher h, List<TypeSym>? args)
+    {
+        h.Int(args == null ? 0 : args.Count);
+        if (args == null) return;
+        foreach (var a in args) h.Hash(a.Id);
+    }
+
     /// <summary>
     /// この表の型 t の canonical な型 (TypeSym.Canon)。型の同一性はここで決まる: `?` の注釈、tuple の要素名、struct 制約の印は型を変えない。
     /// closed な instance (Instantiate.cs) は generic と type argument の型、tuple は library の System.ValueTupleN の instance、error 型はどれも 1 つの error 型、
@@ -612,6 +691,9 @@ public sealed class ParamSym
 public sealed class Symbol
 {
     public SymKind Kind;
+    // What the member is (Identity): the declaration, or for a member of a closed type and a closed generic method, the open member and the type arguments.
+    // Null for a member of a built-in type (Builtins), which is a row of its catalog
+    public EntityId? Id;
     public string Name;
     public TypeDeclSym? Owner;
     // Type of a field / property, return type of a method
@@ -735,6 +817,8 @@ public sealed class TypeDeclSym
 {
     // The table of the types of its compile
     public readonly TypeTable Table;
+    // What the declaration is (Identity.Type), or for a closed instance what it closes (Identity.Instance)
+    public readonly EntityId Id;
     public string Name;
     // Scope for resolving names inside the type (created by the Declarer)
     public TypeScope? Scope;
@@ -781,9 +865,10 @@ public sealed class TypeDeclSym
     public List<TypeSym>? OpenArgs;
     public TypeSym? Closed;
 
-    public TypeDeclSym(TypeTable table, string name, string fullName, string ns, int declKind, Node decl)
+    public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, int declKind, Node decl)
     {
         Table = table;
+        Id = id;
         Name = name;
         FullName = fullName;
         Namespace = ns;
@@ -797,9 +882,9 @@ public sealed class TypeDeclSym
     public int Modifiers => Decl.Flags;
 
     /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
-    public TypeDeclSym Close(string name, string fullName, string ns)
+    public TypeDeclSym Close(EntityId id, string name, string fullName, string ns)
     {
-        return new TypeDeclSym(Table, name, fullName, ns, DeclKind, Decl);
+        return new TypeDeclSym(Table, id, name, fullName, ns, DeclKind, Decl);
     }
 
     public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;

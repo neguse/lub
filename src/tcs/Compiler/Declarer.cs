@@ -63,6 +63,8 @@ public sealed class Compilation
     public List<TypeDeclSym> Types = new List<TypeDeclSym>();
     // Every type of the compile is made once, here
     public readonly TypeTable Interner;
+    // The identities of the entities (the session's)
+    public readonly Identity Ids;
     public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
@@ -75,9 +77,10 @@ public sealed class Compilation
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
 
-    public Compilation()
+    public Compilation(Identity ids)
     {
         Interner = new TypeTable(TypesByFullName);
+        Ids = ids;
     }
 
     public void Error(string code, string message, Node at)
@@ -261,7 +264,7 @@ public sealed class Declarer
         else full = ns == "" ? n.Text : ns + "." + n.Text;
         // System.ValueTuple (TinySystem/ValueTuple.cs) is a separate type per type argument count, and the IL type names are separate too (System_ValueTuple2 etc.)
         if (n.File.IsLibrary && full == "System.ValueTuple" && n.List2 != null) full = full + n.List2.Count;
-        var t = new TypeDeclSym(_c.Interner, n.Text, full, ns, n.Value, n);
+        var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Text, n.List2 != null ? n.List2.Count : 0), n.Text, full, ns, n.Value, n);
         t.Outer = outer;
         t.IsStatic = n.Has(Mods.Static);
         if (n.Has(Mods.Abstract) && (n.Has(Mods.Static) || n.Has(Mods.Sealed))) _c.Error("CS0418", "'" + n.Text + "': an abstract type cannot be sealed or static", n);
@@ -308,6 +311,24 @@ public sealed class Declarer
     }
 
     public TypeScope ScopeOf(TypeDeclSym t) => t.Scope!;
+
+    // The identity of a namespace by its full name (null for the global namespace)
+    private EntityId? NamespaceId(string ns)
+    {
+        if (ns == "") return null;
+        EntityId? id = null;
+        foreach (var part in ns.Split('.')) id = _c.Ids.Namespace(id, part);
+        return id;
+    }
+
+    // The parameters as a method's identity names them
+    public static List<ParamKey> ParamKeys(List<ParamSym>? ps)
+    {
+        var keys = new List<ParamKey>();
+        if (ps == null) return keys;
+        foreach (var p in ps) keys.Add(new ParamKey(p.Type.Id, p.IsOut ? ParamMode.Out : p.IsByRef ? ParamMode.Ref : ParamMode.Value));
+        return keys;
+    }
 
     private void DeclareHeader(TypeDeclSym t)
     {
@@ -964,6 +985,7 @@ public sealed class Declarer
                 foreach (var em in n.List)
                 {
                     var s = new Symbol(SymKind.EnumMember, em.Text, _c.Interner.OfDecl(t, null));
+                    s.Id = _c.Ids.Field(t.Id, em.Text);
                     s.Owner = t;
                     s.IsStatic = true;
                     s.IsConst = true;
@@ -988,6 +1010,7 @@ public sealed class Declarer
                 ps.Default = p.B;
                 t.RecordParams.Add(ps);
                 var prop = new Symbol(SymKind.Property, p.Text, pt);
+                prop.Id = _c.Ids.Property(t.Id, p.Text);
                 prop.Owner = t;
                 prop.HasGetter = true;
                 // Positional properties of a (non-readonly) record struct are writable
@@ -1001,6 +1024,7 @@ public sealed class Declarer
             var ctor = new Symbol(SymKind.Ctor, ".ctor", TypeSym.VoidType);
             ctor.Owner = t;
             ctor.Params = t.RecordParams;
+            ctor.Id = _c.Ids.Ctor(t.Id, ParamKeys(ctor.Params));
             ctor.IsPositional = true;
             ctor.Decl = n.A;
             t.AddCtor(ctor);
@@ -1024,6 +1048,7 @@ public sealed class Declarer
                         foreach (var v in m.List!)
                         {
                             var s = new Symbol(SymKind.Field, v.Text, ft);
+                            s.Id = _c.Ids.Field(t.Id, v.Text);
                             s.Owner = t;
                             s.IsStatic = m.Has(Mods.Static) || m.Has(Mods.Const);
                             s.IsConst = m.Has(Mods.Const);
@@ -1052,6 +1077,7 @@ public sealed class Declarer
                         }
                         else pt = ResolveType(m.A!, scope);
                         var s = new Symbol(SymKind.Property, m.Text, pt);
+                        s.Id = _c.Ids.Property(t.Id, m.Text);
                         s.Owner = t;
                         s.IsStatic = m.Has(Mods.Static);
                         s.Decl = m;
@@ -1103,6 +1129,7 @@ public sealed class Declarer
                         }
                         s.Type = ResolveReturnType(m.A!, mscope);
                         s.Params = Params(m, mscope);
+                        s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, m, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
@@ -1122,7 +1149,7 @@ public sealed class Declarer
                             foreach (var other in sameName)
                             {
                                 // An override inherits the base signature (including type argument constraints), so it is not compared here (override is outside the subset)
-                                if (other.Kind == SymKind.Method && SameParams(other, s) && !m.Has(Mods.Override) && !(other.Decl != null && other.Decl.Has(Mods.Override)))
+                                if (other.Kind == SymKind.Method && other.Id == s.Id && !m.Has(Mods.Override) && !(other.Decl != null && other.Decl.Has(Mods.Override)))
                                 {
                                     _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + s.Name + "' with the same parameter types", m);
                                     break;
@@ -1141,6 +1168,7 @@ public sealed class Declarer
                         s.Modifiers = m.Flags;
                         s.HasBody = m.B != null || m.C != null;
                         s.Params = Params(m, scope);
+                        s.Id = _c.Ids.Ctor(t.Id, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, m, s);
                         if (s.IsStatic)
                         {
@@ -1149,7 +1177,7 @@ public sealed class Declarer
                         }
                         foreach (var other in t.Ctors)
                         {
-                            if (SameParams(other, s))
+                            if (other.Id == s.Id)
                             {
                                 _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + t.Name + "' with the same parameter types", m);
                                 break;
@@ -1169,6 +1197,8 @@ public sealed class Declarer
                         s.HasBody = m.B != null || m.C != null;
                         s.Type = ResolveReturnType(m.A!, scope);
                         s.Params = Params(m, scope);
+                        // An operator is the method of its metadata name (op_Addition), as in C#
+                        s.Id = _c.Ids.Method(t.Id, s.Name, 0, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, m, s);
                         if (!t.IsInterface) CheckOperator(t, m, s);
                         t.AddMember(s);
@@ -1363,23 +1393,6 @@ public sealed class Declarer
             if (ft != null && ReachesStruct(ft, target, visited)) return true;
         }
         return false;
-    }
-
-    // Whether the parameter type lists (and the method type argument counts) are the same
-    private static bool SameParams(Symbol a, Symbol b)
-    {
-        int na = a.Params == null ? 0 : a.Params.Count;
-        int nb = b.Params == null ? 0 : b.Params.Count;
-        if (na != nb) return false;
-        int ta = a.TypeParams == null ? 0 : a.TypeParams.Count;
-        int tb = b.TypeParams == null ? 0 : b.TypeParams.Count;
-        if (ta != tb) return false;
-        for (int i = 0; i < na; i++)
-        {
-            if (a.Params![i].Type.Canon != b.Params![i].Type.Canon) return false;
-            if (a.Params[i].IsOut != b.Params[i].IsOut || a.Params[i].IsByRef != b.Params[i].IsByRef) return false;
-        }
-        return true;
     }
 
     private void CheckDuplicate(TypeDeclSym t, Symbol s, Node at)

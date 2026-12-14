@@ -242,7 +242,7 @@ public sealed class Instances
         if (_c.TypesByFullName.ContainsKey(name) || _taken.Contains(name)) return Fail("C specialization name conflicts with " + name);
         _taken.Add(name);
         var outer = tuple ? null : open.Outer;
-        var t = open.Close(name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
+        var t = open.Close(InstanceId(open.Id, closedArgs), name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
         t.Outer = outer;
         t.Scope = open.Scope;
         t.IsStatic = open.IsStatic;
@@ -268,6 +268,14 @@ public sealed class Instances
         return t;
     }
 
+    // The identity of the instance of an entity with the type arguments args (types without a type parameter)
+    private EntityId InstanceId(EntityId generic, List<TypeSym> args)
+    {
+        var ids = new List<Hash128>();
+        foreach (var a in args) ids.Add(a.Id);
+        return _c.Ids.Instance(generic, ids);
+    }
+
     private TypeDeclSym? Fail(string error)
     {
         Error = error;
@@ -289,10 +297,21 @@ public sealed class Instances
         return r;
     }
 
-    // The member m with its types substituted, as a member of owner
+    // The member m with its types substituted, as a member of owner. Its identity is the open member's instance with the type arguments of owner (when owner is closed),
+    // then methodArgs
     private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
     {
         var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs));
+        var args = new List<TypeSym>();
+        if (owner.OpenArgs != null)
+        {
+            foreach (var a in owner.OpenArgs) args.Add(a);
+        }
+        if (methodArgs != null)
+        {
+            foreach (var a in methodArgs) args.Add(a);
+        }
+        s.Id = InstanceId(m.Open != null ? m.Open.Id! : m.Id!, args);
         s.Owner = owner;
         s.IsStatic = m.IsStatic;
         if (m.Params != null)

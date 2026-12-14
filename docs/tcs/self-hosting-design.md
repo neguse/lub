@@ -34,7 +34,8 @@ tcs/
     Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)
     Syntax.cs            構文木 (種類の enum と、slot を持つ 1 つの Node class)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
     Parser.cs            再帰下降の parser
-    Types.cs             型、symbol、定数
+    Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
+    Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
@@ -115,6 +116,8 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.3 宣言と BCL の面
 
+- 型は compile ごとの `TypeTable` (`Compilation.Interner`) だけが作る。同じ形の型は同じ object である。`?` の注釈と tuple の要素名は書いた形として型に残るが、型の同一性は `TypeSym.Canon` (canonical な型) が決め、2 つの型が同じ型であるのは `Canon` が同じ object のときだけである。閉じた instance は generic と型引数の型、tuple は library の `System.ValueTuple` の instance である。`TypeSym.Id` は canonical な型の 128 bit の hash で、compile の間ではこれで型を比べる
+- 宣言した entity (型、field、property、method、constructor、enum の member、閉じた instance) は、宣言から `Identity` が決めた `EntityId` を持つ: 種類、持ち主、名前、arity、parameter の型と渡し方。overload の数にも宣言の順にも依らない。`EntityId` は session の中で intern するので、compile の中では参照で比べ、compile の間では `Hash` で比べる。同じ identity の method と constructor を 2 度宣言すると CS0111
 - BCL と TinySystem の member は `Builtins.cs` の表で持つ。.NET に有るがサブセットに無い API を TCS1002 と報告するため、BCL の型と member の名前の表 `BclCatalog.cs` を参照アセンブリから生成して持つ (`tests/tcs/BclCatalogTests.cs`、`TCS_UPDATE_BCL=1` で作り直す)。どちらの表にも無い名前は C# の誤り (CS0103 など)
 - TinySystem のうち source で配る部分 (`TinySystem/Linq.cs`、`TinySystem/ValueTuple.cs`) は tcs と一緒に配る library として読む。`--ref` の host の stub は宣言だけを読み、本文は使わない
 - collection (List / Queue / HashSet / Dictionary / 配列)、string、`Utf8Bytes` は binder が型の種類として知り、foreach、collection の初期化、添字を種類ごとの規則で束縛する
