@@ -90,6 +90,8 @@ def dump_expr(typ, f):
         return f'("L" + {v}.Number)'
     if b == 'IlRef':
         return f'Str({v}.Name)'
+    if b == 'BuiltinOp':
+        return f'Str(BuiltinTable.Row({v}).Name)'
     if b in enums:
         return f'{b}Name({v})'
     if b in ('List<IlExpr>', 'List<IlStat>'):

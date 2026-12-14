@@ -124,7 +124,7 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 8;
+    public const int Version = 9;
     public const int NoType = 0xFFFF;
 
     // Tables for lookup (not enumerated. The order is in the List below)
@@ -617,18 +617,32 @@ public sealed class ModuleBuilder
         return i;
     }
 
-    // ---- Runtime functions (CALLR) ----
+    // ---- Functions CALLR calls: runtime operations by their number, host functions by name ----
 
-    private List<string> _intrinsics = new List<string>();
-    private Dictionary<string, int> _intrinsicIndex = new Dictionary<string, int>();
+    private List<RuntimeCall> _calls = new List<RuntimeCall>();
+    private Dictionary<int, int> _builtinIndex = new Dictionary<int, int>();
+    private Dictionary<string, int> _hostIndex = new Dictionary<string, int>();
 
-    public int Intrinsic(string name)
+    /// <summary>The entry of CALLR for the runtime function of op (the VM binds it by the number of op).</summary>
+    public int Builtin(BuiltinOp op)
+    {
+        int n = (int)op;
+        int i;
+        if (_builtinIndex.TryGetValue(n, out i)) return i;
+        i = _calls.Count;
+        _calls.Add(new RuntimeCall(false, n, ""));
+        _builtinIndex[n] = i;
+        return i;
+    }
+
+    /// <summary>The entry of CALLR for the host function of this name.</summary>
+    public int Host(string name)
     {
         int i;
-        if (_intrinsicIndex.TryGetValue(name, out i)) return i;
-        i = _intrinsics.Count;
-        _intrinsics.Add(name);
-        _intrinsicIndex[name] = i;
+        if (_hostIndex.TryGetValue(name, out i)) return i;
+        i = _calls.Count;
+        _calls.Add(new RuntimeCall(true, 0, name));
+        _hostIndex[name] = i;
         return i;
     }
 
@@ -878,7 +892,10 @@ public sealed class ModuleBuilder
             Str(f.File);
         }
         foreach (var s in _selectors) Str(s.Name);
-        foreach (var name in _intrinsics) Str(name);
+        foreach (var call in _calls)
+        {
+            if (call.Host) Str(call.Name);
+        }
         // Names of the --trace tables and types of the value locations (decided before the type table)
         foreach (var f in Functions) Str(f.Path);
         foreach (var file in _traceLineFiles) Str(file);
@@ -907,6 +924,7 @@ public sealed class ModuleBuilder
         VBytes.I32(w, Magic);
         VBytes.I32(w, Version);
         VBytes.I32(w, OpAbi.Hash);
+        VBytes.I32(w, BuiltinTable.Hash);
 
         VBytes.I32(w, _strings.Strings.Count);
         // The string table does not grow while writing (all names were added above)
@@ -933,8 +951,12 @@ public sealed class ModuleBuilder
             VBytes.U16(w, TypeIndex(s.Type));
         }
 
-        VBytes.I32(w, _intrinsics.Count);
-        foreach (var name in _intrinsics) VBytes.I32(w, Str(name));
+        VBytes.I32(w, _calls.Count);
+        foreach (var call in _calls)
+        {
+            VBytes.U8(w, call.Host ? 1 : 0);
+            VBytes.I32(w, call.Host ? Str(call.Name) : call.Op);
+        }
 
         VBytes.I32(w, _statics.Count);
         foreach (var info in _statics) WriteInfo(w, info);
@@ -1172,3 +1194,6 @@ public sealed class ModuleBuilder
         VBytes.U16(w, info.Type);
     }
 }
+
+/// <summary>An entry of the functions CALLR calls: the runtime operation numbered Op, or the host function named Name.</summary>
+public sealed record RuntimeCall(bool Host, int Op, string Name);

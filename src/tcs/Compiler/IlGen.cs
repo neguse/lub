@@ -75,7 +75,7 @@ public sealed class IlGen
             return new IlLabeled(labeled.Label, Block(labeled.Body), labeled.Origin);
         }
         if (s is BoundLeave leave) return new IlLeave(leave.Label, leave.Origin);
-        if (s is BoundNoMatch) return new IlCallStat(new IlCall("__tcs_nomatch", new List<IlExpr>(), IlType.Void, null), null);
+        if (s is BoundNoMatch) return new IlCallStat(new IlCall(BuiltinOp.NoMatch, new List<IlExpr>(), IlType.Void, null), null);
         if (s is BoundForeach each)
         {
             var collection = Expr(each.Collection);
@@ -261,7 +261,7 @@ public sealed class IlGen
             // The binder makes this node only for a format the type has
             return WrapNumberFormat(format.E.Type, value, format.Format)!;
         }
-        if (e is BoundPad pad) return new IlCall("String.Align", Two(Expr(pad.E), IlLiterals.Int(pad.Width)), IlType.String, null);
+        if (e is BoundPad pad) return new IlCall(BuiltinOp.StringAlign, Two(Expr(pad.E), IlLiterals.Int(pad.Width)), IlType.String, null);
         if (e is BoundNew made)
         {
             var args = new List<IlExpr>();
@@ -294,9 +294,9 @@ public sealed class IlGen
             for (int i = 0; i + 1 < pairs.Pairs.Count; i += 2) entries.Add(new IlPair(Expr(pairs.Pairs[i]), Expr(pairs.Pairs[i + 1])));
             return new IlNewDict(IlTypes.Type(pairs.Type.Arg(0)), IlTypes.Type(pairs.Type.Arg(1)), entries, null, null);
         }
-        if (e is BoundListCopy copy) return new IlCall("List.Copy", One(Expr(copy.Source)), null, null);
+        if (e is BoundListCopy copy) return new IlCall(BuiltinOp.ListCopy, One(Expr(copy.Source)), null, null);
         // Negation in a checked context faults on int.MinValue (il-spec §5)
-        if (e is BoundUnary negated && negated.Op == BoundUnaryOp.IntNegChecked) return new IlCall("__tcs_cneg", One(Expr(negated.E)), null, null);
+        if (e is BoundUnary negated && negated.Op == BoundUnaryOp.IntNegChecked) return new IlCall(BuiltinOp.CheckedNeg, One(Expr(negated.E)), null, null);
         if (e is BoundUnary has && has.Op == BoundUnaryOp.HasValue) return IlTyping.NullableHasValue(Expr(has.E), null);
         // The bits of an enum flipped are a value of the enum: wrapped to the range of its underlying type (il-spec §2)
         if (e is BoundUnary flipped && flipped.Op == BoundUnaryOp.IntNot) return WrapToEnum(flipped.E.Type, IlTyping.Un(IlUnOp.BitNot, Expr(flipped.E), null));
@@ -306,16 +306,16 @@ public sealed class IlGen
             if (conv.Kind == BoundConversionKind.Reference || conv.Kind == BoundConversionKind.Box) return UpcastTo(conv.Type, Expr(conv.E));
             if (conv.Kind == BoundConversionKind.Cast) return ReferenceCast(Expr(conv.E), conv.E.Type, conv.Type);
             // A float as an int goes toward zero, and an int as a char is checked (il-spec §5, il-reference)
-            if (conv.Kind == BoundConversionKind.FloatToInt) return new IlCall("__tcs_trunc", One(Expr(conv.E)), IlType.Int, null);
+            if (conv.Kind == BoundConversionKind.FloatToInt) return new IlCall(BuiltinOp.FloatToInt, One(Expr(conv.E)), IlType.Int, null);
             if (conv.Kind == BoundConversionKind.IntToFloat && conv.E.Type.Kind == TypeKind.Nullable) return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
-            if (conv.Kind == BoundConversionKind.IntToChar) return new IlCall("__tcs_char", One(Expr(conv.E)), null, null);
+            if (conv.Kind == BoundConversionKind.IntToChar) return new IlCall(BuiltinOp.IntToChar, One(Expr(conv.E)), null, null);
             if (conv.Kind == BoundConversionKind.ToNullable) return IlTyping.NullableWrap(Expr(conv.E), IlTypes.Type(conv.Type.Elem), null);
             if (conv.Kind == BoundConversionKind.FromNullable) return IlTyping.NullableValue(Expr(conv.E), null);
             if (conv.Kind == BoundConversionKind.As) return AsDesignated(Expr(conv.E), conv.Type);
-            if (conv.Kind == BoundConversionKind.IntToText) return new IlCall("__tcs_str", One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall("__tcs_fstr", One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall("__tcs_bstr", One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.CharToText) return new IlCall("__tcs_cstr", One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.IntToText) return new IlCall(BuiltinOp.IntToString, One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall(BuiltinOp.FloatToString, One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall(BuiltinOp.BoolToString, One(Expr(conv.E)), IlType.String, null);
+            if (conv.Kind == BoundConversionKind.CharToText) return new IlCall(BuiltinOp.CharToString, One(Expr(conv.E)), IlType.String, null);
             if (conv.Kind == BoundConversionKind.EnumToText) return FormatEnum(conv.E.Type, Expr(conv.E), "G")!;
             if (conv.Kind == BoundConversionKind.HeldToText) return StringifyByValue(conv.E.Type, Expr(conv.E));
             if (conv.Kind == BoundConversionKind.RuneToText) return RuneToString(Expr(conv.E));
@@ -352,13 +352,13 @@ public sealed class IlGen
         switch (bin.Op)
         {
             // Integer division and remainder fault on a zero divisor and on int.MinValue / -1 (il-spec §5)
-            case BoundBinaryOp.IntDiv: return new IlCall("__tcs_idiv", Two(l, r), ValueTypeOf(bin.Type), null);
-            case BoundBinaryOp.IntRem: return new IlCall("__tcs_irem", Two(l, r), ValueTypeOf(bin.Type), null);
+            case BoundBinaryOp.IntDiv: return new IlCall(BuiltinOp.IntDiv, Two(l, r), ValueTypeOf(bin.Type), null);
+            case BoundBinaryOp.IntRem: return new IlCall(BuiltinOp.IntRem, Two(l, r), ValueTypeOf(bin.Type), null);
             // + - * in a checked context fault when the result is not an int (il-spec §5)
-            case BoundBinaryOp.IntAddChecked: return new IlCall("__tcs_cadd", Two(l, r), null, null);
-            case BoundBinaryOp.IntSubChecked: return new IlCall("__tcs_csub", Two(l, r), null, null);
-            case BoundBinaryOp.IntMulChecked: return new IlCall("__tcs_cmul", Two(l, r), null, null);
-            case BoundBinaryOp.FloatRem: return new IlCall("__tcs_fmod", Two(l, r), null, null);
+            case BoundBinaryOp.IntAddChecked: return new IlCall(BuiltinOp.CheckedAdd, Two(l, r), null, null);
+            case BoundBinaryOp.IntSubChecked: return new IlCall(BuiltinOp.CheckedSub, Two(l, r), null, null);
+            case BoundBinaryOp.IntMulChecked: return new IlCall(BuiltinOp.CheckedMul, Two(l, r), null, null);
+            case BoundBinaryOp.FloatRem: return new IlCall(BuiltinOp.FloatRem, Two(l, r), null, null);
             // The order of the numbers of a uint enum is the order without a sign (il-spec §2)
             case BoundBinaryOp.UIntLt: return UnsignedRelation(IlBinOp.Lt, l, r);
             case BoundBinaryOp.UIntLe: return UnsignedRelation(IlBinOp.Le, l, r);
@@ -384,7 +384,7 @@ public sealed class IlGen
         bool literal = bin.L is BoundLiteral || bin.R is BoundLiteral;
         if ((bin.Op == BoundBinaryOp.RefEq || bin.Op == BoundBinaryOp.RefNe) && !literal && IsReferenceEquality(bin.L.Type, bin.R.Type))
         {
-            var same = new IlCall("__tcs_refeq", Two(l, r), IlType.Bool, null);
+            var same = new IlCall(BuiltinOp.RefEq, Two(l, r), IlType.Bool, null);
             if (op == IlBinOp.Eq) return same;
             return IlTyping.Un(IlUnOp.Not, same, null);
         }
@@ -396,37 +396,28 @@ public sealed class IlGen
         return t.Kind == TypeKind.Float || t.Kind == TypeKind.Double;
     }
 
-    // A call of a method of a built-in type is a call of the runtime (il-reference), or for a Random a call on the object
+    // A call of a method of a built-in type is its runtime operation (Symbol.Row), on the receiver (if any) and then the arguments
     private IlExpr Builtin(BoundBuiltinCall call)
     {
         var m = call.Method;
         var args = new List<IlExpr>();
         foreach (var a in call.Args) args.Add(Expr(a));
         var recv = call.Recv != null ? Expr(call.Recv) : null;
-        if (call.Facade != null)
-        {
-            string name = IlBuiltins.Canonical(call.Facade.Name + "." + m.Name);
-            if (name == "List.Sort") return SortCall(name, call.Args[0].Type, args);
-            if (name == "String.Join") return Join(call.Args.Count == 2 ? call.Args[1].Type : null, args);
-            return new IlCall(name, args, null, null);
-        }
         switch (m.Builtin)
         {
-            case "Random.Shared": return new IlCall("TinySystem.Random.Shared", new List<IlExpr>(), IlType.Random, null);
-            case "Math.CompareTo": return new IlCall("Math.CompareTo", Two(recv!, args[0]), IlType.Int, null);
             case "Nullable.GetValueOrDefault": return IlTyping.NullableGetOrDefault(recv!, DefaultIl(call.Recv!.Type.Elem), null);
             // The argument is evaluated already (the order pass leaves here only one that does nothing), so reading it only when there is no value is the same
             case "Nullable.GetValueOrDefaultValue": return IlTyping.NullableGetOrDefault(recv!, args[0], null);
             // Next() is Next(0, int.MaxValue) and Next(max) is Next(0, max): the IL has the one form Next(min, max)
             case "Random.Next":
-                if (args.Count == 0) return new IlInvoke(recv!, IlNames.Builtin(m, "Next"), Two(IlLiterals.Int(0), IlLiterals.Int(2147483647)), null, null);
-                if (args.Count == 1) return new IlInvoke(recv!, IlNames.Builtin(m, "Next"), Two(IlLiterals.Int(0), args[0]), null, null);
-                return new IlInvoke(recv!, IlNames.Builtin(m, "Next"), args, null, null);
-            case "Random.NextFloat": return new IlInvoke(recv!, IlNames.Builtin(m, "NextFloat"), args, null, null);
-            case "Random.Range": return new IlInvoke(recv!, IlNames.Builtin(m, m.Name), args, null, null);
+                if (args.Count == 0) return new IlCall(BuiltinOp.RandomNext, Three(recv!, IlLiterals.Int(0), IlLiterals.Int(2147483647)), null, null);
+                if (args.Count == 1) return new IlCall(BuiltinOp.RandomNext, Three(recv!, IlLiterals.Int(0), args[0]), null, null);
+                break;
         }
-        var joined = IlBuiltins.IsJoin(m) && call.Args.Count == 2 ? call.Args[1].Type : null;
-        return BuiltinCall(m, call.Recv != null ? call.Recv.Type : null, recv, args, joined);
+        var joined = Builtins.IsJoin(m) && call.Args.Count == 2 ? call.Args[1].Type : null;
+        // The List a sort orders is the receiver, or the first argument of TinySystem.List.Sort
+        var subject = call.Recv != null ? call.Recv.Type : call.Args.Count > 0 ? call.Args[0].Type : null;
+        return BuiltinCall(m, subject, recv, args, joined);
     }
 
     // The same integer as a value of another integer type: the type goes on the IL node, which runs as it did.
@@ -610,9 +601,9 @@ public sealed class IlGen
     // The text of a number (or a `T?` of one) in a standard format (il-spec §13). Null when the format is not one of the type
     private static IlExpr? WrapNumberFormat(TypeSym? type, IlExpr value, string format)
     {
-        var spec = IlBuiltins.NumberFormatSpec(type, format);
+        var spec = Builtins.NumberFormatSpec(type, format);
         if (spec == null) return null;
-        return new IlCall(IlTypes.IsFloating(type) ? "String.FormatFloat" : "String.FormatInt", Two(value, IlLiterals.Str(spec)), IlType.String, null);
+        return new IlCall(IlTypes.IsFloating(type) ? BuiltinOp.FormatFloat : BuiltinOp.FormatInt, Two(value, IlLiterals.Str(spec)), IlType.String, null);
     }
 
     // A static field of a type the program declares. A static field of a --ref type is a value of the host
@@ -629,37 +620,38 @@ public sealed class IlGen
         return new IlStaticCall(callee, args, ty, null);
     }
 
-    // The IL of a call of a built-in method: one call of its runtime function (IlBuiltins.Callee) with the receiver (null for a static method) and then the arguments.
-    // joined is the type of the values of a string.Join that takes them as one List or array
-    private IlExpr BuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args, TypeSym? joined)
+    // The IL of a call of a built-in method: its runtime operation (Symbol.Row) on the receiver (null for a static method) and then the arguments.
+    // subject is the type of the receiver, or of the first argument of a static method. joined is the type of the values of a string.Join that takes them as one List or array
+    private IlExpr BuiltinCall(Symbol m, TypeSym? subject, IlExpr? recv, List<IlExpr> args, TypeSym? joined)
     {
-        if (IlBuiltins.OutCallee(m) != "") return OutBuiltinCall(m, recvType, recv, args);
-        if (IlBuiltins.IsJoin(m)) return Join(joined, args);
+        if (Builtins.HasOut(m)) return OutBuiltinCall(m, subject, recv, args);
+        if (Builtins.IsJoin(m)) return Join(joined, args);
         var all = recv != null ? Prepend(recv, args) : args;
-        if (m.Builtin == "List.Sort") return SortCall("List.Sort", recvType, all);
-        return new IlCall(IlBuiltins.Callee(m), all, null, null);
+        var op = m.Row!.Op;
+        if (op == BuiltinOp.ListSort) return SortCall(subject, all);
+        return new IlCall(op, all, null, null);
     }
 
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
-    // it becomes a List.Sort that passes a closure with that comparison
-    private IlExpr SortCall(string callee, TypeSym? listType, List<IlExpr> args)
+    // it becomes a sort that passes a closure with that comparison
+    private IlExpr SortCall(TypeSym? listType, List<IlExpr> args)
     {
         var elem = IlTypes.ElementOf(listType);
-        if (args.Count != 1 || elem == null || elem.Kind != TypeKind.Enum || !IlTypes.IsUIntEnum(elem)) return new IlCall(callee, args, null, null);
+        if (elem == null || elem.Kind != TypeKind.Enum || !IlTypes.IsUIntEnum(elem)) return new IlCall(BuiltinOp.ListSort, args, null, null);
         var parameters = new List<string>();
         parameters.Add("__tcs_a");
         parameters.Add("__tcs_b");
-        var compare = new IlCall("Math.CompareTo", Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), IlType.Int, null);
+        var compare = new IlCall(BuiltinOp.CompareInt, Two(FlipSignBit(new IlVar("__tcs_a", IlTypes.Type(elem), null)), FlipSignBit(new IlVar("__tcs_b", IlTypes.Type(elem), null))), IlType.Int, null);
         var elemType = IlTypes.Type(elem);
         var comparison = new IlType(IlTypeKind.Func, "System.Func<" + elemType.Text + ", " + elemType.Text + ", int>");
         comparison.Args.Add(elemType);
         comparison.Args.Add(elemType);
         comparison.Ret = IlType.Int;
-        return new IlCall("List.Sort", Two(args[0], IlCaptures.Closure(NextClosure(), parameters, null, compare, comparison, null)), null, null);
+        return new IlCall(BuiltinOp.ListSortBy, Two(args[0], IlCaptures.Closure(NextClosure(), parameters, null, compare, comparison, null)), null, null);
     }
 
-    // The IL of a call of a method IlBuiltins.OutCallee names, the call of an IlCallOut whose targets are [found, value]:
-    // the receiver (null for a static method), the arguments without the out one, and the value the function gives when there is none (the default value of its type)
+    // The IL of a call of a method that gives a second value through an out parameter (Builtins.HasOut), the call of an IlCallOut whose targets are [found, value]:
+    // the receiver (null for a static method), the arguments without the out one, and the value the operation gives when there is none (the default value of its type)
     private IlExpr OutBuiltinCall(Symbol m, TypeSym? recvType, IlExpr? recv, List<IlExpr> args)
     {
         var all = new List<IlExpr>();
@@ -668,7 +660,7 @@ public sealed class IlGen
         TypeSym? given = m.Builtin == "Float.TryParse" ? TypeSym.FloatType : TypeSym.IntType;
         if (m.Builtin == "Dict.TryGetValue") given = recvType != null && recvType.Kind == TypeKind.Dict ? recvType.Arg(1) : null;
         all.Add(DefaultIl(given));
-        return new IlCall(IlBuiltins.OutCallee(m), all, IlType.Bool, null);
+        return new IlCall(m.Row!.Op, all, IlType.Bool, null);
     }
 
     private static List<IlExpr> Prepend(IlExpr first, List<IlExpr> rest)
@@ -683,7 +675,7 @@ public sealed class IlGen
     // `new Utf8Bytes(s)`: the bytes of a string, or with no argument the empty value
     private static IlExpr NewUtf8Bytes(TypeSym t, List<IlExpr> args)
     {
-        return new IlCall(args.Count == 0 ? "TinySystem.Utf8.Default" : "TinySystem.Utf8.New", args, IlTypes.Type(t), null);
+        return new IlCall(args.Count == 0 ? BuiltinOp.Utf8Default : BuiltinOp.Utf8New, args, IlTypes.Type(t), null);
     }
 
     // The IL of a new value of the struct t made by a constructor with these arguments: the constructor is a function of the type that gives the value
@@ -745,7 +737,7 @@ public sealed class IlGen
     // The IL of `recv[index]`, from the IL of the receiver (of type rt) and of the index
     private static IlExpr Element(TypeSym? rt, IlExpr recv, IlExpr index)
     {
-        if (IlTypes.IsUtf8Bytes(rt)) return new IlCall("TinySystem.Utf8.At", Two(recv, index), null, null);
+        if (IlTypes.IsUtf8Bytes(rt)) return new IlCall(BuiltinOp.Utf8At, Two(recv, index), null, null);
         bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt);
         return IlTyping.Index(recv, index, plusOne, null);
     }
@@ -874,7 +866,7 @@ public sealed class IlGen
     {
         // `HashSet<T>?` is the same type as `HashSet<T>`
         var type = set.Ty != null ? WithoutAnnotation(set.Ty) : null;
-        return new IlCall("TcsHashSet.ToList", One(set), type != null && type.Kind == IlTypeKind.HashSet ? IlType.Of1(IlTypeKind.List, "System.Collections.Generic.List<" + type.Args[0].Text + ">", type.Args[0]) : null, null);
+        return new IlCall(BuiltinOp.HashSetToList, One(set), type != null && type.Kind == IlTypeKind.HashSet ? IlType.Of1(IlTypeKind.List, "System.Collections.Generic.List<" + type.Args[0].Text + ">", type.Args[0]) : null, null);
     }
 
     // The type of a primitive type test (null for other types)
@@ -933,16 +925,12 @@ public sealed class IlGen
     // Null when the member has no IL
     private static IlExpr? BuiltinMember(Symbol sym, TypeSym? recvType, IlExpr obj)
     {
+        if (sym.Row != null) return new IlCall(sym.Row.Op, One(obj), null, null);
         switch (sym.Builtin)
         {
             case "Nullable.HasValue": return IlTyping.NullableHasValue(obj, null);
             case "Nullable.Value": return IlTyping.NullableValue(obj, null);
-            case "Queue.Count": return new IlCall("TcsQueue.Count", One(obj), null, null);
-            case "HashSet.Count": return new IlCall("TcsHashSet.Count", One(obj), null, null);
-            case "Dict.Count": return new IlCall("Dict.Count", One(obj), null, null);
             case "List.Count": return new IlLen(obj, null, null);
-            case "Dict.Keys": return new IlCall("Dict.Keys", One(obj), null, null);
-            case "Dict.Values": return new IlCall("Dict.Values", One(obj), null, null);
             case "Array.Length": return new IlLen(obj, null, null);
             case "Rune.Value": return obj;
             case "Utf8.Length": return new IlField(obj, IlNames.Field(sym), IlType.Int, null);
@@ -1003,13 +991,13 @@ public sealed class IlGen
     // A Rune value is the codepoint integer itself
     private static IlExpr RuneToString(IlExpr rune)
     {
-        return new IlCall("Char.ConvertFromUtf32", One(rune), IlType.String, null);
+        return new IlCall(BuiltinOp.RuneToString, One(rune), IlType.String, null);
     }
 
     private IlExpr StringifyByValue(TypeSym t, IlExpr value)
     {
         value = Natural(value);
-        return new IlCall("__tcs_nstr", One(value), IlType.String, null);
+        return new IlCall(BuiltinOp.ValueToString, One(value), IlType.String, null);
     }
 
     // Enum formats (`e.ToString("G")` and `{e:G}` in interpolation). G is the name, F is a combination of names, D is the number.
@@ -1030,20 +1018,20 @@ public sealed class IlGen
         args.Add(value);
         args.Add(IlLiterals.Str(type));
         args.Add(IlLiterals.Str(format));
-        return new IlCall("String.FormatEnum", args, IlType.String, null);
+        return new IlCall(BuiltinOp.FormatEnum, args, IlType.String, null);
     }
 
     // The IL of string.Join from the IL of its arguments. values is the type of the second of two arguments (the List or array that is joined)
     private static IlExpr Join(TypeSym? values, List<IlExpr> args)
     {
-        if (args.Count != 2 || values == null) return new IlCall("String.JoinArgs", args, null, null);
-        var elem = IlBuiltins.JoinElement(values);
+        if (args.Count != 2 || values == null) return new IlCall(BuiltinOp.JoinArgs, args, null, null);
+        var elem = Builtins.JoinElement(values);
         var enumType = elem != null ? IlNames.EnumTypeRef(elem) : null;
-        if (enumType != null) return new IlCall("String.JoinEnum", Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);
-        var kind = elem != null ? IlBuiltins.JoinKind(elem) : null;
-        if (kind != null) return new IlCall("String.Join" + kind, args, null, null);
-        // The binder and the instantiation refuse elements that have no text, so this is not reached: no runtime function has this name, and the check of the IL says so
-        return new IlCall("String.Join", args, null, null);
+        if (enumType != null) return new IlCall(BuiltinOp.JoinEnum, Three(args[0], args[1], IlLiterals.Str(enumType)), null, null);
+        var row = elem != null ? Builtins.JoinRow(elem) : null;
+        if (row != null) return new IlCall(row.Op, args, null, null);
+        // The binder and the instantiation refuse elements that have no text, so this is not reached: JoinString takes only strings, and the check of the IL says so
+        return new IlCall(BuiltinOp.JoinString, args, null, null);
     }
 
     private static List<IlExpr> Three(IlExpr a, IlExpr b, IlExpr c)
@@ -1058,7 +1046,7 @@ public sealed class IlGen
     // IL for a default value: an IlNewObj of the zero value for a source struct, a literal otherwise
     private static IlExpr DefaultIl(TypeSym? t)
     {
-        if (IlTypes.IsUtf8Bytes(t)) return new IlCall("TinySystem.Utf8.Default", new List<IlExpr>(), IlTypes.Type(t!), null);
+        if (IlTypes.IsUtf8Bytes(t)) return new IlCall(BuiltinOp.Utf8Default, new List<IlExpr>(), IlTypes.Type(t!), null);
         if (IlTypes.IsUserStruct(t)) return new IlNewObj(IlNames.New(t!.Decl!, null), new List<IlExpr>(), IlTypes.Type(t), null);
         return DefaultLiteral(t);
     }

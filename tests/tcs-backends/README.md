@@ -29,7 +29,7 @@ gcc -O2 -ffp-contract=off -fwrapv -fexcess-precision=standard \
 IL 契約 (`IlExport`) に載る TinyC# は原則すべて C へ落とす。意味論の正本は
 il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tcs VM、.NET の stdout 一致を要求する。
 
-- 型: `int` / `float` / `bool` / `string` (immutable byte 列、literal は static object) / `char` (整数 code unit。IL の `__tcs_cstr` / `Char.*` intrinsic) / enum (整数定数。`ToString`・連結・補間は .NET と同じ member の名前で、member に無い値は数) / class 参照 / データ struct (C 値型) / `T[]` (inline 要素の固定長配列) / `List<T>` (growable buffer) / `Dictionary<int|string, V>` (chained hash) / `Action` `Func` (closure = lifted 関数 + 捕捉 cell)
+- 型: `int` / `float` / `bool` / `string` (immutable byte 列、literal は static object) / `char` (整数 code unit。IL の `CharToString` / `Char*` の組み込みの操作) / enum (整数定数。`ToString`・連結・補間は .NET と同じ member の名前で、member に無い値は数) / class 参照 / データ struct (C 値型) / `T[]` (inline 要素の固定長配列) / `List<T>` (growable buffer) / `Dictionary<int|string, V>` (chained hash) / `Action` `Func` (closure = lifted 関数 + 捕捉 cell)
 - class: `is T` / is-pattern、static field / property、auto property
   initializer、interface の実装、明示 downcast (`IlCast`: 実行時型が合わなければ fault)。
   継承 (基底 class、`virtual` / `override` / `base`) は TinyC# の対象外 (TCS1001)
@@ -67,7 +67,7 @@ il-spec と .NET の実行で、`tests/tcs-backends` が同じ source の C、tc
 
 明示エラー (未対応): `object` 型の local、`StringBuilder`、int / float 以外の `CompareTo`、`IlIsPrimType` (object の値の型 test。`o is string` など)。
 
-`Console.WriteLine` / `Write` (IL の `__tcs_writeline` / `__tcs_write`) は stdout へ書く。digest kernel 回帰用だけは `--digest-f32` を付け、各 f32 の bit 列を FNV-1a へ直接投入する。
+`Console.WriteLine` / `Write` (IL の `WriteLine` / `Write`) は stdout へ書く。digest kernel 回帰用だけは `--digest-f32` を付け、各 f32 の bit 列を FNV-1a へ直接投入する。
 
 検証は `SampleParityTests` の `DigestKernel_MatchesFixedDigest` (C と tcs VM)。
 

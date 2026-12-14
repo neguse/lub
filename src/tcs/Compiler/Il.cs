@@ -165,9 +165,8 @@ public record IlUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 // Conditional expression (cond ? t : f)
 public record IlTernary(IlExpr Cond, IlExpr T, IlExpr F, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Call by resolved callee name: Callee(args).
-// callee is "Math.Min" / "List.Add" / "__tcs_idiv" / "__tcs_writeline" etc. (docs/tcs/il-reference.md)
-public record IlCall(string Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+// A built-in runtime operation on args: a row of BuiltinTable (Compiler/gen-builtins.py), which says what arguments it takes and what it does
+public record IlCall(BuiltinOp Op, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Static field of a type the program declares (its entry is the ExField of that name in the ExClass / ExStruct of the owner).
 // A place: it is read, and written as the target of an assignment

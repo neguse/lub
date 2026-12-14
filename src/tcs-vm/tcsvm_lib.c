@@ -3,6 +3,7 @@
    conversion and number parsing, math functions, and UTF-8 call the same C code
    in runtime/fmt, runtime/math, and runtime/utf8. See TvmIntrinsic in
    tcsvm_internal.h for the kind characters of arguments and return values. */
+#include "tcsvm_builtins.h"
 #include "tcsvm_internal.h"
 
 #include "../tcs-runtime/fmt/tcs_fmt.h"
@@ -341,7 +342,7 @@ static TvmStatus join_list(TvmVm *vm, TvmSlot *a, TvmSlot *r, TcsJoinText text,
   return st;
 }
 
-/* String.JoinString: the elements of a List<string> */
+/* JoinString: the elements of a List<string> */
 static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmList *l = (const TvmList *)a[1].p;
   NONNULL_ARG(l);
@@ -351,20 +352,35 @@ static TvmStatus str_joinstrings(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return join_list(vm, a, r, join_string_text, l->data);
 }
 
-/* String.JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of
-   the kind a[2] (TCS_VALUE_*), stringified as in concatenation */
-static TvmStatus str_joinvalues(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+/* JoinInt / JoinFloat / JoinBool / JoinChar: the elements are values of the
+   kind (TCS_VALUE_*), stringified as in concatenation */
+static TvmStatus join_values(TvmVm *vm, TvmSlot *a, TvmSlot *r, int kind) {
   const TvmList *l = (const TvmList *)a[1].p;
   NONNULL_ARG(l);
-  /* The kind the module gives has to be the storage of the elements */
-  int stored = a[2].i == TCS_VALUE_F32    ? TVM_K_F32
-               : a[2].i == TCS_VALUE_BOOL ? TVM_K_BOOL
-                                          : TVM_K_I32;
-  if (a[2].i < TCS_VALUE_I32 || a[2].i > TCS_VALUE_CHAR ||
-      TVM_TYPE(l)->elem_kind != stored)
+  /* The elements have to be stored as that kind */
+  int stored = kind == TCS_VALUE_F32    ? TVM_K_F32
+               : kind == TCS_VALUE_BOOL ? TVM_K_BOOL
+                                        : TVM_K_I32;
+  if (TVM_TYPE(l)->elem_kind != stored)
     return tvm_fault(vm, TCS_FAULT_TO_STRING);
-  TcsJoinValues values = {a[2].i, l->data};
+  TcsJoinValues values = {kind, l->data};
   return join_list(vm, a, r, tcs_join_value_text, &values);
+}
+
+static TvmStatus str_join_int(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  return join_values(vm, a, r, TCS_VALUE_I32);
+}
+
+static TvmStatus str_join_float(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  return join_values(vm, a, r, TCS_VALUE_F32);
+}
+
+static TvmStatus str_join_bool(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  return join_values(vm, a, r, TCS_VALUE_BOOL);
+}
+
+static TvmStatus str_join_char(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  return join_values(vm, a, r, TCS_VALUE_CHAR);
 }
 
 static bool list_push_str(TvmVm *vm, TvmList *l, const char *p, size_t n) {
@@ -1181,93 +1197,11 @@ static TvmStatus queue_empty(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
 
 /* ---- Table ---- */
 
-const TvmIntrinsic tvm_intrinsics[] = {
-    {"string.formatfloat", "fs", "s", fmt_float},
-    {"string.formatint", "is", "s", fmt_int},
-    {"string.formatenum", "iii", "s", fmt_enum},
-    {"string.align", "si", "s", str_align},
-    {"string.trim", "s", "s", str_trim},
-    {"string.replace", "sss", "s", str_replace},
-    {"string.contains", "ss", "b", str_contains},
-    {"string.startswith", "ss", "b", str_starts},
-    {"string.endswith", "ss", "b", str_ends},
-    {"string.isnullorempty", "s", "b", str_empty},
-    {"string.compareordinal", "ss", "i", str_compare},
-    {"string.joinstrings", "sL", "s", str_joinstrings},
-    {"string.joinvalues", "sLi", "s", str_joinvalues},
-    {"string.split", "Lss", "", str_split},
-    {"string.splitws", "Ls", "", str_split_ws},
-    {"string.toupper", "s", "s", str_upper},
-    {"string.tolower", "s", "s", str_lower},
-    {"string.bytelen", "s", "i", str_bytelen},
-    {"int.parse", "s", "i", int_parse},
-    {"int.tryparse", "s", "bi", int_tryparse},
-    {"float.parse", "s", "f", float_parse},
-    {"float.tryparse", "s", "bf", float_tryparse},
-    {"io.write", "s", "", io_write},
-    {"switch.nomatch", "", "", switch_nomatch},
-    {"queue.empty", "", "", queue_empty},
-    {"os.getenv", "s", "s", os_getenv},
-    {"char.cast", "i", "i", char_cast},
-    {"char.fromutf32", "i", "s", char_from_utf32},
-    {"utf8.runecount", "s", "i", rune_count},
-    {"utf8.runesubstring", "sii", "s", rune_substring},
-    {"utf8.runenext", "si", "ii", rune_next},
-    {"utf8.at", "siii", "i", u8_at},
-    {"utf8.slice", "siiii", "sii", u8_slice},
-    {"utf8.tostring", "sii", "s", u8_tostring},
-    {"math.min.f", "ff", "f", m_min_f},
-    {"math.max.f", "ff", "f", m_max_f},
-    {"math.min.i", "ii", "i", m_min_i},
-    {"math.max.i", "ii", "i", m_max_i},
-    {"math.abs.i", "i", "i", m_abs_i},
-    {"math.abs.f", "f", "f", m_abs_f},
-    {"math.sign.i", "i", "i", m_sign_i},
-    {"math.sign.f", "f", "i", m_sign_f},
-    {"math.clamp.i", "iii", "i", m_clamp_i},
-    {"math.clamp.f", "fff", "f", m_clamp_f},
-    {"math.floor", "f", "f", m_floor},
-    {"math.ceiling", "f", "f", m_ceil},
-    {"math.sqrt", "f", "f", m_sqrt},
-    {"math.sin", "f", "f", m_sin},
-    {"math.cos", "f", "f", m_cos},
-    {"math.tan", "f", "f", m_tan},
-    {"math.exp", "f", "f", m_exp},
-    {"math.log", "f", "f", m_log},
-    {"math.logb", "ff", "f", m_logb},
-    {"math.atan2", "ff", "f", m_atan2},
-    {"math.pow", "ff", "f", m_pow},
-    {"math.round", "f", "f", m_round},
-    {"math.round2", "fi", "f", m_round2},
-    {"list.getrange", "Lii", "r", list_getrange},
-    {"list.copy", "L", "r", list_copy},
-    {"list.indexof", "Le", "i", list_indexof},
-    {"list.contains", "Le", "b", list_contains},
-    {"list.remove", "Le", "b", list_remove},
-    {"list.findindex", "LF", "i", list_findindex},
-    {"list.removeall", "LF", "i", list_removeall},
-    {"list.sort0", "L", "", list_sort0},
-    {"object.tostring", "o", "s", obj_tostring},
-    {"dict.clear", "D", "", dict_clear},
-    {"dict.version", "D", "i", dict_version},
-    {"dict.check", "Di", "", dict_check},
-    {"char.isdigit", "i", "b", ch_digit},
-    {"char.isupper", "i", "b", ch_upper},
-    {"char.islower", "i", "b", ch_lower},
-    {"char.isletter", "i", "b", ch_letter},
-    {"char.isletterordigit", "i", "b", ch_letter_digit},
-    {"char.iswhitespace", "i", "b", ch_white},
-    {"char.toupper", "i", "i", ch_toupper},
-    {"char.tolower", "i", "i", ch_tolower},
-    {"string.joinenum", "sLi", "s", str_joinenum},
-    {"random.seed", "oi", "", random_seed},
-    {"random.autoseed", "o", "", random_autoseed},
-    {"random.next", "oii", "i", random_next},
-    {"random.range", "oii", "i", random_range},
-    {"random.float", "o", "f", random_float},
-    {"set.add", "Dk", "b", set_add},
-    {"set.contains", "Dk", "b", set_contains},
-    {"set.remove", "Dk", "b", set_remove},
-};
+/* Indexed by the number of the operation (tcsvm_builtins.h): a module calls a
+   runtime function by that number */
+#define TVM_BUILTIN_ROW(name, params, rets, fn)                                \
+  {#name, params, rets, fn, NULL, NULL},
+const TvmIntrinsic tvm_intrinsics[] = {TVM_BUILTINS(TVM_BUILTIN_ROW)};
+#undef TVM_BUILTIN_ROW
 
 const size_t tvm_nintrinsics = sizeof tvm_intrinsics / sizeof tvm_intrinsics[0];

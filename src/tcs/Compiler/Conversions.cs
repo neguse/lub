@@ -670,7 +670,7 @@ public sealed class Conversions
         }
         var held = IlTypes.UnwrapNullable(t);
         bool named = held.Kind == TypeKind.Enum && IlNames.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
-        if (!named && IlBuiltins.NumberFormatSpec(t, format) == null)
+        if (!named && Builtins.NumberFormatSpec(t, format) == null)
         {
             _b.Refuse(what + " " + format + " of " + t.Name);
             return new BoundBad(TypeSym.StringType, origin);
