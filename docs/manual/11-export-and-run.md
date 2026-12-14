@@ -25,8 +25,8 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--extension LIB` | ネイティブの VM 拡張ライブラリを読み込む |
 | `--capture PNG` | 指定フレームの描画結果を PNG に保存して終了する |
 | `--capture-frame N` | `--capture` で保存するフレーム番号 |
-| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計も壁時計を読まない。`Sys.Seconds` は frame ごとに `S` 進む。`Sys.ActualFps` は、最初の frame の後に終えた frame の `S` の和が 1 秒に届くまで 0 で、届いた次の frame から `1/S` (小数第 3 位に丸め) を返す。この和は `S` を float にして ns 単位に丸めた値を足すので、1 秒に届くのが `1/S` 個目 (端数は切り上げ) より 1 つ後の frame になることがある (`0.04` なら 26 個目で、0 でない値を初めて読むのは 28 frame 目) |
-| `--readback-fixed-latency` | `Gfx.ReadTexture` の結果を積んだ frame の 2 つ後の frame に、`Gfx.Pick` の結果 (`Gfx.PickResult`) を draw を記録した frame の 2 つ後の frame に届ける (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
+| `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計も壁時計を読まない。`Sys.Seconds` は frame ごとに `S` 進む。`Sys.ActualFps` は 0 から始まり、`ceil(1e9 / d) + 2` frame 目から `1/S` (小数第 3 位に丸め) を返す。`d` は `S` を float にして ns 単位に丸めた値なので、この frame は `ceil(1/S) + 2` から前後に 1 つずれることがある (`0.02` なら 52 frame 目、`0.04` なら 28 frame 目、`0.016666666666666666` なら 62 frame 目) |
+| `--readback-fixed-latency` | `Gfx.ReadTexture` の結果を、それを呼んだ frame の 2 つ後の frame に届ける。`Gfx.Pick` の結果 (`Gfx.PickResult`) を、`Pick` を呼んだ次の frame の 2 つ後の frame に届ける (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
@@ -104,7 +104,7 @@ lub は命令が言うときだけ frame を進め、reload を当てる。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
 `--fixed-dt` のとき、ゲームが読む時計 (`Sys.Seconds`) は frame で進むので、命令の間に経った時間はゲームに見えない。
 それでも run ごとに変わるのは、seed を渡さない `TinySystem.Random` の列 (`new Random()` と、`Random.Seed` を呼ばない `Random.Shared`) と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`、`Phys2d.Profile`、`Phys3d.Profile`) で、同じ画像にしたいゲームはこれらで絵を変えない。
-`Gfx.ReadTexture` と `Gfx.Pick` の結果が何 frame 目に届くかも、`--readback-fixed-latency` (または `ConfigOpts.ReadbackFixedLatency = true`) を付けないと GPU が終わり次第で決まり、backend と環境で変わる。
+`Gfx.ReadTexture` と `Gfx.Pick` の結果が何 frame 目に届くかも、`--readback-fixed-latency` (または `ConfigOpts.ReadbackFixedLatency = true`) を付けないと GPU が終わり次第で決まり、backend と環境で変わる。tcs C の実行ファイルはこの flag を受け付けないので、`ConfigOpts.ReadbackFixedLatency = true` で固定する。
 `--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
 
 ```sh
