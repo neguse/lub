@@ -237,7 +237,7 @@ public static class IlTypes
                         host.Name = text;
                         return host;
                     }
-                    // A generic type is not a type of the IL: it has IL only where it is closed (Instantiate.cs)
+                    // A generic type is not a type of the IL: it has IL only where it is closed (Assemble.cs)
                     if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0) break;
                     var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
                     var r = new IlType(kind, text);

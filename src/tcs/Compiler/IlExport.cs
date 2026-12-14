@@ -207,8 +207,8 @@ public sealed class ExHostFunction
 public sealed class IlExporter
 {
     private readonly Compilation _c;
-    // The closed instances of the generics the program names (Instantiate.cs). Its Error says why there is no export
-    public readonly Instances Instances;
+    // The closed instances of the generics the program has (Assemble.cs): every one is made before the export starts
+    private readonly Instances Instances;
     // The type and the function whose body is being turned into IL (null outside one).
     // The type is one the program declares or a closed instance of a generic one, and the function likewise: the body is that of the declaration,
     // closed with the type arguments of the instance (Instantiator)
@@ -228,13 +228,12 @@ public sealed class IlExporter
     private readonly List<int> _emitted = new List<int>();
     // Struct type (display name) → (name, type) of instance fields. Used to expand into structs for the layout hash
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
-    // What has no closed form for the type arguments of an instance. The compile reports each (Session)
-    public readonly List<Diagnostic> Refused = new List<Diagnostic>();
 
-    public IlExporter(Compilation c)
+    // set is what assemble gave for the program: the program has no diagnostic of it
+    public IlExporter(Compilation c, ProgramSet set)
     {
         _c = c;
-        Instances = new Instances(c);
+        Instances = set.Instances;
     }
 
     public ExportResult Export()
@@ -252,7 +251,6 @@ public sealed class IlExporter
         }
         // Every type the program declares that is not generic, in the order of the files. A generic one has IL only where it is closed:
         // its bodies are built here once, for what the builder refuses in them
-        Instances.CloseDeclarations();
         var declared = new List<TypeDeclSym>();
         foreach (var i in _emitted) CollectTypes(_c.Files[i], declared, true, true, false);
         foreach (var t in declared)
@@ -261,37 +259,20 @@ public sealed class IlExporter
             else if (t.IsStruct) _structs[t] = ExportStruct(t);
             else if (!t.IsInterface) _classes[t] = ExportClass(t);
         }
-        // The closed instances those name, and the ones their bodies name in turn, until none is new. The table of an interface has the closed generic methods
-        // of the interfaces it inherits, so the interfaces are exported when every instance is known (and again when exporting them made a new one)
-        var interfaces = new List<TypeDeclSym>();
-        int types = 0;
-        int methods = 0;
-        while (true)
+        // The closed instances, in the order assemble made them. The table of an interface has the closed generic methods of the interfaces it inherits
+        foreach (var t in Instances.Types)
         {
-            while (Instances.Error == "" && (types < Instances.Types.Count || methods < Instances.Methods.Count))
-            {
-                if (types < Instances.Types.Count)
-                {
-                    var t = Instances.Types[types];
-                    types++;
-                    if (t.IsStruct) _structs[t] = ExportStruct(t);
-                    else if (!t.IsInterface) _classes[t] = ExportClass(t);
-                    continue;
-                }
-                ExportClosedMethod(Instances.Methods[methods]);
-                methods++;
-            }
-            interfaces.Clear();
-            foreach (var t in declared)
-            {
-                if (t.IsInterface && t.TypeParams.Count == 0) interfaces.Add(t);
-            }
-            foreach (var t in Instances.Types)
-            {
-                if (t.IsInterface) interfaces.Add(t);
-            }
-            foreach (var t in interfaces) _classes[t] = ExportInterface(t);
-            if (Instances.Error != "" || types == Instances.Types.Count && methods == Instances.Methods.Count) break;
+            if (t.IsStruct) _structs[t] = ExportStruct(t);
+            else if (!t.IsInterface) _classes[t] = ExportClass(t);
+        }
+        foreach (var m in Instances.Methods) ExportClosedMethod(m);
+        foreach (var t in declared)
+        {
+            if (t.IsInterface && t.TypeParams.Count == 0) _classes[t] = ExportInterface(t);
+        }
+        foreach (var t in Instances.Types)
+        {
+            if (t.IsInterface) _classes[t] = ExportInterface(t);
         }
 
         // Structs of all files, then the enums, then for each file its classes and after them its interfaces. A closed type comes after the types
@@ -368,6 +349,7 @@ public sealed class IlExporter
         foreach (var c in result.Classes) c.LazyStatics = HasComputedStaticInit(c.Fields);
         foreach (var s in result.Structs) s.LazyStatics = HasComputedStaticInit(s.StaticFields);
         ExportForeign(result);
+        foreach (var m in Instances.Missed) _internal.Add("assemble: " + m);
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         return result;
     }
@@ -643,7 +625,7 @@ public sealed class IlExporter
         {
             if (t.File != file) continue;
             if (structs && t.IsStruct) into.Add(t);
-            if (classes && (t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.RecordClass || t.IsInterface)) into.Add(t);
+            if (classes && (t.IsClass || t.IsInterface)) into.Add(t);
             if (enums && t.IsEnum) into.Add(t);
         }
     }
@@ -731,13 +713,15 @@ public sealed class IlExporter
         var bound = body.Block;
         if (bound == null || _openOnly || !Verified(BoundStage.Bound, bound, BoundStage.Bound, null)) return null;
         var closed = bound;
-        if (Instances.Any)
+        // A body of an instance has its type arguments substituted; any other body names closed types, unless it names nothing generic (its summary has no use)
+        if (Instances.Any && (TypeArgs != null || MethodArgs != null || body.Summary()!.Uses.Count > 0))
         {
-            var closing = new Instantiator(Instances, TypeArgs, MethodArgs, _temps, body.File, body.Anchor);
+            var closing = new Instantiator(Instances, TypeArgs, MethodArgs, _temps);
             closed = closing.Body(bound);
-            foreach (var r in closing.Refused) Refused.Add(r);
-            if (closing.Refused.Count > 0 || Instances.Error != "" || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
+            foreach (var b in closing.Broken) _internal.Add("instantiate: no form of " + b + " (assemble did not refuse it)");
+            if (closing.Broken.Count > 0 || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
         }
+        else if (Instances.Any && VerifyStages && new Instantiator(Instances, null, null, _temps).Body(bound) != bound) _internal.Add("instantiate: a body whose summary names nothing generic changes when it is closed");
         var core = new LowerPatterns().Body(closed);
         if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
         var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);

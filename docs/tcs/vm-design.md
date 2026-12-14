@@ -101,7 +101,7 @@ compiler は register を種類ごとに割り当て、1 つの register に別�
 - **struct / record struct / tuple**: register では葉の field ごとに連続する register (`Vec2` は f32 が 2 つ、`(int, Vec2)` は i32, f32, f32)。copy は葉ごとの `MOV`。il-spec §10 の copy 地点はそのまま move の列になる
 - heap (class の field、配列 / List の要素、Dictionary の値、closure の cell) では C と同じ inline 配置 (自然な size と alignment。object-model §5)。layout は VM が読み込み時に決める (§9.3)。static の struct は葉ごとの static の slot に置く
 - **`T?`** (T は i32 / f32 / bool / enum / struct): register では `bool has` と T の葉。heap では `{ bool has; T v; }`。C の release 表現と同じ
-- generic は compiler が閉じた instance にしてある (`Compiler/Instantiate.cs`)。VM に型引数は無く、全 register の種類が静的に決まる
+- generic は compiler が閉じた instance にしてある (`Compiler/Assemble.cs`、`Compiler/Instantiate.cs`)。VM に型引数は無く、全 register の種類が静的に決まる
 
 ### 6.3 参照型の object
 

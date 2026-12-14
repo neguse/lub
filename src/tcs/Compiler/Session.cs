@@ -140,8 +140,8 @@ public sealed class Session
                     ParseFile(f);
                     return false;
                 }
-                // Once there are no files left to reparse, assemble in the same step
-                Assemble();
+                // Once there are no files left to reparse, gather them in the same step
+                Gather();
                 _phase = HasSyntaxError(_c!.Diags) ? PhaseEmit : PhaseDeclare;
                 _declareMark = _c.Diags.Items.Count;
                 return false;
@@ -198,7 +198,7 @@ public sealed class Session
     }
 
     // Put the parsed trees into the compilation in the order: user sources, --ref, used libraries
-    private void Assemble()
+    private void Gather()
     {
         var c = new Compilation(_identity);
         _c = c;
@@ -325,15 +325,19 @@ public sealed class Session
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
         if ((ExportOnly || CheckOnly) && !c.Diags.CSharpErrorSince(0))
         {
-            var exporter = new IlExporter(c);
-            exporter.VerifyStages = VerifyStages;
-            var export = exporter.Export();
-            foreach (var d in exporter.Refused) c.Diags.Add(d);
+            var set = Assemble.Program(c.Files, c.Types, c.Bodies, c.Interner, c.Ids);
+            foreach (var d in set.Diagnostics) c.Diags.Add(d);
+            // A program whose generics cannot be closed has no IL
+            ExportResult? export = null;
+            if (set.Diagnostics.Count == 0)
+            {
+                var exporter = new IlExporter(c, set);
+                exporter.VerifyStages = VerifyStages;
+                export = exporter.Export();
+            }
             // IL made from a program with errors can be partial, so it is checked only for a program without them
             bool whole = c.Diags.ErrorCount == 0;
-            // A program whose generics cannot be closed has no IL
-            if (exporter.Instances.Error != "") c.Diags.Add(Diagnostic.Plain(exporter.Instances.Error));
-            else if (ExportOnly)
+            if (export != null && ExportOnly)
             {
                 result.Export = export;
                 if (whole && export.InternalErrors.Count == 0)
@@ -346,7 +350,7 @@ public sealed class Session
                 var entryErrors = new List<string>();
                 if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
                 foreach (var e in entryErrors) c.Diags.Add(Diagnostic.Plain(e));
-                if (whole)
+                if (whole && export != null)
                 {
                     foreach (var ie in export.InternalErrors) c.Diags.Add(Diagnostic.Plain("internal: " + ie));
                 }

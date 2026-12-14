@@ -38,6 +38,35 @@ public class TopLevelStatementTests
         Assert.Equal("Rex", result);
     }
 
+    // The top-level statements are a body like any other: an instance only they name is made and has its members
+    [Fact]
+    public void TopLevelStatement_CanUseAGenericClassNoOtherCodeCloses()
+    {
+        var result = TestHelper.CompileAndRunVmProgram(["""
+            using System;
+
+            var box = new Box<int>(41);
+            Console.WriteLine(box.Get() + 1);
+
+            public class Box<T>
+            {
+                private T _value;
+
+                public Box(T value)
+                {
+                    _value = value;
+                }
+
+                public T Get()
+                {
+                    return _value;
+                }
+            }
+            """]);
+
+        Assert.Equal("42", result);
+    }
+
     [Fact]
     public void TopLevelStatement_CanUseClassFromAnotherFile()
     {
