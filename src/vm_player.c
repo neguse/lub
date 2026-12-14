@@ -1831,8 +1831,8 @@ static void control_begin(Player *p, const char *text, size_t len) {
     return;
   }
   if (cmd.capture && !control_writable(cmd.capture)) {
-    control_line_error(&g_ctl.line, control_frame(), "cannot write %s: %s",
-                       cmd.capture, SDL_GetError());
+    control_line_error(&g_ctl.line, control_frame(),
+                       "the capture cannot be written: %s", SDL_GetError());
     control_send();
     control_cmd_free(&cmd);
     return;
