@@ -26,7 +26,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--capture PNG` | 指定フレームの描画結果を PNG に保存して終了する |
 | `--capture-frame N` | `--capture` で保存するフレーム番号 |
 | `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計も壁時計を読まない。`Sys.Seconds` は frame ごとに `S` 進む。`Sys.ActualFps` は 0 から始まり、`ceil(1e9 / d) + 2` frame 目から `1/S` (小数第 3 位に丸め) を返す。`d` は `S` を float にして ns 単位に丸めた値なので、この frame は `ceil(1/S) + 2` から前後に 1 つずれることがある (`0.02` なら 52 frame 目、`0.04` なら 28 frame 目、`0.0333333333` なら 32 frame 目) |
-| `--readback-fixed-latency` | `Gfx.ReadTexture` の結果を、それを呼んだ frame の 2 つ後の frame に届ける。`Gfx.Pick` の結果 (`Gfx.PickResult`) を、draw を記録した frame の 2 つ後の frame に届ける。draw を記録するのはふつう `Pick` を呼んだ次の frame で、前の `Pick` の draw を記録している frame に呼んだときはそれより後の frame になる (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
+| `--readback-fixed-latency` | frame の中で呼んだ `Gfx.ReadTexture` の結果を、その frame の 2 つ後の frame に届ける。`Gfx.Pick` の結果 (`Gfx.PickResult`) を、draw を記録した frame の 2 つ後の frame に届ける。draw を記録するのはふつう `Pick` を呼んだ次の frame で、前の `Pick` の draw を記録している frame に呼んだときはそれより後の frame になる。新しい `Pick` は前の `Pick` の結果を捨てる (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
