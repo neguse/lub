@@ -562,7 +562,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | `String` | **P** | 後述の個別メンバー表参照 | |
 | `Math` | **Y** | 後述の個別メンバー表参照 | |
 | `MathF` | **-** | | float 版 Math。TCS1002 (System.Math の float overload を使う) |
-| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`ValueToString`。値が float なら .NET と同じ文字列、null は空行)。null の string は空文字列として書く (`WriteLine` なら空行) |
+| `Console` | **Y** | `WriteLine` と 1 引数の `Write` (文字列化は WriteLine と同じ) | object の引数は中の値で文字列にする (`ValueToString`。値が float なら .NET と同じ文字列、null は空行)。null の string は空文字列として書く (`WriteLine` なら空行)。書いた文字は stdout に出る。host は行き先を置き換えられる (tcs VM は `tvm_set_write`、C の `--lib` は `tcs_lib_on_write`) |
 | `int` / `float` の `Parse(string)` | **Y** | 受ける文字列と値は TryParse と同じ | 読めない文字列は fault (.NET は FormatException)。int の範囲を超える値も fault (.NET は OverflowException) |
 | `int` / `float` の `TryParse(string, out v)` | **Y** | IL は `Math.TryParseInt` / `Math.TryParseFloat` | 失敗時の out は 0。InvariantCulture で、前後の空白は空白と HT、LF、VT、FF、CR、末尾の NUL は読み飛ばす。int は NumberStyles.Integer (前後の空白、先頭の符号、10 進数字だけ。小数・指数・16 進・空白だけは失敗)。float は NumberStyles.Float \| AllowThousands (int に加えて小数点、指数、小数点より前で数字の後の桁区切り `,`。16 進と `inf` は失敗) と、大文字小文字を問わない `Infinity` / `NaN` (前に符号 1 つ、前後の Unicode の空白も除く)。値は最も近い float (ちょうど中間は偶数、範囲を超えれば ±∞) |
 | `int` / `float` の `ToString(format)` | **Y** | `FormatInt` / `FormatFloat` | 定数の標準の書式だけ (補間の書式と同じ: float は `G` / `E` / `F` / `N` / `R`、int は加えて `D` / `X`、小文字と 9 桁までの精度も)。空の書式は書式なしと同じ。他の書式と定数でない書式は TCS1002 |

@@ -536,7 +536,7 @@ static int32_t tcs_char_to_lower(int32_t c) {
 static void tcs_write_string(TcsString *value) {
   /* A null string writes nothing */
   if (value != NULL && value->length != 0)
-    fwrite(value->data, 1, value->length, stdout);
+    tcs_write((const char *)value->data, value->length);
 }
 
 static TcsString *tcs_getenv(TcsString *name) {

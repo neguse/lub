@@ -15,6 +15,7 @@
 #include <SDL3/SDL_main.h>
 #endif
 #endif
+#include "controller.h"
 #include <setjmp.h>
 #include LUB_TCS_GAME
 #include LUB_TCS_BINDING
@@ -31,6 +32,8 @@
 static jmp_buf tcs_fault_jmp;
 static bool tcs_fault_armed;
 static const char *tcs_fault_kind;
+// --control (src/controller.h) was given: faults are also error events
+static bool tcs_controlled;
 
 static void tcs_host_on_fault(const char *kind) {
   if (!tcs_fault_armed || tcs_lub_callback_depth > 0)
@@ -49,6 +52,8 @@ static void tcs_host_ask_on_error(void) {
     tcs_fault_armed = false;
   } else {
     tcs_lib_unwind();
+    if (tcs_controlled)
+      control_fault("OnError", tcs_fault_kind);
   }
   if (action != LUB_ERROR_ACTION_LOG)
     lub_app_quit(tcs_lub_context, 1);
@@ -61,11 +66,17 @@ typedef enum {
   TCS_HOOK_QUIT
 } TcsHook;
 
+static const char *const tcs_hook_names[] = {"OnInit", "OnEvent", "OnFrame",
+                                             "OnQuit"};
+
 // Calls one callback.
 // true if it finishes without a fault.
 static bool tcs_host_call(TcsHook hook, const LubEventData *event, float dt) {
   tcs_fault_armed = true;
   if (setjmp(tcs_fault_jmp) != 0) {
+    // The C fault has a kind and no stack trace
+    if (tcs_controlled)
+      control_fault(tcs_hook_names[hook], tcs_fault_kind);
     tcs_host_ask_on_error();
     return false;
   }
@@ -177,6 +188,27 @@ static const char *option_value(int argc, char **argv, int *i, const char *what,
   return argv[++*i];
 }
 
+// --control: the game's callbacks, for the commands
+static void control_event(void *user, const LubEventData *event) {
+  (void)user;
+  tcs_host_call(TCS_HOOK_EVENT, event, 0);
+}
+
+static bool control_frame(void *user) {
+  (void)user;
+  float dt;
+  if (!lub_host_frame_begin(tcs_lub_context, &dt))
+    return false;
+  bool ok = tcs_host_call(TCS_HOOK_FRAME, NULL, dt);
+  lub_host_frame_end(tcs_lub_context, ok);
+  return true;
+}
+
+// Console output of the game: log events
+static void control_console(const char *text, size_t length) {
+  control_write(NULL, text, length);
+}
+
 int main(int argc, char **argv) {
   LubHostOpts opts = {0};
   bool backend = false, fixed_dt = false, capture = false,
@@ -187,6 +219,8 @@ int main(int argc, char **argv) {
       opts.digest = true;
     else if (!strcmp(argv[i], "--headless"))
       opts.headless = true;
+    else if (!strcmp(argv[i], "--control"))
+      tcs_controlled = true;
     else if (!strcmp(argv[i], "--backend")) {
       if (!(value =
                 option_value(argc, argv, &i, "<backend>[:<device>]", &backend)))
@@ -209,9 +243,23 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+  if (tcs_controlled && opts.capture_path.len > 0) {
+    fprintf(stderr,
+            "lub: under --control, the run command captures (not --capture)\n");
+    return 1;
+  }
   tcs_lub_context = lub_host_create(&opts);
   if (!tcs_lub_context)
     return 1;
+  // Before OnInit, so that what it writes is a log event of frame 0. This
+  // player does not reload, and has no value tree to inspect.
+  ControlPlayer player = {NULL, control_event, control_frame, NULL, NULL};
+  if (tcs_controlled && !control_start(tcs_lub_context, &player)) {
+    lub_host_destroy(tcs_lub_context);
+    return 1;
+  }
+  if (tcs_controlled)
+    tcs_lib_on_write(control_console);
   tcs_lib_on_fault(tcs_host_on_fault);
   tcs_lib_init();
   tcs_host_call(TCS_HOOK_INIT, NULL, 0);
@@ -230,6 +278,11 @@ int main(int argc, char **argv) {
     // called Quit
     if (lub_host_quit_requested(tcs_lub_context))
       break;
+    // The commands run the frames
+    if (tcs_controlled) {
+      control_iterate();
+      continue;
+    }
     float dt;
     if (!lub_host_frame_begin(tcs_lub_context, &dt)) {
       SDL_Delay(16);
@@ -239,6 +292,7 @@ int main(int argc, char **argv) {
     lub_host_frame_end(tcs_lub_context, ok);
   }
   tcs_host_call(TCS_HOOK_QUIT, NULL, 0);
+  control_end();
   int code = lub_host_exit_code(tcs_lub_context);
   lub_host_destroy(tcs_lub_context);
   return code;
