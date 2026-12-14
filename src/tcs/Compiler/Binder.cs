@@ -142,14 +142,17 @@ public sealed class Binder
         _b.Exprs.Reset();
     }
 
-    // The body that was bound: it has a bound tree when nothing in it was refused, and what was refused is reported
-    private BoundBody EndBody(BoundBlock block)
+    // The body that was bound: it has a bound tree when nothing in it was refused, and what was refused is reported.
+    // parameters are the parameters of the member it is the body of (null: none); the facts of its locals are written now (LocalFacts)
+    private BoundBody EndBody(BoundBlock block, List<LocalSym>? parameters)
     {
         if (_b.Refused != null && _b.MemberSyntax != null && !_b.MemberSyntax.File.IsRef)
         {
             foreach (var r in _b.Refused) _refused.Add(r);
         }
-        return new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyFile, _b.Anchor);
+        var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyFile, _b.Anchor);
+        LocalFacts.Of(body, parameters);
+        return body;
     }
 
     // A refusal of the binder says that its statement has no bound node, so no output can have it. It is reported unless the statement has another error
@@ -174,7 +177,7 @@ public sealed class Binder
     }
 
     // The statements of a body. Each statement of the body is bound, also after one was refused: every statement that has no bound tree is reported
-    private BoundBody StatementsBody(Node member, Node anchor, List<Node>? statements)
+    private BoundBody StatementsBody(Node member, Node anchor, List<Node>? statements, List<LocalSym>? parameters)
     {
         BeginBody(member, anchor);
         var stats = new List<BoundStat>();
@@ -188,20 +191,20 @@ public sealed class Binder
                 _b.Stmts.Statement(s, stats);
             }
         }
-        return EndBody(new BoundBlock(stats));
+        return EndBody(new BoundBlock(stats), parameters);
     }
 
     // The body of a member written as a block
-    private BoundBody BlockBody(Node member, Node block)
+    private BoundBody BlockBody(Node member, Node block, List<LocalSym>? parameters)
     {
         _b.PushScope();
-        var body = StatementsBody(member, block, block.List);
+        var body = StatementsBody(member, block, block.List, parameters);
         _b.PopScope();
         return body;
     }
 
     // The body of a member written as one expression (`=> e`): the return of its value (converted to the type ret), or for a member that gives none the expression as a statement
-    private BoundBody ExpressionBody(Node member, Node expr, TypeSym ret)
+    private BoundBody ExpressionBody(Node member, Node expr, TypeSym ret, List<LocalSym>? parameters)
     {
         BeginBody(member, expr);
         _b.At = expr;
@@ -219,7 +222,7 @@ public sealed class Binder
         {
             for (int i = 0; i < _b.Declared.Count; i++) stats.Insert(i, _b.Declared[i]);
         }
-        return EndBody(new BoundBlock(stats));
+        return EndBody(new BoundBlock(stats), parameters);
     }
 
     // What ValueBody bound last, as the body that returns it, and before it was converted to the type of where it goes
@@ -230,7 +233,7 @@ public sealed class Binder
 
     // An expression that is not in a body (the initial value of a field, the default value of a parameter), bound as the body that returns it.
     // initializer: `{ a, b }` is the initial value of an array. quiet: what the subset leaves out of it is not looked for
-    private Operand ValueBody(Node member, Node expr, TypeSym type, bool initializer, bool quiet)
+    private Operand ValueBody(Node member, Node expr, TypeSym type, bool initializer, bool quiet, List<LocalSym>? parameters)
     {
         BeginBody(member, expr);
         _b.At = expr;
@@ -255,7 +258,7 @@ public sealed class Binder
         if (_b.Declared != null) _b.Refuse("declaration outside a body", expr);
         var stats = new List<BoundStat>();
         stats.Add(new BoundReturn(given, given.Pos));
-        var body = EndBody(new BoundBlock(stats));
+        var body = EndBody(new BoundBlock(stats), parameters);
         body.Const = value.Const;
         body.Reads = _b.Reads;
         _b.Reads = outerReads;
@@ -329,13 +332,13 @@ public sealed class Binder
                 {
                     var p = decl.List[i];
                     if (p.B == null || _c.Bodies.Defaults.ContainsKey(m.Params[i])) continue;
-                    ValueBody(decl, p.B, m.Params[i].Type, false, false);
+                    ValueBody(decl, p.B, m.Params[i].Type, false, false, null);
                     _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 }
             }
             else if (m.Kind == SymKind.Field && decl.Kind == NodeKind.VarDeclarator && decl.A != null && !_c.Bodies.Initials.ContainsKey(m))
             {
-                ValueBody(decl, decl.A, m.Type, false, false);
+                ValueBody(decl, decl.A, m.Type, false, false, null);
                 _c.Bodies.Initials[m] = _valueBody!;
             }
         }
@@ -386,7 +389,7 @@ public sealed class Binder
         // If a top-level return returns a value, the entry point returns int (C# rule)
         _b.ReturnType = HasValueReturn(unit.List2!) ? TypeSym.IntType : TypeSym.VoidType;
         int mark = _c.Diags.Items.Count;
-        var body = StatementsBody(unit, unit.List2!.Count > 0 ? unit.List2[0] : unit, unit.List2);
+        var body = StatementsBody(unit, unit.List2!.Count > 0 ? unit.List2[0] : unit, unit.List2, null);
         if (unit.List2!.Count > 0)
         {
             _c.Bodies.TopLevel = body;
@@ -572,13 +575,15 @@ public sealed class Binder
 
     // The initializer of the field or property m: an instance one reads no instance member (CS0236, CS0027), and in a record it reads the parameters of
     // the positional constructor, which C# puts in scope there
-    private void EnterInitializer(TypeDeclSym t, Symbol m)
+    // Gives those parameters (null: none)
+    private List<LocalSym>? EnterInitializer(TypeDeclSym t, Symbol m)
     {
         EnterType(t, m, m.IsStatic);
         _b.InstanceFieldInit = !m.IsStatic;
         var positional = m.IsStatic ? null : PositionalParams(t);
-        if (positional == null) return;
+        if (positional == null) return null;
         for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], t.Decl.A!.Item(i));
+        return positional;
     }
 
     // The parameters of the positional constructor of a record (null for another type), one local each, made once: every initializer reads the same
@@ -614,8 +619,8 @@ public sealed class Binder
                 case SymKind.Field:
                     if (decl.A != null && !m.IsConst)
                     {
-                        EnterInitializer(t, m);
-                        ValueBody(decl, decl.A, m.Type, true, false);
+                        var positional = EnterInitializer(t, m);
+                        ValueBody(decl, decl.A, m.Type, true, false, positional);
                         _b.InstanceFieldInit = false;
                         _c.Bodies.Initials[m] = _valueBody!;
                         KeepFlow(decl, _valueBody!, mark, "", false);
@@ -639,9 +644,9 @@ public sealed class Binder
                     }
                     if (decl.D != null)
                     {
-                        EnterInitializer(t, m);
+                        var positional = EnterInitializer(t, m);
                         mark = _c.Diags.Items.Count;
-                        ValueBody(decl, decl.D, m.Type, true, false);
+                        ValueBody(decl, decl.D, m.Type, true, false, positional);
                         _b.InstanceFieldInit = false;
                         _c.Bodies.Initials[m] = _valueBody!;
                         KeepFlow(decl, _valueBody!, mark, "", false);
@@ -663,7 +668,7 @@ public sealed class Binder
                 if (pn.B != null)
                 {
                     // The default value of a positional parameter is bound without the checks
-                    ValueBody(t.Decl, pn.B, t.RecordParams[i].Type, false, true);
+                    ValueBody(t.Decl, pn.B, t.RecordParams[i].Type, false, true, null);
                     _c.Bodies.Defaults[t.RecordParams[i]] = _valueBody!;
                     CheckParameterDefault(pn, _written);
                 }
@@ -691,7 +696,7 @@ public sealed class Binder
             if (decl.B != null || decl.C != null)
             {
                 _b.ReturnType = TypeSym.VoidType;
-                var body = decl.B != null ? BlockBody(decl, decl.B) : ExpressionBody(decl, decl.C!, TypeSym.VoidType);
+                var body = decl.B != null ? BlockBody(decl, decl.B, ParamsOf(ctor)) : ExpressionBody(decl, decl.C!, TypeSym.VoidType, ParamsOf(ctor));
                 _c.Bodies.Of[ctor] = body;
                 KeepFlow(decl, body, mark, "", true);
             }
@@ -712,12 +717,12 @@ public sealed class Binder
         int mark = _c.Diags.Items.Count;
         if (acc.A != null)
         {
-            body = BlockBody(acc, acc.A);
+            body = BlockBody(acc, acc.A, Value(value));
             KeepFlow(acc, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Member != null ? _b.Member.Name + ".get" : "get") : "", true);
         }
         else if (acc.B != null)
         {
-            body = ExpressionBody(acc, acc.B, ret);
+            body = ExpressionBody(acc, acc.B, ret, Value(value));
             KeepFlow(acc, body, mark, "", true);
         }
         _b.PopScope();
@@ -760,7 +765,7 @@ public sealed class Binder
             _b.Declare(p, ls);
             if (p.B != null)
             {
-                ValueBody(decl, p.B, m.Params[i].Type, false, false);
+                ValueBody(decl, p.B, m.Params[i].Type, false, false, null);
                 _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
                 CheckParameterDefault(p, _written);
             }
@@ -855,6 +860,22 @@ public sealed class Binder
         _b.ContinueTarget = saveContinue;
     }
 
+    // The locals of the parameters of a method, an operator or a constructor (null: it declares none)
+    private List<LocalSym>? ParamsOf(Symbol m)
+    {
+        List<LocalSym>? locals;
+        return _c.Bodies.Params.TryGetValue(m, out locals) ? locals : null;
+    }
+
+    // The parameter of a set accessor as the parameters of its body (null: a get accessor)
+    private static List<LocalSym>? Value(LocalSym? value)
+    {
+        if (value == null) return null;
+        var r = new List<LocalSym>();
+        r.Add(value);
+        return r;
+    }
+
     private void BindMethodBody(Node decl, Symbol m, TypeSym ret)
     {
         int mark = _c.Diags.Items.Count;
@@ -862,13 +883,13 @@ public sealed class Binder
         _b.ReturnType = ret;
         if (decl.B != null)
         {
-            var body = BlockBody(decl, decl.B);
+            var body = BlockBody(decl, decl.B, ParamsOf(m));
             _c.Bodies.Of[m] = body;
             KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "", true);
         }
         else if (decl.C != null)
         {
-            var body = ExpressionBody(decl, decl.C, ret);
+            var body = ExpressionBody(decl, decl.C, ret, ParamsOf(m));
             _c.Bodies.Of[m] = body;
             KeepFlow(decl, body, mark, "", true);
         }
@@ -912,7 +933,7 @@ public sealed class Binder
         var decl = f.Decl!;
         if (decl.A != null)
         {
-            var value = ValueBody(decl, decl.A, f.Type, false, false);
+            var value = ValueBody(decl, decl.A, f.Type, false, false, null);
             _c.Bodies.Initials[f] = _valueBody!;
             if (value.Const != null) f.ConstVal = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)

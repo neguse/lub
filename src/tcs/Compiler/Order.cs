@@ -20,22 +20,13 @@ namespace Tcs;
 //
 // A sequence (BoundSequence, what a lowering pass makes of an expression that needs statements) is opened the same way: its statements, in order, then its value.
 //
-// The locals that are not stable. A local changes in two ways: a statement writes it, or something inside an expression writes it
-// (an assignment or a call with an out argument in the position of a value, a statement of a sequence).
-// A statement runs between two expressions, never while one is evaluated, so it cannot come between two operands of a node.
-// A method that is called cannot write a local of its caller. So the only locals an operand can change after another operand read them are
-// the ones written inside an expression, anywhere in the body: those are unstable (a property of the local, not of the place it is read), and a read of one is pinned like any other value that changes.
-// A statement this pass makes from such an expression writes only these locals and its own temporaries, which are read only after it.
-// A local a sequence declares is its own temporary: only the sequence writes it, before its value is read, so it is stable.
+// The locals that are not stable: a later operand can change one after an earlier operand read it. That is a fact of the local, not of the place
+// it is read: the binder writes it when the bind of the body ends (LocalSym.WrittenInExpression and CapturedAndWritten; LocalFacts says when each holds).
+// A read of one is pinned like any other value that changes. A statement this pass makes from an expression writes only such locals and its own temporaries,
+// which are read only after it.
 //
 // Function values. The body of a function value (BoundLambda) is a body of its own: it is ordered by the same rules, nested in the body that makes the value,
 // and its temporaries are numbered on with those of the body around it. Making the value does nothing and its value does not change, so it is a stable operand.
-// The body has the variables of the bodies around it, not their values. So a call can write a local of its caller after all: any call may run a function value,
-// whoever holds it, and that one may write a local it has from a body around it. A local written inside a function value other than the body that declares it
-// (by a statement or inside an expression, at any depth of nesting) is therefore unstable too, in every body that reads it: the one that declares it,
-// the function value that writes it, and any other function value that has it. A local that function values only read is not: its writes are statements of
-// the body that declares it, and no statement of that activation runs while one of its expressions, or a function value called from it, is evaluated.
-// The rule is a property of the local, as above: it does not look at whether the function value exists yet where the local is read.
 // A call of a function value (BoundInvoke) is a call on a receiver: the value, the arguments, then the call, which finds a null value.
 //
 // Structs. A value of a struct is in a variable or is a value (Places). A read of a variable is like a read of a local: it does nothing, and it is stable when
@@ -47,193 +38,25 @@ namespace Tcs;
 // A method or an accessor called on a variable of a struct is called on the variable, not on its value: the operands of the place are evaluated, then the arguments,
 // and the call reads and writes the variable as it is then (C# §12.6.6). The same holds for a built-in method on a variable of a value type (`x.CompareTo(y)`).
 // Called on a value, the receiver is one more operand, evaluated first.
-// A local is also unstable when a method that can change it is called on it inside an expression, and `this` of a struct when a field of it is written,
-// or such a method is called on it, inside an expression.
+// `this` of a struct is not stable when a field of it is written, or a method that can change it is called on it, inside an expression (BoundBody.ThisWrittenInExpression).
 public sealed class Order
 {
     private readonly Places _places;
     // Whether `this` of a struct is written inside an expression: then a read of it, or of a field of it, is not stable
-    private bool _thisUnstable;
+    private readonly bool _thisUnstable;
 
-    public Order(Symbol? function)
+    public Order(Symbol? function, bool thisWritten)
     {
         _places = new Places(function);
+        _thisUnstable = thisWritten;
     }
 
     private int _temps;
-    // The locals a later operand can change after an earlier operand read them
-    private List<LocalSym> _unstable = new List<LocalSym>();
-    // The locals declared so far inside a function value, and how many function values deep each one is declared. A local that is not here is of the body itself
-    private List<LocalSym> _nested = new List<LocalSym>();
-    private List<int> _nestedDepth = new List<int>();
-    // How many function values deep the scan for unstable locals is
-    private int _depth;
 
     public BoundBlock Body(BoundBlock body)
     {
         _temps = 0;
-        _unstable = new List<LocalSym>();
-        _nested = new List<LocalSym>();
-        _nestedDepth = new List<int>();
-        _depth = 0;
-        _thisUnstable = false;
-        Unstable(body.Stats, null);
         return Block(body);
-    }
-
-    // ---- The unstable locals ----
-
-    // own is null for the statements of the body. For the statements of a sequence, which run inside an expression, it is the locals the sequence declares
-    private void Unstable(List<BoundStat> stats, List<LocalSym>? own)
-    {
-        foreach (var s in stats)
-        {
-            if (s is BoundLocalDecl decl)
-            {
-                Declared(decl.Local);
-                if (decl.Init != null) Unstable(decl.Init);
-            }
-            else if (s is BoundExprStat stat)
-            {
-                // The write of an assignment or of a call that is a statement runs after everything else of the statement:
-                // it is a write inside an expression only when the statement is one of a sequence
-                if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall || stat.E is BoundCall)
-                {
-                    Written(stat.E, own != null, own);
-                    UnstableInside(stat.E);
-                }
-                else Unstable(stat.E);
-            }
-            else if (s is BoundIf branch)
-            {
-                Unstable(branch.Cond);
-                Unstable(branch.Then.Stats, own);
-                if (branch.Else != null) Unstable(branch.Else.Stats, own);
-            }
-            else if (s is BoundWhile loop)
-            {
-                Unstable(loop.Cond);
-                Unstable(loop.Body.Stats, own);
-                if (loop.Step != null) Unstable(loop.Step.Stats, own);
-            }
-            else if (s is BoundDoWhile repeat)
-            {
-                Unstable(repeat.Body.Stats, own);
-                Unstable(repeat.Cond);
-            }
-            else if (s is BoundCount count)
-            {
-                Declared(count.Local);
-                Unstable(count.Start);
-                Unstable(count.Limit);
-                Unstable(count.Body.Stats, own);
-            }
-            else if (s is BoundScope scope) Unstable(scope.Body.Stats, own);
-            else if (s is BoundLabeled labeled) Unstable(labeled.Body.Stats, own);
-            else if (s is BoundForeach each)
-            {
-                Declared(each.Local);
-                Unstable(each.Collection);
-                Unstable(each.Body.Stats, own);
-            }
-            else if (s is BoundReturn ret)
-            {
-                if (ret.Value != null) Unstable(ret.Value);
-            }
-            else if (s is BoundMultiAssign multi)
-            {
-                // The writes run after the operands of every target are evaluated: a local one target writes and another reads to find its place is not stable
-                foreach (var target in multi.Targets)
-                {
-                    Written(new BoundAssign(target, target, target.Type, target.Pos), true, own);
-                    UnstableInside(target);
-                }
-                Unstable(multi.Before.Stats, own);
-                foreach (var v in multi.Values) Unstable(v);
-            }
-        }
-    }
-
-    // e is in the position of a value: a local it writes is unstable
-    private void Unstable(BoundExpr e)
-    {
-        if (e is BoundSequence seq)
-        {
-            var own = new List<LocalSym>();
-            foreach (var s in seq.Before)
-            {
-                if (s is BoundLocalDecl decl) own.Add(decl.Local);
-            }
-            Unstable(seq.Before, own);
-            Unstable(seq.Value);
-            return;
-        }
-        if (e is BoundLambda function)
-        {
-            _depth++;
-            foreach (var p in function.Params) Declared(p);
-            Unstable(function.Body.Stats, null);
-            _depth--;
-            return;
-        }
-        // An expression with no operand writes nothing: every write is to a place the expression has as an operand
-        var ops = BoundNodes.Operands(e);
-        if (ops.Count == 0) return;
-        Written(e, true, null);
-        foreach (var x in ops) Unstable(x);
-    }
-
-    // A local declared inside a function value is of that one
-    private void Declared(LocalSym local)
-    {
-        if (_depth == 0 || _nested.Contains(local)) return;
-        _nested.Add(local);
-        _nestedDepth.Add(_depth);
-    }
-
-    // How many function values deep the local is declared: 0 for a local of the body itself
-    private int DepthOf(LocalSym local)
-    {
-        int at = _nested.IndexOf(local);
-        return at < 0 ? 0 : _nestedDepth[at];
-    }
-
-    // The locals e writes itself are unstable when the write is inside a function value that does not declare the local,
-    // or when it is inside an expression (inExpression) and the local is not one of own
-    private void Written(BoundExpr e, bool inExpression, List<LocalSym>? own)
-    {
-        if (e is BoundAssign assign) WrittenPlace(assign.Target, inExpression, own);
-        else if (e is BoundCompoundAssign compound) WrittenPlace(compound.Target, inExpression, own);
-        else if (e is BoundOutCall call)
-        {
-            foreach (var place in call.Outs) WrittenPlace(place, inExpression, own);
-        }
-        // A method or an accessor called on a variable of a struct can write the variable
-        else if (e is BoundCall called && called.Recv != null && called.Recv.Type.IsValueType && Mutates(called.Method)) WrittenPlace(called.Recv, inExpression, own);
-        else if (e is BoundProperty read && read.Recv != null && read.Recv.Type.IsValueType && Mutates(read.Property)) WrittenPlace(read.Recv, inExpression, own);
-    }
-
-    private void WrittenPlace(BoundExpr place, bool inExpression, List<LocalSym>? own)
-    {
-        if (inExpression && Places.IsInThis(place)) _thisUnstable = true;
-        var root = Places.RootLocal(place);
-        if (root == null || _unstable.Contains(root)) return;
-        bool captured = DepthOf(root) < _depth;
-        if (captured || inExpression && (own == null || !own.Contains(root))) _unstable.Add(root);
-    }
-
-    // Whether a method or a property of a struct can write the struct it is called on: not one declared readonly, and not one of a struct nothing can write
-    private static bool Mutates(Symbol member)
-    {
-        if (member.IsStatic) return false;
-        if (member.Kind != SymKind.Field && (member.Modifiers & Mods.Readonly) != 0) return false;
-        var owner = member.Owner;
-        return owner == null || !(owner.IsImmutable || (owner.Modifiers & Mods.Readonly) != 0);
-    }
-
-    private void UnstableInside(BoundExpr e)
-    {
-        foreach (var x in BoundNodes.Operands(e)) Unstable(x);
     }
 
     private BoundBlock Block(BoundBlock block)
@@ -1012,7 +835,7 @@ public sealed class Order
     public bool IsStable(BoundExpr e)
     {
         if (e is BoundLiteral) return true;
-        if (e is BoundLocal local) return !_unstable.Contains(local.Local);
+        if (e is BoundLocal local) return !local.Local.WrittenInExpression && !local.Local.CapturedAndWritten;
         if (e is BoundThis me) return !_thisUnstable || !me.Type.IsValueType;
         if (e is BoundDefault) return true;
         // A field of a struct is part of the value of the struct

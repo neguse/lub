@@ -17,6 +17,8 @@ namespace Tcs;
 public sealed class LowerPatterns : BoundRewriter
 {
     private int _temps;
+    // The temporaries this pass made
+    private readonly List<LocalSym> _made = new List<LocalSym>();
 
     public BoundBlock Body(BoundBlock body)
     {
@@ -378,6 +380,7 @@ public sealed class LowerPatterns : BoundRewriter
             if (Reads(m.Pattern, m.Type) == 0) continue;
             BoundExpr value = m.Member.Builtin != "" ? new BoundBuiltinMember(holder, m.Member, m.Type, origin)
                 : m.Accessed ? new BoundProperty(holder, m.Member, null, m.Type, origin) : new BoundField(holder, m.Member, m.Type, origin);
+            if (m.Accessed && holder.Type.IsValueType && LocalFacts.Mutates(m.Member)) Changed(holder);
             BoundExpr matched;
             if (Reads(m.Pattern, m.Type) <= 1) matched = Test(value, m.Pattern);
             else
@@ -398,7 +401,22 @@ public sealed class LowerPatterns : BoundRewriter
     {
         var local = new LocalSym(Names.Temp("p" + _temps), type);
         _temps++;
+        _made.Add(local);
         return local;
+    }
+
+    // A get accessor that can change a struct is called on holder, inside a test. When holder is in a temporary of this pass, that temporary is written
+    // inside an expression (LocalSym.WrittenInExpression): the binder says so of its own locals, and the order pass reads it
+    private void Changed(BoundExpr holder)
+    {
+        var root = holder;
+        while (true)
+        {
+            if (root is BoundField field && field.Recv.Type.IsValueType) root = field.Recv;
+            else if (root is BoundProperty property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
+            else break;
+        }
+        if (root is BoundLocal local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
     }
 
     // A temporary that has the value, declared in acc

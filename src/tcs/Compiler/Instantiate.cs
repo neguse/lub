@@ -537,6 +537,10 @@ public sealed class Instantiator : TempSource
         r.Tracked = l.Tracked;
         r.Captured = l.Captured;
         r.Depth = l.Depth;
+        r.Ordinal = l.Ordinal;
+        r.Function = l.Function;
+        r.CapturedAndWritten = l.CapturedAndWritten;
+        r.WrittenInExpression = l.WrittenInExpression;
         _locals[l] = r;
         return r;
     }
@@ -1095,7 +1099,7 @@ public sealed class Instantiator : TempSource
             }
             var body = Block(function.Body);
             var t = Type(function.Type);
-            return parameters == null && body == function.Body && t == function.Type ? e : new BoundLambda(parameters != null ? parameters : function.Params, body, t, function.Pos);
+            return parameters == null && body == function.Body && t == function.Type ? e : new BoundLambda(function.Lambda, parameters != null ? parameters : function.Params, body, t, function.Pos);
         }
         if (e is BoundMethodGroup group)
         {

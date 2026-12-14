@@ -47,6 +47,7 @@ tcs/
     Overloads.cs         overload 解決と generic の型推論
     Conversions.cs       変換 (暗黙と明示の分類、変換の node)
     Lvalues.cs           代入の先と、書ける場所かどうか
+    LocalFacts.cs        body の bind の終わりに、local と lambda に番号と、何が書くか (式の途中で書かれる、別の lambda が書く) を書く。order の pass が読む
     Constants.cs         literal の値と constant folding
     SubsetChecks.cs      束縛した所で、型で決まる準拠検査をする
     Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
@@ -130,6 +131,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
   - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たない。binder は body の文ごとに最初に断った形を、その位置と文と一緒に覚え、全部を bind した後に報告する。その文にどの出力も止める error (C# の error か、構文、宣言、検査の段が同じ形を断ったもの) があれば、それが理由なので報告しない。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる
   - bind した body は `Bodies.cs` の表に、それが body である symbol で入る (method、getter と setter、初期値、parameter の default)。binder の後の段は syntax を読まず、symbol table とこの表を読む。宣言が言うこと (modifier、operator、body の有無、property の形) は symbol が持つ
   - local の IL での名前は、全部を bind した後に binder が付ける (`LocalNames.cs`)。C# の名前のままで、同じ member の同じ名前の pattern 変数だけを分ける
+  - body の bind の終わりに、binder は local と lambda について書く (`LocalFacts.cs`): local の番号 (宣言する関数の中で、parameter が先)、宣言する lambda、lambda の番号 (書かれた関数の中で書かれた順)、式の途中で書かれるか (値の位置の代入と out 引数、struct を書きうる method、分解の先、pattern の変数)、宣言しない lambda が書くか、struct の `this` が式の途中で書かれるか。order の pass は木を探さずにこれを読み、読んだ後の operand が値を変えうる local の読みを一時の変数に置く。generic の body は開いたまま 1 度だけ見るので、型引数が struct なら書きうる呼び出し (制約ごしの呼び出し、`T` の値の `ToString()` と文字列) も書くものに数える
 - 制御が届くか (C# §13.2) を決めるのは `Reach.cs` だけである。文の終わりに届くかを、文の kind ごとに子の文の終わりと break、continue から決め、全体が定数の条件だけが道を閉じる。lambda の body は別の body で、Reach はその中に入らない。switch の section の終わりに届けば CS0163 を報告する
 - flow analysis (`Flow.cs`) は、body の bound tree (binder が返す、lowering の前の木) の上で走る。状態は、追っている local (初期値の無い宣言、pattern の変数、`out var`、out parameter) のうちどれが、そこに届くすべての道で代入済みか (§9.4.4) である。return、break、continue の後と、条件が取らない値の側では、どの local も代入済みとする。bound node の kind ごとに、前の状態から後の状態が決まる。条件は true の状態と false の状態を持ち (`&&`、`||`、`!`、`is`、定数)、`?:`、`??`、`?.`、switch の section はそれぞれの道の状態が合流する。loop は body が代入を増やすだけなので繰り返さずに 1 度たどる。lambda の body は、lambda を作る地点の状態から始まる別の body で、中の代入と jump は外に出ない
   - 診断: 代入されていない local の read (CS0165) と out parameter の read (CS0269)、out parameter を代入せずに return する (CS0177)。body の終わりに届くこと (値を返す member は CS0161、値を返す lambda は CS1643) は、flow の pass が Reach に聞いて報告する

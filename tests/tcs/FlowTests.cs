@@ -436,7 +436,7 @@ public class FlowTests
         Assert.False(EndReachable(new BoundWhile(Lit(true), Block(Return(), breaks), null, BoundPos.None)));
         // A break of an inner loop, and one in a function value, is not a break of this loop
         Assert.False(EndReachable(new BoundWhile(Lit(true), Block(new BoundWhile(Read(c), Block(breaks), null, BoundPos.None)), null, BoundPos.None)));
-        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(Do(new BoundLambda([], Block(new BoundWhile(Lit(true), Block(breaks), null, BoundPos.None)), TypeSym.ObjectType, BoundPos.None))), null, BoundPos.None)));
+        Assert.False(EndReachable(new BoundWhile(Lit(true), Block(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(new BoundWhile(Lit(true), Block(breaks), null, BoundPos.None)), TypeSym.ObjectType, BoundPos.None))), null, BoundPos.None)));
         Assert.False(EndReachable(new BoundDoWhile(Block(), Lit(true), BoundPos.None)));
         Assert.False(EndReachable(new BoundDoWhile(Block(Return()), Read(c), BoundPos.None)));
         // do { if (c) continue; return; } while (c): the continue reaches the test
@@ -514,7 +514,7 @@ public class FlowTests
         Assert.Equal(["CS0269"], Check(Do(Read(r)), Do(Set(r))));
         // A return control does not reach, and the return of a function value, is not a return of the body
         Assert.Empty(Check(Do(Set(r)), Return(), Return()));
-        Assert.Empty(Check(Do(new BoundLambda([], Block(Return()), TypeSym.ObjectType, BoundPos.None)), Do(Set(r))));
+        Assert.Empty(Check(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Return()), TypeSym.ObjectType, BoundPos.None)), Do(Set(r))));
     }
 
     // ---- Function values ----
@@ -535,13 +535,13 @@ public class FlowTests
     {
         var gives = types.Delegate([], Int);
         var givesNone = types.Delegate([], TypeSym.VoidType);
-        Assert.Equal(["CS1643"], Codes(Do(new BoundLambda([], Block(), gives, BoundPos.None))));
-        Assert.Empty(Codes(Do(new BoundLambda([], Block(new BoundReturn(Lit(1), BoundPos.None)), gives, BoundPos.None))));
-        Assert.Empty(Codes(Do(new BoundLambda([], Block(), givesNone, BoundPos.None))));
-        Assert.Empty(Codes(Do(new BoundLambda([], Block(new BoundWhile(Lit(true), Block(), null, BoundPos.None)), gives, BoundPos.None))));
+        Assert.Equal(["CS1643"], Codes(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(), gives, BoundPos.None))));
+        Assert.Empty(Codes(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(new BoundReturn(Lit(1), BoundPos.None)), gives, BoundPos.None))));
+        Assert.Empty(Codes(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(), givesNone, BoundPos.None))));
+        Assert.Empty(Codes(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(new BoundWhile(Lit(true), Block(), null, BoundPos.None)), gives, BoundPos.None))));
         // The body is a body of its own: control reaches its start also where control does not reach the value, and the end of its body is not an end of the body around it
-        Assert.Equal(["CS1643"], Codes(Return(), Do(new BoundLambda([], Block(), gives, BoundPos.None))));
-        Assert.True(EndReachable(Do(new BoundLambda([], Block(Return()), givesNone, BoundPos.None))));
+        Assert.Equal(["CS1643"], Codes(Return(), Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(), gives, BoundPos.None))));
+        Assert.True(EndReachable(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Return()), givesNone, BoundPos.None))));
     }
 
     [Fact]
@@ -549,11 +549,11 @@ public class FlowTests
     {
         var fn = TypeSym.ObjectType;
         // () => use(x) made before x is assigned
-        Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), Do(new BoundLambda([], Block(Do(Read(x))), fn, BoundPos.None)), Do(Set(x))));
-        Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), Do(Set(x)), Do(new BoundLambda([], Block(Do(Read(x))), fn, BoundPos.None))));
+        Assert.Equal(["x"], Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Do(Read(x))), fn, BoundPos.None)), Do(Set(x))));
+        Assert.Empty(Unassigned(new BoundLocalDecl(x, null, Int, BoundPos.None), Do(Set(x)), Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Do(Read(x))), fn, BoundPos.None))));
         // () => { x = 1; } assigns nothing where it is made
-        Assert.False(AssignedAfter(Do(new BoundLambda([], Block(Do(Set(x))), fn, BoundPos.None))));
+        Assert.False(AssignedAfter(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Do(Set(x))), fn, BoundPos.None))));
         // A return and a break in the body stay in it
-        Assert.True(AssignedAfter(new BoundWhile(Lit(true), Block(Do(new BoundLambda([], Block(Return()), fn, BoundPos.None)), Do(Set(x)), new BoundBreak(BoundPos.None)), null, BoundPos.None)));
+        Assert.True(AssignedAfter(new BoundWhile(Lit(true), Block(Do(new BoundLambda(new LambdaSym(BoundPos.None), [], Block(Return()), fn, BoundPos.None)), Do(Set(x)), new BoundBreak(BoundPos.None)), null, BoundPos.None)));
     }
 }

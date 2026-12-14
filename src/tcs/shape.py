@@ -101,7 +101,7 @@ LAYERS = {
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
-                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
+                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
                         "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),

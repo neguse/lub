@@ -966,32 +966,6 @@ public sealed class TypeDeclSym
     }
 }
 
-// Locals and parameters
-public sealed class LocalSym
-{
-    public string Name;
-    public TypeSym Type;
-    public string IlName;
-    public bool IsParam;
-    public bool IsOut;
-    public bool IsConst;
-    public ConstValue? ConstVal;
-    // A local declared without an initializer (tracked by definite assignment analysis)
-    public bool Tracked;
-    // Modified from inside a lambda, or captured
-    public bool Captured;
-    public int Depth;
-    // A temporary the order pass made for the value of an operand, and how many times the IL made from the body reads it
-    public bool IsTemp;
-    public int Reads;
-
-    public LocalSym(string name, TypeSym type)
-    {
-        Name = name;
-        Type = type;
-        IlName = name;
-    }
-}
 
 public enum ConstKind
 {
