@@ -102,6 +102,7 @@ public class Utf8DifferentialTests
     }
 
     // A Utf8Bytes written as text (concatenation, interpolation, Console.WriteLine) is its ToString(): the text of its bytes, also of a default view.
+    // Not being IFormattable, it ignores a format in an interpolation hole
     // A generic method closed by Utf8Bytes writes it the same way
     [CFact]
     public void Utf8Bytes_WrittenAsText_IsItsToString()
@@ -110,7 +111,7 @@ public class Utf8DifferentialTests
             foreach (var s in corpus)
             {
                 var u = new Utf8Bytes(s);
-                Console.WriteLine("[" + u + "] " + u.Length + $" <{u}> {u,8}|" + u.Slice(0, u.Length / 2) + "|" + (u + "!") + new Holder().Bytes);
+                Console.WriteLine("[" + u + "] " + u.Length + $" <{u:X}> {u,8}|" + u.Slice(0, u.Length / 2) + "|" + (u + "!") + new Holder().Bytes);
                 Console.WriteLine(u);
             }
             var w = new Wrap { U = new Utf8Bytes("ab") };
