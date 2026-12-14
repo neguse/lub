@@ -660,7 +660,7 @@ internal sealed class TcsBindingGen
     {
         Line("static TcsList *tcs_lub_from_" + name + "_list(TcsList *list, const Lub" + name + " *source, int32_t count) {");
         Line("  if (!list) list = tcs_list_new(sizeof(void *), &tcs_layout_ptr);");
-        Line("  for (int i = 0; i < count; i++) { " + Names.CType(Il(name)) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add(list, &item, sizeof(item), &tcs_layout_ptr); }");
+        Line("  for (int i = 0; i < count; i++) { " + Names.CType(Il(name)) + " *item = tcs_lub_from_" + name + "(&source[i]); tcs_list_add_or_fault(list, &item, true); }");
         Line("  return list;\n}");
     }
 
@@ -911,16 +911,16 @@ internal sealed class TcsBindingGen
         }
         static TcsList *tcs_lub_list(TcsList *list, const void *data, int32_t count, size_t size) {
           if (!list) list = tcs_list_new(size, NULL);
-          tcs_list_reserve(list, (size_t)count);
+          tcs_list_reserve_or_fault(list, count);
           if (count) memcpy(list->data, data, (size_t)count * size);
-          list->length = (size_t)count;
+          list->length = count;
           return list;
         }
         static TcsList *tcs_lub_string_list(TcsList *list, const LubStr *data, int32_t count) {
           if (!list) list = tcs_list_new(sizeof(TcsString *), NULL);
-          tcs_list_reserve(list, (size_t)count);
+          tcs_list_reserve_or_fault(list, count);
           for (int32_t i = 0; i < count; i++) ((TcsString **)list->data)[i] = tcs_lub_string(data[i]);
-          list->length = (size_t)count;
+          list->length = count;
           return list;
         }
         """;

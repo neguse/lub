@@ -48,27 +48,13 @@ bool tvm_str_eq(const TvmString *a, const TvmString *b) {
 
 /* ---- List ---- */
 
-TvmList *tvm_list_new(TvmVm *vm, const TvmType *type) {
-  TvmList *l = (TvmList *)tvm_alloc(vm, sizeof(TvmList));
-  if (l)
+TcsList *tvm_list_new(TvmVm *vm, const TvmType *type) {
+  TcsList *l = (TcsList *)tvm_alloc(vm, sizeof(TcsList));
+  if (l) {
     TVM_TYPE(l) = type;
+    tcs_list_init(l, type->elem_size);
+  }
   return l;
-}
-
-bool tvm_list_grow(TvmVm *vm, TvmList *list) {
-  int32_t cap = list->cap ? list->cap * 2 : 4;
-  if (cap <= list->cap ||
-      (uint64_t)cap * TVM_TYPE(list)->elem_size > ((uint64_t)1 << 31))
-    return false;
-  char *data =
-      (char *)tvm_alloc_blob(vm, (size_t)cap * TVM_TYPE(list)->elem_size);
-  if (!data)
-    return false;
-  if (list->count)
-    memcpy(data, list->data, (size_t)list->count * TVM_TYPE(list)->elem_size);
-  list->data = data;
-  list->cap = cap;
-  return true;
 }
 
 /* ---- Dictionary: a list of entries in insertion order and an open addressing
@@ -282,28 +268,6 @@ bool tvm_dict_remove(TvmVm *vm, TvmDict *d, TvmSlot key) {
   return true;
 }
 
-/* ---- List insertion and removal ---- */
-
-bool tvm_list_insert0(TvmVm *vm, TvmList *list, int32_t at) {
-  if (list->count == list->cap && !tvm_list_grow(vm, list))
-    return false;
-  size_t es = TVM_TYPE(list)->elem_size;
-  memmove(list->data + (size_t)(at + 1) * es, list->data + (size_t)at * es,
-          (size_t)(list->count - at) * es);
-  memset(list->data + (size_t)at * es, 0, es);
-  list->count++;
-  return true;
-}
-
-void tvm_list_remove_at(TvmList *list, int32_t at) {
-  size_t es = TVM_TYPE(list)->elem_size;
-  memmove(list->data + (size_t)at * es, list->data + (size_t)(at + 1) * es,
-          (size_t)(list->count - at - 1) * es);
-  list->count--;
-  list->version++;
-  memset(list->data + (size_t)list->count * es, 0, es);
-}
-
 /* ---- Value equality (il-spec §10: structs and records field by field; same as
  * EqualityComparer<T>.Default) ---- */
 
@@ -484,20 +448,16 @@ static int sort_compare(void *ctx, const void *left, const void *right,
   return ret[0].i;
 }
 
-TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
-  const TvmType *st = TVM_TYPE(list)->elem_kind == TVM_K_STRUCT
-                          ? &vm->types[TVM_TYPE(list)->elem_type]
-                          : NULL;
+TvmStatus tvm_list_sort(TvmVm *vm, TcsList *list, const TvmClosure *compare) {
+  const TvmType *lt = TVM_TYPE(list);
+  const TvmType *st =
+      lt->elem_kind == TVM_K_STRUCT ? &vm->types[lt->elem_type] : NULL;
   if (st && st->nleaves > 256)
     return tvm_fault(vm, TCS_FAULT_SORT_STRUCT_SIZE);
-  /* Sort counts as a change even when there is nothing to move */
-  list->version++;
-  char e =
-      tvm_sig_letter(vm, TVM_TYPE(list)->elem_kind, TVM_TYPE(list)->elem_type);
-  SortCtx ctx = {
-      vm, compare, TVM_TYPE(list)->elem_size, TVM_TYPE(list)->elem_kind,
-      st, TVM_OK,  {e, e, ':', 'i', 0}};
-  TcsSortStatus sorted;
+  char e = tvm_sig_letter(vm, lt->elem_kind, lt->elem_type);
+  SortCtx ctx = {vm, compare, list->element_size, lt->elem_kind,
+                 st, TVM_OK,  {e, e, ':', 'i', 0}};
+  TcsFault fault;
   /* Work area: room for 2 elements. Even if the comparison closure allocates
      and the GC runs, the references in the work area and the buffer being
      sorted (even if the comparison adds to the List and the buffer is replaced,
@@ -531,14 +491,13 @@ TvmStatus tvm_list_sort(TvmVm *vm, TvmList *list, const TvmClosure *compare) {
     vm->struct_pins[vm->nstruct_pins].count = 2;
     vm->nstruct_pins++;
   }
-  sorted =
-      tcs_sort(data, (size_t)list->count, ctx.es, scratch, sort_compare, &ctx);
+  bool sorted = tcs_list_sort(list, 0, scratch, sort_compare, &ctx, &fault);
   vm->npins = pins0;
   if (st)
     vm->nstruct_pins--;
-  if (sorted == TCS_SORT_STOPPED)
+  if (ctx.status != TVM_OK)
     return ctx.status;
-  if (sorted == TCS_SORT_INCONSISTENT)
-    return tvm_fault(vm, TCS_FAULT_SORT_COMPARER);
+  if (!sorted)
+    return tvm_fault(vm, fault);
   return TVM_OK;
 }

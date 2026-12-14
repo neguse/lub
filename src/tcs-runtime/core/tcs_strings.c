@@ -162,7 +162,7 @@ static TcsArray *tcs_string_split(TcsString *s, TcsString *sep, int has_sep) {
   tcs_nonnull(s);
   result = tcs_list_new(sizeof(TcsString *), &tcs_layout_ptr);
   if (has_sep && (sep == NULL || sep->length == 0)) {
-    tcs_list_add(result, &s, sizeof(s), &tcs_layout_ptr);
+    tcs_list_add_or_fault(result, &s, true);
     return tcs_list_to_array(result);
   }
   while (true) {
@@ -180,11 +180,11 @@ static TcsArray *tcs_string_split(TcsString *s, TcsString *sep, int has_sep) {
     }
     if (found < 0) {
       piece = tcs_string_new(s->data + pos, s->length - pos);
-      tcs_list_add(result, &piece, sizeof(piece), &tcs_layout_ptr);
+      tcs_list_add_or_fault(result, &piece, true);
       return tcs_list_to_array(result);
     }
     piece = tcs_string_new(s->data + pos, (size_t)found - pos);
-    tcs_list_add(result, &piece, sizeof(piece), &tcs_layout_ptr);
+    tcs_list_add_or_fault(result, &piece, true);
     pos = stop;
   }
 }

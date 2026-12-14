@@ -69,8 +69,8 @@ public class GcEnumerationTests
     {
         { "emitter: class field store barrier", @"tcs_wb\(__tcs_object_\d+\);", "" },
         { "tcs_wb registers nothing", @"hdr->flags \|= TCS_GC_DIRTY;", "return;" },
-        { "tcs_list_add barrier", @"if \(layout != NULL\)\s*tcs_wb\(list\);", "" },
-        { "tcs_list_reserve barrier", @"(list->capacity = capacity;)\s*tcs_wb\(list\);", "$1" },
+        { "tcs_list_add barrier", @"if \(refs \|\| list->capacity != capacity\)\s*tcs_wb\(list\);", "" },
+        { "tcs_list_add storage barrier", @"if \(refs \|\| list->capacity != capacity\)", "if (refs)" },
         { "tcs_dict_grow node barrier", @"tcs_wb\(node\);(\s*buckets\[bucket\] = node;)", "$1" },
         // tcs_wb(dict) at the end of tcs_dict_grow is subsumed by the barrier at the end of its only caller
         // tcs_dict_put, so dropping it causes no violation (GC section of the README)

@@ -320,11 +320,11 @@ static void save_object(Save *sv, void *p) {
     break;
   }
   case TVM_T_LIST: {
-    const TvmList *l = (const TvmList *)p;
-    put_u32(h, (uint32_t)l->count);
-    for (int32_t i = 0; i < l->count; i++)
+    const TcsList *l = (const TcsList *)p;
+    put_u32(h, (uint32_t)l->length);
+    for (int32_t i = 0; i < l->length; i++)
       save_value(sv, b, t->elem_kind, t->elem_type,
-                 l->data + (size_t)i * t->elem_size);
+                 (const char *)tcs_list_item(l, i));
     break;
   }
   case TVM_T_DICT: {
@@ -990,7 +990,7 @@ static bool load_bodies(Load *ld) {
     case TVM_T_LIST:
       for (uint32_t k = 0; k < count; k++)
         if (!load_value(ld, t->elem_kind, est, t->elem_type,
-                        ((TvmList *)p)->data + (size_t)k * t->elem_size))
+                        (char *)tcs_list_item((TcsList *)p, (int32_t)k)))
           return false;
       break;
     case TVM_T_DICT: {

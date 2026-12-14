@@ -51,6 +51,7 @@ TvmVm *tvm_new(const TvmConfig *config) {
   vm->entry = -1;
   vm->string_type = TVM_NO_TYPE;
   vm->gc_stress = config && config->gc_stress;
+  tvm_containers_init(vm);
   /* The heap is the runtime/core the VM embeds, unless a C module brings its
    * own before tvm_load (tvm_use_heap) */
   tvm_use_core_heap(vm);

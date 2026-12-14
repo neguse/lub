@@ -477,74 +477,77 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   }
   CASE(NEWLIST) {
     SAFEPOINT();
-    TvmList *l = tvm_list_new(vm, &vm->types[OPC]);
+    TcsList *l = tvm_list_new(vm, &vm->types[OPC]);
     if (!l)
       FAULT(TCS_FAULT_ALLOCATION);
     RA.p = l;
     NEXT;
   }
   CASE(LIST_LEN) {
-    TvmList *l = (TvmList *)RB.p;
+    TcsList *l = (TcsList *)RB.p;
     NONNULL(l);
-    RA.i = l->count;
+    RA.i = l->length;
     NEXT;
   }
-#define LELEM(listv, idxv, size)                                               \
-  TvmList *l = (TvmList *)(listv);                                             \
+/* The place of element idxv of listv (e) for a read (LELEM) or a store
+ * (LSET), plus the offset in the element */
+#define LPLACE(get, listv, idxv, offset)                                       \
+  TcsList *l = (TcsList *)(listv);                                             \
   NONNULL(l);                                                                  \
-  uint32_t idx = (uint32_t)(idxv);                                             \
-  if (idx >= (uint32_t)l->count)                                               \
-    FAULT(TCS_FAULT_BOUNDS);                                                   \
-  char *e = l->data + (size_t)idx * (size);
+  void *ev;                                                                    \
+  TcsFault lf;                                                                 \
+  if (!get(l, (int32_t)(idxv), &ev, &lf))                                      \
+    FAULT(lf);                                                                 \
+  char *e = (char *)ev + (offset);
+#define LELEM(listv, idxv) LPLACE(tcs_list_at, listv, idxv, 0)
+#define LSET(listv, idxv) LPLACE(tcs_list_set_at, listv, idxv, 0)
   CASE(LIST_LD_I32) {
-    LELEM(RB.p, RC.i, 4) RA.i = *(int32_t *)e;
+    LELEM(RB.p, RC.i) RA.i = *(int32_t *)e;
     NEXT;
   }
   CASE(LIST_LD_F32) {
-    LELEM(RB.p, RC.i, 4) RA.f = *(float *)e;
+    LELEM(RB.p, RC.i) RA.f = *(float *)e;
     NEXT;
   }
   CASE(LIST_LD_B) {
-    LELEM(RB.p, RC.i, 1) RA.i = *(uint8_t *)e;
+    LELEM(RB.p, RC.i) RA.i = *(uint8_t *)e;
     NEXT;
   }
   CASE(LIST_LD_REF) {
-    LELEM(RB.p, RC.i, sizeof(void *)) RA.p = *(void **)e;
+    LELEM(RB.p, RC.i) RA.p = *(void **)e;
     NEXT;
   }
   CASE(LIST_ST_I32) {
-    LELEM(RA.p, RB.i, 4) * (int32_t *)e = RC.i;
-    l->version++;
+    LSET(RA.p, RB.i) * (int32_t *)e = RC.i;
     NEXT;
   }
   CASE(LIST_ST_F32) {
-    LELEM(RA.p, RB.i, 4) * (float *)e = RC.f;
-    l->version++;
+    LSET(RA.p, RB.i) * (float *)e = RC.f;
     NEXT;
   }
   CASE(LIST_ST_B) {
-    LELEM(RA.p, RB.i, 1) * (uint8_t *)e = (uint8_t)RC.i;
-    l->version++;
+    LSET(RA.p, RB.i) * (uint8_t *)e = (uint8_t)RC.i;
     NEXT;
   }
   CASE(LIST_ST_REF) {
-    LELEM(RA.p, RB.i, sizeof(void *)) * (void **)e = RC.p;
+    LSET(RA.p, RB.i) * (void **)e = RC.p;
     WB(RA.p);
-    l->version++;
     NEXT;
   }
 #define LADD(T, field)                                                         \
   {                                                                            \
-    TvmList *l = (TvmList *)RA.p;                                              \
+    TcsList *l = (TcsList *)RA.p;                                              \
     NONNULL(l);                                                                \
-    if (l->count == l->cap) {                                                  \
+    if (l->length == l->capacity) {                                            \
       SAFEPOINT();                                                             \
-      l = (TvmList *)RA.p; /* A collection may move it */                      \
+      l = (TcsList *)RA.p; /* A collection may move it */                      \
     }                                                                          \
-    if (l->count == l->cap && !tvm_list_grow(vm, l))                           \
-      FAULT(TCS_FAULT_ALLOCATION);                                             \
-    ((T *)l->data)[l->count++] = (T)RB.field;                                  \
-    WB(l); /* The grown buffer, and the element when it is a reference */      \
+    void *at;                                                                  \
+    TcsFault lf;                                                               \
+    if (!tcs_list_add(&vm->containers, l, &at, &lf))                           \
+      FAULT(lf);                                                               \
+    *(T *)at = (T)RB.field;                                                    \
+    WB(l); /* The grown storage, and the element when it is a reference */     \
     NEXT;                                                                      \
   }
   CASE(LIST_ADD_I32)
@@ -553,7 +556,7 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   LADD(float, f)
   CASE(LIST_ADD_B)
   LADD(uint8_t, i) CASE(LIST_ADD_REF) LADD(void *, p) CASE(LIST_SORT) {
-    TvmList *l = (TvmList *)RA.p;
+    TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
     NONNULL(RB.p);
     /* Nested calls are pushed after this frame. This frame is saved as a GC
@@ -564,13 +567,8 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
       FAULT_NESTED();
     NEXT;
   }
-#define LFELEM(listv, idxv)                                                    \
-  TvmList *l = (TvmList *)(listv);                                             \
-  NONNULL(l);                                                                  \
-  uint32_t idx = (uint32_t)(idxv);                                             \
-  if (idx >= (uint32_t)l->count)                                               \
-    FAULT(TCS_FAULT_BOUNDS);                                                   \
-  char *e = l->data + (size_t)idx * TVM_TYPE(l)->elem_size + OPX;
+#define LFELEM(listv, idxv) LPLACE(tcs_list_at, listv, idxv, OPX)
+#define LFSET(listv, idxv) LPLACE(tcs_list_set_at, listv, idxv, OPX)
   CASE(LIST_LDF_I32) {
     LFELEM(RB.p, RC.i) RA.i = *(int32_t *)e;
     NEXT;
@@ -588,75 +586,71 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(LIST_STF_I32) {
-    LFELEM(RA.p, RB.i) * (int32_t *)e = RC.i;
-    l->version++;
+    LFSET(RA.p, RB.i) * (int32_t *)e = RC.i;
     NEXT;
   }
   CASE(LIST_STF_F32) {
-    LFELEM(RA.p, RB.i) * (float *)e = RC.f;
-    l->version++;
+    LFSET(RA.p, RB.i) * (float *)e = RC.f;
     NEXT;
   }
   CASE(LIST_STF_B) {
-    LFELEM(RA.p, RB.i) * (uint8_t *)e = (uint8_t)RC.i;
-    l->version++;
+    LFSET(RA.p, RB.i) * (uint8_t *)e = (uint8_t)RC.i;
     NEXT;
   }
   CASE(LIST_STF_REF) {
-    LFELEM(RA.p, RB.i) * (void **)e = RC.p;
+    LFSET(RA.p, RB.i) * (void **)e = RC.p;
     WB(RA.p);
-    l->version++;
     NEXT;
   }
   CASE(LIST_PUSH0) {
     NONNULL(RA.p);
     SAFEPOINT();
-    TvmList *l = (TvmList *)RA.p;
-    if (!tvm_list_insert0(vm, l, l->count))
-      FAULT(TCS_FAULT_ALLOCATION);
-    WB(l); /* The grown buffer */
+    TcsList *l = (TcsList *)RA.p;
+    void *at;
+    TcsFault lf;
+    /* The place after the end is zero */
+    if (!tcs_list_add(&vm->containers, l, &at, &lf))
+      FAULT(lf);
+    WB(l); /* The grown storage */
     NEXT;
   }
   CASE(LIST_INSERT0) {
-    TvmList *l = (TvmList *)RA.p;
-    NONNULL(l);
-    if ((uint32_t)RB.i > (uint32_t)l->count)
-      FAULT(TCS_FAULT_BOUNDS);
+    NONNULL(RA.p);
     SAFEPOINT();
-    l = (TvmList *)RA.p; /* A collection may move it */
-    if (!tvm_list_insert0(vm, l, RB.i))
-      FAULT(TCS_FAULT_ALLOCATION);
+    TcsList *l = (TcsList *)RA.p;
+    void *at;
+    TcsFault lf;
+    if (!tcs_list_insert(&vm->containers, l, RB.i, &at, &lf))
+      FAULT(lf);
     WB(l);
     NEXT;
   }
   CASE(LIST_REMOVE_AT) {
-    TvmList *l = (TvmList *)RA.p;
+    TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
-    if ((uint32_t)RB.i >= (uint32_t)l->count)
-      FAULT(TCS_FAULT_BOUNDS);
-    tvm_list_remove_at(l, RB.i);
+    TcsFault lf;
+    if (!tcs_list_remove_at(l, RB.i, &lf))
+      FAULT(lf);
     NEXT;
   }
   CASE(LIST_CLEAR) {
-    TvmList *l = (TvmList *)RA.p;
+    TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
-    if (l->count)
-      memset(l->data, 0, (size_t)l->count * TVM_TYPE(l)->elem_size);
-    l->count = 0;
-    l->version++;
+    tcs_list_clear(l);
     NEXT;
   }
   CASE(LIST_VER) {
-    TvmList *l = (TvmList *)RB.p;
+    TcsList *l = (TcsList *)RB.p;
     NONNULL(l);
     RA.i = (int32_t)l->version;
     NEXT;
   }
   CASE(LIST_CHK) {
-    TvmList *l = (TvmList *)RA.p;
+    TcsList *l = (TcsList *)RA.p;
     NONNULL(l);
-    if (l->version != (uint32_t)RB.i || l->count != RC.i)
-      FAULT(TCS_FAULT_COLLECTION_MODIFIED);
+    TcsFault lf;
+    if (!tcs_list_check(l, (uint32_t)RB.i, RC.i, &lf))
+      FAULT(lf);
     NEXT;
   }
   CASE(NEWDICT) {

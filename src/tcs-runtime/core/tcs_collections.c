@@ -27,62 +27,70 @@ static int32_t tcs_array_length(TcsArray *array) {
   return (int32_t)array->length;
 }
 
+/* The heap of the containers of the generated C (runtime/containers): their
+ * storage is raw and young, as any allocation */
+static void *tcs_heap_storage(TcsHeap *heap, size_t size) {
+  (void)heap;
+  return tcs_alloc(size);
+}
+static TcsHeap tcs_heap = {tcs_heap_storage};
+
 static TcsList *tcs_list_new(size_t element_size, const TcsLayout *layout) {
   TcsList *list = tcs_gc_alloc(TCS_KIND_LIST, layout, sizeof(*list));
-  list->element_size = element_size;
+  tcs_list_init(list, (uint32_t)element_size);
   return list;
 }
 
-static void tcs_list_reserve(TcsList *list, size_t capacity) {
-  void *grown;
-  if (capacity <= list->capacity)
-    return;
-  if (capacity > SIZE_MAX / list->element_size)
-    tcs_fault(TCS_FAULT_ALLOCATION_OVERFLOW);
-  grown = tcs_alloc(capacity * list->element_size);
-  if (list->length != 0)
-    memcpy(grown, list->data, list->length * list->element_size);
-  list->data = grown;
-  list->capacity = capacity;
+static void tcs_list_reserve_or_fault(TcsList *list, int32_t capacity) {
+  TcsFault fault;
+  if (!tcs_list_reserve(&tcs_heap, list, capacity, &fault))
+    tcs_fault(fault);
   tcs_wb(list);
 }
 
-static void tcs_list_add(TcsList *list, const void *value, size_t element_size,
-                         const TcsLayout *layout) {
+/* `list.Add(value)`. refs: the elements hold references */
+static void tcs_list_add_or_fault(TcsList *list, const void *value, bool refs) {
+  int32_t capacity;
+  void *at;
+  TcsFault fault;
   tcs_nonnull(list);
-  if (list->element_size == 0) {
-    list->element_size = element_size;
-    TCS_GC_HEADER(list)->layout = layout;
-  }
-  if (list->element_size != element_size)
-    tcs_fault(TCS_FAULT_LIST_ELEMENT_TYPE);
-  if (list->length >= INT32_MAX)
-    tcs_fault(TCS_FAULT_LIST_LENGTH_OVERFLOW);
-  if (list->length == list->capacity)
-    tcs_list_reserve(list, list->capacity == 0 ? 4 : list->capacity * 2);
-  memcpy((unsigned char *)list->data + list->length * list->element_size, value,
-         list->element_size);
-  list->length++;
-  if (layout != NULL)
+  capacity = list->capacity;
+  if (!tcs_list_add(&tcs_heap, list, &at, &fault))
+    tcs_fault(fault);
+  memcpy(at, value, list->element_size);
+  /* The list holds new storage, or a new reference */
+  if (refs || list->capacity != capacity)
     tcs_wb(list);
 }
 
-static void *tcs_list_at(TcsList *list, int32_t index) {
+static void *tcs_list_at_or_fault(TcsList *list, int32_t index) {
+  void *at;
+  TcsFault fault;
   tcs_nonnull(list);
-  if (index < 0 || (size_t)index >= list->length)
-    tcs_fault(TCS_FAULT_BOUNDS);
-  return (unsigned char *)list->data + (size_t)index * list->element_size;
+  if (!tcs_list_at(list, index, &at, &fault))
+    tcs_fault(fault);
+  return at;
 }
 
-/* The place `list[index] = value` stores to. Storing counts as a change even
- * when the value is the same */
-static void *tcs_list_set_at(TcsList *list, int32_t index) {
-  void *place = tcs_list_at(list, index);
-  list->version++;
-  return place;
+static void *tcs_list_set_at_or_fault(TcsList *list, int32_t index) {
+  void *at;
+  TcsFault fault;
+  tcs_nonnull(list);
+  if (!tcs_list_set_at(list, index, &at, &fault))
+    tcs_fault(fault);
+  return at;
 }
 
-/* foreach: faults when the list changed since version and length were read */
+/* foreach over a List: faults when the list changed since version and length
+ * were read */
+static void tcs_list_check_or_fault(TcsList *list, uint32_t version,
+                                    int32_t length) {
+  TcsFault fault;
+  if (!tcs_list_check(list, version, length, &fault))
+    tcs_fault(fault);
+}
+
+/* foreach over a Queue: faults when its items changed or its count moved */
 static void tcs_list_check_version(TcsList *list, uint32_t version,
                                    int32_t length, int32_t now) {
   if (list->version != version || now != length)
@@ -91,81 +99,50 @@ static void tcs_list_check_version(TcsList *list, uint32_t version,
 
 static int32_t tcs_list_length(TcsList *list) {
   tcs_nonnull(list);
-  return (int32_t)list->length;
+  return list->length;
 }
 
-static void tcs_list_clear(TcsList *list) {
+static void tcs_list_clear_or_fault(TcsList *list) {
   tcs_nonnull(list);
-  if (list->length != 0)
-    memset(list->data, 0, list->length * list->element_size);
-  list->length = 0;
-  list->version++;
+  tcs_list_clear(list);
 }
 
-static void tcs_list_remove_at(TcsList *list, int32_t index) {
-  unsigned char *base;
+static void tcs_list_remove_at_or_fault(TcsList *list, int32_t index) {
+  TcsFault fault;
   tcs_nonnull(list);
-  if (index < 0 || (size_t)index >= list->length)
-    tcs_fault(TCS_FAULT_BOUNDS);
-  base = (unsigned char *)list->data + (size_t)index * list->element_size;
-  memmove(base, base + list->element_size,
-          (list->length - (size_t)index - 1) * list->element_size);
-  list->length--;
-  list->version++;
-  memset((unsigned char *)list->data + list->length * list->element_size, 0,
-         list->element_size);
+  if (!tcs_list_remove_at(list, index, &fault))
+    tcs_fault(fault);
 }
 
-/* RemoveAll: drops the tail after compacting toward the front (clears with 0,
- * like tcs_list_remove_at) */
-static void tcs_list_truncate(TcsList *list, size_t length) {
-  memset((unsigned char *)list->data + length * list->element_size, 0,
-         (list->length - length) * list->element_size);
-  if (list->length != length)
-    list->version++;
-  list->length = length;
-}
-
-static void tcs_list_insert(TcsList *list, int32_t index, const void *value,
-                            size_t element_size, const TcsLayout *layout) {
-  unsigned char *base;
+static void tcs_list_insert_or_fault(TcsList *list, int32_t index,
+                                     const void *value) {
+  void *at;
+  TcsFault fault;
   tcs_nonnull(list);
-  if (index < 0 || (size_t)index > list->length)
-    tcs_fault(TCS_FAULT_BOUNDS);
-  tcs_list_add(list, value, element_size, layout);
-  base = (unsigned char *)list->data + (size_t)index * list->element_size;
-  memmove(base + list->element_size, base,
-          (list->length - 1 - (size_t)index) * list->element_size);
-  memcpy(base, value, list->element_size);
+  if (!tcs_list_insert(&tcs_heap, list, index, &at, &fault))
+    tcs_fault(fault);
+  memcpy(at, value, list->element_size);
+  tcs_wb(list);
 }
 
-static TcsList *tcs_list_get_range(TcsList *list, int32_t index,
-                                   int32_t count) {
+static TcsList *tcs_list_get_range_or_fault(TcsList *list, int32_t index,
+                                            int32_t count) {
   TcsList *range;
+  TcsFault fault;
   tcs_nonnull(list);
-  if (index < 0 || count < 0 || (size_t)index > list->length ||
-      (size_t)count > list->length - (size_t)index)
-    tcs_fault(TCS_FAULT_LIST_RANGE);
   range = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
-  if (count != 0) {
-    tcs_list_reserve(range, (size_t)count);
-    memcpy(range->data,
-           (unsigned char *)list->data + (size_t)index * list->element_size,
-           (size_t)count * list->element_size);
-    range->length = (size_t)count;
-  }
+  if (!tcs_list_get_range(&tcs_heap, list, index, count, range, &fault))
+    tcs_fault(fault);
   return range;
 }
 
 static TcsArray *tcs_list_to_array(TcsList *list) {
   TcsArray *array;
   tcs_nonnull(list);
-  if (list->length > INT32_MAX)
-    tcs_fault(TCS_FAULT_LIST_LENGTH_OVERFLOW);
-  array = tcs_array_new((int32_t)list->length, list->element_size,
+  array = tcs_array_new(list->length, list->element_size,
                         TCS_GC_HEADER(list)->layout);
   if (list->length != 0)
-    memcpy(array->data, list->data, list->length * list->element_size);
+    memcpy(array->data, list->data, (size_t)list->length * list->element_size);
   return array;
 }
 
@@ -183,36 +160,36 @@ static TcsQueue *tcs_queue_new(size_t element_size, const TcsLayout *layout) {
 static void tcs_queue_enqueue(TcsQueue *queue, const void *value,
                               size_t element_size, const TcsLayout *layout) {
   TcsList *items;
+  (void)element_size;
   tcs_nonnull(queue);
   items = queue->items;
   /* When the buffer is full, compact if at least half of it is free space at
    * the front (amortized O(1)) */
   if (items->length == items->capacity && queue->head != 0 &&
-      queue->head * 2 >= items->length) {
-    size_t rest = items->length - queue->head;
+      queue->head * 2 >= (size_t)items->length) {
+    size_t rest = (size_t)items->length - queue->head;
     memmove(items->data,
             (unsigned char *)items->data + queue->head * items->element_size,
             rest * items->element_size);
     memset((unsigned char *)items->data + rest * items->element_size, 0,
            queue->head * items->element_size);
-    items->length = rest;
+    items->length = (int32_t)rest;
     queue->head = 0;
   }
-  tcs_list_add(items, value, element_size, layout);
+  tcs_list_add_or_fault(items, value, layout != NULL);
 }
 
 static void *tcs_queue_front(TcsQueue *queue) {
   tcs_nonnull(queue);
-  if (queue->head == queue->items->length)
+  if (queue->head == (size_t)queue->items->length)
     tcs_fault(TCS_FAULT_QUEUE_EMPTY);
-  return (unsigned char *)queue->items->data +
-         queue->head * queue->items->element_size;
+  return tcs_list_item(queue->items, (int32_t)queue->head);
 }
 
 static void tcs_queue_drop(TcsQueue *queue) {
   memset(tcs_queue_front(queue), 0, queue->items->element_size);
   queue->items->version++;
-  if (++queue->head == queue->items->length) {
+  if (++queue->head == (size_t)queue->items->length) {
     queue->items->length = 0;
     queue->head = 0;
   }
@@ -226,28 +203,27 @@ static void tcs_queue_clear(TcsQueue *queue) {
 
 static int32_t tcs_queue_count(TcsQueue *queue) {
   tcs_nonnull(queue);
-  return (int32_t)(queue->items->length - queue->head);
+  return (int32_t)((size_t)queue->items->length - queue->head);
 }
 
 /* foreach over a Queue walks its elements in place, from the front. Dequeue
    and Clear move the version of items and Enqueue moves the count, so the loop
    faults before it reads an element that moved */
 static void *tcs_queue_at(TcsQueue *queue, int32_t index) {
-  return tcs_list_at(queue->items, (int32_t)queue->head + index);
+  return tcs_list_at_or_fault(queue->items, (int32_t)queue->head + index);
 }
 
 static TcsList *tcs_queue_to_list(TcsQueue *queue) {
   TcsList *items, *list;
-  size_t count;
+  int32_t count;
   tcs_nonnull(queue);
   items = queue->items;
-  count = items->length - queue->head;
+  count = items->length - (int32_t)queue->head;
   list = tcs_list_new(items->element_size, TCS_GC_HEADER(items)->layout);
   if (count != 0) {
-    tcs_list_reserve(list, count);
-    memcpy(list->data,
-           (unsigned char *)items->data + queue->head * items->element_size,
-           count * items->element_size);
+    tcs_list_reserve_or_fault(list, count);
+    memcpy(list->data, tcs_list_item(items, (int32_t)queue->head),
+           (size_t)count * items->element_size);
     list->length = count;
   }
   return list;

@@ -112,7 +112,7 @@ compiler は register を種類ごとに割り当て、1 つの register に別�
 | class / record / cell | `{ uint32_t type_id; field... }` の inline 配置 (cell は捕捉される変数を 1 つ持つ class の種類の型。il-spec §7) |
 | string | byte 長 + UTF-8 の octet 列 + 終端の `\0` (不変。il-spec §11) |
 | `T[]` | 長さ + inline 要素 |
-| `List<T>` / `Queue<T>` | count + capacity + 別確保の要素 buffer (inline)。Queue は List と同じ object |
+| `List<T>` / `Queue<T>` | `runtime/containers` の `TcsList` (長さ、容量、要素の大きさ、版、別確保の要素 buffer)。C の出力と同じ形と操作。Queue は List と同じ object |
 | `Dictionary<K,V>` / `HashSet<T>` | 足した順の entry の列 (列挙は挿入順) と、entry の番号を引く open addressing の表。HashSet は Dictionary と同じ object |
 | closure | 関数 (§8.4) + 捕捉の slot の列 |
 | box | 1 つの値 (`object` 型に入った値型) |

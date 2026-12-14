@@ -262,6 +262,7 @@ public sealed class CEmitter
         _output.Add(RuntimeModel());
         _output.Add(RuntimeRandom());
         _output.Add(RuntimeSort());
+        _output.Add(RuntimeContainers());
         _output.Add(RuntimeCore());
         _output.Add(RuntimeGc());
         _output.Add(RuntimeCollections());
@@ -818,7 +819,7 @@ public sealed class CEmitter
                     Line("int32_t " + idx + " = " + RenderExpr(index.Idx) + ";");
                     Line(sequenceType.ElementCName + " " + stored + " = " + value + ";");
                     // Storing to an index of a List counts as a change for a foreach over it
-                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at";
+                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at_or_fault";
                     Line(sequenceType.ElementCName + " *" + place + " = (" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + idx + ");");
                     Line("*" + place + " = " + stored + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + sequence + ");");
@@ -1022,6 +1023,8 @@ public sealed class CEmitter
     private string RuntimeModel() => EmbedRuntime("model", "TCS_MODEL_STATIC", "tcs_enum.h tcs_enum.c tcs_model.h tcs_model.c");
     private string RuntimeUtf8() => EmbedRuntime("utf8", "TCS_UTF8_STATIC", "tcs_utf8.h tcs_utf8.c");
     private string RuntimeSort() => EmbedRuntime("sort", "TCS_SORT_STATIC", "tcs_sort.h tcs_sort.c");
+    // The shapes and operations of the containers, shared with the tcs VM (docs/tcs/object-model.md §10.6)
+    private string RuntimeContainers() => EmbedRuntime("containers", "TCS_CONTAINERS_STATIC", "tcs_containers.h tcs_list.c");
     private string RuntimeRandom() => EmbedRuntime("random", "TCS_RANDOM_STATIC", "tcs_random.h tcs_random.c");
     // Body of the tcs2c runtime (runtime/core; C shared with the VM per X-2 in object-model §10.2). A fragment placed as is in the generated C
     private string RuntimePrelude() => RuntimeFile("core/tcs_prelude.h");
@@ -1045,6 +1048,7 @@ public sealed class CEmitter
         foreach (var n in "tcs_utf8.h tcs_utf8.c".Split(' ')) list.Add("utf8/" + n);
         foreach (var n in "tcs_random.h tcs_random.c".Split(' ')) list.Add("random/" + n);
         foreach (var n in "tcs_sort.h tcs_sort.c".Split(' ')) list.Add("sort/" + n);
+        foreach (var n in "tcs_containers.h tcs_list.c".Split(' ')) list.Add("containers/" + n);
         foreach (var n in "tcs_prelude.h tcs_core.c tcs_gc.c tcs_collections.c tcs_types.c tcs_strings.c tcs_lib.c tcs_vmheap.c".Split(' ')) list.Add("core/" + n);
         return list;
     }
@@ -1453,7 +1457,7 @@ public sealed class CEmitter
         var sequence = Temp("index_sequence");
         var position = Temp("index");
         var at = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_at" : "tcs_list_at";
+            ? "tcs_array_at" : "tcs_list_at_or_fault";
         return "({ " + sequenceType.CName + " " + sequence + " = " + RenderExpr(index.Recv) + "; " +
             "int32_t " + position + " = " + RenderExpr(index.Idx) + "; " +
             "*(" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + position + "); })";
@@ -1684,7 +1688,7 @@ public sealed class CEmitter
             case BuiltinOp.IntToString: return RenderToString(call.Args[0]);
             case BuiltinOp.DictContainsKey: return RenderDictSimple(call, "tcs_dict_contains");
             case BuiltinOp.DictRemove: return RenderDictSimple(call, "tcs_dict_remove");
-            case BuiltinOp.ListClear: return "tcs_list_clear(" + RenderExpr(call.Args[0]) + ")";
+            case BuiltinOp.ListClear: return "tcs_list_clear_or_fault(" + RenderExpr(call.Args[0]) + ")";
             case BuiltinOp.DictClear: return "tcs_dict_clear(" + RenderExpr(call.Args[0]) + ")";
             case BuiltinOp.DictCount: return "tcs_dict_count(" + RenderExpr(call.Args[0]) + ")";
             // Stringification of f32 and bool maps to the C to-string (shortest round-trip for f32)
@@ -1766,8 +1770,8 @@ public sealed class CEmitter
         return "({ TcsList *" + list + " = " + RenderExpr(call.Args[0]) + "; " +
             listType.ElementCName + " " + value + " = " +
             RenderAt(call.Args[1], listType.Element!) + "; " +
-            "tcs_list_add(" + list + ", &" + value + ", sizeof(" + value + "), " +
-            LayoutRef(listType.Element!) + "); })";
+            "tcs_list_add_or_fault(" + list + ", &" + value + ", " +
+            HasRefs(listType.Element!) + "); })";
     }
 
     private string RenderUserCall(IlStaticCall call)
@@ -1973,7 +1977,7 @@ public sealed class CEmitter
         var lengthFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_length"
             : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_count" : "tcs_list_length";
         var atFunction = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at"
-            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at" : "tcs_list_at";
+            : sequenceType.Kind == CTypeKind.Queue ? "tcs_queue_at" : "tcs_list_at_or_fault";
         // A List and a Queue count their changes. The loop reads the count and the length at the start and checks them before each step,
         // also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET)
         var changes = sequenceType.Kind == CTypeKind.List ? sequence
@@ -1988,7 +1992,8 @@ public sealed class CEmitter
         if (changes != null) Line("uint32_t " + version + " = " + changes + "->version;");
         Line("for (int32_t " + index + " = 0; ; " + index + "++) {");
         _indent++;
-        if (changes != null) Line("tcs_list_check_version(" + changes + ", " + version + ", " + length + ", " + lengthFunction + "(" + sequence + "));");
+        if (sequenceType.Kind == CTypeKind.List) Line("tcs_list_check_or_fault(" + sequence + ", " + version + ", " + length + ");");
+        else if (changes != null) Line("tcs_list_check_version(" + changes + ", " + version + ", " + length + ", " + lengthFunction + "(" + sequence + "));");
         Line("if (" + index + " >= " + length + ") break;");
         PushScope();
         _continueTargets.Add(null);
@@ -2153,7 +2158,7 @@ public sealed class CEmitter
             at = "tcs_array_at";
             return "tcs_array_length";
         }
-        at = "tcs_list_at";
+        at = "tcs_list_at_or_fault";
         return "tcs_list_length";
     }
 
@@ -2278,8 +2283,8 @@ public sealed class CEmitter
                     var v = Temp("v");
                     return $"({{ {head}{elem.CName} {target} = {RenderAt(call.Args[1], elem)}; " +
                         $"bool {found} = false; tcs_nonnull({q}); " +
-                        $"for (size_t {i} = {q}->head; {i} < {q}->items->length; {i}++) {{ " +
-                        $"{elem.CName} {v} = *({elem.CName} *)tcs_list_at({q}->items, (int32_t){i}); " +
+                        $"for (size_t {i} = {q}->head; {i} < (size_t){q}->items->length; {i}++) {{ " +
+                        $"{elem.CName} {v} = *({elem.CName} *)tcs_list_at_or_fault({q}->items, (int32_t){i}); " +
                         $"if ({EqualExpr(elem, v, target)}) {{ {found} = true; break; }} }} {found}; }})";
                 }
             default:
@@ -2312,14 +2317,14 @@ public sealed class CEmitter
                     var index = Temp("index");
                     sb.Add($"int32_t {index} = {RenderExpr(args[1])}; ");
                     sb.Add($"{elem.CName} {v} = {RenderAt(args[2], elem)}; ");
-                    return $"({{ {JoinParts(sb)}tcs_list_insert({s}, {index}, &{v}, sizeof({v}), {LayoutRef(elem)}); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_insert_or_fault({s}, {index}, &{v}); }})";
                 }
             case BuiltinOp.ListGetRange:
                 {
                     var index = Temp("index");
                     var count = Temp("count");
                     sb.Add($"int32_t {index} = {RenderExpr(args[1])}; int32_t {count} = {RenderExpr(args[2])}; ");
-                    return $"({{ {JoinParts(sb)}tcs_list_get_range({s}, {index}, {count}); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_get_range_or_fault({s}, {index}, {count}); }})";
                 }
             case BuiltinOp.ListCopy:
                 {
@@ -2348,7 +2353,7 @@ public sealed class CEmitter
                     sb.Add($"while ({current} < {len}({s})) {{ {ListSkip(current, true, len, s, elem, v, at, match)}");
                     sb.Add($"if ({current} < {len}({s})) {{ {ListElement(elem, at, s, free)} = {ListElement(elem, at, s, current)}; {free}++; {current}++; }} }} ");
                     // If the predicate shrinks the list below free, it cannot be extended like .NET's _size, so it is not truncated
-                    sb.Add($"{removed} = {len}({s}) - {free}; if ({removed} > 0) tcs_list_truncate({s}, (size_t){free}); }} ");
+                    sb.Add($"{removed} = {len}({s}) - {free}; if ({removed} > 0) tcs_list_truncate({s}, {free}); }} ");
                     return $"({{ {JoinParts(sb)}{removed}; }})";
                 }
             case BuiltinOp.ListContains:
@@ -2361,14 +2366,14 @@ public sealed class CEmitter
                     sb.Add(ListLoop($"if ({EqualExpr(elem, v, target)}) {{ {r} = {i}; break; }}", false, n, len, s, i, elem, v, at));
                     if (op == BuiltinOp.ListContains) return $"({{ {JoinParts(sb)}{r} >= 0; }})";
                     if (op == BuiltinOp.ListIndexOf) return $"({{ {JoinParts(sb)}{r}; }})";
-                    return $"({{ {JoinParts(sb)}if ({r} >= 0) tcs_list_remove_at({s}, {r}); {r} >= 0; }})";
+                    return $"({{ {JoinParts(sb)}if ({r} >= 0) tcs_list_remove_at_or_fault({s}, {r}); {r} >= 0; }})";
                 }
             case BuiltinOp.ListSortBy:
                 {
                     var type = CType.Closure(CType.I32, new List<CType> { elem, elem });
                     sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[1], type)}; ");
                     var comparator = LiftComparator(elem, type, "comparison");
-                    return $"({{ {JoinParts(sb)}tcs_list_sort({s}, 0, {comparator}, {f}); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_sort_or_fault({s}, 0, {comparator}, {f}); }})";
                 }
             case BuiltinOp.ListSort:
                 {
@@ -2378,7 +2383,7 @@ public sealed class CEmitter
                     var natural = LiftComparator(elem, null, "natural");
                     // For float, as in .NET, NaNs are moved to the front before the rest are sorted
                     var start = elem.Kind == CTypeKind.F32 ? $"tcs_list_move_nans_to_front({s})" : "0";
-                    return $"({{ {JoinParts(sb)}tcs_list_sort({s}, {start}, {natural}, NULL); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_sort_or_fault({s}, {start}, {natural}, NULL); }})";
                 }
             default:
                 Fail.Internal($"unsupported List operation: {BuiltinTable.Row(op).Name}");
@@ -2752,8 +2757,8 @@ public sealed class CEmitter
                     var elem = TypeOf(args[0]).Element!.CName;
                     return $"({{ TcsList *{list} = {RenderExpr(args[0])}; " +
                         $"int32_t {at} = {RenderExpr(args[1])}; " +
-                        $"{elem} {removed} = *({elem} *)tcs_list_at({list}, {at}); " +
-                        $"tcs_list_remove_at({list}, {at}); {removed}; }})";
+                        $"{elem} {removed} = *({elem} *)tcs_list_at_or_fault({list}, {at}); " +
+                        $"tcs_list_remove_at_or_fault({list}, {at}); {removed}; }})";
                 }
             case BuiltinOp.DictKeys:
                 return $"tcs_dict_keys({RenderExpr(args[0])})";
@@ -3757,7 +3762,7 @@ public sealed class CEmitter
             var indexOwner = Temp("owner");
             setup.Add(sequenceType.CName + " " + indexOwner + " = " + RenderExpr(index.Recv) + "; ");
             var at = sequenceType.Kind == CTypeKind.Array
-                ? "tcs_array_at" : "tcs_list_at";
+                ? "tcs_array_at" : "tcs_list_at_or_fault";
             var place = "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
                 indexOwner + ", " + RenderExpr(index.Idx) + "))";
             owner = indexOwner;
@@ -3788,7 +3793,7 @@ public sealed class CEmitter
         {
             var sequenceType = RequireSequence(index);
             var at = sequenceType.Kind == CTypeKind.Array
-                ? "tcs_array_at" : "tcs_list_at";
+                ? "tcs_array_at" : "tcs_list_at_or_fault";
             return "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
                 RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
         }
@@ -4751,14 +4756,12 @@ public sealed class CEmitter
             statements.Add(" = ");
             statements.Add(RenderAt(item, type.Element!));
             statements.Add("; ");
-            statements.Add("tcs_list_add(");
+            statements.Add("tcs_list_add_or_fault(");
             statements.Add(list);
             statements.Add(", &");
             statements.Add(value);
-            statements.Add(", sizeof(");
-            statements.Add(value);
-            statements.Add("), ");
-            statements.Add(layout);
+            statements.Add(", ");
+            statements.Add(HasRefs(type.Element!));
             statements.Add("); ");
         }
         return "({ " + string.Join("", statements) + list + "; })";
@@ -5815,6 +5818,9 @@ public sealed class CEmitter
     private const string LiteralsMarker = "/*__TCS2C_LITERALS__*/";
     private Dictionary<string, string> _literals = new Dictionary<string, string>();
     private List<string> _literalDecls = new List<string>();
+
+    // Whether a value of the type may hold a reference: storing one into a container tells the GC about the container
+    private string HasRefs(CType type) => LayoutRef(type) == "NULL" ? "false" : "true";
 
     // Element / value layout reference passed to the runtime at allocation
     private string LayoutRef(CType type)

@@ -42,6 +42,16 @@ void *tvm_alloc_blob(TvmVm *vm, size_t size) {
   return alloc_with_header(vm, size, 1);
 }
 
+/* The storage of the containers of a VM (runtime/containers) is its blob */
+static void *container_storage(TcsHeap *heap, size_t size) {
+  TvmVm *vm = (TvmVm *)(void *)((char *)heap - offsetof(TvmVm, containers));
+  return tvm_alloc_blob(vm, size);
+}
+
+void tvm_containers_init(TvmVm *vm) {
+  vm->containers.storage = container_storage;
+}
+
 void *tvm_alloc_fixed(size_t size) {
   TvmGcHeader *h = (TvmGcHeader *)calloc(1, sizeof(TvmGcHeader) + size);
   if (!h)
@@ -74,11 +84,11 @@ void tvm_object_refs(TvmVm *vm, void *p, void (*fn)(void *ctx, void **slot),
     break;
   }
   case TVM_T_LIST: {
-    TvmList *l = (TvmList *)p;
-    fn(ctx, (void **)&l->data);
+    TcsList *l = (TcsList *)p;
+    fn(ctx, &l->data);
     if (l->data)
-      tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, t->elem_size,
-                     l->data, (uint32_t)l->count, fn, ctx);
+      tcs_walk_elems(vm->types, t->elem_kind, t->elem_type, l->element_size,
+                     l->data, (uint32_t)l->length, fn, ctx);
     break;
   }
   case TVM_T_DICT: {

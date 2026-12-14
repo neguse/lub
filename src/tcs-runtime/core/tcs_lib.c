@@ -79,58 +79,45 @@ static int tcs_list_sort_compare(void *ctx, const void *left, const void *right,
 
 /* Sorts list[start..] (for float without a comparer, the rest after moving NaNs
  * to the front) */
-static void tcs_list_sort(TcsList *list, size_t start, TcsCompare compare,
-                          void *ctx) {
+static void tcs_list_sort_or_fault(TcsList *list, int32_t start,
+                                   TcsCompare compare, void *ctx) {
   TcsListCompare c = {compare, ctx};
   TcsList *scratch;
-  size_t n;
+  TcsFault fault;
   tcs_nonnull(list);
-  /* Sort counts as a change even when there is nothing to move */
-  list->version++;
-  n = list->length - start;
-  if (n < 2)
-    return;
   /* The work area is a List the GC can trace (the comparison closure may
    * allocate) */
   scratch = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
-  tcs_list_reserve(scratch, 2);
+  tcs_list_reserve_or_fault(scratch, 2);
   scratch->length = 2;
-  /* An inconsistent comparison made the scan leave the range. .NET throws
-   * there (IndexOutOfRangeException) */
-  if (tcs_sort((unsigned char *)list->data + start * list->element_size, n,
-               list->element_size, scratch->data, tcs_list_sort_compare,
-               &c) == TCS_SORT_INCONSISTENT)
-    tcs_fault(TCS_FAULT_SORT_COMPARER);
+  if (!tcs_list_sort(list, start, scratch->data, tcs_list_sort_compare, &c,
+                     &fault))
+    tcs_fault(fault);
 }
 
 /* Preprocessing for Sort of float without a comparer. Returns the number of
  * NaNs */
-static size_t tcs_list_move_nans_to_front(TcsList *list) {
+static int32_t tcs_list_move_nans_to_front(TcsList *list) {
   tcs_nonnull(list);
-  return tcs_sort_nans_to_front(list->data, list->length);
+  return (int32_t)tcs_sort_nans_to_front(list->data, (size_t)list->length);
 }
 
 /* copy constructor `new List<T>(source)`: copies the elements by value */
 static TcsList *tcs_list_copy(TcsList *list) {
-  TcsList *copy;
   tcs_nonnull(list);
-  copy = tcs_list_new(list->element_size, TCS_GC_HEADER(list)->layout);
-  if (list->length != 0) {
-    tcs_list_reserve(copy, list->length);
-    memcpy(copy->data, list->data, list->length * list->element_size);
-    copy->length = list->length;
-  }
-  return copy;
+  return tcs_list_get_range_or_fault(list, 0, list->length);
 }
 
 static TcsList *tcs_array_to_list(TcsArray *array) {
   TcsList *list;
+  int32_t length;
   tcs_nonnull(array);
+  length = tcs_array_length(array);
   list = tcs_list_new(array->element_size, TCS_GC_HEADER(array)->layout);
-  if (array->length != 0) {
-    tcs_list_reserve(list, array->length);
-    memcpy(list->data, array->data, array->length * array->element_size);
-    list->length = array->length;
+  if (length != 0) {
+    tcs_list_reserve_or_fault(list, length);
+    memcpy(list->data, array->data, (size_t)length * array->element_size);
+    list->length = length;
   }
   return list;
 }
@@ -228,7 +215,7 @@ static void tcs_hashset_link(TcsHashSet *set, int32_t slot) {
 static void tcs_hashset_rehash(TcsHashSet *set) {
   int32_t slot;
   memset(set->buckets, 0, set->bucket_count * sizeof(*set->buckets));
-  for (slot = 0; (size_t)slot < set->items->length; slot++)
+  for (slot = 0; slot < set->items->length; slot++)
     if (set->nexts[slot] >= -1)
       tcs_hashset_link(set, slot);
   /* After crossing a boundary, all young elements are promoted.
@@ -274,17 +261,17 @@ static void tcs_hashset_grow(TcsHashSet *set) {
 static void tcs_hashset_compact(TcsHashSet *set) {
   size_t size = set->items->element_size;
   unsigned char *data = set->items->data;
-  size_t slot;
-  size_t n = 0;
+  int32_t slot;
+  int32_t n = 0;
   for (slot = 0; slot < set->items->length; slot++) {
     if (set->nexts[slot] < -1)
       continue;
     if (n != slot)
-      memcpy(data + n * size, data + slot * size, size);
+      memcpy(data + (size_t)n * size, data + (size_t)slot * size, size);
     set->nexts[n] = -1;
     n++;
   }
-  memset(data + n * size, 0, (set->items->length - n) * size);
+  memset(data + (size_t)n * size, 0, (size_t)(set->items->length - n) * size);
   set->items->length = n;
   set->free_head = -1;
   set->free_count = 0;
@@ -298,12 +285,12 @@ static bool tcs_hashset_add(TcsHashSet *set, int32_t key_i, TcsString *key_s,
     return false;
   /* Insertion order (support-matrix §18): removed slots are not reused; append
    * at the end. When full, compact the holes before growing */
-  if (set->items->length == set->bucket_count && set->free_count > 0)
+  if ((size_t)set->items->length == set->bucket_count && set->free_count > 0)
     tcs_hashset_compact(set);
-  if (set->items->length == set->bucket_count)
+  if ((size_t)set->items->length == set->bucket_count)
     tcs_hashset_grow(set);
-  slot = (int32_t)set->items->length;
-  tcs_list_add(set->items, value, set->items->element_size, layout);
+  slot = set->items->length;
+  tcs_list_add_or_fault(set->items, value, layout != NULL);
   if (set->key_kind == 3 && key_s != NULL &&
       !(TCS_GC_HEADER(key_s)->flags & (TCS_GC_OLD | TCS_GC_STATIC))) {
     set->has_young = true;
@@ -350,23 +337,23 @@ static void tcs_hashset_clear(TcsHashSet *set) {
 
 static int32_t tcs_hashset_count(TcsHashSet *set) {
   tcs_nonnull(set);
-  return (int32_t)set->items->length - set->free_count;
+  return set->items->length - set->free_count;
 }
 
 /* Copy of the current elements that foreach iterates (in slot order) */
 static TcsList *tcs_hashset_to_list(TcsHashSet *set) {
   TcsList *list;
-  size_t slot;
+  int32_t slot;
   size_t size;
   tcs_nonnull(set);
   size = set->items->element_size;
   list = tcs_list_new(size, TCS_GC_HEADER(set->items)->layout);
-  tcs_list_reserve(list, set->items->length);
+  tcs_list_reserve_or_fault(list, set->items->length);
   for (slot = 0; slot < set->items->length; slot++) {
     if (set->nexts[slot] < -1)
       continue;
-    memcpy((unsigned char *)list->data + list->length * size,
-           (unsigned char *)set->items->data + slot * size, size);
+    memcpy(tcs_list_item(list, list->length), tcs_list_item(set->items, slot),
+           size);
     list->length++;
   }
   return list;
@@ -385,9 +372,9 @@ static TcsList *tcs_dict_keys(TcsDict *dict) {
     if (node == NULL)
       continue;
     if (dict->key_kind != 0)
-      tcs_list_add(keys, &node->key_s, sizeof(node->key_s), &tcs_layout_ptr);
+      tcs_list_add_or_fault(keys, &node->key_s, true);
     else
-      tcs_list_add(keys, &node->key_i, sizeof(node->key_i), NULL);
+      tcs_list_add_or_fault(keys, &node->key_i, false);
   }
   return keys;
 }
@@ -401,7 +388,7 @@ static TcsList *tcs_dict_values(TcsDict *dict) {
   values = tcs_list_new(dict->value_size, layout);
   for (b = 0; b < dict->order_len; b++)
     if (dict->order[b] != NULL)
-      tcs_list_add(values, dict->order[b]->value, dict->value_size, layout);
+      tcs_list_add_or_fault(values, dict->order[b]->value, layout != NULL);
   return values;
 }
 

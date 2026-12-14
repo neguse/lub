@@ -161,12 +161,12 @@ static void tcs_gc_trace(TcsGcHeader *hdr) {
   }
   case TCS_KIND_LIST: {
     TcsList *list = payload;
+    int32_t at;
     tcs_gc_mark_ptr(list->data);
     if (hdr->layout == NULL || list->data == NULL)
       break;
-    for (i = 0; i < list->length; i++)
-      tcs_gc_mark_value((unsigned char *)list->data + i * list->element_size,
-                        hdr->layout);
+    for (at = 0; at < list->length; at++)
+      tcs_gc_mark_value(tcs_list_item(list, at), hdr->layout);
     break;
   }
   case TCS_KIND_DICT: {
@@ -422,12 +422,12 @@ static void tcs_gc_forward_object(TcsGcHeader *hdr) {
   }
   case TCS_KIND_LIST: {
     TcsList *list = payload;
+    int32_t at;
     list->data = tcs_gc_promote(list->data);
     if (hdr->layout == NULL || list->data == NULL)
       break;
-    for (i = 0; i < list->length; i++)
-      tcs_gc_forward_value((unsigned char *)list->data + i * list->element_size,
-                           hdr->layout);
+    for (at = 0; at < list->length; at++)
+      tcs_gc_forward_value(tcs_list_item(list, at), hdr->layout);
     break;
   }
   case TCS_KIND_DICT: {

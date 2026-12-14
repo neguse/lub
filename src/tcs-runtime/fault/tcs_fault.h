@@ -34,8 +34,6 @@
   X(ABSTRACT_METHOD, "abstract-method", "abstract method called")              \
   X(DISPATCH, "dispatch", "no method for the type of the receiver")            \
   X(INTERFACE_METHOD, "interface-method", "interface method not implemented")  \
-  X(LIST_ELEMENT_TYPE, "list-element-type",                                    \
-    "List element does not have the size of its element type")                 \
   /* Arithmetic and conversions */                                             \
   X(DIVIDE_BY_ZERO, "divide-by-zero", "division by zero")                      \
   X(DIVIDE_OVERFLOW, "divide-overflow", "integer division overflow")           \

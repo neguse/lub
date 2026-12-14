@@ -432,45 +432,27 @@ void *tvm_object_new_of(TvmVm *vm, const TvmTypeInfo *t) {
 void *tvm_list_new_of(TvmVm *vm, const TvmTypeInfo *t, int32_t count) {
   if (!t || t->tkind != TVM_T_LIST || count < 0)
     return NULL;
-  TvmList *l = tvm_list_new(vm, t);
+  TcsList *l = tvm_list_new(vm, t);
   if (l && count && !tvm_list_resize(vm, l, count))
     return NULL;
   return l;
 }
 
 bool tvm_list_resize(TvmVm *vm, void *list, int32_t count) {
-  TvmList *l = (TvmList *)list;
-  if (count < 0)
+  TcsList *l = (TcsList *)list;
+  TcsFault fault;
+  if (!tcs_list_resize(&vm->containers, l, count, &fault))
     return false;
-  size_t es = TVM_TYPE(l)->elem_size;
-  if (count > l->cap) {
-    if ((uint64_t)count * es > ((uint64_t)1 << 31))
-      return false;
-    char *data = (char *)tvm_alloc_blob(vm, (size_t)count * es);
-    if (!data)
-      return false;
-    if (l->count)
-      memcpy(data, l->data, (size_t)l->count * es);
-    l->data = data;
-    l->cap = count;
-    vm->heap->barrier(l);
-  } else if (count > l->count) {
-    memset(l->data + (size_t)l->count * es, 0, (size_t)(count - l->count) * es);
-  } else if (count < l->count) {
-    memset(l->data + (size_t)count * es, 0,
-           (size_t)(l->count - count) *
-               es); /* Hides the removed references from the GC */
-  }
-  l->count = count;
+  vm->heap->barrier(l); /* The grown storage */
   return true;
 }
 
 int32_t tvm_list_count(const void *list) {
-  return list ? ((const TvmList *)list)->count : 0;
+  return list ? ((const TcsList *)list)->length : 0;
 }
 
 void *tvm_list_data(const void *list) {
-  return list ? ((const TvmList *)list)->data : NULL;
+  return list ? ((const TcsList *)list)->data : NULL;
 }
 
 void *tvm_array_new_of(TvmVm *vm, const TvmTypeInfo *t, int32_t len) {

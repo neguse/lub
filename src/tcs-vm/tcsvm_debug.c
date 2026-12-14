@@ -626,7 +626,7 @@ static void put_object(TvmVm *vm, Buf *b, void *p, int depth) {
     return;
   case TVM_T_LIST:
     puts_(b, "[");
-    put_int(b, ((TvmList *)p)->count);
+    put_int(b, ((TcsList *)p)->length);
     puts_(b, "]");
     return;
   case TVM_T_ARRAY:
@@ -1039,10 +1039,11 @@ static void children_of(TvmVm *vm, const Loc *l, uint32_t from, uint32_t count,
     return;
   case TVM_T_LIST:
   case TVM_T_ARRAY: {
-    uint32_t n = (uint32_t)(t->tkind == TVM_T_LIST ? ((TvmList *)p)->count
+    uint32_t n = (uint32_t)(t->tkind == TVM_T_LIST ? ((TcsList *)p)->length
                                                    : ((TvmArray *)p)->len);
-    const char *data =
-        t->tkind == TVM_T_LIST ? ((TvmList *)p)->data : ARR_DATA(p);
+    const char *data = t->tkind == TVM_T_LIST
+                           ? (const char *)((TcsList *)p)->data
+                           : ARR_DATA(p);
     uint32_t lo = from < n ? from : n;
     uint32_t hi = count < n - lo ? lo + count : n;
     out->first = lo;
@@ -1116,7 +1117,7 @@ static uint32_t count_children(TvmVm *vm, const Loc *l) {
   void *p = loc_object(l);
   const TvmType *t = p ? type_of(p) : NULL;
   if (t && t->tkind == TVM_T_LIST)
-    return (uint32_t)((TvmList *)p)->count;
+    return (uint32_t)((TcsList *)p)->length;
   if (t && t->tkind == TVM_T_ARRAY)
     return (uint32_t)((TvmArray *)p)->len;
   Children c = {0};

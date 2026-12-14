@@ -227,6 +227,17 @@ static void migrate_elems(Reload *rl, const TvmType *ot, const char *src,
                       dst + (size_t)i * nsize);
 }
 
+/* One element of a container from the old shape of its type to the new */
+typedef struct ElemMove {
+  Reload *rl;
+  const TvmType *ot, *nt;
+} ElemMove;
+
+static void move_elem(void *ctx, const void *from, void *to) {
+  ElemMove *m = (ElemMove *)ctx;
+  tcs_migrate_value(&m->rl->map, m->ot, (const char *)from, m->nt, (char *)to);
+}
+
 /* Moves an object to the new type. Recreated class instances are pushed as
  * roots for the initializers */
 static void migrate_object(Reload *rl, void *p) {
@@ -271,18 +282,14 @@ static void migrate_object(Reload *rl, void *p) {
     break;
   }
   case TVM_T_LIST: {
-    /* The List object stays the same, and the element buffer is reallocated
-     * with the new element size */
-    TvmList *l = (TvmList *)p;
-    if (l->data) {
-      char *data =
-          (char *)xalloc(tvm_alloc_blob(vm, (size_t)l->cap * nt->elem_size));
-      migrate_elems(rl, &vm->types[ot->elem_type], l->data, ot->elem_size,
-                    &nv->types[nt->elem_type], data, nt->elem_size,
-                    (uint32_t)l->count);
-      l->data = data;
-    }
-    TVM_TYPE(l) = nt;
+    /* The List object stays the same, and its elements are laid out again in
+     * the new shape */
+    ElemMove move = {rl, &vm->types[ot->elem_type], &nv->types[nt->elem_type]};
+    TcsFault fault;
+    if (!tcs_list_relayout(&vm->containers, (TcsList *)p, nt->elem_size,
+                           move_elem, &move, &fault))
+      abort(); /* The apply stage has no failure path */
+    TVM_TYPE(((TvmObject *)p)) = nt;
     break;
   }
   case TVM_T_DICT: {
