@@ -81,25 +81,34 @@ $ lub Game.csproj --control --fixed-dt 0.02
 ```
 
 命令は来た順に 1 つずつ実行し、答えを返してから次の命令を読む。
+1 行には必ず 1 つの答えを返す。空の行や空白だけの行も、失敗の答えになる。
 答えは `"ok"` と、それまでに走り終えた frame の数 `"frame"` を持つ。
-失敗した命令の答えは `{"ok":false,"error":"...","frame":N}` で、その命令は何も変えない。
-標準入力が終わると、`quit` と同じに終わる。
+失敗した命令の答えは `{"ok":false,"error":"...","frame":N}` で、その命令は何も変えず、frame も進めない。
+`run` は、frame を進める前に `capture` の path に書けることを確かめる。
+frame を進めた後で失敗するのは、撮った画像を GPU から読めないか書けないとき (disk が一杯など) と、lub が終わるとき (下) だけで、そのときも `"frame"` は進めた後の数を示す。
 
 | 命令 | すること | 答えに足すもの |
 | --- | --- | --- |
-| `{"cmd":"run","frames":N}` | N frame 進める。`"capture":"<path>.png"` を付けると、最後の frame を PNG に書く | |
+| `{"cmd":"run","frames":N}` | N frame 進める。`"capture":"<path>.png"` を付けると、最後の frame を PNG に書く。相対 path は lub の作業 directory (lub を起動した directory) から | |
 | `{"cmd":"key","key":"space","down":true}` | key を押す (`false` で離す)。名前は `Input.KeyDown` と同じで、修飾 key は SDL の名前 (`"left ctrl"`、`"left shift"`、`"left alt"`)。押していない key は離せない。押している key をもう一度押すと key の repeat になる | |
 | `{"cmd":"text","text":"Hi!"}` | 1 文字ごとに、その文字を打つ key を押して離す (要るときは Shift も)。`\n` は Enter、`\t` は Tab。修飾 key を押している間と、US 配列で打てない文字は失敗 | |
-| `{"cmd":"mouse","x":X,"y":Y}` | mouse を動かす (座標は `Input.MousePos` と同じ) | |
+| `{"cmd":"mouse","x":X,"y":Y}` | mouse を動かす。座標はメイン画像の pixel で、`Input.MousePos` と同じ (窓があっても、窓の大きさによらない) | |
 | `{"cmd":"mouse","button":1,"down":true}` | button を押す (`false` で離す。番号は `Input.MouseDown` と同じ) | |
 | `{"cmd":"mouse","wheel_x":0,"wheel_y":1}` | wheel を回す | |
 | `{"cmd":"pad","slot":0,"connected":true}` | slot に gamepad をつなぐ (`false` で抜く) | |
 | `{"cmd":"pad","slot":0,"button":"South","down":true}` | button を押す (`false` で離す)。名前は `PadButton` | |
 | `{"cmd":"pad","slot":0,"axis":"LeftX","value":0.5}` | 軸を傾ける。名前は `PadAxis`、値は `Input.GamepadAxis` と同じ範囲 | |
-| `{"cmd":"wait","for":"reload"}` | 次の reload が終わるまで待つ (frame は進めない)。reload は、この命令が待つ間にだけ当てる。`"timeout"` に秒を付けると、それまでに終わらなければ失敗 | `"reload"`: `applied` (差分を当てた)、`build_failed` (変換の error。動いているコードはそのまま)、`restarted` (VM を `OnInit` から作り直した)、`failed` (当てられなかった)。`build_failed` と `failed` は `"errors"` に理由 |
-| `{"cmd":"wait","for":"log","text":"...","frames":N}` | text を含む行をゲームが書くまで、最大 N frame 進める。書かなければ失敗 | `"text"`: その行 |
-| `{"cmd":"inspect","path":"Game"}` | `Sys.Inspect` と同じに、値の木の節の子を返す。`"offset"` (何番目の子から) と `"count"` (いくつ。1 から 4096) も付けられる (省くと先頭から 4096 個) | `"nodes"`: 子ごとに `path`、`name`、`text`、`type`、`id`、`count`、`cycle` |
+| `{"cmd":"wait","for":"reload"}` | 次の reload が終わるまで待つ (frame は進めない)。reload は、この命令が待つ間にだけ当てる。この命令の時点で変更が見つかっていなくても待つので、file を保存してから送る。`"timeout"` に秒を付けると、それまでに終わらなければ失敗。標準入力が終わっていると、待たずに失敗する | `"reload"`: `applied`、`build_failed`、`restarted`、`failed` (下)。`build_failed` と `failed` は `"errors"` に理由 |
+| `{"cmd":"wait","for":"log","text":"...","frames":N}` | text を含む行をゲームが書くまで、最大 N frame 進める | `"text"`: その行。N frame の間に書かなければ `"text"` は無い (失敗ではない) |
+| `{"cmd":"inspect","path":"Game"}` | `Sys.Inspect` と同じに、値の木の節の子を返す。根 (空の path) の子は entry class で、その static field から辿れる値が見える。辿れない path は失敗。`"offset"` (何番目の子から) と `"count"` (いくつ。1 から 4096) も付けられる (省くと先頭から 4096 個) | `"nodes"`: 子ごとに `path`、`name`、`text`、`type`、`id`、`count`、`cycle` |
 | `{"cmd":"quit"}` | 窓を閉じたときと同じに終わる (`OnQuit` を呼ぶ) | |
+
+reload の終わり方は次の 4 つ。
+
+- `applied`: 差分を、動いている VM にその場で当てた (`OnReload` を呼ぶ)。
+- `build_failed`: 変換が error で終わった。動いているコードはそのまま (`OnBuildFailed` を呼ぶ)。
+- `restarted`: その場で当てられない変更 (型を消す、型の種類や基底を変える、static field の初期化子を消すなど) か、`.tcsb` を直接動かしていてそれが書き換わった。`OnQuit` を呼んでから、VM を `OnInit` から作り直した。
+- `failed`: 当てられなかった。作り直す module が読めない (壊れた `.tcsb` など) と、次に書き換わるまでゲームは動かない。
 
 入力の命令は、次に進める frame の前に、OS の入力と同じ道でゲームに届く (`Input.*` が読む状態に入り、`OnEvent` に渡る)。
 key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定によらず US 配列で決まる。
@@ -111,6 +120,11 @@ key が打つ文字 (`EventData.Typed` と `Plain`) は、OS の配列の設定�
 - `{"event":"log","frame":N,"text":"..."}`: `Console.Write` と `Console.WriteLine` で書いた 1 行
 - `{"event":"digest","frame":N,"hash":"..."}`: `--digest` の値
 - `{"event":"error","frame":N,"in":"OnFrame","text":"..."}`: `in` の callback がエラー (C# の例外にあたるもの) で止まった。`text` は C# の stack trace を含む
+
+標準入力が終わると、それまでに来た命令を終えてから `quit` と同じに終わる。
+lub が終わるときは、`OnQuit` が書いた行を出してから、`quit` の答えか、終わることで途中で止まった命令 (ゲームが `App.Quit` を呼んだ、窓を閉じた、signal を受けた) の失敗の答えを出し、標準出力を閉じる。
+標準入力の終わりで終わるときは答えるものが無く、`OnQuit` が書いた行の後に標準出力が閉じる。
+どの終わり方でも、標準出力が閉じたところが行の終わり。
 
 標準出力にはこの口の行だけが出る。
 lub 自身のログと、ほかに標準出力へ書かれたものは標準エラーに出る。

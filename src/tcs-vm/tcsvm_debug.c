@@ -1394,7 +1394,7 @@ int32_t tvm_inspect(TvmVm *vm, const char *entry, const char *path,
   }
   Walk w;
   if (!walk_path(vm, entry, path, &w))
-    return 0;
+    return -1;
   Children c = {0};
   if (w.cls)
     class_children(vm, w.cls, &c);
