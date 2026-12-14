@@ -11,9 +11,10 @@ namespace Tcs;
 // with their types substituted, and TypeDeclSym.Open / OpenArgs say what it closes. A closed generic method is a Symbol of the type that declares it
 // (`Id_of_int`, Symbol.Open is the generic method). The backends see only these: the IL has no type parameter and no generic type.
 //
-// Identity. An instance is (the generic, its type arguments): Instances keeps one TypeDeclSym for each key of a closed type and one Symbol for each key of a closed method,
-// so every path to `Box<int>` gives the same symbols. The key writes a type argument without the `?` of a reference type and without tuple element names:
-// those do not make another type. A type that names a closed type is the one TypeSym the instance has (TypeDeclSym.Closed), or a copy of it with the `?`.
+// Identity. An instance is (the generic, its type arguments), and its EntityId says so (Identity.Instance): Instances keeps one TypeDeclSym for each identity of a closed type
+// and one Symbol for each identity of a closed method, so every path to `Box<int>` gives the same symbols. A type argument is in the identity as the type it is (TypeSym.Id):
+// the `?` of a reference type and tuple element names do not make another type. A type that names a closed type is the one TypeSym the instance has (TypeDeclSym.Closed),
+// or that type with the `?`. The key, which writes the generic and its arguments as C# does, only names a new closed type.
 //
 // Which instances exist. Instances are made when something names them: the exporter closes the signatures and the bodies of every type and method that is not generic,
 // each closed body names more instances, and the exporter builds those in turn until none is new (IlExporter). A closed type has all its members.
@@ -40,10 +41,10 @@ namespace Tcs;
 public sealed class Instances
 {
     private readonly Compilation _c;
-    // Key of a closed type → the closed type; key of a closed method (`owner key::name<args>`) → the closed method
-    private readonly Dictionary<string, TypeDeclSym> _types = new Dictionary<string, TypeDeclSym>();
-    private readonly Dictionary<string, Symbol> _methods = new Dictionary<string, Symbol>();
-    // The closed names in use (a type's name, or `owner key::name` for a method), so that two keys never share one
+    // The identity of a closed type → the closed type; the identity of a closed method → the closed method
+    private readonly Dictionary<EntityId, TypeDeclSym> _types = new Dictionary<EntityId, TypeDeclSym>();
+    private readonly Dictionary<EntityId, Symbol> _methods = new Dictionary<EntityId, Symbol>();
+    // The names of the closed types, so that two instances never share one
     private readonly HashSet<string> _taken = new HashSet<string>();
     // The closed generic methods of interfaces: each is made in every type that implements the interface
     private readonly List<Symbol> _interfaceMethods = new List<Symbol>();
@@ -230,19 +231,20 @@ public sealed class Instances
     {
         var closedArgs = new List<TypeSym>();
         foreach (var a in args) closedArgs.Add(Argument(a));
-        bool tuple = IsValueTuple(open);
-        string key = tuple ? "(" + ArgsKey(closedArgs).Replace(",", ", ") + ")" : "global::" + open.FullName + "<" + ArgsKey(closedArgs) + ">";
+        var id = InstanceId(open.Id, closedArgs);
         TypeDeclSym? found;
-        if (_types.TryGetValue(key, out found)) return found;
+        if (_types.TryGetValue(id, out found)) return found;
         if (Error != "") return null;
+        bool tuple = IsValueTuple(open);
         if (!tuple && open.Outer == null && open.Namespace != "") return Fail("C specialization requires top-level or nested generic types");
         if ((open.Modifiers & Mods.Partial) != 0) return Fail("C specialization does not support partial generic types");
         if (_types.Count + _methods.Count >= 256) return Fail("C generic specialization exceeds 256 closed classes");
+        string key = tuple ? "(" + ArgsKey(closedArgs).Replace(",", ", ") + ")" : "global::" + open.FullName + "<" + ArgsKey(closedArgs) + ">";
         var name = IlNames.ClosedToken(key);
         if (_c.TypesByFullName.ContainsKey(name) || _taken.Contains(name)) return Fail("C specialization name conflicts with " + name);
         _taken.Add(name);
         var outer = tuple ? null : open.Outer;
-        var t = open.Close(InstanceId(open.Id, closedArgs), name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
+        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : name, outer != null ? open.Namespace : "");
         t.Outer = outer;
         t.Scope = open.Scope;
         t.IsStatic = open.IsStatic;
@@ -252,7 +254,7 @@ public sealed class Instances
         t.Open = open;
         t.OpenArgs = closedArgs;
         t.Closed = _c.Interner.OfDecl(t, null);
-        _types[key] = t;
+        _types[id] = t;
         Types.Add(t);
         foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
         if (open.RecordParams != null)
@@ -297,11 +299,9 @@ public sealed class Instances
         return r;
     }
 
-    // The member m with its types substituted, as a member of owner. Its identity is the open member's instance with the type arguments of owner (when owner is closed),
-    // then methodArgs
-    private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
+    // The identity of the member m of owner closed with methodArgs: the open member's instance with the type arguments of owner (when owner is closed), then methodArgs
+    private EntityId MemberId(Symbol m, TypeDeclSym owner, List<TypeSym>? methodArgs)
     {
-        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs));
         var args = new List<TypeSym>();
         if (owner.OpenArgs != null)
         {
@@ -311,7 +311,14 @@ public sealed class Instances
         {
             foreach (var a in methodArgs) args.Add(a);
         }
-        s.Id = InstanceId(m.Open != null ? m.Open.Id! : m.Id!, args);
+        return InstanceId(m.Open != null ? m.Open.Id! : m.Id!, args);
+    }
+
+    // The member m with its types substituted, as a member of owner
+    private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
+    {
+        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs));
+        s.Id = MemberId(m, owner, methodArgs);
         s.Owner = owner;
         s.IsStatic = m.IsStatic;
         if (m.Params != null)
@@ -360,32 +367,31 @@ public sealed class Instances
         var owner = generic.Owner!;
         var closedArgs = new List<TypeSym>();
         foreach (var a in args) closedArgs.Add(Argument(a));
-        string argsKey = ArgsKey(closedArgs);
-        string key = Key(Self(owner)) + "::" + IlNames.MethodName(generic) + "<" + argsKey + ">";
+        var id = MemberId(generic, owner, closedArgs);
         Symbol? found;
-        if (_methods.TryGetValue(key, out found)) return found;
+        if (_methods.TryGetValue(id, out found)) return found;
         if (Error != "") return null;
         // A method that implements a generic method of an interface is made with it, under its name
         var declared = InterfaceMethod(generic);
         if (declared != generic)
         {
             if (Method(declared, closedArgs) == null) return null;
-            if (_methods.TryGetValue(key, out found)) return found;
+            if (_methods.TryGetValue(id, out found)) return found;
         }
         if (_types.Count + _methods.Count >= 256)
         {
             Error = "C generic specialization exceeds 256 closed classes";
             return null;
         }
-        return Add(generic, owner, key, closedArgs);
+        return Add(generic, owner, closedArgs);
     }
 
     // The symbol of a closed generic method. Its name in the symbol table is not the name of a member the program can write (`<`), and its text in the IL comes from IlNames.MethodName
-    private Symbol? Add(Symbol generic, TypeDeclSym owner, string key, List<TypeSym> closedArgs)
+    private Symbol? Add(Symbol generic, TypeDeclSym owner, List<TypeSym> closedArgs)
     {
         var s = Member(generic, owner, generic.Name + "<" + ArgsKey(closedArgs) + ">", null, closedArgs);
         s.MethodArgs = closedArgs;
-        _methods[key] = s;
+        _methods[s.Id!] = s;
         owner.AddMember(s);
         Methods.Add(s);
         if (owner.IsInterface)
@@ -418,10 +424,8 @@ public sealed class Instances
         {
             if (m.Kind == SymKind.Method && m.TypeParams != null && IlNames.MethodName(m) == IlNames.MethodName(generic)) impl = m;
         }
-        if (impl == null) return;
-        string key = Key(Self(type)) + "::" + IlNames.MethodName(impl) + "<" + ArgsKey(declared.MethodArgs!) + ">";
-        if (_methods.ContainsKey(key)) return;
-        Add(impl, type, key, declared.MethodArgs!);
+        if (impl == null || _methods.ContainsKey(MemberId(impl, type, declared.MethodArgs))) return;
+        Add(impl, type, declared.MethodArgs!);
     }
 
     // The generic method of an interface that a method of a class implements (the method itself when there is none)
@@ -459,13 +463,7 @@ public sealed class Instances
 
     // ---- Keys ----
 
-    // The type a declaration is, as a key names it
-    private static TypeSym Self(TypeDeclSym t)
-    {
-        return t.Closed != null ? t.Closed : t.SelfType();
-    }
-
-    // The key of a type: the generic and its type arguments as C# writes them. Tuple element names and the `?` of a reference type do not make distinct types
+    // The key of a type, which names a closed type: the generic and its type arguments as C# writes them, without tuple element names and the `?` of a reference type
     private static string Key(TypeSym t)
     {
         switch (t.Kind)
