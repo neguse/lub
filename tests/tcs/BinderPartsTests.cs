@@ -61,8 +61,7 @@ public class BinderPartsTests
         {
             var file = new SourceFile(C.Files.Count + _files++, "expr.cs", text, false);
             var diags = new Diagnostics();
-            var tokens = new Lexer(file, diags, 0, file.Bytes.Length).Tokenize();
-            var e = new Parser(file, diags, tokens).Expression();
+            var e = new Parser(file, diags, Lexer.Tokens(file, diags)).Expression();
             Assert.Equal(0, diags.ErrorCount);
             return e;
         }
