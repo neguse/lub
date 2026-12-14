@@ -577,45 +577,52 @@ public class FlowTests
         }
         """;
 
-    [Fact]
-    public void FlowAnalysis_IsAFunctionOfOneBoundBody()
+    private static (List<Diagnostic> Reported, Compilation Declarations) Compiled(string source)
     {
         var inputs = new TcsInputs();
-        inputs.Source("p.cs", Program);
+        inputs.Source("p.cs", source);
         var session = new Session("") { KeepDeclarations = true };
         inputs.AddTo(session);
         var reported = session.Compile().Diagnostics;
-        var c = session.Declarations!;
-        var p = c.Types.Single(t => t.Name == "P");
-        // The diagnostics of the statements, and what is said of the end: end reached, and the out parameters unassigned there
-        string Says(BoundBody body)
-        {
-            var flow = Flow.Analyze(body);
-            var said = flow.Diagnostics.Select(d => d.Code).ToList();
-            if (flow.EndReachable) said.Add("end");
-            said.AddRange(flow.UnassignedAtEnd.Select(l => "unassigned " + l.Name));
-            return string.Join(" ", said);
-        }
+        return (reported, session.Declarations!);
+    }
+
+    private static BoundBody BodyOf(Compilation c, string member)
+    {
+        var m = c.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
+        return (member == "G" ? c.Bodies.Getter(m) : c.Bodies.Body(m))!;
+    }
+
+    // What the analysis of a body gives: the code of each diagnostic (with its position in the body and its message when detailed),
+    // whether control reaches the end, and the out parameters unassigned there
+    private static string Says(BoundBody body, bool detailed = false)
+    {
+        var flow = Flow.Analyze(body);
+        var said = flow.Diagnostics.Select(d => detailed ? d.Code + "@" + d.Pos + " " + d.Message : d.Code).ToList();
+        if (flow.EndReachable) said.Add("end");
+        said.AddRange(flow.UnassignedAtEnd.Select(l => "unassigned " + l.Name));
+        return string.Join(" | ", said);
+    }
+
+    [Fact]
+    public void FlowAnalysis_IsAFunctionOfOneBoundBody()
+    {
+        var (reported, c) = Compiled(Program);
         var expected = new (string Member, string Says)[]
         {
             ("Gives", "end"),
             ("G", "end"),
-            ("Reads", "CS0165 end"),
-            ("Early", "CS0177 end"),
-            ("Never", "end unassigned r"),
-            ("ReadOut", "CS0269 end"),
-            ("Falls", "CS0163 end"),
-            ("Lambda", "CS1643 end"),
+            ("Reads", "CS0165 | end"),
+            ("Early", "CS0177 | end"),
+            ("Never", "end | unassigned r"),
+            ("ReadOut", "CS0269 | end"),
+            ("Falls", "CS0163 | end"),
+            ("Lambda", "CS1643 | end"),
         };
-        BoundBody BodyOf(string name)
-        {
-            var m = p.Members.Single(x => x.Name == name);
-            return (name == "G" ? c.Bodies.Getter(m) : c.Bodies.Body(m))!;
-        }
         // After the compile, when nothing of the binder is left, and in the reverse order: each body says what it says, every time, and stays as it was
         foreach (var (member, says) in expected.Reverse())
         {
-            var body = BodyOf(member);
+            var body = BodyOf(c, member);
             var tree = body.Bound();
             Assert.Equal(says, Says(body));
             Assert.Equal(says, Says(body));
@@ -624,7 +631,7 @@ public class FlowTests
         // The compile reports what the analysis gives, at the position in the body it gives
         foreach (var (member, _) in expected)
         {
-            var body = BodyOf(member);
+            var body = BodyOf(c, member);
             foreach (var d in Flow.Analyze(body).Diagnostics)
             {
                 Assert.Contains(reported, r => r.Code == d.Code && r.File == body.File && r.Pos == body.Anchor + d.Pos);
@@ -632,5 +639,14 @@ public class FlowTests
         }
         Assert.Equal(2, reported.Count(r => r.Code == "CS0161"));
         Assert.Equal(2, reported.Count(r => r.Code == "CS0177"));
+        // The same bodies further down the file, bound by another compile: an equal tree gives an equal answer, positions in the body included
+        var (_, moved) = Compiled("// The same program, three lines down\n\n\n" + Program);
+        foreach (var (member, _) in expected)
+        {
+            BoundBody a = BodyOf(c, member), b = BodyOf(moved, member);
+            Assert.NotEqual(a.Anchor, b.Anchor);
+            Assert.Equal(a.Bound(), b.Bound());
+            Assert.Equal(Says(a, true), Says(b, true));
+        }
     }
 }
