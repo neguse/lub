@@ -115,7 +115,13 @@ static void print_usage(void) {
           "  -h, --help                 show this help\n"
           "\n"
           "env:\n"
-          "  LUB_BACKEND                d3d12|vulkan|metal|sdlgpu|openxr\n"
+          "  LUB_BACKEND                <backend>[:<device>] (no device = the "
+          "GPU)\n"
+          "                             backend: "
+          "d3d12|vulkan|metal|sdlgpu|openxr\n"
+          "                             device: warp (d3d12), "
+          "lavapipe|swiftshader|<icd>.json\n"
+          "                             (vulkan, sdlgpu)\n"
           "  LUB_PROFILE=1              enable CPU profiler "
           "(LUB_PROFILE_START_FRAME/FRAME/EVERY/LABEL)");
 }

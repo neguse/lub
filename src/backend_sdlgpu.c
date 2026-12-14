@@ -254,11 +254,20 @@ static void sg_destroy_dummies(void) {
 }
 
 static bool sg_init(Process *proc) {
-  g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, NULL);
+  // With a Vulkan ICD chosen (sdlgpu:lavapipe), only SDL_GPU's Vulkan driver
+  // may draw: if it failed, SDL would fall back to another driver, which draws
+  // with the GPU instead of the ICD
+  g_device = SDL_CreateGPUDevice(
+      SDL_GPU_SHADERFORMAT_SPIRV, true,
+      proc->backend.device == BACKEND_DEVICE_VK_ICD ? "vulkan" : NULL);
   if (!g_device) {
     SDL_Log("SDL_CreateGPUDevice failed: %s", SDL_GetError());
     return false;
   }
+  SDL_Log("sdlgpu: adapter: %s (%s)",
+          SDL_GetStringProperty(SDL_GetGPUDeviceProperties(g_device),
+                                SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"),
+          SDL_GetGPUDeviceDriver(g_device));
   if (!SDL_ClaimWindowForGPUDevice(g_device, proc->window)) {
     SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
     SDL_DestroyGPUDevice(g_device);

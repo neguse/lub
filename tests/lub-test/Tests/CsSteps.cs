@@ -21,13 +21,14 @@ public static class CsSteps
         // The backend reuses the binds of the previous draw; each draw must still render with its own state.
         // The frame in which a readback arrives is the same on every backend, and without --readback-fixed-latency it does not wait for the GPU.
         // sdlgpu is covered by the runtime tests, so these run on the backend the OS has besides it
-        string direct = site.Linux ? "vulkan" : site.Backend;
-        yield return new Test($"cs.TestDrawStateReuse.{direct}", ["cs", "cs-steps", direct], run => CsRuntime.OnVm(run, "TestDrawStateReuse", direct, list.Args));
+        string direct = site.Linux ? site.Pair("vulkan") : site.Backend;
+        string directName = Site.BackendOf(direct);
+        yield return new Test($"cs.TestDrawStateReuse.{directName}", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, "TestDrawStateReuse", direct, list.Args));
         foreach (var entry in new[] { "TestReadbackFixedLatency", "TestReadbackNoWait" })
-            yield return new Test($"cs.{entry}.{direct}.nowait", ["cs", "cs-steps", direct], run => CsRuntime.OnVm(run, entry, direct, []));
+            yield return new Test($"cs.{entry}.{directName}.nowait", ["cs", "cs-steps", directName], run => CsRuntime.OnVm(run, entry, direct, []));
         // A fragment shader writes to a storage texture, which sdlgpu cannot do, so this runs on vulkan only
         if (site.Linux)
-            yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", "vulkan", list.Args));
+            yield return new Test("cs.TestUnboundStorage.vulkan", ["cs", "cs-steps", "vulkan"], run => CsRuntime.OnVm(run, "TestUnboundStorage", site.Pair("vulkan"), list.Args));
 
         if (site.Linux)
         {
@@ -157,10 +158,10 @@ public static class CsSteps
             await Prepare.Target(run, "lub_shared");
             var module = await Prepare.SampleModule(run, "00_hello");
             string[] args = ["--capture-frame", "30", "--fixed-dt", CsRuntime.FixedDt, "--digest"];
-            var vm = await CsRuntime.OnVm(run, "Hello00", "d3d12", ["--capture", Path.Combine(run.Temp, "vm.png"), .. args], module: module);
+            var vm = await CsRuntime.OnVm(run, "Hello00", site.Backend, ["--capture", Path.Combine(run.Temp, "vm.png"), .. args], module: module);
             await run.Must("dotnet", ["build", "dotnet/SampleRunner", "-p:Sample=00_hello", "-nologo", "-v", "q"], timeout: TimeSpan.FromMinutes(20));
             var dotnet = await run.Headless(site.Path_("dotnet", "SampleRunner", "bin", "00_hello", "lub-sample-00_hello.exe"),
-                ["--capture", Path.Combine(run.Temp, "dotnet.png"), .. args], "d3d12", Prepare.NativeLib(site));
+                ["--capture", Path.Combine(run.Temp, "dotnet.png"), .. args], site.Backend, Prepare.NativeLib(site));
             run.Check(dotnet.Ok, ".NET execution exited with " + dotnet.ExitCode);
             SameDigests(run, "the tcs VM player", vm, ".NET execution", dotnet);
         });

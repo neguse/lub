@@ -9,7 +9,7 @@
 
 #if defined(LUB_HAS_OPENXR)
 static bool enabled(App *app) {
-  return !app->xr_hidden && strcmp(app->proc->backend_name, "openxr") == 0;
+  return !app->xr_hidden && app->proc->backend.kind == BACKEND_OPENXR;
 }
 #endif
 

@@ -49,11 +49,20 @@ public sealed class Site
 
     public string Lub => Exe("lub");
 
-    /// <summary>The backends the tests run on here. On Linux both render through lavapipe.</summary>
-    public string[] Backends => Windows ? ["d3d12"] : Mac ? ["metal"] : ["sdlgpu", "vulkan"];
+    /// <summary>The graphics backend and device pairs the tests draw with here, as LUB_BACKEND takes them.
+    /// Where the OS has a CPU rasterizer the tests draw with it, so that what they draw is the same on every machine: Linux Mesa lavapipe (both backends render through it), Windows WARP.
+    /// macOS draws with the real GPU. Linux without lavapipe draws with the machine's Vulkan driver, and its captures do not match the goldens.
+    /// A test is named and labeled by the backend part, as the goldens are.</summary>
+    public string[] Backends => Windows ? ["d3d12:warp"] : Mac ? ["metal"] : Lavapipe ? ["sdlgpu:lavapipe", "vulkan:lavapipe"] : ["sdlgpu", "vulkan"];
 
-    /// <summary>The backend used when a test needs only one.</summary>
+    /// <summary>The pair used when a test needs only one.</summary>
     public string Backend => Backends[0];
+
+    /// <summary>The pair of Backends that draws with the backend.</summary>
+    public string Pair(string backend) => Backends.First(pair => BackendOf(pair) == backend);
+
+    /// <summary>The backend part of a pair ("vulkan" of "vulkan:lavapipe").</summary>
+    public static string BackendOf(string pair) => pair.Split(':')[0];
 
     /// <summary>Runs a preparation once, however many tests ask for it. A failed preparation fails every test that asked.</summary>
     public Task Need(string key, Func<Task> prepare) =>
@@ -83,31 +92,31 @@ public sealed class Site
     /// <summary>An X display number for an Xvfb of one run. Never given twice: a server that is still shutting down holds its number, and a new one with the same number fails to start.</summary>
     public int TakeDisplay() => Interlocked.Increment(ref _display);
 
-    /// <summary>The Mesa lavapipe ICD file (the CPU Vulkan the Linux captures are defined by). null if not installed.</summary>
-    public string? Lavapipe { get; } = Directory.Exists("/usr/share/vulkan/icd.d")
-        ? Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json").Order().FirstOrDefault()
+    /// <summary>Whether Mesa lavapipe (the CPU Vulkan the Linux captures are defined by) is installed.</summary>
+    public bool Lavapipe { get; } = Directory.Exists("/usr/share/vulkan/icd.d") && Directory.GetFiles("/usr/share/vulkan/icd.d", "lvp_icd*.json").Length > 0;
+
+    /// <summary>The manifest of the SwiftShader Vulkan ICD that Chrome brings (Google Chrome, or a Chromium of Playwright). null if there is none.</summary>
+    public string? SwiftShader { get; } = OperatingSystem.IsLinux()
+        ? new[] { "/opt/google/chrome" }
+            .Concat(Directory.Exists(Playwright) ? Directory.GetDirectories(Playwright).Order(StringComparer.Ordinal).SelectMany(Directory.GetDirectories) : [])
+            .Select(dir => Path.Combine(dir, "vk_swiftshader_icd.json")).FirstOrDefault(File.Exists)
         : null;
 
+    private static string Playwright => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "ms-playwright");
+
     /// <summary>How to start a program that opens a window where there may be no display: fills env, and returns the program and the arguments to start.
-    /// Windows renders with WARP and macOS with the real GPU. On Linux, Mesa lavapipe (CPU Vulkan) is forced instead of any GPU driver, so that captures are the same on every machine;
-    /// the window goes to the display that is there, else to an X server of its own (xvfb-run), else nowhere (SDL_VIDEO_DRIVER=offscreen).
-    /// Without lavapipe the program runs on the machine's Vulkan driver and its captures do not match the goldens.</summary>
+    /// The program draws with the pair that env or the environment names in LUB_BACKEND, else with the first of Backends.
+    /// On Linux the window goes to the display that is there, else to an X server of its own (xvfb-run), else nowhere (SDL_VIDEO_DRIVER=offscreen).
+    /// Without lavapipe the window always goes nowhere.</summary>
     public (string Program, string[] Arguments) Headless(string exe, string[] args, IDictionary<string, string?> env)
     {
-        if (Windows)
-        {
-            env.TryAdd("LUB_D3D12_WARP", "1");
-            return (exe, args);
-        }
-        if (Mac) return (exe, args);
-        if (Lavapipe is not { } icd)
+        if (!env.ContainsKey("LUB_BACKEND") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LUB_BACKEND"))) env["LUB_BACKEND"] = Backend;
+        if (!Linux) return (exe, args);
+        if (!Lavapipe)
         {
             env.TryAdd("SDL_VIDEO_DRIVER", "offscreen");
             return (exe, args);
         }
-        env["VK_ICD_FILENAMES"] = icd;
-        // The modern Vulkan loader reads this one; older ones need the legacy name above
-        env["VK_DRIVER_FILES"] = icd;
         string? Current(string name) => env.TryGetValue(name, out var set) ? set : Environment.GetEnvironmentVariable(name);
         if (Current("DISPLAY") is { Length: > 0 } || Current("WAYLAND_DISPLAY") is { Length: > 0 }) return (exe, args);
         if (Which("xvfb-run") == null)

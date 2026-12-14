@@ -753,10 +753,10 @@ bool dx_init(Process *proc) {
   }
 
   // Prefer the high-performance adapter when the OS knows the difference.
-  // LUB_D3D12_WARP=1 forces the WARP software rasterizer — deterministic
-  // CPU rendering for golden image tests (the lavapipe of D3D12).
+  // The device warp (LUB_BACKEND=d3d12:warp) is the WARP software rasterizer —
+  // deterministic CPU rendering for golden image tests (the lavapipe of D3D12).
   ComPtr<IDXGIAdapter1> adapter;
-  if (getenv("LUB_D3D12_WARP") != nullptr) {
+  if (proc->backend.device == BACKEND_DEVICE_WARP) {
     if (FAILED(g.factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)))) {
       SDL_Log("d3d12: EnumWarpAdapter failed");
       return false;

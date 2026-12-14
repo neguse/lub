@@ -11,6 +11,7 @@ public static class Catalog
         tests.AddRange(Tests.CsSteps.All(site));
         tests.AddRange(Tests.CsSteps.ShaderCache(site));
         tests.AddRange(Tests.CsSteps.DotnetSample(site));
+        tests.AddRange(Tests.Backends.All(site));
         tests.AddRange(Tests.Golden.All(site));
         tests.AddRange(Tests.Kit.All(site));
 #if WEB

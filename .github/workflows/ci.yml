@@ -403,7 +403,7 @@ jobs:
         shell: bash
         run: |
           ls -1 build-release/D3D12
-          LUB_BACKEND=d3d12 LUB_D3D12_WARP=1 ./build-release/lub.exe tests/cs/.lub/all.tcsb --entry TestIndexedDraw \
+          LUB_BACKEND=d3d12:warp ./build-release/lub.exe tests/cs/.lub/all.tcsb --entry TestIndexedDraw \
             --capture "$RUNNER_TEMP/info.png" --capture-frame 1 --fixed-dt 0.0166666666666667 2>&1 \
             | grep -E '^d3d12:'
 

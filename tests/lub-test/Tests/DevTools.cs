@@ -152,11 +152,8 @@ public static class DevTools
         var env = new Dictionary<string, string?> { ["LUB_TCS"] = launcher == "direct" ? tcs["LUB_TCS"] : null };
         // No window is needed, and the Linux CI has no display
         if (site.Linux) env["SDL_VIDEO_DRIVER"] = "offscreen";
-        if (site.Windows)
-        {
-            env["LUB_BACKEND"] = "d3d12";
-            env["LUB_D3D12_WARP"] = "1";
-        }
+        // The pair the tests draw with here (WARP on Windows, whose CI has no GPU)
+        env["LUB_BACKEND"] = site.Backend;
         // Killed at once, lub gets no capture, so that it does not end by itself
         string[] capture = how == "exit" ? ["--capture", Path.Combine(dir, "out.png"), "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt] : [];
         var lub = run.Start(site.Lub, [Path.Combine(dir, token + ".csproj"), .. capture], env);

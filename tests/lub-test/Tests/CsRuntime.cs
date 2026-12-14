@@ -22,7 +22,7 @@ public sealed class CsList
 }
 
 /// <summary>The runtime tests of tests/cs: lub runs one entry of the module of all of tests/cs, and the exit code is the result.
-/// Each runs on every backend of the OS with the tcs VM player, and once on .NET execution (the backend is inside the C runtime, which .NET execution shares).</summary>
+/// Each runs on every backend and device pair of the OS with the tcs VM player, and once on .NET execution (the backend is inside the C runtime, which .NET execution shares).</summary>
 public static class CsRuntime
 {
     // The frame time that makes a run the same on every machine
@@ -33,8 +33,8 @@ public static class CsRuntime
         var list = new CsList(site);
         foreach (var name in list.Runtime)
         {
-            foreach (var backend in site.Backends)
-                yield return new Test($"cs.{name}.{backend}", ["cs", "cs-vm", backend], run => OnVm(run, name, backend, list.Args));
+            foreach (var pair in site.Backends)
+                yield return new Test($"cs.{name}.{Site.BackendOf(pair)}", ["cs", "cs-vm", Site.BackendOf(pair)], run => OnVm(run, name, pair, list.Args));
             // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
             if (site.Linux && !list.DotnetSkip.Contains(name))
                 yield return new Test($"cs.{name}.dotnet", ["cs", "cs-dotnet"], run => OnDotnet(run, name, list.Args));
@@ -57,20 +57,22 @@ public static class CsRuntime
         return new Released(gate);
     }
 
-    /// <summary>Runs one entry on the tcs VM player and returns the output. Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
-    public static async Task<Output> OnVm(Run run, string entry, string backend, IEnumerable<string> args, IDictionary<string, string?>? env = null,
+    /// <summary>Runs one entry on the tcs VM player, drawing with the backend and device pair, and returns the output.
+    /// Fails unless it exits with 0 (and, on D3D12, unless the debug layer stays silent).</summary>
+    public static async Task<Output> OnVm(Run run, string entry, string pair, IEnumerable<string> args, IDictionary<string, string?>? env = null,
         string? cwd = null, string? module = null)
     {
         await Prepare.Lub(run);
         if (module == null) await Prepare.CsTests(run);
         var all = new Dictionary<string, string?>(env ?? new Dictionary<string, string?>());
+        bool d3d12 = Site.BackendOf(pair) == "d3d12";
         // The debug layer of D3D12 reports what the backend did wrong; an error there fails the test
-        if (backend == "d3d12") all.TryAdd("LUB_D3D12_DEBUG", "1");
+        if (d3d12) all.TryAdd("LUB_D3D12_DEBUG", "1");
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(run.Site.Lub, [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args], backend, all, cwd);
-        run.Check(output.Ok, $"{entry} ({backend}) exited with {output.ExitCode}");
-        if (backend == "d3d12")
+            output = await run.Headless(run.Site.Lub, [module ?? Prepare.AllTcsb(run.Site), "--entry", entry, .. args], pair, all, cwd);
+        run.Check(output.Ok, $"{entry} ({pair}) exited with {output.ExitCode}");
+        if (d3d12)
         {
             run.Check(!System.Text.RegularExpressions.Regex.IsMatch(output.Text, @"d3d12\[[^]]*\] (CORRUPTION|ERROR):"), "the D3D12 debug layer reported errors");
             // A debug layer that did not load reports nothing, and every test would pass unchecked

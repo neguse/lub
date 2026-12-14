@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.h"
+#include "backend_choice.h"
 #include "capture.h"
 #include "digest.h"
 #include "input.h"
@@ -73,13 +74,14 @@ typedef struct Process {
   // so the swapchain is only ever rebuilt at frame start.
   bool pending_resize;
 
-  // Backend selection. process_init sets phase = PRE_BACKEND and backend_name
-  // from env LUB_BACKEND (unset = platform default: Windows "d3d12",
-  // Linux "vulkan", Apple "metal", wasm "webgpu", else "sdlgpu"). The game's
-  // App.Config() may overwrite backend_name during OnInit (PRE_BACKEND only).
-  // app_backend_init flips phase to POST_BACKEND after init() succeeds.
+  // The backend and its device. process_init sets phase = PRE_BACKEND and
+  // backend from the host's choice or env LUB_BACKEND (neither = the
+  // platform's default backend on its GPU: Windows d3d12, Linux vulkan, Apple
+  // metal, wasm webgpu, else sdlgpu). The game's App.Config() may replace it
+  // during OnInit (PRE_BACKEND only). app_backend_init flips phase to
+  // POST_BACKEND after init() succeeds.
   AppPhase phase;
-  char backend_name[16];
+  BackendChoice backend;
 
   // Gamepads by player slot. A slot keeps its pad until that pad is removed.
   SDL_Gamepad *gamepads[LUB_GAMEPAD_SLOTS];
@@ -262,8 +264,10 @@ typedef struct App {
   float xr_vp[2][16];
 } App;
 
-// Call after SDL_Init. Decides the default backend and creates the window
-bool process_init(Process *proc);
+// Call after SDL_Init. Decides the backend and creates the window.
+// backend is the host's choice (LubHostOpts.backend); len 0 = env LUB_BACKEND.
+// false if the choice is invalid (logged)
+bool process_init(Process *proc, LubStr backend);
 // Shut down the backend and destroy the window (after every app_shutdown,
 // before SDL_Quit)
 void process_shutdown(Process *proc);

@@ -33,11 +33,9 @@ public static class Leaks
     {
         var site = run.Site;
         await Prepare.Lub(run);
-        run.Check(site.Lavapipe != null, "the leak tests need Mesa lavapipe (install vulkan-swrast on Arch, mesa-vulkan-drivers on Debian)");
         int frames = site.LeakFrames;
         var env = await Prepare.TcsEnv(run);
-        env["VK_ICD_FILENAMES"] = site.Lavapipe;
-        env["VK_DRIVER_FILES"] = site.Lavapipe;
+        env["LUB_BACKEND"] = "vulkan:lavapipe";
         env["SDL_VIDEO_DRIVER"] = "offscreen";
         env["DISPLAY"] = null;
         env["WAYLAND_DISPLAY"] = null;
