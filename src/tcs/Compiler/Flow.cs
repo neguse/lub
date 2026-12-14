@@ -2,13 +2,12 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// What is known at one point of a body: whether control reaches it (C# §13.2), and which tracked locals are assigned on every path to it (C# §9.4.4).
-// The two are separate facts. Control reaches the code after `if (c || true) return;`, because only a condition that is a constant as a whole decides
-// what control reaches; yet every local counts as assigned there, because no evaluation of `c || true` gives false.
+// What is known at one point of a body: which tracked locals are assigned on every path to it (C# §9.4.4).
+// What control reaches is a separate fact (Reach): control reaches the code after `if (c || true) return;`, because only a condition that is a constant
+// as a whole decides what control reaches; yet every local counts as assigned there, because no evaluation of `c || true` gives false.
 public sealed class FlowState
 {
-    public bool Reachable = true;
-    // Every local counts as assigned: no path leads here (control does not reach it, or it is the state of a condition for a value it never has)
+    // Every local counts as assigned: no path leads here (a return, a break or a continue left before it, or it is the state of a condition for a value it never has)
     private bool _all;
     // null while no tracked local is assigned. A body tracks few locals: a list is searched faster than a set is made
     private List<LocalSym>? _assigned;
@@ -16,31 +15,20 @@ public sealed class FlowState
     public FlowState Copy()
     {
         var s = new FlowState();
-        s.Reachable = Reachable;
         s._all = _all;
         if (_assigned != null) s._assigned = new List<LocalSym>(_assigned);
         return s;
     }
 
-    // The state where control does not come
-    public static FlowState Dead()
+    // The state no path leads to
+    public static FlowState None()
     {
         var s = new FlowState();
-        s.Reachable = false;
         s._all = true;
         return s;
     }
 
-    // The state of a condition for the value it never has, where control reaches the condition as it reaches this state
-    public FlowState Never()
-    {
-        var s = new FlowState();
-        s.Reachable = Reachable;
-        s._all = true;
-        return s;
-    }
-
-    // The point two paths meet at: control reaches it when it reaches either, and a local is assigned when both paths assign it
+    // The point two paths meet at: a local is assigned when both paths assign it
     public static FlowState Join(FlowState a, FlowState b)
     {
         FlowState s;
@@ -57,7 +45,6 @@ public sealed class FlowState
                 }
             }
         }
-        s.Reachable = a.Reachable || b.Reachable;
         return s;
     }
 
@@ -75,10 +62,7 @@ public sealed class FlowState
 // - CS0165: a local that is not assigned where it is declared (LocalSym.Tracked: no initializer, the variable of a pattern, `out var`) is read at a point where it is not assigned.
 // - CS0269: an out parameter is read at a point where it is not assigned.
 // - CS0177: a return is reached at a point where an out parameter is not assigned. For the end of the body the binder reports it, from AssignedAtEnd.
-// - CS1643: control reaches the end of the body of a function value that gives a value.
-// - CS0163: control reaches the end of a switch section.
-// - Whether control reaches the end of the body (EndReachable): the binder reports CS0161 for a body that gives a value.
-// What control reaches is decided as C# decides it (§13.2): from the statements and from conditions that are constants, not from what a condition computes.
+// - CS1643: control reaches the end of the body of a function value that gives a value (what control reaches is Reach's).
 //
 // Each node kind has one transfer: what the state is after it, given the state before it. A condition has two states after it, one for true and one for false
 // (Cond): `&&`, `||`, `!` and a constant give different ones. A loop needs no iteration: its body only adds assignments, so the state where the body starts is
@@ -99,16 +83,10 @@ public sealed class Flow
     private List<bool> _isLoop = new List<bool>();
     // A local is reported once in a body
     private readonly HashSet<LocalSym> _reported = new HashSet<LocalSym>();
-    // Inside a function value made where control does not reach: every local counts as assigned there
-    private int _unreached;
-
     // The out parameters of the body being checked (null: none, and inside a function value)
     private List<LocalSym>? _outs;
     // The state at the end of the body Body checked last
     private FlowState _end = new FlowState();
-
-    // Whether control reaches the end of the body Body checked last
-    public bool EndReachable;
 
     // Whether a tracked local is assigned at the end of the body Body checked last
     public bool AssignedAtEnd(LocalSym local) => !local.Tracked || _end.Has(local);
@@ -127,10 +105,8 @@ public sealed class Flow
         _continues.Clear();
         _isLoop.Clear();
         _reported.Clear();
-        _unreached = 0;
         Block(body);
         _end = _s;
-        EndReachable = _s.Reachable;
     }
 
     // ---- Statements ----
@@ -153,7 +129,7 @@ public sealed class Flow
         }
         else if (s is BoundIf branch)
         {
-            Branch(branch.Cond);
+            Cond(branch.Cond);
             var otherwise = _whenFalse;
             _s = _whenTrue;
             Block(branch.Then);
@@ -165,18 +141,18 @@ public sealed class Flow
         else if (s is BoundReturn ret)
         {
             if (ret.Value != null) Expr(ret.Value);
-            if (_outs != null && _s.Reachable)
+            if (_outs != null)
             {
                 foreach (var o in _outs)
                 {
                     if (o.Tracked && !_s.Has(o)) Report("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", ret.Origin);
                 }
             }
-            _s = FlowState.Dead();
+            _s = FlowState.None();
         }
         else if (s is BoundWhile loop)
         {
-            Branch(loop.Cond);
+            Cond(loop.Cond);
             var exit = _whenFalse;
             PushTarget(true);
             _s = _whenTrue;
@@ -197,7 +173,7 @@ public sealed class Flow
             // A continue goes to the test
             var again = _continues[_continues.Count - 1];
             if (again != null) _s = FlowState.Join(_s, again);
-            Branch(repeat.Cond);
+            Cond(repeat.Cond);
             _s = JoinBreaks(PopTarget(), _whenFalse);
         }
         else if (s is BoundCount count)
@@ -246,9 +222,9 @@ public sealed class Flow
         {
             int at = _labels.IndexOf(leave.Label);
             if (at >= 0) _left[at] = _left[at] == null ? _s.Copy() : FlowState.Join(_left[at]!, _s);
-            _s = FlowState.Dead();
+            _s = FlowState.None();
         }
-        else if (s is BoundNoMatch) _s = FlowState.Dead();
+        else if (s is BoundNoMatch) _s = FlowState.None();
     }
 
     private void Switch(BoundSwitch choice)
@@ -266,7 +242,7 @@ public sealed class Flow
             if (constant != null)
             {
                 int match = Reach.SectionMatch(section, constant);
-                if (match == 0) _s = FlowState.Dead();
+                if (match == 0) _s = FlowState.None();
                 else if (match == 2) always = true;
             }
             if (section.Default || Reach.AlwaysRuns(section, choice.Input.Type)) always = true;
@@ -281,10 +257,9 @@ public sealed class Flow
             }
             _s = start ?? before;
             Block(section.Body);
-            if (_s.Reachable) Report("CS0163", "Control cannot fall through from one case label to another", section.Origin);
         }
         var left = PopTarget();
-        _s = always ? FlowState.Dead() : entry;
+        _s = always ? FlowState.None() : entry;
         if (left != null) _s = FlowState.Join(_s, left);
     }
 
@@ -332,19 +307,10 @@ public sealed class Flow
             var met = targets[i];
             targets[i] = met == null ? _s.Copy() : FlowState.Join(met, _s);
         }
-        _s = FlowState.Dead();
+        _s = FlowState.None();
     }
 
     // ---- Expressions ----
-
-    // The condition a statement branches on. Control does not reach the branch of the value a constant condition never has;
-    // a condition that is not a constant as a whole (`c || true`) leaves both branches reachable
-    private void Branch(BoundExpr cond)
-    {
-        Cond(cond);
-        if (Reach.IsConstant(cond, true)) _whenFalse = FlowState.Dead();
-        else if (Reach.IsConstant(cond, false)) _whenTrue = FlowState.Dead();
-    }
 
     // A condition: leaves the state for true in _whenTrue, the state for false in _whenFalse, and their join in _s
     private void Cond(BoundExpr e)
@@ -354,11 +320,11 @@ public sealed class Flow
         if (Reach.IsConstant(e, true))
         {
             t = _s.Copy();
-            f = _s.Never();
+            f = FlowState.None();
         }
         else if (Reach.IsConstant(e, false))
         {
-            t = _s.Never();
+            t = FlowState.None();
             f = _s.Copy();
         }
         else if (e is BoundUnary not && not.Op == BoundUnaryOp.BoolNot)
@@ -391,7 +357,7 @@ public sealed class Flow
             Expr(test.Input);
             t = _s.Copy();
             if (test.Local != null && test.Local.Tracked) t.Assign(test.Local);
-            f = Reach.AlwaysMatches(test.Pattern, test.Input.Type) ? _s.Never() : _s.Copy();
+            f = Reach.AlwaysMatches(test.Pattern, test.Input.Type) ? FlowState.None() : _s.Copy();
         }
         else
         {
@@ -503,7 +469,7 @@ public sealed class Flow
 
     private void Written(BoundExpr target)
     {
-        if (target is BoundLocal local && _s.Reachable) Assign(local.Local);
+        if (target is BoundLocal local) Assign(local.Local);
     }
 
     private void Assign(LocalSym local)
@@ -514,7 +480,7 @@ public sealed class Flow
     private void Read(BoundLocal read)
     {
         var local = read.Local;
-        if (!local.Tracked || _unreached > 0 || _s.Has(local) || _reported.Contains(local)) return;
+        if (!local.Tracked || _s.Has(local) || _reported.Contains(local)) return;
         _reported.Add(local);
         if (local.IsParam) Report("CS0269", "Use of unassigned out parameter '" + local.Name + "'", read.Origin);
         else Report("CS0165", "Use of unassigned local variable '" + local.Name + "'", read.Origin);
@@ -526,7 +492,7 @@ public sealed class Flow
     }
 
     // The body of a function value: it starts with the state where the value is made, its jumps stay in it, and what it assigns is not assigned outside.
-    // Control reaches the start of the body whether or not it reaches where the value is made: the body is a body of its own
+    // Control reaches the start of the body whether or not it reaches where the value is made: the body is a body of its own, and Reach decides what control reaches in it
     private void Lambda(BoundLambda made)
     {
         var outer = _s;
@@ -538,14 +504,11 @@ public sealed class Flow
         _breaks = new List<FlowState?>();
         _continues = new List<FlowState?>();
         _isLoop = new List<bool>();
-        bool unreached = !outer.Reachable;
-        if (unreached) _unreached++;
-        _s = unreached ? new FlowState() : outer.Copy();
+        _s = outer.Copy();
         Block(made.Body);
         var gives = made.Type.Ret;
-        if (_s.Reachable && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
+        if (Reach.EndReachable(made.Body, _diags) && gives != null && gives.Kind != TypeKind.Void && !gives.IsError)
             Report("CS1643", "Not all code paths return a value in lambda expression of type '" + made.Type.Display() + "'", made.Origin);
-        if (unreached) _unreached--;
         _outs = outs;
         _breaks = breaks;
         _continues = continues;

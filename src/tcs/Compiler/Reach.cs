@@ -2,17 +2,26 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Whether control reaches the end of a block whose start it reaches, as C# decides it (§13.2): from the statements and from conditions that are constants,
-// not from what a condition computes. A bound body has no throw and no goto, so control leaves a statement before its end only by a return, a break or a continue.
-// It reads the bound tree the binder gives, before any lowering.
+// What control reaches in a body, as C# decides it (§13.2): from the statements and from conditions that are constants, not from what a condition computes.
+// A bound body has no throw and no goto, so control leaves a statement before its end only by a return, a break or a continue.
+// It reads the bound tree the binder gives, before any lowering. The body of a lambda in the body is a body of its own, which the walk does not enter.
+// This is the one place that decides what control reaches: the binder asks it for a lambda body whose return type it infers, and the flow pass for every body.
 public sealed class Reach
 {
+    // Where the end of a switch section control reaches is reported (CS0163); null: not reported
+    private readonly Diagnostics? _diags;
     // For each loop or switch the walk is inside: whether a break to it is reached, and (a loop) whether a continue to it is reached
     private readonly List<bool> _broke = new List<bool>();
     private readonly List<bool> _continued = new List<bool>();
     private readonly List<bool> _isLoop = new List<bool>();
 
-    public static bool EndReachable(BoundBlock block) => new Reach().Block(block);
+    private Reach(Diagnostics? diags)
+    {
+        _diags = diags;
+    }
+
+    // Whether control reaches the end of a body whose start it reaches. With diags, reports each switch section whose end control reaches (CS0163)
+    public static bool EndReachable(BoundBlock body, Diagnostics? diags) => new Reach(diags).Block(body);
 
     // The statements after one whose end control does not reach are not reached, nor are the jumps in them
     private bool Block(BoundBlock block)
@@ -60,7 +69,8 @@ public sealed class Reach
             Jump(true);
             return false;
         }
-        return !(s is BoundReturn);
+        // The fault of a switch expression none of whose arms matched (after the patterns are lowered) does not return either
+        return !(s is BoundReturn || s is BoundNoMatch);
     }
 
     // A loop whose condition is not a constant: its end is reached
@@ -88,8 +98,12 @@ public sealed class Reach
                 else if (match == 2) always = true;
             }
             if (section.Default || AlwaysRuns(section, choice.Input.Type)) always = true;
-            // Control does not reach the end of a section (CS0163), so only the breaks in it count
-            if (reached) Block(section.Body);
+            // Control must not reach the end of a section, so only the breaks in it lead out of the switch
+            if (reached && Block(section.Body) && _diags != null)
+            {
+                var at = section.Origin;
+                _diags.Error("CS0163", "Control cannot fall through from one case label to another", at != null ? at.Source : null, at != null ? at.Pos : 0);
+            }
         }
         return Pop() || !always;
     }

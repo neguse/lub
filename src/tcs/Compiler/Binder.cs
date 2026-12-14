@@ -270,7 +270,7 @@ public sealed class Binder
         foreach (var body in _flows)
         {
             flow.Body(body.Block, body.Outs);
-            if (!flow.EndReachable) continue;
+            if (!Reach.EndReachable(body.Block, _c.Diags)) continue;
             if (body.Giving != "") Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.Member);
             if (body.Outs != null)
             {
