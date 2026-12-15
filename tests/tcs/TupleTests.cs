@@ -80,6 +80,22 @@ public class TupleTests
         Assert.Contains(with.Structs, st => st.Name.Contains("ValueTuple"));
     }
 
+    // A tuple returned by a --ref method is a ValueTuple even when the program writes no tuple and does not import System
+    [Fact]
+    public void TupleFromReference_WithoutTupleSyntax_IsExported()
+    {
+        static string Il(string usings)
+        {
+            var program = IlExport.Export([usings + "public static class P { public static void Main() { System.Console.WriteLine(Host.Pair().Item1); } }"],
+                referenceSources: ["public static class Host { public static (int, int) Pair() => default; }"]);
+            Assert.Empty(program.Diagnostics);
+            Assert.Empty(program.InternalErrors);
+            Assert.Contains(program.Structs, st => st.Name.Contains("ValueTuple"));
+            return Tcs.TcsToVm.IlText(program);
+        }
+        Assert.Equal(Il("using System;\n"), Il(""));
+    }
+
     [Fact]
     public void TupleAcrossFiles_Runs()
     {

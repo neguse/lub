@@ -48,6 +48,50 @@ public class LinqLibraryDifferentialTests
         Assert.Equal("6 2 2", output);
     }
 
+    // A namespace is open: a program that adds its own type to TinySystem.Linq still has the library's types and extension methods there
+    [CFact]
+    public void LinqLibrary_ProgramAddsATypeToItsNamespace_KeepsTheLibrary()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            using System.Collections.Generic;
+            using TinySystem.Linq;
+            namespace TinySystem.Linq
+            {
+                public static class Mine { public static int One() => 1; }
+            }
+            public static class P
+            {
+                public static void Main()
+                {
+                    var list = new List<int> { 3, 1, 2 };
+                    Console.WriteLine(list.Sum() + Mine.One() + " " + Enumerable.Max(list));
+                }
+            }
+            """, "P");
+        Assert.Equal("7 3", output);
+    }
+
+    // A simple name inside a namespace finds the types of its enclosing namespaces, so Enumerable inside TinySystem.Linq.Sub is the library's
+    [CFact]
+    public void LinqLibrary_SimpleNameInANestedNamespace_FindsTheEnclosingNamespace()
+    {
+        var output = Backends.AssertParity("""
+            namespace TinySystem.Linq.Sub
+            {
+                public static class P
+                {
+                    public static void Main()
+                    {
+                        var list = new System.Collections.Generic.List<int> { 3, 1, 2 };
+                        System.Console.WriteLine(Enumerable.Sum(list) + " " + Enumerable.Max(list));
+                    }
+                }
+            }
+            """, "TinySystem.Linq.Sub.P");
+        Assert.Equal("6 3", output);
+    }
+
     [CTheory]
     [InlineData("new List<int>().Min()")]
     [InlineData("new List<float>().Max()")]

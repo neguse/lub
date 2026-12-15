@@ -74,6 +74,18 @@ public class LinqSemanticTests
         Assert.DoesNotContain("TinySystem.Linq.Enumerable", Il("", "xs.Count"));
     }
 
+    // `TinySystem.Linq` that names a member of the program's own class `TinySystem` is that member, so the library is not output
+    [Fact]
+    public void Library_IsNotOutput_ForAMemberOfAUserClassNamedLikeIt()
+    {
+        var program = IlExport.Export(["""
+            public class TinySystem { public static int Linq = 3; }
+            public static class P { public static int Run() { return TinySystem.Linq; } }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.DoesNotContain("TinySystem.Linq.Enumerable", Tcs.TcsToVm.IlText(program));
+    }
+
     [Fact]
     public void WhereSelectAnyAllCount()
     {
