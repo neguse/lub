@@ -79,13 +79,18 @@ public sealed class Binder
         }
         foreach (var t in _c.Types)
         {
-            if (t.IsRef || t.IsEnum) continue;
+            if (t.IsRef || t.IsEnum || IsLibrary(t)) continue;
             BindType(t);
         }
         CheckOneTopLevelUnit();
         foreach (var file in _c.Syntax)
         {
             if (file.Root.Statements != null) BindTopLevel(file);
+        }
+        // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (Compilation.UsedLibraries)
+        foreach (var t in _c.Types)
+        {
+            if (!t.IsEnum && IsLibrary(t) && _c.UsedLibraries.Contains(_c.File(t.Decl))) BindType(t);
         }
         // Parameter default values and field initializers of --ref declarations (the C backend uses them for host declarations). These files contain only declarations, so errors are not reported
         foreach (var t in _c.Types)
@@ -98,9 +103,11 @@ public sealed class Binder
         // The names of the locals in the IL (pattern variables of one name in one member are told apart)
         foreach (var file in _c.Syntax)
         {
-            if (!file.Source.IsRef) LocalNames.AssignUnit(file, _b.DeclarationsIn(file), _b.PatternsIn(file));
+            if (!file.Source.IsRef && (!file.Source.IsLibrary || _c.UsedLibraries.Contains(file.Source))) LocalNames.AssignUnit(file, _b.DeclarationsIn(file), _b.PatternsIn(file));
         }
     }
+
+    private bool IsLibrary(TypeDeclSym t) => _c.File(t.Decl).IsLibrary;
 
     /// <summary>member m の body の中 (その型、その parameter が見える所) を bind する状態にして、binder の部品を返す。部品を 1 つずつ呼んで確かめるための入口。</summary>
     public BinderState Enter(Symbol m)

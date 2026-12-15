@@ -111,7 +111,11 @@ public sealed class Lookup
         }
         // Types
         var tsym = _d.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
-        if (tsym != null) return new Found(RefKind.Type, tsym.Decl != null && e.TypeArgs != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
+        if (tsym != null)
+        {
+            _c.UseLibrary(_b.File!, tsym.Decl);
+            return new Found(RefKind.Type, tsym.Decl != null && e.TypeArgs != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
+        }
         // Static members of using static types
         foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
         {
@@ -462,8 +466,8 @@ public sealed class Lookup
             if (first.IsConst) f.Const = _c.Consts.Of(first);
             return f;
         }
-        // Extension methods
-        if (!isStatic && _c.Extensions.TryGetValue(name, out var exts)) return Group(exts, true);
+        // Extension methods, when one of them is visible here: C# finds them only through the namespaces in scope, and every library's are declared
+        if (!isStatic && _c.Extensions.TryGetValue(name, out var exts) && _b.Overloads.AnyVisibleExtension(exts)) return Group(exts, true);
         if (rt.Kind == TypeKind.String && name == "Length")
         {
             Refuse(Refusal.Api("string.Length" + StringApiHint("Length"), Reason.Runtime), e);
@@ -480,7 +484,12 @@ public sealed class Lookup
     public Found InNamespace(ExprSyntax e, string ns, string name)
     {
         string full = ns + "." + name;
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, TypeArgCount(e)), out var td)) return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, TypeArgCount(e)), out var td))
+        {
+            // A qualified name (`TinySystem.Linq.Enumerable`) is how a program uses a library without importing it
+            _c.UseLibrary(_b.File!, td);
+            return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
+        }
         TypeSym? st;
         if (ns == "TinySystem" && name == "List") st = _c.Interner.StaticRef("TinySystem.List");
         else if (ns == "TinySystem" && name == "Math") st = _c.Interner.StaticRef("TinySystem.Math");

@@ -407,6 +407,7 @@ public sealed class ExprBinder
         var types = new List<TypeSym>();
         var names = new List<string>();
         int count = e.Elems.Count;
+        _c.UseTuple(_b.File!, count);
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == count;
         for (int i = 0; i < count; i++)
         {

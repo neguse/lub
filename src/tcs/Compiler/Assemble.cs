@@ -34,11 +34,14 @@ public sealed class ProgramSet
     public readonly Instances Instances;
     // What cannot be closed: each at the reference in the body or the declaration that has it. The program has no output when there is one
     public readonly List<Diagnostic> Diagnostics;
+    // The files whose declarations are output, in the order they are: the libraries the program uses, then the sources of the program
+    public readonly List<SourceFile> Emitted;
 
-    public ProgramSet(Instances instances, List<Diagnostic> diagnostics)
+    public ProgramSet(Instances instances, List<Diagnostic> diagnostics, List<SourceFile> emitted)
     {
         Instances = instances;
         Diagnostics = diagnostics;
+        Emitted = emitted;
     }
 }
 
@@ -63,26 +66,34 @@ public sealed class Assemble
     }
 
     /// <summary>
-    /// program の closed な instance の全部と、type argument ごとに形の無い使い方の診断。files は compile の file の順、types は宣言した型の全部 (宣言の順)。
-    /// body は summary だけを読む。places は宣言がどの file のどこにあるか (診断の位置) を答える。
+    /// program の closed な instance の全部と、type argument ごとに形の無い使い方の診断。files は compile の file の順、usedLibraries は program が使う library の file、
+    /// types は宣言した型の全部 (宣言の順)。body は summary だけを読む。places は宣言がどの file のどこにあるか (診断の位置) を答える。
     /// </summary>
-    public static ProgramSet Program(List<SourceFile> files, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids, DeclPlaces places)
+    public static ProgramSet Program(List<SourceFile> files, HashSet<SourceFile> usedLibraries, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids, DeclPlaces places)
     {
-        var instances = new Instances(types, interner, ids, places);
+        // A library the program does not use is declared but is not part of the program: its signatures make no instance (they may name the program's types)
+        var program = new List<TypeDeclSym>();
+        foreach (var t in types)
+        {
+            var f = places.File(t.Decl);
+            if (!f.IsLibrary || usedLibraries.Contains(f)) program.Add(t);
+        }
+        var instances = new Instances(program, interner, ids, places);
         var a = new Assemble(instances, bodies);
         instances.Report = a._diagnostics;
-        if (instances.Any) a.Run(files, types, places);
+        var emitted = Emitted(files, usedLibraries);
+        if (instances.Any) a.Run(emitted, program, places);
         instances.Freeze();
-        return new ProgramSet(instances, a._diagnostics);
+        return new ProgramSet(instances, a._diagnostics, emitted);
     }
 
-    /// <summary>宣言を IL に出す file: library、次に program の source (--ref の宣言は出さない)。</summary>
-    public static List<SourceFile> Emitted(List<SourceFile> files)
+    /// <summary>宣言を IL に出す file: program が使う library、次に program の source (--ref の宣言と、使わない library は出さない)。</summary>
+    private static List<SourceFile> Emitted(List<SourceFile> files, HashSet<SourceFile> usedLibraries)
     {
         var r = new List<SourceFile>();
         foreach (var f in files)
         {
-            if (f.IsLibrary) r.Add(f);
+            if (f.IsLibrary && usedLibraries.Contains(f)) r.Add(f);
         }
         foreach (var f in files)
         {
@@ -93,10 +104,9 @@ public sealed class Assemble
 
     // The bodies in the order the export turns them into IL (IlExporter.Export): the types the files declare, then the closed types and methods in the order
     // they are made (the types first), then the interfaces, until nothing is new; then the top-level statements and the defaults of host methods
-    private void Run(List<SourceFile> files, List<TypeDeclSym> types, DeclPlaces places)
+    private void Run(List<SourceFile> emitted, List<TypeDeclSym> types, DeclPlaces places)
     {
         _instances.SignatureInstances();
-        var emitted = Emitted(files);
         foreach (var f in emitted)
         {
             foreach (var t in types)

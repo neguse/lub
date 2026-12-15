@@ -549,7 +549,7 @@ PREDICATES = [
      + [f"SourceFile.{n} is not readonly" for n in FIELD.findall(class_body(COMPILER + "/Text.cs", "SourceFile"))]),
     ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", True,
      lambda: test_named("TriviaEdit_KeepsEverySyntaxHash") + test_named("TokenEdit_ChangesOnlyTheHashItIsIn")),
-    ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", False,
+    ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", True,
      lambda: find(compiler("Session.cs"), r"\bQualifiedPrefixes\b")
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
     ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,

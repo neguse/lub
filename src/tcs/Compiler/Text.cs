@@ -4,7 +4,7 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// What a file is to a compile: the user's source, a --ref file read for its declarations only, or a library shipped with tcs (included only when used)
+// What a file is to a compile: the user's source, a --ref file read for its declarations only, or a library shipped with tcs (declared by every compile, output only when used)
 public enum SourceRole
 {
     User,
@@ -76,7 +76,7 @@ public sealed class SourceFile
     // A file read for declarations only (--ref). No IL is emitted
     public bool IsRef => Role == SourceRole.Reference;
 
-    // A library shipped with tcs (TinySystem/Linq.cs). A compile reads it only when the program uses it
+    // A library shipped with tcs (TinySystem/Linq.cs). Every compile declares it; its bodies are bound and output only when the program uses it (Compilation.UsedLibraries)
     public bool IsLibrary => Role == SourceRole.Library;
 
     // The byte count of the C# newline (CR, LF, CRLF, U+0085, U+2028, U+2029) starting at p, or 0 when there is none

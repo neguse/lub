@@ -68,9 +68,9 @@ public class TupleTests
         Assert.False(result.Success);
     }
 
-    // The bundled ValueTuple is read only when there is tuple syntax
+    // Every compile declares the bundled ValueTuple, and only a tuple the program has makes a struct of it
     [Fact]
-    public void WithoutTuple_LibraryIsNotLoaded()
+    public void WithoutTuple_NoValueTupleIsExported()
     {
         var without = IlExport.Export(["public class P { public static int Run() { return 1; } }"]);
         Assert.Empty(without.Diagnostics);

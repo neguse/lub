@@ -73,6 +73,10 @@ public sealed class Compilation : DeclPlaces
     /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
     public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
 
+    // The key the type full declared in file has in TypesByFullName. The library's System.ValueTuple of each arity is the tuple of that many elements,
+    // which tuple syntax names and a name does not (TypeTable.TupleKey)
+    public static string DeclKey(SourceFile file, string full, int arity) => file.IsLibrary && full == "System.ValueTuple" ? TypeTable.TupleKey(arity) : TypeKey(full, arity);
+
     public HashSet<string> Namespaces = new HashSet<string>();
     // Type resolution context per type declaration
     // Extension methods of static classes (by name)
@@ -83,6 +87,10 @@ public sealed class Compilation : DeclPlaces
     public readonly ConstTable Consts = new ConstTable();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
+    // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
+    // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output.
+    // This is what the program's text and binding found, not a part of the symbol table
+    public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
 
     public Compilation(Identity ids)
     {
@@ -169,6 +177,18 @@ public sealed class Compilation : DeclPlaces
     }
 
     public SourceFile File(DeclRef d) => Files[d.File];
+
+    // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
+    // the program receives (a tuple a host method returns), makes the program use that library. A name a library writes uses nothing
+    public void UseLibrary(SyntaxFile from, TypeDeclSym? decl)
+    {
+        if (decl == null || from.Source.IsLibrary) return;
+        var file = File(decl.Decl);
+        if (file.IsLibrary) UsedLibraries.Add(file);
+    }
+
+    // A tuple of count elements written in the file from is a value of the library's System.ValueTuple
+    public void UseTuple(SyntaxFile from, int count) => UseLibrary(from, Interner.TupleDecl(count));
 
     // Where a diagnostic at the declaration is reported
     public int Pos(DeclRef d) => FileOf(d).Pos(Node(d));
@@ -362,7 +382,7 @@ public sealed class Declarer
         {
             foreach (var tp in n.TypeParams) t.TypeParams.Add(tp.Name);
         }
-        string key = file.Source.IsLibrary && full == "System.ValueTuple" ? TypeTable.TupleKey(t.TypeParams.Count) : Compilation.TypeKey(full, t.TypeParams.Count);
+        string key = Compilation.DeclKey(file.Source, full, t.TypeParams.Count);
         if (_c.TypesByFullName.ContainsKey(key))
         {
             if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);
@@ -507,6 +527,9 @@ public sealed class Declarer
         if (key != null) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), file, n);
         // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
         if (n is TypeNameSyntax && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(file.Source, file.Pos(n), _typeDepth, null, t));
+        // A type of a library that is written is a use of it, and a tuple type is one of System.ValueTuple
+        if (t.Kind == TypeKind.Tuple) _c.UseTuple(file, t.Args!.Count);
+        else _c.UseLibrary(file, t.Decl);
         return t;
     }
 

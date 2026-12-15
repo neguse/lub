@@ -28,6 +28,26 @@ public class LinqLibraryDifferentialTests
         Assert.Equal("2 6 30 3,1,2,30,10,20,", output);
     }
 
+    // A program that names the library with qualified names and has no using of it uses the library all the same
+    [CFact]
+    public void LinqLibrary_QualifiedNamesWithoutUsing_RunOnEveryBackend()
+    {
+        var output = Backends.AssertParity("""
+            using System;
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static void Main()
+                {
+                    var list = new List<int> { 3, 1, 2 };
+                    var small = TinySystem.Linq.Enumerable.Where(list, x => x < 3);
+                    Console.WriteLine(TinySystem.Linq.Enumerable.Sum(list) + " " + TinySystem.Linq.Enumerable.Max(small) + " " + small.Count);
+                }
+            }
+            """, "P");
+        Assert.Equal("6 2 2", output);
+    }
+
     [CTheory]
     [InlineData("new List<int>().Min()")]
     [InlineData("new List<float>().Max()")]
