@@ -99,7 +99,7 @@ public sealed class OperatorBinder
 
     private Operand UnaryDone(UnarySyntax u, Operand a, TypeSym type, Symbol? sym, ConstValue? c, int origin)
     {
-        if (_b.Checks.Checking(u)) _b.Checks.Unary(u, type, sym);
+        if (_b.Refusable) RefuseUnary(u, type, sym);
         return new Operand(UnaryNode(u, a, type, sym, c, origin), type, c);
     }
 
@@ -166,7 +166,7 @@ public sealed class OperatorBinder
         var t = target.Type;
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
             Error("CS0023", "Operator '" + text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
-        if (_b.Checks.Checking(e)) _b.Checks.Step(e, t);
+        if (_b.Refusable) RefuseStep(e, t);
         var place = _b.Lvalues.Place(target, operand);
         var pt = place.Type;
         bool up = text == "++";
@@ -361,7 +361,7 @@ public sealed class OperatorBinder
     // afterA and afterB are how many temporaries the body had when each operand was bound
     private Operand Done(BinarySyntax e, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym, ConstValue? c, int origin, int afterA, int afterB)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.Binary(e, x, y, a, b, type, sym);
+        if (_b.Refusable) RefuseBinary(e, x, y, a, b, type, sym);
         return new Operand(BinaryNode(e, a, b, type, sym, c, origin, afterA, afterB), type, c);
     }
 
@@ -856,7 +856,7 @@ public sealed class OperatorBinder
         {
             // `_ = value`: the value is evaluated and dropped
             var dropped = _b.Exprs.Synthesize(e.Value);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, dropped.Type, dropped.Type);
+            if (_b.Refusable) RefuseAssign(e, dropped.Type, dropped.Type);
             var value = _b.Val(dropped, e.Value);
             return new Operand(new BoundAssign(_b.Lvalues.Discard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
@@ -872,7 +872,7 @@ public sealed class OperatorBinder
             if (e.Value is ArrayInitSyntax init) value = _b.News.ArrayInitializer(init, tt);
             else value = _b.Conv.Coerce(_b.Exprs.Bind(e.Value, tt), tt, e.Value);
             var place = _b.Lvalues.Place(target, targetNode);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, tt);
+            if (_b.Refusable) RefuseAssign(e, tt, tt);
             var t = place.Type;
             var given = _b.Val(value, e.Value);
             if (given.Type.Canon != t.Canon) return new Operand(No("assignment of " + given.Type.Name + " to " + t.Name, tt, origin), tt, null);
@@ -886,7 +886,7 @@ public sealed class OperatorBinder
             // The value of a ??= b (b also T?) is T?
             var type = tt.Kind == TypeKind.Nullable && fallback.Type.Kind == TypeKind.Nullable ? tt : inner;
             fallback = _b.Conv.Coerce(fallback, type, e.Value);
-            if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, type);
+            if (_b.Refusable) RefuseAssign(e, tt, type);
             return new Operand(CoalesceAssign(e, target, fallback, type, origin), type, null);
         }
         // Compound assignment: a op= b is a = (T)(a op b)
@@ -897,7 +897,7 @@ public sealed class OperatorBinder
         _compounded = b;
         if (!(tt.IsError || rt.IsError)) sym = Compound(e, bop, target, tt, b, rt);
         b = _compounded;
-        if (_b.Checks.Checking(e)) _b.Checks.Assign(e, tt, tt);
+        if (_b.Refusable) RefuseAssign(e, tt, tt);
         return new Operand(CompoundNode(e, target, b, sym, origin), tt, null);
     }
 
@@ -1047,5 +1047,97 @@ public sealed class OperatorBinder
         if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, _c.Interner.NullableOf(right.Type), origin);
         if (!IsNullable(t) && IsNullable(right.Type)) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
         return new BoundCompoundAssign(found, place, right, null, false, t, origin);
+    }
+
+    // ---- The rows of the operator table the subset leaves out ----
+
+    // A binary operator decided: x and y are the operands as written, a and b converted to what the operator takes
+    private void RefuseBinary(BinarySyntax n, Operand x, Operand y, Operand a, Operand b, TypeSym type, Symbol? sym)
+    {
+        string op = n.Op;
+        if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=")
+        {
+            // A comparison with 0 is the one use of the value of string.CompareOrdinal (BinderState.EndBody)
+            if (IsZero(b)) ComparedWithZero(x.E);
+            if (IsZero(a)) ComparedWithZero(y.E);
+        }
+        if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) _b.C.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (op == "+" && type.Kind == TypeKind.String)
+        {
+            _b.Conv.RefuseText(n.Left, x.Type, x.Type.Canon != a.Type.Canon && Subset.IsReferenceTarget(a.Type));
+            _b.Conv.RefuseText(n.Right, y.Type, y.Type.Canon != b.Type.Canon && Subset.IsReferenceTarget(b.Type));
+        }
+        RefuseEquality(n, x, y, a, b);
+        // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
+        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) _b.C.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        _b.RefuseDouble(n, type, null, null);
+    }
+
+    private void ComparedWithZero(BoundExpr value)
+    {
+        foreach (var sign in _b.Facts.Signs)
+        {
+            if (sign.Value == value) sign.Compared = true;
+        }
+    }
+
+    private static bool IsZero(Operand e)
+    {
+        return e.Const != null && e.Const.Kind == ConstKind.Int && e.Const.I == 0;
+    }
+
+    // checked detects overflow only for i32 + - * / % and unary - (other checked operations are left out)
+    private static bool IsCheckedArithmetic(string op, TypeSym type, Symbol? sym)
+    {
+        if (op != "+" && op != "-" && op != "*" && op != "/" && op != "%") return false;
+        if (sym != null && sym.Builtin == "" && sym.Kind == SymKind.Method) return false;
+        if (!TypeFacts.IsIntegral(type)) return false;
+        return type.Kind != TypeKind.Int;
+    }
+
+    private static Syntax Unwrap(Syntax e)
+    {
+        while (e is ParenSyntax paren) e = paren.Inner;
+        return e;
+    }
+
+    // == / != on delegates (except comparison with null), and comparison of Utf8Bytes with null (Utf8Bytes is a struct)
+    private void RefuseEquality(BinarySyntax bin, Operand x, Operand y, Operand a, Operand b)
+    {
+        if (bin.Op != "==" && bin.Op != "!=") return;
+        var l = Unwrap(bin.Left);
+        var r = Unwrap(bin.Right);
+        bool lNull = l is NullLiteralSyntax || l is DefaultSyntax ld && ld.Type == null;
+        bool rNull = r is NullLiteralSyntax || r is DefaultSyntax rd && rd.Type == null;
+        bool function = a.Type.Kind == TypeKind.Delegate || x.Type.Kind == TypeKind.Delegate || b.Type.Kind == TypeKind.Delegate || y.Type.Kind == TypeKind.Delegate;
+        if (function && !lNull && !rNull) _b.C.Refuse(Refusal.Syntax("DelegateEquality", Reason.Runtime), _b.File!, bin);
+        if ((lNull && y.Type.Kind == TypeKind.Utf8Bytes) || (rNull && x.Type.Kind == TypeKind.Utf8Bytes))
+            Error("CS0019", "Operator '" + bin.Op + "' cannot be applied to operands of type 'Utf8Bytes' and '<null>'", bin);
+    }
+
+    private void RefuseUnary(UnarySyntax n, TypeSym type, Symbol? sym)
+    {
+        if (n.Op == "~" && Subset.IsUInt(type)) _b.C.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        if (_b.CheckedOps && n.Op == "-" && type.Kind != TypeKind.Int && TypeFacts.IsIntegral(type) && sym == null) _b.C.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        _b.RefuseDouble(n, type, null, null);
+    }
+
+    // `++` and `--` on a place of type target
+    private void RefuseStep(Syntax n, TypeSym target)
+    {
+        if (_b.CheckedOps && TypeFacts.IsIntegral(target)) _b.C.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        // ++ / -- and compound assignment on byte do not wrap to 0..255
+        if (Subset.IsByte(target)) _b.C.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, n);
+        if (Subset.IsUInt(target)) _b.C.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        _b.RefuseDouble(n, target, null, null);
+    }
+
+    // An assignment to a place of type target, whose value has the type type
+    private void RefuseAssign(AssignSyntax n, TypeSym target, TypeSym type)
+    {
+        if (_b.CheckedOps && n.Op != "=" && n.Op != "??=" && TypeFacts.IsIntegral(target) && n.Op != "&=" && n.Op != "|=" && n.Op != "^=") _b.C.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (n.Op != "=" && n.Op != "??=" && Subset.IsByte(target)) _b.C.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, n);
+        if ((n.Op == "+=" || n.Op == "-=" || n.Op == "*=" || n.Op == "<<=") && Subset.IsUInt(target)) _b.C.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        _b.RefuseDouble(n, type, null, null);
     }
 }

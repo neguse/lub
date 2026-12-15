@@ -115,7 +115,7 @@ LAYERS = {
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
-                        "SubsetChecks.cs", "EntryClass.cs"),
+                        "EntryClass.cs"),
                ["shared", "ast", "symbols", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
@@ -204,7 +204,7 @@ EMITTERS = layer("vm") + layer("c")
 FRONT = {
     "Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs", "Declarer.cs", "Session.cs", "Types.cs",
     "Binder.cs", "BinderState.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs", "Lvalues.cs", "Constants.cs",
-    "SubsetChecks.cs", "LocalNames.cs",
+    "LocalNames.cs",
 }
 
 
@@ -507,7 +507,7 @@ PREDICATES = [
      lambda: find([COMPILER + "/Instantiate.cs"], r"\b256\b") + test_named("InstantiationNestedBeyondTheLimit_IsAnErrorAtTheReference")),
     ("tuple-is-library", "tuple は library の generic な struct の instantiation で、lowering は tuple を知らない", False,
      lambda: find(LOWERING, r"\bBoundTuple\b")),
-    ("no-check-pass", "unsupported は表に無いことで止まり、別の check の pass を持たない", False,
+    ("no-check-pass", "unsupported は表に無いことで止まり、別の check の pass を持たない", True,
      lambda: [p + " exists" for p in compiler("Compliance.cs", "SubsetChecks.cs") if exists(p)]
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
     ("binder-no-syntax", "binder は syntax の node を作らない", True,

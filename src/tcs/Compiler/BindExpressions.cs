@@ -106,7 +106,7 @@ public sealed class ExprBinder
     // What the subset leaves out of an expression is looked for once it is bound: by the part that binds it when that needs what binding found, and else here
     private Operand Bound(ExprSyntax e, Operand op)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, op.Type, e is NameSyntax && op.E is LocalPlace l ? l.Local : null);
+        if (_b.Refusable) _b.RefuseDouble(e, op.Type, e is NameSyntax && op.E is LocalPlace l ? l.Local : null, null);
         return op;
     }
 
@@ -346,6 +346,8 @@ public sealed class ExprBinder
 
     // Whether the integer literal bound last is 2147483648: under a unary minus it is int.MinValue
     public bool ExactMin;
+    // The literal being bound is the operand of a cast to int or to an enum, which reads a uint constant as its bits
+    private bool UIntBits;
 
     private Operand IntLit(IntLiteralSyntax e)
     {
@@ -354,10 +356,12 @@ public sealed class ExprBinder
         var c = Constants.IntLiteral(_b, e, out type, out exactMin);
         ExactMin = exactMin;
         var origin = _b.Pos(e);
-        if (_b.Checks.Checking(e))
+        if (_b.Refusable)
         {
-            _b.Checks.IntLiteral(e, type, c, exactMin);
-            _b.Checks.Bound(e, type, null);
+            // A uint constant of 2^31 or more does not fit in i32. The operand of a cast to int or to an enum is read as two's-complement bits (UIntBits),
+            // and so are the values of the members of an enum
+            if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !UIntBits && !(_b.Type != null && _b.Type.IsEnum)) _c.Refuse(Refusal.Syntax("UIntRange", Reason.Runtime), _b.File!, e);
+            _b.RefuseDouble(e, type, null, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
         return new Operand(new BoundConst(c, type, origin), type, c);
@@ -409,7 +413,7 @@ public sealed class ExprBinder
         int count = e.Elems.Count;
         _c.UseTuple(_b.File!, count);
         // The library has System.ValueTuple of up to 7 elements
-        if (count > 7 && _b.Checks.Checking(e)) _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
+        if (count > 7 && _b.Refusable) _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == count;
         for (int i = 0; i < count; i++)
         {
@@ -654,12 +658,19 @@ public sealed class ExprBinder
     {
         var origin = _b.Pos(e);
         var to = _d.ResolveType(e.Type, _b.Scope!);
-        int found = _b.Checks.Mark();
+        // A literal that is the operand of a cast to int or to an enum is read as its bits
+        var literal = e.Value;
+        while (literal is ParenSyntax paren) literal = paren.Inner;
+        bool bits = UIntBits;
+        UIntBits = (to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && literal is IntLiteralSyntax;
         var operand = Bind(e.Value, to);
-        // A uint operand of a cast to int or to an enum is read as its bits
-        if ((to.Kind == TypeKind.Int || to.Kind == TypeKind.Enum) && Subset.IsUInt(operand.Type)) _b.Checks.WithdrawUIntRange(found);
+        UIntBits = bits;
         var result = _b.Conv.Cast(e, operand, e.Value, to, origin);
-        if (_b.Checks.Checking(e)) _b.Checks.Cast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && operand.Type.Canon != to.Canon);
+        if (_b.Refusable)
+        {
+            _b.Conv.RefuseCast(e, operand.Type, to, _b.Conv.ImplicitKind(operand.Const, operand.Type, to) >= 0 && operand.Type.Canon != to.Canon);
+            _b.RefuseDouble(e, to, null, null);
+        }
         return result;
     }
 
@@ -673,7 +684,7 @@ public sealed class ExprBinder
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
             else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, e);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.As(e, operand.Type, to);
+        if (_b.Refusable) _b.Conv.RefuseAs(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
         if (!IsObject(to) || to.Kind != TypeKind.Interface) return new Operand(_b.Refused1("as " + to.Name, to, origin).E, to, null);
         return new Operand(new BoundConversion(BoundConversionKind.As, _b.Val(operand, e.Value), to, origin), to, null);
@@ -691,7 +702,7 @@ public sealed class ExprBinder
     {
         var origin = _b.Pos(e);
         // `out` is written only on the parameters of a method or an operator
-        if (e.Params != null && _b.Checks.Checking(e))
+        if (e.Params != null && _b.Refusable)
         {
             foreach (var p in e.Params)
             {
@@ -701,7 +712,7 @@ public sealed class ExprBinder
         BindLambdaInfer(e, del, false, origin);
         var parameters = _lambdaParams;
         var stats = _lambdaStats;
-        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, del, null);
+        if (_b.Refusable) _b.RefuseDouble(e, del, null, null);
         // `x => body` and `(x, y) => { ... }`: the parameters and the result are those of the type of function value
         if (!IsFunction(del)) return new Operand(_b.Refused1("lambda of type " + del.Name, del, origin).E, del, null);
         if (parameters == null || parameters.Count != del.Args!.Count) return new Operand(_b.Refused1("lambda parameters", del, origin).E, del, null);
@@ -755,7 +766,7 @@ public sealed class ExprBinder
             }
             var l = new LocalSym(p.Name, pt);
             l.IsParam = true;
-            _b.Declare(p, l);
+            _b.Declare(p, l, true);
             parameters.Add(l);
         }
         TypeSym? result = null;

@@ -263,6 +263,70 @@ public sealed class Declarer
         foreach (var t in _c.Types) MarkImmutable(t);
         CheckHostNames();
         CheckStructCycles();
+        foreach (var t in _c.Types)
+        {
+            if (Refusable(_c.FileOf(t.Decl))) CheckImplementations(t);
+        }
+    }
+
+    // What a type of the program implements, once every member is declared: the members of its interfaces (CS0535), and the rows of the declaration table
+    // that read its members and interfaces
+    private void CheckImplementations(TypeDeclSym t)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            // If a user type implements a host (--ref) interface, calls of the C output by the host name (snake_case) do not reach the implementation.
+            // The VM calls it by the C# name
+            if (i.Decl != null && i.Decl.IsRef) _c.Refuse(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), _c.FileOf(t.Decl), BaseTypeNode(_c.DeclOf(t), i.Decl));
+        }
+        if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
+        foreach (var m in t.Members)
+        {
+            // Runtime: the host calls a method of a --ref interface by its C# name, so a type implements one method of each name of it
+            if (m.Kind == SymKind.Method && _c.DeclOf(m) is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) _c.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl!.Value);
+        }
+        // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) _c.Refuse(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
+    }
+
+    // The type syntax in the base list of the type declaration written that refers to decl (the type declaration if there is none)
+    private static Syntax BaseTypeNode(TypeDeclSyntax written, TypeDeclSym decl)
+    {
+        if (written.Bases != null)
+        {
+            foreach (var b in written.Bases)
+            {
+                if (b is TypeNameSyntax name && (name.Name == decl.Name || name.Name.EndsWith("." + decl.Name))) return b;
+            }
+        }
+        return written;
+    }
+
+    // Whether the interface members are implemented (CS0535)
+    private void CheckInterfaceMembers(TypeDeclSym t)
+    {
+        foreach (var iface in t.AllInterfaces())
+        {
+            var d = iface.Decl!;
+            if (d.IsRef) continue;
+            foreach (var member in d.Members)
+            {
+                // A member with a default implementation needs none (it is refused where it is written)
+                var written = _c.DeclOf(member);
+                if (member.IsStatic || written != null && IsDefaultImplementation(written)) continue;
+                bool found = false;
+                foreach (var cand in t.Members)
+                {
+                    // An explicit implementation (`void I.M()`, refused where it is written) implements the member too
+                    if (cand.Name != member.Name && cand.Name != d.Name + "." + member.Name || cand.IsStatic) continue;
+                    if (member.Kind == SymKind.Property && cand.Kind == SymKind.Property) found = true;
+                    if (member.Kind == SymKind.Method && cand.Kind == SymKind.Method && Subset.SameParams(cand, member, iface)) found = true;
+                }
+                if (found) continue;
+                var shown = member.Kind == SymKind.Method ? d.Name + "." + member.Name + "(" + Subset.ParamList(member, iface) + ")" : d.Name + "." + member.Name;
+                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
+            }
+        }
     }
 
     public const string StaticUsingPrefix = "static:";

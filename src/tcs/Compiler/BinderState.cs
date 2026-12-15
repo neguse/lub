@@ -5,6 +5,38 @@ namespace Tcs;
 
 // What binding an expression gives: the bound node, the type the binder gives the expression (the node of a value has it, but for an annotation
 // or a conversion that keeps the node), and the value of a constant expression. The bound tree is not folded: `1 + 2` is the addition, and its Const is 3.
+// What the binder learns about one body while it binds it: what is written on the body when its bind ends (BoundBody.EntryReferences, Collects),
+// and what is decided then, when every capture of a local of the body is known (BinderState.EndBody)
+public sealed class BodyFacts
+{
+    // Where the body names a static Main, and whether it calls GC.Collect outside its lambdas
+    public readonly List<EntryReference> EntryReferences = new List<EntryReference>();
+    public bool Collects;
+    // The calls of a method of the program that pass `out` arguments
+    public readonly List<OutCall> OutCalls = new List<OutCall>();
+    // The values of string.CompareOrdinal calls
+    public readonly List<SignValue> Signs = new List<SignValue>();
+}
+
+// A call written in File that passes `out` arguments to a method of the program: for each argument, the local an `out` argument names (null for any other argument)
+public sealed record OutCall(SyntaxFile File, CallSyntax Call, List<LocalSym?> Outs);
+
+// The value of a string.CompareOrdinal call written in File, and whether an operand of a comparison with 0 took it
+public sealed class SignValue
+{
+    public readonly BoundExpr Value;
+    public readonly SyntaxFile File;
+    public readonly CallSyntax Call;
+    public bool Compared;
+
+    public SignValue(BoundExpr value, SyntaxFile file, CallSyntax call)
+    {
+        Value = value;
+        File = file;
+        Call = call;
+    }
+}
+
 public struct Operand
 {
     public BoundExpr E;
@@ -144,7 +176,6 @@ public sealed class BinderState : TempSource
     public readonly NewBinder News;
     public readonly PatternBinder Pats;
     public readonly StatementBinder Stmts;
-    public readonly SubsetChecks Checks;
     public readonly Binder Decls;
 
     // ---- Where binding is ----
@@ -198,14 +229,72 @@ public sealed class BinderState : TempSource
     public List<BoundStat>? Declared;
     // The position of the outermost expression of the `?.` chain being bound
     public int ChainPos;
-    // Where the body names a static Main, and whether it calls GC.Collect outside its lambdas (BoundBody)
-    public List<EntryReference> EntryReferences = new List<EntryReference>();
-    public bool Collects;
+    // What the binder learns about the body being bound, which is decided or written on the body when its bind ends (BodyFacts)
+    public BodyFacts Facts = new BodyFacts();
 
     /// <summary>at が method m を名指す。m が static な Main なら、body の entry の参照として覚える (試しの bind のものは覚えない)。</summary>
     public void NamesMethod(Symbol m, Syntax at)
     {
-        if (Quiet == 0 && m.Kind == SymKind.Method && m.IsStatic && m.Builtin == "" && m.Name == "Main") EntryReferences.Add(new EntryReference(m, Pos(at)));
+        if (Quiet == 0 && m.Kind == SymKind.Method && m.IsStatic && m.Builtin == "" && m.Name == "Main") Facts.EntryReferences.Add(new EntryReference(m, Pos(at)));
+    }
+
+    // ---- The rows of the subset ----
+
+    /// <summary>body の bind が終わったときに決まる行を断る: local の capture が全部わかった後の `out` 引数と、CompareOrdinal の値の使い道。</summary>
+    public void EndBody()
+    {
+        foreach (var call in Facts.OutCalls) OutArguments(call);
+        foreach (var sign in Facts.Signs)
+        {
+            // Only the sign of string.CompareOrdinal's value is guaranteed, so it can only be used as an operand of a comparison with 0
+            if (!sign.Compared) C.Refuse(Refusal.Syntax("CompareOrdinalValue", Reason.Semantic), sign.File, sign.Call);
+        }
+    }
+
+    // `out` of a method of the program takes only a new variable (`out var x`, `out _`) or a local that is not a parameter and that no lambda captures.
+    // The call writes its out targets after it returns, so a target the callee can see (a field, an element, a parameter, a captured variable) would look different from C#,
+    // and one local given to two outs would make the two parameters aliases inside the call
+    private void OutArguments(OutCall f)
+    {
+        var call = f.Call;
+        var outLocals = new List<LocalSym>();
+        for (int i = 0; i < call.Args!.Count; i++)
+        {
+            var a = call.Args[i];
+            if ((a.Mods & Mods.Out) == 0) continue;
+            var x = a.Value;
+            var local = f.Outs[i];
+            bool name = x is NameSyntax;
+            bool ok = x is DeclPatternSyntax || x is DiscardPatternSyntax || (x is NameSyntax discard && discard.Name == "_" && local == null)
+                || (name && local != null && !local.IsParam && !local.Captured);
+            if (!ok) C.Refuse(Refusal.Syntax("OutArgumentNotDeclaration", Reason.Runtime), f.File, a);
+            else if (name && local != null)
+            {
+                if (outLocals.Contains(local)) C.Refuse(Refusal.Syntax("OutArgumentDuplicate", Reason.Runtime), f.File, a);
+                else outLocals.Add(local);
+            }
+        }
+    }
+
+    /// <summary>bind しているものに、subset の表の行が当たるか: program の source の、残る bind (試しの bind、2 度目の bind でない)。
+    /// --ref の宣言と tcs が配る library は、そのままのものである。</summary>
+    public bool Refusable => Quiet == 0 && !File!.Source.IsRef && !File.Source.IsLibrary;
+
+    /// <summary>binder が決めた型 type (local が名指す local、typeArgs は書いた型引数) が double を持つなら、at で断る (storage の表に double は無い)。
+    /// 書いた型は、書いた所 (Declarer) で断る。double そのものの値は、それを作った所 (literal、library の member) で断る。
+    /// double を持つ local は、宣言した所で 1 度だけ断る (DeclareLocal)。</summary>
+    public void RefuseDouble(Syntax at, TypeSym? type, LocalSym? local, List<TypeSym>? typeArgs)
+    {
+        if (local != null && !local.IsParam && Subset.HoldsDouble(local.Type)) return;
+        bool held = type != null && type.Kind != TypeKind.Double && Subset.HoldsDouble(type);
+        if (typeArgs != null)
+        {
+            foreach (var a in typeArgs)
+            {
+                if (Subset.HoldsDouble(a)) held = true;
+            }
+        }
+        if (held) C.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
     }
     // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
     public int Anchor;
@@ -234,7 +323,6 @@ public sealed class BinderState : TempSource
         News = new NewBinder(this);
         Pats = new PatternBinder(this);
         Stmts = new StatementBinder(this);
-        Checks = new SubsetChecks(this);
     }
 
     public void Error(string code, string message, Syntax at) => C.Error(code, message, File!, at);
@@ -503,14 +591,17 @@ public sealed class BinderState : TempSource
         return p;
     }
 
-    // Declares the local l that the syntax at declares
-    public void Declare(Syntax at, LocalSym l)
+    /// <summary>型を書いたか: 型の syntax があって、`var` でない。</summary>
+    public static bool Typed(TypeSyntax? t) => t != null && !(t is TypeNameSyntax name && name.Name == "var" && name.Args == null && name.Qualifier == null);
+
+    // Declares the local l that the syntax at declares. typed: its type is written
+    public void Declare(Syntax at, LocalSym l, bool typed)
     {
         // LocalNames names the locals of parameters, declarators, foreach variables and pattern designations (the target of a foreach deconstruction keeps its name)
         bool pattern = at is DeclPatternSyntax || at is VarPatternSyntax || at is PropertyPatternSyntax;
         if (pattern || at is ParamSyntax || at is VarDeclaratorSyntax || at is ForeachSyntax) DeclarationsIn(File!)[at.First] = l;
         if (pattern) PatternsIn(File!).Add(at.First);
-        DeclareLocal(l, at);
+        DeclareLocal(l, at, typed);
     }
 
     public void PushScope()
@@ -534,9 +625,11 @@ public sealed class BinderState : TempSource
         }
     }
 
-    public void DeclareLocal(LocalSym l, Syntax at)
+    /// <summary>at が宣言する local l。typed: l の型は書いてある (書いた型は、書いた所で断る)。</summary>
+    public void DeclareLocal(LocalSym l, Syntax at, bool typed)
     {
-        if (Checks.Checking(at)) Checks.DoubleLocal(l, at);
+        // A local whose type the binder gave (var, a pattern's variable, a lambda's parameter) and that holds a double is refused where it is declared
+        if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) C.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
         if (l.Name == "_") return;
         CheckClash(l.Name, at);
         l.IlName = l.Name;
