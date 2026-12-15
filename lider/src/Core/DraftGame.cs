@@ -37,7 +37,7 @@ public static class DraftGame
     // Label of the side-by-side window (also says so if the compile failed)
     public static string Label()
     {
-        if (Build == null || Build.LastKind != "error")
+        if (Build == null || (Build.LastKind != "error" && Build.LastKind != "faulted"))
             return "編集中";
         return Build.Revision > 0 ? "編集中 (変換エラー: 最後に通った版)" : "編集中 (変換エラー)";
     }

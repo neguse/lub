@@ -384,7 +384,7 @@ jobs:
 
       # The tests run on d3d12 with WARP (a software rasterizer, so the captures match tests/golden/*_d3d12.png byte for byte even on runners without a GPU)
       # and with the debug layer, whose errors fail a test (tests/lub-test).
-      # checks: the C smoke tests, the tests with particular launch arguments, export, the tcs child processes.
+      # checks: the C smoke tests, the tests with particular launch arguments, export, the runs driven by commands.
       # runtime: the tests/cs runtime tests, the golden images, .NET execution of one sample.
       - name: Tests (checks)
         if: matrix.part == 'checks'
@@ -491,7 +491,7 @@ jobs:
         run: bash scripts/build-release.sh --build-dir build-mac
 
       # The virtual GPU of the CI runner (Apple Paravirtual device) stops the command buffer with a GPU hang error when processes run in parallel, so one test runs at a time
-      - name: Tests (smokes, C# runtime tests on metal, golden, shader cache, tcs child processes)
+      - name: Tests (smokes, C# runtime tests on metal, golden, shader cache, runs driven by commands)
         run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend metal --label smoke --label cs --label golden --label process --jobs 1 --shard ${{ matrix.shard }}
 
       - name: ccache stats
@@ -585,7 +585,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The build of the .NET tcs (for the lider bytecode and tcs.c of the lider player) that later stages use runs in parallel with the wasm build
+      # The build of the .NET tcs (for the lider bytecode and the tcs compiler of the lider player) that later stages use runs in parallel with the wasm build
       - name: Build lub player wasm
         run: |
           scripts/build-tcs-dotnet.sh > "$RUNNER_TEMP/dotnet-build.log" 2>&1 &
@@ -1185,8 +1185,10 @@ jobs:
           path: build-jamo
           key: ${{ steps.jamo.outputs.key }}
 
+      # The build converts tcs to C with the .NET tcs
       - name: Build lub
         run: |
+          unset Platform
           cmake -S . -B build-kit -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-kit
 
@@ -1200,7 +1202,7 @@ jobs:
           bash scripts/build-tcs-native.sh build-kit
           dotnet run --project tests/lub-test -- --build build-kit --label tcs-native
 
-      # The lider player contains the tcs compiler converted to C (converted by the C tcs above). On Windows it is built with clang-cl, which has the same ABI as MSVC, and linked with the MSVC-built lub
+      # The lider player links the tcs compiler of the lub build above. On Windows it is built with clang-cl, which has the same ABI as MSVC, and linked with the MSVC-built lub
       - name: Build the lider player
         run: |
           unset Platform
