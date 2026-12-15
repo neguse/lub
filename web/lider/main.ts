@@ -442,19 +442,16 @@ function draftTimes(FS: any, files: Files) {
 }
 
 // Formats saved .cs files and writes them back (lider copies the write-back into its window and recompiles).
-// seen holds the versions of the files already seen
+// seen holds, for each file, the version (mtime) known to need no formatting.
+// Only the version that format answers for is recorded: a save that lands while another file or version is being formatted keeps a newer mtime, and the next poll formats it
 function watch(m: any, seen: Map<string, number>) {
   const poll = async () => {
     try {
       const now = mtimes(m.FS);
-      const changed = [...now]
-        .filter(([p, t]) => seen.get(p) !== t && isSource(p))
-        .map(([p]) => p);
-      for (const p of changed) await format(m, p);
-      // The formatted, written-back version also counts as seen (a file saved during formatting is found next time)
-      const after = mtimes(m.FS);
-      for (const p of changed) if (after.has(p)) seen.set(p, after.get(p)!);
-      for (const p of [...seen.keys()]) if (!after.has(p)) seen.delete(p);
+      for (const [p, t] of now)
+        if (seen.get(p) !== t && isSource(p))
+          seen.set(p, await format(m, p, t));
+      for (const p of [...seen.keys()]) if (!now.has(p)) seen.delete(p);
     } finally {
       setTimeout(poll, POLL_MS);
     }
@@ -464,9 +461,11 @@ function watch(m: any, seen: Map<string, number>) {
 
 let formatBroken = false;
 
-async function format(m: any, path: string) {
+// Formats the file whose version is version, and returns the version that needs no formatting: the one it wrote back, or version.
+// A file saved again during formatting is not overwritten, and its newer version is left for the next poll
+async function format(m: any, path: string, version: number): Promise<number> {
   // Even where the formatting worker (.NET wasm) does not run, lider compilation does not stop
-  if (formatBroken) return;
+  if (formatBroken) return version;
   const file = `${GAME}/${path}`;
   const content = m.FS.readFile(file, { encoding: "utf8" });
   let formatted: string;
@@ -475,14 +474,15 @@ async function format(m: any, path: string) {
   } catch (e) {
     formatBroken = true;
     console.warn("[lider] 整形できないので、整形しない:", e);
-    return;
+    return version;
   }
-  // If a save happens during formatting, the version from the next save is formatted
   if (
-    formatted !== content &&
-    m.FS.readFile(file, { encoding: "utf8" }) === content
+    formatted === content ||
+    m.FS.readFile(file, { encoding: "utf8" }) !== content
   )
-    m.FS.writeFile(file, formatted);
+    return version;
+  m.FS.writeFile(file, formatted);
+  return mtime(m.FS, file);
 }
 
 function template(tree: Files, prefix: string): Files {
