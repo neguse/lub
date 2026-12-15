@@ -21,7 +21,7 @@ LIDER_GAME=$PWD/lider/samples/flappy/Flappy.csproj LIDER_HOME=$PWD/lider LIDER_A
 
 lub の web のサイトの入口 (`web/index.html`、`web/lider/main.ts`)。
 lider は build のときに作った bytecode (`Lider.tcsb`) で動き、ゲームの C# は lider が player に組み込んだ tcs でブラウザの中で変換する。
-project と lub の cs-lib は MEMFS に置き、project は保存のたびに IndexedDB に写す。
+project は MEMFS に置き、保存のたびに IndexedDB に写す。lub の cs-lib は player に埋め込まれたものを使う。
 page は保存された `.cs` を整形して書き戻す。
 
 ```

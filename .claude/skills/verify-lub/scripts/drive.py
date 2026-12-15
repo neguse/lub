@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sends a command file to a lub started with --virtual, one line at a time, and prints the transcript.
-  cd <game directory> && drive.py <file.cmds> <proof dir> -- <lub> <Entry>.csproj --virtual [more lub arguments]
-Run it in the game's directory: the game reads its assets from the working directory.
+  drive.py <file.cmds> <proof dir> -- <lub> <path>/<Entry>.csproj --virtual [more lub arguments]
+The game reads its assets from its project, wherever this runs. The $ lines run here: run it where they edit.
 A relative "capture" path of a command is written under <proof dir>.
 Lines of the file:
   {"cmd":...}   sent to lub; the next line is sent once lub has answered it

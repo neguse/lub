@@ -5,7 +5,7 @@ lub を利用者がどう使うかと、それぞれを確かめる手順の正�
 ## 前提
 
 - `doctor.sh` が `doctor: ok` を返している (SKILL.md の Doctor)。
-- SKILL.md の Launch の変数 (`REPO`、`S`、`LUB`、`LUB_CS_LIB`、`R`) を決めてある。
+- SKILL.md の Launch の変数 (`REPO`、`S`、`LUB`、`R`) を決めてある。
 - repo の source を書き換える手順 (hot reload、lider) は、ゲームを `$R` に複製して動かす。ほかは repo の source をそのまま `--virtual` で動かす (何も書かない)。
 - 人が起こした lub や lider は動かさない。動かすのは、その run の `drive.py` か `os-input.sh` が起こしたものだけ。
 

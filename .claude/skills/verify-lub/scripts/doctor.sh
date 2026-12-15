@@ -12,9 +12,9 @@ ng() { echo "NG   $*"; bad=1; }
 
 if [ -x "$lub" ]; then
   ok "lub: $lub"
-  # Games compile cs-lib from source at run time, so only the C side and tcs (src/tcs, converted to C into lub) make lub stale
-  stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" -type f -newer "$lub" \
-    \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' -o -path "$repo/src/tcs/*.cs" \) \
+  # The C side, tcs (src/tcs, converted to C into lub) and cs-lib (embedded in lub; --mount cs-lib=cs-lib reads it from disk) make lub stale
+  stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" "$repo/cs-lib" -type f -newer "$lub" \
+    \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' -o -path "$repo/src/tcs/*.cs" -o -path "$repo/cs-lib/*.cs" \) \
     -not -path '*/bin/*' -not -path '*/obj/*' -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "lub is older than $stale (run scripts/build-release.sh)"; else ok "lub is newer than its sources"; fi
   if "$lub" --help 2>&1 | grep -- '--virtual' >/dev/null; then ok "lub has --virtual"; else ng "lub --help has no --virtual"; fi

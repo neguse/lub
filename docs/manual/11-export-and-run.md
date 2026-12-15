@@ -34,10 +34,11 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--state-dir DIR` | この実行が書くもの (build とセーブ) を DIR の下に置く (下の「実行が書く場所」) |
 | `--debug` | 人がデバッグしている。ゲームのコールバックが返らなくても lub を終えない (「ライフサイクルとホットリロード」の「返らないコールバック」) |
 | `--virtual` | program が命令で動かす実行のための switch の組 (下の「program が動かす実行」) |
+| `--mount PREFIX=DIR` | ゲームの path のうち PREFIX で始まるもの (`cs-lib/...`) を、lub に埋め込まれた所でなく directory DIR から引く。DIR は lub を起動した directory から。何度でも書けるが、同じ PREFIX を 2 回書くと error (「ファイルとアセット」の「パスの規約」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
-値を取るオプションに値が無いとき、値を取るオプションを 2 回書いたとき (`--extension` だけは何度でも書ける)、知らないオプションを書いたときは、lub は起動の時点で error で終わる (終了コードは 1)。
+値を取るオプションに値が無いとき、値を取るオプションを 2 回書いたとき (`--extension` と `--mount` は何度でも書ける)、知らないオプションを書いたときは、lub は起動の時点で error で終わる (終了コードは 1)。
 空の値と `-` で始まる値も、値が無いとみなす (`lub: --backend needs <backend>[:<device>]`)。設定されていない変数 `B` を `--backend $B --headless` と渡した script で、次のオプションを値に取って別の error になるのを防ぐため。lub が取る値に `-` で始まるものは無い (数は負にならず、`-` で始まる path は `./-x.png` と書く)。
 tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプションについて同じ error を出す。
 値を取らないオプション (`--headless` など) は、2 回書いても 1 回書いたのと同じ。
@@ -45,7 +46,7 @@ tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプショ�
 
 `lub` (tcs VM の player) 以外が受けるオプションは次の通り。
 
-- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
+- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency`、`--mount` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
 - `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ) を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
 - Web の player は `--state-dir` と `--virtual` を受けない。セーブは page の IndexedDB に置き、build もせず、page が見せるので窓を隠せない。
 
@@ -302,12 +303,12 @@ lub export <platform> Game.csproj -o dist/
 出力ディレクトリには次がまとめられる:
 
 - ゲームのバイトコード (`<Entry>.tcsb`)
-- `OnInit` / `OnExport` 中に `Io.Load*` で読み込んだファイル (同じ相対パスに複製。ゲームディレクトリ外のパスは同梱されない)
+- `OnInit` / `OnExport` 中に `Io.Load*` で読み込んだファイル (project の directory からの同じ相対 path に複製。project の directory の外の file は同梱されない)
 - 対象プラットフォームのグラフィックスバックエンド向けに事前コンパイルしたシェーダ (`cache/shader/`)
 
 `OnExport` で宣言されなかったシェーダはキャッシュに入らないため、Slang コンパイラを持たないプレイヤー (Web 等) では実行時にエラーになる。
 
-ネイティブ配布では、出力したスナップショットと同じディレクトリにプレイヤー (`lub` 実行ファイルと必要な共有ライブラリ) を置くと、引数なしで起動したときに隣の `.tcsb` を自動で実行する。
+ネイティブ配布では、出力したスナップショットと同じディレクトリにプレイヤー (`lub` 実行ファイルと必要な共有ライブラリ) を置くと、引数なしで起動したときに隣の `.tcsb` を自動で実行する。どの directory から起動しても、ゲームは実行ファイルの directory から file を読む。
 
 ## Web 配布 (WASM + WebGPU)
 

@@ -24,12 +24,11 @@ scripts/build-release.sh        # build-release-linux/lub (ゲームを変換す
 REPO=$PWD
 S=$REPO/.claude/skills/verify-lub
 LUB=$REPO/build-release-linux/lub
-export LUB_CS_LIB=$REPO/cs-lib
 R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
-- `LUB_CS_LIB` は `lider_player` に要る: lub は実行ファイルの 1 つ上の directory の `cs-lib` を探すので、`lider/build/player/` にある player からは見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
-- lub は**ゲームの directory で**起動する。ゲームは asset (`data/...`) を起動した directory からの相対 path で読む決まりなので (`docs/manual/09-io.md`)、ほかの directory から起動すると shader が読めず、error も出さずにゲームが進まない。
+- lub はどの directory から起動してもよい。ゲームは asset (`data/...`) を project の directory からの相対 path で読み (`docs/manual/09-io.md`)、cs-lib は lub と `lider_player` に埋め込まれている。
+- lub 自身の `cs-lib` を直したことを確かめるときは、`--virtual` の後ろに `--mount cs-lib=$REPO/cs-lib` を足す。足さなければ、build したときの cs-lib で変換する。
 
 最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
 
@@ -48,18 +47,16 @@ lub が build してあり、source より新しく、選んだ device (既定�
 命令を流すだけなら、pipe で足りる。
 
 ```sh
-cd templates/game
-printf '%s\n' '{"cmd":"run","frames":10,"capture":"'$R'/ten.png"}' '{"cmd":"quit"}' | $LUB Game.csproj --virtual
+printf '%s\n' '{"cmd":"run","frames":10,"capture":"'$R'/ten.png"}' '{"cmd":"quit"}' | $LUB templates/game/Game.csproj --virtual
 ```
 
 命令の途中で file を直すとき (hot reload) と、記録を残すときは `drive.py` を使う。1 行送り、その答えを待ってから次へ進む。
 
 ```sh
-cd templates/game
-$S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt
+$S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB templates/game/Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt
 ```
 
-- `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は作業 directory (ゲームの directory) で shell を走らせる。`#` の行と空の行は飛ばす。
+- `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は `drive.py` を起動した directory で shell を走らせる (source を直す `.cmds` は、ゲームの複製の directory で起動する)。`#` の行と空の行は飛ばす。
 - `"capture"` の相対 path は `$R` の下に書く。
 - 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。最後の行は `# <失敗の数> failed, lub exit <code>`。
 - `drive.py` は期限を持たない。ゲームが hook (`OnFrame` など) から 10 秒戻らなければ、lub が失敗の答え (`... has not returned in 10 seconds`) を返して終了コード 1 で終わる。`drive.py` が止められれば標準入力が閉じ、lub も終わる。全体を区切りたいときは `timeout <秒> $S/scripts/drive.py ...` とする。
