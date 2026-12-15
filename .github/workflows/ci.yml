@@ -872,6 +872,8 @@ jobs:
             select: --label tcs-scripts
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    env:
+      CCACHE_MAXSIZE: 200M
     steps:
       - uses: actions/checkout@v4
 
@@ -884,8 +886,41 @@ jobs:
         with:
           global-json-file: global.json
 
+      # The backends tests compile the C that tcs generates for each test program, and most PRs leave that C as it was.
+      # ccache stands in front of the compiler as `gcc` on PATH (the tests know nothing of it), so only a program whose C changed is compiled.
+      # Each part compiles its own programs and has its own cache. Saved on master and read on PRs, like the ccache of the lub builds
+      - name: Restore ccache
+        if: startsWith(matrix.part, 'backends-')
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-tcs-test-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: ccache-tcs-test-${{ matrix.part }}-
+
+      - name: Install ccache
+        if: startsWith(matrix.part, 'backends-')
+        run: bash scripts/install-ccache.sh
+
+      - name: ccache as gcc
+        if: startsWith(matrix.part, 'backends-')
+        run: |
+          mkdir -p "$RUNNER_TEMP/cc"
+          ln -s "$(command -v ccache)" "$RUNNER_TEMP/cc/gcc"
+          echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
+
       - name: Tests
         run: dotnet run --project tests/lub-test -- ${{ matrix.select }}
+
+      - name: ccache stats
+        if: always() && startsWith(matrix.part, 'backends-')
+        run: ccache -s
+
+      - name: Save ccache
+        if: github.event_name != 'pull_request' && startsWith(matrix.part, 'backends-')
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-tcs-test-${{ matrix.part }}-${{ github.sha }}
 
   # Performance regression of tcs itself (tests/tcs-perf/selfbench). Measured on the same runner as the PR base (on push, the previous commit), and fails if the deterministic metrics (instruction count, peak managed heap) increase beyond the threshold.
   # tcs vm is measured with tcs running as C (the same path the lider player uses to convert games inside the page) and on the tcs VM (the interpreter and the bytecode that tcs vm generates), and time is not measured.
