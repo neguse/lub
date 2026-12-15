@@ -129,7 +129,7 @@ public sealed class NewBinder
                     var st = single.Type;
                     if (st.Kind == TypeKind.Int)
                     {
-                        _c.Refuse(Refusal.Api("System.Collections.Generic.List<T>", Reason.Runtime), _b.File!, e);
+                        _b.Out.Refuse(Refusal.Api("System.Collections.Generic.List<T>", Reason.Runtime), _b.File!, e);
                     }
                     else if (st.Kind == TypeKind.List || st.Kind == TypeKind.Array || st.Kind == TypeKind.KeyCollection || st.Kind == TypeKind.ValueCollection)
                     {
@@ -143,15 +143,15 @@ public sealed class NewBinder
                 break;
             case TypeKind.Dict:
                 kind = KindDict;
-                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.Dictionary<TKey, TValue>", Reason.Runtime), _b.File!, e);
+                if (n != 0) _b.Out.Refuse(Refusal.Api("System.Collections.Generic.Dictionary<TKey, TValue>", Reason.Runtime), _b.File!, e);
                 break;
             case TypeKind.HashSet:
                 kind = KindHashSet;
-                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.HashSet<T>", Reason.Runtime), _b.File!, e);
+                if (n != 0) _b.Out.Refuse(Refusal.Api("System.Collections.Generic.HashSet<T>", Reason.Runtime), _b.File!, e);
                 break;
             case TypeKind.Queue:
                 kind = KindQueue;
-                if (n != 0) _c.Refuse(Refusal.Api("System.Collections.Generic.Queue<T>", Reason.Runtime), _b.File!, e);
+                if (n != 0) _b.Out.Refuse(Refusal.Api("System.Collections.Generic.Queue<T>", Reason.Runtime), _b.File!, e);
                 break;
             case TypeKind.Utf8Bytes:
                 kind = KindUtf8Bytes;
@@ -198,7 +198,7 @@ public sealed class NewBinder
                     if (t.Kind == TypeKind.Object || t.Kind == TypeKind.String)
                     {
                         _b.Calls.PreBind(new ArgList(e, null));
-                        _c.Refuse(Refusal.Api(t.Display(), Reason.Runtime), _b.File!, e);
+                        _b.Out.Refuse(Refusal.Api(t.Display(), Reason.Runtime), _b.File!, e);
                         break;
                     }
                     Error("CS0143", "The type '" + t.Display() + "' has no constructors defined", e);
@@ -436,7 +436,7 @@ public sealed class NewBinder
                 // [k] = v
                 if (t.Kind != TypeKind.Dict)
                 {
-                    _c.Refuse(Refusal.Syntax("index initializer", Reason.Semantic), _b.File!, index);
+                    _b.Out.Refuse(Refusal.Syntax("index initializer", Reason.Semantic), _b.File!, index);
                     continue;
                 }
                 bound.Pair = true;
@@ -479,7 +479,7 @@ public sealed class NewBinder
                 }
                 bound.Value = _b.Exprs.Check(item, t.Elem);
                 bound.ValueSyntax = item;
-                if (t.Kind == TypeKind.Queue) _c.Refuse(Refusal.Syntax("Queue initializer", Reason.Semantic), _b.File!, item);
+                if (t.Kind == TypeKind.Queue) _b.Out.Refuse(Refusal.Syntax("Queue initializer", Reason.Semantic), _b.File!, item);
             }
             else if (t.Kind == TypeKind.Dict)
             {
@@ -791,7 +791,7 @@ public sealed class NewBinder
         if (expected == null || expected.Kind != TypeKind.List && expected.Kind != TypeKind.Array)
         {
             if (expected == null) Error("CS9176", "There is no target type for the collection expression", e);
-            else if (!expected.IsError) _c.Refuse(Refusal.Syntax("collection expression of type " + expected.Display(), Reason.Semantic), _b.File!, e);
+            else if (!expected.IsError) _b.Out.Refuse(Refusal.Syntax("collection expression of type " + expected.Display(), Reason.Semantic), _b.File!, e);
             if (e.Elems != null)
             {
                 foreach (var x in e.Elems) _b.Exprs.Synthesize(x);

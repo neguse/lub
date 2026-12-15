@@ -176,11 +176,11 @@ public sealed class PatternBinder
 
     private bool TryResolveTypeQuiet(TypeSyntax typeNode, out TypeSym t)
     {
-        int save = _c.Diags.Items.Count;
+        int save = _b.Out.Diags.Items.Count;
         t = _names.ResolveType(typeNode, _b.Scope!);
-        if (_c.Diags.Items.Count > save || t.IsError)
+        if (_b.Out.Diags.Items.Count > save || t.IsError)
         {
-            _c.Diags.Truncate(save);
+            _b.Out.Diags.Truncate(save);
             return false;
         }
         return true;
@@ -198,14 +198,14 @@ public sealed class PatternBinder
         if (!(cast is CastSyntax) || value.Const != null || value.Type.Canon != input.Canon) return value;
         var written = (CastSyntax)cast;
         // The cast as written has already reported what is wrong with the conversion, and bound its operand: here the operand is converted another way
-        int save = _c.Diags.Items.Count;
+        int save = _b.Out.Diags.Items.Count;
         int temps = _b.Temps.Count;
         _b.Quiet++;
         var operand = _b.Exprs.Bind(written.Value, input);
         var underlying = _b.Conv.Cast(written, operand, written.Value, input.Elem, _b.Pos(written));
         _b.Quiet--;
         _b.DropTemps(temps);
-        _c.Diags.Truncate(save);
+        _b.Out.Diags.Truncate(save);
         return underlying;
     }
 
@@ -439,7 +439,7 @@ public sealed class PatternBinder
         // Delegate types have no runtime type representation (VM and C closures do not carry the delegate type)
         if (t.Kind == TypeKind.Delegate || t.Decl != null && (t.Decl.Modifiers & Mods.Delegate) != 0)
         {
-            _c.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
+            _b.Out.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
             return;
         }
         switch (t.Kind)
@@ -451,7 +451,7 @@ public sealed class PatternBinder
             case TypeKind.HashSet:
             case TypeKind.Queue:
                 // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, at);
+                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, at);
                 break;
             case TypeKind.String:
             case TypeKind.Int:
@@ -459,7 +459,7 @@ public sealed class PatternBinder
             case TypeKind.Bool:
                 break;
             default:
-                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, at);
+                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, at);
                 break;
         }
         if (input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon) return;
@@ -805,7 +805,7 @@ public sealed class PatternBinder
         }
     }
 
-    private void RefuseBoxedValue(TypeSym t, Syntax at) => _c.Refuse(Refusal.Syntax("BoxedValuePattern(" + t.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
+    private void RefuseBoxedValue(TypeSym t, Syntax at) => _b.Out.Refuse(Refusal.Syntax("BoxedValuePattern(" + t.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
 
     private static bool IsNumberType(TypeSym? t) => t != null && t.IsNumeric;
 

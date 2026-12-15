@@ -116,7 +116,7 @@ LAYERS = {
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs",
-                        "EntryClass.cs"),
+                        "EntryClass.cs", "BindBody.cs", "BindConstants.cs"),
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
@@ -421,6 +421,21 @@ def flow_is_a_function():
             + test_named("FlowAnalysis_IsAFunctionOfOneBoundBody"))
 
 
+def binder_per_body():
+    """The bind of one site makes its own state (BinderState is made where a site is bound, and by the constants pass), the binder of a program holds only
+    what Declare and the constants pass made (no field it writes), the binder layer has no static state and writes nothing of the compile (it reports into
+    the Reports of the bind), and binding every body in another order, again and alone gives what it gave"""
+    binder = layer("binder")
+    home = compiler("Binder.cs", "BindConstants.cs")
+    held = [f"{COMPILER}/Binder.cs: Binder.{n} is written" for n in
+            re.findall(r"^\s*(?:public|private|internal)\s+(?!readonly\b|const\b|static\b)(?:[\w<>?,\[\]]+\s+)+?(\w+)\s*(?:=(?!>)[^;]*)?;\s*$",
+                       class_body(COMPILER + "/Binder.cs", "Binder"), re.M)]
+    return (find([p for p in binder if p not in home], r"\bnew\s+BinderState\s*\(") + held
+            + find(binder, r"\bstatic\s+(readonly\s+)?[\w<>?,\[\]]+\s+\w+\s*(;|=(?![=>]))")
+            + find(binder, r"\b(_c|C|c|_b\.C)\.(Diags|HostUses|UsedLibraries|Reports|Error|Refuse|UseLibrary|UseTuple)\b")
+            + test_named("EveryBody_BindsTheSame_InAnyOrder_AgainAndAlone") + test_named("EveryBodyOfTcs_BindsTheSame_InAnyOrder_AndAgain"))
+
+
 ALL_CS = files(COMPILER, ".cs") + EMITTERS + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs")
 VM_C = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
 MIGRATE = ["src/tcs-runtime/model/tcs_migrate.c", "src/tcs-runtime/model/tcs_migrate.h"]
@@ -588,7 +603,7 @@ PREDICATES = [
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
     ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない。定数の表を作るのは binder の constants の pass だけで、表は書く method を持たない", True,
      lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")
-     + one_builder("ConstTable", "Binder") + find(layer("constants"), r"\bpublic\s+void\b")),
+     + one_builder("ConstTable", "ConstantsPass") + find(layer("constants"), r"\bpublic\s+void\b")),
     ("constants-from-signatures", "定数 (const、enum の member、parameter の default) は signature の token だけから、どの body も bind する前に作る: body を直しても、定数の値と定数の層の診断は変わらない。"
      "引数を省いた呼び出しは default を bind し直さず、表の値を読む", True,
      lambda: test_named("EditingOneBody_KeepsEveryConstantAndItsDiagnostics")
@@ -600,6 +615,12 @@ PREDICATES = [
      + test_named("InternedTypes_AreEqualExactlyWhenTheirIdsAre")),
 
     # binder and diagnostics
+    ("binder-per-body", "binder は body ごとの関数: 1 つの site の bind は symbol table、宣言した program、定数だけを読み、状態をその bind で作り、"
+     "結果 (body、診断、host と library の使用、断ったもの) のほかに書かない。body は順に依らず、何度 bind しても、1 つだけ bind しても同じ結果になる", True,
+     binder_per_body),
+    ("binder-no-flow", "binder は flow を呼ばない (lambda の戻り値の型は Reach で決め、session が bind の結果に flow を呼ぶ)", True,
+     lambda: find(layer("binder"), r"\bFlow\.\w+\(|\bFlowResult\b")
+     + ([] if find(compiler("Session.cs"), r"\bFlow\.Analyze\(") else [f"{COMPILER}/Session.cs: no Flow.Analyze of the bound bodies"])),
     ("one-entrance", "conversion、lvalue、constant folding は、それぞれ 1 つの入口を持つ", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Conversions.cs")], r"\bnew\s+BoundConversion\s*\(")
      + find(files(COMPILER, ".cs"), r"\bConstants\.Fold\w+\(") + lvalue_entrances()),

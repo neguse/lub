@@ -64,8 +64,8 @@ public class SymbolTableTests
         var ids = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declared = Dump(c, ids);
         var bodies = new Bodies();
-        var consts = Tcs.Binder.Constants(c, declarer.TypeNames, bodies);
-        new Tcs.Binder(c, declarer.TypeNames, consts, bodies).BindAll();
+        var consts = Session.Constants(c, declarer.TypeNames, bodies);
+        Session.BindBodies(c, declarer.TypeNames, consts, bodies, new List<FlowBody>());
         Assert.True(c.Diags.ErrorCount == 0, string.Join("\n", c.Diags.Items));
         var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, bodies, c.Interner, c.Ids, c);
         Assert.Empty(set.Diagnostics);

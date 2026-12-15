@@ -360,7 +360,7 @@ public sealed class ExprBinder
         {
             // A uint constant of 2^31 or more does not fit in i32. The operand of a cast to int or to an enum is read as two's-complement bits (UIntBits),
             // and so are the values of the members of an enum
-            if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !UIntBits && !(_b.Type != null && _b.Type.IsEnum)) _c.Refuse(Refusal.Syntax("UIntRange", Reason.Runtime), _b.File!, e);
+            if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !UIntBits && !(_b.Type != null && _b.Type.IsEnum)) _b.Out.Refuse(Refusal.Syntax("UIntRange", Reason.Runtime), _b.File!, e);
             _b.RefuseDouble(e, type, null, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
@@ -397,7 +397,7 @@ public sealed class ExprBinder
         for (int i = 0; i < elements.Count; i++) items.Add(_b.Val(elements[i], e.Elems[i]));
         if (!IsStruct(type)) return new Operand(_b.Refused1("tuple of type " + type.Name, type, origin).E, type, null);
         // A tuple is a value of the library's ValueTuple struct: without the library among the sources it has no declaration to be a value of
-        if (_b.C.Interner.TupleDecl(items.Count) == null) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
+        if (_c.Interner.TupleDecl(items.Count) == null) return new Operand(_b.Refused1("tuple without System.ValueTuple", type, origin).E, type, null);
         for (int i = 0; i < items.Count; i++)
         {
             if (items[i].Type.Canon != type.Args![i].Canon) return new Operand(_b.Refused1("tuple element of " + items[i].Type.Name + " for " + type.Args[i].Name, type, origin).E, type, null);
@@ -411,9 +411,9 @@ public sealed class ExprBinder
         var types = new List<TypeSym>();
         var names = new List<string>();
         int count = e.Elems.Count;
-        _c.UseTuple(_b.File!, count);
+        _b.Out.UseTuple(_b.File!, count);
         // The library has System.ValueTuple of up to 7 elements
-        if (count > 7 && _b.Refusable) _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
+        if (count > 7 && _b.Refusable) _b.Out.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == count;
         for (int i = 0; i < count; i++)
         {
@@ -473,12 +473,12 @@ public sealed class ExprBinder
                 CheckStringifiable(hole.Type, part.Expr);
                 // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
                 if (part.Align != null && !(part.Align is IntLiteralSyntax || part.Align is UnarySyntax negated && negated.Op == "-" && negated.Operand is IntLiteralSyntax))
-                    _c.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), _b.File!, part);
+                    _b.Out.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), _b.File!, part);
                 // Format precision must be digits only
-                if (Constants.IsMalformedFormatSpecifier(part.Format)) _c.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), _b.File!, part);
+                if (Constants.IsMalformedFormatSpecifier(part.Format)) _b.Out.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), _b.File!, part);
                 // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
                 else if (part.Format != "" && !IsSupportedHoleFormat(hole.Type, part.Format))
-                    _c.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), _b.File!, part);
+                    _b.Out.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), _b.File!, part);
                 ConstValue? width = null;
                 if (part.Align != null)
                 {
@@ -524,10 +524,10 @@ public sealed class ExprBinder
         if (t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup) Error("CS0428", "Cannot convert method group to non-delegate type 'object'", e);
         if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface)
         {
-            if (!HasToString(t)) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
+            if (!HasToString(t)) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
-            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
+            _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
     }
 
     private static bool HasToString(TypeSym t)
@@ -683,7 +683,7 @@ public sealed class ExprBinder
         if (!(to.IsError || operand.Type.IsError))
         {
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
-            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _c.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, e);
+            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, e);
         }
         if (_b.Refusable) _b.Conv.RefuseAs(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
@@ -707,7 +707,7 @@ public sealed class ExprBinder
         {
             foreach (var p in e.Params)
             {
-                if ((p.Mods & Mods.Out) != 0) _c.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), _b.File!, p);
+                if ((p.Mods & Mods.Out) != 0) _b.Out.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), _b.File!, p);
             }
         }
         BindLambdaInfer(e, del, false, origin);
@@ -804,7 +804,7 @@ public sealed class ExprBinder
         }
         else if (e.Block != null)
         {
-            int mark = _c.Diags.Items.Count;
+            int mark = _b.Out.Diags.Items.Count;
             int refusals = _b.Refusals;
             var block = _b.Stmts.Block(e.Block);
             stats = block.Stats;
@@ -838,7 +838,7 @@ public sealed class ExprBinder
 
     // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
     // A body with no bound tree counts as one whose end is reached
-    private bool EndReachable(BoundBlock block, int mark, bool refused) => !_b.Decls.BoundAsCSharp(mark) || refused || Reach.EndReachable(block);
+    private bool EndReachable(BoundBlock block, int mark, bool refused) => _b.Out.Diags.CSharpErrorSince(mark) || refused || Reach.EndReachable(block);
 
     // A jump target seen from a lambda body: control cannot leave the body
     private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
@@ -881,7 +881,7 @@ public sealed class ExprBinder
     // the binding that converts the lambda to its delegate type binds every expression of the body
     public TypeSym? InferLambdaReturn(LambdaSyntax lambda, List<TypeSym> ps)
     {
-        int save = _c.Diags.Items.Count;
+        int save = _b.Out.Diags.Items.Count;
         int temps = _b.Temps.Count;
         int refused = _b.Refused != null ? _b.Refused.Count : 0;
         bool refusedHere = _b.RefusedHere;
@@ -893,7 +893,7 @@ public sealed class ExprBinder
         var t = BindLambdaInfer(lambda, del, true, BoundPos.None);
         _b.Quiet--;
         _b.Trial = trial;
-        _c.Diags.Truncate(save);
+        _b.Out.Diags.Truncate(save);
         _b.DropTemps(temps);
         if (_b.Refused != null)
         {
